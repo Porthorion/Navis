@@ -2296,6 +2296,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             return guard.song(canonical);
           })
           .toList(growable: false);
+      // The server just listed these albums, so they did not move away.
+      final identity = attachedDatabase.songIdentityDao;
+      await identity.forgetParentMoves('album', albumIds);
+      await identity.recordParentMoves(currentSongs);
       if (currentSongs.isNotEmpty) {
         await batch((batch) {
           for (final song in currentSongs) {
@@ -2356,20 +2360,25 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         snapshotStartedAt: snapshotStartedAt,
       );
       final externalIds = external.map((row) => row.id.value).toSet();
+      final canonical = [
+        for (final song in songs)
+          if (!externalIds.contains(song.id.value))
+            guard.song(
+              song.copyWith(
+                serverDeletedAt: const Value(null),
+                isProvisional: const Value(false),
+                isExternal: const Value(false),
+              ),
+            ),
+      ];
+      await attachedDatabase.songIdentityDao.recordParentMoves(canonical);
       await batch((batch) {
-        for (final song in songs) {
-          if (externalIds.contains(song.id.value)) continue;
-          var canonicalSong = song.copyWith(
-            serverDeletedAt: const Value(null),
-            isProvisional: const Value(false),
-            isExternal: const Value(false),
-          );
-          canonicalSong = guard.song(canonicalSong);
+        for (final song in canonical) {
           batch.insert(
             songsTable,
-            canonicalSong,
+            song,
             onConflict: DoUpdate(
-              (old) => canonicalSong.copyWith(id: const Value.absent()),
+              (old) => song.copyWith(id: const Value.absent()),
               target: [songsTable.id],
             ),
           );

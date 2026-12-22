@@ -277,6 +277,45 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    for (final wipe in [false, true]) {
+      test('sign out forgets moved album evidence, wipe=$wipe', () async {
+        await database
+            .into(database.parentMoveTable)
+            .insert(
+              ParentMoveTableCompanion.insert(
+                parentType: 'album',
+                oldId: 'old',
+                songId: 'song',
+                targetId: 'new',
+              ),
+            );
+        // A wipe also resets the server data; keep that step out of the way so
+        // the dedicated clearing step is what this run proves.
+        await SessionLifecycleService(
+          credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+          serverConfigRepository: repository,
+          database: database,
+          wipeServerData: () async {},
+        ).signOut(wipeLocalData: wipe);
+        expect(await database.songIdentityDao.getParentMoves(), isEmpty);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('server data reset forgets moved album evidence', () async {
+      await database
+          .into(database.parentMoveTable)
+          .insert(
+            ParentMoveTableCompanion.insert(
+              parentType: 'album',
+              oldId: 'old',
+              songId: 'song',
+              targetId: 'new',
+            ),
+          );
+      await ServerDataResetService(database: database).reset();
+      expect(await database.songIdentityDao.getParentMoves(), isEmpty);
+    }, skip: !sqliteAvailable);
+
     test('server data reset empties the genre index', () async {
       await database.libraryDao.upsertSongs([
         SongsTableCompanion.insert(

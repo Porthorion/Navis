@@ -4703,6 +4703,52 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('139 to 140 parent moves', () {
+    test('upgrading only adds the table and keeps likes', () async {
+      final directory = await Directory.systemTemp.createTemp('navis_v140_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement(
+        'INSERT INTO albums (id, name, starred, user_rating) '
+        "VALUES ('a', 'A', 1, 4)",
+      );
+      await seed.customStatement(
+        'INSERT INTO star_sync_queue '
+        '(item_id, item_type, action, operation, queued_at) '
+        "VALUES ('a', 'album', 'star', 'star', 1)",
+      );
+      await seed.customStatement('DROP TABLE parent_moves');
+      await seed.customStatement('PRAGMA user_version = 139');
+      await seed.close();
+
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      expect(await db.songIdentityDao.getParentMoves(), isEmpty);
+      final album = (await db.libraryDao.getAlbumById('a'))!;
+      expect(album.starred, isNotNull);
+      expect(album.userRating, 4);
+      expect(await db.starSyncDao.getPendingActions(), hasLength(1));
+      expect(
+        await db
+            .customSelect(
+              "SELECT 1 FROM sqlite_master WHERE name = 'idx_parent_moves_song'",
+            )
+            .get(),
+        hasLength(1),
+      );
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(140));
+      // Re-running is harmless.
+      await db.from139To140(Migrator(db));
+    });
+  }, skip: !sqliteAvailable);
+
   group('138 to 139 lyrics follow seeking', () {
     Future<File> fixture138({bool dropColumn = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v139_');

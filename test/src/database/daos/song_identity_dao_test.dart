@@ -958,6 +958,174 @@ void main() {
     expect(await database.libraryDao.getAlbumById('album-both'), isNull);
   }, skip: !sqliteAvailable);
 
+  test(
+    'a like never sent for a remote copy is queued as a user write',
+    () async {
+      await database.libraryDao.setEntityStarred(
+        'song',
+        'remote-song',
+        DateTime.utc(2026),
+      );
+      await database.starSyncDao.queueStarAction(
+        itemId: 'remote-song',
+        itemType: 'song',
+        action: 'star',
+      );
+
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'remote-song',
+        canonicalSongId: 'server-song',
+        matchReason: 'test',
+      );
+
+      final queued = await database.starSyncDao.getPendingActions();
+      expect(queued.single.itemId, 'server-song');
+      expect(queued.single.id, isPositive);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  group('parent moves', () {
+    final liked = Value(DateTime.utc(2026));
+    SongsTableCompanion song(String id, {String? album, String? artist}) =>
+        SongsTableCompanion.insert(
+          id: id,
+          title: id,
+          albumId: Value(album),
+          artistId: Value(artist),
+        );
+    Future<void> album(
+      String id, {
+      bool like = false,
+      int? rating,
+      bool external = false,
+    }) => database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(
+        id: id,
+        name: id,
+        starred: like ? liked : const Value(null),
+        userRating: Value(rating),
+        isExternal: Value(external),
+      ),
+    ]);
+    // Songs need their parent rows; a new one is bare (nothing to lose).
+    Future<void> parents(List<SongsTableCompanion> songs) async {
+      for (final song in songs) {
+        for (final (table, id) in [
+          ('albums', song.albumId.present ? song.albumId.value : null),
+          ('artists', song.artistId.present ? song.artistId.value : null),
+        ]) {
+          if (id == null) continue;
+          await database.customStatement(
+            'INSERT OR IGNORE INTO $table (id, name) VALUES (?, ?)',
+            [id, id],
+          );
+        }
+      }
+    }
+
+    Future<void> write(List<SongsTableCompanion> songs) async {
+      await parents(songs);
+      await database.libraryDao.upsertSongs(songs);
+    }
+
+    Future<List<String>> moves() async => [
+      for (final row in await database.songIdentityDao.getParentMoves())
+        '${row.parentType} ${row.oldId}/${row.songId}>${row.targetId}',
+    ]..sort();
+
+    test('records only parents with something to lose, once', () async {
+      await album('A', like: true);
+      await album('R', rating: 4);
+      await album('P');
+      await album('Q');
+      await album('X', like: true, external: true);
+      await database.starSyncDao.queueStarAction(
+        itemId: 'Q',
+        itemType: 'album',
+        action: 'unstar',
+      );
+      await write([
+        for (final id in ['A', 'R', 'P', 'Q', 'X']) song('s$id', album: id),
+      ]);
+      expect(await moves(), isEmpty);
+
+      final next = [
+        for (final id in ['A', 'R', 'P', 'Q', 'X']) song('s$id', album: 'B'),
+      ];
+      await write(next);
+      await write(next);
+
+      expect(await moves(), ['album A/sA>B', 'album Q/sQ>B', 'album R/sR>B']);
+    }, skip: !sqliteAvailable);
+
+    test('follows a later move and forgets a song that returns', () async {
+      await album('A', like: true);
+      await database.libraryDao.upsertArtists([
+        ArtistsTableCompanion.insert(id: 'M', name: 'M', starred: liked),
+      ]);
+      await write([song('s', album: 'A', artist: 'M')]);
+      await write([song('s', album: 'B', artist: 'N')]);
+      // B and N are not liked: the record about A and M follows the song.
+      await write([song('s', album: 'C', artist: 'O')]);
+      expect(await moves(), ['album A/s>C', 'artist M/s>O']);
+
+      // An absent parent id is not a move.
+      await write([SongsTableCompanion.insert(id: 's', title: 's')]);
+      expect(await moves(), ['album A/s>C', 'artist M/s>O']);
+
+      await write([song('s', album: 'A', artist: 'M')]);
+      expect(await moves(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('rolls back with the song write', () async {
+      await album('A', like: true);
+      await write([song('s', album: 'A')]);
+      await expectLater(
+        database.transaction(() async {
+          await write([song('s', album: 'B')]);
+          throw StateError('cancelled');
+        }),
+        throwsStateError,
+      );
+      expect(await moves(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('album reconcile records moves and forgets listed albums', () async {
+      await album('A', like: true);
+      await album('B');
+      await write([song('s', album: 'A'), song('t', album: 'A')]);
+
+      // A and B in one chunk: the song A lost is still recorded.
+      await database.libraryDao.reconcileSongsForAlbumsChunk({
+        'A': [song('t', album: 'A')],
+        'B': [song('s', album: 'B')],
+      });
+      expect(await moves(), ['album A/s>B']);
+
+      // The server lists A again, so nothing about it moved.
+      await database.libraryDao.reconcileSongsForAlbumsChunk({
+        'A': [song('t', album: 'A')],
+      });
+      expect(await moves(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a remap forgets the moves of the old id', () async {
+      await album('A', like: true);
+      await album('Z', like: true);
+      await write([song('s', album: 'A'), song('z', album: 'Z')]);
+      await write([song('s', album: 'B'), song('z', album: 'B')]);
+
+      await database.songIdentityDao.remapAlbumIdentity(
+        oldAlbumId: 'A',
+        canonicalAlbumId: 'B',
+        matchReason: 'test',
+      );
+
+      expect(await moves(), ['album Z/z>B']);
+    }, skip: !sqliteAvailable);
+  });
+
   // #1454: a remap must not override the user's latest like or rating.
   for (final kind in ['song', 'album', 'artist']) {
     group('$kind remap annotations', () {
@@ -1360,6 +1528,70 @@ void main() {
         expect(await rating(), 5);
         expect(await queue(), isEmpty);
       }, skip: !sqliteAvailable);
+
+      test('a pending like on the old id stays a user write', () async {
+        await row(oldId, starred: t1);
+        await row(newId);
+        await pending(oldId, 'star', t1);
+
+        await remap();
+
+        final queued = await database.starSyncDao.getPendingActions();
+        expect(queued.single.itemId, newId);
+        expect(queued.single.id, isPositive);
+      }, skip: !sqliteAvailable);
+
+      if (rated) {
+        test(
+          'chain: a rating carried twice still yields to a rated row',
+          () async {
+            await row(oldId, rating: 3);
+            await row('hop-1');
+            await row('hop-2');
+            await row(newId, rating: 5);
+
+            await remap(oldId, 'hop-1');
+            await remap('hop-1', 'hop-2');
+            await remap('hop-2');
+
+            expect(await rating(), 5);
+            expect(await database.starSyncDao.getPendingActions(), isEmpty);
+          },
+          skip: !sqliteAvailable,
+        );
+
+        test('a journalled like does not date the old rating', () async {
+          await row(oldId, rating: 3);
+          await row(newId);
+          await journal(oldId, 'star', t2);
+
+          await remap();
+
+          final queued = await database.starSyncDao.getPendingActions(
+            operation: 'rating',
+          );
+          expect(
+            queued.single.queuedAt,
+            isA<DateTime>().having(
+              (at) => at.millisecondsSinceEpoch,
+              'epoch',
+              0,
+            ),
+          );
+        }, skip: !sqliteAvailable);
+
+        test('a later journalled like does not outrank a rating removal on the '
+            'new id', () async {
+          await row(oldId, rating: 3);
+          await row(newId);
+          await journal(newId, 'rating', t2);
+          await journal(oldId, 'star', t3);
+
+          await remap();
+
+          expect(await rating(), isNull);
+        }, skip: !sqliteAvailable);
+      }
 
       test('chain: a carried value still reaches the last id', () async {
         await row(oldId, starred: t1, rating: 3);

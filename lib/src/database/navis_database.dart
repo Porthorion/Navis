@@ -56,6 +56,7 @@ import 'package:navis/src/database/tables/library_sync_work_table.dart';
 import 'package:navis/src/database/tables/library_scan_observation_table.dart';
 import 'package:navis/src/database/tables/library_recovery_review_table.dart';
 import 'package:navis/src/database/tables/entity_identity_aliases_table.dart';
+import 'package:navis/src/database/tables/parent_moves_table.dart';
 import 'package:navis/src/database/tables/library_sync_candidate_albums_table.dart';
 import 'package:navis/src/database/tables/library_sync_candidate_artists_table.dart';
 import 'package:navis/src/database/tables/library_sync_candidate_songs_table.dart';
@@ -139,6 +140,7 @@ part 'navis_database.g.dart';
     LibraryScanObservationTable,
     LibraryRecoveryReviewTable,
     EntityIdentityAliasTable,
+    ParentMoveTable,
   ],
   daos: [
     AppSettingsDao,
@@ -300,7 +302,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 139;
+  static const currentSchemaVersion = 140;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -500,6 +502,7 @@ class NavisDatabase extends _$NavisDatabase {
       from136To137,
       from137To138,
       from138To139,
+      from139To140,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -954,6 +957,13 @@ class NavisDatabase extends _$NavisDatabase {
         appSettingsTable,
         appSettingsTable.lyricFollowSeeking,
       );
+    }
+  }
+
+  /// Moved album and artist evidence (#1454): one new, empty table.
+  Future<void> from139To140(Migrator migrator) async {
+    if (!await _tableExists('parent_moves')) {
+      await migrator.createTable(parentMoveTable);
     }
   }
 
@@ -2632,6 +2642,10 @@ FROM scrobble_queue;
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_library_sync_local_mutations_entity '
       'ON library_sync_local_mutations(entity_type, entity_id, created_at);',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_parent_moves_song '
+      'ON parent_moves(song_id);',
     );
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_starred_absence_candidates_server '

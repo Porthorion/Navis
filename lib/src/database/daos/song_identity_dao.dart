@@ -14,6 +14,7 @@ import 'package:navis/src/database/tables/external_lyrics_cache_table.dart';
 import 'package:navis/src/database/tables/listenbrainz_feedback_queue_table.dart';
 import 'package:navis/src/database/tables/listenbrainz_weekly_cache_table.dart';
 import 'package:navis/src/database/tables/match_flow_songs_table.dart';
+import 'package:navis/src/database/tables/parent_moves_table.dart';
 import 'package:navis/src/database/tables/play_history_table.dart';
 import 'package:navis/src/database/tables/play_queue_items_table.dart';
 import 'package:navis/src/database/tables/playlist_songs_table.dart';
@@ -80,11 +81,98 @@ class ProvisionalGarbageCollectionResult {
     ListenBrainzFeedbackQueueTable,
     StarSyncQueueTable,
     ListenBrainzWeeklyCacheTable,
+    ParentMoveTable,
   ],
 )
 class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$SongIdentityDaoMixin {
   new(super.attachedDatabase);
+
+  /// Keeps the old-to-new parent link of [incoming] server songs before their
+  /// rows are rewritten; call it in the same transaction as that write. Only
+  /// parents with something to lose are recorded: liked, a rated album, or one
+  /// with a queued like or rating. Remote catalog parents never are.
+  Future<void> recordParentMoves(Iterable<SongsTableCompanion> incoming) async {
+    final rows = [
+      for (final song in incoming)
+        [
+          song.id.value,
+          song.albumId.present ? song.albumId.value : null,
+          song.artistId.present ? song.artistId.value : null,
+        ],
+    ];
+    if (rows.isEmpty) return;
+    final variables = [Variable<String>(jsonEncode(rows))];
+    final updates = {parentMoveTable};
+    for (final (kind, column) in const [('album', 1), ('artist', 2)]) {
+      final moves =
+          "(SELECT json_extract(value, '\$[0]') AS song_id, "
+          "json_extract(value, '\$[$column]') AS target_id "
+          'FROM json_each(?)) AS m';
+      final old = 's.${kind}_id';
+      final rated = kind == 'album' ? ' OR p.user_rating IS NOT NULL' : '';
+      // A song already on record moved again, whatever it is leaving now.
+      // CROSS JOIN and the unary + keep the plan on the song_id index; a scan
+      // of the evidence per page takes minutes on a large retag.
+      await customUpdate(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        'SELECT e.parent_type, e.old_id, e.song_id, m.target_id '
+        'FROM $moves CROSS JOIN parent_moves e ON e.song_id = m.song_id '
+        "WHERE +e.parent_type = '$kind' AND m.target_id <> '' "
+        'AND e.target_id <> m.target_id '
+        'ON CONFLICT (parent_type, old_id, song_id) '
+        'DO UPDATE SET target_id = excluded.target_id',
+        variables: variables,
+        updates: updates,
+      );
+      await customUpdate(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        "SELECT '$kind', $old, s.id, m.target_id "
+        'FROM $moves CROSS JOIN songs s ON s.id = m.song_id '
+        "WHERE m.target_id <> '' AND $old <> m.target_id "
+        "AND $old NOT LIKE 'ext-%' AND $old NOT LIKE 'remote-%' "
+        'AND NOT EXISTS (SELECT 1 FROM ${kind}s p '
+        'WHERE p.id = $old AND p.is_external = 1) '
+        'AND (EXISTS (SELECT 1 FROM ${kind}s p '
+        'WHERE p.id = $old AND (p.starred IS NOT NULL$rated)) '
+        'OR EXISTS (SELECT 1 FROM star_sync_queue q '
+        "WHERE q.item_type = '$kind' AND q.item_id = $old)) "
+        'ON CONFLICT (parent_type, old_id, song_id) '
+        'DO UPDATE SET target_id = excluded.target_id',
+        variables: variables,
+        updates: updates,
+      );
+      // Back on its old parent: nothing moved.
+      await customUpdate(
+        "DELETE FROM parent_moves WHERE +parent_type = '$kind' "
+        'AND old_id = target_id AND song_id IN '
+        "(SELECT json_extract(value, '\$[0]') FROM json_each(?))",
+        variables: variables,
+        updates: updates,
+      );
+    }
+  }
+
+  Future<List<ParentMoveTableData>> getParentMoves() =>
+      select(parentMoveTable).get();
+
+  /// Drops the evidence about the old parents [oldIds] of one [parentType].
+  Future<void> forgetParentMoves(
+    String parentType,
+    Iterable<String> oldIds,
+  ) async {
+    await customUpdate(
+      'DELETE FROM parent_moves WHERE parent_type = ? '
+      'AND old_id IN (SELECT value FROM json_each(?))',
+      variables: [
+        Variable<String>(parentType),
+        Variable<String>(jsonEncode(oldIds.toList(growable: false))),
+      ],
+      updates: {parentMoveTable},
+    );
+  }
+
+  Future<void> clearParentMoves() => delete(parentMoveTable).go();
 
   /// Provisional candidates for identity reconciliation.
   ///
@@ -741,6 +829,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         ),
       );
       await afterAlias?.call();
+      await forgetParentMoves(kind.name, [oldId]);
       // The item resolved: its pending review row has nothing left to decide.
       await customUpdate(
         "DELETE FROM library_recovery_review WHERE entity_type = ? "

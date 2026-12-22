@@ -38243,6 +38243,321 @@ class EntityIdentityAliasTableCompanion
   }
 }
 
+class $ParentMoveTableTable extends ParentMoveTable
+    with TableInfo<$ParentMoveTableTable, ParentMoveTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ParentMoveTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _parentTypeMeta = const VerificationMeta(
+    'parentType',
+  );
+  @override
+  late final GeneratedColumn<String> parentType = GeneratedColumn<String>(
+    'parent_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _oldIdMeta = const VerificationMeta('oldId');
+  @override
+  late final GeneratedColumn<String> oldId = GeneratedColumn<String>(
+    'old_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _songIdMeta = const VerificationMeta('songId');
+  @override
+  late final GeneratedColumn<String> songId = GeneratedColumn<String>(
+    'song_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetIdMeta = const VerificationMeta(
+    'targetId',
+  );
+  @override
+  late final GeneratedColumn<String> targetId = GeneratedColumn<String>(
+    'target_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [parentType, oldId, songId, targetId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'parent_moves';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ParentMoveTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('parent_type')) {
+      context.handle(
+        _parentTypeMeta,
+        parentType.isAcceptableOrUnknown(data['parent_type']!, _parentTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_parentTypeMeta);
+    }
+    if (data.containsKey('old_id')) {
+      context.handle(
+        _oldIdMeta,
+        oldId.isAcceptableOrUnknown(data['old_id']!, _oldIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_oldIdMeta);
+    }
+    if (data.containsKey('song_id')) {
+      context.handle(
+        _songIdMeta,
+        songId.isAcceptableOrUnknown(data['song_id']!, _songIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_songIdMeta);
+    }
+    if (data.containsKey('target_id')) {
+      context.handle(
+        _targetIdMeta,
+        targetId.isAcceptableOrUnknown(data['target_id']!, _targetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_targetIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {parentType, oldId, songId};
+  @override
+  ParentMoveTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ParentMoveTableData(
+      parentType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_type'],
+      )!,
+      oldId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}old_id'],
+      )!,
+      songId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}song_id'],
+      )!,
+      targetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_id'],
+      )!,
+    );
+  }
+
+  @override
+  $ParentMoveTableTable createAlias(String alias) {
+    return $ParentMoveTableTable(attachedDatabase, alias);
+  }
+}
+
+class ParentMoveTableData extends DataClass
+    implements Insertable<ParentMoveTableData> {
+  /// 'album' or 'artist'.
+  final String parentType;
+  final String oldId;
+  final String songId;
+  final String targetId;
+  const ParentMoveTableData({
+    required this.parentType,
+    required this.oldId,
+    required this.songId,
+    required this.targetId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['parent_type'] = Variable<String>(parentType);
+    map['old_id'] = Variable<String>(oldId);
+    map['song_id'] = Variable<String>(songId);
+    map['target_id'] = Variable<String>(targetId);
+    return map;
+  }
+
+  ParentMoveTableCompanion toCompanion(bool nullToAbsent) {
+    return ParentMoveTableCompanion(
+      parentType: Value(parentType),
+      oldId: Value(oldId),
+      songId: Value(songId),
+      targetId: Value(targetId),
+    );
+  }
+
+  factory ParentMoveTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ParentMoveTableData(
+      parentType: serializer.fromJson<String>(json['parentType']),
+      oldId: serializer.fromJson<String>(json['oldId']),
+      songId: serializer.fromJson<String>(json['songId']),
+      targetId: serializer.fromJson<String>(json['targetId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'parentType': serializer.toJson<String>(parentType),
+      'oldId': serializer.toJson<String>(oldId),
+      'songId': serializer.toJson<String>(songId),
+      'targetId': serializer.toJson<String>(targetId),
+    };
+  }
+
+  ParentMoveTableData copyWith({
+    String? parentType,
+    String? oldId,
+    String? songId,
+    String? targetId,
+  }) => ParentMoveTableData(
+    parentType: parentType ?? this.parentType,
+    oldId: oldId ?? this.oldId,
+    songId: songId ?? this.songId,
+    targetId: targetId ?? this.targetId,
+  );
+  ParentMoveTableData copyWithCompanion(ParentMoveTableCompanion data) {
+    return ParentMoveTableData(
+      parentType: data.parentType.present
+          ? data.parentType.value
+          : this.parentType,
+      oldId: data.oldId.present ? data.oldId.value : this.oldId,
+      songId: data.songId.present ? data.songId.value : this.songId,
+      targetId: data.targetId.present ? data.targetId.value : this.targetId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParentMoveTableData(')
+          ..write('parentType: $parentType, ')
+          ..write('oldId: $oldId, ')
+          ..write('songId: $songId, ')
+          ..write('targetId: $targetId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(parentType, oldId, songId, targetId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ParentMoveTableData &&
+          other.parentType == this.parentType &&
+          other.oldId == this.oldId &&
+          other.songId == this.songId &&
+          other.targetId == this.targetId);
+}
+
+class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
+  final Value<String> parentType;
+  final Value<String> oldId;
+  final Value<String> songId;
+  final Value<String> targetId;
+  final Value<int> rowid;
+  const ParentMoveTableCompanion({
+    this.parentType = const Value.absent(),
+    this.oldId = const Value.absent(),
+    this.songId = const Value.absent(),
+    this.targetId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ParentMoveTableCompanion.insert({
+    required String parentType,
+    required String oldId,
+    required String songId,
+    required String targetId,
+    this.rowid = const Value.absent(),
+  }) : parentType = Value(parentType),
+       oldId = Value(oldId),
+       songId = Value(songId),
+       targetId = Value(targetId);
+  static Insertable<ParentMoveTableData> custom({
+    Expression<String>? parentType,
+    Expression<String>? oldId,
+    Expression<String>? songId,
+    Expression<String>? targetId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (parentType != null) 'parent_type': parentType,
+      if (oldId != null) 'old_id': oldId,
+      if (songId != null) 'song_id': songId,
+      if (targetId != null) 'target_id': targetId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ParentMoveTableCompanion copyWith({
+    Value<String>? parentType,
+    Value<String>? oldId,
+    Value<String>? songId,
+    Value<String>? targetId,
+    Value<int>? rowid,
+  }) {
+    return ParentMoveTableCompanion(
+      parentType: parentType ?? this.parentType,
+      oldId: oldId ?? this.oldId,
+      songId: songId ?? this.songId,
+      targetId: targetId ?? this.targetId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (parentType.present) {
+      map['parent_type'] = Variable<String>(parentType.value);
+    }
+    if (oldId.present) {
+      map['old_id'] = Variable<String>(oldId.value);
+    }
+    if (songId.present) {
+      map['song_id'] = Variable<String>(songId.value);
+    }
+    if (targetId.present) {
+      map['target_id'] = Variable<String>(targetId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParentMoveTableCompanion(')
+          ..write('parentType: $parentType, ')
+          ..write('oldId: $oldId, ')
+          ..write('songId: $songId, ')
+          ..write('targetId: $targetId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NavisDatabase extends GeneratedDatabase {
   _$NavisDatabase(QueryExecutor e) : super(e);
   $NavisDatabaseManager get managers => $NavisDatabaseManager(this);
@@ -38337,6 +38652,9 @@ abstract class _$NavisDatabase extends GeneratedDatabase {
       $LibraryRecoveryReviewTableTable(this);
   late final $EntityIdentityAliasTableTable entityIdentityAliasTable =
       $EntityIdentityAliasTableTable(this);
+  late final $ParentMoveTableTable parentMoveTable = $ParentMoveTableTable(
+    this,
+  );
   late final AppSettingsDao appSettingsDao = AppSettingsDao(
     this as NavisDatabase,
   );
@@ -38423,6 +38741,7 @@ abstract class _$NavisDatabase extends GeneratedDatabase {
     libraryScanObservationTable,
     libraryRecoveryReviewTable,
     entityIdentityAliasTable,
+    parentMoveTable,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -61648,6 +61967,210 @@ typedef $$EntityIdentityAliasTableTableProcessedTableManager =
       EntityIdentityAliasTableData,
       PrefetchHooks Function({bool serverId})
     >;
+typedef $$ParentMoveTableTableCreateCompanionBuilder =
+    ParentMoveTableCompanion Function({
+      required String parentType,
+      required String oldId,
+      required String songId,
+      required String targetId,
+      Value<int> rowid,
+    });
+typedef $$ParentMoveTableTableUpdateCompanionBuilder =
+    ParentMoveTableCompanion Function({
+      Value<String> parentType,
+      Value<String> oldId,
+      Value<String> songId,
+      Value<String> targetId,
+      Value<int> rowid,
+    });
+
+class $$ParentMoveTableTableFilterComposer
+    extends Composer<_$NavisDatabase, $ParentMoveTableTable> {
+  $$ParentMoveTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get parentType => $composableBuilder(
+    column: $table.parentType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oldId => $composableBuilder(
+    column: $table.oldId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ParentMoveTableTableOrderingComposer
+    extends Composer<_$NavisDatabase, $ParentMoveTableTable> {
+  $$ParentMoveTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get parentType => $composableBuilder(
+    column: $table.parentType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oldId => $composableBuilder(
+    column: $table.oldId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ParentMoveTableTableAnnotationComposer
+    extends Composer<_$NavisDatabase, $ParentMoveTableTable> {
+  $$ParentMoveTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get parentType => $composableBuilder(
+    column: $table.parentType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oldId =>
+      $composableBuilder(column: $table.oldId, builder: (column) => column);
+
+  GeneratedColumn<String> get songId =>
+      $composableBuilder(column: $table.songId, builder: (column) => column);
+
+  GeneratedColumn<String> get targetId =>
+      $composableBuilder(column: $table.targetId, builder: (column) => column);
+}
+
+class $$ParentMoveTableTableTableManager
+    extends
+        RootTableManager<
+          _$NavisDatabase,
+          $ParentMoveTableTable,
+          ParentMoveTableData,
+          $$ParentMoveTableTableFilterComposer,
+          $$ParentMoveTableTableOrderingComposer,
+          $$ParentMoveTableTableAnnotationComposer,
+          $$ParentMoveTableTableCreateCompanionBuilder,
+          $$ParentMoveTableTableUpdateCompanionBuilder,
+          (
+            ParentMoveTableData,
+            BaseReferences<
+              _$NavisDatabase,
+              $ParentMoveTableTable,
+              ParentMoveTableData
+            >,
+          ),
+          ParentMoveTableData,
+          PrefetchHooks Function()
+        > {
+  $$ParentMoveTableTableTableManager(
+    _$NavisDatabase db,
+    $ParentMoveTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ParentMoveTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ParentMoveTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ParentMoveTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> parentType = const Value.absent(),
+                Value<String> oldId = const Value.absent(),
+                Value<String> songId = const Value.absent(),
+                Value<String> targetId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ParentMoveTableCompanion(
+                parentType: parentType,
+                oldId: oldId,
+                songId: songId,
+                targetId: targetId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String parentType,
+                required String oldId,
+                required String songId,
+                required String targetId,
+                Value<int> rowid = const Value.absent(),
+              }) => ParentMoveTableCompanion.insert(
+                parentType: parentType,
+                oldId: oldId,
+                songId: songId,
+                targetId: targetId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ParentMoveTableTable, ParentMoveTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NavisDatabase,
+                    $ParentMoveTableTable,
+                    ParentMoveTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ParentMoveTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NavisDatabase,
+      $ParentMoveTableTable,
+      ParentMoveTableData,
+      $$ParentMoveTableTableFilterComposer,
+      $$ParentMoveTableTableOrderingComposer,
+      $$ParentMoveTableTableAnnotationComposer,
+      $$ParentMoveTableTableCreateCompanionBuilder,
+      $$ParentMoveTableTableUpdateCompanionBuilder,
+      (
+        ParentMoveTableData,
+        BaseReferences<
+          _$NavisDatabase,
+          $ParentMoveTableTable,
+          ParentMoveTableData
+        >,
+      ),
+      ParentMoveTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NavisDatabaseManager {
   final _$NavisDatabase _db;
@@ -61813,4 +62336,6 @@ class $NavisDatabaseManager {
         _db,
         _db.entityIdentityAliasTable,
       );
+  $$ParentMoveTableTableTableManager get parentMoveTable =>
+      $$ParentMoveTableTableTableManager(_db, _db.parentMoveTable);
 }

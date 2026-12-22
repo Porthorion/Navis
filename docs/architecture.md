@@ -460,6 +460,13 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   corrected retry to reuse its fully hydrated candidate. Promotion completes
   the durable broad work item in the same transaction, so a restart cannot
   repeat the catalog scan while independent auxiliary hydration is unfinished.
+- Schema v140 adds `parent_moves` (`from139To140`, table only). When a server
+  song write (`upsertSongs`, album reconciliation) moves a song off a liked or
+  rated album or artist, or one with a queued like or rating, the same
+  transaction records `(parent_type, old_id, song_id, target_id)`. A later move
+  updates the target, a return removes the row, listing an album again or
+  remapping the old id forgets it, and both sign-out modes clear the table.
+  Nothing reads it yet (#1454).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
   inserted or changed rows once, streams unseen-song anti-joins, applies an
