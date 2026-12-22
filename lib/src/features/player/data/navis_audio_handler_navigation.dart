@@ -199,13 +199,17 @@ extension _NavisNavigation on NavisAudioHandler {
       }
 
       Future<void> failNavigation(Object error, StackTrace stackTrace) async {
+        // The navigation's own "play" ends with it, before anything reads it:
+        // a restore or a later failed tap would start a paused player.
+        if (!wasWanted && _isCurrentTransportIntent(transportGeneration)) {
+          _latestExplicitTransportPlaying = false;
+        }
         final restore = farJumpRestore;
         if (restore != null) await _restoreQueueAfterFailedJump(restore);
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
         // A reload this navigation superseded left playback to it.
-        if (wasWanted &&
-            _requestedPlaying &&
+        if (_requestedPlaying &&
             _queueItems.isNotEmpty &&
             _isCurrentTransportIntent(transportGeneration) &&
             !_player.playing &&

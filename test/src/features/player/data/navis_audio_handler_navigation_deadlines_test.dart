@@ -6954,5 +6954,97 @@ void main() {
       expect(rebuilt.position, lessThan(const Duration(seconds: 2)));
       expect(rebuilt.appliedVolumes, everyElement(closeTo(0.5 * cut, 1e-9)));
     });
+
+    Future<(NavisAudioHandler, ControllableAudioPlayer, NavisDatabase)>
+    farQueue() async {
+      final (handler, player, _, db, _) = await started(
+        float: false,
+        gains: {'song-4': 0, 'song-5': -3},
+        ids: [for (var i = 0; i < 6; i++) 'song-$i'],
+        queueWindow: const NavisQueueWindow(
+          deferThreshold: 3,
+          ahead: 1,
+          lowWater: 0,
+          page: 1,
+          nearJump: 1,
+        ),
+      );
+      return (handler, player, db);
+    }
+
+    void expectOldSong(NavisAudioHandler handler) {
+      expect(handler.snapshot.currentSongId, 'song-0');
+      expect(active(handler).sourceIds.first, 'song-0');
+    }
+
+    for (final farJump in [false, true]) {
+      for (final taps in [
+        [4],
+        [5, 4],
+      ]) {
+        test('${taps.length} failed tap(s) leave a paused player paused'
+            '${farJump ? ' after a far jump' : ''}', () async {
+          final (handler, player, db) = await farQueue();
+          await handler.pause();
+          if (farJump) {
+            player.failLoadSongId = 'song-4';
+          } else {
+            await (db.delete(
+              db.songsTable,
+            )..where((t) => t.id.isIn(['song-4', 'song-5']))).go();
+          }
+          await Future.wait([
+            for (final index in taps) handler.playFromIndex(index),
+          ]);
+          await settle(handler);
+          expect(active(handler).isPlaying, isFalse);
+          expect(handler.playbackState.value.playing, isFalse);
+          expectOldSong(handler);
+        });
+      }
+    }
+
+    test('a second failed tap after a failed one stays paused', () async {
+      final (handler, _, db) = await farQueue();
+      await handler.pause();
+      await (db.delete(
+        db.songsTable,
+      )..where((t) => t.id.isIn(['song-4', 'song-5']))).go();
+      for (final index in [4, 5]) {
+        await handler.playFromIndex(index);
+        await settle(handler);
+        expect(active(handler).isPlaying, isFalse, reason: 'tap $index');
+      }
+    });
+
+    for (final (name, paused, during, plays) in [
+      ('a playing player resumes after', false, null, true),
+      ('Play pressed during', true, 'play', true),
+      ('Pause pressed during', false, 'pause', false),
+    ]) {
+      test('$name a failing far jump', () async {
+        final (handler, player, _) = await farQueue();
+        if (paused) await handler.pause();
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        player
+          ..gateNonEmptyLoadsOnly = true
+          ..blockedLoadError = StateError('load failed');
+        await handler.playFromIndex(4);
+        await entered.future;
+        final pressed = switch (during) {
+          'play' => handler.play(),
+          'pause' => handler.pause(),
+          _ => Future<void>.value(),
+        };
+        await pumpEventQueue();
+        load.complete();
+        await pressed;
+        await settle(handler);
+        expect(active(handler).isPlaying, plays);
+        expect(handler.playbackState.value.playing, plays);
+        expectOldSong(handler);
+      });
+    }
   });
 }
