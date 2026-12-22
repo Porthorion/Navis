@@ -3927,6 +3927,30 @@ void main() {
       await expectHeld(4);
     }, skip: !sqliteAvailable);
 
+    test('a library reset drops the closed review of a live album', () async {
+      await likedParentPromotion(likedAlbum: false, newAlbum: oldAgain);
+      // Back through an incremental run, which leaves a closed review.
+      await seedReview('removedFromLiked');
+      await database.customStatement(
+        "INSERT INTO play_history (song_id, played_at) VALUES ('song-old', 0)",
+      );
+      await database.libraryDao.clearLibraryData();
+      serve(unrelated);
+      await sync(LibrarySyncPlanKind.fullRepair);
+      await sync(LibrarySyncPlanKind.deltaReconcile);
+      await expectHeld(4);
+    }, skip: !sqliteAvailable);
+
+    test('an album kept for later stays so when it returns', () async {
+      await likedParentPromotion(
+        likedAlbum: false,
+        newAlbum: oldAgain,
+        seedExtra: () => seedReview('keptForLater'),
+      );
+      await sync(LibrarySyncPlanKind.fullRepair);
+      expect(await reviewRows(), ['album-old keptForLater']);
+    }, skip: !sqliteAvailable);
+
     for (final closed in ['removedFromLiked', 'keptForLater']) {
       test('a $closed album that stays gone is not listed again', () async {
         await likedParentPromotion(albumRating: 4, newAlbum: unrelated);

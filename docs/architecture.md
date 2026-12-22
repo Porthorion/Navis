@@ -10427,8 +10427,9 @@ contract.
   songs are never listed, and every remap deletes its own pending row.
   Before it holds stale rows, a promotion drops the closed album reviews
   (`expireClosedAlbumReviews`) of albums in its snapshot and of stale albums
-  still canonical, so a later loss is listed again; the review of an album
-  that stays gone stays closed.
+  still canonical, and a library reset drops those of albums that are not held,
+  so a later loss is listed again; the review of an album that stays gone, and
+  any "Keep for Later", stays.
   `autoResolveRecoveryReview` runs on every promotion and deletes pending rows
   (never a disposition, so an item that disappears again is listed again)
   whose id is live again (`missingFromCatalog` songs, and album and artist
