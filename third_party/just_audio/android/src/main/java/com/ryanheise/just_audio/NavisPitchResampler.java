@@ -20,9 +20,7 @@ import java.util.Map;
  * bounded cost per output frame), 256 phases with linear interpolation between them. There is no group
  * delay: output position maps 1:1 to input position, so {@link #getMediaDuration} is
  * {@code playout * ratio} in steady state (plus the held-back tail, see below). Output is rounded and
- * clamped to s16, never dithered, like {@link NavisEqualizerProcessor}. PCM_FLOAT input (#1428) runs the
- * same kernel in s16 units ({@code x * 32768}, exact) and leaves as {@code y / 32768}, unrounded and not
- * clamped (the equalizer after it clamps at unity), so the encoding in is the encoding out. The tables are built in
+ * clamped to s16, never dithered, like {@link NavisEqualizerProcessor}. The tables are built in
  * {@code onFlush} (never in {@code queueInput}) and kept per scale in a small LRU, so toggling between
  * recent ratios builds nothing.
  *
@@ -116,7 +114,6 @@ final class NavisPitchResampler extends BaseAudioProcessor {
     };
     private boolean prime; // fill the history with the first input frame at the next queueInput
     private int sampleRate, channels;
-    private boolean isFloat; // set in onFlush, like the sample rate: onConfigure may run before the old stream drains
     private float[] history = new float[0]; // interleaved s16 values of input frames [base, base + count)
     private float[] coefficients = new float[0], sums = new float[0];
     private long base, outIndex, outOrigin;
@@ -150,9 +147,7 @@ final class NavisPitchResampler extends BaseAudioProcessor {
 
     @Override
     protected AudioFormat onConfigure(AudioFormat input) throws UnhandledAudioFormatException {
-        if (input.encoding != C.ENCODING_PCM_16BIT && input.encoding != C.ENCODING_PCM_FLOAT) {
-            throw new UnhandledAudioFormatException(input);
-        }
+        if (input.encoding != C.ENCODING_PCM_16BIT) throw new UnhandledAudioFormatException(input);
         return input;
     }
 
@@ -174,10 +169,8 @@ final class NavisPitchResampler extends BaseAudioProcessor {
             kernel = kernels.get(scale);
             if (kernel == null) kernels.put(scale, kernel = new Kernel(scale));
         }
-        boolean nowFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT;
         if (inputAudioFormat.sampleRate != sampleRate || inputAudioFormat.channelCount != channels
-                || nowFloat != isFloat || history.length == 0) {
-            isFloat = nowFloat;
+                || history.length == 0) {
             sampleRate = inputAudioFormat.sampleRate;
             channels = Math.max(1, inputAudioFormat.channelCount);
             history = new float[(2 * MAX_HALF_WIDTH + BLOCK + 2) * channels];
@@ -213,25 +206,22 @@ final class NavisPitchResampler extends BaseAudioProcessor {
 
     @Override
     public void queueInput(ByteBuffer input) {
-        final int sampleBytes = isFloat ? 4 : 2;
-        int frames = input.remaining() / (sampleBytes * channels);
+        int frames = input.remaining() / (2 * channels);
         if (frames == 0 || kernel == null) return;
         if (prime) { // a start from silence would dip for hw frames: start from the first frame instead
             prime = false;
             int first = input.position();
             for (int c = 0; c < channels; c++) {
-                float v = isFloat ? input.getFloat(first + 4 * c) * 32768f : input.getShort(first + 2 * c);
+                float v = input.getShort(first + 2 * c);
                 for (int i = 0; i < MAX_HALF_WIDTH; i++) history[i * channels + c] = v;
             }
         }
         long bound = (long) Math.ceil((frames + count) / ratio) + 2;
-        ByteBuffer output = replaceOutputBuffer((int) Math.min(Integer.MAX_VALUE / 8, bound) * sampleBytes * channels);
+        ByteBuffer output = replaceOutputBuffer((int) Math.min(Integer.MAX_VALUE / 8, bound) * 2 * channels);
         while (frames > 0) {
             int block = Math.min(frames, BLOCK);
             int at = count * channels;
-            for (int i = 0; i < block * channels; i++) {
-                history[at + i] = isFloat ? input.getFloat() * 32768f : input.getShort();
-            }
+            for (int i = 0; i < block * channels; i++) history[at + i] = input.getShort();
             count += block;
             frames -= block;
             produce(output);
@@ -259,8 +249,7 @@ final class NavisPitchResampler extends BaseAudioProcessor {
                 for (int channel = 0; channel < ch; channel++) acc[channel] += c * hist[s + channel];
             }
             for (int channel = 0; channel < ch; channel++) {
-                if (isFloat) output.putFloat(acc[channel] / 32768f);
-                else output.putShort((short) Math.max(-32768, Math.min(32767, Math.round(acc[channel]))));
+                output.putShort((short) Math.max(-32768, Math.min(32767, Math.round(acc[channel]))));
             }
             outIndex++;
         }
