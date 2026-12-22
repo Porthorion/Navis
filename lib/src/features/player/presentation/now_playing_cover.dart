@@ -158,12 +158,11 @@ class _RadioCoverArt extends ConsumerWidget {
             height: artSize,
             fit: BoxFit.cover,
             feature: IntegrationFeature.radioNowPlaying,
-            fallbackBuilder: (context) =>
-                _radioPlaceholder(context, artSize, npRadius),
+            fallbackBuilder: (context) => _radioPlaceholder(artSize, npRadius),
           ),
         );
       }
-      return _radioPlaceholder(context, artSize, npRadius);
+      return _radioPlaceholder(artSize, npRadius);
     }
 
     final mq = MediaQuery.of(context).size;
@@ -181,32 +180,22 @@ class _RadioCoverArt extends ConsumerWidget {
           height: artSize,
           fit: BoxFit.cover,
           feature: IntegrationFeature.radioNowPlaying,
-          fallbackBuilder: (context) =>
-              _radioPlaceholder(context, artSize, npRadius),
+          fallbackBuilder: (context) => _radioPlaceholder(artSize, npRadius),
         ),
       );
     }
 
-    return _radioPlaceholder(context, artSize, npRadius);
+    return _radioPlaceholder(artSize, npRadius);
   }
 
-  Widget _radioPlaceholder(
-    BuildContext context,
-    double size,
-    BorderRadius borderRadius,
-  ) {
-    return Container(
+  /// The quiet tile a song without a cover shows, with a radio icon.
+  Widget _radioPlaceholder(double size, BorderRadius borderRadius) {
+    return CoverArtImage(
+      coverArtId: null,
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer,
-        borderRadius: borderRadius,
-      ),
-      child: Icon(
-        Icons.radio,
-        size: size * 0.4,
-        color: Theme.of(context).colorScheme.onPrimaryContainer,
-      ),
+      borderRadius: borderRadius,
+      placeholderIcon: Icons.radio,
     );
   }
 }
