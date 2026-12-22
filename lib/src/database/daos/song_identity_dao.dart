@@ -80,9 +80,6 @@ class MovedParent {
   /// The songs on record.
   final Set<String> songs = <String>{};
 
-  /// False while every row is settled: nothing to ask, nothing to protect.
-  bool active = false;
-
   /// Where the evidence says the songs went.
   final Set<String> recorded = <String>{};
 
@@ -263,10 +260,13 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   Future<void> clearParentMoves() => delete(parentMoveTable).go();
 
   /// Drops evidence whose old parent has nothing left to lose: not liked, not
-  /// a rated album, and no like or rating still queued for it.
-  Future<void> pruneParentMoves() async {
+  /// a rated album, and no like or rating still queued for it. With [only],
+  /// that parent's alone, without reading the rest of the table.
+  Future<void> pruneParentMoves({MovedParent? only}) async {
     await customUpdate(
-      'DELETE FROM parent_moves WHERE NOT EXISTS (SELECT 1 FROM '
+      'DELETE FROM parent_moves WHERE '
+      '${only == null ? '' : 'parent_type = ? AND old_id = ? AND '}'
+      'NOT EXISTS (SELECT 1 FROM '
       'star_sync_queue q WHERE q.item_type = parent_moves.parent_type '
       'AND q.item_id = parent_moves.old_id) '
       "AND NOT EXISTS (SELECT 1 FROM albums a WHERE parent_type = 'album' "
@@ -274,24 +274,32 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       'AND (a.starred IS NOT NULL OR a.user_rating IS NOT NULL)) '
       "AND NOT EXISTS (SELECT 1 FROM artists r WHERE parent_type = 'artist' "
       'AND r.id = old_id AND r.starred IS NOT NULL)',
+      variables: [
+        if (only != null) ...[
+          Variable<String>(only.type),
+          Variable<String>(only.oldId),
+        ],
+      ],
       updates: {parentMoveTable},
     );
   }
 
   /// The evidence grouped per old parent (or only for [only]), read against
   /// the `songs` rows as they are now. Parents whose rows are all settled are
-  /// left out.
+  /// not read: nothing to ask, nothing to protect.
   Future<List<MovedParent>> getMovedParents({MovedParent? only}) async {
     final rows = await customSelect(
-      'SELECT m.parent_type, m.old_id, m.song_id, m.target_id, m.settled, '
+      'SELECT m.parent_type, m.old_id, m.song_id, m.target_id, '
       "CASE m.parent_type WHEN 'album' THEN s.album_id "
       'ELSE s.artist_id END AS parent_id, '
       "(EXISTS (SELECT 1 FROM songs a WHERE m.parent_type = 'album' "
       'AND a.album_id = m.old_id) OR EXISTS (SELECT 1 FROM songs b '
       "WHERE m.parent_type = 'artist' AND b.artist_id = m.old_id)) "
       'AS songs_left '
-      'FROM parent_moves m LEFT JOIN songs s ON s.id = m.song_id'
-      '${only == null ? '' : ' WHERE m.parent_type = ? AND m.old_id = ?'}'
+      'FROM parent_moves m LEFT JOIN songs s ON s.id = m.song_id '
+      'WHERE (m.parent_type, m.old_id) IN (SELECT parent_type, old_id '
+      'FROM parent_moves WHERE settled = 0)'
+      '${only == null ? '' : ' AND m.parent_type = ? AND m.old_id = ?'}'
       // A fixed order: the same parent must read the same way twice.
       ' ORDER BY m.song_id',
       variables: [
@@ -312,7 +320,6 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         songsLeft: row.read<bool>('songs_left'),
       );
       parent.songs.add(row.read<String>('song_id'));
-      if (!row.read<bool>('settled')) parent.active = true;
       final target = row.read<String>('target_id');
       // No destination: the song counts as not moved.
       if (target.isEmpty) continue;
@@ -322,7 +329,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         parent.current[now] = (parent.current[now] ?? 0) + 1;
       }
     }
-    return parents.values.where((parent) => parent.active).toList();
+    return parents.values.toList();
   }
 
   /// Provisional candidates for identity reconciliation.

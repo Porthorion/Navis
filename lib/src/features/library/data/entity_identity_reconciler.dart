@@ -262,7 +262,7 @@ class EntityIdentityReconciler {
       try {
         await _database.transaction(() async {
           // Likes, writes and songs can have changed during the requests.
-          await identity.pruneParentMoves();
+          await identity.pruneParentMoves(only: parent);
           final now = await identity.getMovedParents(only: parent);
           if (now.isEmpty || _confirmId(now.single) != confirmId) return;
           final verdict = await _judgeMove(now.single, next.songCount);

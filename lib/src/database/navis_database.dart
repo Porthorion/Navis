@@ -2652,6 +2652,11 @@ FROM scrobble_queue;
       'CREATE INDEX IF NOT EXISTS idx_parent_moves_song '
       'ON parent_moves(song_id);',
     );
+    // Only the parents with a row awake are ever read.
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_parent_moves_awake '
+      'ON parent_moves(parent_type, old_id) WHERE settled = 0;',
+    );
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_starred_absence_candidates_server '
       'ON starred_absence_candidates(server_id, entity_type, last_observed_at);',
