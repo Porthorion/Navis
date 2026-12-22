@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
         type: ChangelogEntryType.fix,
       ),

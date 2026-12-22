@@ -4703,6 +4703,76 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('139 to 140 parent moves', () {
+    test('upgrading only adds the table and keeps likes', () async {
+      final directory = await Directory.systemTemp.createTemp('navis_v140_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement(
+        'INSERT INTO albums (id, name, starred, user_rating, song_count) '
+        "VALUES ('a', 'A', 1, 4, 7), ('n', 'N', NULL, NULL, NULL)",
+      );
+      await seed.customStatement(
+        'INSERT INTO star_sync_queue '
+        '(item_id, item_type, action, operation, queued_at) '
+        "VALUES ('a', 'album', 'star', 'star', 1)",
+      );
+      await seed.customStatement('DROP TABLE parent_moves');
+      await seed.customStatement(
+        'ALTER TABLE albums DROP COLUMN max_song_count',
+      );
+      await seed.customStatement('PRAGMA user_version = 139');
+      await seed.close();
+
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      expect(await db.select(db.parentMoveTable).get(), isEmpty);
+      final album = (await db.libraryDao.getAlbumById('a'))!;
+      expect(album.starred, isNotNull);
+      expect(album.userRating, 4);
+      expect(
+        [
+          for (final row
+              in await db
+                  .customSelect(
+                    'SELECT max_song_count AS n FROM albums ORDER BY id',
+                  )
+                  .get())
+            row.read<int?>('n'),
+        ],
+        [7, null],
+      );
+      expect(await db.starSyncDao.getPendingActions(), hasLength(1));
+      expect(
+        await db
+            .customSelect(
+              "SELECT 1 FROM sqlite_master WHERE name = 'idx_parent_moves_song'",
+            )
+            .get(),
+        hasLength(1),
+      );
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(140));
+      await db.customStatement(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        "VALUES ('album', 'a', 's', 'b')",
+      );
+      expect(
+        (await db.customSelect('SELECT settled FROM parent_moves').getSingle())
+            .read<int>('settled'),
+        0,
+      );
+      // Re-running is harmless.
+      await db.from139To140(Migrator(db));
+    });
+  }, skip: !sqliteAvailable);
+
   group('138 to 139 lyrics follow seeking', () {
     Future<File> fixture138({bool dropColumn = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v139_');
