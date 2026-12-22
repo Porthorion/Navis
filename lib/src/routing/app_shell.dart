@@ -369,7 +369,7 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
-  /// Slides the bar away or back; at once under reduced motion.
+  /// Hides or shows the bar; at once under reduced motion.
   void _setNavHidden(bool hidden) {
     final target = hidden ? 1.0 : 0.0;
     if (_navHide.value == target && !_navHide.isAnimating) return;
@@ -3017,7 +3017,6 @@ class _AppShellState extends ConsumerState<AppShell>
                                                     dockGeometry.slotHeight,
                                                 navRow: mergedNavRow,
                                                 bottom: navInset - mergedNavRow,
-                                                slide: navInset,
                                                 presence: _dockPresence,
                                                 tuck: _navHide,
                                                 side: dockGeometry.side,
@@ -3521,6 +3520,9 @@ class _AppShellState extends ConsumerState<AppShell>
                           progress: _playerSheetProgress,
                           enabled: showPlayer,
                           scrollHide: navStyle == null ? null : _navHide,
+                          // Merged: the capsule closes over the bar, which
+                          // therefore stays put.
+                          scrollSlides: !mergedObject,
                           // Merged: the object's surface is the capsule, so
                           // the bar paints no card of its own.
                           child: MiniDockSeam(
@@ -3530,6 +3532,7 @@ class _AppShellState extends ConsumerState<AppShell>
                               shape: ref.watch(miniPlayerArtShapeProvider),
                               labels: navLabels,
                               merged: mergedObject,
+                              collapse: mergedObject ? _navHide : null,
                               selectedIndex: selectedIndex,
                               onSelected: onDestinationSelected,
                               destinations: <NavigationDestination>[

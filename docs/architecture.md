@@ -3013,7 +3013,10 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   (`_navHide`, 200 ms, instant under `MotionPolicy.reduceMotion`) that
   `_BottomNavReveal` merges with the player sheet progress and
   `ExpandablePlayerSheet.bottomInsetGiven` uses to drop the collapsed mini
-  player to the gesture floor. A location change (tab, push, pop), expanding the
+  player to the gesture floor. Only the Docked bar slides down on scroll. The
+  Floating bar stays put and fades while its capsule closes into its own bottom
+  edge (`ShellNavBar.collapse` clips it), so no icon or label paints outside the
+  capsule. A location change (tab, push, pop), expanding the
   player, the setting going off and reaching the page top show the bar again.
   Android 3-button navigation (#1406): the system bar is transparent, so under
   every phone bar the shell paints a page-colour band
@@ -3039,7 +3042,8 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   holds with nothing playing, where the surface is the nav-only capsule. The shell
   owns `_dockPresence` (0..1, written by `_SlideUpPlayerTransition`) and the page
   slot, veil and notices follow it. Hide on Scroll (`_navHide`) tucks the nav row and
-  keeps the player row at the object's bottom; the keyboard hides the whole object;
+  keeps the player row at the object's bottom (with nothing playing the capsule
+  collapses to nothing where it is); the keyboard hides the whole object;
   Reduce Motion makes arrival, departure and tuck instant. Tablet and desktop keep
   the split bar and strip.
 - **Lyric line while seeking (#1422, schema 138).** The synced lyric line at

@@ -17,6 +17,7 @@ class ShellNavBar extends StatelessWidget {
     required this.shape,
     this.labels = 'labels',
     this.merged = false,
+    this.collapse,
     required this.selectedIndex,
     required this.destinations,
     required this.onSelected,
@@ -35,6 +36,10 @@ class ShellNavBar extends StatelessWidget {
 
   /// Drawn as the nav row of the merged object (see [navBarGeometry]).
   final bool merged;
+
+  /// Floating bar only, Hide on Scroll: 0 whole, 1 gone. The capsule's top edge
+  /// comes down to its bottom edge and clips the still icons on the way.
+  final Animation<double>? collapse;
   final int selectedIndex;
   final List<NavigationDestination> destinations;
   final ValueChanged<int> onSelected;
@@ -82,6 +87,33 @@ class ShellNavBar extends StatelessWidget {
     );
     if (style == NavBarStyle.docked) return bar;
     final padding = MediaQuery.paddingOf(context);
+    Widget capsule = MiniDockCard(
+      radius: navCapsuleRadius(shape, geometry.barHeight),
+      // The floating bar clears the system inset itself, not the bar inside.
+      child: MediaQuery.removePadding(
+        context: context,
+        removeBottom: true,
+        removeLeft: true,
+        removeRight: true,
+        child: Theme(
+          data: Theme.of(context).copyWith(
+            navigationBarTheme: NavigationBarTheme.of(context).copyWith(
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+            ),
+          ),
+          child: bar,
+        ),
+      ),
+    );
+    if (collapse case final collapse?) {
+      capsule = ClipRect(
+        key: const ValueKey<String>('navCollapseClip'),
+        clipper: _CollapseClipper(collapse),
+        child: capsule,
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(
         geometry.side + padding.left,
@@ -89,28 +121,23 @@ class ShellNavBar extends StatelessWidget {
         geometry.side + padding.right,
         geometry.bottomClear + padding.bottom,
       ),
-      child: MiniDockCard(
-        radius: navCapsuleRadius(shape, geometry.barHeight),
-        // The floating bar clears the system inset itself, not the bar inside.
-        child: MediaQuery.removePadding(
-          context: context,
-          removeBottom: true,
-          removeLeft: true,
-          removeRight: true,
-          child: Theme(
-            data: Theme.of(context).copyWith(
-              navigationBarTheme: NavigationBarTheme.of(context).copyWith(
-                backgroundColor: Colors.transparent,
-                surfaceTintColor: Colors.transparent,
-                elevation: 0,
-              ),
-            ),
-            child: bar,
-          ),
-        ),
-      ),
+      child: capsule,
     );
   }
+}
+
+/// What is left of the capsule [hidden] of the way into its bottom edge.
+class _CollapseClipper extends CustomClipper<Rect> {
+  _CollapseClipper(this.hidden) : super(reclip: hidden);
+
+  final Animation<double> hidden;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, size.height * hidden.value, size.width, size.height);
+
+  @override
+  bool shouldReclip(_CollapseClipper old) => old.hidden != hidden;
 }
 
 /// The icon with a dot under it: Icon Only's mark of the current page.

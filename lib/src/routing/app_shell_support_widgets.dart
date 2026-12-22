@@ -149,6 +149,7 @@ class _BottomNavReveal extends StatelessWidget {
     required this.enabled,
     required this.child,
     this.scrollHide,
+    this.scrollSlides = true,
   });
 
   /// Player sheet progress, 0 collapsed to 1 expanded.
@@ -161,6 +162,10 @@ class _BottomNavReveal extends StatelessWidget {
   /// Hide on Scroll, 0 shown to 1 hidden: slides and fades the bar like the
   /// sheet does. Null where the bar never hides on scroll.
   final Animation<double>? scrollHide;
+
+  /// False for the Floating bar, which only fades here: its capsule clips it
+  /// (`ShellNavBar.collapse`), so no icon leaves the capsule.
+  final bool scrollSlides;
 
   @override
   Widget build(BuildContext context) {
@@ -179,6 +184,7 @@ class _BottomNavReveal extends StatelessWidget {
             : 0.0;
         final scrolled = scroll?.value ?? 0.0;
         final hidden = keyboard ? 1.0 : math.max(sheet, scrolled);
+        final slid = scrollSlides || keyboard ? hidden : sheet;
         final covered =
             keyboard || (enabled && progress.value > 0) || scrolled > 0;
         return IgnorePointer(
@@ -188,7 +194,7 @@ class _BottomNavReveal extends StatelessWidget {
             child: Opacity(
               opacity: 1 - hidden,
               child: FractionalTranslation(
-                translation: Offset(0, hidden),
+                translation: Offset(0, slid),
                 child: bar,
               ),
             ),
@@ -611,13 +617,12 @@ class _DockVeil extends StatelessWidget {
       builder: (context, _) {
         final p = presence.value;
         final h = tuck?.value ?? 0;
-        // The tuck folds the nav row away under the player band; with nothing
-        // playing the whole capsule slides down instead, like the bar.
+        // The tuck folds the nav row away under the player band.
         return _placed(
           context,
           height * p,
-          navRow * (1 - h * p),
-          bottomOffset - navRow * h * p - bottomOffset * h * (1 - p),
+          navRow * (1 - h),
+          bottomOffset - navRow * h,
           p,
         );
       },
@@ -731,14 +736,13 @@ class _DockVeil extends StatelessWidget {
 ///
 /// Motion: the player row grows with [presence] (0 nav only, 1 playing); Hide
 /// on Scroll ([tuck], 0 shown to 1 tucked) folds the nav row away so the player
-/// row rests where the bar was, or, with nothing playing, slides the whole
-/// capsule down by [slide] dp like the bar.
+/// row rests where the bar was; with nothing playing the capsule collapses into
+/// its own bottom edge.
 class _MergedDockSurface extends StatelessWidget {
   const new({
     required this.playerRow,
     required this.navRow,
     required this.bottom,
-    required this.slide,
     required this.side,
     required this.radius,
     required this.separation,
@@ -753,8 +757,6 @@ class _MergedDockSurface extends StatelessWidget {
   /// Gap under the object: the capsule's clear and the system inset.
   final double bottom;
 
-  /// How far the capsule slides down when it leaves with nothing playing.
-  final double slide;
   final double side;
   final double radius;
 
@@ -772,13 +774,13 @@ class _MergedDockSurface extends StatelessWidget {
         final p = presence.value;
         final h = tuck.value;
         final player = playerRow * p;
-        final height = player + navRow * (1 - h * p);
+        final height = player + navRow * (1 - h);
         final r = math.min(radius, height / 2);
         final both = math.min(p, 1 - h);
         return Positioned(
           left: side,
           right: side + rightSystemInsetFor(context),
-          bottom: bottom - slide * h * (1 - p),
+          bottom: bottom,
           height: height,
           child: ExcludeSemantics(
             child: IgnorePointer(

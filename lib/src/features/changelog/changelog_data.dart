@@ -262,6 +262,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'With Hide on Scroll on, the Floating bar now closes into itself: its icons stay put and fade inside the shrinking bar instead of sliding down the screen.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The Docked mini player is back in Settings > Appearance > Layout, next to Floating and Compact: a full-width strip sitting right on the navigation bar. It goes with the Docked Nav Bar; with the Floating bar it is greyed out, and Floating and Compact stay available. With Hide on Scroll the strip and the page slide down together with the bar.',
         type: ChangelogEntryType.improvement,
       ),
@@ -350,7 +354,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
-        'Nav Bar Style in Settings > Appearance > Layout gives the phone bottom bar three looks: Icon Only, Slim Bar and the new Floating Capsule, which is the default and floats over the page. Hide on Scroll slides the bar away as you scroll down and back as you scroll up, and the mini player drops to the bottom edge with it. The bar and mini player also step aside while the keyboard is up. Mini Player Art Shape is now Floating Shape and shapes the capsule too. Docked and Docked Compact mini players are retired and become Floating and Compact.',
+        'Nav Bar Style in Settings > Appearance > Layout gives the phone bottom bar three looks: Icon Only, Slim Bar and the new Floating Capsule, which is the default and floats over the page. Hide on Scroll hides the bar as you scroll down and brings it back as you scroll up, and the mini player drops to the bottom edge with it. The bar and mini player also step aside while the keyboard is up. Mini Player Art Shape is now Floating Shape and shapes the capsule too. Docked and Docked Compact mini players are retired and become Floating and Compact.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
