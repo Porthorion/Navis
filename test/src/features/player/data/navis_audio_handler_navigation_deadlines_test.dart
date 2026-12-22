@@ -8817,6 +8817,63 @@ void main() {
           },
         );
       }
+
+      test('a playing station is not reloaded after a failed tap', () async {
+        final (handler, player, _, db, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await station(handler, live);
+        await calm(handler);
+        final attempt = await tapSong(handler, db);
+        final loads = player.sourceLoads;
+        failSave(handler, attempt);
+        await calm(handler);
+        expect(player.sourceLoads, loads);
+      });
+
+      test('Pause during an accepted song load keeps it loading', () async {
+        final (handler, _, gate, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        hold(gate, 'song-2');
+        final loading = handler.replaceQueue([
+          'song-2',
+          'song-3',
+        ], expandMatchFlows: false);
+        await gate.entered!.future;
+        await pumpEventQueue();
+        expect(handler.snapshot.isLoading, isTrue);
+        await handler.pause();
+        expect(handler.snapshot.isLoading, isTrue);
+        gate.release!.complete();
+        await loading;
+        await calm(handler);
+      });
+
+      test(
+        'Pause while a station loads over a saved tap keeps it loading',
+        () async {
+          final (handler, _, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await tapSong(handler, db);
+          final player = active(handler);
+          final gate = Completer<void>();
+          player
+            ..loadEntered = Completer<void>()
+            ..loadGate = gate;
+          final starting = station(handler, live);
+          await player.loadEntered!.future;
+          await handler.pause();
+          expect(handler.snapshot.isLoading, isTrue);
+          gate.complete();
+          await starting;
+          await calm(handler);
+        },
+      );
     });
   });
 }
