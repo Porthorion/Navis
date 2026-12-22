@@ -1501,13 +1501,13 @@ abstract class AppLocalizations {
   /// No description provided for @androidAutoLoadError.
   ///
   /// In en, this message translates to:
-  /// **'Could Not Load Android Auto Settings'**
+  /// **'Android Auto settings could not be loaded.'**
   String get androidAutoLoadError;
 
   /// No description provided for @androidAutoSaveError.
   ///
   /// In en, this message translates to:
-  /// **'Could not save the Android Auto setting'**
+  /// **'Android Auto settings could not be saved.'**
   String get androidAutoSaveError;
 
   /// No description provided for @settingsSearchKeywordsLibraryPages.

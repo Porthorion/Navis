@@ -812,10 +812,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get androidAutoKeepOneRow => 'Keep at least one row on';
 
   @override
-  String get androidAutoLoadError => 'Could Not Load Android Auto Settings';
+  String get androidAutoLoadError =>
+      'Android Auto settings could not be loaded.';
 
   @override
-  String get androidAutoSaveError => 'Could not save the Android Auto setting';
+  String get androidAutoSaveError =>
+      'Android Auto settings could not be saved.';
 
   @override
   String get settingsSearchKeywordsLibraryPages =>

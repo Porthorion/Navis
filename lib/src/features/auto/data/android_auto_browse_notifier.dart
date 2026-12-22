@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:navis/src/features/auto/data/auto_media_id.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:rxdart/rxdart.dart';
 
 /// Owns Android Auto browse invalidations for the parents Navis exposes.
@@ -36,7 +37,14 @@ class AndroidAutoBrowseNotifier {
   /// Refreshes the parents when the stored Android Auto layout changes.
   void followLayout(Stream<String?> layout) {
     // The first value is the one the car already browses.
-    _layout = layout.distinct().skip(1).listen((_) => notifyParentsChanged());
+    _layout = layout
+        .distinct()
+        .skip(1)
+        .listen(
+          (_) => notifyParentsChanged(),
+          onError: (Object error) =>
+              AppLogger.warning('Android Auto layout watch failed: $error'),
+        );
   }
 
   StreamSubscription<String?>? _layout;

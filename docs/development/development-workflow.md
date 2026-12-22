@@ -1487,7 +1487,7 @@ autosave), and requires Scrobbling to keep its Integrations value and the three
 seeded settings to survive both writes and a clean restart. The authenticated
 clone-only `GET/POST /v1/presentation/playback-settings` endpoint accepts
 exactly one `toggle`, `scrobble`, `fastSeeking`, `lyricWhileSeeking`, `lyricFollowSeeking` or `largeSeekTime`, which
-invokes the production switch's own callback; it returns only Scrobbling, Fast Seeking, Lyric While Seeking, Lyrics Follow Seeking, Large Seek Time, unmetered-only
+invokes the production switch's own callback; it returns only Scrobbling, Fast Seeking, Lyric While Seeking, Lyrics Follow Seeking, Large Seek Time, the read-only Android Auto layout, unmetered-only
 sync, ListenBrainz token validity, whether an account name is stored (never the
 name), and the persisted desktop volume. Primary certification rejects both
 methods. The scenario also requires that neither the desktop volume write nor

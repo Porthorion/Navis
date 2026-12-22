@@ -81,56 +81,42 @@ class AndroidAutoSettingsScreen extends ConsumerWidget {
     Widget heading(String title) =>
         AppearanceHeading(title: title, level: AppearanceHeadingLevel.section);
 
-    return SettingsPageWidth(
-      child: DockInsetBuilder(
-        builder: (context, dockInset) => ListView(
-          scrollCacheExtent: const ScrollCacheExtent.pixels(20000),
-          padding: EdgeInsets.only(
-            top: NavisSpace.xs,
-            bottom: NavisSpace.xxl + dockInset,
-          ),
-          children: <Widget>[
-            heading(l10n.androidAutoTabsHeading),
-            SettingsReorderList<String>(
-              order: layout.tabs,
-              rowKey: (id) => ValueKey<String>('android-auto-tab-$id'),
-              onReorder: (order) => unawaited(
-                _write(context, ref, (current) => current.withTabs(order)),
-              ),
-              row: (context, id) {
-                final locked = layout.isLocked(id);
-                return (
-                  title: Text(label(id)),
-                  subtitle: locked ? Text(l10n.androidAutoKeepOneTab) : null,
-                  value: layout.shows(id),
-                  onChanged: locked
-                      ? null
-                      : (shown) => unawaited(
-                          _write(
-                            context,
-                            ref,
-                            (current) => current.withShown(id, shown: shown),
-                          ),
-                        ),
-                  highlighted: false,
-                );
-              },
+    return SettingsFocusScope(
+      focus: focus,
+      child: SettingsPageWidth(
+        child: DockInsetBuilder(
+          builder: (context, dockInset) => ListView(
+            scrollCacheExtent: focus != null
+                ? const ScrollCacheExtent.pixels(20000)
+                : null,
+            padding: EdgeInsets.only(
+              top: NavisSpace.xs,
+              bottom: NavisSpace.xxl + dockInset,
             ),
-            for (final tab in layout.tabs)
-              if (AndroidAutoLayout.rows[tab] case final rows?) ...<Widget>[
-                heading(label(tab)),
-                for (final id in rows)
-                  NavisSwitchListTile(
-                    key: ValueKey<String>('android-auto-row-$id'),
-                    contentPadding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: NavisSpace.md,
+            children: <Widget>[
+              heading(l10n.androidAutoTabsHeading),
+              SettingsReorderList<String>(
+                order: layout.tabs,
+                rowKey: (id) => ValueKey<String>('android-auto-tab-$id'),
+                onReorder: (order) => unawaited(
+                  _write(context, ref, (current) => current.withTabs(order)),
+                ),
+                row: (context, id) {
+                  final locked = layout.isLocked(id);
+                  final theme = Theme.of(context);
+                  return (
+                    // Dimmed when off, like a Library page.
+                    title: Text(
+                      label(id),
+                      style: layout.shows(id)
+                          ? null
+                          : theme.textTheme.bodyLarge?.copyWith(
+                              color: theme.colorScheme.onSurface.withAlpha(100),
+                            ),
                     ),
-                    title: Text(label(id)),
-                    subtitle: layout.shows(tab) && layout.isLocked(id)
-                        ? Text(l10n.androidAutoKeepOneRow)
-                        : null,
+                    subtitle: locked ? Text(l10n.androidAutoKeepOneTab) : null,
                     value: layout.shows(id),
-                    onChanged: !layout.shows(tab) || layout.isLocked(id)
+                    onChanged: locked
                         ? null
                         : (shown) => unawaited(
                             _write(
@@ -139,9 +125,38 @@ class AndroidAutoSettingsScreen extends ConsumerWidget {
                               (current) => current.withShown(id, shown: shown),
                             ),
                           ),
-                  ),
-              ],
-          ],
+                    highlighted: false,
+                  );
+                },
+              ),
+              for (final tab in layout.tabs)
+                if (AndroidAutoLayout.rows[tab] case final rows?) ...<Widget>[
+                  heading(label(tab)),
+                  for (final id in rows)
+                    NavisSwitchListTile(
+                      key: ValueKey<String>('android-auto-row-$id'),
+                      contentPadding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: NavisSpace.md,
+                      ),
+                      title: Text(label(id)),
+                      subtitle: layout.shows(tab) && layout.isLocked(id)
+                          ? Text(l10n.androidAutoKeepOneRow)
+                          : null,
+                      value: layout.shows(id),
+                      onChanged: !layout.shows(tab) || layout.isLocked(id)
+                          ? null
+                          : (shown) => unawaited(
+                              _write(
+                                context,
+                                ref,
+                                (current) =>
+                                    current.withShown(id, shown: shown),
+                              ),
+                            ),
+                    ),
+                ],
+            ],
+          ),
         ),
       ),
     );
