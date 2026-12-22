@@ -181,15 +181,8 @@ ramp) and `navis_tap_formats_test.c` (the format slots with a fake pitch unit,
 including concurrent pipelines, the boost and the layout checks the tap glue uses to
 pass an unsupported format or buffer list unchanged; under ThreadSanitizer too on macOS).
 
-The Android processor accepts 16-bit and float PCM and outputs the encoding it
-receives (float output is clamped at |x| > 1; the raw native state map carries
-`encoding`, but `EqualizerStateMessage` and `tool/android_equalizer_diagnostics.py` do not read it). Android decodes to float PCM and the vendored `NavisAudioSink` runs Sonic, the pitch stage and
-this processor on it, so a 24-bit source keeps its low bits through the EQ (#1428). If the platform refuses float
-output the sink falls back to 16-bit by itself, silently for the rest of the process; an error that still escapes makes
-the handler rebuild the player once with `floatOutput: false` in the equalizer map (EQ kept, no notice), and only a
-second failure takes the EQ off.
-Coefficients and filter history use doubles internally; this is not a
-bit-perfect high-resolution path.
+The Android processor currently receives 16-bit PCM. Coefficients and filter
+history use doubles internally; this is not a bit-perfect high-resolution path.
 A physical Android listening check remains release validation. Emulator results
 do not establish Bluetooth, Android Auto/car, OEM offload, or physical-device
 latency behavior. Automatic device association is a later feature, not an

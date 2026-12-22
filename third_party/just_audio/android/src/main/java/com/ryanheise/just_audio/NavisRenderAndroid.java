@@ -18,7 +18,7 @@ import androidx.media3.common.ParserException;
 import androidx.media3.common.util.MediaFormatUtil;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.inspector.MediaExtractorCompat;
+import androidx.media3.exoplayer.MediaExtractorCompat;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
@@ -161,13 +161,11 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
     }
 
     private static final class AndroidSamples implements NavisCodecSource.Samples {
-        private final Context ctx;
         private final MediaExtractorCompat ex;
         private final PcmSource.Info info = new PcmSource.Info();
         private Format format;
 
         AndroidSamples(Context ctx, NavisTrackRenderer.Request req, NavisIoGuard guard) throws IOException {
-            this.ctx = ctx;
             DefaultExtractorsFactory factory = new DefaultExtractorsFactory();
             factory.setConstantBitrateSeekingEnabled(true); // what local passes with no options
             ex = new MediaExtractorCompat(factory, guard.wrap(new DefaultDataSource.Factory(ctx, httpFactory(req))));
@@ -214,7 +212,7 @@ final class NavisRenderAndroid implements MethodChannel.MethodCallHandler {
         NavisCodecSource.Codec createCodec(PcmSource.Info i) throws IOException {
             List<MediaCodecInfo> infos;
             try {
-                infos = MediaCodecUtil.getDecoderInfosSortedByFormatSupport(ctx,
+                infos = MediaCodecUtil.getDecoderInfosSortedByFormatSupport(
                         MediaCodecUtil.getDecoderInfosSoftMatch(MediaCodecSelector.DEFAULT, format, false, false), format);
             } catch (MediaCodecUtil.DecoderQueryException e) {
                 throw new NavisTrackRenderer.RenderFailure("codec", e.toString());

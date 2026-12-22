@@ -362,7 +362,7 @@ class JustAudioReplayGainBoostTest {
     }
 
     @Test fun theRendererNotesTheStreamBeforeSuperFiresTheOffsetEvent() {
-        // In Media3 1.4.1 (and 1.11.2) super.onStreamChanged can fire onOutputStreamOffsetUsChanged at once (first
+        // In Media3 1.4.1 super.onStreamChanged can fire onOutputStreamOffsetUsChanged at once (first
         // song, skips). The key must already be recorded, or the skip keeps the outgoing gain. Here
         // super fails on the bare instance, so only a note made BEFORE super survives.
         val p = playingA()
@@ -463,7 +463,7 @@ class JustAudioReplayGainBoostTest {
         put(renderer, "processor", p.raw)
         val reset = rendererClass.declaredMethods.first { it.name == "onPositionReset" }.apply { isAccessible = true }
         try {
-            reset.invoke(renderer, 0L, false, false)
+            reset.invoke(renderer, 0L, false)
         } catch (expected: InvocationTargetException) {
             // super cannot run without a real renderer
         }

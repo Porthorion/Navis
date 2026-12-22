@@ -6969,10 +6969,6 @@ Downloads also yield to a loading song: `downloadServiceProvider` listens to
 most 15 seconds once per track, and the pump restarts when loading ends or the
 bound passes. Running workers continue and live radio never holds downloads;
 the permanent download → rolling cache → stream order is unchanged.
-Android plays through a vendored copy of Media3's `DefaultAudioSink` (`NavisAudioSink`, #1428): ExoPlayer decodes to
-float PCM and the Navis chain (Sonic, pitch, EQ) runs on it; a refused float output falls back to 16-bit natively
-and, if an error escapes, `_rebuildPlayerWithoutFloatOutput` rebuilds once (EQ kept) before the EQ-off rebuild.
-See `third_party/just_audio/NAVIS_CHANGES.md`.
 Native just_audio error fields and legacy stream errors share one recovery
 path; repeated native error data is deduplicated. Android captures ExoPlayer's
 current position before publishing an error and switching to idle, so recovery
@@ -7781,7 +7777,7 @@ Desktop volume follows a parallel local-settings path:
    - Android: `NavisEqualizerProcessor` multiplies each frame by the gain of
      the queue entry its samples belong to (`EqualizerDsp.GainRamp`, 20 ms
      ramps, cuts allowed, +12 dB max) after the EQ bank and before the 16-bit
-     (or, for float input, full-scale) clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
+     clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
      entry's source-id tag in `onStreamChanged` and marks the sample boundary in
      `onOutputStreamOffsetUsChanged`; the key becomes current at the first
      flush after that event (at once if no input is queued), and a flush with no new key (a seek) keeps the
@@ -8201,7 +8197,7 @@ advancing.
 On Android, the vendored progressive source uses a
 `DefaultLoadErrorHandlingPolicy` override: an HTTP response with no sized
 request, valid `Content-Length`, or sized `Content-Range` returns
-`C.TIME_UNSET` from `getRetryDelayMsFor`. Media3 (checked on 1.4.1, not re-checked on 1.11.2) otherwise treats a
+`C.TIME_UNSET` from `getRetryDelayMsFor`. Media3 1.4.1 otherwise treats a
 progressive stream with unknown length and duration as live, retries from byte
 zero and replays the song (or the previous `timeOffset`). A fatal error reaches
 the existing handler recovery instead. Response headers come from

@@ -921,7 +921,6 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   /// A native failure, kept until the next load as on Android.
   int? errorCode;
-  String errorText = 'Source error';
 
   /// Loads succeed and then fail at once, as a stream that drops.
   bool failAfterLoad = false;
@@ -935,17 +934,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   /// How many more Plays fail that way after the current one; the song's
   /// loads keep succeeding until the last.
   int failOnPlayRepeats = 0;
-  Object? loadErrorAfterApply;
-
-  /// More loads that fail with [loadErrorAfterApply] after the current one.
-  int loadErrorAfterApplyRepeats = 0;
-
-  /// Loads that failed with [loadErrorAfterApply] so far.
-  int loadErrorsThrown = 0;
-
-  /// A [PlayerException] load error also reaches the event stream first, as
-  /// native reports a failed sink (#1428).
-  bool loadErrorEmitsEvent = false;
+  StateError? loadErrorAfterApply;
 
   @override
   PlaybackEvent get playbackEvent => PlaybackEvent(
@@ -958,7 +947,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     duration: duration,
     currentIndex: index,
     errorCode: errorCode,
-    errorMessage: errorCode == null ? null : errorText,
+    errorMessage: errorCode == null ? null : 'Source error',
   );
 
   @override
@@ -1554,18 +1543,8 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     // A reload after a failure reports its error-free state, as native does.
     if (clearedError && errorCode == null) playbackEvents.add(playbackEvent);
     if (loadErrorAfterApply case final error?) {
-      loadErrorsThrown++;
-      if (loadErrorAfterApplyRepeats > 0) {
-        loadErrorAfterApplyRepeats--;
-      } else {
-        loadErrorAfterApply = null;
-      }
+      loadErrorAfterApply = null;
       state = ProcessingState.idle;
-      if (loadErrorEmitsEvent && error is PlayerException) {
-        errorCode = error.code;
-        errorText = error.message ?? "";
-        playbackEvents.add(playbackEvent);
-      }
       throw error;
     }
     return const Duration(minutes: 3);
