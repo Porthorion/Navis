@@ -3789,6 +3789,706 @@ void main() {
       expect(review.single.oldId, 'artist-old');
     }, skip: !sqliteAvailable);
 
+    // #1454: songs keep their id while their album or artist gets a new one.
+    group('relinking moved parents (incremental)', () {
+      const incremental = LibrarySyncPlanKind.deltaReconcile;
+      const fullRepair = LibrarySyncPlanKind.fullRepair;
+      final likedAt = DateTime.utc(2026, 9, 5);
+
+      Album album(
+        String id,
+        String name,
+        List<String> songs, {
+        String artist = 'ar',
+        bool liked = false,
+        int? rating,
+      }) => Album(
+        id: id,
+        name: name,
+        artistId: artist,
+        artist: artist,
+        year: 2001,
+        songCount: songs.length,
+        duration: 100 * songs.length,
+        starred: liked ? likedAt : null,
+        userRating: rating,
+        songs: [
+          for (final song in songs)
+            Song(
+              id: song,
+              title: song,
+              album: name,
+              albumId: id,
+              artistId: artist,
+              artist: artist,
+              duration: 100,
+            ),
+        ],
+      );
+
+      final fillers = [
+        for (var i = 1; i <= 30; i++)
+          album('fill-$i', 'F$i', ['fs-$i'], artist: 'fa-$i'),
+      ];
+
+      /// Publishes [albums] plus the fillers as the whole server catalog.
+      void server(
+        List<Album> albums, {
+        Set<String> gone = const {},
+        List<Album> likedAlbums = const [],
+        List<Artist> likedArtists = const [],
+      }) {
+        final all = [...albums, ...fillers];
+        final bare = [for (final a in all) a.copyWith(songs: const <Song>[])];
+        final starred = {for (final a in likedArtists) a.id: a.starred};
+        final artists = [
+          for (final id in {for (final a in all) a.artistId!})
+            Artist(
+              starred: starred[id],
+              id: id,
+              name: 'N $id',
+              albumCount: bare.where((a) => a.artistId == id).length,
+            ),
+        ];
+        api.fastPathPages[0] = bare;
+        api.albumDetails
+          ..clear()
+          ..addAll({for (final a in all) a.id: a});
+        api.artists
+          ..clear()
+          ..addAll(artists);
+        api.artistDetails
+          ..clear()
+          ..addAll({
+            for (final a in artists)
+              a.id: a.copyWith(
+                albums: bare.where((b) => b.artistId == a.id).toList(),
+              ),
+          });
+        api.notFoundAlbumIds
+          ..clear()
+          ..addAll(gone);
+        api.notFoundArtistIds
+          ..clear()
+          ..addAll(gone);
+        api.albumErrors.clear();
+        api.artistErrors.clear();
+        api.indexes = Indexes(
+          lastModified: DateTime.now(),
+          indexes: [IndexesIndex(name: 'A', artists: artists)],
+        );
+        api.starredContent = StarredContent(
+          albums: likedAlbums,
+          artists: likedArtists,
+        );
+      }
+
+      Future<LibrarySyncState> run(LibrarySyncPlanKind kind) {
+        api.calls.clear();
+        return engine.executeSyncPlan(syncPlanForTest(kind));
+      }
+
+      Future<void> starredSyncs([int count = 3]) async {
+        for (var i = 0; i < count; i++) {
+          await engine.executeSyncPlan(
+            syncPlanForTest(
+              LibrarySyncPlanKind.targetedHydration,
+              target: const LibrarySyncTarget.starred(),
+            ),
+          );
+        }
+      }
+
+      /// Album `old` by `ar` with two songs, synced.
+      Future<void> seed({
+        bool likeAlbum = true,
+        bool likeArtist = false,
+        int? rating,
+        List<String> songs = const ['s1', 's2'],
+      }) async {
+        await saveSession();
+        final old = album(
+          'old',
+          'Name',
+          songs,
+          liked: likeAlbum,
+          rating: rating,
+        );
+        server(
+          [old],
+          likedAlbums: [if (likeAlbum) old.copyWith(songs: const [])],
+          likedArtists: [
+            if (likeArtist) Artist(id: 'ar', name: 'N ar', starred: likedAt),
+          ],
+        );
+        await run(fullRepair);
+      }
+
+      /// The server replaced `old` with [albums], but the check of the old id
+      /// failed: the evidence waits.
+      Future<void> interrupt(List<Album> albums) async {
+        server(albums);
+        api.albumErrors['old'] = const SubsonicConnectionException('down');
+        await run(incremental);
+      }
+
+      Future<bool> albumLiked(String id) async =>
+          (await database.libraryDao.getAlbumById(id))?.starred != null;
+      Future<bool> artistLiked(String id) async =>
+          (await database.libraryDao.getArtistById(id))?.starred != null;
+      Future<Set<String>> queued() async => {
+        for (final a in await database.starSyncDao.getPendingActions())
+          '${a.itemType}:${a.itemId}:${a.operation}:${a.action}',
+      };
+      Future<List<String>> review() async => [
+        for (final row
+            in await database.select(database.libraryRecoveryReviewTable).get())
+          if (row.entityType != 'song') row.oldId,
+      ];
+      Future<Set<String>> relinks() async => {
+        for (final row
+            in await database.select(database.entityIdentityAliasTable).get())
+          if (row.entityType != 'song') '${row.oldId}>${row.newId}',
+      };
+      Future<int> evidence() async =>
+          (await database.songIdentityDao.getParentMoves()).length;
+      List<String> checks() => [
+        for (final call in api.calls)
+          if (call == 'getAlbum:old') call,
+      ];
+
+      test('a renamed album is carried once, the artist stays', () async {
+        await seed(likeArtist: true);
+        server(
+          [
+            album('new', 'Name (Deluxe)', ['s1', 's2']),
+          ],
+          gone: {'old'},
+          likedArtists: [Artist(id: 'ar', name: 'N ar', starred: likedAt)],
+        );
+        await run(incremental);
+        expect(await relinks(), {'old>new'});
+        expect(await albumLiked('new'), isTrue);
+        expect(await database.libraryDao.getAlbumById('old'), isNull);
+        expect(await queued(), {'album:new:star:star'});
+        expect(await artistLiked('ar'), isTrue);
+        expect(await review(), isEmpty);
+        expect(await evidence(), 0);
+
+        await run(incremental);
+        expect(checks(), isEmpty);
+        expect(api.calls, isNot(contains('getAlbum:new')));
+      });
+
+      test('an artist with the same folded name is carried', () async {
+        await seed(likeAlbum: false, likeArtist: true);
+        server(
+          [
+            album('old', 'Name', ['s1', 's2'], artist: 'Ar'),
+          ],
+          gone: {'ar'},
+        );
+        await run(incremental);
+        expect(await artistLiked('Ar'), isTrue);
+        expect(await database.libraryDao.getArtistById('ar'), isNull);
+        expect(await queued(), {'artist:Ar:star:star'});
+      });
+
+      test('a rating alone is carried and queued', () async {
+        await seed(likeAlbum: false, rating: 4);
+        server(
+          [
+            album('new', 'Name', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect((await database.libraryDao.getAlbumById('new'))!.userRating, 4);
+        expect(await queued(), {'album:new:rating:4'});
+      });
+
+      test('a merge into an album of about the same size carries', () async {
+        await seed();
+        server(
+          [
+            album('new', 'Name', ['s1', 's2', 'n1']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await relinks(), {'old>new'});
+      });
+
+      test('a pending unlike and rating on the old id win', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2'], liked: true),
+        ]);
+        await database.starSyncDao.setStarred(
+          itemId: 'old',
+          itemType: 'album',
+          liked: false,
+        );
+        await database.starSyncDao.setRating(
+          itemId: 'old',
+          itemType: 'album',
+          rating: 5,
+        );
+        server(
+          [
+            album('new', 'Name', ['s1', 's2'], liked: true),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await albumLiked('new'), isFalse);
+        expect(await queued(), {'album:new:star:unstar', 'album:new:rating:5'});
+      });
+
+      test('a playlist that rewrote one song first changes nothing', () async {
+        await seed();
+        server(
+          [
+            album('new', 'Renamed', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        api.playlistDetails['p'] = Playlist(
+          id: 'p',
+          name: 'P',
+          songCount: 1,
+          entries: [
+            album('new', 'Renamed', ['s1']).songs.single,
+          ],
+        );
+        await engine.hydratePlaylist('p');
+        await run(incremental);
+        expect(await relinks(), {'old>new'});
+        expect(await albumLiked('new'), isTrue);
+      });
+
+      test('a waiting like survives starred syncs, then relinks', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name (Deluxe)', ['s1', 's2']),
+        ]);
+        await starredSyncs();
+        expect(await albumLiked('old'), isTrue);
+
+        server(
+          [
+            album('new', 'Name (Deluxe)', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await albumLiked('new'), isTrue);
+        expect(await database.libraryDao.getAlbumById('old'), isNull);
+      });
+
+      test('a full sync keeps the evidence for the next check', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name (Deluxe)', ['s1', 's2']),
+        ]);
+        server(
+          [
+            album('new', 'Name (Deluxe)', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        await run(fullRepair);
+        expect(await albumLiked('old'), isTrue);
+        expect(await review(), ['old']);
+        expect(await evidence(), 2);
+
+        await run(incremental);
+        expect(await relinks(), {'old>new'});
+        expect(await albumLiked('new'), isTrue);
+        expect(await review(), isEmpty);
+      });
+
+      test('an unlike of the new album while it waits is kept', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        await database.starSyncDao.setStarred(
+          itemId: 'new',
+          itemType: 'album',
+          liked: true,
+        );
+        await database.starSyncDao.setStarred(
+          itemId: 'new',
+          itemType: 'album',
+          liked: false,
+        );
+        for (final action in await database.starSyncDao.getPendingActions()) {
+          await database.starSyncDao.removeAction(action.id);
+        }
+        server(
+          [
+            album('new', 'Name', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await albumLiked('new'), isFalse);
+        expect(await queued(), isEmpty);
+      });
+
+      test('a split is reviewed once and keeps the like', () async {
+        await seed();
+        server(
+          [
+            album('x', 'Name', ['s1']),
+            album('y', 'Name', ['s2']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await review(), ['old']);
+        expect(await evidence(), 0);
+        await starredSyncs();
+        expect(await albumLiked('old'), isTrue);
+        await run(incremental);
+        expect(checks(), isEmpty);
+        expect(await review(), ['old']);
+        expect(await queued(), isEmpty);
+        expect(await relinks(), isEmpty);
+        await run(fullRepair);
+        expect(await albumLiked('old'), isTrue);
+        expect(await review(), ['old']);
+      });
+
+      test('a split over two runs is reviewed', () async {
+        await seed();
+        await interrupt([
+          album('x', 'Name', ['s1']),
+        ]);
+        server(
+          [
+            album('x', 'Name', ['s1']),
+            album('y', 'Name', ['s2']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        expect(await review(), ['old']);
+        expect(await albumLiked('old'), isTrue);
+      });
+
+      test('a much larger album of another name is reviewed', () async {
+        await seed();
+        server(
+          [
+            album('new', 'Other', ['s1', 's2', 'n1', 'n2', 'n3']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        expect(await review(), ['old']);
+      });
+
+      test('half moved and half deleted ends in review', () async {
+        await seed();
+        server(
+          [
+            album('x', 'Else', ['s1', 'n1']),
+          ],
+          gone: {'old'},
+        );
+        await run(incremental);
+        await run(fullRepair);
+        expect(await relinks(), isEmpty);
+        expect(await albumLiked('x'), isFalse);
+        expect(await review(), ['old']);
+      });
+
+      test(
+        'a rated split album is listed until a full sync drops it',
+        () async {
+          await seed(likeAlbum: false, rating: 4);
+          server(
+            [
+              album('x', 'Name', ['s1']),
+              album('y', 'Name', ['s2']),
+            ],
+            gone: {'old'},
+          );
+          await run(incremental);
+          expect(await evidence(), 0);
+          expect(await review(), ['old']);
+          await run(fullRepair);
+          expect(await database.libraryDao.getAlbumById('old'), isNull);
+          expect(await review(), isEmpty);
+        },
+      );
+
+      test('one song moved away: no check, a later unlike clears', () async {
+        await seed();
+        final old = album('old', 'Name', ['s1'], liked: true);
+        server(
+          [
+            old,
+            album('x', 'Name', ['s2']),
+          ],
+          likedAlbums: [old.copyWith(songs: const [])],
+        );
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        server([
+          album('old', 'Name', ['s1']),
+          album('x', 'Name', ['s2']),
+        ]);
+        await starredSyncs(2);
+        expect(await albumLiked('old'), isFalse);
+      });
+
+      test('an old id reused for other songs is left alone', () async {
+        await seed();
+        server([
+          album('new', 'Name', ['s1', 's2']),
+          album('old', 'Other', ['n1', 'n2']),
+        ]);
+        await run(incremental);
+        expect(await relinks(), isEmpty);
+        expect(await queued(), isEmpty);
+        expect(await database.libraryDao.getAlbumById('old'), isNotNull);
+      });
+
+      test('the like never lands on a target the songs left again', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        server(
+          [
+            album('new', 'Name', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        final gate = api.albumGates['old'] = Completer<void>();
+        final running = run(incremental);
+        while (!api.calls.contains('getAlbum:old')) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        await database.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(id: 'newer', name: 'Name'),
+        ]);
+        await database.songIdentityDao.remapAlbumIdentity(
+          oldAlbumId: 'new',
+          canonicalAlbumId: 'newer',
+          matchReason: 'manualReview',
+        );
+        gate.complete();
+        await running;
+        expect(await relinks(), {'new>newer'});
+        expect(await albumLiked('old'), isTrue);
+        expect(await evidence(), 2);
+      });
+
+      test('a proxy that 404s everything changes nothing', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        server(
+          [
+            album('new', 'Name', ['s1', 's2']),
+          ],
+          gone: {'old', 'new'},
+        );
+        await run(incremental);
+        expect(checks(), ['getAlbum:old']);
+        expect(await relinks(), isEmpty);
+        expect(await review(), isEmpty);
+        expect(await albumLiked('old'), isTrue);
+        expect(await evidence(), 2);
+      });
+
+      for (final (left, sent) in const [(0, 0), (1, 0), (2, 0), (3, 2)]) {
+        test('$left requests left send $sent checks', () async {
+          await seed();
+          await interrupt([
+            album('new', 'Name', ['s1', 's2']),
+          ]);
+          SyncRequestScope scope(int maxRequests) => SyncRequestScope(
+            allowedEndpoints: {
+              'getIndexes',
+              'getArtists',
+              'getArtist',
+              'getAlbum',
+              'getAlbumListPage',
+              'getNewestAlbumList2',
+            },
+            maxRequests: maxRequests,
+            maxNewestPages: 0,
+            maxAlbumHydrations: 0,
+            maxResponseBytes: null,
+            maxTotalBytes: null,
+            maxConcurrency: 1,
+            maxDuration: const Duration(seconds: 30),
+            canRequest: () => true,
+          );
+          // The same run again, to count what the sync itself asks for: the
+          // failing old-id check is the one request on top.
+          server([
+            album('new', 'Name', ['s1', 's2']),
+          ]);
+          api.albumErrors['old'] = const SubsonicConnectionException('down');
+          final probe = scope(1000);
+          await probe.run(() => run(incremental));
+          expect(checks(), ['getAlbum:old']);
+          final own = probe.logicalRequests.values.fold(0, (a, b) => a + b) - 1;
+
+          server(
+            [
+              album('new', 'Name', ['s1', 's2']),
+            ],
+            gone: {'old'},
+          );
+          final limited = scope(own + left);
+          await limited.run(() => run(incremental));
+          expect(limited.stopped, isNull);
+          expect(
+            api.calls.where((c) => c == 'getAlbum:old' || c == 'getAlbum:new'),
+            hasLength(sent),
+          );
+          expect(await albumLiked(sent == 2 ? 'new' : 'old'), isTrue);
+        });
+      }
+
+      for (final queuedUnlike in [true, false]) {
+        test('a like removed during the check '
+            '(queued: $queuedUnlike) is not carried', () async {
+          await seed();
+          await interrupt([
+            album('new', 'Name', ['s1', 's2']),
+          ]);
+          server(
+            [
+              album('new', 'Name', ['s1', 's2']),
+            ],
+            gone: {'old'},
+          );
+          final gate = api.albumGates['old'] = Completer<void>();
+          final running = run(incremental);
+          while (!api.calls.contains('getAlbum:old')) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+          if (queuedUnlike) {
+            await database.starSyncDao.setStarred(
+              itemId: 'old',
+              itemType: 'album',
+              liked: false,
+            );
+          } else {
+            await database.starSyncDao.clearSongLikesLocally([
+              'old',
+            ], itemType: 'album');
+          }
+          gate.complete();
+          await running;
+          expect(await albumLiked('new'), isFalse);
+          expect(
+            await queued(),
+            queuedUnlike ? {'album:new:star:unstar'} : isEmpty,
+          );
+        });
+      }
+
+      test('a cancel during the check is not swallowed', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        server(
+          [
+            album('new', 'Name', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        final gate = api.albumGates['old'] = Completer<void>();
+        final running = run(incremental);
+        while (!api.calls.contains('getAlbum:old')) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        engine.cancelSync();
+        gate.complete();
+        expect((await running).status, LibrarySyncStatus.cancelled);
+        expect(await evidence(), 2);
+        expect(await albumLiked('old'), isTrue);
+      });
+
+      test('a time budget stop during the check is not a cancel', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        server(
+          [
+            album('new', 'Name', ['s1', 's2']),
+          ],
+          gone: {'old'},
+        );
+        api.notFoundAlbumIds.remove('old');
+        api.albumErrors['old'] = const SyncCancelledException();
+        final gate = api.albumGates['old'] = Completer<void>();
+        final scope = SyncRequestScope(
+          allowedEndpoints: {
+            'getIndexes',
+            'getArtists',
+            'getArtist',
+            'getAlbum',
+            'getAlbumListPage',
+            'getNewestAlbumList2',
+          },
+          maxRequests: 1000,
+          maxNewestPages: 0,
+          maxAlbumHydrations: 0,
+          maxResponseBytes: null,
+          maxTotalBytes: null,
+          maxConcurrency: 1,
+          maxDuration: const Duration(seconds: 2),
+          canRequest: () => true,
+          onStop: engine.cancelSync,
+        );
+        final running = scope.run(() => run(incremental));
+        while (scope.stopped == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(api.calls, contains('getAlbum:old'));
+        gate.complete();
+        expect((await running).status, LibrarySyncStatus.succeeded);
+        expect(await evidence(), 2);
+        expect(await albumLiked('old'), isTrue);
+      });
+
+      test('one failing check does not hold back the others', () async {
+        await seed(likeArtist: true);
+        await interrupt([
+          album('new', 'Name', ['s1', 's2'], artist: 'Ar'),
+        ]);
+        server(
+          [
+            album('new', 'Name', ['s1', 's2'], artist: 'Ar'),
+          ],
+          gone: {'old', 'ar'},
+        );
+        api.albumErrors['old'] = const SubsonicGenericException(
+          message: 'Busy',
+          code: 500,
+        );
+        api.notFoundAlbumIds.remove('old');
+        await run(incremental);
+        expect(await artistLiked('Ar'), isTrue);
+        expect(await albumLiked('old'), isTrue);
+      });
+    });
+
     // Star reconciliation (#716): only rows held in Unavailable Items keep a
     // like the server cannot list; other provisional rows follow the server.
     Future<void> heldAlbum({String disposition = 'pending'}) async {

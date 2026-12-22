@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Variable;
 import 'package:navis/src/database/daos/song_identity_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
@@ -111,11 +112,11 @@ class EntityIdentityReconciler {
       fullCoverage: (oldId, targetId) {
         // Every song of the old album relinked into the target and the sizes
         // agree: strong enough to override a name difference.
-        final count = provisionalAlbumsById[oldId]?.songCount;
-        final target = candidateAlbumsById[targetId]?.songCount;
-        if (count == null || count < 2 || target == null) return false;
-        return (mappedAlbumSongs[oldId]?.length ?? 0) == count &&
-            (target - count).abs() <= 2;
+        return _coversWholeAlbum(
+          moved: mappedAlbumSongs[oldId]?.length ?? 0,
+          oldCount: provisionalAlbumsById[oldId]?.songCount,
+          newCount: candidateAlbumsById[targetId]?.songCount,
+        );
       },
       refine: (decisions) => _foldedNameTier(
         decisions,
@@ -197,6 +198,201 @@ class EntityIdentityReconciler {
     summary.reviewCount += artistReviews;
 
     return summary;
+  }
+
+  /// Every stored song of the old album is on the target and the sizes agree.
+  static bool _coversWholeAlbum({
+    required int moved,
+    required int? oldCount,
+    required int? newCount,
+  }) =>
+      oldCount != null &&
+      oldCount >= 2 &&
+      newCount != null &&
+      moved == oldCount &&
+      (newCount - oldCount).abs() <= 2;
+
+  /// Moves likes and ratings off old albums and artists whose songs
+  /// incremental sync rewrote onto a new id (`parent_moves`), once the server
+  /// confirms the old id is gone. Evidence that names no single replacement
+  /// puts a liked old row into Unavailable Items instead.
+  ///
+  /// [canStart] says whether a [type] still has budget for both requests.
+  /// [ask] is true when the server answers for an id, false when it says not
+  /// found, and null when it could not be asked; it throws only on a sync
+  /// cancel.
+  Future<void> relinkMovedParents({
+    required int serverId,
+    required bool Function(String type) canStart,
+    required Future<bool?> Function(String type, String id) ask,
+  }) async {
+    final identity = _database.songIdentityDao;
+    await identity.pruneParentMoves();
+    // Shuffled so one parent that keeps failing cannot use up a small budget
+    // on every run.
+    final parents = await identity.getMovedParents()
+      ..shuffle();
+    for (final parent in parents) {
+      final verdict = await _judgeMove(parent);
+      if (verdict == null || !canStart(parent.type)) continue;
+      final old = await ask(parent.type, parent.oldId);
+      if (old == null) continue;
+      if (old) {
+        await identity.forgetParentMoves(parent.type, [parent.oldId]);
+        continue;
+      }
+      // A proxy's 404 reads as "not found" too, so a live replacement has to
+      // answer in the same run.
+      if (await ask(parent.type, verdict.confirmId) != true) continue;
+      try {
+        await _database.transaction(() async {
+          // Likes, writes and songs can have changed during the requests.
+          await identity.pruneParentMoves();
+          final now = await identity.getMovedParents(only: parent);
+          if (now.isEmpty) return;
+          final again = await _judgeMove(now.single);
+          if (again == null || again.target != verdict.target) return;
+          final target = again.target;
+          if (target == null) {
+            await _reviewMovedParent(serverId, now.single);
+          } else if (parent.type == 'album') {
+            await identity.remapAlbumIdentity(
+              oldAlbumId: parent.oldId,
+              canonicalAlbumId: target,
+              matchReason: 'songsMoved',
+            );
+          } else {
+            await identity.remapArtistIdentity(
+              oldArtistId: parent.oldId,
+              canonicalArtistId: target,
+              matchReason: 'songsMoved',
+            );
+          }
+        });
+      } on Object catch (error) {
+        AppLogger.warning(
+          'Relink of moved ${parent.type} ${parent.oldId} postponed: $error',
+        );
+      }
+    }
+  }
+
+  /// Null while there is nothing to decide yet. Otherwise the replacement
+  /// (null: the evidence names none) and the id that must answer.
+  Future<({String? target, String confirmId})?> _judgeMove(
+    MovedParent parent,
+  ) async {
+    if (parent.songsLeft) return null;
+    final undecidable = (
+      target: null,
+      confirmId: parent.current.keys.firstOrNull ?? parent.recorded.first,
+    );
+    if (parent.recorded.length != 1) return undecidable;
+    final target = parent.recorded.single;
+    // Some of the songs moved on again: the recorded target proves nothing.
+    if (parent.current.keys.any((id) => id != target)) return undecidable;
+    final moved = parent.current[target] ?? 0;
+    final bool proven;
+    if (parent.type == 'album') {
+      final old = await _database.libraryDao.getAlbumById(parent.oldId);
+      final next = await _database.libraryDao.getAlbumById(target);
+      if (old == null ||
+          next == null ||
+          next.isProvisional ||
+          next.isExternal) {
+        return null;
+      }
+      final count = old.songCount;
+      proven = _namesCompatible(old.name, next.name)
+          ? count != null && count > 0 && moved * 2 > count
+          : _coversWholeAlbum(
+              moved: moved,
+              oldCount: count,
+              newCount: next.songCount,
+            );
+    } else {
+      final old = await _database.libraryDao.getArtistById(parent.oldId);
+      final next = await _database.libraryDao.getArtistById(target);
+      if (old == null ||
+          next == null ||
+          next.isProvisional ||
+          next.isExternal) {
+        return null;
+      }
+      proven = moved > 0 && _namesCompatible(old.name, next.name);
+    }
+    return proven ? (target: target, confirmId: target) : undecidable;
+  }
+
+  /// The old id is gone and no replacement is proven. A liked or rated row is
+  /// listed in Unavailable Items; a liked one turns provisional, which keeps
+  /// its like until the user decides (a provisional row without a like would
+  /// be garbage collected, rating and all). A queued action alone has nothing
+  /// to review. Either way the evidence is done.
+  Future<void> _reviewMovedParent(int serverId, MovedParent parent) async {
+    final String? name;
+    final String? subtitle;
+    final bool liked;
+    final bool listable;
+    if (parent.type == 'album') {
+      final row = await _database.libraryDao.getAlbumById(parent.oldId);
+      name = row?.name;
+      subtitle = row?.artistName;
+      liked = row != null && row.starred != null && !row.isExternal;
+      listable = row != null && await _albumNeedsReview(row);
+    } else {
+      final row = await _database.libraryDao.getArtistById(parent.oldId);
+      name = row?.name;
+      subtitle = null;
+      liked = row != null && row.starred != null && !row.isExternal;
+      listable = row != null && await _artistNeedsReview(row);
+    }
+    if (liked) {
+      final table = parent.type == 'album' ? 'albums' : 'artists';
+      await _database.customUpdate(
+        'UPDATE $table SET is_provisional = 1 WHERE id = ?',
+        variables: [Variable<String>(parent.oldId)],
+        updates: {
+          parent.type == 'album'
+              ? _database.albumsTable
+              : _database.artistsTable,
+        },
+      );
+    }
+    if (listable) {
+      // A row a full sync or the user already listed stays as it is.
+      final listed = await _database
+          .customSelect(
+            'SELECT 1 FROM library_recovery_review WHERE server_id = ? '
+            'AND entity_type = ? AND old_id = ?',
+            variables: [
+              Variable<int>(serverId),
+              Variable<String>(parent.type),
+              Variable<String>(parent.oldId),
+            ],
+          )
+          .get();
+      if (listed.isEmpty) {
+        await _database.librarySyncDao.recordRecoveryReview(
+          serverId: serverId,
+          entityType: parent.type,
+          oldId: parent.oldId,
+          savedTitle: name,
+          savedSubtitle: subtitle,
+          reason: 'missingFromCatalog',
+          candidateJson: jsonEncode(<String, Object?>{
+            'candidateIds': {
+              ...parent.current.keys,
+              ...parent.recorded,
+            }.toList(),
+            'matchReason': 'songsMoved',
+          }),
+        );
+      }
+    }
+    await _database.songIdentityDao.forgetParentMoves(parent.type, [
+      parent.oldId,
+    ]);
   }
 
   Future<(Map<String, String>, int, int)> _reconcileKind<T>({

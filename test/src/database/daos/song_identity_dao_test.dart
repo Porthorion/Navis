@@ -1817,6 +1817,54 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  test('parent evidence outlives the like only while a write is queued, and '
+      'reads where the songs are now', () async {
+    await database.libraryDao.upsertAlbums([
+      for (final id in ['queued', 'plain'])
+        AlbumsTableCompanion.insert(
+          id: id,
+          name: id,
+          starred: Value(DateTime.utc(2026)),
+        ),
+    ]);
+    await database.libraryDao.upsertAlbums([
+      for (final id in ['next-queued', 'next-plain', 'later'])
+        AlbumsTableCompanion.insert(id: id, name: id),
+    ]);
+    await database.libraryDao.upsertSongs([
+      for (final id in ['queued', 'plain'])
+        SongsTableCompanion.insert(
+          id: 'song-$id',
+          title: id,
+          albumId: Value(id),
+        ),
+    ]);
+    await database.libraryDao.upsertSongs([
+      for (final id in ['queued', 'plain'])
+        SongsTableCompanion.insert(
+          id: 'song-$id',
+          title: id,
+          albumId: Value('next-$id'),
+        ),
+    ]);
+    await database.starSyncDao.setStarred(
+      itemId: 'queued',
+      itemType: 'album',
+      liked: false,
+    );
+    await database.customStatement('UPDATE albums SET starred = NULL');
+    await database.customStatement(
+      "UPDATE songs SET album_id = 'later' WHERE id = 'song-queued'",
+    );
+
+    await database.songIdentityDao.pruneParentMoves();
+    final parent = (await database.songIdentityDao.getMovedParents()).single;
+    expect(parent.oldId, 'queued');
+    expect(parent.songsLeft, isFalse);
+    expect(parent.recorded, {'next-queued'});
+    expect(parent.current, {'later': 1});
+  });
 }
 
 Future<int> _count(NavisDatabase database, String table, String songId) async {

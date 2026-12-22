@@ -466,7 +466,7 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   transaction records `(parent_type, old_id, song_id, target_id)`. A later move
   updates the target, a return removes the row, listing an album again or
   remapping the old id forgets it, and both sign-out modes clear the table.
-  Nothing reads it yet (#1454).
+  Incremental runs relink from it; see "Album/artist relinking" (#1454).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
   inserted or changed rows once, streams unseen-song anti-joins, applies an
@@ -10248,6 +10248,25 @@ contract.
   collected while it is liked.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
+  Incremental runs never see a complete candidate snapshot, so
+  `relinkMovedParents` works from `parent_moves` instead, after every
+  successful run that did not promote (a full sync leaves the evidence). It
+  first drops evidence whose old row is no longer liked, rated or queued. A
+  parent is decided only once no song is left on the old id: there must be one
+  recorded target, no recorded song now elsewhere, a live target row, and
+  either an equal folded name (for albums with more than half of the stored
+  song count moved) or, albums only, the `membershipFullCoverage` size rule.
+  The old id must answer not-found and then the replacement must answer in the
+  same run (a proxy's 404 looks like not-found); an old id that answers drops
+  its evidence. A transaction re-checks and calls
+  `remapAlbumIdentity`/`remapArtistIdentity`. A split or unproven move instead
+  lists a liked or rated old row with a `missingFromCatalog` review and drops
+  the evidence; a liked one also turns provisional, so the review holds the
+  like from then on. A queued action alone is just dropped. Requests stay
+  within the run's remaining budget (two per parent plus a free slot for a
+  transport retry, order shuffled); what does not fit, or
+  cannot be asked, waits. Starred sync does not clear a like whose evidence is
+  waiting and has no song left, unless the server lists where the songs went.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed

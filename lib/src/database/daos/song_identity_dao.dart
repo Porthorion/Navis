@@ -64,6 +64,22 @@ class ProvisionalGarbageCollectionResult {
   final int artists;
 }
 
+/// A liked or rated parent that songs moved away from (`parent_moves`).
+class MovedParent {
+  new({required this.type, required this.oldId, required this.songsLeft});
+
+  /// 'album' or 'artist'.
+  final String type;
+  final String oldId;
+  final bool songsLeft;
+
+  /// Where the evidence says the songs went.
+  final Set<String> recorded = <String>{};
+
+  /// Where the recorded songs are now, with how many are on each.
+  final Map<String, int> current = <String, int>{};
+}
+
 @DriftAccessor(
   tables: [
     ArtistsTable,
@@ -173,6 +189,61 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   }
 
   Future<void> clearParentMoves() => delete(parentMoveTable).go();
+
+  /// Drops evidence whose old parent has nothing left to lose: not liked, not
+  /// a rated album, and no like or rating still queued for it.
+  Future<void> pruneParentMoves() async {
+    await customUpdate(
+      'DELETE FROM parent_moves WHERE NOT EXISTS (SELECT 1 FROM '
+      'star_sync_queue q WHERE q.item_type = parent_moves.parent_type '
+      'AND q.item_id = parent_moves.old_id) '
+      "AND NOT EXISTS (SELECT 1 FROM albums a WHERE parent_type = 'album' "
+      'AND a.id = old_id '
+      'AND (a.starred IS NOT NULL OR a.user_rating IS NOT NULL)) '
+      "AND NOT EXISTS (SELECT 1 FROM artists r WHERE parent_type = 'artist' "
+      'AND r.id = old_id AND r.starred IS NOT NULL)',
+      updates: {parentMoveTable},
+    );
+  }
+
+  /// The evidence grouped per old parent (or only for [only]), read against
+  /// the `songs` rows as they are now.
+  Future<List<MovedParent>> getMovedParents({MovedParent? only}) async {
+    final rows = await customSelect(
+      'SELECT m.parent_type, m.old_id, m.target_id, '
+      "CASE m.parent_type WHEN 'album' THEN s.album_id "
+      'ELSE s.artist_id END AS parent_id, '
+      "(EXISTS (SELECT 1 FROM songs a WHERE m.parent_type = 'album' "
+      'AND a.album_id = m.old_id) OR EXISTS (SELECT 1 FROM songs b '
+      "WHERE m.parent_type = 'artist' AND b.artist_id = m.old_id)) "
+      'AS songs_left '
+      'FROM parent_moves m LEFT JOIN songs s ON s.id = m.song_id'
+      '${only == null ? '' : ' WHERE m.parent_type = ? AND m.old_id = ?'}',
+      variables: [
+        if (only != null) ...[
+          Variable<String>(only.type),
+          Variable<String>(only.oldId),
+        ],
+      ],
+      readsFrom: {parentMoveTable, songsTable},
+    ).get();
+    final parents = <(String, String), MovedParent>{};
+    for (final row in rows) {
+      final type = row.read<String>('parent_type');
+      final oldId = row.read<String>('old_id');
+      final parent = parents[(type, oldId)] ??= MovedParent(
+        type: type,
+        oldId: oldId,
+        songsLeft: row.read<bool>('songs_left'),
+      );
+      parent.recorded.add(row.read<String>('target_id'));
+      final now = row.readNullable<String>('parent_id');
+      if (now != null && now != oldId) {
+        parent.current[now] = (parent.current[now] ?? 0) + 1;
+      }
+    }
+    return parents.values.toList();
+  }
 
   /// Provisional candidates for identity reconciliation.
   ///

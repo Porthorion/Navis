@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -1726,6 +1727,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
+      // A promotion reconciles parents from its own complete snapshot and
+      // leaves the evidence for a later incremental run.
+      if (state.mode != LibrarySyncMode.forceFull) {
+        await _relinkMovedParents(serverConfig.id!, metrics);
+      }
+
       // Songs were written or promoted: rebuild the derived genre index now
       // so the first Genres page read does not pay for it. Readers repair it
       // on demand too, and a failure is logged, not thrown.
@@ -1984,6 +1991,71 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
   }
 
+  /// Whether the run's budget still allows [checks] detail requests for a
+  /// [type]; asking past it would stop the whole run.
+  bool _canCheckMovedParent(String type, int checks) {
+    final scope = SyncRequestScope.current;
+    if (scope == null) return true;
+    final endpoint = type == 'album' ? 'getAlbum' : 'getArtist';
+    final bytes = scope.maxTotalBytes;
+    if (scope.stopped != null ||
+        !scope.canRequest() ||
+        !scope.allowedEndpoints.contains(endpoint) ||
+        (bytes != null && scope.byteCount >= bytes)) {
+      return false;
+    }
+    final used = math.max(
+      scope.requestCount,
+      scope.logicalRequests.values.fold(0, (a, b) => a + b),
+    );
+    // One request slot stays free for the transport's retry, which would
+    // otherwise stop the run.
+    return scope.maxRequests - used > checks &&
+        (type != 'album' || scope.remainingAlbumHydrations >= checks);
+  }
+
+  Future<void> _relinkMovedParents(
+    int serverId,
+    _SyncRunMetrics metrics,
+  ) async {
+    var halted = false;
+    try {
+      await EntityIdentityReconciler(_database).relinkMovedParents(
+        serverId: serverId,
+        canStart: (type) => !halted && _canCheckMovedParent(type, 2),
+        ask: (type, id) async {
+          if (halted || !_canCheckMovedParent(type, 1)) return null;
+          try {
+            await _request<Object>(
+              () => type == 'album' ? _api.getAlbum(id) : _api.getArtist(id),
+              metrics: metrics,
+              endpoint: type == 'album' ? 'getAlbum' : 'getArtist',
+            );
+            return true;
+          } on SubsonicNotFoundException {
+            return false;
+          } on Object catch (error) {
+            // A scope stop cancels the run's requests too; only a user cancel
+            // ends the sync, and it can surface as a connection error.
+            final stopped = SyncRequestScope.current?.stopped != null;
+            if (!stopped) {
+              if (error is SyncCancelledException) rethrow;
+              _checkCancelled();
+            }
+            halted = stopped || _isFatalEntityError(error);
+            AppLogger.debug('Moved $type $id could not be checked: $error');
+            return null;
+          }
+        },
+      );
+    } on SyncCancelledException {
+      rethrow;
+    } on Object catch (error) {
+      // The evidence stays for the next run.
+      AppLogger.warning('Moved album/artist relink postponed: $error');
+    }
+  }
+
   Future<void> _syncStarredContentStrict(_SyncRunMetrics metrics) async {
     final snapshotStartedAt = DateTime.now();
     final starred = await _request(
@@ -2018,6 +2090,21 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final action in pendingActions) {
         if (action.operation != 'star') continue;
         pendingByType[action.itemType]?.add(action.itemId);
+      }
+      // A like whose songs all moved elsewhere waits for its relink, unless
+      // the server already lists where they went.
+      for (final parent in await _database.songIdentityDao.getMovedParents()) {
+        final listed = parent.type == 'album'
+            ? albumStarredAt
+            : artistStarredAt;
+        if (!parent.songsLeft &&
+            ![
+              parent.oldId,
+              ...parent.recorded,
+              ...parent.current.keys,
+            ].any(listed.containsKey)) {
+          pendingByType[parent.type]!.add(parent.oldId);
+        }
       }
       final concurrentMutations = await _database.librarySyncDao
           .getLocalStarMutationsSince(snapshotStartedAt);
