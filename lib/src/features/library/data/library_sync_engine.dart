@@ -2201,12 +2201,23 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final row in candidates)
         if (row.entityType != 'song') (row.entityType, row.entityId),
     ];
-    final songs = songGroups.keys.toList();
-    // Taken in turn, so neither kind can use up the run.
+    final parentTurns = [
+      for (final parent in parents) (parent, null as List<String>?),
+    ];
+    final songTurns = [
+      for (final group in songGroups.entries)
+        (group.key, group.value as List<String>?),
+    ];
+    // Taken in turn, so neither kind can use up the run. The one that has
+    // waited longest starts, or a run with one request would never leave the
+    // other.
+    final (first, second) = candidates.firstOrNull?.entityType == 'song'
+        ? (songTurns, parentTurns)
+        : (parentTurns, songTurns);
     final queue = [
-      for (var i = 0; i < math.max(parents.length, songs.length); i++) ...[
-        if (i < parents.length) (parents[i], null),
-        if (i < songs.length) (songs[i], songGroups[songs[i]]),
+      for (var i = 0; i < math.max(first.length, second.length); i++) ...[
+        if (i < first.length) first[i],
+        if (i < second.length) second[i],
       ],
     ];
     var checks = 0;
@@ -2393,6 +2404,27 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           excludeIds: pendingByType[type]!,
           confirmedAbsentIds: confirmedAbsentIds,
         );
+        // A like that comes back has to be absent twice again.
+        if (serverId != null) {
+          await _database.librarySyncDao.clearStarredAbsenceCandidates(
+            serverId: serverId,
+            entityType: type,
+            ids: confirmedAbsentIds,
+          );
+        }
+        // Journaled like an unlike made here: the old copy of a song that got
+        // this id may still be liked, and its relink must not undo this one.
+        // External ids were not checked and stay as they were.
+        if (type == 'song') {
+          for (final id in confirmedAbsentIds) {
+            if (isExternalCatalogSource(id: id)) continue;
+            await _database.libraryDao.recordLocalMutation(
+              entityType: type,
+              entityId: id,
+              operation: 'star',
+            );
+          }
+        }
       }
       if (serverId != null && removed.values.any((count) => count > 0)) {
         final after = <String, int>{};

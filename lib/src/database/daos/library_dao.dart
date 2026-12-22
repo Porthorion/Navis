@@ -2529,7 +2529,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  /// Journals a local star or rating write so a concurrent sync run keeps it.
+  /// Journals a star or rating write made here, or a song unlike confirmed by
+  /// the starred check, so a concurrent sync run and a later relink keep it.
   Future<void> recordLocalMutation({
     required String entityType,
     required String entityId,

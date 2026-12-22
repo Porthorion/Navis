@@ -5902,6 +5902,22 @@ void main() {
           }
         }
 
+        Future<List<Object>> absences() =>
+            database.select(database.starredAbsenceCandidatesTable).get();
+        Future<List<String>> journaled() async => [
+          for (final row
+              in await database
+                  .select(database.librarySyncLocalMutationsTable)
+                  .get())
+            '${row.entityType}:${row.entityId}:${row.operation}',
+        ];
+
+        /// The journal keeps whole seconds, so a run in the same second as a
+        /// write would still treat it as made while that run was going.
+        Future<void> ageJournal() => database.customStatement(
+          'UPDATE library_sync_local_mutations SET created_at = created_at - 60',
+        );
+
         /// [count] albums `$prefix$i`, each with one song `${prefix}s$i`.
         Future<void> manyAlbums(int count, {String prefix = 'g'}) async {
           await saveSession();
@@ -5991,6 +6007,32 @@ void main() {
             [await albumLiked('old'), await songLiked('s1')],
             [false, false],
           );
+          expect(await absences(), isEmpty);
+        });
+
+        test('a like that returns needs two new absences', () async {
+          await seedSongLikes();
+          await starred();
+          await starred();
+          expect(await songLiked('s1'), isFalse);
+          expect(await absences(), isEmpty);
+          // A full sync can bring a like back without listing it as starred.
+          await ageJournal();
+          await likeSongs(['s1']);
+          await starred();
+          expect(await songLiked('s1'), isTrue);
+        });
+
+        // Item 3: the only request must not always go to albums and artists.
+        test('the only request goes to the song that waited longer', () async {
+          await seed();
+          await likeSongs(['fs-1']);
+          api.starredContent = const StarredContent();
+          api.notFoundAlbumIds.add('old');
+          await observed('album', ['old']);
+          await observed('song', ['fs-1'], 2);
+          await starred(requests: 3);
+          expect(asked(), ['getAlbum:fill-1']);
         });
 
         for (final (name, answer, liked) in <(String, Song?, bool)>[
@@ -6112,6 +6154,7 @@ void main() {
           await starred();
           expect(asked(), isEmpty);
           expect(await songLiked('ext-s'), isFalse);
+          expect(await journaled(), isEmpty);
         });
 
         /// `old`'s songs, each with a recording id so a new copy is certain.
@@ -6150,6 +6193,85 @@ void main() {
           expect(await queued(), {'song:n1:star:star'});
           expect(await database.libraryDao.getSongById('s1'), isNull);
         });
+
+        /// s1 became n1 and the server moved the star; the user then unliked
+        /// n1 in another client, and Navis confirmed it.
+        Future<void> unlikedNewIdElsewhere() async {
+          await seedRecorded();
+          final moved = recorded(['n1', 'n2']);
+          server([moved]);
+          api.starredContent = StarredContent(
+            songs: [moved.songs.first.copyWith(starred: likedAt)],
+          );
+          await starred();
+          await starred();
+          api.starredContent = const StarredContent();
+          await starred();
+          await starred();
+          expect(await songLiked('n1'), isFalse);
+          expect(await songLiked('s1'), isTrue);
+        }
+
+        test('an unlike of the new id made elsewhere survives the '
+            'relink', () async {
+          await unlikedNewIdElsewhere();
+          await run(LibrarySyncPlanKind.catalogSnapshot);
+          expect(await database.libraryDao.getSongById('s1'), isNull);
+          expect(await songLiked('n1'), isFalse);
+          expect(await queued(), isEmpty);
+        });
+
+        test('a later like of the new id made elsewhere arrives', () async {
+          await unlikedNewIdElsewhere();
+          await ageJournal();
+          final moved = recorded(['n1', 'n2']);
+          final liked = moved.songs.first.copyWith(
+            starred: DateTime.utc(2026, 9, 6),
+          );
+          server([
+            moved.copyWith(songs: [liked, moved.songs.last]),
+          ]);
+          api.starredContent = StarredContent(songs: [liked]);
+          await starred();
+          expect(await songLiked('n1'), isTrue);
+          await run(LibrarySyncPlanKind.catalogSnapshot);
+          expect(await database.libraryDao.getSongById('s1'), isNull);
+          expect(await songLiked('n1'), isTrue);
+        });
+
+        test('a later like of the new id in Navis stays', () async {
+          await unlikedNewIdElsewhere();
+          await database.starSyncDao.setStarred(
+            itemId: 'n1',
+            itemType: 'song',
+            liked: true,
+          );
+          await run(LibrarySyncPlanKind.catalogSnapshot);
+          expect(await songLiked('n1'), isTrue);
+          expect(await queued(), {'song:n1:star:star'});
+        });
+
+        for (final (name, songCount, relinked) in <(String, int, bool)>[
+          ('a matching', 2, true),
+          // #1483: the answer is rejected, so the old row stays.
+          ('a too high', 3, false),
+        ]) {
+          test('opening an album with $name song count', () async {
+            await seedRecorded();
+            server([
+              recorded(['n1', 'n2']),
+            ]);
+            api.albumDetails['old'] = api.albumDetails['old']!.copyWith(
+              songCount: songCount,
+            );
+            await engine.hydrateAlbum('old');
+            expect(
+              await database.libraryDao.getSongById('s1'),
+              relinked ? isNull : isNotNull,
+            );
+            expect(await songLiked(relinked ? 'n1' : 's1'), isTrue);
+          });
+        }
 
         // Known limit, not to be fixed by guessing: nothing in the protocol
         // tells the second device that the user unliked the new id elsewhere.
