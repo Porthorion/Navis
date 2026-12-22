@@ -254,6 +254,14 @@ jobs:
       - run: ./tool/equalizer_native_test.sh
       - run: ./tool/android_repeat_runner_test.sh
       - run: ./tool/android_repeat_native_test.sh
+      # Release-only AGP check: fails when a module's compileSdk is below what a
+      # dependency needs (#1451). The unqualified name covers every plugin
+      # module; the app has flavors, so its task is named. Needs the gradlew the
+      # step above provides. No release signing: nothing is packaged.
+      - run: ./gradlew checkReleaseAarMetadata :app:checkSideloadReleaseAarMetadata --no-daemon --console=plain
+        working-directory: android
+        env:
+          NAVIS_ALLOW_DEBUG_SIGNED_RELEASE: '1'
 
   # The macOS-hosted job (id `ios` is required by the `ci` aggregate). Proves
   # the iOS project compiles (Swift plugins, the vendored just_audio Darwin
