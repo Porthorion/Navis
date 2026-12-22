@@ -5467,6 +5467,44 @@ void main() {
         expect(await albumLiked('old'), isTrue);
       });
 
+      test('a renamed album keeps its target after a full sync', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Other Name', ['s1', 's2', 'n1', 'n2', 'n3']),
+        ]);
+        server(
+          [
+            album('new', 'Other Name', ['s1', 's2', 'n1', 'n2', 'n3']),
+          ],
+          gone: {'old'},
+        );
+        await run(fullRepair);
+        await run(incremental);
+        expect(await albumLiked('old'), isTrue);
+        expect(await queued(), isEmpty);
+        final row = await database
+            .select(database.libraryRecoveryReviewTable)
+            .getSingle();
+        expect([row.oldId, row.disposition], ['old', 'pending']);
+        expect(row.candidateJson, contains('"new"'));
+      });
+
+      test('stale rows put off a split verdict too', () async {
+        await seed(songs: ['s1', 's2', 's3']);
+        final split = [
+          album('x', 'Name', ['s1', 's2']),
+          album('y', 'Name', ['s3']),
+        ];
+        await interrupt(split);
+        server(split, gone: {'old'});
+        // Both live answers lack the songs Navis has there.
+        api.albumDetails['x'] = album('x', 'Name', ['n1']);
+        api.albumDetails['y'] = album('y', 'Name', ['n2']);
+        await run(incremental);
+        expect(await review(), isEmpty);
+        expect(await evidence(), 3);
+      });
+
       test('replaced songs count towards the old size', () async {
         await seed();
         final replaced = album('old', 'Name', ['s3', 's4'], liked: true);

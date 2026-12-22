@@ -389,7 +389,24 @@ class EntityIdentityReconciler {
         ],
         updates: {_database.libraryRecoveryReviewTable},
       );
-      // A row a full sync or the user already listed stays as it is.
+      final candidates = jsonEncode(<String, Object?>{
+        'candidateIds': {...parent.current.keys, ...parent.recorded}.toList(),
+        'matchReason': 'songsMoved',
+      });
+      // A row a full sync or the user already listed stays as it is, but
+      // learns where the songs went if it names no replacement.
+      await _database.customUpdate(
+        'UPDATE library_recovery_review '
+        'SET candidate_json = COALESCE(candidate_json, ?) '
+        'WHERE server_id = ? AND entity_type = ? AND old_id = ?',
+        variables: [
+          Variable<String>(candidates),
+          Variable<int>(serverId),
+          Variable<String>(parent.type),
+          Variable<String>(parent.oldId),
+        ],
+        updates: {_database.libraryRecoveryReviewTable},
+      );
       final listed = await _database
           .customSelect(
             'SELECT 1 FROM library_recovery_review WHERE server_id = ? '
@@ -409,13 +426,7 @@ class EntityIdentityReconciler {
           savedTitle: name,
           savedSubtitle: subtitle,
           reason: 'missingFromCatalog',
-          candidateJson: jsonEncode(<String, Object?>{
-            'candidateIds': {
-              ...parent.current.keys,
-              ...parent.recorded,
-            }.toList(),
-            'matchReason': 'songsMoved',
-          }),
+          candidateJson: candidates,
         );
       }
     }

@@ -10299,7 +10299,8 @@ contract.
   lists a liked or rated old row with a `missingFromCatalog` review and drops
   the evidence; a liked one also turns provisional, so the review holds the
   like from then on. A closed review of the same id is replaced by a new
-  pending one. A queued action alone is just dropped. Requests stay
+  pending one; a review already open learns the replacement candidates if it
+  names none. A queued action alone is just dropped. Requests stay
   within the run's remaining budget (two per parent plus a free slot for a
   transport retry, order shuffled) and a lost connection ends the checks; what
   does not fit, or cannot be asked, waits. Starred sync asks for the old id
