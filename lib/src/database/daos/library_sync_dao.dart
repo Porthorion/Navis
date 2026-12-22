@@ -801,6 +801,19 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     return confirmed;
   }
 
+  /// Every absence still waiting, the one observed most often first.
+  Future<List<StarredAbsenceCandidatesTableData>> getStarredAbsenceCandidates(
+    int serverId,
+  ) {
+    return (select(starredAbsenceCandidatesTable)
+          ..where((table) => table.serverId.equals(serverId))
+          ..orderBy([
+            (table) => OrderingTerm.desc(table.observationCount),
+            (table) => OrderingTerm.asc(table.entityId),
+          ]))
+        .get();
+  }
+
   Future<void> clearStarredAbsenceCandidates({
     required int serverId,
     required String entityType,

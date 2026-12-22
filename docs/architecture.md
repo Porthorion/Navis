@@ -398,6 +398,29 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   corrected retry to reuse its fully hydrated candidate. Promotion completes
   the durable broad work item in the same transaction, so a restart cannot
   repeat the catalog scan while independent auxiliary hydration is unfinished.
+- Schema v140 (`from139To140`) adds `parent_moves` and `albums.max_song_count`.
+  When a server song write (`upsertSongs`, album reconciliation) moves a song
+  off a liked or rated album or artist, or one with a queued like or rating,
+  the same transaction records `(parent_type, old_id, song_id, target_id)`. A
+  song removed or detached from such a parent (`retainOrRemoveServerSongs`, so
+  every caller) is recorded first, with an empty `target_id`: it left, where to
+  is unknown. A sync can list the rest of an album batches before the album the
+  other songs went to, so this is the only trace of them. A later move updates
+  the target, a return removes the row, remapping the old id forgets it, and
+  both sign-out modes clear the table. An empty target is never a destination:
+  the row only counts towards the old album's size, as not moved.
+  `settled` (default false) marks rows that are asleep: those with an empty
+  target, and album rows whose old album still listed songs, on a relink check
+  or a later listing, since that may be half of a retag. A parent whose rows are
+  all settled is not read at all (`idx_parent_moves_awake`): never asked about.
+  A song that leaves wakes it (a song already on the new
+  target was only re-pointed by a remap and does not, unless its row had no
+  target yet), and then all its rows count.
+  `max_song_count` is the largest song count ever stored for the album id,
+  liked or not, so a like set after most songs left is still compared with the
+  whole album. Every write of `song_count` calls `raiseMaxSongCounts`; a test
+  fails when a new write to `albums` appears.
+  Incremental runs relink from it; see "Album/artist relinking" (#1454).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
   inserted or changed rows once, streams unseen-song anti-joins, applies an
@@ -8012,6 +8035,18 @@ collaborators does not read locale settings or open the database for localizatio
    absence candidate, not an immediate unstar. Only its second independent
    successful absence clears the local star; a returned server star or pending
    local mutation clears that candidate.
+   An album or artist the server moved to a new id is just as absent, possibly
+   before any catalog pass has seen the move. So before the second absence
+   clears such a like, the old id is asked for: it clears only when the id
+   still lists songs (an artist: albums; also none, when Navis stores no album
+   for that artist and no awake `parent_moves` row says its songs just moved,
+   as with track-only performers). Where the songs went never vouches for the
+   old like. Not found, empty, an error
+   or no budget keeps the like; after a full sync a deleted one is listed in
+   Unavailable Items and no longer asked about. External ids clear without
+   asking; song likes are not checked. A run asks at most 20 and starts none after 10 s or with under 5 s left of the run, within
+   its request and album budgets; those kept go to the back of the queue, and a lost connection ends
+   the checks.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
    match. Proven aliases are applied to playback before provisional cleanup, so
@@ -8469,6 +8504,35 @@ contract.
   collected while it is liked.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
+  Incremental runs never see a complete candidate snapshot, so
+  `relinkMovedParents` works from `parent_moves` instead, after every
+  successful run that did not promote (a full sync leaves the evidence). It
+  first drops evidence whose old row is no longer liked, rated or queued, then
+  asks the server about each old id, whether or not song rows are left on it
+  (incremental sync keeps the rows of files the server deleted). An old id
+  that lists songs settles its rows (an artist that lists albums drops them);
+  one that answers empty keeps them and changes nothing. After a not-found, the replacement must
+  answer in the same run (a proxy's 404 looks like not-found). A transaction
+  then decides. For an album, a recorded song that sits on that replacement
+  locally but is missing from its live answer means our rows are stale, so
+  nothing is decided yet. Otherwise there must be one recorded target, no
+  recorded song now elsewhere, a live target row and an equal folded name (for
+  albums also more than half of the old size moved; rows left behind count as
+  not moved). The old size is the larger of `max_song_count` and the number of
+  rows on record. A renamed album is never carried by an incremental run: the
+  size rule that overrides a name (`membershipFullCoverage`) belongs to the
+  full sync alone. It then calls
+  `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A
+  split or unproven move instead
+  lists a liked or rated old row with a `missingFromCatalog` review and drops
+  the evidence; a liked one also turns provisional, so the review holds the
+  like from then on. A closed review of the same id is replaced by a new
+  pending one; a review already open learns the replacement candidates if it
+  names none. A queued action alone is just dropped. Requests stay
+  within the run's remaining budget (two per parent plus a free slot for a
+  transport retry, order shuffled) and a lost connection ends the checks; what
+  does not fit, or cannot be asked, waits. Starred sync asks for the old id
+  itself before it clears a like, whatever the evidence says.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed

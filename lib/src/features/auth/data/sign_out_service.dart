@@ -331,6 +331,10 @@ class SessionLifecycleService implements SignOutService {
       await attempt('clear sync mutations', () {
         return _database.librarySyncDao.clearLocalMutations();
       }, timeout: _databaseStepTimeout);
+      // Kept data too: the next account must not inherit these likes (#1454).
+      await attempt('clear moved album and artist evidence', () {
+        return _database.songIdentityDao.clearParentMoves();
+      }, timeout: _databaseStepTimeout);
       await attempt('clear durable sync work', () {
         return _database.librarySyncDao.discardAllPendingSessionWork();
       }, timeout: _databaseStepTimeout);
@@ -433,6 +437,7 @@ class ServerDataResetService {
       await _database.delete(_database.listenBrainzWeeklyCacheTable).go();
       await _database.delete(_database.networkUsageTable).go();
       await _database.delete(_database.entityIdentityAliasTable).go();
+      await _database.delete(_database.parentMoveTable).go();
       await _database.delete(_database.cachedTracksTable).go();
       await _database.delete(_database.songGenreIndexTable).go();
       await _database.delete(_database.songsTable).go();

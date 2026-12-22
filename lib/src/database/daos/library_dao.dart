@@ -1930,6 +1930,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       await (update(albumsTable)..where((t) => t.syncedAt.isNull())).write(
         AlbumsTableCompanion(syncedAt: Value(now)),
       );
+      await raiseMaxSongCounts([for (final album in albums) album.id.value]);
     });
   }
 
@@ -2011,6 +2012,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// Keeps `albums.max_song_count` up; call it in the transaction of every
+  /// write that sets `song_count`.
+  Future<void> raiseMaxSongCounts(Iterable<String> albumIds) => customUpdate(
+    'UPDATE albums SET max_song_count = song_count '
+    'WHERE id IN (SELECT value FROM json_each(?)) '
+    'AND song_count > COALESCE(max_song_count, 0)',
+    variables: [Variable<String>(jsonEncode(albumIds.toList()))],
+    updates: {albumsTable},
+  );
+
   Future<void> upsertProvisionalAlbums(
     List<AlbumsTableCompanion> albums, {
     DateTime? snapshotStartedAt,
@@ -2064,6 +2075,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           ),
         );
       }
+      await raiseMaxSongCounts([
+        for (final album in albums)
+          if (album.id.present) album.id.value,
+      ]);
     });
   }
 
@@ -2186,6 +2201,9 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             );
           }
         });
+        await raiseMaxSongCounts([
+          for (final album in albumMetadata) album.id.value,
+        ]);
       }
       final existingRows = await (select(
         songsTable,
@@ -2225,6 +2243,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             return guard.song(canonical);
           })
           .toList(growable: false);
+      // An album the server just listed songs for is still there, but may be
+      // half way through a retag: its evidence sleeps. An empty one may still
+      // be purged, so its evidence stays awake. Before recording, so that
+      // songs leaving in this same batch wake it.
+      final identity = attachedDatabase.songIdentityDao;
+      await identity.settleAlbumParentMoves([
+        for (final entry in songsByAlbumId.entries)
+          if (entry.value.isNotEmpty) entry.key,
+      ]);
+      await identity.recordParentMoves(currentSongs);
       if (currentSongs.isNotEmpty) {
         await batch((batch) {
           for (final song in currentSongs) {
@@ -2285,20 +2313,25 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         snapshotStartedAt: snapshotStartedAt,
       );
       final externalIds = external.map((row) => row.id.value).toSet();
+      final canonical = [
+        for (final song in songs)
+          if (!externalIds.contains(song.id.value))
+            guard.song(
+              song.copyWith(
+                serverDeletedAt: const Value(null),
+                isProvisional: const Value(false),
+                isExternal: const Value(false),
+              ),
+            ),
+      ];
+      await attachedDatabase.songIdentityDao.recordParentMoves(canonical);
       await batch((batch) {
-        for (final song in songs) {
-          if (externalIds.contains(song.id.value)) continue;
-          var canonicalSong = song.copyWith(
-            serverDeletedAt: const Value(null),
-            isProvisional: const Value(false),
-            isExternal: const Value(false),
-          );
-          canonicalSong = guard.song(canonicalSong);
+        for (final song in canonical) {
           batch.insert(
             songsTable,
-            canonicalSong,
+            song,
             onConflict: DoUpdate(
-              (old) => canonicalSong.copyWith(id: const Value.absent()),
+              (old) => song.copyWith(id: const Value.absent()),
               target: [songsTable.id],
             ),
           );
@@ -2576,10 +2609,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<Set<String>> getStarredIds(
     String type, {
     bool excludeUnavailable = false,
+    bool externalOnly = false,
   }) async {
     final table = _entityTable(type);
     final rows = await customSelect(
       'SELECT id FROM ${table.actualTableName} WHERE starred IS NOT NULL'
+      '${externalOnly ? ' AND is_external = 1' : ''}'
       '${excludeUnavailable ? switch (type) {
               'song' => ' AND server_deleted_at IS NULL',
               _ => ' AND NOT ${_heldForReviewSql(type, table.actualTableName)}',
@@ -3689,6 +3724,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     final retainedUnavailableIds = <String>[];
     const chunkSize = 500;
     for (final chunk in chunked(ids, chunkSize)) {
+      await attachedDatabase.songIdentityDao.recordLeavingSongs(chunk);
       final caches = await (select(
         cachedTracksTable,
       )..where((table) => table.songId.isIn(chunk))).get();

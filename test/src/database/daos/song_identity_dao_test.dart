@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/library/data/entity_identity_reconciler.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 
 import '../../../helpers/test_database.dart';
@@ -509,6 +510,161 @@ void main() {
     );
   }, skip: !sqliteAvailable);
 
+  Future<int?> maxSongCount(String id) async =>
+      (await database
+              .customSelect(
+                'SELECT max_song_count AS n FROM albums WHERE id = ?',
+                variables: [Variable<String>(id)],
+              )
+              .getSingle())
+          .read<int?>('n');
+
+  test('the largest song count of an album is never lost', () async {
+    AlbumsTableCompanion sized(String id, int? count) => AlbumsTableCompanion(
+      id: Value(id),
+      name: const Value('A'),
+      songCount: Value(count),
+    );
+    final dao = database.libraryDao;
+    Future<void> provisional(int count) =>
+        dao.upsertProvisionalAlbums([sized('p', count)]);
+    Future<void> detail(int count) => dao.reconcileSongsForAlbumsChunk(
+      {'m': const <SongsTableCompanion>[]},
+      albumMetadata: [sized('m', count)],
+    );
+    for (final (write, id) in [
+      ((int count) => dao.upsertAlbums([sized('u', count)]), 'u'),
+      (provisional, 'p'),
+      (detail, 'm'),
+    ]) {
+      await write(10);
+      expect(await maxSongCount(id), 10, reason: id);
+      await write(2);
+      expect(await maxSongCount(id), 10, reason: id);
+      await write(12);
+      expect(await maxSongCount(id), 12, reason: id);
+    }
+    await dao.upsertAlbums([sized('u', null)]);
+    expect(await maxSongCount('u'), 12);
+  }, skip: !sqliteAvailable);
+
+  test('every writer of the albums table keeps the largest count', () {
+    // A new write to albums must be followed by raiseMaxSongCounts if it can
+    // set song_count; then update the number here.
+    final write = RegExp(
+      r'\b(?:into|update)\(\s*(?:\w+\.)*albumsTable\b'
+      r'|\bbatch\.(?:insert|update|replace)\w*\(\s*(?:\w+\.)*albumsTable\b'
+      r'|\b(?:INSERT(?: OR \w+)? INTO|UPDATE(?: OR \w+)?) albums\b',
+    );
+    final found = <String, int>{};
+    for (final file in Directory('lib').listSync(recursive: true)) {
+      if (file is! File ||
+          !file.path.endsWith('.dart') ||
+          file.path.endsWith('.g.dart')) {
+        continue;
+      }
+      final count = write.allMatches(file.readAsStringSync()).length;
+      if (count > 0) found[file.uri.pathSegments.last] = count;
+    }
+    expect(found, <String, int>{
+      'library_dao.dart': 14,
+      'song_identity_dao.dart': 1,
+      'navis_database.dart': 2,
+      'library_sync_engine.dart': 1,
+    });
+  });
+
+  group('large libraries', () {
+    /// `WITH RECURSIVE` prefix numbering rows 0 to [count] - 1.
+    String numbers(int count) =>
+        'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL '
+        'SELECT i + 1 FROM n WHERE i < ${count - 1}) ';
+
+    test('removing 100k songs of liked albums records them quickly', () async {
+      await database.customStatement(
+        'INSERT INTO albums (id, name, starred, song_count) '
+        '${numbers(1000)}'
+        "SELECT 'big' || i, 'A', 1, 100 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO songs (id, title, album_id) ${numbers(100000)}'
+        "SELECT 'bs' || i, 'T', 'big' || (i / 100) FROM n",
+      );
+      final songs = (await database.select(database.songsTable).get())
+          .where((s) => s.id.startsWith('bs'))
+          .toList();
+      final watch = Stopwatch()..start();
+      await database.transaction(
+        () => database.libraryDao.retainOrRemoveServerSongs(songs),
+      );
+      // The measured time is reported in the run's output.
+      // ignore: avoid_print
+      print('100k removal: ${watch.elapsedMilliseconds} ms');
+      expect(
+        await database.select(database.parentMoveTable).get(),
+        hasLength(100000),
+      );
+      expect(watch.elapsed, lessThan(const Duration(seconds: 90)));
+    }, skip: !sqliteAvailable);
+
+    test('a relink run is not slowed by 50k sleeping rows', () async {
+      await database.customStatement(
+        'INSERT INTO albums (id, name, starred) ${numbers(500)}'
+        "SELECT 'sleep' || i, 'S', 1 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO parent_moves '
+        '(parent_type, old_id, song_id, target_id, settled) ${numbers(50000)}'
+        "SELECT 'album', 'sleep' || (i / 100), 'gone' || i, '', 1 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO albums (id, name, starred, song_count, max_song_count) '
+        '${numbers(20)}'
+        "SELECT 'old' || i, 'N' || i, 1, 2, 2 FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO albums (id, name) ${numbers(20)}'
+        "SELECT 'new' || i, 'N' || i FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO songs (id, title, album_id) ${numbers(40)}'
+        "SELECT 'mv' || i, 'T', 'new' || (i / 2) FROM n",
+      );
+      await database.customStatement(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        '${numbers(40)}'
+        "SELECT 'album', 'old' || (i / 2), 'mv' || i, 'new' || (i / 2) FROM n",
+      );
+      final watch = Stopwatch()..start();
+      await EntityIdentityReconciler(database).relinkMovedParents(
+        serverId: 1,
+        canStart: (_) => true,
+        ask: (type, id) async {
+          final n = int.tryParse(id.replaceFirst('new', ''));
+          return (
+            found: !id.startsWith('old'),
+            hasContent: true,
+            songIds: {
+              if (n != null) ...['mv${2 * n}', 'mv${2 * n + 1}'],
+            },
+          );
+        },
+      );
+      // The measured time is reported in the run's output.
+      // ignore: avoid_print
+      print('relink over 50k sleeping rows: ${watch.elapsedMilliseconds} ms');
+      final aliases = await database
+          .select(database.entityIdentityAliasTable)
+          .get();
+      expect(aliases.where((a) => a.entityType == 'album'), hasLength(20));
+      expect(
+        await database.select(database.parentMoveTable).get(),
+        hasLength(50000),
+      );
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
+    }, skip: !sqliteAvailable);
+  });
+
   test('cache collision keeps a valid permanent canonical entry', () async {
     final remoteFile = File('${tempDirectory.path}/remote.audio')
       ..writeAsBytesSync(<int>[1, 2, 3]);
@@ -958,6 +1114,194 @@ void main() {
     expect(await database.libraryDao.getAlbumById('album-both'), isNull);
   }, skip: !sqliteAvailable);
 
+  test(
+    'a like never sent for a remote copy is queued as a user write',
+    () async {
+      await database.libraryDao.setEntityStarred(
+        'song',
+        'remote-song',
+        DateTime.utc(2026),
+      );
+      await database.starSyncDao.queueStarAction(
+        itemId: 'remote-song',
+        itemType: 'song',
+        action: 'star',
+      );
+
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'remote-song',
+        canonicalSongId: 'server-song',
+        matchReason: 'test',
+      );
+
+      final queued = await database.starSyncDao.getPendingActions();
+      expect(queued.single.itemId, 'server-song');
+      expect(queued.single.id, isPositive);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  group('parent moves', () {
+    final liked = Value(DateTime.utc(2026));
+    SongsTableCompanion song(String id, {String? album, String? artist}) =>
+        SongsTableCompanion.insert(
+          id: id,
+          title: id,
+          albumId: Value(album),
+          artistId: Value(artist),
+        );
+    Future<void> album(
+      String id, {
+      bool like = false,
+      int? rating,
+      bool external = false,
+    }) => database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(
+        id: id,
+        name: id,
+        starred: like ? liked : const Value(null),
+        userRating: Value(rating),
+        isExternal: Value(external),
+      ),
+    ]);
+    // Songs need their parent rows; a new one is bare (nothing to lose).
+    Future<void> parents(List<SongsTableCompanion> songs) async {
+      for (final song in songs) {
+        for (final (table, id) in [
+          ('albums', song.albumId.present ? song.albumId.value : null),
+          ('artists', song.artistId.present ? song.artistId.value : null),
+        ]) {
+          if (id == null) continue;
+          await database.customStatement(
+            'INSERT OR IGNORE INTO $table (id, name) VALUES (?, ?)',
+            [id, id],
+          );
+        }
+      }
+    }
+
+    Future<void> write(List<SongsTableCompanion> songs) async {
+      await parents(songs);
+      await database.libraryDao.upsertSongs(songs);
+    }
+
+    Future<List<String>> moves() async => [
+      for (final row in await database.select(database.parentMoveTable).get())
+        '${row.parentType} ${row.oldId}/${row.songId}>${row.targetId}',
+    ]..sort();
+
+    test(
+      'a song leaving in the batch that lists its album stays awake',
+      () async {
+        await album('old', like: true);
+        await write([song('s1', album: 'old'), song('s2', album: 'old')]);
+        await album('new');
+        await database.libraryDao.reconcileSongsForAlbumsChunk({
+          'old': [song('s2', album: 'old')],
+          'new': [song('s1', album: 'new')],
+        });
+        final rows = await database.select(database.parentMoveTable).get();
+        expect(
+          [for (final r in rows) (r.songId, r.targetId, r.settled)],
+          [('s1', 'new', false)],
+        );
+      },
+    );
+
+    test('records only parents with something to lose, once', () async {
+      await album('A', like: true);
+      await album('R', rating: 4);
+      await album('P');
+      await album('Q');
+      await album('X', like: true, external: true);
+      await database.starSyncDao.queueStarAction(
+        itemId: 'Q',
+        itemType: 'album',
+        action: 'unstar',
+      );
+      await write([
+        for (final id in ['A', 'R', 'P', 'Q', 'X']) song('s$id', album: id),
+      ]);
+      expect(await moves(), isEmpty);
+
+      final next = [
+        for (final id in ['A', 'R', 'P', 'Q', 'X']) song('s$id', album: 'B'),
+      ];
+      await write(next);
+      await write(next);
+
+      expect(await moves(), ['album A/sA>B', 'album Q/sQ>B', 'album R/sR>B']);
+    }, skip: !sqliteAvailable);
+
+    test('follows a later move and forgets a song that returns', () async {
+      await album('A', like: true);
+      await database.libraryDao.upsertArtists([
+        ArtistsTableCompanion.insert(id: 'M', name: 'M', starred: liked),
+      ]);
+      await write([song('s', album: 'A', artist: 'M')]);
+      await write([song('s', album: 'B', artist: 'N')]);
+      // B and N are not liked: the record about A and M follows the song.
+      await write([song('s', album: 'C', artist: 'O')]);
+      expect(await moves(), ['album A/s>C', 'artist M/s>O']);
+
+      // An absent parent id is not a move.
+      await write([SongsTableCompanion.insert(id: 's', title: 's')]);
+      expect(await moves(), ['album A/s>C', 'artist M/s>O']);
+
+      await write([song('s', album: 'A', artist: 'M')]);
+      expect(await moves(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('rolls back with the song write', () async {
+      await album('A', like: true);
+      await write([song('s', album: 'A')]);
+      await expectLater(
+        database.transaction(() async {
+          await write([song('s', album: 'B')]);
+          throw StateError('cancelled');
+        }),
+        throwsStateError,
+      );
+      expect(await moves(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('album reconcile records moves and settles listed albums', () async {
+      await album('A', like: true);
+      await album('B');
+      await write([song('s', album: 'A'), song('t', album: 'A')]);
+
+      // A and B in one chunk: the song A lost is still recorded.
+      await database.libraryDao.reconcileSongsForAlbumsChunk({
+        'A': [song('t', album: 'A')],
+        'B': [song('s', album: 'B')],
+      });
+      expect(await moves(), ['album A/s>B']);
+
+      // The server still lists songs for A, which may be half a retag: the
+      // record stays, asleep.
+      await database.libraryDao.reconcileSongsForAlbumsChunk({
+        'A': [song('t', album: 'A')],
+      });
+      expect(await moves(), ['album A/s>B']);
+      expect(await database.songIdentityDao.getMovedParents(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a remap forgets the moves of the old id', () async {
+      await album('A', like: true);
+      await album('Z', like: true);
+      await write([song('s', album: 'A'), song('z', album: 'Z')]);
+      await write([song('s', album: 'B'), song('z', album: 'B')]);
+
+      await database.songIdentityDao.remapAlbumIdentity(
+        oldAlbumId: 'A',
+        canonicalAlbumId: 'B',
+        matchReason: 'test',
+      );
+
+      expect(await moves(), ['album Z/z>B']);
+    }, skip: !sqliteAvailable);
+  });
+
   // #1454: a remap must not override the user's latest like or rating.
   for (final kind in ['song', 'album', 'artist']) {
     group('$kind remap annotations', () {
@@ -1361,6 +1705,70 @@ void main() {
         expect(await queue(), isEmpty);
       }, skip: !sqliteAvailable);
 
+      test('a pending like on the old id stays a user write', () async {
+        await row(oldId, starred: t1);
+        await row(newId);
+        await pending(oldId, 'star', t1);
+
+        await remap();
+
+        final queued = await database.starSyncDao.getPendingActions();
+        expect(queued.single.itemId, newId);
+        expect(queued.single.id, isPositive);
+      }, skip: !sqliteAvailable);
+
+      if (rated) {
+        test(
+          'chain: a rating carried twice still yields to a rated row',
+          () async {
+            await row(oldId, rating: 3);
+            await row('hop-1');
+            await row('hop-2');
+            await row(newId, rating: 5);
+
+            await remap(oldId, 'hop-1');
+            await remap('hop-1', 'hop-2');
+            await remap('hop-2');
+
+            expect(await rating(), 5);
+            expect(await database.starSyncDao.getPendingActions(), isEmpty);
+          },
+          skip: !sqliteAvailable,
+        );
+
+        test('a journalled like does not date the old rating', () async {
+          await row(oldId, rating: 3);
+          await row(newId);
+          await journal(oldId, 'star', t2);
+
+          await remap();
+
+          final queued = await database.starSyncDao.getPendingActions(
+            operation: 'rating',
+          );
+          expect(
+            queued.single.queuedAt,
+            isA<DateTime>().having(
+              (at) => at.millisecondsSinceEpoch,
+              'epoch',
+              0,
+            ),
+          );
+        }, skip: !sqliteAvailable);
+
+        test('a later journalled like does not outrank a rating removal on the '
+            'new id', () async {
+          await row(oldId, rating: 3);
+          await row(newId);
+          await journal(newId, 'rating', t2);
+          await journal(oldId, 'star', t3);
+
+          await remap();
+
+          expect(await rating(), isNull);
+        }, skip: !sqliteAvailable);
+      }
+
       test('chain: a carried value still reaches the last id', () async {
         await row(oldId, starred: t1, rating: 3);
         await row(other);
@@ -1585,6 +1993,104 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  test('parent evidence outlives the like only while a write is queued, and '
+      'reads where the songs are now', () async {
+    await database.libraryDao.upsertAlbums([
+      for (final id in ['queued', 'plain'])
+        AlbumsTableCompanion.insert(
+          id: id,
+          name: id,
+          starred: Value(DateTime.utc(2026)),
+        ),
+    ]);
+    await database.libraryDao.upsertAlbums([
+      for (final id in ['next-queued', 'next-plain', 'later'])
+        AlbumsTableCompanion.insert(id: id, name: id),
+    ]);
+    await database.libraryDao.upsertSongs([
+      for (final id in ['queued', 'plain'])
+        SongsTableCompanion.insert(
+          id: 'song-$id',
+          title: id,
+          albumId: Value(id),
+        ),
+    ]);
+    await database.libraryDao.upsertSongs([
+      for (final id in ['queued', 'plain'])
+        SongsTableCompanion.insert(
+          id: 'song-$id',
+          title: id,
+          albumId: Value('next-$id'),
+        ),
+    ]);
+    await database.starSyncDao.setStarred(
+      itemId: 'queued',
+      itemType: 'album',
+      liked: false,
+    );
+    await database.customStatement('UPDATE albums SET starred = NULL');
+    await database.customStatement(
+      "UPDATE songs SET album_id = 'later' WHERE id = 'song-queued'",
+    );
+
+    await database.songIdentityDao.pruneParentMoves();
+    final parent = (await database.songIdentityDao.getMovedParents()).single;
+    expect(parent.oldId, 'queued');
+    expect(parent.recorded, {'next-queued'});
+    expect(parent.current, {
+      'later': {'song-queued'},
+    });
+  });
+
+  test('settled parent evidence wakes only for a song that moves on', () async {
+    await database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(
+        id: 'old',
+        name: 'old',
+        starred: Value(DateTime.utc(2026)),
+      ),
+      for (final id in ['a', 'b', 'c'])
+        AlbumsTableCompanion.insert(id: id, name: id),
+    ]);
+    Future<void> songOn(String album) => database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(
+        id: 'song',
+        title: 'song',
+        albumId: Value(album),
+      ),
+    ]);
+    Future<void> settle() =>
+        database.customStatement('UPDATE parent_moves SET settled = 1');
+    Future<Set<String>> active() async => {
+      for (final parent in await database.songIdentityDao.getMovedParents())
+        ...parent.recorded,
+    };
+    await songOn('old');
+    await songOn('a');
+    await settle();
+    expect(await active(), isEmpty);
+
+    // The target got a new id: a remap moved the row already.
+    await database.customStatement("UPDATE songs SET album_id = 'b'");
+    await songOn('b');
+    expect(await active(), isEmpty);
+    expect(
+      (await database.select(database.parentMoveTable).get()).single.targetId,
+      'b',
+    );
+
+    await songOn('c');
+    expect(await active(), {'c'});
+
+    // Back on the old parent and gone again: a new departure.
+    await songOn('old');
+    await songOn('c');
+    await settle();
+    await database.customStatement("UPDATE songs SET album_id = 'old'");
+    await songOn('c');
+    expect(await active(), {'c'});
+  }, skip: !sqliteAvailable);
 }
 
 Future<int> _count(NavisDatabase database, String table, String songId) async {

@@ -29,6 +29,11 @@ class AlbumsTable extends Table {
 
   IntColumn get songCount => integer().nullable()();
 
+  /// The largest [songCount] ever stored for this id: an album that shrinks
+  /// during a retag keeps its old size for the relink of its like (#1454).
+  /// Call `LibraryDao.raiseMaxSongCounts` after writing [songCount].
+  IntColumn get maxSongCount => integer().nullable()();
+
   IntColumn get duration => integer().nullable()();
 
   IntColumn get year => integer().nullable()();
