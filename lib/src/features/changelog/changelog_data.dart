@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Pausing while a radio station is still starting now keeps it paused instead of playing as soon as it connects.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),

@@ -7799,6 +7799,248 @@ void main() {
         await calm(handler);
         expect(active(handler).isPlaying, isFalse);
       });
+
+      for (final was in ['paused', 'playing']) {
+        for (final via in ['DSP recovery', 'output switch']) {
+          for (final how in ['persistence failure', 'invalid station']) {
+            test('$was, $how, then a $via keeps the choice', () async {
+              final (handler, _, _, db, _) = await started(
+                float: false,
+                ids: songs,
+              );
+              if (was == 'paused') await handler.pause();
+              if (how == 'invalid station') {
+                await handler
+                    .playRadioStream(
+                      stationId: 's',
+                      stationName: 'S',
+                      streamUrl: 'ftp://radio.example.invalid/x',
+                    )
+                    .catchError((Object _) {});
+              } else {
+                final rows = await db.libraryDao.getSongsByIds(['song-2']);
+                final attempt = handler.beginPlaybackSelection(
+                  'song-2',
+                  isExternal: false,
+                  song: rows.single,
+                );
+                handler.notePlaybackSelectionStage(
+                  attempt,
+                  'provisionalPersistenceFailed',
+                );
+              }
+              await calm(handler);
+              expect(active(handler).isPlaying, was == 'playing');
+              if (via == 'DSP recovery') {
+                await recoverDsp(handler);
+              } else {
+                await handler.switchOutput(ControllableAudioPlayer.new);
+                await calm(handler);
+              }
+              expect(active(handler).isPlaying, was == 'playing');
+            });
+          }
+        }
+      }
+
+      for (final how in ['persistence failure', 'failing queue']) {
+        test(
+          'paused, Play during a load that ends in a $how stays wanted',
+          () async {
+            final (handler, _, gate, db, _) = await started(
+              float: false,
+              ids: songs,
+            );
+            await handler.pause();
+            Future<void>? next;
+            var attempt = 0;
+            if (how == 'failing queue') {
+              hold(gate, 'song-5');
+              gate.failure = StateError('offline');
+              next = replace(handler, ['song-5']);
+              await gate.entered!.future;
+            } else {
+              final rows = await db.libraryDao.getSongsByIds(['song-2']);
+              attempt = handler.beginPlaybackSelection(
+                'song-2',
+                isExternal: false,
+                song: rows.single,
+              );
+            }
+            await handler.play();
+            await pumpEventQueue();
+            // The old song is not sounding when the load fails.
+            active(handler).isPlaying = false;
+            if (next == null) {
+              handler.notePlaybackSelectionStage(
+                attempt,
+                'provisionalPersistenceFailed',
+              );
+            } else {
+              gate.release!.complete();
+              await next;
+            }
+            await calm(handler);
+            gate.blockedSongId = null;
+            await recoverDsp(handler);
+            expect(active(handler).isPlaying, isTrue);
+          },
+        );
+      }
+
+      test(
+        'a song that sounds again keeps play through a failed persistence',
+        () async {
+          final (handler, _, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          final rows = await db.libraryDao.getSongsByIds(['song-2']);
+          final attempt = handler.beginPlaybackSelection(
+            'song-2',
+            isExternal: false,
+            song: rows.single,
+          );
+          active(handler).isPlaying = true;
+          handler.notePlaybackSelectionStage(
+            attempt,
+            'provisionalPersistenceFailed',
+          );
+          await calm(handler);
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, isTrue);
+        },
+      );
+
+      Future<void> station(NavisAudioHandler handler, String url) => handler
+          .playRadioStream(stationId: 's', stationName: 'S', streamUrl: url)
+          .catchError((Object _) {});
+      const live = 'https://radio.example.invalid/live';
+
+      // [set]: the station is already published and its source is loading.
+      Future<(Future<void>, Completer<void>)> startStation(
+        NavisAudioHandler handler, {
+        required bool set,
+      }) async {
+        if (!set)
+          return (station(handler, live), Completer<void>()..complete());
+        final player = active(handler);
+        final gate = Completer<void>();
+        player
+          ..loadEntered = Completer<void>()
+          ..loadGate = gate;
+        final starting = station(handler, live);
+        await player.loadEntered!.future;
+        expect(player.attemptedSongId, 'radio:s');
+        return (starting, gate);
+      }
+
+      for (final set in [false, true]) {
+        final when = set ? 'loading' : 'queued';
+        test('Pause while a station is $when lands it paused', () async {
+          final (handler, _, _, _, _) = await started(float: false, ids: songs);
+          final (starting, gate) = await startStation(handler, set: set);
+          await handler.pause();
+          if (!gate.isCompleted) gate.complete();
+          await starting;
+          await calm(handler);
+          expect(active(handler).sourceIds, ['radio:s']);
+          expect(active(handler).isPlaying, isFalse);
+          expect(handler.playbackState.value.playing, isFalse);
+          expect(
+            handler.playbackState.value.processingState,
+            isNot(AudioProcessingState.loading),
+          );
+          expect(handler.collectPlaybackDiagnostics()['queueSettled'], isTrue);
+          await handler.play();
+          await calm(handler);
+          expect(handler.snapshot.isRadioMode, isTrue);
+          expect(active(handler).sourceIds, ['radio:s']);
+          expect(active(handler).isPlaying, isTrue);
+        });
+
+        test('Pause then Play while a station is $when plays it', () async {
+          final (handler, _, _, _, _) = await started(float: false, ids: songs);
+          final (starting, gate) = await startStation(handler, set: set);
+          await handler.pause();
+          await handler.play();
+          await pumpEventQueue();
+          if (!gate.isCompleted) gate.complete();
+          await starting;
+          await calm(handler);
+          expect(active(handler).sourceIds, ['radio:s']);
+          expect(active(handler).isPlaying, isTrue);
+        });
+      }
+
+      for (final url in [live, 'ftp://radio.example.invalid/x']) {
+        test('Pause during a failing start of $url stays paused', () async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          if (url == live) player.failLoadSongId = 'radio:s';
+          final starting = station(handler, url);
+          await handler.pause();
+          await starting;
+          await calm(handler);
+          expect(active(handler).isPlaying, isFalse);
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, isFalse);
+        });
+      }
+
+      for (final then in ['an invalid station', 'a failed tap']) {
+        test('paused, a station followed by $then stays paused', () async {
+          final (handler, _, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          final rows = await db.libraryDao.getSongsByIds(['song-2']);
+          final first = station(handler, live);
+          if (then == 'a failed tap') {
+            final attempt = handler.beginPlaybackSelection(
+              'song-2',
+              isExternal: false,
+              song: rows.single,
+            );
+            handler.notePlaybackSelectionStage(
+              attempt,
+              'provisionalPersistenceFailed',
+            );
+          } else {
+            await station(handler, 'ftp://radio.example.invalid/x');
+          }
+          await first;
+          await calm(handler);
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, isFalse);
+        });
+      }
+
+      test('a superseded station that fails late leaves the newer one '
+          'wanted', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await station(handler, live);
+        await handler.pause();
+        final held = Completer<void>();
+        player
+          ..stopEntered = Completer<void>()
+          ..stopGate = held;
+        final superseded = station(handler, live);
+        await player.stopEntered!.future;
+        final newest = station(handler, live);
+        held.completeError(StateError('stop failed'));
+        await superseded;
+        await newest;
+        await calm(handler);
+        expect(active(handler).isPlaying, isTrue);
+      });
     });
   });
 }

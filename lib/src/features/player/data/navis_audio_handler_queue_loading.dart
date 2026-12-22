@@ -2145,8 +2145,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       },
     );
     final startSource = audioSources.elementAtOrNull(initialIndex);
-    final tag = startSource is IndexedAudioSource ? startSource.tag : null;
-    final startItem = tag is MediaItem ? tag : null;
+    final startItem = startSource is IndexedAudioSource
+        ? _mediaItemOfSource(startSource)
+        : null;
     var unlevelled = false;
     try {
       _sourceAppliesInFlight++;
@@ -2172,10 +2173,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
             _abortLoadIfDisposing(audioSources);
           }
           // Per attempt: a DSP rebuild can move the cut out of the pipeline.
-          if (startSource is IndexedAudioSource) {
-            final item = _mediaItemOfSource(startSource);
-            if (item != null) _lowerHeldGain(item);
-          }
+          if (startItem != null) _lowerHeldGain(startItem);
           try {
             if (generation > 0) {
               await _runTimedPlayerOperation(
@@ -3113,10 +3111,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
       } on Object {
         // A queue that never started must not leave its own "play" for a
         // later failed tap or recovery to start the old song with.
-        if (_isActiveLoadGeneration(generation) &&
-            !_player.playing &&
-            _wantedBeforeLoad == false) {
-          _latestExplicitTransportPlaying = false;
+        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+          _dropFailedLoadPlay();
         }
         _completeQueueLoad(
           generation,

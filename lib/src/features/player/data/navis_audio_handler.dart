@@ -938,6 +938,7 @@ class NavisAudioHandler extends BaseAudioHandler
       if (stage == 'provisionalPersistenceFailed' &&
           trace?.awaitingHandler == true &&
           _loadingSongId == trace?.songId) {
+        if (!_player.playing) _dropFailedLoadPlay();
         _completeQueueLoad(
           _activeLoadGeneration,
           loadingSongId: trace?.songId,
@@ -4260,7 +4261,8 @@ class NavisAudioHandler extends BaseAudioHandler
 
         // Landed: a later failure must leave the station wanted.
         _wantedBeforeLoad = null;
-        unawaited(_playWithFocusRecovery());
+        // Pause may have been pressed while the station loaded.
+        if (_requestedPlaying) unawaited(_playWithFocusRecovery());
         _broadcastPlaybackState();
         _completeQueueLoad(generation);
       } on RadioPlaybackUnavailableException {
@@ -4275,6 +4277,7 @@ class NavisAudioHandler extends BaseAudioHandler
         _completeQueueLoad(generation);
       } on Object {
         if (token.isCancelled || !_isActiveLoadGeneration(generation)) return;
+        _dropFailedLoadPlay();
         _completeQueueLoad(generation);
         rethrow;
       }
