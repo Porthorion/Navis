@@ -732,6 +732,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   ProcessingState state = ProcessingState.idle;
   bool isPlaying = false;
   bool disposed = false;
+  int disposeCount = 0;
 
   String? get audibleSongId =>
       isPlaying && !disposed && state != ProcessingState.idle && index != null
@@ -1749,6 +1750,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   @override
   Future<void> dispose() async {
+    disposeCount++;
     disposed = true;
     isPlaying = false;
     if (hang.contains('dispose')) await _hangIf('dispose');

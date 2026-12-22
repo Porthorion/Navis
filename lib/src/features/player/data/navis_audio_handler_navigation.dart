@@ -29,9 +29,21 @@ extension _NavisNavigation on NavisAudioHandler {
     _firstByteAllowanceUsed.clear();
     if (shouldPlay != null) {
       _latestExplicitTransportPlaying = shouldPlay;
-      _wantedBeforeNavigation = shouldPlay;
+      _wantedBeforeLoad = null;
     }
     return ++_transportGeneration;
+  }
+
+  /// Takes over the intent for a command that loads another song. Its own
+  /// [shouldPlay] counts as wanted only once the song landed: a failed load
+  /// keeps "play" only if it was wanted before this one and every unfinished
+  /// load it superseded. A player that is playing has landed.
+  int _admitLoadIntent({required bool shouldPlay}) {
+    final wasWanted =
+        _requestedPlaying && (_player.playing || (_wantedBeforeLoad ?? true));
+    final generation = _supersedeTransportIntent(shouldPlay: shouldPlay);
+    _wantedBeforeLoad = wasWanted;
+    return generation;
   }
 
   bool _isCurrentTransportIntent(int generation) =>
@@ -133,21 +145,13 @@ extension _NavisNavigation on NavisAudioHandler {
     // Every navigation is a song start, even to another copy of the song
     // that plays now: Smart ReplayGain looks at the neighbours again.
     _smartNeighbours.clear();
-    // A navigation sets the play intent itself. A failed one resumes only what
-    // was wanted before it, and before every unfinished one it superseded.
-    final wasWanted =
-        _requestedPlaying &&
-        (_navigationInFlightRevision == null || _wantedBeforeNavigation);
     if (_navigationInFlightRevision != null) {
       _navigationSupersededCount++;
     }
     _navigationInFlightRevision = decision.revision;
     _navigationIssuedAt = DateTime.now();
     _queueFinished = false;
-    final transportGeneration = _supersedeTransportIntent(
-      shouldPlay: shouldPlay,
-    );
-    _wantedBeforeNavigation = wasWanted;
+    final transportGeneration = _admitLoadIntent(shouldPlay: shouldPlay);
     final generation = _supersedeQueueWork(
       isLoading: true,
       loadingSongId: targetId,
@@ -193,7 +197,7 @@ extension _NavisNavigation on NavisAudioHandler {
         }
         selectionConfirmed = true;
         // The landed song is what a later failed tap must leave playing.
-        _wantedBeforeNavigation = _requestedPlaying;
+        _wantedBeforeLoad = null;
         _navigationIntent.confirm(decision.revision);
         _navigationCompletedCount++;
         _scheduleTransportPersistence(context: context);
@@ -207,7 +211,7 @@ extension _NavisNavigation on NavisAudioHandler {
         // without saying play or pause, while Play and Pause set the field.
         // Only for the latest navigation: the field is the newest one's.
         if (_navigationIntent.isCurrent(decision.revision) &&
-            !_wantedBeforeNavigation) {
+            _wantedBeforeLoad == false) {
           _latestExplicitTransportPlaying = false;
         }
         final restore = farJumpRestore;

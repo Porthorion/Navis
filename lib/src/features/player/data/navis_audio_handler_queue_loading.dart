@@ -2716,7 +2716,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _restoredQueuePosition = Duration.zero;
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = suppliedRows;
-    _supersedeTransportIntent(shouldPlay: autoPlay);
+    _admitLoadIntent(shouldPlay: autoPlay);
     final start = ids.isEmpty ? 0 : startIndex.clamp(0, ids.length - 1);
     if (ids.isNotEmpty) {
       _navigationIntent.select(start);
@@ -2852,7 +2852,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           startIndex,
           canonicalSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: expandMatchFlows,
         inPlayOrder: inPlayOrder,
         originalOrder: originalOrder
@@ -2879,7 +2879,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           expansion.startIndex,
           expandedSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: false,
         inPlayOrder: inPlayOrder,
         originalOrder: originalOrder,
@@ -2998,6 +2998,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
           token: token,
         );
         if (startItem != null) {
+          // Landed: a later failure must leave this song playing.
+          if (_isActiveLoadGeneration(generation)) _wantedBeforeLoad = null;
           _phase1StartedSongId = startItem.song.id;
           await _persistLogicalQueue(
             songs.map((song) => song.id).toList(growable: false),
@@ -3073,9 +3075,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
           );
         }
       } on Object {
-        // A queue that never started must not leave "play" for a later
-        // failed tap or recovery to start the old song with.
-        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+        // A queue that never started must not leave its own "play" for a
+        // later failed tap or recovery to start the old song with.
+        if (_isActiveLoadGeneration(generation) &&
+            !_player.playing &&
+            _wantedBeforeLoad == false) {
           _latestExplicitTransportPlaying = false;
         }
         _completeQueueLoad(

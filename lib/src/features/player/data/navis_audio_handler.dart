@@ -617,9 +617,10 @@ class NavisAudioHandler extends BaseAudioHandler
   int _navigationTimeoutCount = 0;
   int? _navigationInFlightRevision;
 
-  /// Whether playback was wanted before the navigation in flight, or what the
-  /// latest command since asked for.
-  bool _wantedBeforeNavigation = false;
+  /// Whether playback was wanted before the song loads (navigations and new
+  /// queues) that have not landed yet. Null when none is waiting to land, or
+  /// Play or Pause was pressed since: the latest intent then stands.
+  bool? _wantedBeforeLoad;
   String _queueRestoreOutcome = 'not_attempted';
 
   /// The database's proven damage, or null (no gate): startup restores stand

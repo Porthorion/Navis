@@ -23,6 +23,7 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/recommendation_service.dart';
@@ -6041,6 +6042,7 @@ void main() {
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
       NavisQueueWindow queueWindow = const NavisQueueWindow(),
       List<String> ids = const ['song-0', 'song-1'],
+      LibraryDao Function(NavisDatabase)? createLibraryDao,
     }) async {
       final directory = await Directory.systemTemp.createTemp('navis-dsp-');
       final decks = <ControllableAudioPlayer>[];
@@ -6054,6 +6056,7 @@ void main() {
         replayGainMode: 'track',
         timeouts: timeouts,
         queueWindow: queueWindow,
+        createLibraryDao: createLibraryDao,
         equalizerCapabilities: EqCapabilities.available,
         wrapResolver: (base) => gate = GatedSourceResolver(base),
         seed: (db) async {
@@ -7321,6 +7324,329 @@ void main() {
         await applied;
         await calm(handler);
         expect(decks.where((deck) => !deck.disposed), hasLength(2));
+      });
+
+      // A load that fails natively while the listener can still act.
+      (Completer<void>, Completer<void>) failingLoad(
+        ControllableAudioPlayer player,
+      ) {
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        player
+          ..gateNonEmptyLoadsOnly = true
+          ..blockedLoadError = StateError('load failed');
+        return (load, entered);
+      }
+
+      Future<void> replace(NavisAudioHandler handler, List<String> ids) =>
+          handler
+              .replaceQueue(ids, expandMatchFlows: false)
+              .catchError((Object _) {});
+
+      final songs = [for (var i = 0; i < 6; i++) 'song-$i'];
+      const window = NavisQueueWindow(
+        deferThreshold: 3,
+        ahead: 1,
+        lowWater: 0,
+        page: 1,
+        nearJump: 1,
+      );
+
+      for (final via in ['DSP recovery', 'output switch']) {
+        test('playing, a failed new queue then a $via keeps playing', () async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          player.failLoadSongId = 'song-2';
+          await replace(handler, ['song-2']);
+          await calm(handler);
+          player.failLoadSongId = null;
+          if (via == 'DSP recovery') {
+            await recoverDsp(handler);
+          } else {
+            await handler.switchOutput(ControllableAudioPlayer.new);
+            await calm(handler);
+          }
+          expect(active(handler).isPlaying, isTrue);
+          expect(active(handler).audibleSongId, isNotNull);
+        });
+      }
+
+      test('playing, a new queue that fails during a failed jump restore '
+          'keeps playing', () async {
+        final (handler, player, gate, _, _) = await started(
+          float: false,
+          gains: {'song-4': 0},
+          ids: songs,
+          queueWindow: window,
+        );
+        player.failLoadSongId = 'song-4';
+        hold(gate); // the restore resolves the old song
+        await handler.playFromIndex(4);
+        await gate.entered!.future;
+        player.failLoadSongId = 'song-2';
+        final next = replace(handler, ['song-2']);
+        await pumpEventQueue();
+        gate.release!.complete();
+        await next;
+        await calm(handler);
+        player.failLoadSongId = null;
+        await recoverDsp(handler);
+        expect(active(handler).isPlaying, isTrue);
+        expect(active(handler).audibleSongId, isNotNull);
+      });
+
+      test('playing, a DSP failure parked behind a failing new queue keeps '
+          'playing', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        final (load, entered) = failingLoad(player);
+        final next = replace(handler, ['song-2']);
+        await entered.future;
+        failEqualizer(player);
+        await pumpEventQueue();
+        load.complete();
+        await next;
+        await calm(handler);
+        await calm(handler);
+        expect(active(handler).isPlaying, isTrue);
+        expect(active(handler).audibleSongId, isNotNull);
+      });
+
+      test(
+        'playing, a failed queue of a blocked song keeps the old song',
+        () async {
+          final (handler, _, gate, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          gate
+            ..blockedSongId = 'song-5'
+            ..failure = StateError('offline');
+          await replace(handler, ['song-5']);
+          await calm(handler);
+          await recoverDsp(handler);
+          expect(active(handler).audibleSongId, 'song-0');
+        },
+      );
+
+      test('paused, a failed tap in a loading queue stays paused', () async {
+        final (handler, player, gate, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await handler.pause();
+        hold(gate, 'song-3');
+        final next = replace(handler, ['song-3', 'song-4']);
+        await gate.entered!.future;
+        player.failLoadSongId = 'song-4';
+        final tap = handler.playFromIndex(1);
+        await pumpEventQueue();
+        gate.release!.complete();
+        await next;
+        await tap;
+        await calm(handler);
+        expect(active(handler).isPlaying, isFalse);
+        player.failLoadSongId = null;
+        gate.blockedSongId = null;
+        await recoverDsp(handler);
+        expect(active(handler).isPlaying, isFalse);
+      });
+
+      test('paused, a timed-out queue whose failover fails stays paused', () async {
+        // The unawaited failover fails into the handler's zone, as in the app.
+        final errors = <Object>[];
+        final ready = Completer<(NavisAudioHandler, ControllableAudioPlayer)>();
+        runZonedGuarded(() async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+            timeouts: const NavisPlaybackTimeouts(
+              load: Duration(milliseconds: 300),
+              reset: Duration(milliseconds: 300),
+            ),
+          );
+          ready.complete((handler, player));
+        }, (error, _) => errors.add(error));
+        final (handler, player) = await ready.future;
+        await handler.pause();
+        player.hungLoadSongs = {'song-3'};
+        final load = player.replacementLoadGate = Completer<void>();
+        await replace(handler, ['song-3', 'song-4']);
+        await until(
+          () =>
+              !identical(active(handler), player) &&
+              active(handler).sourceLoads > 0,
+        );
+        active(handler).blockedLoadError = StateError('load failed');
+        load.complete();
+        await calm(handler);
+        await calm(handler);
+        expect(errors, [isA<StateError>()]);
+        expect(active(handler).isPlaying, isFalse);
+        await recoverDsp(handler);
+        expect(active(handler).isPlaying, isFalse);
+      });
+
+      // Paused, the new queue lands; a later failed tap must not silence it.
+      for (final (name, fillFails, interrupted) in [
+        ('a failed queue fill', true, false),
+        ('an interruption', false, true),
+      ]) {
+        test('a landed new queue then $name and a failed tap keeps '
+            'playing', () async {
+          final (handler, player, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await handler.pause();
+          final append = Completer<void>();
+          final appending = Completer<void>();
+          if (fillFails) {
+            player
+              ..appendGate = append
+              ..appendEntered = appending;
+          }
+          final next = replace(handler, ['song-1', 'song-2', 'song-3']);
+          if (fillFails) {
+            await appending.future;
+            append.completeError(StateError('append failed'));
+          }
+          await next;
+          await calm(handler);
+          expect(active(handler).audibleSongId, 'song-1');
+          // The system pauses the player; no command says so.
+          if (interrupted) active(handler).isPlaying = false;
+          player.failLoadSongId = 'song-5';
+          await (db.delete(
+            db.songsTable,
+          )..where((t) => t.id.equals('song-2'))).go();
+          player.rejectNextSeek = true;
+          await handler.playFromIndex(1);
+          await calm(handler);
+          expect(active(handler).isPlaying, isTrue);
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, isTrue);
+        });
+      }
+
+      for (final (name, paused, press) in [
+        ('Pause pressed during', false, 'pause'),
+        ('Play pressed during', true, 'play'),
+      ]) {
+        test('$name a failing new queue is kept', () async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          if (paused) await handler.pause();
+          final (load, entered) = failingLoad(player);
+          final next = replace(handler, ['song-2']);
+          await entered.future;
+          final pressed = press == 'play' ? handler.play() : handler.pause();
+          await pumpEventQueue();
+          load.complete();
+          await next;
+          await pressed;
+          await calm(handler);
+          await recoverDsp(handler);
+          expect(active(handler).isPlaying, press == 'play');
+        });
+      }
+
+      // The rows path admits the queue a second time after expanding it.
+      test('Pause pressed while the new queue expands stays paused', () async {
+        final (handler, _, _, db, _) = await started(float: false, ids: songs);
+        final rows = await db.libraryDao.getSongsByIds(['song-2', 'song-3']);
+        final next = handler.replaceQueueWithData(rows);
+        await handler.pause();
+        await next;
+        await calm(handler);
+        expect(active(handler).isPlaying, isFalse);
+        expect(handler.playbackState.value.playing, isFalse);
+      });
+
+      test(
+        'a superseded queue failure does not clear the newer play',
+        () async {
+          late GatedLibraryDao dao;
+          final (handler, _, _, _, _) = await started(
+            float: false,
+            ids: songs,
+            createLibraryDao: (db) => dao = GatedLibraryDao(db),
+          );
+          await handler.pause();
+          final first = replace(handler, ['missing']);
+          await dao.entered.future;
+          final second = replace(handler, ['song-3']);
+          await pumpEventQueue();
+          dao.release.completeError(StateError('database failed'));
+          await first;
+          await second;
+          await calm(handler);
+          expect(active(handler).audibleSongId, 'song-3');
+        },
+      );
+
+      // The player runs although no command landed it (the platform or an
+      // automatic reload started it): a failure must not call that paused.
+      test('a failed new queue leaves a running player wanted', () async {
+        late GatedLibraryDao dao;
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+          createLibraryDao: (db) => dao = GatedLibraryDao(db),
+        );
+        await handler.pause();
+        player.isPlaying = true;
+        // Fails before the load touches the player.
+        final next = replace(handler, ['missing']);
+        await dao.entered.future;
+        dao.release.completeError(StateError('database failed'));
+        await next;
+        await calm(handler);
+        await recoverDsp(handler);
+        expect(active(handler).isPlaying, isTrue);
+      });
+
+      test('a failed tap leaves a running player wanted', () async {
+        final (handler, player, gate, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await handler.pause();
+        hold(gate, 'song-3');
+        final next = replace(handler, ['song-3', 'song-4']);
+        await gate.entered!.future;
+        player.isPlaying = true;
+        player.failLoadSongId = 'song-4';
+        final tap = handler.playFromIndex(1);
+        await pumpEventQueue();
+        gate.release!.complete();
+        await next;
+        await tap;
+        await calm(handler);
+        player.failLoadSongId = null;
+        gate.blockedSongId = null;
+        await recoverDsp(handler);
+        expect(active(handler).isPlaying, isTrue);
+      });
+
+      test('the idle deck of a rebuilt player is disposed once', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          crossfade: true,
+          ids: songs,
+        );
+        final idle = handler.debugInactiveDeck! as ControllableAudioPlayer;
+        failEqualizer(player);
+        await calm(handler);
+        await calm(handler);
+        expect(active(handler), isNot(same(player)));
+        expect(idle.disposeCount, 1);
       });
     });
   });
