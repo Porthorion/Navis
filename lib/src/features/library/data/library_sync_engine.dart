@@ -2398,6 +2398,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           confirmedAbsentIds = confirmedAbsentIds.intersection(present);
         }
         removed['${type}s'] = confirmedAbsentIds.length;
+        // Read while still liked: the clear below empties this list.
+        final externalIds = type == 'song'
+            ? await _database.libraryDao.getStarredIds(type, externalOnly: true)
+            : const <String>{};
         await _database.libraryDao.batchReconcileStarred(
           type,
           starredAt,
@@ -2414,10 +2418,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         }
         // Journaled like an unlike made here: the old copy of a song that got
         // this id may still be liked, and its relink must not undo this one.
-        // External ids were not checked and stay as they were.
+        // External songs were not checked and stay as they were.
         if (type == 'song') {
           for (final id in confirmedAbsentIds) {
-            if (isExternalCatalogSource(id: id)) continue;
+            if (externalIds.contains(id) || isExternalCatalogSource(id: id)) {
+              continue;
+            }
             await _database.libraryDao.recordLocalMutation(
               entityType: type,
               entityId: id,

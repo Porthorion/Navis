@@ -6157,6 +6157,28 @@ void main() {
           expect(await journaled(), isEmpty);
         });
 
+        test(
+          'a song external by its flag only clears without a check',
+          () async {
+            await seed(likeAlbum: false);
+            await database
+                .into(database.songsTable)
+                .insert(
+                  SongsTableCompanion.insert(
+                    id: 'plain-x',
+                    title: 'Outside',
+                    starred: Value(likedAt),
+                    isExternal: const Value(true),
+                  ),
+                );
+            await starred();
+            await starred();
+            expect(asked(), isEmpty);
+            expect(await songLiked('plain-x'), isFalse);
+            expect(await journaled(), isEmpty);
+          },
+        );
+
         /// `old`'s songs, each with a recording id so a new copy is certain.
         Album recorded(List<String> ids) {
           final old = album('old', 'Name', ['s1', 's2']);

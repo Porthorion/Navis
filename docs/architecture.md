@@ -9887,8 +9887,8 @@ collaborators does not read locale settings or open the database for localizatio
    - For a song that gets a new id, one Navis and any other client are enough
      for an unlike to be undone. Navis remembers an unlike of the new id only
      once it has seen that id liked and then confirmed it unliked here. An
-     unlike made before that, or a full sync that relinks before the second
-     absence, lets the relink like the new id again. The same holds for a
+     unlike made before that, or a full sync or album open that relinks before
+     the second absence, lets the relink like the new id again. The same holds for a
      second device that still holds the old id and never saw the new one
      liked.
    - On a server that moves the star to the new id, the old and the new entry
