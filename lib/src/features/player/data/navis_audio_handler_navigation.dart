@@ -192,6 +192,8 @@ extension _NavisNavigation on NavisAudioHandler {
           return;
         }
         selectionConfirmed = true;
+        // The landed song is what a later failed tap must leave playing.
+        _wantedBeforeNavigation = _requestedPlaying;
         _navigationIntent.confirm(decision.revision);
         _navigationCompletedCount++;
         _scheduleTransportPersistence(context: context);
@@ -209,7 +211,7 @@ extension _NavisNavigation on NavisAudioHandler {
           _latestExplicitTransportPlaying = false;
         }
         final restore = farJumpRestore;
-        if (restore != null) await _restoreQueueAfterFailedJump(restore);
+        if (restore != null) await _restoreQueueAfterFailedJump(restore, token);
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
         // A reload this navigation superseded left playback to it.
@@ -591,7 +593,10 @@ extension _NavisNavigation on NavisAudioHandler {
 
   /// Puts back the queue a far jump replaced when its target could not load,
   /// and loads it into the player at the song that was playing.
-  Future<void> _restoreQueueAfterFailedJump(_QueueRestorePoint restore) async {
+  Future<void> _restoreQueueAfterFailedJump(
+    _QueueRestorePoint restore,
+    OperationToken token,
+  ) async {
     _clearQueueReplacementMetadataAnchor();
     _clearPendingLogicalQueue();
     final unchanged =
@@ -603,7 +608,8 @@ extension _NavisNavigation on NavisAudioHandler {
         );
     if (unchanged) return;
     _restoreQueueLists(restore);
-    await _reloadQueueAfterTimeout(restore.capture);
+    // A newer command owns playback: the old queue loads but does not start.
+    await _reloadQueueAfterTimeout(restore.capture, token: token);
   }
 
   /// Puts back the queue lists [restore] captured, without touching the

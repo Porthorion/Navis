@@ -7068,5 +7068,260 @@ void main() {
       expect(handler.snapshot.currentSongId, 'song-5');
       expect(active(handler).isPlaying, isTrue);
     });
+
+    group('failed commands leave the play intent right', () {
+      Future<void> calm(NavisAudioHandler handler) async {
+        await pumpEventQueue();
+        await until(() => handler.debugQueueLaneIdle);
+        await pumpEventQueue();
+      }
+
+      // Recovery reloads the queue and plays it if "play" is still wanted.
+      Future<void> recoverDsp(NavisAudioHandler handler) async {
+        failEqualizer(active(handler));
+        await calm(handler);
+        await calm(handler);
+      }
+
+      test('a failed tap during a tapped jump keeps the jump wanted', () async {
+        final (handler, _, gate, _, _) = await started(
+          float: false,
+          gains: {'song-4': 0, 'song-5': -3},
+          ids: [for (var i = 0; i < 6; i++) 'song-$i'],
+          queueWindow: const NavisQueueWindow(
+            deferThreshold: 3,
+            ahead: 1,
+            lowWater: 0,
+            page: 1,
+            nearJump: 1,
+          ),
+        );
+        await handler.pause();
+        hold(gate, 'song-5'); // the queue fill behind the jump
+        await handler.playFromIndex(4);
+        await gate.entered!.future;
+        await pumpEventQueue();
+        expect(active(handler).audibleSongId, 'song-4');
+        final release = gate.release!;
+        gate
+          ..blockedSongId = 'song-1'
+          ..entered = null
+          ..release = null
+          ..failure = StateError('offline');
+        await handler.playFromIndex(1);
+        release.complete();
+        await calm(handler);
+        gate.blockedSongId = null;
+        await recoverDsp(handler);
+        expect(active(handler).audibleSongId, 'song-4');
+        expect(active(handler).volume, closeTo(0.5, 1e-9));
+      });
+
+      for (final then in ['far tap', 'DSP recovery', 'output switch']) {
+        test('paused, a failed new queue then a $then stays paused', () async {
+          final (handler, _, gate, db, _) = await started(
+            float: false,
+            gains: {'song-4': 0},
+            ids: [for (var i = 0; i < 5; i++) 'song-$i'],
+            queueWindow: const NavisQueueWindow(
+              deferThreshold: 3,
+              ahead: 1,
+              lowWater: 0,
+              page: 1,
+              nearJump: 1,
+            ),
+          );
+          await handler.pause();
+          gate
+            ..blockedSongId = 'song-5'
+            ..failure = StateError('offline');
+          await handler
+              .replaceQueue(['song-5'], expandMatchFlows: false)
+              .catchError((Object _) {});
+          await calm(handler);
+          expect(active(handler).isPlaying, isFalse, reason: 'before');
+          switch (then) {
+            case 'DSP recovery':
+              await recoverDsp(handler);
+            case 'output switch':
+              await handler.switchOutput(ControllableAudioPlayer.new);
+            default:
+              await (db.delete(
+                db.songsTable,
+              )..where((t) => t.id.isIn(['song-2', 'song-4']))).go();
+              await handler.playFromIndex(4);
+          }
+          await calm(handler);
+          expect(active(handler).audibleSongId, isNull);
+        });
+      }
+
+      for (final then in ['a deleted song tap', 'a rejected near tap', 'new']) {
+        test('paused, ${then == 'new' ? 'a new queue' : then} during the '
+            'failed jump restore does not play the old song', () async {
+          final (handler, player, gate, db, _) = await started(
+            float: false,
+            gains: {'song-2': -3, 'song-4': 0, 'song-5': -6},
+            ids: [for (var i = 0; i < 6; i++) 'song-$i'],
+            queueWindow: const NavisQueueWindow(
+              deferThreshold: 3,
+              ahead: 1,
+              lowWater: 0,
+              page: 1,
+              nearJump: 1,
+            ),
+          );
+          await handler.pause();
+          player.playedSongs.clear();
+          player.failLoadSongId = 'song-4';
+          hold(gate); // the restore resolves the old song
+          await handler.playFromIndex(4);
+          await gate.entered!.future;
+          Future<void> next;
+          if (then == 'new') {
+            next = handler.replaceQueue(['song-2'], expandMatchFlows: false);
+          } else if (then == 'a rejected near tap') {
+            player.rejectNextSeek = true;
+            next = handler.playFromIndex(1);
+          } else {
+            await (db.delete(
+              db.songsTable,
+            )..where((t) => t.id.equals('song-5'))).go();
+            next = handler.playFromIndex(5);
+          }
+          await pumpEventQueue();
+          gate.release!.complete();
+          await next;
+          await calm(handler);
+          expect(player.playedSongs, isNot(contains('song-0')));
+          expect(
+            active(handler).audibleSongId,
+            then == 'new' ? 'song-2' : null,
+          );
+        });
+      }
+
+      test('a newer queue keeps the rebuilt loading song level', () async {
+        final (handler, player, gate, _, _) = await started(
+          float: false,
+          gains: {'song-3': 0},
+        );
+        final load = player.replacementLoadGate = Completer<void>();
+        failEqualizer(player);
+        await until(
+          () =>
+              !identical(active(handler), player) &&
+              active(handler).sourceLoads > 0,
+        );
+        final rebuilt = active(handler);
+        hold(gate, 'song-3');
+        final next = handler.replaceQueue(['song-3'], expandMatchFlows: false);
+        await pumpEventQueue();
+        await handler.setVolume(0.4);
+        expect(rebuilt.volume, lessThanOrEqualTo(0.4 * cut + 1e-9));
+        load.complete();
+        gate.release!.complete();
+        await next;
+        await settle(handler);
+        expect(active(handler).volume, closeTo(0.4, 1e-9));
+      });
+
+      test('Play pressed during a failing tap survives a recovery', () async {
+        final (handler, _, gate, db, _) = await started(
+          float: false,
+          ids: [for (var i = 0; i < 6; i++) 'song-$i'],
+          queueWindow: const NavisQueueWindow(
+            deferThreshold: 3,
+            ahead: 1,
+            lowWater: 0,
+            page: 1,
+            nearJump: 1,
+          ),
+        );
+        await handler.pause();
+        hold(gate, 'song-4');
+        gate.failure = StateError('offline');
+        await handler.playFromIndex(4);
+        await gate.entered!.future;
+        final pressed = handler.play();
+        await pumpEventQueue();
+        gate.release!.complete();
+        await pressed;
+        await calm(handler);
+        gate.blockedSongId = null;
+        expect(active(handler).audibleSongId, 'song-0');
+        await recoverDsp(handler);
+        expect(active(handler).audibleSongId, 'song-0');
+      });
+
+      test('a deck built while the rebuild detaches is disposed', () async {
+        var crossfade = false;
+        final directory = await Directory.systemTemp.createTemp('navis-deck-');
+        final decks = <ControllableAudioPlayer>[];
+        final (handler, player, db) = await createHandler(
+          directory,
+          3,
+          players: decks,
+          readCrossfade: () => crossfade,
+          equalizerCapabilities: EqCapabilities.available,
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await db.close();
+          await directory.delete(recursive: true);
+        });
+        handler.debugAndroidRuntime = true;
+        await handler.replaceQueue([
+          'song-0',
+          'song-1',
+        ], expandMatchFlows: false);
+        final cancel = player.listenerCancelGate = Completer<void>();
+        final entered = player.listenerCancelEntered = Completer<void>();
+        failEqualizer(player);
+        await entered.future;
+        crossfade = true;
+        await handler.applyRuntimeSettings();
+        expect(handler.debugInactiveDeck, isNotNull);
+        cancel.complete();
+        await calm(handler);
+        expect(decks.where((deck) => !deck.disposed), hasLength(2));
+      });
+
+      test('a deck built during a timeout recovery is disposed', () async {
+        var crossfade = false;
+        final directory = await Directory.systemTemp.createTemp('navis-deck-');
+        final decks = <ControllableAudioPlayer>[];
+        late ControllableAudioPlayer first;
+        final (handler, player, db) = await createHandler(
+          directory,
+          3,
+          players: decks,
+          readCrossfade: () => crossfade,
+        );
+        first = player;
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await db.close();
+          await directory.delete(recursive: true);
+        });
+        await handler.replaceQueue([
+          'song-0',
+          'song-1',
+        ], expandMatchFlows: false);
+        final write = first.replacementVolumeHold = Completer<void>();
+        final recovery = handler.debugRecoverPlayersFromTimeout();
+        // Parked on the new player's volume write.
+        await until(() => !identical(handler.debugActivePlayer, first));
+        crossfade = true;
+        final applied = handler.applyRuntimeSettings();
+        await pumpEventQueue();
+        expect(handler.debugInactiveDeck, isNotNull);
+        write.complete();
+        await recovery;
+        await applied;
+        await calm(handler);
+        expect(decks.where((deck) => !deck.disposed), hasLength(2));
+      });
+    });
   });
 }

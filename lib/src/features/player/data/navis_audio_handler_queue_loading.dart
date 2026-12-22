@@ -618,7 +618,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
       }
     }
 
-    _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
+    // A settings change may have built a new deck meanwhile: keep that one.
+    if (identical(_crossfadePlayer, previousInactiveDeck)) {
+      _crossfadePlayer = null;
+    }
+    if (_crossfadeEnabled) _crossfadePlayer ??= _newCrossfadePlayer();
     final inactiveDeck = _crossfadePlayer;
     if (inactiveDeck != null) {
       try {
@@ -2633,6 +2637,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     await _disposePlayerListeners();
     // Disposal owns both decks from here; a new one would leak.
     if (_disposeHandlerStarted) return;
+    // A deck built while the listeners cancelled is replaced below.
+    final built = _crossfadePlayer;
+    if (built != null && !identical(built, previousInactiveDeck)) {
+      unawaited(_disposeAbandonedPlayer(built));
+    }
     _crossfadePlayer = null;
     _player = _buildAudioPlayer(enableEqualizer: equalizer);
     // Set before the awaits below, so a failure that lands meanwhile is budgeted.
@@ -3064,6 +3073,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
           );
         }
       } on Object {
+        // A queue that never started must not leave "play" for a later
+        // failed tap or recovery to start the old song with.
+        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+          _latestExplicitTransportPlaying = false;
+        }
         _completeQueueLoad(
           generation,
           loadingSongId: loadingSongId,
