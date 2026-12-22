@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
@@ -124,6 +125,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       l10n.downloadsTabDownloaded,
     ];
     final tabs = <Widget>[for (final label in tabLabels) Tab(text: label)];
+    final problem = ref.watch(downloadFolderProblemProvider).asData?.value;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = desktopMode || constraints.maxWidth >= _kDownloadsWideMin;
@@ -178,59 +181,85 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
             maxWidth: wide ? 1200 : null,
             child: Column(
               children: <Widget>[
-                if (wide)
-                  _DownloadsDesktopCommandStrip(
-                    controller: _tabController,
-                    tabs: tabs,
-                    gutter: gutter,
-                    showTitle: desktopMode,
-                    searchController: _searchController,
-                    searchHint: searchHint,
-                    query: _query,
-                    onSearchChanged: (value) => setState(() => _query = value),
-                    onClearSearch: _clearSearch,
-                  )
-                else if (!inDock)
-                  field,
-                ref
-                    .watch(downloadFolderProblemProvider)
-                    .when(
-                      data: (problem) => problem == null
-                          ? const SizedBox.shrink()
-                          : Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: wide ? gutter - 16 : 0,
-                              ),
-                              child: DownloadFolderHoldBanner(problem: problem),
-                            ),
-                      loading: () => const SizedBox.shrink(),
-                      error: (_, _) => const SizedBox.shrink(),
-                    ),
                 Expanded(
-                  // Stable key + one MediaQuery wrapper: `inDock` flipping on
-                  // rotate/resize must not remount the tab views (it reset
-                  // the Downloaded scroll offset).
-                  key: const ValueKey<String>('downloadsTabViews'),
-                  // In the dock the card takes the shell's slot: the lists
-                  // clear its halo (the flat Docked block has none) instead.
-                  // The Builder reads the Scaffold body's MediaQuery (AppBar
-                  // inset and keyboard already consumed), not the window's.
-                  child: Builder(
-                    builder: (bodyContext) => MediaQuery(
-                      data: inDock
-                          ? MediaQuery.of(bodyContext).copyWith(
-                              padding: MediaQuery.paddingOf(bodyContext)
-                                  .copyWith(
-                                    bottom:
-                                        (DockFrame.maybeOf(bodyContext)
-                                                ?.docked ??
-                                            false)
-                                        ? 0
-                                        : kDockHaloReach,
+                  child: LayoutBuilder(
+                    builder: (context, body) => Column(
+                      children: <Widget>[
+                        // At large text on a short screen the hold card would
+                        // push the tabs off: the header then scrolls on its
+                        // own and leaves them up to half.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight:
+                                body.maxHeight -
+                                (problem == null
+                                    ? 0
+                                    : math.min(
+                                        body.maxHeight / 2,
+                                        288 * math.max(0.0, textScale - 1),
+                                      )),
+                          ),
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: Column(
+                              children: <Widget>[
+                                if (wide)
+                                  _DownloadsDesktopCommandStrip(
+                                    controller: _tabController,
+                                    tabs: tabs,
+                                    gutter: gutter,
+                                    showTitle: desktopMode,
+                                    searchController: _searchController,
+                                    searchHint: searchHint,
+                                    query: _query,
+                                    onSearchChanged: (value) =>
+                                        setState(() => _query = value),
+                                    onClearSearch: _clearSearch,
+                                  )
+                                else if (!inDock)
+                                  field,
+                                if (problem != null)
+                                  Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: wide ? gutter - 16 : 0,
+                                    ),
+                                    child: DownloadFolderHoldBanner(
+                                      problem: problem,
+                                    ),
                                   ),
-                            )
-                          : MediaQuery.of(bodyContext),
-                      child: tabViews,
+                              ],
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          // Stable key + one MediaQuery wrapper: `inDock` flipping on
+                          // rotate/resize must not remount the tab views (it reset
+                          // the Downloaded scroll offset).
+                          key: const ValueKey<String>('downloadsTabViews'),
+                          // In the dock the card takes the shell's slot: the lists
+                          // clear its halo (the flat Docked block has none) instead.
+                          // The Builder reads the Scaffold body's MediaQuery (AppBar
+                          // inset and keyboard already consumed), not the window's.
+                          child: Builder(
+                            builder: (bodyContext) => MediaQuery(
+                              data: inDock
+                                  ? MediaQuery.of(bodyContext).copyWith(
+                                      padding: MediaQuery.paddingOf(bodyContext)
+                                          .copyWith(
+                                            bottom:
+                                                (DockFrame.maybeOf(bodyContext)
+                                                        ?.docked ??
+                                                    false)
+                                                ? 0
+                                                : kDockHaloReach,
+                                          ),
+                                    )
+                                  : MediaQuery.of(bodyContext),
+                              child: tabViews,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

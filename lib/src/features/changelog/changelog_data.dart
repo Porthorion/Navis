@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Downloads screen no longer overflows at large text sizes while the download folder notice shows: the notice scrolls when space is short.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Radio stations without artwork now show the same quiet tile as songs without a cover, instead of a bright one in Dark and OLED.',
         type: ChangelogEntryType.fix,
       ),
