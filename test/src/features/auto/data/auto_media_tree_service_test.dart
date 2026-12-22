@@ -1187,6 +1187,19 @@ void main() {
       );
     });
 
+    test('hiding Downloads removes it while a song is downloaded', () async {
+      await seed();
+      Future<List<String>> library(List<String> hidden) => ids(
+        laidOut({'hidden': hidden}, downloaded: {'a'}),
+        AutoMediaRoot.library,
+      );
+      expect(await library([]), contains(AutoMediaRoot.downloads));
+      expect(await library([AutoMediaRoot.downloads]), [
+        AutoMediaRoot.albums,
+        AutoMediaRoot.artists,
+      ]);
+    });
+
     test('hidden rows still browse and resolve songs by id', () async {
       await seed();
       final tree = laidOut({

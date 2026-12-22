@@ -48,7 +48,6 @@ class AndroidAutoSettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         actions: const <Widget>[OfflineGlyph()],
-        automaticallyImplyLeading: !settingsInPane(context),
         title: Text(l10n.settingsAndroidAutoTitle),
       ),
       body: AsyncBody(

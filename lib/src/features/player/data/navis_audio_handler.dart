@@ -120,7 +120,7 @@ class NavisAudioHandler extends BaseAudioHandler
         QueueBatchEditor {
   new({
     required this._libraryDao,
-    AppSettingsDao? appSettingsDao,
+    required AppSettingsDao? appSettingsDao,
     required this._playlistDao,
     required this._playQueueDao,
     required this._matchFlowDao,

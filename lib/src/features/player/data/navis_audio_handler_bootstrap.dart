@@ -84,7 +84,7 @@ CoverArtHttpFileService createSystemArtworkFileService({
 
 Future<NavisPlaybackHandler> initNavisAudioHandler({
   required LibraryDao libraryDao,
-  AppSettingsDao? appSettingsDao,
+  required AppSettingsDao appSettingsDao,
   required PlaylistDao playlistDao,
   required PlayQueueDao playQueueDao,
   required MatchFlowDao matchFlowDao,

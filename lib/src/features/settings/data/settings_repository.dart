@@ -91,7 +91,6 @@ class SettingsRepository {
         settings.desktopLastAudibleVolume,
       ),
       libraryPageOrder: _encodeStringList(settings.libraryPageOrder),
-      androidAutoLayout: settings.androidAutoLayout,
       desktopNavbarStyle: settings.desktopNavbarStyle,
       desktopNavbarAutohide: settings.desktopNavbarAutohide,
       queueEndStartAgain: settings.queueEndStartAgain,

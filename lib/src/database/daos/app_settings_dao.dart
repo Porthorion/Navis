@@ -115,8 +115,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
   );
 
   /// Saves general device settings. Appearance (including layout and Looks),
-  /// Home section order/visibility and setup release markers are targeted-only,
-  /// so stale screen snapshots cannot revert newer writes.
+  /// Home section order/visibility, the Android Auto layout and setup release
+  /// markers are targeted-only, so stale screen snapshots cannot revert newer
+  /// writes.
   ///
   /// The integration-owned columns
   /// (`updateCheckEnabled`, `useLrclib`, `legacyInstantMixEnabled`, the
@@ -171,7 +172,6 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     double desktopPlaybackVolume = defaultDesktopPlaybackVolume,
     double desktopLastAudibleVolume = defaultDesktopPlaybackVolume,
     String? libraryPageOrder,
-    String? androidAutoLayout,
     String desktopNavbarStyle = 'compact',
     bool desktopNavbarAutohide = false,
     bool queueEndStartAgain = true,
@@ -241,7 +241,6 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         desktopPlaybackVolume: Value(desktopPlaybackVolume),
         desktopLastAudibleVolume: Value(desktopLastAudibleVolume),
         libraryPageOrder: Value(libraryPageOrder),
-        androidAutoLayout: Value(androidAutoLayout),
         desktopNavbarStyle: Value(desktopNavbarStyle),
         desktopNavbarAutohide: Value(desktopNavbarAutohide),
         queueEndStartAgain: Value(queueEndStartAgain),
