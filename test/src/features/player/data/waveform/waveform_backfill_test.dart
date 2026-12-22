@@ -89,6 +89,11 @@ class _SpyStore extends WaveformStore {
   }
 }
 
+/// Bound to this test's directory: a write still in flight when the test ends
+/// must not land in the next one's.
+Future<Directory> Function() _fixed(Directory dir) =>
+    () async => dir;
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory support;
@@ -105,7 +110,7 @@ void main() {
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     support = Directory.systemTemp.createTempSync('navis_wfb_');
-    store = WaveformStore(readApplicationSupportDirectory: () async => support);
+    store = WaveformStore(readApplicationSupportDirectory: _fixed(support));
     decoded = [];
     cancelled = [];
     held = {};
@@ -226,6 +231,8 @@ void main() {
     await download('part', status: DownloadStatus.downloading);
     start();
     await until(() => decoded.length == 2, what: 'two decodes');
+    // A decode is listed before its peaks are written: wait for the pass end.
+    await until(() => !c.read(waveformBackfillProvider).running);
     await quiet();
     expect(decoded.toSet(), {'/x/a.mp3', '/x/b.mp3'});
     expect(decoded, hasLength(2));
@@ -233,7 +240,6 @@ void main() {
     expect(await store.exists(key('a')), isTrue);
     expect(await store.exists(key('b')), isTrue);
     expect(await store.exists(key('roll')), isFalse);
-    await until(() => !c.read(waveformBackfillProvider).running);
   });
 
   group('allowed', () {
@@ -436,9 +442,8 @@ void main() {
     test(
       'a blocker arriving during the pre-decode awaits starts no decode',
       () async {
-        final spy = _SpyStore(
-          readApplicationSupportDirectory: () async => support,
-        )..holdCall = 2; // The in-loop look-up, after the pass listing.
+        final spy = _SpyStore(readApplicationSupportDirectory: _fixed(support))
+          ..holdCall = 2; // The in-loop look-up, after the pass listing.
         store = spy;
         build();
         await download('a');
@@ -455,9 +460,8 @@ void main() {
     );
 
     test('a failed write is recorded: no re-decode loop', () async {
-      final spy = _SpyStore(
-        readApplicationSupportDirectory: () async => support,
-      )..failWrites = true;
+      final spy = _SpyStore(readApplicationSupportDirectory: _fixed(support))
+        ..failWrites = true;
       store = spy;
       build();
       await download('a');
@@ -485,9 +489,7 @@ void main() {
     });
 
     test('later passes only stat keys they have not verified', () async {
-      final spy = _SpyStore(
-        readApplicationSupportDirectory: () async => support,
-      );
+      final spy = _SpyStore(readApplicationSupportDirectory: _fixed(support));
       store = spy;
       build();
       await download('has');

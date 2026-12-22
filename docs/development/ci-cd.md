@@ -7,7 +7,10 @@ Releases are built and published locally with `tool/release.sh`; `tool/check.sh`
 - `static`: bootstrap, format check, `build_runner build` followed by a diff check (committed generated code must be current), analyze and the dead-code check.
 - `test`: four parallel shards that skip `build_runner` because generated code is committed. Shards are file-based: `tool/test_shards.sh 4 <index>` ranks every `*_test.dart` by line count and deals whole files round-robin, and the job runs `flutter test <those files>`. `flutter test --shard-index` splits test cases, so every shard still loaded and compiled nearly all 640 files, which dominated the run time. Each shard fails the job on an empty file list, on test failures or a runner shutdown crash, and on the blocking app warnings in `assert_no_blocking_warnings` (`tool/lib/check_test_log.sh`).
 - `native`: prepares JDK 21, Android SDK 37 and Flutter's Android artifacts, then
-  runs the pure native fixtures and the repeat bridge runner/contract. It uses
+  runs the pure native fixtures and the repeat bridge runner/contract, then
+  `./gradlew checkReleaseAarMetadata :app:checkSideloadReleaseAarMetadata`, which
+  fails when any Android module's `compileSdk` is below what a dependency needs
+  (nothing is packaged, so it sets `NAVIS_ALLOW_DEBUG_SIGNED_RELEASE=1`). It uses
   [setup-java](https://github.com/actions/setup-java) and the runner image's
   preinstalled Android SDK (`sdkmanager` adds platform 37); the job has a
   15-minute deadline and requires no emulator or secrets.
