@@ -3150,7 +3150,9 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     padding 0, byte-identical.
     With Hide on Scroll the veil takes the bar's tuck whether or not the dock
     is merged, so the halo sinks with the card instead of staying behind
-    (#1388).
+    (#1388). The unmerged card (Docked bar + floating or Compact card) gives up
+    only the bar: tucked, it, its halo and the notices rest above the system
+    bottom inset (3-button bar or gesture handle).
   - **Docked = one flat block (SM2 P3).** On Settings and Search the Docked and
     Docked + Compact strip merges with the page field the same way (`mergedDock`
     no longer needs scroll-under; the seam also drops the strip's own top

@@ -445,6 +445,7 @@ class _ScrollUnderInset extends StatelessWidget {
     this.presenceRow = 0,
     this.tuck,
     this.tuckRow = 0,
+    this.tuckFloor = 0,
   });
 
   final double? slot;
@@ -458,6 +459,10 @@ class _ScrollUnderInset extends StatelessWidget {
   /// [lift] follows both, like the object it clears.
   final Animation<double>? tuck;
   final double tuckRow;
+
+  /// The system bottom inset the unmerged card stops at once tucked
+  /// (`_DockVeil.tuckFloor`): the page card around it follows it there.
+  final double tuckFloor;
 
   /// The bottom bar the page runs behind (included in [slot]): the card sits
   /// above it, so the frame's bottom gap starts there.
@@ -481,13 +486,25 @@ class _ScrollUnderInset extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final presence = this.presence;
-    if (presence == null) return _padded(context, slot, lift);
     final tuck = this.tuck;
+    if (presence == null && tuck == null) return _padded(context, slot, lift);
+    // The page card holds the unmerged card, so it sinks with it.
+    final sinks = presence == null && merged && !docked;
     return AnimatedBuilder(
-      animation: Listenable.merge(<Listenable>[presence, if (lift > 0) ?tuck]),
+      animation: Listenable.merge(<Listenable>[
+        ?presence,
+        if (lift > 0 || sinks) ?tuck,
+      ]),
       builder: (context, _) {
-        final p = presence.value;
         final h = tuck?.value ?? 0;
+        if (presence == null) {
+          return _padded(
+            context,
+            slot,
+            sinks ? -math.max(0.0, navInset - tuckFloor) * h : lift,
+          );
+        }
+        final p = presence.value;
         return _padded(
           context,
           (slot ?? 0) + presenceRow * p,
@@ -553,6 +570,7 @@ class _DockVeil extends StatelessWidget {
     this.merged,
     this.presence,
     this.tuck,
+    this.tuckFloor = 0,
     super.key,
   });
 
@@ -561,6 +579,10 @@ class _DockVeil extends StatelessWidget {
   /// [height] and [bottomOffset] then describe the whole object at rest.
   final ValueListenable<double>? presence;
   final Animation<double>? tuck;
+
+  /// The system bottom inset: where the unmerged card's slot starts once
+  /// tucked (the bar above it is gone, the system buttons are not).
+  final double tuckFloor;
 
   /// The slot: the geometry's `slotHeight`. Only this band absorbs taps; the
   /// nav row under it stays open beside the capsule.
@@ -602,7 +624,7 @@ class _DockVeil extends StatelessWidget {
       if (tuck == null) {
         return _placed(context, height, navRow, bottomOffset, 1);
       }
-      // Unmerged (#1388): the card sinks by the whole bar inset, so the halo
+      // Unmerged (#1388): the card sinks to the system inset, so the halo
       // sinks with it instead of staying behind.
       return AnimatedBuilder(
         animation: tuck,
@@ -610,7 +632,8 @@ class _DockVeil extends StatelessWidget {
           context,
           height,
           navRow,
-          bottomOffset * (1 - tuck.value),
+          // Never above the offset: the keyboard zeroes it, not the floor.
+          bottomOffset - math.max(0, bottomOffset - tuckFloor) * tuck.value,
           1,
         ),
       );

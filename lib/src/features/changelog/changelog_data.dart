@@ -254,6 +254,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'On a phone with the Docked navigation bar, the mini player card no longer drops onto the Android system buttons or the home indicator when Hide on Scroll hides the bar.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Quick Picks on Home now has a Downloaded tile, right after Liked Songs, that opens your downloads. It appears only while the Downloaded page is on in Settings, Home & Library.',
         type: ChangelogEntryType.newFeature,
       ),
