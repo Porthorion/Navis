@@ -122,6 +122,18 @@ final _unindexed = <String, Map<String, String>>{
     'Show and Order Sections':
         'unmigrated control, becomes an entry in SS1 P5c',
   },
+  'androidAuto': {
+    '<unlabelled>': 'drag handles and switches of the data-driven tab rows',
+    'Shuffle Liked': 'data-driven tab or row switch; the page is indexed',
+    'Instant Mix': 'data-driven tab or row switch; the page is indexed',
+    'Instant Radio': 'data-driven tab or row switch; the page is indexed',
+    'Songs': 'data-driven tab or row switch; the page is indexed',
+    'Albums': 'data-driven tab or row switch; the page is indexed',
+    'Resume Queue': 'data-driven tab or row switch; the page is indexed',
+    'Recently Played': 'data-driven tab or row switch; the page is indexed',
+    'Downloads': 'data-driven tab or row switch; the page is indexed',
+    'Artists': 'data-driven tab or row switch; the page is indexed',
+  },
   'haptics': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5c',
     'Notifications': 'heading above the indexed haptics switches',
