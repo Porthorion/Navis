@@ -37,6 +37,9 @@ class AppSettingsTable extends Table {
   BoolColumn get lyricFollowSeeking =>
       boolean().withDefault(const Constant(true))();
 
+  /// The big scrub time takes the title block while lyrics are open.
+  BoolColumn get largeSeekTime => boolean().withDefault(const Constant(true))();
+
   BoolColumn get prefetchNextOnMobileData =>
       boolean().withDefault(const Constant(true))();
 

@@ -2431,6 +2431,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         (s) => s.asData?.value.lyricFollowSeeking ?? true,
       ),
     );
+    final largeSeekTime = ref.watch(
+      appSettingsProvider.select((s) => s.asData?.value.largeSeekTime ?? true),
+    );
     ref.listen<AsyncValue<TransportVisualCue>>(transportVisualCueProvider, (
       _,
       next,
@@ -2917,29 +2920,34 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    AnimatedSwitcher(
-                      key: const ValueKey<String>(
-                        'compactWideNowPlayingTrackInfoSwitcher',
-                      ),
-                      duration: motion.track,
-                      transitionBuilder: songSwapTransitionBuilder,
-                      child: Padding(
-                        key: ValueKey<String>(
-                          'compact-wide-track-$nowPlayingVisualKey',
+                    NowPlayingSeekTime(
+                      scrub: _scrub,
+                      enabled: !isRadio && showInlineLyrics && largeSeekTime,
+                      startAligned: widget.miniPlayerWindow,
+                      child: AnimatedSwitcher(
+                        key: const ValueKey<String>(
+                          'compactWideNowPlayingTrackInfoSwitcher',
                         ),
-                        // The Pin and Return buttons float over the top right.
-                        padding: EdgeInsets.only(
-                          right: widget.miniPlayerWindow ? 80 : 0,
-                        ),
-                        // The switcher's loose Stack would shrink and centre a
-                        // start-aligned block: fill the column's width.
-                        child: SizedBox(
-                          width: widget.miniPlayerWindow
-                              ? double.infinity
-                              : null,
-                          child: buildTrackInfo(
-                            compact: true,
-                            startAligned: widget.miniPlayerWindow,
+                        duration: motion.track,
+                        transitionBuilder: songSwapTransitionBuilder,
+                        child: Padding(
+                          key: ValueKey<String>(
+                            'compact-wide-track-$nowPlayingVisualKey',
+                          ),
+                          // The Pin and Return buttons float over the top right.
+                          padding: EdgeInsets.only(
+                            right: widget.miniPlayerWindow ? 80 : 0,
+                          ),
+                          // The switcher's loose Stack would shrink and centre a
+                          // start-aligned block: fill the column's width.
+                          child: SizedBox(
+                            width: widget.miniPlayerWindow
+                                ? double.infinity
+                                : null,
+                            child: buildTrackInfo(
+                              compact: true,
+                              startAligned: widget.miniPlayerWindow,
+                            ),
                           ),
                         ),
                       ),
@@ -3451,23 +3459,28 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 remaining: !widget.desktopStage && !widget.miniPlayerWindow,
               );
 
-        final trackInfoSwitcher = AnimatedSwitcher(
-          key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
-          duration: motion.track,
-          transitionBuilder: songSwapTransitionBuilder,
-          // A start-aligned phone title fills the row: the switcher's Stack
-          // would otherwise centre a shrink-wrapped block.
-          child: SizedBox(
-            key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
-            width: phoneLayout != null && titleStart ? double.infinity : null,
-            child: buildTrackInfo(
-              compact: compactSpacing,
-              phone: phoneLayout,
-              startAligned: phoneLayout != null && titleStart,
-              scriptAligned: true,
-              holdForInfo: hidesInfoChip,
-              radioFlow: isRadio && coverFirst != null && phoneLayout != null,
-              upNext: hostsQueueSheet && !classicWide,
+        final trackInfoSwitcher = NowPlayingSeekTime(
+          scrub: _scrub,
+          enabled: !isRadio && showInlineLyrics && largeSeekTime,
+          startAligned: phoneLayout != null && titleStart,
+          child: AnimatedSwitcher(
+            key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
+            duration: motion.track,
+            transitionBuilder: songSwapTransitionBuilder,
+            // A start-aligned phone title fills the row: the switcher's Stack
+            // would otherwise centre a shrink-wrapped block.
+            child: SizedBox(
+              key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
+              width: phoneLayout != null && titleStart ? double.infinity : null,
+              child: buildTrackInfo(
+                compact: compactSpacing,
+                phone: phoneLayout,
+                startAligned: phoneLayout != null && titleStart,
+                scriptAligned: true,
+                holdForInfo: hidesInfoChip,
+                radioFlow: isRadio && coverFirst != null && phoneLayout != null,
+                upNext: hostsQueueSheet && !classicWide,
+              ),
             ),
           ),
         );

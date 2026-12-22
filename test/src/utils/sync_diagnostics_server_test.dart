@@ -4159,6 +4159,7 @@ void main() {
         'fastSeekingEnabled': true,
         'lyricWhileSeeking': true,
         'lyricFollowSeeking': true,
+        'largeSeekTime': true,
         'backgroundSyncUnmeteredOnly': false,
         'listenBrainzTokenValid': true,
         'listenBrainzAccountStored': true,

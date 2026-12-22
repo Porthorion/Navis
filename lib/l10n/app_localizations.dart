@@ -2640,6 +2640,18 @@ abstract class AppLocalizations {
   /// **'Dragging the seek bar moves synced lyrics on screen to that position.'**
   String get playbackSettingsLyricFollowSeekingSubtitle;
 
+  /// No description provided for @playbackSettingsLargeSeekTimeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Large Seek Time'**
+  String get playbackSettingsLargeSeekTimeTitle;
+
+  /// No description provided for @playbackSettingsLargeSeekTimeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'With lyrics open, dragging the seek bar shows the time in place of the title.'**
+  String get playbackSettingsLargeSeekTimeSubtitle;
+
   /// No description provided for @playbackSettingsPrefetchNextTitle.
   ///
   /// In en, this message translates to:
@@ -14484,6 +14496,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'lyrics follow scrub seek drag scroll karaoke synced'**
   String get settingsSearchKeywordsLyricFollowSeeking;
+
+  /// No description provided for @settingsSearchKeywordsLargeSeekTime.
+  ///
+  /// In en, this message translates to:
+  /// **'large big time scrub seek drag lyrics title position'**
+  String get settingsSearchKeywordsLargeSeekTime;
 
   /// No description provided for @settingsSearchKeywordsResetPlayback.
   ///

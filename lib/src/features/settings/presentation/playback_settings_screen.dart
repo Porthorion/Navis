@@ -72,6 +72,7 @@ class _PlaybackSettingsScreenState
   bool _fastSeekingEnabled = true;
   bool _lyricWhileSeeking = true;
   bool _lyricFollowSeeking = true;
+  bool _largeSeekTime = true;
   bool _prefetchNextOnMobileData = true;
   bool _fullscreenModeLyrics = false;
   bool _albumQueueEnabled = false;
@@ -167,6 +168,61 @@ class _PlaybackSettingsScreenState
     final columnCount = settingsColumnCount(context);
     final twoColumns = columnCount >= 2;
     final threeColumns = columnCount == 3;
+
+    List<Widget> lyricsSection() => <Widget>[
+      _heading(l10n.playbackSettingsLyricsSectionTitle),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.lyricWhileSeeking,
+        child: NavisSwitchListTile(
+          contentPadding: _rowPadding,
+          value: _lyricWhileSeeking,
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _lyricWhileSeeking = value),
+          title: Text(l10n.playbackSettingsLyricWhileSeekingTitle),
+          subtitle: Text(l10n.playbackSettingsLyricWhileSeekingSubtitle),
+        ),
+      ),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.lyricFollowSeeking,
+        child: NavisSwitchListTile(
+          contentPadding: _rowPadding,
+          value: _lyricFollowSeeking,
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _lyricFollowSeeking = value),
+          title: Text(l10n.playbackSettingsLyricFollowSeekingTitle),
+          subtitle: Text(l10n.playbackSettingsLyricFollowSeekingSubtitle),
+        ),
+      ),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.largeSeekTime,
+        child: NavisSwitchListTile(
+          contentPadding: _rowPadding,
+          value: _largeSeekTime,
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _largeSeekTime = value),
+          title: Text(l10n.playbackSettingsLargeSeekTimeTitle),
+          subtitle: Text(l10n.playbackSettingsLargeSeekTimeSubtitle),
+        ),
+      ),
+      // The desktop stage and Mini Player ignore the toggle.
+      if (!isDesktopRuntime) ...[
+        SettingsSearchTarget(
+          item: SettingsSearchItem.lyrics,
+          child: NavisSwitchListTile(
+            contentPadding: _rowPadding,
+            value: _fullscreenModeLyrics,
+            onChanged: _isSaving
+                ? null
+                : (value) => setState(() => _fullscreenModeLyrics = value),
+            title: Text(l10n.playbackSettingsFullscreenLyricsTitle),
+            subtitle: Text(l10n.playbackSettingsFullscreenLyricsSubtitle),
+          ),
+        ),
+      ],
+    ];
 
     // The scope keeps the Loudness "New" tag up for the whole visit.
     return SettingsFocusScope(
@@ -356,9 +412,10 @@ class _PlaybackSettingsScreenState
                             ],
                           ),
                         ),
-                      // Three columns: Sound + Queue + Transitions | Volume +
-                      // Speed | Streaming + Lyrics + the rest. Two columns:
+                      // Three columns: Sound + Queue + Transitions + Lyrics |
+                      // Volume + Speed | Streaming and the rest. Two columns:
                       // everything before Speed | Speed and the rest.
+                      if (threeColumns) ...lyricsSection(),
                       const SettingsColumnBreak(
                         columns: <int>{3},
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,62 +663,7 @@ class _PlaybackSettingsScreenState
                         padding: _rowPadding,
                         child: CastKnownDevicesSection(),
                       ),
-                      _heading(l10n.playbackSettingsLyricsSectionTitle),
-                      SettingsSearchTarget(
-                        item: SettingsSearchItem.lyricWhileSeeking,
-                        child: NavisSwitchListTile(
-                          contentPadding: _rowPadding,
-                          value: _lyricWhileSeeking,
-                          onChanged: _isSaving
-                              ? null
-                              : (value) =>
-                                    setState(() => _lyricWhileSeeking = value),
-                          title: Text(
-                            l10n.playbackSettingsLyricWhileSeekingTitle,
-                          ),
-                          subtitle: Text(
-                            l10n.playbackSettingsLyricWhileSeekingSubtitle,
-                          ),
-                        ),
-                      ),
-                      SettingsSearchTarget(
-                        item: SettingsSearchItem.lyricFollowSeeking,
-                        child: NavisSwitchListTile(
-                          contentPadding: _rowPadding,
-                          value: _lyricFollowSeeking,
-                          onChanged: _isSaving
-                              ? null
-                              : (value) =>
-                                    setState(() => _lyricFollowSeeking = value),
-                          title: Text(
-                            l10n.playbackSettingsLyricFollowSeekingTitle,
-                          ),
-                          subtitle: Text(
-                            l10n.playbackSettingsLyricFollowSeekingSubtitle,
-                          ),
-                        ),
-                      ),
-                      // The desktop stage and Mini Player ignore the toggle.
-                      if (!isDesktopRuntime) ...[
-                        SettingsSearchTarget(
-                          item: SettingsSearchItem.lyrics,
-                          child: NavisSwitchListTile(
-                            contentPadding: _rowPadding,
-                            value: _fullscreenModeLyrics,
-                            onChanged: _isSaving
-                                ? null
-                                : (value) => setState(
-                                    () => _fullscreenModeLyrics = value,
-                                  ),
-                            title: Text(
-                              l10n.playbackSettingsFullscreenLyricsTitle,
-                            ),
-                            subtitle: Text(
-                              l10n.playbackSettingsFullscreenLyricsSubtitle,
-                            ),
-                          ),
-                        ),
-                      ],
+                      if (!threeColumns) ...lyricsSection(),
                       // Scrobbling lives in Integrations: Playback's autosave
                       // writes the whole row, so it must not hold the value.
                       ListTile(
@@ -1068,6 +1070,7 @@ class _PlaybackSettingsScreenState
     _fastSeekingEnabled = settings.fastSeekingEnabled;
     _lyricWhileSeeking = settings.lyricWhileSeeking;
     _lyricFollowSeeking = settings.lyricFollowSeeking;
+    _largeSeekTime = settings.largeSeekTime;
     _prefetchNextOnMobileData = settings.prefetchNextOnMobileData;
     _fullscreenModeLyrics = settings.skipSilenceEnabled;
     _albumQueueEnabled = settings.albumQueueEnabled;
@@ -1113,6 +1116,7 @@ class _PlaybackSettingsScreenState
       _fastSeekingEnabled,
       _lyricWhileSeeking,
       _lyricFollowSeeking,
+      _largeSeekTime,
       _prefetchNextOnMobileData,
       _fullscreenModeLyrics,
 
@@ -1174,6 +1178,7 @@ class _PlaybackSettingsScreenState
         fastSeekingEnabled: _fastSeekingEnabled,
         lyricWhileSeeking: _lyricWhileSeeking,
         lyricFollowSeeking: _lyricFollowSeeking,
+        largeSeekTime: _largeSeekTime,
         prefetchNextOnMobileData: _prefetchNextOnMobileData,
         skipSilenceEnabled: _fullscreenModeLyrics,
         crossfadeEnabled: _crossfadeEnabled,

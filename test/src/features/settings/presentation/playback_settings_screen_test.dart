@@ -2318,6 +2318,16 @@ void main() {
           await tester.pump(const Duration(milliseconds: 700));
           await tester.pumpAndSettle();
           expect(saved?.lyricFollowSeeking, isFalse);
+
+          final large = find.widgetWithText(SwitchListTile, 'Large Seek Time');
+          await tester.ensureVisible(large);
+          await tester.pumpAndSettle();
+          expect(tester.widget<SwitchListTile>(large).value, isTrue);
+          await tester.tap(large);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 700));
+          await tester.pumpAndSettle();
+          expect(saved?.largeSeekTime, isFalse);
         },
       );
     }

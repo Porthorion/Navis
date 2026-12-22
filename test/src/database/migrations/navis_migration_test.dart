@@ -4833,6 +4833,56 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('140 to 141 large seek time', () {
+    Future<File> fixture140({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v141_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN large_seek_time');
+        }
+        raw.execute('PRAGMA user_version = 140');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles have it on', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.largeSeekTime, isTrue);
+    });
+
+    test('upgrading adds the column on, keeps values', () async {
+      final db = createTestDatabase(file: await fixture140());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.largeSeekTime, isTrue);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(141));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture140(dropColumn: false));
+      addTearDown(db.close);
+      await db.customStatement('UPDATE app_settings SET large_seek_time = 0');
+      await db.from140To141(Migrator(db));
+      expect((await db.appSettingsDao.getSettings())!.largeSeekTime, isFalse);
+    });
+  }, skip: !sqliteAvailable);
+
   group('135 to 136 Full Cover settings (#1380)', () {
     const columns = [
       'now_playing_full_cover',
