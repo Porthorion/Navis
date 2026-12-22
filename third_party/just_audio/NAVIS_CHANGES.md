@@ -684,3 +684,6 @@ like a HAL rejection. Set: `adb shell setprop debug.navis.force_float_fail 1`; c
 A failed FLOAT `AudioOutput` init is tagged `navis:float-output-init` (`NavisAudioSink.FLOAT_INIT_FAILED_MARKER`, appended to
 the error message by `AudioPlayer.describeError`). Dart classifies a float failure only by that text (`navisFloatInitFailedMarker`);
 Media3's code 5001 alone also covers 16-bit route changes and configuration errors.
+
+Android `compileSdk` is 37 (upstream 35), matching the app: Media3 1.11.2
+requires 36 or later, and release builds fail AAR metadata checks below that.
