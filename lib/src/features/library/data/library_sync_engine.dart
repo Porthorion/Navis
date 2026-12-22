@@ -1993,7 +1993,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
   /// Whether the run's budget still allows [checks] detail requests for a
   /// [type]; asking past it would stop the whole run.
-  bool _canCheckMovedParent(String type, int checks) {
+  bool _canCheckParent(String type, int checks) {
     final scope = SyncRequestScope.current;
     if (scope == null) return true;
     final endpoint = type == 'album' ? 'getAlbum' : 'getArtist';
@@ -2014,59 +2014,72 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         (type != 'album' || scope.remainingAlbumHydrations >= checks);
   }
 
+  /// Asks whether an album or artist id is still on the server, for one pass.
+  /// `ask` answers null when this run cannot tell; `halted` says that nothing
+  /// else will answer either.
+  ({
+    Future<MovedParentAnswer?> Function(String type, String id) ask,
+    bool Function() halted,
+  })
+  _parentAsker(_SyncRunMetrics metrics) {
+    var halted = false;
+    Future<MovedParentAnswer?> ask(String type, String id) async {
+      if (halted || !_canCheckParent(type, 1)) return null;
+      try {
+        if (type == 'album') {
+          final album = await _request(
+            () => _api.getAlbum(id),
+            metrics: metrics,
+            endpoint: 'getAlbum',
+          );
+          return (
+            found: true,
+            hasContent: album.songs.isNotEmpty,
+            songCount: album.songCount,
+          );
+        }
+        final artist = await _request(
+          () => _api.getArtist(id),
+          metrics: metrics,
+          endpoint: 'getArtist',
+        );
+        return (
+          found: true,
+          hasContent: artist.albums.isNotEmpty,
+          songCount: null,
+        );
+      } on SubsonicNotFoundException {
+        return (found: false, hasContent: false, songCount: null);
+      } on Object catch (error) {
+        // A scope stop cancels the run's requests too; only a user cancel
+        // ends the sync, and it can surface as a connection error.
+        final stopped = SyncRequestScope.current?.stopped != null;
+        if (!stopped) {
+          if (error is SyncCancelledException) rethrow;
+          _checkCancelled();
+        }
+        // Without a connection nothing else will answer either.
+        halted =
+            stopped ||
+            error is SubsonicConnectionException ||
+            _isFatalEntityError(error);
+        AppLogger.debug('$type $id could not be checked: $error');
+        return null;
+      }
+    }
+
+    return (ask: ask, halted: () => halted);
+  }
+
   Future<void> _relinkMovedParents(
     int serverId,
     _SyncRunMetrics metrics,
   ) async {
-    var halted = false;
     try {
       await EntityIdentityReconciler(_database).relinkMovedParents(
         serverId: serverId,
-        canStart: (type) => _canCheckMovedParent(type, 2),
-        ask: (type, id) async {
-          if (halted || !_canCheckMovedParent(type, 1)) return null;
-          try {
-            if (type == 'album') {
-              final album = await _request(
-                () => _api.getAlbum(id),
-                metrics: metrics,
-                endpoint: 'getAlbum',
-              );
-              return (
-                found: true,
-                hasContent: album.songs.isNotEmpty,
-                songCount: album.songCount,
-              );
-            }
-            final artist = await _request(
-              () => _api.getArtist(id),
-              metrics: metrics,
-              endpoint: 'getArtist',
-            );
-            return (
-              found: true,
-              hasContent: artist.albums.isNotEmpty,
-              songCount: null,
-            );
-          } on SubsonicNotFoundException {
-            return (found: false, hasContent: false, songCount: null);
-          } on Object catch (error) {
-            // A scope stop cancels the run's requests too; only a user cancel
-            // ends the sync, and it can surface as a connection error.
-            final stopped = SyncRequestScope.current?.stopped != null;
-            if (!stopped) {
-              if (error is SyncCancelledException) rethrow;
-              _checkCancelled();
-            }
-            // Without a connection nothing else will answer either.
-            halted =
-                stopped ||
-                error is SubsonicConnectionException ||
-                _isFatalEntityError(error);
-            AppLogger.debug('Moved $type $id could not be checked: $error');
-            return null;
-          }
-        },
+        canStart: (type) => _canCheckParent(type, 2),
+        ask: _parentAsker(metrics).ask,
       );
     } on SyncCancelledException {
       rethrow;
@@ -2074,6 +2087,69 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // The evidence stays for the next run.
       AppLogger.warning('Moved album/artist relink postponed: $error');
     }
+  }
+
+  /// An album or artist the server has moved to a new id is as absent from the
+  /// starred list as an unliked one. So before a second absence clears such a
+  /// like, its id has to still answer with something in it. `present` are the
+  /// ids that did, `kept` the other ids asked about.
+  Future<
+    ({
+      Map<String, Set<String>> present,
+      Map<String, Set<String>> kept,
+      bool halted,
+    })
+  >
+  _checkAbsentParentLikes(
+    int serverId,
+    _SyncRunMetrics metrics,
+    Map<String, Map<String, DateTime?>> listed,
+  ) async {
+    // Keeps a run short of its deadline; the rest wait for the next one.
+    const maxChecksPerRun = 20;
+    final present = {'album': <String>{}, 'artist': <String>{}};
+    final kept = {'album': <String>{}, 'artist': <String>{}};
+    final asker = _parentAsker(metrics);
+    final liked = {
+      for (final type in present.keys)
+        type: await _database.libraryDao.getStarredIds(
+          type,
+          excludeUnavailable: true,
+        ),
+    };
+    // Needing no answer: a retag cannot move an external id, and a like whose
+    // songs went to an id the server lists is already where it belongs.
+    for (final type in present.keys) {
+      present[type]!.addAll({
+        ...await _database.libraryDao.getStarredIds(type, externalOnly: true),
+        ...liked[type]!.where((id) => isExternalCatalogSource(id: id)),
+      });
+    }
+    for (final parent in await _database.songIdentityDao.getMovedParents()) {
+      if (parent.movedTo(listed[parent.type]!.keys)) {
+        present[parent.type]!.add(parent.oldId);
+      }
+    }
+    var checks = 0;
+    // Longest waiting first: an id that was asked about and kept starts over.
+    for (final row
+        in await _database.librarySyncDao.getStarredAbsenceCandidates(
+          serverId,
+        )) {
+      if (checks >= maxChecksPerRun || asker.halted()) break;
+      final type = row.entityType;
+      final id = row.entityId;
+      if (!(liked[type]?.contains(id) ?? false) ||
+          listed[type]!.containsKey(id) ||
+          present[type]!.contains(id)) {
+        continue;
+      }
+      if (!_canCheckParent(type, 1)) continue;
+      checks++;
+      final answer = await asker.ask(type, id);
+      (answer != null && answer.hasContent ? present : kept)[type]!.add(id);
+    }
+    return (present: present, kept: kept, halted: asker.halted());
   }
 
   Future<void> _syncStarredContentStrict(_SyncRunMetrics metrics) async {
@@ -2100,6 +2176,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final serverId = serverConfig?.id;
 
     await _moveRemoteLikesToLibrary();
+    // Asked outside the transaction, which reads pending and newer local
+    // likes itself.
+    final checked = serverId == null
+        ? null
+        : await _checkAbsentParentLikes(serverId, metrics, {
+            'album': albumStarredAt,
+            'artist': artistStarredAt,
+          });
     await _database.transaction(() async {
       final pendingActions = await _database.starSyncDao.getPendingActions();
       final pendingByType = <String, Set<String>>{
@@ -2118,11 +2202,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         final listed = parent.type == 'album'
             ? albumStarredAt
             : artistStarredAt;
-        if (![
-          parent.oldId,
-          ...parent.recorded,
-          ...parent.current.keys,
-        ].any(listed.containsKey)) {
+        if (!parent.movedTo(listed.keys) && !listed.containsKey(parent.oldId)) {
           pendingByType[parent.type]!.add(parent.oldId);
         }
       }
@@ -2192,7 +2272,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           type,
           excludeUnavailable: true,
         );
-        final confirmedAbsentIds = await _confirmedStarredAbsences(
+        // Asked and kept: to the back of the queue.
+        final kept = checked?.kept[type];
+        if (serverId != null && kept != null) {
+          await _database.librarySyncDao.clearStarredAbsenceCandidates(
+            serverId: serverId,
+            entityType: type,
+            ids: kept,
+          );
+        }
+        var confirmedAbsentIds = await _confirmedStarredAbsences(
           serverId: serverId,
           entityType: type,
           localIds: absenceCandidateIds,
@@ -2200,6 +2289,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           serverIds: starredAt.keys.toSet(),
           protectedIds: pendingByType[type]!,
         );
+        // An album or artist the server did not vouch for stays liked.
+        final present = checked?.present[type];
+        if (present != null) {
+          confirmedAbsentIds = confirmedAbsentIds.intersection(present);
+        }
         removed['${type}s'] = confirmedAbsentIds.length;
         await _database.libraryDao.batchReconcileStarred(
           type,
@@ -2233,7 +2327,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // a network failure cannot roll back the annotation snapshot.
     const maxStarredHydrationsPerRun = 5;
     for (final albumId in incompleteAlbumIds.take(maxStarredHydrationsPerRun)) {
-      if (_cancelled) {
+      if (_cancelled ||
+          (checked?.halted ?? false) ||
+          !_canCheckParent('album', 1)) {
         break;
       }
       final result = await _hydrateAlbumWithinRun(albumId);

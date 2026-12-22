@@ -2660,10 +2660,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<Set<String>> getStarredIds(
     String type, {
     bool excludeUnavailable = false,
+    bool externalOnly = false,
   }) async {
     final table = _entityTable(type);
     final rows = await customSelect(
       'SELECT id FROM ${table.actualTableName} WHERE starred IS NOT NULL'
+      '${externalOnly ? ' AND is_external = 1' : ''}'
       '${excludeUnavailable ? switch (type) {
               'song' => ' AND server_deleted_at IS NULL',
               _ => ' AND NOT ${_heldForReviewSql(type, table.actualTableName)}',

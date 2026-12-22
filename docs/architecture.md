@@ -9791,6 +9791,16 @@ collaborators does not read locale settings or open the database for localizatio
    absence candidate, not an immediate unstar. Only its second independent
    successful absence clears the local star; a returned server star or pending
    local mutation clears that candidate.
+   An album or artist the server moved to a new id is just as absent, possibly
+   before any catalog pass has seen the move. So before the second absence
+   clears such a like, the old id is asked for: it clears only when the id
+   still lists songs (an artist: albums). Not found, empty, an error or no
+   budget keeps the like; after a full sync a deleted one is listed in
+   Unavailable Items and no longer asked about. External ids, and a parent whose
+   songs went to an id the server lists as starred, clear without asking; song
+   likes are not checked. A run asks at most 20, within its request and album
+   budgets; those kept go to the back of the queue, and a lost connection ends
+   the checks.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
    match. Proven aliases are applied to playback before provisional cleanup, so

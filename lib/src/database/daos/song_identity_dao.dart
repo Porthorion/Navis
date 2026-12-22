@@ -82,6 +82,12 @@ class MovedParent {
 
   /// Where the recorded songs are now, with how many are on each.
   final Map<String, int> current = <String, int>{};
+
+  /// Whether one of [ids] is where the songs went, then or now.
+  bool movedTo(Iterable<String> ids) {
+    final set = ids.toSet();
+    return recorded.any(set.contains) || current.keys.any(set.contains);
+  }
 }
 
 @DriftAccessor(
