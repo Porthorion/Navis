@@ -581,9 +581,48 @@ PCM_FLOAT and output the encoding they receive (float: clamp at |x| > 1; the 16-
 round(x * 32768) > 32767; NaN and infinities are sanitized to 0 and +-1 before the filters; the encoding is
 latched in `onFlush`; `encoding` is in the raw native state map only). `NavisAudioProcessorChain` is a bare `SonicAudioProcessor`, the
 resampler and the EQ: it no longer wraps `DefaultAudioProcessorChain`, whose silence skipper is 16-bit only;
-skip-silence is reported off and no frames are skipped. The sink is unchanged (still 16-bit), and the cast
+skip-silence is reported off and no frames are skipped. The sink was unchanged in P2 (still 16-bit), and the cast
 render chain (`NavisTrackRenderer`: ToInt16, Sonic, EQ) is untouched. Tests: `EqualizerFloatTest`,
 `NavisAudioProcessorChainTest`, and the float cases of `JustAudioPitchQualityTest`.
+
+Float sink (#1428 P3). Media3 1.11.2 bypasses every custom processor when float output is on and stops applying
+speed and pitch, and `DefaultAudioSink` is final with no hook, so `NavisAudioSink` is a copy of the 1.11.2 class
+(package `com.ryanheise.just_audio`, header names the tag, each patch hunk is marked `// NAVIS:`). Patches: the float
+branch of `configure` appends the Navis chain after `ToFloatPcmAudioProcessor`; `shouldApplyAudioProcessorPlaybackParameters`
+no longer excludes float; `shouldUseFloatOutput` is `enableFloatOutput && !floatRejected` for any linear PCM (a lossy
+decoder ignoring `KEY_PCM_ENCODING=FLOAT` would otherwise switch float/16-bit at codec boundaries and recreate the
+AudioTrack); the deprecated provider interfaces and Builder setters, and the nullness annotations, are not vendored.
+Float output is OFF by default. `AudioPlayer` reads the equalizer map key `floatOutput` (absent means false; Dart
+sends `true` only in builds with `--dart-define=NAVIS_FLOAT_OUTPUT=true`, and stops after a float failure). Off means
+`AudioPlayer.buildEqualizerSink` builds Media3's own `DefaultAudioSink` (16-bit, same Navis chain), not
+`NavisAudioSink`. The EQ-off path is unchanged.
+
+Mislabelled float (re-land after the revert). Media3 asks every decoder for float once the sink takes float;
+Samsung's `c2.sec.flac.decoder` then labels a 16-bit FLAC's output float while writing 16-bit samples (full-scale
+noise, proven on an S26). Two protections:
+1. `NavisAudioRenderer.getMediaFormat` replaces the float request with 16-bit unless
+   `Util.isEncodingHighResolutionPcm(format.pcmEncoding)`. Native and Ogg FLAC, FLAC in Matroska and ALAC in MP4 fill
+   it; MP3, AAC, Opus and Vorbis carry none. Limitation: FLAC in MP4 (`dfLa`) leaves it unset and a 20-bit FLAC maps to
+   no PCM encoding, so both decode as 16-bit. A depth change never reuses the codec
+   (`DISCARD_REASON_AUDIO_ENCODING_CHANGED`).
+2. `NavisAudioSink.handleBuffer` scans each new float-labelled input buffer (`isMislabelledFloat`: absolute reads,
+   position unchanged, before ToFloat and the EQ) and refuses a non-finite sample or `|x| > 16` with the tagged
+   `InitializationException`, setting `floatRejected`; nothing of that buffer is written. Backstop only: s16 data with
+   a silent right channel reads as tiny floats and passes. A genuine float source above +24 dBFS falls back to 16-bit.
+
+Fallback: when `AudioOutputProvider.getAudioOutput` fails for a float format at every buffer size, the sink sets the
+process-wide `NavisAudioSink.floatRejected` (shared by both crossfade decks), logs a warning and rethrows. Media3
+holds a non-recoverable initialization failure for 200 ms before surfacing it. Sinks built afterwards (the Dart rebuild
+`_rebuildPlayerWithoutFloatOutput`, which keeps the EQ and posts no state message) and `getFormatSupport(FLOAT)` then
+use 16-bit; a second float failure in the same session rebuilds nothing. A transient audio-server
+death also sets the flag for the rest of the process (accepted). Re-sync on a Media3 bump: copy the new
+`DefaultAudioSink`, re-apply the `// NAVIS:` hunks; `NavisAudioSinkTest.theVendoredSinkTagMatchesTheMedia3Version`
+fails when the header tag differs from the plugin's Media3 version or the app test pins. D4: the version stays two
+literals (plugin and app test pin) plus that guard, not a shared property. Skip-silence stays out of the chain.
+Tests: `NavisAudioSinkTest` (float output for 16- and 24-bit, Sonic speed and position at 1.5x with pitch 1.2, +12 dB EQ
+peak at or below 1.0, the rejection flag, the drift guard, the mislabelled-float guard, the renderer's codec request,
+codec reuse across bit depths, the off-by-default switch). The `getMediaFormat` override itself needs a device:
+host `MediaFormat` is a stub.
 
 Android offline track render (BE-32 A, casting R3). A second method channel,
 `com.navis.just_audio/render`, registered next to the main one by `JustAudioPlugin` (detach cancels
@@ -654,3 +693,12 @@ AudioTrack buffer (latency of EQ/volume response and crossfade timing); 1.9.0 ma
 (encoder delay/padding adjusted, ~25-60 ms shorter) and adds a 100 ms grace before the renderer reports not-ready. `AudioProcessor.onFlush()`/`flush()` and
 `setEnableAudioTrackPlaybackParams` are deprecated but still work; migrating `NavisAudioRenderer` to
 `flush(StreamMetadata)` is a separate follow-up.
+
+### Debug: forced float init failure (#1428)
+Diagnostics builds (the Dart gate sends `diagnostics: true` in the equalizer map) read the Android system property
+`debug.navis.force_float_fail`. While it is `1`, `NavisAudioSink.buildAudioOutput` fails every float `AudioOutput` init
+like a HAL rejection. Set: `adb shell setprop debug.navis.force_float_fail 1`; clear: `adb shell setprop debug.navis.force_float_fail ""`
+(`floatRejected` stays set until the process restarts). Release builds never pass the flag.
+A failed FLOAT `AudioOutput` init is tagged `navis:float-output-init` (`NavisAudioSink.FLOAT_INIT_FAILED_MARKER`, appended to
+the error message by `AudioPlayer.describeError`). Dart classifies a float failure only by that text (`navisFloatInitFailedMarker`);
+Media3's code 5001 alone also covers 16-bit route changes and configuration errors.

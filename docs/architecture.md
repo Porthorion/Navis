@@ -6969,6 +6969,11 @@ Downloads also yield to a loading song: `downloadServiceProvider` listens to
 most 15 seconds once per track, and the pump restarts when loading ends or the
 bound passes. Running workers continue and live radio never holds downloads;
 the permanent download → rolling cache → stream order is unchanged.
+Android plays 16-bit through Media3's own `DefaultAudioSink` by default. Builds with `NAVIS_FLOAT_OUTPUT=true`
+(#1428) use a vendored copy (`NavisAudioSink`) that runs the Navis chain (Sonic, pitch, EQ) on float PCM; only a
+high-resolution source asks its decoder for float. A refused float output, or a float-labelled decoder buffer that is
+not float, switches to 16-bit natively and `_rebuildPlayerWithoutFloatOutput` rebuilds once (EQ kept).
+See `third_party/just_audio/NAVIS_CHANGES.md`.
 Native just_audio error fields and legacy stream errors share one recovery
 path; repeated native error data is deduplicated. Android captures ExoPlayer's
 current position before publishing an error and switching to idle, so recovery
