@@ -2022,18 +2022,34 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     try {
       await EntityIdentityReconciler(_database).relinkMovedParents(
         serverId: serverId,
-        canStart: (type) => !halted && _canCheckMovedParent(type, 2),
+        canStart: (type) => _canCheckMovedParent(type, 2),
         ask: (type, id) async {
           if (halted || !_canCheckMovedParent(type, 1)) return null;
           try {
-            await _request<Object>(
-              () => type == 'album' ? _api.getAlbum(id) : _api.getArtist(id),
+            if (type == 'album') {
+              final album = await _request(
+                () => _api.getAlbum(id),
+                metrics: metrics,
+                endpoint: 'getAlbum',
+              );
+              return (
+                found: true,
+                hasContent: album.songs.isNotEmpty,
+                songCount: album.songCount,
+              );
+            }
+            final artist = await _request(
+              () => _api.getArtist(id),
               metrics: metrics,
-              endpoint: type == 'album' ? 'getAlbum' : 'getArtist',
+              endpoint: 'getArtist',
             );
-            return true;
+            return (
+              found: true,
+              hasContent: artist.albums.isNotEmpty,
+              songCount: null,
+            );
           } on SubsonicNotFoundException {
-            return false;
+            return (found: false, hasContent: false, songCount: null);
           } on Object catch (error) {
             // A scope stop cancels the run's requests too; only a user cancel
             // ends the sync, and it can surface as a connection error.
@@ -2042,7 +2058,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               if (error is SyncCancelledException) rethrow;
               _checkCancelled();
             }
-            halted = stopped || _isFatalEntityError(error);
+            // Without a connection nothing else will answer either.
+            halted =
+                stopped ||
+                error is SubsonicConnectionException ||
+                _isFatalEntityError(error);
             AppLogger.debug('Moved $type $id could not be checked: $error');
             return null;
           }
@@ -2091,18 +2111,18 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         if (action.operation != 'star') continue;
         pendingByType[action.itemType]?.add(action.itemId);
       }
-      // A like whose songs all moved elsewhere waits for its relink, unless
-      // the server already lists where they went.
+      // A like whose songs moved elsewhere waits for its relink, unless the
+      // server already lists where they went. A pending unlike is in the set
+      // already.
       for (final parent in await _database.songIdentityDao.getMovedParents()) {
         final listed = parent.type == 'album'
             ? albumStarredAt
             : artistStarredAt;
-        if (!parent.songsLeft &&
-            ![
-              parent.oldId,
-              ...parent.recorded,
-              ...parent.current.keys,
-            ].any(listed.containsKey)) {
+        if (![
+          parent.oldId,
+          ...parent.recorded,
+          ...parent.current.keys,
+        ].any(listed.containsKey)) {
           pendingByType[parent.type]!.add(parent.oldId);
         }
       }

@@ -10251,22 +10251,28 @@ contract.
   Incremental runs never see a complete candidate snapshot, so
   `relinkMovedParents` works from `parent_moves` instead, after every
   successful run that did not promote (a full sync leaves the evidence). It
-  first drops evidence whose old row is no longer liked, rated or queued. A
-  parent is decided only once no song is left on the old id: there must be one
-  recorded target, no recorded song now elsewhere, a live target row, and
-  either an equal folded name (for albums with more than half of the stored
-  song count moved) or, albums only, the `membershipFullCoverage` size rule.
-  The old id must answer not-found and then the replacement must answer in the
-  same run (a proxy's 404 looks like not-found); an old id that answers drops
-  its evidence. A transaction re-checks and calls
-  `remapAlbumIdentity`/`remapArtistIdentity`. A split or unproven move instead
+  first drops evidence whose old row is no longer liked, rated or queued, then
+  asks the server about each old id, whether or not song rows are left on it
+  (incremental sync keeps the rows of files the server deleted). An old id
+  that lists songs (an artist: albums) drops its evidence; one that answers
+  empty keeps it and changes nothing. After a not-found, the replacement must
+  answer in the same run (a proxy's 404 looks like not-found). A transaction
+  then decides: there must be one recorded target, no recorded song now
+  elsewhere, a live target row, and either an equal folded name (for albums
+  with more than half of the stored song count moved; rows left behind count
+  as not moved) or, albums only, the `membershipFullCoverage` size rule, which
+  needs no song left on the old id and uses the song count the server just
+  gave for the target, never the stored one. It then calls
+  `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A
+  split or unproven move instead
   lists a liked or rated old row with a `missingFromCatalog` review and drops
   the evidence; a liked one also turns provisional, so the review holds the
   like from then on. A queued action alone is just dropped. Requests stay
   within the run's remaining budget (two per parent plus a free slot for a
-  transport retry, order shuffled); what does not fit, or
-  cannot be asked, waits. Starred sync does not clear a like whose evidence is
-  waiting and has no song left, unless the server lists where the songs went.
+  transport retry, order shuffled) and a lost connection ends the checks; what
+  does not fit, or cannot be asked, waits. Starred sync does not clear a like
+  whose evidence is waiting, unless the server lists the old id or where the
+  songs went.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed

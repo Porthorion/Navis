@@ -217,14 +217,13 @@ class EntityIdentityReconciler {
   /// confirms the old id is gone. Evidence that names no single replacement
   /// puts a liked old row into Unavailable Items instead.
   ///
-  /// [canStart] says whether a [type] still has budget for both requests.
-  /// [ask] is true when the server answers for an id, false when it says not
-  /// found, and null when it could not be asked; it throws only on a sync
-  /// cancel.
+  /// [canStart] says whether a `type` still has budget for both requests.
+  /// [ask] gives the server's answer for an id, or null when it could not be
+  /// asked; it throws only on a sync cancel.
   Future<void> relinkMovedParents({
     required int serverId,
     required bool Function(String type) canStart,
-    required Future<bool?> Function(String type, String id) ask,
+    required Future<MovedParentAnswer?> Function(String type, String id) ask,
   }) async {
     final identity = _database.songIdentityDao;
     await identity.pruneParentMoves();
@@ -233,26 +232,32 @@ class EntityIdentityReconciler {
     final parents = await identity.getMovedParents()
       ..shuffle();
     for (final parent in parents) {
-      final verdict = await _judgeMove(parent);
-      if (verdict == null || !canStart(parent.type)) continue;
+      if (!canStart(parent.type)) continue;
+      // Songs still on the old id prove nothing either way: incremental sync
+      // keeps the rows of files the server deleted. Only the server knows.
       final old = await ask(parent.type, parent.oldId);
       if (old == null) continue;
-      if (old) {
-        await identity.forgetParentMoves(parent.type, [parent.oldId]);
+      if (old.found) {
+        // Listed with nothing in it: the server may still purge it.
+        if (old.hasContent) {
+          await identity.forgetParentMoves(parent.type, [parent.oldId]);
+        }
         continue;
       }
       // A proxy's 404 reads as "not found" too, so a live replacement has to
       // answer in the same run.
-      if (await ask(parent.type, verdict.confirmId) != true) continue;
+      final confirmId = _confirmId(parent);
+      final next = await ask(parent.type, confirmId);
+      if (next == null || !next.found) continue;
       try {
         await _database.transaction(() async {
           // Likes, writes and songs can have changed during the requests.
           await identity.pruneParentMoves();
           final now = await identity.getMovedParents(only: parent);
-          if (now.isEmpty) return;
-          final again = await _judgeMove(now.single);
-          if (again == null || again.target != verdict.target) return;
-          final target = again.target;
+          if (now.isEmpty || _confirmId(now.single) != confirmId) return;
+          final verdict = await _judgeMove(now.single, next.songCount);
+          if (verdict == null) return;
+          final target = verdict.target;
           if (target == null) {
             await _reviewMovedParent(serverId, now.single);
           } else if (parent.type == 'album') {
@@ -277,16 +282,18 @@ class EntityIdentityReconciler {
     }
   }
 
-  /// Null while there is nothing to decide yet. Otherwise the replacement
-  /// (null: the evidence names none) and the id that must answer.
-  Future<({String? target, String confirmId})?> _judgeMove(
+  /// The id that must answer before anything is decided.
+  String _confirmId(MovedParent parent) =>
+      parent.current.keys.firstOrNull ?? parent.recorded.first;
+
+  /// Null while there is nothing to decide yet. Otherwise the replacement,
+  /// null when the evidence names none. [targetCount] is the song count the
+  /// server just gave for it: the stored one can be stale.
+  Future<({String? target})?> _judgeMove(
     MovedParent parent,
+    int? targetCount,
   ) async {
-    if (parent.songsLeft) return null;
-    final undecidable = (
-      target: null,
-      confirmId: parent.current.keys.firstOrNull ?? parent.recorded.first,
-    );
+    const undecidable = (target: null);
     if (parent.recorded.length != 1) return undecidable;
     final target = parent.recorded.single;
     // Some of the songs moved on again: the recorded target proves nothing.
@@ -303,13 +310,17 @@ class EntityIdentityReconciler {
         return null;
       }
       final count = old.songCount;
+      // Rows left on the old id count as not moved.
       proven = _namesCompatible(old.name, next.name)
           ? count != null && count > 0 && moved * 2 > count
-          : _coversWholeAlbum(
-              moved: moved,
-              oldCount: count,
-              newCount: next.songCount,
-            );
+          : !parent.songsLeft &&
+                targetCount != null &&
+                targetCount >= moved &&
+                _coversWholeAlbum(
+                  moved: moved,
+                  oldCount: count,
+                  newCount: targetCount,
+                );
     } else {
       final old = await _database.libraryDao.getArtistById(parent.oldId);
       final next = await _database.libraryDao.getArtistById(target);
@@ -321,7 +332,7 @@ class EntityIdentityReconciler {
       }
       proven = moved > 0 && _namesCompatible(old.name, next.name);
     }
-    return proven ? (target: target, confirmId: target) : undecidable;
+    return (target: proven ? target : null);
   }
 
   /// The old id is gone and no replacement is proven. A liked or rated row is

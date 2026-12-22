@@ -64,6 +64,10 @@ class ProvisionalGarbageCollectionResult {
   final int artists;
 }
 
+/// What the server said about an album or artist id. [hasContent]: it lists
+/// songs (an artist: albums). [songCount] is an album's own count.
+typedef MovedParentAnswer = ({bool found, bool hasContent, int? songCount});
+
 /// A liked or rated parent that songs moved away from (`parent_moves`).
 class MovedParent {
   new({required this.type, required this.oldId, required this.songsLeft});
