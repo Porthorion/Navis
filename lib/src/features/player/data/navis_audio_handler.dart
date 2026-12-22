@@ -535,6 +535,15 @@ class NavisAudioHandler extends BaseAudioHandler
   MediaItem? _currentMediaItem;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 
+  /// The song a queue reload is loading into the active player; it sets the
+  /// ReplayGain level of every volume write until the load returns.
+  MediaItem? _reloadingItem;
+
+  /// A rebuilt player whose volume write has not landed. A load on it writes
+  /// the level of the song it starts at first (silence when the source names
+  /// none), and fails if that hangs too.
+  NavisPlayer? _unlevelledPlayer;
+
   /// Pins the playing song to its new row while a native queue edit has not
   /// yet reported the shifted index. Separate from the replacement anchor,
   /// which also means "a replacement is loading".
@@ -607,6 +616,12 @@ class NavisAudioHandler extends BaseAudioHandler
   int _navigationCompletedCount = 0;
   int _navigationTimeoutCount = 0;
   int? _navigationInFlightRevision;
+
+  /// Whether playback was wanted before the song loads (navigations, new
+  /// queues and stations) that have not landed yet. Null when none is waiting
+  /// to land, or Play or Pause was pressed since: the latest intent then
+  /// stands.
+  bool? _wantedBeforeLoad;
   String _queueRestoreOutcome = 'not_attempted';
 
   /// The database's proven damage, or null (no gate): startup restores stand
@@ -886,7 +901,7 @@ class NavisAudioHandler extends BaseAudioHandler
       // loader. A failed provisional write has not changed the playing source.
       _pendingLogicalQueueSongs = [song];
       _navigationIntent.reset();
-      _supersedeTransportIntent(shouldPlay: true);
+      _admitLoadIntent(shouldPlay: true);
       _cancelCrossfade();
       _supersedeQueueWork(isLoading: true, loadingSongId: songId);
       _setQueueReplacementMetadataAnchor(
@@ -1530,15 +1545,23 @@ class NavisAudioHandler extends BaseAudioHandler
   bool _queueFinished = false;
   ProcessingState? _finishObservedProcessingState;
 
+  /// Every cancel starts at once and the fields clear before any await, so a
+  /// cancel that never returns cannot hold the queue lane, nor clear the next
+  /// player's subscriptions when it returns late.
   Future<void> _disposePlayerListeners() async {
-    await _playbackEventSubscription?.cancel();
-    await _currentIndexSubscription?.cancel();
-    await _positionDiscontinuitySubscription?.cancel();
-    await _shuffleModeSubscription?.cancel();
-    await _loopModeSubscription?.cancel();
-    await _activePositionSubscription?.cancel();
-    await _bufferedPositionSubscription?.cancel();
-    await _crossfadePositionSub?.cancel();
+    final cancels = <Future<void>>[
+      for (final subscription in <StreamSubscription<Object?>?>[
+        _playbackEventSubscription,
+        _currentIndexSubscription,
+        _positionDiscontinuitySubscription,
+        _shuffleModeSubscription,
+        _loopModeSubscription,
+        _activePositionSubscription,
+        _bufferedPositionSubscription,
+        _crossfadePositionSub,
+      ])
+        if (subscription != null) subscription.cancel(),
+    ];
     _playbackEventSubscription = null;
     _currentIndexSubscription = null;
     _positionDiscontinuitySubscription = null;
@@ -1547,6 +1570,8 @@ class NavisAudioHandler extends BaseAudioHandler
     _activePositionSubscription = null;
     _bufferedPositionSubscription = null;
     _crossfadePositionSub = null;
+    await Future.wait(cancels)
+        .timeout(_playerResetTimeout, onTimeout: () => const <void>[]);
   }
 
   // ── Cross-fade logic ────────────────────────────────────────────────────
@@ -4115,7 +4140,7 @@ class NavisAudioHandler extends BaseAudioHandler
     }
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
-    _supersedeTransportIntent(shouldPlay: true);
+    _admitLoadIntent(shouldPlay: true);
     // A stall timer armed for the previous connection must not reconnect
     // over this new selection.
     _cancelRemotePlaybackStallWatchdog();
@@ -4220,6 +4245,8 @@ class NavisAudioHandler extends BaseAudioHandler
           stationShortName: azuraInfo?.$2,
         );
 
+        // Landed: a later failure must leave the station wanted.
+        _wantedBeforeLoad = null;
         unawaited(_playWithFocusRecovery());
         _broadcastPlaybackState();
         _completeQueueLoad(generation);

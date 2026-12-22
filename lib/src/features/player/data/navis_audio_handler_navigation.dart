@@ -27,8 +27,23 @@ extension _NavisNavigation on NavisAudioHandler {
     _radioRecovered = null;
     _remotePlaybackRecoveryAttempts.clear();
     _firstByteAllowanceUsed.clear();
-    if (shouldPlay != null) _latestExplicitTransportPlaying = shouldPlay;
+    if (shouldPlay != null) {
+      _latestExplicitTransportPlaying = shouldPlay;
+      _wantedBeforeLoad = null;
+    }
     return ++_transportGeneration;
+  }
+
+  /// Takes over the intent for a command that loads another song. Its own
+  /// [shouldPlay] counts as wanted only once the song landed: a failed load
+  /// keeps "play" only if it was wanted before this one and every unfinished
+  /// load it superseded. A player that is playing has landed.
+  int _admitLoadIntent({required bool shouldPlay}) {
+    final wasWanted =
+        _requestedPlaying && (_player.playing || (_wantedBeforeLoad ?? true));
+    final generation = _supersedeTransportIntent(shouldPlay: shouldPlay);
+    _wantedBeforeLoad = wasWanted;
+    return generation;
   }
 
   bool _isCurrentTransportIntent(int generation) =>
@@ -136,9 +151,7 @@ extension _NavisNavigation on NavisAudioHandler {
     _navigationInFlightRevision = decision.revision;
     _navigationIssuedAt = DateTime.now();
     _queueFinished = false;
-    final transportGeneration = _supersedeTransportIntent(
-      shouldPlay: shouldPlay,
-    );
+    final transportGeneration = _admitLoadIntent(shouldPlay: shouldPlay);
     final generation = _supersedeQueueWork(
       isLoading: true,
       loadingSongId: targetId,
@@ -183,6 +196,8 @@ extension _NavisNavigation on NavisAudioHandler {
           return;
         }
         selectionConfirmed = true;
+        // The landed song is what a later failed tap must leave playing.
+        _wantedBeforeLoad = null;
         _navigationIntent.confirm(decision.revision);
         _navigationCompletedCount++;
         _scheduleTransportPersistence(context: context);
@@ -190,10 +205,27 @@ extension _NavisNavigation on NavisAudioHandler {
       }
 
       Future<void> failNavigation(Object error, StackTrace stackTrace) async {
+        // The navigation's own "play" ends with it, before anything reads it:
+        // a restore or a later failed tap would start a paused player.
+        // The live field, not the transport generation: a seek bumps that
+        // without saying play or pause, while Play and Pause set the field.
+        // Only for the latest navigation: the field is the newest one's.
+        if (_navigationIntent.isCurrent(decision.revision) &&
+            _wantedBeforeLoad == false) {
+          _latestExplicitTransportPlaying = false;
+        }
         final restore = farJumpRestore;
-        if (restore != null) await _restoreQueueAfterFailedJump(restore);
+        if (restore != null) await _restoreQueueAfterFailedJump(restore, token);
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
+        // A reload this navigation superseded left playback to it.
+        if (_requestedPlaying &&
+            _queueItems.isNotEmpty &&
+            _isCurrentTransportIntent(transportGeneration) &&
+            !_player.playing &&
+            _sequenceMatchesQueue(_player)) {
+          unawaited(_playWithFocusRecovery());
+        }
         _emitLoadFailure(
           operation: context,
           message: 'Could not change to the selected track.',
@@ -565,7 +597,10 @@ extension _NavisNavigation on NavisAudioHandler {
 
   /// Puts back the queue a far jump replaced when its target could not load,
   /// and loads it into the player at the song that was playing.
-  Future<void> _restoreQueueAfterFailedJump(_QueueRestorePoint restore) async {
+  Future<void> _restoreQueueAfterFailedJump(
+    _QueueRestorePoint restore,
+    OperationToken token,
+  ) async {
     _clearQueueReplacementMetadataAnchor();
     _clearPendingLogicalQueue();
     final unchanged =
@@ -577,7 +612,8 @@ extension _NavisNavigation on NavisAudioHandler {
         );
     if (unchanged) return;
     _restoreQueueLists(restore);
-    await _reloadQueueAfterTimeout(restore.capture);
+    // A newer command owns playback: the old queue loads but does not start.
+    await _reloadQueueAfterTimeout(restore.capture, token: token);
   }
 
   /// Puts back the queue lists [restore] captured, without touching the

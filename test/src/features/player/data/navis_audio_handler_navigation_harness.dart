@@ -732,6 +732,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   ProcessingState state = ProcessingState.idle;
   bool isPlaying = false;
   bool disposed = false;
+  int disposeCount = 0;
 
   String? get audibleSongId =>
       isPlaying && !disposed && state != ProcessingState.idle && index != null
@@ -769,6 +770,12 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   /// The position at each play() call.
   final List<Duration> playedFrom = <Duration>[];
+
+  /// The song under the index at each play() call.
+  final List<String?> playedSongs = <String?>[];
+
+  /// The last volume written before each load (null: still at the default).
+  final List<double?> volumesAtLoad = <double?>[];
   bool nativePositionFrozen = false;
 
   /// A load swaps the sequence under the old item's index, position and ready
@@ -851,6 +858,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   List<int>? hungLoadBudget;
   Set<AudioSource>? claimedSources;
   Completer<void>? replacementLoadGate;
+  Completer<void>? replacementVolumeHold;
   Completer<void>? stopGate;
   int stopGateFrom = 0;
   bool Function()? pauseGateWhen;
@@ -962,14 +970,25 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   );
 
   @override
-  Stream<PlaybackEvent> get playbackEventStream =>
-      playbackEvents.stream.doOnCancel(() async {
-        final gate = listenerCancelGate;
-        if (gate == null) return;
-        listenerCancelGate = null;
-        listenerCancelEntered?.complete();
-        await gate.future;
-      });
+  Stream<PlaybackEvent> get playbackEventStream {
+    // Single-subscription, so [listenerCancelGate] really holds the canceller:
+    // a broadcast stream does not hand back the cancel's future.
+    final events = StreamController<PlaybackEvent>(sync: true);
+    final source = playbackEvents.stream.listen(
+      events.add,
+      onError: events.addError,
+      onDone: events.close,
+    );
+    events.onCancel = () async {
+      await source.cancel();
+      final gate = listenerCancelGate;
+      if (gate == null) return;
+      listenerCancelGate = null;
+      listenerCancelEntered?.complete();
+      await gate.future;
+    };
+    return events.stream;
+  }
 
   @override
   Stream<int?> get currentIndexStream => indexEvents.stream;
@@ -1392,7 +1411,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     // Like a native player after an error: Play neither re-prepares nor
     // plays the failed source.
     if (state == ProcessingState.idle && errorCode != null) return;
-    if (!isPlaying) playedFrom.add(position);
+    if (!isPlaying) {
+      playedSongs.add(index == null ? null : sourceIds.elementAtOrNull(index!));
+      playedFrom.add(position);
+    }
     positionUpdatedAt = DateTime.now();
     isPlaying = true;
     emitPlayerEvent();
@@ -1466,6 +1488,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     final priorState = state;
     final source = sources.isEmpty ? null : sources[initialIndex ?? 0];
     _logGains('load', sources);
+    if (sources.isNotEmpty) volumesAtLoad.add(appliedVolumes.lastOrNull);
     sourceLoads++;
     final claimed = claimedSources;
     if (claimed != null && source != null && !claimed.add(source)) {
@@ -1727,8 +1750,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   @override
   Future<void> dispose() async {
+    disposeCount++;
     disposed = true;
     isPlaying = false;
+    if (hang.contains('dispose')) await _hangIf('dispose');
     await positionPlayer?.dispose();
     await icyEvents?.close();
     if (!keepStreamsAfterDispose) {
@@ -2136,6 +2161,7 @@ createHandler(
                 rebuilt
                   ..claimedSources = player.claimedSources
                   ..loadGate = player.replacementLoadGate
+                  ..volumeHold = player.replacementVolumeHold
                   ..gateNonEmptyLoadsOnly = true;
                 if (hungLoadSongs != null) {
                   rebuilt.hungLoadSongs = hungLoadSongs;

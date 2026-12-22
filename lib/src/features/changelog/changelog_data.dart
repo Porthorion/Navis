@@ -298,6 +298,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Cross-Fade gets the next song ready in advance again after an earlier one failed to load for a fade.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Settings now match what they do: Gapless Playback stays on over mobile data when you turn it on, Cross-Fade and Play Cached Copies say how they behave on mobile data, Pre-Cache All Album Art asks before downloading on mobile data, and the Casting Tips and Update Available notification switches only show where they apply.',
         type: ChangelogEntryType.fix,
       ),
