@@ -5125,6 +5125,36 @@ void main() {
         expect(await review(), ['ar']);
       });
 
+      for (final closed in ['relinked', 'removedFromLiked']) {
+        test('a $closed review reopens when the like is lost again', () async {
+          await seed();
+          await database.librarySyncDao.recordRecoveryReview(
+            serverId: 1,
+            entityType: 'album',
+            oldId: 'old',
+            reason: 'missingFromCatalog',
+          );
+          await database.customStatement(
+            "UPDATE library_recovery_review SET disposition = '$closed'",
+          );
+          server(
+            [
+              album('x', 'Name', ['s1']),
+              album('y', 'Name', ['s2']),
+            ],
+            gone: {'old'},
+          );
+          await run(incremental);
+          await starredSyncs();
+          final row =
+              (await database.select(database.libraryRecoveryReviewTable).get())
+                  .singleWhere((r) => r.oldId == 'old');
+          expect(row.disposition, 'pending');
+          expect(row.candidateJson, contains('"x"'));
+          expect(await albumLiked('old'), isTrue);
+        });
+      }
+
       group('before a second absence clears an album or artist like', () {
         const starredTarget = LibrarySyncTarget.starred();
 

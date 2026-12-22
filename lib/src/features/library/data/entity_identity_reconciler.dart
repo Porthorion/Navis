@@ -384,6 +384,19 @@ class EntityIdentityReconciler {
       );
     }
     if (listable) {
+      // A closed row is from an earlier loss of this id and would hide this
+      // one.
+      await _database.customUpdate(
+        'DELETE FROM library_recovery_review WHERE server_id = ? '
+        'AND entity_type = ? AND old_id = ? '
+        "AND disposition NOT IN ('pending', 'keptForLater')",
+        variables: [
+          Variable<int>(serverId),
+          Variable<String>(parent.type),
+          Variable<String>(parent.oldId),
+        ],
+        updates: {_database.libraryRecoveryReviewTable},
+      );
       // A row a full sync or the user already listed stays as it is.
       final listed = await _database
           .customSelect(
