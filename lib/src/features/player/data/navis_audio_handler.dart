@@ -436,7 +436,7 @@ class NavisAudioHandler extends BaseAudioHandler
   /// `NAVIS_FLOAT_OUTPUT`. Off for the rest of the session once a float failure
   /// escaped the native fallback (`_rebuildPlayerWithoutFloatOutput`).
   bool _floatOutputEnabled = const bool.fromEnvironment('NAVIS_FLOAT_OUTPUT');
-  bool _radioStartApplying = false;
+  int? _radioStartApplying;
 
   /// A float or EQ engine failure the native player reported after its queue
   /// apply resolved (Media3 holds an AudioTrack init failure for 200 ms) while
@@ -2792,6 +2792,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
     // A stuck-buffering station is left to the stall watchdog.
     if (_radioStation != null &&
+        !_isLoading &&
         (_player.processingState == ProcessingState.idle ||
             _player.processingState == ProcessingState.completed)) {
       _pendingRadioRecovery = (
@@ -4215,7 +4216,7 @@ class NavisAudioHandler extends BaseAudioHandler
         // The player's float failure event can land before or after the apply
         // throws; while this flag is set the event listener leaves it to the
         // one retry below, so a refused float start reconnects exactly once.
-        _radioStartApplying = true;
+        _radioStartApplying = generation;
         try {
           try {
             await apply();
@@ -4245,7 +4246,7 @@ class NavisAudioHandler extends BaseAudioHandler
           await _stopUnavailableRadio(token: token);
           throw const RadioPlaybackUnavailableException();
         } finally {
-          _radioStartApplying = false;
+          _radioStartApplying = null;
         }
 
         _checkQueueWorkCurrent(token, generation);
@@ -4261,6 +4262,10 @@ class NavisAudioHandler extends BaseAudioHandler
 
         // Landed: a later failure must leave the station wanted.
         _wantedBeforeLoad = null;
+        // A reconnect asked for during the start would reload this station.
+        _pendingRadioRecovery = null;
+        _networkRetryTimer?.cancel();
+        _networkRetries = 0;
         // Pause may have been pressed while the station loaded.
         if (_requestedPlaying) unawaited(_playWithFocusRecovery());
         _broadcastPlaybackState();
@@ -4329,15 +4334,18 @@ class NavisAudioHandler extends BaseAudioHandler
     // already started (e.g. tapping a song immediately after stopping radio).
     unawaited(
       stopPhase
-          .then(
-            (_) => _queueLane.run((token) async {
+          .then((_) {
+            // A newer command also ends the stop phase; the lane call would
+            // drop its waiting work.
+            if (!_isActiveLoadGeneration(generation)) return null;
+            return _queueLane.run((token) async {
               _checkQueueWorkCurrent(token, generation);
               await _restorePreviousQueueAfterRadio(
                 token,
                 context: 'radio stop',
               );
-            }),
-          )
+            });
+          })
           .catchError((_) {}),
     );
 

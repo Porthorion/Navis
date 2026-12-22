@@ -330,6 +330,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _clearPendingLogicalQueue();
     _pendingLogicalQueueSongs = null;
     if (_radioStation == null) {
+      // The station is gone, and a request left for it would show buffering.
+      _pendingRadioRecovery = null;
       // A failed load that left the player empty keeps the loading song on
       // every platform (#203), so failover or Play can still act on it.
       final departure = _prematureTranscodeDeparture;

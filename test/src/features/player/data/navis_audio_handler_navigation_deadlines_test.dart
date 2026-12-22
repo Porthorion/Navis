@@ -6054,6 +6054,7 @@ void main() {
       NavisQueueWindow queueWindow = const NavisQueueWindow(),
       List<String> ids = const ['song-0', 'song-1'],
       LibraryDao Function(NavisDatabase)? createLibraryDao,
+      Future<bool> Function()? checkDeviceConnected,
     }) async {
       final directory = await Directory.systemTemp.createTemp('navis-dsp-');
       final decks = <ControllableAudioPlayer>[];
@@ -6068,6 +6069,7 @@ void main() {
         timeouts: timeouts,
         queueWindow: queueWindow,
         createLibraryDao: createLibraryDao,
+        checkDeviceConnected: checkDeviceConnected,
         equalizerCapabilities: EqCapabilities.available,
         wrapResolver: (base) => gate = GatedSourceResolver(base),
         seed: (db) async {
@@ -7990,6 +7992,488 @@ void main() {
           expect(active(handler).isPlaying, isFalse);
         });
       }
+
+      Future<void> other(NavisAudioHandler handler) => handler.playRadioStream(
+        stationId: 't',
+        stationName: 'T',
+        streamUrl: 'https://radio.example.invalid/other',
+      );
+
+      for (final window in ['queued', 'stopping the old one', 'loading']) {
+        for (final pauseFirst in [false, true]) {
+          final how = pauseFirst ? 'Pause then Play' : 'Play';
+          test('$how while the next station is $window starts it', () async {
+            final (handler, player, _, _, _) = await started(
+              float: false,
+              ids: songs,
+            );
+            await station(handler, live);
+            await calm(handler);
+            final gate = Completer<void>();
+            if (window == 'stopping the old one') {
+              player
+                ..stopEntered = Completer<void>()
+                ..stopGate = gate;
+            } else if (window == 'loading') {
+              player
+                ..loadEntered = Completer<void>()
+                ..loadGate = gate;
+            }
+            final next = other(handler);
+            if (window == 'stopping the old one') {
+              await player.stopEntered!.future;
+              // just_audio reports idle as soon as stop is called.
+              player
+                ..state = ProcessingState.idle
+                ..isPlaying = false;
+            } else if (window == 'loading') {
+              await player.loadEntered!.future;
+            } else {
+              player
+                ..state = ProcessingState.idle
+                ..isPlaying = false;
+            }
+            if (pauseFirst) await handler.pause();
+            unawaited(handler.play());
+            await pumpEventQueue();
+            gate.complete();
+            await next;
+            await calm(handler);
+            expect(active(handler).sourceIds, ['radio:t']);
+            expect(active(handler).isPlaying, isTrue);
+            expect(handler.queue.value.map((i) => i.id), ['radio:t']);
+            expect(handler.mediaItem.value?.title, 'T');
+            expect(
+              handler.playbackState.value.processingState,
+              isNot(AudioProcessingState.loading),
+            );
+            expect(
+              handler.collectPlaybackDiagnostics()['queueSettled'],
+              isTrue,
+            );
+          });
+        }
+      }
+
+      test('Pause and Play twice during a first station start need no '
+          'retry', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        final (starting, gate) = await startStation(handler, set: true);
+        player
+          ..state = ProcessingState.idle
+          ..isPlaying = false;
+        for (var i = 0; i < 2; i++) {
+          await handler.pause();
+          unawaited(handler.play());
+          await pumpEventQueue();
+        }
+        gate.complete();
+        await starting;
+        await calm(handler);
+        expect(active(handler).sourceIds, ['radio:s']);
+        expect(active(handler).isPlaying, isTrue);
+        expect(
+          handler.playbackState.value.processingState,
+          AudioProcessingState.ready,
+        );
+      });
+
+      for (final after in ['landing', 'a failed tap over it']) {
+        test('Play reconnects a station that died after $after', () async {
+          final (handler, player, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await station(handler, live);
+          await calm(handler);
+          if (after != 'landing') {
+            final rows = await db.libraryDao.getSongsByIds(['song-2']);
+            final attempt = handler.beginPlaybackSelection(
+              'song-2',
+              isExternal: false,
+              song: rows.single,
+            );
+            handler.notePlaybackSelectionStage(
+              attempt,
+              'provisionalPersistenceFailed',
+            );
+          }
+          player
+            ..state = ProcessingState.idle
+            ..isPlaying = false;
+          final loads = player.sourceLoads;
+          await handler.play();
+          await calm(handler);
+          expect(player.sourceLoads, loads + 1);
+          expect(active(handler).sourceIds, ['radio:s']);
+          expect(active(handler).isPlaying, isTrue);
+        });
+      }
+
+      for (final what in ['Next', 'focus loss']) {
+        test('$what during a station start after Pause stays paused', () async {
+          final (handler, _, _, _, _) = await started(float: false, ids: songs);
+          final session = TestAudioSession();
+          handler.debugWireAudioSession(session);
+          addTearDown(session.close);
+          final (starting, gate) = await startStation(handler, set: true);
+          await handler.pause();
+          if (what == 'Next') {
+            unawaited(handler.skipToNext());
+          } else {
+            session.interruptions.add(
+              AudioInterruptionEvent(true, AudioInterruptionType.pause),
+            );
+          }
+          await pumpEventQueue();
+          gate.complete();
+          await starting;
+          await calm(handler);
+          if (what == 'focus loss') {
+            session.interruptions.add(
+              AudioInterruptionEvent(false, AudioInterruptionType.pause),
+            );
+            await calm(handler);
+          }
+          expect(active(handler).isPlaying, isFalse);
+          expect(handler.playbackState.value.playing, isFalse);
+        });
+      }
+
+      // The old station's own failure, while a newer start is still owed.
+      void dropStation(
+        ControllableAudioPlayer player, [
+        PlayerException? error,
+      ]) {
+        player
+          ..state = ProcessingState.idle
+          ..isPlaying = false;
+        player.playbackEvents.addError(
+          error ?? PlayerException(2001, 'Source error', null),
+        );
+      }
+
+      // Longer than the first retry delay of three seconds.
+      Future<void> pastRetry(NavisAudioHandler handler) async {
+        await Future<void>.delayed(const Duration(milliseconds: 3500));
+        await calm(handler);
+      }
+
+      final notFound = PlayerException(2004, 'Source error (HTTP 404)', null);
+      for (final error in [null, notFound]) {
+        for (final starts in [1, 2]) {
+          final what = error == null ? 'A drops' : 'A is gone';
+          test('$what while B waits ($starts starts) and B plays', () async {
+            final (handler, player, _, _, _) = await started(
+              float: false,
+              ids: songs,
+            );
+            await station(handler, live);
+            await calm(handler);
+            var notices = 0;
+            final sub = handler.radioStreamErrorStream.listen((_) => notices++);
+            addTearDown(sub.cancel);
+            final gate = Completer<void>();
+            player
+              ..stopEntered = Completer<void>()
+              ..stopGate = gate;
+            final first = other(handler);
+            await player.stopEntered!.future;
+            final last = starts == 2 ? other(handler) : first;
+            dropStation(player, error);
+            await pumpEventQueue();
+            gate.complete();
+            await first;
+            await last;
+            await calm(handler);
+            expect(active(handler).sourceIds, ['radio:t']);
+            expect(active(handler).isPlaying, isTrue);
+            expect(handler.queue.value.map((i) => i.id), ['radio:t']);
+            expect(handler.mediaItem.value?.title, 'T');
+            expect(
+              handler.playbackState.value.processingState,
+              AudioProcessingState.ready,
+            );
+            expect(
+              handler.collectPlaybackDiagnostics()['queueSettled'],
+              isTrue,
+            );
+            expect(notices, 0);
+          });
+        }
+      }
+
+      test('A drops while B waits and B fails: one notice, no retry', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await station(handler, live);
+        await calm(handler);
+        var notices = 0;
+        final sub = handler.radioStreamErrorStream.listen((_) => notices++);
+        addTearDown(sub.cancel);
+        final gate = Completer<void>();
+        player
+          ..stopEntered = Completer<void>()
+          ..stopGate = gate
+          ..failLoadSongId = 'radio:t';
+        final next = other(handler).catchError((Object _) {});
+        await player.stopEntered!.future;
+        dropStation(player);
+        await pumpEventQueue();
+        gate.complete();
+        await next;
+        await calm(handler);
+        final loads = player.sourceLoads;
+        await pastRetry(handler);
+        expect(notices, 1);
+        expect(handler.snapshot.isRadioMode, isFalse);
+        expect(player.sourceLoads, loads);
+        expect(
+          handler.playbackState.value.processingState,
+          isNot(AudioProcessingState.loading),
+        );
+      });
+
+      for (final how in ['by itself', 'on Play']) {
+        test('A drops while a tapped song is saved, the save fails, '
+            'A reconnects $how', () async {
+          final (handler, player, _, db, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          await station(handler, live);
+          await calm(handler);
+          final rows = await db.libraryDao.getSongsByIds(['song-2']);
+          final attempt = handler.beginPlaybackSelection(
+            'song-2',
+            isExternal: false,
+            song: rows.single,
+          );
+          dropStation(player);
+          await pumpEventQueue();
+          final loads = player.sourceLoads;
+          handler.notePlaybackSelectionStage(
+            attempt,
+            'provisionalPersistenceFailed',
+          );
+          if (how == 'on Play') {
+            await handler.play();
+            await calm(handler);
+          } else {
+            await pastRetry(handler);
+          }
+          expect(player.sourceLoads, loads + 1);
+          expect(active(handler).sourceIds, ['radio:s']);
+          expect(active(handler).isPlaying, isTrue);
+        });
+      }
+
+      for (final error in [null, notFound]) {
+        final what = error == null ? 'drops' : 'is gone';
+        test('a station that $what while still loading leaves the next tap '
+            'playing', () async {
+          final (handler, player, _, _, _) = await started(
+            float: false,
+            ids: songs,
+          );
+          var notices = 0;
+          final sub = handler.radioStreamErrorStream.listen((_) => notices++);
+          addTearDown(sub.cancel);
+          final (starting, gate) = await startStation(handler, set: true);
+          final next = other(handler);
+          dropStation(player, error);
+          await pumpEventQueue();
+          gate.complete();
+          await starting;
+          await next;
+          await calm(handler);
+          expect(active(handler).sourceIds, ['radio:t']);
+          expect(active(handler).isPlaying, isTrue);
+          expect(handler.collectPlaybackDiagnostics()['queueSettled'], isTrue);
+          expect(notices, 0);
+        });
+      }
+
+      test('A is gone while a tapped song is saved, the save fails: one '
+          'notice', () async {
+        final (handler, player, _, db, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await station(handler, live);
+        await calm(handler);
+        var notices = 0;
+        final sub = handler.radioStreamErrorStream.listen((_) => notices++);
+        addTearDown(sub.cancel);
+        final rows = await db.libraryDao.getSongsByIds(['song-2']);
+        final attempt = handler.beginPlaybackSelection(
+          'song-2',
+          isExternal: false,
+          song: rows.single,
+        );
+        dropStation(player, notFound);
+        await pumpEventQueue();
+        final gate = Completer<void>();
+        player
+          ..loadEntered = Completer<void>()
+          ..loadGate = gate;
+        handler.notePlaybackSelectionStage(
+          attempt,
+          'provisionalPersistenceFailed',
+        );
+        // The reconnect meets the same refusal.
+        await player.loadEntered!.future.timeout(const Duration(seconds: 5));
+        dropStation(player, notFound);
+        await pumpEventQueue();
+        gate.complete();
+        await calm(handler);
+        expect(notices, 1);
+        expect(handler.snapshot.isRadioMode, isFalse);
+      });
+
+      test('the same station tapped again is not reloaded after it '
+          'lands', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await station(handler, live);
+        await calm(handler);
+        final gate = Completer<void>();
+        player
+          ..stopEntered = Completer<void>()
+          ..stopGate = gate;
+        final again = station(handler, live);
+        await player.stopEntered!.future;
+        dropStation(player);
+        await pumpEventQueue();
+        gate.complete();
+        await again;
+        await calm(handler);
+        final loads = player.sourceLoads;
+        await pastRetry(handler);
+        expect(player.sourceLoads, loads);
+        expect(active(handler).isPlaying, isTrue);
+        expect(
+          handler.playbackState.value.processingState,
+          AudioProcessingState.ready,
+        );
+      });
+
+      test('a reconnect waiting on the network does not reload the landed '
+          'station', () async {
+        Completer<bool>? network;
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+          checkDeviceConnected: () async => await network?.future ?? true,
+        );
+        await station(handler, live);
+        await calm(handler);
+        final gate = Completer<void>();
+        player
+          ..stopEntered = Completer<void>()
+          ..stopGate = gate;
+        final again = station(handler, live);
+        await player.stopEntered!.future;
+        network = Completer<bool>();
+        dropStation(player);
+        await pumpEventQueue();
+        gate.complete();
+        await again;
+        await calm(handler);
+        final loads = player.sourceLoads;
+        network.complete(true);
+        await calm(handler);
+        expect(player.sourceLoads, loads);
+        expect(active(handler).isPlaying, isTrue);
+      });
+
+      test('a newer start slower than the radio budget reports nothing for '
+          'the old station', () async {
+        var checks = 0;
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+          timeouts: const NavisPlaybackTimeouts(
+            radioRecovery: Duration(milliseconds: 200),
+          ),
+          checkDeviceConnected: () async {
+            checks++;
+            return true;
+          },
+        );
+        await station(handler, live);
+        await calm(handler);
+        var notices = 0;
+        final sub = handler.radioStreamErrorStream.listen((_) => notices++);
+        addTearDown(sub.cancel);
+        final gate = Completer<void>();
+        player
+          ..stopEntered = Completer<void>()
+          ..stopGate = gate;
+        final next = other(handler);
+        await player.stopEntered!.future;
+        checks = 0;
+        dropStation(player);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        expect(checks, lessThan(8));
+        expect(notices, 0);
+        gate.complete();
+        await next;
+        await calm(handler);
+        expect(notices, 0);
+        expect(active(handler).sourceIds, ['radio:t']);
+        expect(active(handler).isPlaying, isTrue);
+      });
+
+      test('a station drop as a song queue replaces it leaves no '
+          'reconnect', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await station(handler, live);
+        await calm(handler);
+        final next = replace(handler, ['song-2']);
+        dropStation(player);
+        await next;
+        await calm(handler);
+        expect(active(handler).isPlaying, isTrue);
+        expect(
+          handler.playbackState.value.processingState,
+          AudioProcessingState.ready,
+        );
+      });
+
+      test('a station tapped while the last one is stopping plays', () async {
+        final (handler, player, _, _, _) = await started(
+          float: false,
+          ids: songs,
+        );
+        await station(handler, live);
+        await calm(handler);
+        final gate = Completer<void>();
+        player
+          ..stopEntered = Completer<void>()
+          ..stopGate = gate;
+        final stopping = handler.stopRadio();
+        await player.stopEntered!.future;
+        final next = other(handler);
+        await pumpEventQueue();
+        gate.complete();
+        await stopping;
+        await next;
+        await calm(handler);
+        expect(active(handler).sourceIds, ['radio:t']);
+        expect(active(handler).isPlaying, isTrue);
+        expect(handler.collectPlaybackDiagnostics()['queueSettled'], isTrue);
+      });
 
       for (final then in ['an invalid station', 'a failed tap']) {
         test('paused, a station followed by $then stays paused', () async {

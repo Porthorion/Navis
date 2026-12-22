@@ -226,6 +226,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'After a song or station that could not start, a paused player now stays paused.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Switching radio stations while the previous one is dropping or stopping no longer leaves the app stuck loading or silent.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
