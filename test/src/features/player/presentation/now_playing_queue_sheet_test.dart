@@ -1446,6 +1446,48 @@ void main() {
       expect(queueSpy.reorders, isEmpty);
     });
 
+    testWidgets('tablet: a downward flick on the first grip at the list top '
+        'leaves the sheet open', (tester) async {
+      final container = await pumpSheet(
+        tester,
+        size: const Size(800, 1280),
+        length: 20,
+        current: 0,
+      );
+      await openFull(tester, container);
+      expect(find.byType(ReorderableListView), findsOneWidget);
+      listScroll(tester).jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.fling(
+        find.byIcon(Icons.drag_indicator_rounded).first,
+        const Offset(0, 500),
+        2000,
+      );
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, 1);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(queueSpy.reorders, isEmpty);
+    });
+
+    testWidgets('a cancelled grip hold releases the sheet', (tester) async {
+      final container = await pumpSheet(tester, length: 20, current: 1);
+      await openFull(tester, container);
+      final gesture = await tester.startGesture(
+        tester.getCenter(
+          find.descendant(
+            of: rowOf('song-3'),
+            matching: find.byIcon(Icons.drag_indicator_rounded),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      await tester.fling(upNextHeader, const Offset(0, 500), 2000);
+      await tester.pumpAndSettle();
+      expect(sheet(tester).debugValue, lessThan(1));
+    });
+
     testWidgets('a swipe-remove through the mounted sheet removes that row', (
       tester,
     ) async {

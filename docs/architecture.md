@@ -3375,9 +3375,12 @@ Full mounts the F2 queue list (`QueueUpNextList`): a History fold on top
 (reorderable by the grip, swipe to remove) and the repeat-all tail in one scroll
 view, under an "Up Next · n of N" header; the bottom bar is three equal buttons
 (Clear in the error colour). `QueueSheetDragTracker` owns the pull-down from the
-top edge. A pointer that lands on a live grip never drags the sheet
-(`queueGripMarker`, checked by `queueListAtTopAt`, and by the tracker at
-pointer down, since a flick scrolls the grip away from that point).
+top edge. A pointer that lands on a live grip never drags the sheet. Every
+live touch grip carries `queueGripMarker` (the F2 list, the tablet rows and
+unknown-track rows), checked by `queueListAtTopAt`, and by the tracker at
+pointer down, since a flick scrolls the grip away from that point. The tracker
+releases its reorder lock when the reordering pointer goes up or is cancelled,
+because a cancelled drag never calls `onReorderEnd`.
 
 Gestures: a drag settles by position or velocity (`_settle`). A slow release
 under halfway from Peek to Full settles at the Peek, a slow pull down from Peek

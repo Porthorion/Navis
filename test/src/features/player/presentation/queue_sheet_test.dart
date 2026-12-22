@@ -1388,6 +1388,53 @@ void main() {
         expect(h.queue.first, 'f');
       }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
+      testWidgets('desktop $surface rows show exactly one drag handle', (
+        tester,
+      ) async {
+        await _pumpRemovable(tester, desktop: true, screen: screen);
+        expect(find.byIcon(own), findsNWidgets(3));
+        expect(find.byIcon(Icons.drag_handle), findsNWidgets(screen ? 3 : 0));
+        expect(find.byType(ReorderableDragStartListener), findsNWidgets(3));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+      for (final textScale in <double>[1, 1.5]) {
+        testWidgets('phone $surface: an unknown track row moves by its grip, '
+            'which fits the row (text $textScale)', (tester) async {
+          final h = await _pumpRemovable(
+            tester,
+            screen: screen,
+            gateReorder: true,
+            unknown: 'b',
+            textScale: textScale,
+          );
+          h.reorderGate.complete();
+          final tile = find.widgetWithText(ListTile, 'Unknown track');
+          final grip = find.descendant(of: tile, matching: find.byIcon(own));
+          final slot = tester.getRect(tile);
+          final target = tester.getRect(
+            find.ancestor(of: grip, matching: find.byType(MetaData)).first,
+          );
+          expect(target.height, 48);
+          expect(target.top, greaterThanOrEqualTo(slot.top));
+          expect(target.bottom, lessThanOrEqualTo(slot.bottom));
+          await _holdDrag(tester, grip, Offset(0, slot.height * 1.5));
+          await tester.pumpAndSettle();
+          expect(h.queue, ['a', 'c', 'b']);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+      }
+
+      testWidgets('desktop $surface: an unknown track row has no grip', (
+        tester,
+      ) async {
+        await _pumpRemovable(
+          tester,
+          desktop: true,
+          screen: screen,
+          unknown: 'b',
+        );
+        expect(find.byIcon(own), findsNWidgets(2));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
       // Sheet: the F2 list's grips (queue_up_next_list_test).
       if (screen) {
         testWidgets('phone $surface rows reorder from the grip only, after a '
@@ -1481,6 +1528,7 @@ Future<_Removable> _pumpRemovable(
   bool pendingLogicalQueue = false,
   String? playing,
   bool gateReorder = false,
+  String? unknown,
   double textScale = 1,
   double width = 390,
   ValueChanged<bool>? onLock,
@@ -1564,7 +1612,8 @@ Future<_Removable> _pumpRemovable(
         const AsyncData(AppSettingsModel.defaults()),
       ),
       songByIdProvider.overrideWith(
-        (ref, id) => Stream.value(_song(id, 'Track $id')),
+        (ref, id) =>
+            Stream.value(id == unknown ? null : _song(id, 'Track $id')),
       ),
     ],
   );

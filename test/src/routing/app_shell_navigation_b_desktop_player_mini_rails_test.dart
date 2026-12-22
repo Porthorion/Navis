@@ -2376,7 +2376,7 @@ void main() {
           tester,
           const Size(1032, 1376),
           extra: <Override>[
-            // Known songs: the unknown-track row draws no grip.
+            // Known songs, so the rows are real track rows.
             songByIdProvider.overrideWith(
               (ref, songId) => Stream.value(
                 SongsTableData(
@@ -2435,7 +2435,7 @@ void main() {
           const Size(1032, 1376),
           extra: <Override>[
             reorderQueueProvider.overrideWithValue((a, b) async {}),
-            // Known songs: the unknown-track row draws no grip.
+            // Known songs, so the rows are real track rows.
             songByIdProvider.overrideWith(
               (ref, songId) => Stream.value(
                 SongsTableData(
@@ -2480,6 +2480,48 @@ void main() {
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
+
+    testWidgets('a downward flick on the first grip keeps the panel open', (
+      tester,
+    ) async {
+      final calls = <(int, int)>[];
+      final container = await openQueue(
+        tester,
+        const Size(1032, 1376),
+        extra: <Override>[
+          songByIdProvider.overrideWith(
+            (ref, songId) => Stream.value(
+              SongsTableData(
+                isProvisional: false,
+                isExternal: false,
+                id: songId,
+                title: 'Track $songId',
+                albumId: 'album',
+                artistName: 'Artist',
+                albumName: 'Album',
+                duration: 180,
+              ),
+            ),
+          ),
+          reorderQueueProvider.overrideWithValue((a, b) async {
+            calls.add((a, b));
+          }),
+        ],
+      );
+      await tester.fling(
+        find
+            .descendant(
+              of: find.byType(QueueSheet),
+              matching: find.byIcon(Icons.drag_indicator_rounded),
+            )
+            .first,
+        const Offset(0, 500),
+        2000,
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(calls, isEmpty);
+    });
 
     testWidgets('a downward drag at the list top dismisses the panel', (
       tester,

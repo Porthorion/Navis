@@ -288,12 +288,18 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
     return _HoldDragStartListener(
       index: widget.index,
       enabled: enabled,
-      // A sideways flick on the grip is not a swipe to remove.
-      child: GestureDetector(
+      // The sheet's drag tracker leaves a pointer on a live grip to the grip
+      // (reorder or list scroll).
+      child: MetaData(
+        metaData: enabled ? queueGripMarker : null,
         behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onHorizontalDragStart: enabled ? (_) {} : null,
-        child: child,
+        // A sideways flick on the grip is not a swipe to remove.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onHorizontalDragStart: enabled ? (_) {} : null,
+          child: child,
+        ),
       ),
     );
   }
@@ -323,17 +329,7 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
       final live = !dimmed && widget.interactive;
       return ExcludeSemantics(
         excluding: !live,
-        child: _gripDrag(
-          context,
-          enabled: live,
-          // The sheet's drag tracker leaves a pointer on a live grip to the
-          // grip (reorder or list scroll).
-          child: MetaData(
-            metaData: live ? queueGripMarker : null,
-            behavior: HitTestBehavior.opaque,
-            child: grip,
-          ),
-        ),
+        child: _gripDrag(context, enabled: live, child: grip),
       );
     }
     final desktop = resolveAdaptiveContextFor(context).desktopRuntime;
@@ -405,10 +401,26 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
     return songAsync.when(
       data: (song) {
         if (song == null) {
+          // One line each in a sheet row: its slot is fixed, and wrapped text
+          // would push the grip into the next row.
           return ListTile(
             key: widget.key,
-            title: Text(l10n.queueUnknownTrack),
-            subtitle: Text(l10n.queueUnavailableTrackDescription),
+            title: Text(
+              l10n.queueUnknownTrack,
+              maxLines: widget.sheetRow ? 1 : null,
+              overflow: widget.sheetRow ? TextOverflow.ellipsis : null,
+            ),
+            subtitle: Text(
+              l10n.queueUnavailableTrackDescription,
+              maxLines: widget.sheetRow ? 1 : null,
+              overflow: widget.sheetRow ? TextOverflow.ellipsis : null,
+            ),
+            minTileHeight: widget.fixedHeight,
+            contentPadding: widget.contentPadding,
+            // Touch rows move only by the grip, this one included.
+            trailing: resolveAdaptiveContextFor(context).desktopRuntime
+                ? null
+                : _trailing(context, l10n),
           );
         }
 

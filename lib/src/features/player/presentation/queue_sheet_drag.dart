@@ -109,6 +109,10 @@ class QueueSheetDragTracker {
   Offset _pointerDownPosition = Offset.zero;
   bool _draggingSheet = false;
   bool _reorderActive = false;
+
+  /// The last pointer that went down with no reorder running: the one a
+  /// reorder belongs to.
+  int? _reorderPointer;
   bool _itemSwiping = false;
   double _pullDistance = 0;
   Timer? _pullSettleTimer;
@@ -252,6 +256,7 @@ class QueueSheetDragTracker {
 
   void _onPointerDown(PointerDownEvent event) {
     if (isDismissing() || _reorderActive) return;
+    _reorderPointer = event.pointer;
     _activePointer = event.pointer;
     _pointerDownPosition = event.position;
     _velocityTracker = VelocityTracker.withKind(event.kind);
@@ -298,8 +303,14 @@ class QueueSheetDragTracker {
     onDragDelta(dy);
   }
 
+  /// A cancelled pointer ends a reorder without `onReorderEnd`, which would
+  /// leave the sheet locked.
+  void _endReorder(int pointer) {
+    if (pointer == _reorderPointer) setReorderActive(false);
+  }
+
   void _onPointerUp(PointerUpEvent event) {
-    if (_reorderActive) return;
+    if (_reorderActive) return _endReorder(event.pointer);
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     resetPull();
@@ -311,7 +322,7 @@ class QueueSheetDragTracker {
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
-    if (_reorderActive) return;
+    if (_reorderActive) return _endReorder(event.pointer);
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     resetPull();

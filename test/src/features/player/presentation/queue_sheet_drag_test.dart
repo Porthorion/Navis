@@ -122,13 +122,12 @@ void main() {
       expect(p.tracker.draggingSheet, isFalse);
       expect(p.settles, 1);
       await g.moveBy(const Offset(0, 20));
-      await g.up();
-      expect(p.deltas, <double>[20]);
-      expect(p.ends, isEmpty);
       // A new pointer is ignored for the whole reorder.
       await _drag(tester, const Offset(0, 20));
       expect(p.deltas, <double>[20]);
-      p.tracker.setReorderActive(false);
+      // Lifting the reordering finger releases the lock.
+      await g.up();
+      expect(p.ends, isEmpty);
       await _drag(tester, const Offset(0, 20));
       expect(p.deltas.length, greaterThan(1));
     },
