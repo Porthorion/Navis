@@ -690,7 +690,7 @@ Android runs on Media3 1.11.2 (was 1.4.1) with no intended behaviour change. The
 `sampleStreamIsResetToKeyFrame` parameter. Release notes to watch at runtime: 1.11.0 uses a fixed 500 ms PCM
 AudioTrack buffer (latency of EQ/volume response and crossfade timing); 1.9.0 makes AudioProcessors seek-aware;
 1.11.0 forwards `StreamMetadata.positionOffsetUs` and the timeline; 1.11.0 also makes Xing/Info MP3 durations gapless-aware
-(encoder delay/padding adjusted, ~25-60 ms shorter) and adds a 100 ms grace before the renderer reports not-ready. `AudioProcessor.onFlush()`/`flush()` and
+(encoder delay/padding adjusted, ~25-60 ms shorter) and adds a 100 ms grace before the renderer reports not-ready. On API 35+ `MediaCodecAudioRenderer` attaches a platform `LoudnessCodecController` to the decoder (1.4.1 had none): streams that carry loudness metadata (some AAC/xHE-AAC) may get platform loudness adjustment on top of ReplayGain. `AudioProcessor.onFlush()`/`flush()` and
 `setEnableAudioTrackPlaybackParams` are deprecated but still work; migrating `NavisAudioRenderer` to
 `flush(StreamMetadata)` is a separate follow-up.
 
