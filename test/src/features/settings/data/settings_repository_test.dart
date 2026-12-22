@@ -97,6 +97,34 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('a Floating nav bar never pairs with a Docked mini player', () async {
+      final dao = database.appSettingsDao;
+      Future<String> storedMini() async =>
+          (await dao.getSettings())!.miniPlayerStyle;
+      // Writing Docked under the Floating bar stores Floating.
+      await dao.updateMiniPlayerStyle('docked');
+      expect(await storedMini(), 'floating');
+      // Choosing the Floating bar moves a docked mini player off the strip.
+      await dao.updateNavBarStyle('docked');
+      await dao.updateMiniPlayerStyle('docked');
+      expect(await storedMini(), 'docked');
+      await dao.updateNavBarStyle('floating');
+      expect(await storedMini(), 'floating');
+      // A Look applies the same rule.
+      await dao.applyAppearanceSnapshot(
+        const AppearanceSnapshot(miniPlayerStyle: 'docked'),
+      );
+      expect(await storedMini(), 'floating');
+      // An already stored pair reads as a Floating mini player.
+      await database.customStatement(
+        "UPDATE app_settings SET mini_player_style = 'docked'",
+      );
+      expect((await repository.getSettings()).miniPlayerStyle, 'floating');
+      // Compact stays allowed.
+      await dao.updateMiniPlayerStyle('compact');
+      expect((await repository.getSettings()).miniPlayerStyle, 'compact');
+    }, skip: !sqliteAvailable);
+
     test(
       'redesign layout settings default, round-trip and normalise',
       () async {
@@ -125,8 +153,9 @@ void main() {
         expect(stored.miniPlayerArtShape, 'circle');
         expect(stored.desktopSidePanelOpen, isTrue);
         expect(stored.desktopSidePanelTab, 'info');
-        // Docked is a choice again; the retired Docked Compact reads as
-        // Compact; unknown keys as the default.
+        // Docked is a choice with the Docked nav bar; the retired Docked
+        // Compact reads as Compact; unknown keys as the default.
+        await dao.updateNavBarStyle('docked');
         for (final (key, read) in [
           ('docked', 'docked'),
           ('dockedCompact', 'compact'),
@@ -138,6 +167,7 @@ void main() {
           await dao.updateMiniPlayerStyle(key);
           expect((await repository.getSettings()).miniPlayerStyle, read);
         }
+        await dao.updateNavBarStyle('floating');
         // Nav bar style: stored, read back, unknown reads as Floating.
         expect(initial.navBarStyle, 'floating');
         expect(initial.navHideOnScroll, isFalse);

@@ -4400,11 +4400,11 @@ CREATE TABLE scrobble_queue (
           NavisDatabase.currentSchemaVersion,
         );
         // Idempotent: running the step again keeps chosen values.
-        await db.appSettingsDao.updateMiniPlayerStyle('docked');
+        await db.appSettingsDao.updateMiniPlayerStyle('compact');
         await db.from123To124(Migrator(db));
         expect(
           (await db.appSettingsDao.getSettings())!.miniPlayerStyle,
-          'docked',
+          'compact',
         );
       },
     );

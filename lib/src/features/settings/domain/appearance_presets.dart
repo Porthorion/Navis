@@ -578,6 +578,22 @@ AppearanceLookBaseline? completedAppearanceLookBaseline(
   );
 }
 
+/// [snapshot]'s values as they read once applied: its Docked mini player is
+/// Floating under the Floating nav bar (the saved Look keeps Docked).
+Map<String, Object?> _appliedValues(
+  AppearanceSnapshot snapshot,
+  AppSettingsModel settings,
+) {
+  final values = snapshot.toJson();
+  if (values['miniPlayerStyle'] case final style?) {
+    values['miniPlayerStyle'] = AppSettingsModel.miniPlayerStyleFor(
+      settings.navBarStyle,
+      style,
+    );
+  }
+  return values;
+}
+
 /// Whether any value differs from the active baseline, whichever keys the
 /// Look carries. False without a baseline (older installs): those fall back
 /// to [matchingAppearanceLookId].
@@ -586,7 +602,7 @@ bool isAppearanceLookModified(AppSettingsModel settings) {
   if (baseline == null) return false;
   final current = AppearanceSnapshot.capture(settings).toJson();
   final ignored = _autoOwnedFields(settings);
-  return baseline.snapshot.toJson().entries.any(
+  return _appliedValues(baseline.snapshot, settings).entries.any(
     (entry) =>
         !ignored.contains(entry.key) && current[entry.key] != entry.value,
   );
@@ -607,9 +623,11 @@ String? matchingAppearanceLookId(AppSettingsModel settings, {String? prefer}) {
   final current = AppearanceSnapshot.capture(settings).toJson();
   final ignored = _autoOwnedFields(settings);
   // Missing saved fields preserve current settings and do not make a Look Custom.
-  bool matches(AppearanceLook look) => look.snapshot.toJson().entries.every(
-    (entry) => ignored.contains(entry.key) || current[entry.key] == entry.value,
-  );
+  bool matches(AppearanceLook look) =>
+      _appliedValues(look.snapshot, settings).entries.every(
+        (entry) =>
+            ignored.contains(entry.key) || current[entry.key] == entry.value,
+      );
   final chosen = prefer ?? settings.selectedAppearanceLookId;
   final looks = allAppearanceLooks(settings);
   if (chosen != null &&

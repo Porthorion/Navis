@@ -3335,6 +3335,32 @@ void main() {
       },
     );
 
+    for (final (nav, allowed) in <(String, bool)>[
+      ('floating', false),
+      ('docked', true),
+    ]) {
+      testWidgets('$nav nav bar: Docked enabled is $allowed', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          navBarStyle: nav,
+        );
+        expect(
+          tester
+              .widget<SegmentedButton<String>>(selector)
+              .segments
+              .singleWhere((s) => s.value == 'docked')
+              .enabled,
+          allowed,
+        );
+        expect(
+          find.textContaining(l10n.appearanceMiniPlayerStyleDockedNeedsNavBar),
+          allowed ? findsNothing : findsOneWidget,
+        );
+      });
+    }
+
     // Legacy keys are mapped by the repository, so only these reach the UI.
     for (final (stored, selected) in <(String, String)>[
       ('docked', 'docked'),
@@ -3347,6 +3373,7 @@ void main() {
           tester,
           page: AppearancePage.layout,
           miniPlayerStyle: stored,
+          navBarStyle: 'docked',
         );
         expect(tester.widget<SegmentedButton<String>>(selector).selected, {
           selected,
@@ -3366,6 +3393,14 @@ void main() {
           tester,
           page: AppearancePage.layout,
           miniPlayerStyle: from,
+          navBarStyle: 'docked',
+        );
+        // The stored row needs the bar too: Docked is unpaired on write.
+        await tester.runAsync(
+          () => container
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateNavBarStyle('docked'),
         );
         await tester.tap(
           find.descendant(

@@ -492,6 +492,16 @@ class AppSettingsModel {
     _ => miniPlayerStyles.first,
   };
 
+  /// The mini player style next to [navBarStyle]: the Docked strip needs the
+  /// Docked nav bar (it looks incomplete over the Floating one), so under any
+  /// other bar it is Floating.
+  static String miniPlayerStyleFor(String navBarStyle, Object? key) {
+    final style = miniPlayerStyleFromStored(key);
+    return style == 'docked' && navBarStyle != 'docked'
+        ? miniPlayerStyles.first
+        : style;
+  }
+
   /// Phone nav bar styles, default first: Floating, Docked.
   static const navBarStyles = ['floating', 'docked'];
 

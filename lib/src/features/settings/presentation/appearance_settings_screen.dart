@@ -335,9 +335,16 @@ class _PlayerSeparationOption extends StatelessWidget {
 /// Mini Player Style: Floating, Compact or Docked. [value] and [onChanged] carry the
 /// stored [MiniDockStyle] key.
 class _MiniPlayerStyleOption extends StatelessWidget {
-  const new({required this.value, required this.onChanged});
+  const new({
+    required this.value,
+    required this.dockedAllowed,
+    required this.onChanged,
+  });
 
   final String value;
+
+  /// False unless the nav bar is Docked: the strip needs it.
+  final bool dockedAllowed;
   final Future<void> Function(String) onChanged;
 
   @override
@@ -351,11 +358,16 @@ class _MiniPlayerStyleOption extends StatelessWidget {
     };
     return AppearanceChoiceSection(
       title: l10n.appearanceMiniPlayerStyleLabel,
-      description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
+      description: <String>[
+        l10n.appearanceMiniPlayerStyleSub,
+        sub,
+        if (!dockedAllowed) l10n.appearanceMiniPlayerStyleDockedNeedsNavBar,
+      ].join(' '),
       insetSelector: false,
       selector: FullWidthSegments(
         selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
         value: style.name,
+        disabled: <String>{if (!dockedAllowed) 'docked'},
         segments: <(String, String, Widget?)>[
           ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
           ('compact', l10n.appearanceMiniPlayerStyleCompact, null),
@@ -1203,6 +1215,11 @@ class _AppearancePageBody extends ConsumerWidget {
                 value: ref.watch(
                   appSettingsProvider.select(
                     (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+                  ),
+                ),
+                dockedAllowed: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.navBarStyle == 'docked',
                   ),
                 ),
                 onChanged: dao.updateMiniPlayerStyle,

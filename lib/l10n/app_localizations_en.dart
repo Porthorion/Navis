@@ -6103,6 +6103,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'A full-width strip, sitting on the navigation bar.';
 
   @override
+  String get appearanceMiniPlayerStyleDockedNeedsNavBar =>
+      'Docked needs the Docked Nav Bar.';
+
+  @override
   String get appearanceMiniPlayerProgressLabel => 'Mini Player Progress';
 
   @override
