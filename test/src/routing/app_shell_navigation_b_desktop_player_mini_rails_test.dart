@@ -6442,33 +6442,22 @@ void main() {
       snExpectNavBarShown(tester);
     });
 
-    scenario('the bar slides up from below over the tail of a collapse', (
-      tester,
-      container,
-    ) async {
+    scenario('the merged bar fades in where it rests over the tail of a '
+        'collapse', (tester, container) async {
       final bar = find.byType(NavigationBar);
       const shownTop = 844.0 - snCapsuleSlot;
-      expect(
-        tester.getTopLeft(bar).dy,
-        shownTop + snCapsuleSlot,
-        reason: 'slid away',
-      );
+      expect(tester.getTopLeft(bar).dy, shownTop);
+      expect(snNavBarOpacity(tester), 0);
 
       container.read(playerOverlayStackProvider.notifier).collapse();
-      final midSlide = <double>[];
+      final midFade = <double>[];
       for (var i = 0; i < 60; i++) {
         await tester.pump(const Duration(milliseconds: 16));
-        final top = tester.getTopLeft(bar).dy;
-        if (top < shownTop + snCapsuleSlot && top > shownTop) {
-          midSlide.add(snNavBarOpacity(tester));
-        }
+        expect(tester.getTopLeft(bar).dy, shownTop, reason: 'no slide');
+        final opacity = snNavBarOpacity(tester);
+        if (opacity > 0 && opacity < 1) midFade.add(opacity);
       }
-      expect(midSlide, isNotEmpty, reason: 'it is not a cut');
-      expect(
-        midSlide.every((o) => o > 0 && o < 1),
-        isTrue,
-        reason: '$midSlide',
-      );
+      expect(midFade, isNotEmpty, reason: 'it is not a cut');
       snExpectNavBarShown(tester);
       expect(tester.getTopLeft(bar).dy, shownTop);
     });

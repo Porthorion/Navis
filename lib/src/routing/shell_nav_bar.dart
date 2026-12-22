@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/nav_bar_style.dart';
@@ -18,6 +21,9 @@ class ShellNavBar extends StatelessWidget {
     this.labels = 'labels',
     this.merged = false,
     this.collapse,
+    this.surfaceRadius = 0,
+    this.playerRow = 0,
+    this.presence,
     required this.selectedIndex,
     required this.destinations,
     required this.onSelected,
@@ -40,6 +46,12 @@ class ShellNavBar extends StatelessWidget {
   /// Floating bar only, Hide on Scroll: 0 whole, 1 gone. The capsule's top edge
   /// comes down to its bottom edge and clips the still icons on the way.
   final Animation<double>? collapse;
+
+  /// With [collapse]: the merged object's corner radius, and the player row
+  /// (dp at [presence] 1) above this bar, so the clip is the object's shape.
+  final double surfaceRadius;
+  final double playerRow;
+  final ValueListenable<double>? presence;
   final int selectedIndex;
   final List<NavigationDestination> destinations;
   final ValueChanged<int> onSelected;
@@ -108,9 +120,14 @@ class ShellNavBar extends StatelessWidget {
       ),
     );
     if (collapse case final collapse?) {
-      capsule = ClipRect(
+      capsule = ClipRRect(
         key: const ValueKey<String>('navCollapseClip'),
-        clipper: _CollapseClipper(collapse),
+        clipper: _CollapseClipper(
+          collapse,
+          radius: surfaceRadius,
+          playerRow: playerRow,
+          presence: presence,
+        ),
         child: capsule,
       );
     }
@@ -126,18 +143,49 @@ class ShellNavBar extends StatelessWidget {
   }
 }
 
-/// What is left of the capsule [hidden] of the way into its bottom edge.
-class _CollapseClipper extends CustomClipper<Rect> {
-  _CollapseClipper(this.hidden) : super(reclip: hidden);
+/// What is left of the capsule [hidden] of the way into its bottom edge,
+/// rounded like the merged object around it: its bottom corners, and its top
+/// corners only as far as no player row sits above.
+class _CollapseClipper extends CustomClipper<RRect> {
+  _CollapseClipper(
+    this.hidden, {
+    required this.radius,
+    required this.playerRow,
+    required this.presence,
+  }) : super(reclip: Listenable.merge(<Listenable?>[hidden, presence]));
 
   final Animation<double> hidden;
+  final double radius;
+  final double playerRow;
+  final ValueListenable<double>? presence;
 
   @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(0, size.height * hidden.value, size.width, size.height);
+  RRect getClip(Size size) {
+    // Whole: nothing to clip, and a label touching a corner keeps its pixels.
+    if (hidden.value == 0) return RRect.fromRectXY(Offset.zero & size, 0, 0);
+    final player = playerRow * (presence?.value ?? 0);
+    final top = size.height * hidden.value;
+    final r = math.min(radius, (player + size.height - top) / 2);
+    final bottom = Radius.circular(r);
+    final upper = Radius.circular(math.max(0, r - player));
+    return RRect.fromLTRBAndCorners(
+      0,
+      top,
+      size.width,
+      size.height,
+      topLeft: upper,
+      topRight: upper,
+      bottomLeft: bottom,
+      bottomRight: bottom,
+    );
+  }
 
   @override
-  bool shouldReclip(_CollapseClipper old) => old.hidden != hidden;
+  bool shouldReclip(_CollapseClipper old) =>
+      old.hidden != hidden ||
+      old.radius != radius ||
+      old.playerRow != playerRow ||
+      old.presence != presence;
 }
 
 /// The icon with a dot under it: Icon Only's mark of the current page.

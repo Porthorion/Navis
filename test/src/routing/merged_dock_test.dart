@@ -9,10 +9,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
@@ -31,6 +33,25 @@ Finder _strip() => find
       matching: find.byType(InkWell),
     )
     .last;
+
+double _progress(WidgetTester tester) => ExpandablePlayerSheet.progressOf(
+  tester.element(find.byType(NowPlayingScreen, skipOffstage: false)),
+)!.value;
+
+/// The Now Playing panel's window, in screen coordinates.
+Rect _window(WidgetTester tester) {
+  final clip = find.byWidgetPredicate(
+    (w) => w is ClipRRect && '${w.clipper}'.contains('_PanelWindow'),
+    skipOffstage: false,
+  );
+  final box = tester.renderObject<RenderBox>(clip);
+  return tester
+      .widget<ClipRRect>(clip)
+      .clipper!
+      .getClip(box.size)
+      .outerRect
+      .shift(box.localToGlobal(Offset.zero));
+}
 
 void main() {
   group(
@@ -257,6 +278,73 @@ void main() {
   });
 
   group('the sheet still slides from the object top', () {
+    testDockApp('the nav row stays put and only fades as the panel lands', (
+      tester,
+    ) async {
+      final container = await pumpDockShell(tester, _phone, padding: _homeBar);
+      final bar = find.byType(NavigationBar);
+      final rest = tester.getRect(bar);
+      final notifier = container.read(playerOverlayStackProvider.notifier)
+        ..expand();
+      await settleDock(tester, 15);
+      notifier.collapse();
+      await tester.pump();
+      var tail = 0;
+      for (var i = 0; i < 60 && _progress(tester) > 0; i++) {
+        if (_progress(tester) < 0.15) {
+          tail++;
+          expect(tester.getRect(bar), rest);
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tail, greaterThan(0));
+    });
+
+    testDockApp('the Docked bar still slides up as the panel lands', (
+      tester,
+    ) async {
+      final container = await pumpDockShell(
+        tester,
+        _phone,
+        padding: _homeBar,
+        navStyle: 'docked',
+      );
+      final bar = find.byType(NavigationBar);
+      final rest = tester.getRect(bar);
+      final notifier = container.read(playerOverlayStackProvider.notifier)
+        ..expand();
+      await settleDock(tester, 15);
+      expect(tester.getRect(bar).top, greaterThan(rest.top));
+      final hidden = tester.getRect(bar).top;
+      notifier.collapse();
+      final between = <double>[];
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final top = tester.getRect(bar).top;
+        if (top > rest.top && top < hidden) between.add(top);
+      }
+      expect(between, isNotEmpty, reason: 'it is not a cut');
+      expect(tester.getRect(bar), rest);
+    });
+
+    testDockApp('a covered bar cannot take focus', (tester) async {
+      final container = await pumpDockShell(tester, _phone, padding: _homeBar);
+      final node = Focus.of(
+        tester.element(
+          find
+              .descendant(
+                of: find.byType(NavigationBar),
+                matching: find.byType(Icon),
+              )
+              .first,
+        ),
+      );
+      expect(node.canRequestFocus, isTrue);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await settleDock(tester, 15);
+      expect(node.canRequestFocus, isFalse);
+    });
+
     testDockApp('Now Playing opens and closes with the nav faded', (
       tester,
     ) async {
@@ -556,12 +644,19 @@ void main() {
               final surface = tester.getRect(find.byKey(_surface));
               // Nothing slides: the capsule's edge passes over still icons.
               expect(iconRects(), rest, reason: 'drag $drag frame $frame');
-              final box = tester.renderObject<RenderClipRect>(
+              final box = tester.renderObject<RenderClipRRect>(
                 find.byKey(_navClip),
               );
-              final clip = box.clipper!
-                  .getClip(box.size)
-                  .shift(box.localToGlobal(Offset.zero));
+              final shape = box.clipper!.getClip(box.size);
+              // The capsule's own corners, square only under a player row.
+              if (shape.height > 1) {
+                expect(shape.blRadiusX, greaterThan(0));
+                expect(shape.brRadiusX, greaterThan(0));
+                expect(shape.tlRadiusX, playback == null ? greaterThan(0) : 0);
+              }
+              final clip = shape.outerRect.shift(
+                box.localToGlobal(Offset.zero),
+              );
               expect(clip.left, greaterThanOrEqualTo(surface.left - 0.01));
               expect(clip.right, lessThanOrEqualTo(surface.right + 0.01));
               expect(clip.top, greaterThanOrEqualTo(surface.top - 0.01));
@@ -606,6 +701,38 @@ void main() {
         expect(tester.getRect(find.byKey(_surface)).height, row);
         expect(tester.getRect(icon), rest);
       });
+
+      for (final navStyle in <String>['floating', 'docked']) {
+        testDockApp('$navStyle nav: opening with the bar tucked starts on the '
+            'mini player', (tester) async {
+          final container = await pumpDockShell(
+            tester,
+            _phone,
+            padding: _homeBar,
+            style: style,
+            navStyle: navStyle,
+            hideOnScroll: true,
+          );
+          final list = await probe(tester);
+          await tester.drag(list, const Offset(0, -300));
+          await settleDock(tester, 6);
+          container.read(playerOverlayStackProvider.notifier).expand();
+          await tester.pump();
+          for (var i = 0; i < 5 && _progress(tester) == 0; i++) {
+            await tester.pump(const Duration(milliseconds: 1));
+          }
+          expect(_progress(tester), inExclusiveRange(0, 0.02));
+          final card = tester.getRect(
+            find
+                .ancestor(of: _strip(), matching: find.byType(MiniDockCard))
+                .first,
+          );
+          final bottom = navStyle == 'floating'
+              ? tester.getRect(find.byKey(_surface)).bottom
+              : card.bottom;
+          expect(_window(tester).bottom, closeTo(bottom, 8));
+        });
+      }
 
       testDockApp('the Docked bar still slides down', (tester) async {
         await pumpDockShell(
