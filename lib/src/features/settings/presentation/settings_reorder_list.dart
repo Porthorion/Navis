@@ -3,13 +3,12 @@ import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
-import 'package:navis/src/theme/navis_tokens.dart';
 
 /// Rows share one height: a two-line subtitle (the phone case) makes a
 /// ListTile 80, and the one-line ones and those without are held to it.
 const double _rowHeight = 80;
 
-/// What one [SettingsReorderList] row shows. A null [onChanged] locks the
+/// What one [SettingsReorderList] row shows. A null `onChanged` locks the
 /// switch.
 typedef SettingsReorderRow = ({
   Widget title,
