@@ -181,7 +181,7 @@ Widget _desktopLyricsBody({
   required double stripHeight,
   required Widget Function(DesktopLyricsGeometry g) lyrics,
   required Widget Function(double size) cover,
-  required Widget title,
+  required Widget Function(DesktopLyricsGeometry g) title,
   required Widget? chip,
   required Widget strip,
 }) {
@@ -226,7 +226,7 @@ Widget _desktopLyricsBody({
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    title,
+                    title(g),
                     if (chip != null && g.cover) ...<Widget>[
                       const SizedBox(height: 8),
                       chip,

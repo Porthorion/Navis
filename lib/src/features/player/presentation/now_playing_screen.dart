@@ -3877,20 +3877,27 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   ),
                 ),
                 // C3: the title starts at the cover's left edge, like the lyrics.
-                title: AnimatedSwitcher(
-                  key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
-                  duration: motion.track,
-                  transitionBuilder: songSwapTransitionBuilder,
-                  layoutBuilder: (current, previous) => Stack(
-                    alignment: AlignmentDirectional.topStart,
-                    children: <Widget>[...previous, ?current],
-                  ),
-                  child: buildTrackInfo(
-                    key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
-                    compact: compactSpacing,
-                    phone: phoneLayout,
-                    startAligned: true,
-                    holdForInfo: isCoverFirst,
+                // With no cover to veil, the title's place takes the large
+                // seek time.
+                title: (g) => NowPlayingSeekTime(
+                  scrub: _scrub,
+                  enabled: !g.cover && largeSeekTime,
+                  startAligned: true,
+                  child: AnimatedSwitcher(
+                    key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
+                    duration: motion.track,
+                    transitionBuilder: songSwapTransitionBuilder,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: AlignmentDirectional.topStart,
+                      children: <Widget>[...previous, ?current],
+                    ),
+                    child: buildTrackInfo(
+                      key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
+                      compact: compactSpacing,
+                      phone: phoneLayout,
+                      startAligned: true,
+                      holdForInfo: isCoverFirst,
+                    ),
                   ),
                 ),
                 chip: infoPanel,

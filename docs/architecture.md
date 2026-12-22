@@ -3084,9 +3084,12 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   and album block out and the drag target in, in the same box; release fades
   back (instant under Reduce Motion). The time is hidden from semantics, the
   title is not. `AppSettingsModel.largeSeekTime` (`large_seek_time`, default
-  on, `from140To141`) turns it off. The stage and split panel keep the
-  cover, so the scrub veil already shows the time there; the immersive stage
-  has neither this block nor a veiled cover and shows no large time.
+  on, `from140To141`) turns it off. Where the cover shows (the split panel,
+  the stage with room for it) the scrub veil already shows the time. The
+  Cover Stays stage in header mode (cover side under 240: a narrow or short
+  window, desktop or touch tablet) has no cover, so its title block takes the
+  time the same way; never two large times at once. The immersive stage has
+  neither this block nor a veiled cover and shows no large time.
 - **Lyric line while seeking (#1422, schema 138).** The synced lyric line at
   the drag position shows under the seek time while scrubbing.
   `AppSettingsModel.lyricWhileSeeking` (`lyric_while_seeking`, default on,

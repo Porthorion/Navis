@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -191,6 +192,73 @@ void main() {
       await tester.pumpAndSettle(const Duration(milliseconds: 300));
       expect(bubble, findsNothing);
     });
+
+    // Large Seek Time: with no cover to veil, the title's place takes the
+    // time, so a drag always shows exactly one.
+    for (final (name, size, touch, setting, header, veil)
+        in <(String, Size, bool, bool, bool, bool)>[
+          ('header mode', const Size(900, 700), false, true, true, false),
+          (
+            'short touch tablet',
+            const Size(1200, 450),
+            true,
+            true,
+            true,
+            false,
+          ),
+          ('cover', const Size(1280, 800), false, true, false, true),
+          ('setting off', const Size(900, 700), false, false, false, false),
+        ]) {
+      testWidgets('one large seek time at most: $name', (tester) async {
+        const screen = NowPlayingScreen(
+          wideEmbeddedMode: true,
+          desktopStage: true,
+          initialShowLyrics: true,
+        );
+        await pumpDesktopStageScreen(
+          tester,
+          size,
+          lyrics: _synced,
+          largeSeekTime: setting,
+          screen: touch
+              ? AdaptiveContextScope(
+                  adaptiveContext: resolveAdaptiveContext(
+                    desktopRuntime: false,
+                    viewportSize: size,
+                    safePadding: EdgeInsets.zero,
+                  ),
+                  child: const NowPlayingScreen(
+                    wideEmbeddedMode: true,
+                    initialShowLyrics: true,
+                  ),
+                )
+              : screen,
+        );
+        expect(_key('stageLyrics'), findsOneWidget);
+        expect(cover, header || !setting ? findsNothing : findsOneWidget);
+        final drag = await tester.startGesture(
+          tester.getCenter(_key('nowPlayingSeekSlider')),
+        );
+        await drag.moveBy(const Offset(30, 0));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        final large = _key('nowPlayingSeekTime');
+        expect(large, header ? findsOneWidget : findsNothing);
+        expect(
+          _key('nowPlayingScrubTime'),
+          veil ? findsOneWidget : findsNothing,
+        );
+        if (header) {
+          final box = tester.getRect(_key('nowPlayingSeekTimeTitle'));
+          expect(box.contains(tester.getCenter(large)), isTrue);
+          expect(tester.getTopLeft(large).dx, closeTo(box.left, 1));
+        }
+        expect(tester.takeException(), isNull);
+        await drag.up();
+        await tester.pumpAndSettle(const Duration(milliseconds: 300));
+        expect(large, findsNothing);
+      }, skip: _skipN5c);
+    }
 
     testWidgets('the lyrics-mode bubble and tail centre on the thumb at 50 % '
         '(#1422)', (tester) async {

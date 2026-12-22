@@ -146,6 +146,8 @@ Future<_Rig> _pump(
   bool largeSeekTime = true,
   bool showLyrics = false,
   bool compactWide = false,
+  bool miniPlayer = false,
+  String titleAlign = 'center',
   double textScale = 1,
 }) async {
   setAdaptiveTestViewport(tester, size);
@@ -187,6 +189,7 @@ Future<_Rig> _pump(
             waveformSeekBar: waveform,
             lyricWhileSeeking: lyricWhileSeeking,
             largeSeekTime: largeSeekTime,
+            nowPlayingTitleAlign: titleAlign,
             nowPlayingBackground: NowPlayingBackground.tinted,
           ),
         ),
@@ -225,6 +228,7 @@ Future<_Rig> _pump(
                   onCollapse: () {},
                   initialShowLyrics: showLyrics,
                   compactWideLandscapeMode: compactWide,
+                  miniPlayerWindow: miniPlayer,
                 ),
               ),
       ),
@@ -632,7 +636,7 @@ void main() {
         expect(titleOpacity(tester), 0);
         expect(tester.getRect(block), titleRect, reason: 'no layout shift');
         expect(tester.getRect(_sliderKey), sliderRect);
-        expect(find.bySemanticsLabel(RegExp('Midnight Drive')), findsWidgets);
+        expect(find.semantics.byLabel(RegExp('Midnight Drive')), findsWidgets);
         expect(
           find.ancestor(of: time, matching: find.byType(ExcludeSemantics)),
           findsWidgets,
@@ -649,9 +653,16 @@ void main() {
     }
 
     testWidgets('artwork showing or setting off: unchanged', (tester) async {
-      for (final (showLyrics, setting) in [(false, true), (true, false)]) {
+      for (final (showLyrics, setting, wide) in [
+        (false, true, false),
+        (true, false, false),
+        (false, true, true),
+        (true, false, true),
+      ]) {
         await _pump(
           tester,
+          size: wide ? const Size(844, 390) : const Size(390, 844),
+          compactWide: wide,
           showLyrics: showLyrics,
           largeSeekTime: setting,
           lyrics: _syncedLyrics,
@@ -663,6 +674,47 @@ void main() {
         await gesture.up();
         await tester.pumpWidget(const SizedBox());
       }
+    }, skip: !sqliteAvailable);
+
+    for (final (name, wide) in [('phone', false), ('mini player', true)]) {
+      testWidgets('$name start-aligned title: the time starts with it', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          size: wide ? const Size(844, 390) : const Size(390, 844),
+          compactWide: wide,
+          miniPlayer: wide,
+          titleAlign: wide ? 'center' : 'start',
+          showLyrics: true,
+          lyrics: _syncedLyrics,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        final gesture = await drag(tester);
+        expect(
+          tester.getTopLeft(time).dx,
+          closeTo(tester.getTopLeft(block).dx, 0.5),
+        );
+        await gesture.up();
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('lyrics closed mid-drag: time gone, title back', (
+      tester,
+    ) async {
+      await _pump(tester, showLyrics: true, lyrics: _syncedLyrics);
+      await tester.pump(const Duration(seconds: 1));
+      final gesture = await drag(tester);
+      expect(time, findsOneWidget);
+      // A second finger: the first still holds the seek bar.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('nowPlayingLyricsAction')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(time, findsNothing);
+      expect(titleOpacity(tester), 1);
+      await gesture.up();
     }, skip: !sqliteAvailable);
 
     testWidgets('a cancelled drag and a song change bring the title back', (

@@ -79,6 +79,7 @@ Future<ProviderContainer> pumpDesktopStageScreen(
   SongsTableData song = stageSong,
   List<Override> overrides = const <Override>[],
   bool lyricsFollowSeek = true,
+  bool largeSeekTime = true,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final fake = FakeCastController();
@@ -132,6 +133,11 @@ Future<ProviderContainer> pumpDesktopStageScreen(
     await container
         .read(navisDatabaseProvider)
         .customStatement('UPDATE app_settings SET lyric_follow_seeking = 0');
+  }
+  if (!largeSeekTime) {
+    await container
+        .read(navisDatabaseProvider)
+        .customStatement('UPDATE app_settings SET large_seek_time = 0');
   }
   if (lyricsStyle != null) {
     await container
