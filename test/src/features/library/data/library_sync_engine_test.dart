@@ -2821,6 +2821,17 @@ void main() {
       expect(await writes(), 2);
       expect(await snapshot(0, 0), [0, 0]);
       expect(await writes(), 0);
+
+      // A repair refetches the covers of changed rows; a rating is no reason.
+      final before = await database.libraryDao.getAlbumById('album-1');
+      serve(3, 3);
+      final repair = await engine.executeSyncPlan(
+        syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+      );
+      expect(repair.status, LibrarySyncStatus.succeeded);
+      final after = await database.libraryDao.getAlbumById('album-1');
+      expect(after?.userRating, 3);
+      expect(after?.coverArtRevision, before?.coverArtRevision);
     }, skip: !sqliteAvailable);
 
     group('annotation delivered while a sync runs (#542)', () {

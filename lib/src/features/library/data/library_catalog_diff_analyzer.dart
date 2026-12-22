@@ -194,6 +194,15 @@ class LibraryCatalogDiffAnalyzer {
   static bool albumNeedsApply(
     LibrarySyncCandidateAlbumsTableData candidate,
     AlbumsTableData? existing,
+  ) =>
+      albumChangedBesidesRating(candidate, existing) ||
+      _ratingDiffers(existing?.userRating, candidate.userRating);
+
+  /// Everything [albumNeedsApply] checks except the rating, which never
+  /// changes artwork and so must not bump cover revisions.
+  static bool albumChangedBesidesRating(
+    LibrarySyncCandidateAlbumsTableData candidate,
+    AlbumsTableData? existing,
   ) {
     return existing == null ||
         existing.isProvisional ||
@@ -208,7 +217,6 @@ class LibraryCatalogDiffAnalyzer {
         existing.songsHydrated != candidate.songsHydrated ||
         existing.playCount != candidate.playCount ||
         existing.releaseMbid != candidate.releaseMbid ||
-        _ratingDiffers(existing.userRating, candidate.userRating) ||
         existing.catalogAvailability != null ||
         (candidate.serverCreatedAt != null &&
             existing.serverCreatedAt != candidate.serverCreatedAt);

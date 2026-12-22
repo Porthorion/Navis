@@ -4092,18 +4092,22 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             ),
         id: (row) => row.id,
       )) {
-        changedAlbumIds.addAll(page.map((album) => album.id));
-        final knownAlbumIds = {
+        final knownAlbums = {
           for (final row in await _database.libraryDao.getAlbumsByIds(
             page.map((album) => album.id),
           ))
-            row.id,
+            row.id: row,
         };
-        newAlbumIds.addAll(
-          page
-              .map((album) => album.id)
-              .where((id) => !knownAlbumIds.contains(id)),
-        );
+        for (final album in page) {
+          final known = knownAlbums[album.id];
+          if (known == null) newAlbumIds.add(album.id);
+          if (LibraryCatalogDiffAnalyzer.albumChangedBesidesRating(
+            album,
+            known,
+          )) {
+            changedAlbumIds.add(album.id);
+          }
+        }
         await _database.libraryDao.upsertAlbums([
           for (final album in page)
             AlbumsTableCompanion.insert(
