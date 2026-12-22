@@ -297,7 +297,7 @@ void main() {
           database: database,
           wipeServerData: () async {},
         ).signOut(wipeLocalData: wipe);
-        expect(await database.songIdentityDao.getParentMoves(), isEmpty);
+        expect(await database.select(database.parentMoveTable).get(), isEmpty);
       }, skip: !sqliteAvailable);
     }
 
@@ -313,7 +313,7 @@ void main() {
             ),
           );
       await ServerDataResetService(database: database).reset();
-      expect(await database.songIdentityDao.getParentMoves(), isEmpty);
+      expect(await database.select(database.parentMoveTable).get(), isEmpty);
     }, skip: !sqliteAvailable);
 
     test('server data reset empties the genre index', () async {

@@ -4727,7 +4727,7 @@ CREATE TABLE scrobble_queue (
 
       final db = createTestDatabase(file: file);
       addTearDown(db.close);
-      expect(await db.songIdentityDao.getParentMoves(), isEmpty);
+      expect(await db.select(db.parentMoveTable).get(), isEmpty);
       final album = (await db.libraryDao.getAlbumById('a'))!;
       expect(album.starred, isNotNull);
       expect(album.userRating, 4);

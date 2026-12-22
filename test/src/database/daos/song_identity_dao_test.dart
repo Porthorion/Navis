@@ -601,7 +601,7 @@ void main() {
       // ignore: avoid_print
       print('100k removal: ${watch.elapsedMilliseconds} ms');
       expect(
-        await database.songIdentityDao.getParentMoves(),
+        await database.select(database.parentMoveTable).get(),
         hasLength(100000),
       );
       expect(watch.elapsed, lessThan(const Duration(seconds: 90)));
@@ -657,7 +657,10 @@ void main() {
           .select(database.entityIdentityAliasTable)
           .get();
       expect(aliases.where((a) => a.entityType == 'album'), hasLength(20));
-      expect(await database.songIdentityDao.getParentMoves(), hasLength(50000));
+      expect(
+        await database.select(database.parentMoveTable).get(),
+        hasLength(50000),
+      );
       expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
     }, skip: !sqliteAvailable);
   });
@@ -1183,7 +1186,7 @@ void main() {
     }
 
     Future<List<String>> moves() async => [
-      for (final row in await database.songIdentityDao.getParentMoves())
+      for (final row in await database.select(database.parentMoveTable).get())
         '${row.parentType} ${row.oldId}/${row.songId}>${row.targetId}',
     ]..sort();
 
@@ -1197,7 +1200,7 @@ void main() {
           'old': [song('s2', album: 'old')],
           'new': [song('s1', album: 'new')],
         });
-        final rows = await database.songIdentityDao.getParentMoves();
+        final rows = await database.select(database.parentMoveTable).get();
         expect(
           [for (final r in rows) (r.songId, r.targetId, r.settled)],
           [('s1', 'new', false)],
@@ -2073,7 +2076,7 @@ void main() {
     await songOn('b');
     expect(await active(), isEmpty);
     expect(
-      (await database.songIdentityDao.getParentMoves()).single.targetId,
+      (await database.select(database.parentMoveTable).get()).single.targetId,
       'b',
     );
 

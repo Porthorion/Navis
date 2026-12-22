@@ -3951,7 +3951,7 @@ void main() {
           if (row.entityType != 'song') '${row.oldId}>${row.newId}',
       };
       Future<int> evidence() async =>
-          (await database.songIdentityDao.getParentMoves()).length;
+          (await database.select(database.parentMoveTable).get()).length;
       List<String> checks() => [
         for (final call in api.calls)
           if (call == 'getAlbum:old') call,
@@ -4632,7 +4632,7 @@ void main() {
         api.albumErrors.clear();
         api.albumDetails['old'] = album('old', 'Name', const [], liked: true);
         await engine.hydrateAlbum('old');
-        final rows = await database.songIdentityDao.getParentMoves();
+        final rows = await database.select(database.parentMoveTable).get();
         expect([for (final row in rows) row.settled], [false, false]);
         await starredSyncs();
         expect(await albumLiked('old'), isTrue);
@@ -5328,7 +5328,7 @@ void main() {
         // The relink check after the sync would settle the rows again.
         api.albumErrors['old'] = const SubsonicConnectionException('down');
         await run(incremental);
-        final rows = await database.songIdentityDao.getParentMoves();
+        final rows = await database.select(database.parentMoveTable).get();
         expect({for (final row in rows) row.targetId}, {'a'});
         expect(rows, hasLength(8));
         expect(rows.where((row) => row.settled), isEmpty);
@@ -5541,7 +5541,7 @@ void main() {
         );
         gate.complete();
         await running;
-        final rows = await database.songIdentityDao.getParentMoves();
+        final rows = await database.select(database.parentMoveTable).get();
         expect(
           {for (final row in rows) row.songId: row.settled},
           {'s1': true, 's2': true, 'late': false},

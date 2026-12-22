@@ -215,9 +215,6 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     }
   }
 
-  Future<List<ParentMoveTableData>> getParentMoves() =>
-      select(parentMoveTable).get();
-
   /// Drops the evidence about the old parents [oldIds] of one [parentType].
   Future<void> forgetParentMoves(
     String parentType,
