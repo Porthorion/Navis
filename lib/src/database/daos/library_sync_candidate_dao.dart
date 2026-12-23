@@ -221,6 +221,7 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
     required int serverId,
     required int generation,
     required Map<String, List<SongsTableCompanion>> songsByAlbum,
+    bool keepExisting = false,
   }) async {
     final catalogSongsByAlbum = <String, List<SongsTableCompanion>>{
       for (final entry in songsByAlbum.entries)
@@ -246,7 +247,12 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
           (chunk.length >= 24 ||
               songCount + entry.value.length > _candidateWritePageSize);
       if (exceedsBound) {
-        await _replaceSongsForAlbumsChunk(serverId, generation, chunk);
+        await _replaceSongsForAlbumsChunk(
+          serverId,
+          generation,
+          chunk,
+          keepExisting,
+        );
         await Future<void>.delayed(Duration.zero);
         chunk = <String, List<SongsTableCompanion>>{};
         songCount = 0;
@@ -255,7 +261,12 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
       songCount += entry.value.length;
     }
     if (chunk.isNotEmpty) {
-      await _replaceSongsForAlbumsChunk(serverId, generation, chunk);
+      await _replaceSongsForAlbumsChunk(
+        serverId,
+        generation,
+        chunk,
+        keepExisting,
+      );
       await Future<void>.delayed(Duration.zero);
     }
   }
@@ -264,6 +275,7 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
     int serverId,
     int generation,
     Map<String, List<SongsTableCompanion>> songsByAlbum,
+    bool keepExisting,
   ) async {
     final albumIds = songsByAlbum.keys.toSet();
     await transaction(() async {
@@ -279,6 +291,7 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
           batch.insert(
             librarySyncCandidateSongsTable,
             _candidateSong(serverId, generation, song),
+            // With keepExisting, a song another album staged stays there.
             onConflict: DoUpdate(
               (old) => _candidateSong(serverId, generation, song),
               target: [
@@ -286,6 +299,7 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
                 librarySyncCandidateSongsTable.generation,
                 librarySyncCandidateSongsTable.id,
               ],
+              where: keepExisting ? (old) => const Constant(false) : null,
             ),
           );
         }
@@ -446,11 +460,17 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
   /// necessarily changed on the server. Carrying forward a matching hydrated
   /// local album avoids turning every later repair into redundant `getAlbum`
   /// requests. New or changed albums remain pending for detail hydration.
+  /// [dryRun] only returns which of them would be carried.
   Future<List<String>> carryForwardPendingAlbums({
     required int serverId,
     required int generation,
     bool markHydrated = false,
+    Iterable<String> excluding = const [],
+    Set<String>? only,
+    bool keepExisting = false,
+    bool dryRun = false,
   }) async {
+    final skip = excluding.toSet();
     final pending =
         await (select(librarySyncCandidateAlbumsTable)..where(
               (table) =>
@@ -461,6 +481,8 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
             .get();
     final carriedIds = <String>[];
     for (final candidate in pending) {
+      if (skip.contains(candidate.id)) continue;
+      if (only != null && !only.contains(candidate.id)) continue;
       final existing =
           await (select(albumsTable)
                 ..where((table) => table.id.equals(candidate.id))
@@ -487,12 +509,17 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
       // NULL again and look unchanged, so it would never gain its genres.
       // Leave the album pending for getAlbum hydration instead.
       if (songs.any((song) => song.genres == null)) continue;
+      if (dryRun) {
+        carriedIds.add(candidate.id);
+        continue;
+      }
       await replaceSongsForAlbums(
         serverId: serverId,
         generation: generation,
         songsByAlbum: <String, List<SongsTableCompanion>>{
           candidate.id: songs.map((song) => song.toCompanion(false)).toList(),
         },
+        keepExisting: keepExisting,
       );
       await (update(librarySyncCandidateAlbumsTable)..where(
             (table) =>
