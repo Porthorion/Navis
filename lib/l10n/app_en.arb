@@ -880,6 +880,8 @@
   "integrationsFeatureDeezerRadioSubtitle": "Lets Personal Radio add songs by artists related to the one playing, found through Deezer.",
   "integrationsFeatureLastFmSameVibesTitle": "Same Vibes through Last.fm",
   "integrationsFeatureLastFmSameVibesSubtitle": "Lets Instant Mix find similar songs through Last.fm when you choose it under Instant Mix.",
+  "integrationsSameVibesFromSearchTitle": "Same Vibes From Search",
+  "integrationsSameVibesFromSearchSubtitle": "Tap a song in Search to play it and fill the queue with similar songs.",
   "integrationsMixModeTitle": "Instant Mix",
   "integrationsMixModeHelper": "Same Vibes finds similar songs through the service you pick. Server Mix uses your server's own mix.",
   "integrationsMixModeDeezer": "Same Vibes (Deezer)",

@@ -623,6 +623,48 @@ void main() {
     );
   });
 
+  testWidgets('Same Vibes From Search sits under the source and is on', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    final toggle = find.byKey(
+      const ValueKey<String>('integrations-same-vibes-from-search'),
+    );
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(
+      tester.getTopLeft(toggle).dy,
+      greaterThan(
+        tester
+            .getTopLeft(
+              find.byKey(
+                const ValueKey<String>(
+                  'integrations-mix-mode-legacyInstantMix',
+                ),
+              ),
+            )
+            .dy,
+      ),
+    );
+    expect(
+      tester.getTopLeft(toggle).dy,
+      lessThan(
+        tester
+            .getTopLeft(
+              find.byKey(
+                const ValueKey<String>('integrations-group-discovery'),
+              ),
+            )
+            .dy,
+      ),
+    );
+    await h.tap(toggle);
+    expect(
+      sameVibesFromSearchEnabled((await h.row()).disabledIntegrations),
+      isFalse,
+    );
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+  });
+
   group('Instant Mix source picker', () {
     Finder option(PreferredMixMode mode) =>
         find.byKey(ValueKey<String>('integrations-mix-mode-${mode.name}'));

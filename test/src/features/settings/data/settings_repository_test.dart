@@ -149,6 +149,31 @@ void main() {
       }, skip: !sqliteAvailable);
     });
 
+    test('similar songs after a Search tap default on, and switched off '
+        'stays off through the other writers (#1035)', () async {
+      Future<bool> enabled() async => sameVibesFromSearchEnabled(
+        (await repository.getSettings()).disabledIntegrations,
+      );
+      expect(await enabled(), isTrue);
+      await repository.setSameVibesFromSearch(enabled: false);
+      await repository.setIntegrationEnabled('deezer.topSongs', enabled: false);
+      await repository.setUpdateSource(UpdateSource.github);
+      await repository.setPreferredMixMode(PreferredMixMode.sameVibesLastFm);
+      expect(await enabled(), isFalse);
+      await repository.setSameVibesFromSearch(enabled: true);
+      expect(await enabled(), isTrue);
+      expect(
+        parseDisabledIntegrationKeys(
+          (await repository.getSettings()).disabledIntegrations,
+        ),
+        {
+          'deezer.topSongs',
+          UpdateSource.githubSettingsKey,
+          sameVibesLastFmSettingsKey,
+        },
+      );
+    }, skip: !sqliteAvailable);
+
     test('prefetch next on mobile data defaults on and roundtrips', () async {
       final initial = await repository.getSettings();
       expect(initial.prefetchNextOnMobileData, isTrue);

@@ -287,21 +287,10 @@ class SettingsRepository {
       _dao.setIntegrationEnabled(key, enabled: enabled);
 
   /// Persists the source atomically beside the integration switches.
-  Future<void> setUpdateSource(UpdateSource source) =>
-      _dao.transaction(() async {
-        final row = await _dao.getSettings();
-        final entries = {
-          ...parseDisabledIntegrationKeys(row?.disabledIntegrations),
-        };
-        if (source == UpdateSource.github) {
-          entries.add(UpdateSource.githubSettingsKey);
-        } else {
-          entries.remove(UpdateSource.githubSettingsKey);
-        }
-        await _dao.updateIntegrationPolicy(
-          disabledJson: encodeDisabledIntegrationKeys(entries),
-        );
-      });
+  Future<void> setUpdateSource(UpdateSource source) => _setReservedKey(
+    UpdateSource.githubSettingsKey,
+    present: source == UpdateSource.github,
+  );
 
   /// Persists the Instant Mix choice atomically: the mode column and the
   /// reserved Last.fm source entry. Choosing Server Mix writes only the column
@@ -312,14 +301,28 @@ class SettingsRepository {
           enabled: mode == PreferredMixMode.legacyInstantMix,
         );
         if (mode == PreferredMixMode.legacyInstantMix) return;
+        await _setReservedKey(
+          sameVibesLastFmSettingsKey,
+          present: mode == PreferredMixMode.sameVibesLastFm,
+        );
+      });
+
+  /// Whether similar songs follow a song tapped in Search (stored as "off").
+  Future<void> setSameVibesFromSearch({required bool enabled}) =>
+      _setReservedKey(sameVibesFromSearchOffSettingsKey, present: !enabled);
+
+  /// Adds or removes one reserved entry of the integration JSON, keeping the
+  /// others.
+  Future<void> _setReservedKey(String key, {required bool present}) =>
+      _dao.transaction(() async {
         final row = await _dao.getSettings();
         final entries = {
           ...parseDisabledIntegrationKeys(row?.disabledIntegrations),
         };
-        if (mode == PreferredMixMode.sameVibesLastFm) {
-          entries.add(sameVibesLastFmSettingsKey);
+        if (present) {
+          entries.add(key);
         } else {
-          entries.remove(sameVibesLastFmSettingsKey);
+          entries.remove(key);
         }
         await _dao.updateIntegrationPolicy(
           disabledJson: encodeDisabledIntegrationKeys(entries),

@@ -201,6 +201,10 @@ const List<ChangelogVersion> changelogs = [
     version: '1.5.5',
     entries: [
       ChangelogEntry(
+        'Tap a song in Search and similar songs follow it, picked by your Same Vibes source. You can turn this off in Settings > Integrations.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'Liked and rated songs that disappear from their album are now listed in Unavailable Items after the next full library check.',
         type: ChangelogEntryType.fix,
       ),

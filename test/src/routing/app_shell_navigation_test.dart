@@ -43,7 +43,9 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_provider.d
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/domain/same_vibes_state.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
+import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart'
     show AheadRangeTrackShape;
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
@@ -235,6 +237,21 @@ class _RecordingAdjustments extends PlaybackAdjustmentController {
 
   @override
   Future<void> flush() async {}
+}
+
+class _EndingSameVibes extends SameVibesNotifier {
+  new({required this.quiet});
+
+  final bool quiet;
+
+  @override
+  bool get quietStop => quiet;
+
+  @override
+  SameVibesState build() =>
+      const SameVibesState(active: true, seedSongId: 'seed');
+
+  void end() => state = const SameVibesState.inactive();
 }
 
 ProviderContainer _createContainerWithDatabase({
@@ -451,6 +468,33 @@ const SongsTableData _remoteMetadataSong = SongsTableData(
 );
 
 void main() {
+  for (final quiet in [false, true]) {
+    testWidgets('a Same Vibes stop is ${quiet ? 'quiet' : 'announced'}', (
+      tester,
+    ) async {
+      final sameVibes = _EndingSameVibes(quiet: quiet);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(),
+          preferredMixModeProvider.overrideWithValue(
+            PreferredMixMode.sameVibesDeezer,
+          ),
+          sameVibesProvider.overrideWith(() => sameVibes),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      sameVibes.end();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Same Vibes stopped.'),
+        quiet ? findsNothing : findsOneWidget,
+      );
+    });
+  }
+
   testWidgets('download folder requests use the existing app notice', (
     tester,
   ) async {

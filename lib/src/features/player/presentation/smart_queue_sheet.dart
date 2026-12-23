@@ -6,6 +6,7 @@ import 'package:navis/src/features/player/domain/instant_mix_state.dart';
 import 'package:navis/src/features/player/domain/same_vibes_state.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
 import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
+import 'package:navis/src/features/player/presentation/server_mix_seed_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
@@ -52,16 +53,28 @@ Future<void> activatePreferredMixMode(
   );
 }
 
+/// [automatic] is a start the user did not ask for by name: it fails quietly,
+/// and Server Mix is skipped where its button would be unavailable. [onlyIf]
+/// is asked after the last await, so a newer choice is never overridden.
 Future<void> activatePreferredMixModeFromContainer(
   ProviderContainer container, {
   required String seedSongId,
+  bool automatic = false,
+  bool Function()? onlyIf,
 }) async {
   final mode = await _readPreferredMixModeFromContainer(container);
+  if (automatic &&
+      mode == PreferredMixMode.legacyInstantMix &&
+      !await readServerMixSeedAvailable(container, seedSongId)) {
+    return;
+  }
+  if (onlyIf != null && !onlyIf()) return;
   return await _activatePreferredMixMode(
     mode: mode,
     instantMix: container.read(instantMixProvider.notifier),
     sameVibes: container.read(sameVibesProvider.notifier),
     seedSongId: seedSongId,
+    automatic: automatic,
   );
 }
 
@@ -100,13 +113,14 @@ Future<void> _activatePreferredMixMode({
   required InstantMixNotifier instantMix,
   required SameVibesNotifier sameVibes,
   required String seedSongId,
+  bool automatic = false,
 }) async {
   if (mode == PreferredMixMode.legacyInstantMix) {
     sameVibes.deactivate();
-    await instantMix.activate(seedSongId);
+    await instantMix.activate(seedSongId, automatic: automatic);
   } else {
     instantMix.deactivate();
-    await sameVibes.activate(seedSongId);
+    await sameVibes.activate(seedSongId, automatic: automatic);
   }
 }
 
@@ -130,7 +144,7 @@ Future<void> _togglePreferredMixMode({
 
   instantMix.deactivate();
   if (sameVibesState.active) {
-    sameVibes.deactivate();
+    sameVibes.stopByHand();
     return;
   }
   await sameVibes.activate(seedSongId);

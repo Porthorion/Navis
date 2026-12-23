@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/common_widgets/artist_playback_action.dart';
@@ -14,8 +13,8 @@ import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/features/library/presentation/artist_playback_controller.dart';
-import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/search/domain/deezer_search_boost.dart';
+import 'package:navis/src/features/search/presentation/play_search_song.dart';
 import 'package:navis/src/features/search/presentation/search_song_menu.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/navigation_service.dart';
@@ -257,9 +256,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
           isExternalSource: isRemote,
           remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
         ),
-        open: () => unawaited(
-          ref.read(queueProvider.notifier).replaceWithSongs(<Song>[song]),
-        ),
+        open: () => unawaited(playSearchSong(ref.container, song)),
         menu: (anchor) =>
             showSearchSongMenu(context, ref, song, anchor: anchor),
       );

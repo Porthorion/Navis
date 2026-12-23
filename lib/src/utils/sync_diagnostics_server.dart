@@ -372,7 +372,7 @@ class SyncDiagnosticsServer {
           return;
         }
         _container.read(instantMixProvider.notifier).deactivate();
-        _container.read(sameVibesProvider.notifier).deactivate();
+        _container.read(sameVibesProvider.notifier).stopByHand();
         _container.read(personalRadioProvider.notifier).stop();
         await _respond(request, HttpStatus.ok, _mixStatusJson());
         return;
@@ -5351,6 +5351,9 @@ class SyncDiagnosticsServer {
       'disabled': parseDisabledIntegrationKeys(
         settings.disabledIntegrations,
       ).toList()..sort(),
+      'sameVibesFromSearch': sameVibesFromSearchEnabled(
+        settings.disabledIntegrations,
+      ),
       'noticeDismissed': settings.integrationsNoticeDismissed,
       'setupHighlightsSeen': settings.setupHighlightsSeen.toList(),
       'setupHighlightsSeenRelease': settings.setupHighlightsSeenRelease,

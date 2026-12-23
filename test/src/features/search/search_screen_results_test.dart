@@ -23,10 +23,13 @@ import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../../helpers/queue_replace_spy.dart';
+import '../../../helpers/song_mix_overrides.dart';
 import '../../../helpers/test_database.dart';
 import '../../../helpers/reachability_fakes.dart';
 
@@ -223,6 +226,7 @@ void main() {
       WidgetTester tester,
       List<SearchTopResult> topResults, {
       Size? size,
+      List<Override> overrides = const <Override>[],
     }) async {
       if (size != null) {
         tester.view.physicalSize = size;
@@ -234,6 +238,7 @@ void main() {
         database,
         api: _FakeSearchApiClient((_) async => const SearchResult3()),
         overrides: <Override>[
+          ...overrides,
           debouncedSearchProvider.overrideWith(
             (ref) => Stream<SearchResultsState?>.value(
               SearchResultsState(
@@ -260,6 +265,25 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
     }
+
+    testWidgets('a tapped song row starts a mix from itself (#1035)', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      final log = <String>[];
+      await pumpWith(
+        tester,
+        const <SearchTopResult>[],
+        size: const Size(390, 2400),
+        overrides: <Override>[
+          ...songMixOverrides(log, 's1'),
+          queueProvider.overrideWith(QueueReplaceSpy.new),
+        ],
+      );
+      await tester.tap(find.text('Hello'));
+      await tester.pumpAndSettle();
+      expect(log, <String>['sameVibes:s1:true']);
+    });
 
     testWidgets('are hidden when nothing matched', (tester) async {
       if (!sqliteAvailable) return;

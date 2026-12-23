@@ -201,6 +201,14 @@ const sameVibesLastFmSettingsKey = 'sameVibes.source.lastfm';
 bool sameVibesLastFmChosen(String? raw) =>
     parseDisabledIntegrationKeys(raw).contains(sameVibesLastFmSettingsKey);
 
+/// Reserved metadata: the user switched off the similar songs that follow a
+/// song tapped in Search. Absent (the default) means on.
+const sameVibesFromSearchOffSettingsKey = 'sameVibes.fromSearch.off';
+
+bool sameVibesFromSearchEnabled(String? raw) =>
+    !parseDisabledIntegrationKeys(raw)
+        .contains(sameVibesFromSearchOffSettingsKey);
+
 /// What Instant Mix uses: Same Vibes through Deezer or Last.fm, or the
 /// server's own mix.
 enum PreferredMixMode {
@@ -236,7 +244,7 @@ PreferredMixMode resolvePreferredMixMode(
 
 /// Parses the `disabled_integrations` JSON into the set of known keys that
 /// the JSON may hold: service keys and features without a legacy column.
-/// The reserved metadata entries (update source, Same Vibes source) are
+/// The reserved metadata entries (update source, Same Vibes choices) are
 /// retained by toggle writers.
 /// Unknown keys, non-string entries and malformed JSON are ignored, so a
 /// damaged value never disables or enables more than it names.
@@ -250,7 +258,8 @@ Set<String> parseDisabledIntegrationKeys(String? raw) {
         if (entry is String &&
             (_isJsonStoredKey(entry) ||
                 entry == UpdateSource.githubSettingsKey ||
-                entry == sameVibesLastFmSettingsKey))
+                entry == sameVibesLastFmSettingsKey ||
+                entry == sameVibesFromSearchOffSettingsKey))
           entry,
     };
   } on FormatException {
@@ -311,7 +320,8 @@ class IntegrationPolicy {
     };
     final disabled = <String>{...parseDisabledIntegrationKeys(disabledJson)}
       ..remove(UpdateSource.githubSettingsKey)
-      ..remove(sameVibesLastFmSettingsKey);
+      ..remove(sameVibesLastFmSettingsKey)
+      ..remove(sameVibesFromSearchOffSettingsKey);
     for (final feature in IntegrationFeature.values) {
       final column = feature.legacyColumn;
       if (column != null && !columnValues[column]!) {

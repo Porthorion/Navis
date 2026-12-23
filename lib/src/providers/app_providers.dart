@@ -1665,7 +1665,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
           return;
         }
         if (!useServer && ref.read(sameVibesProvider).active) {
-          ref.read(sameVibesProvider.notifier).deactivate();
+          ref.read(sameVibesProvider.notifier).stopByHand();
           return;
         }
         if (useServer) {
