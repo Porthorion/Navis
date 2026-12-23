@@ -6310,16 +6310,16 @@ void main() {
             float: false,
             gains: mixed,
           );
-          hold(gate);
-          failEqualizer(player);
-          await gate.entered!.future;
-          // The reload drops the song the skip is about to ask for.
+          // Before the failure: the reload checks all its songs at once.
           await (db.delete(
             db.cachedTracksTable,
           )..where((t) => t.songId.equals('song-1'))).go();
           await File(
             (player.queuedSources[1] as UriAudioSource).uri.toFilePath(),
           ).delete();
+          hold(gate);
+          failEqualizer(player);
+          await gate.entered!.future;
           final skip = handler.skipToNext().catchError((Object _) {});
           await pumpEventQueue();
           if (pause) await handler.pause();
@@ -6344,16 +6344,17 @@ void main() {
           final (handler, player, gate, db, _) = await started();
           await handler.addToQueue(['song-2']);
           await handler.debugFlushQueuePersistence();
-          hold(gate);
-          failFloat(player);
-          await gate.entered!.future;
-          final recovery = gate.release!;
+          // Before the failure: the reload checks all its songs at once.
           await (db.delete(
             db.cachedTracksTable,
           )..where((t) => t.songId.equals('song-2'))).go();
           await File(
             (player.queuedSources[2] as UriAudioSource).uri.toFilePath(),
           ).delete();
+          hold(gate);
+          failFloat(player);
+          await gate.entered!.future;
+          final recovery = gate.release!;
           final skip = handler.skipToNext();
           await pumpEventQueue();
           Future<void>? replaced;
