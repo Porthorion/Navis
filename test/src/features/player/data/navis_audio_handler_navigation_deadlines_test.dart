@@ -5806,6 +5806,7 @@ void main() {
       List<String> ids = const ['song-0', 'song-1'],
       Future<bool> Function()? checkDeviceConnected,
       LibraryDao Function(NavisDatabase)? createLibraryDao,
+      EqCapabilities? equalizerCapabilities = EqCapabilities.available,
     }) async {
       final directory = await Directory.systemTemp.createTemp('navis-dsp-');
       final decks = <ControllableAudioPlayer>[];
@@ -5821,7 +5822,7 @@ void main() {
         queueWindow: queueWindow,
         checkDeviceConnected: checkDeviceConnected,
         createLibraryDao: createLibraryDao,
-        equalizerCapabilities: EqCapabilities.available,
+        equalizerCapabilities: equalizerCapabilities,
         wrapResolver: (base) => gate = GatedSourceResolver(base),
         seed: (db) async {
           await db
@@ -6952,7 +6953,7 @@ void main() {
       expect(active(handler).isPlaying, isTrue);
     });
 
-    test('Play pressed during a failing tap survives a recovery', () async {
+    test('Play pressed during a failing tap keeps the old song', () async {
       final (handler, _, gate, db, _) = await started(
         ids: [for (var i = 0; i < 6; i++) 'song-$i'],
         queueWindow: const NavisQueueWindow(
@@ -6976,6 +6977,27 @@ void main() {
       gate.blockedSongId = null;
       expect(active(handler).audibleSongId, 'song-0');
     });
+
+    test(
+      'a volume change during a queue apply keeps the incoming level',
+      () async {
+        // Without the pipeline the level is in the player volume.
+        final (handler, player, _, _, _) = await started(
+          ids: songs,
+          gains: {'song-3': -16},
+          equalizerCapabilities: null,
+        );
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        player.gateNonEmptyLoadsOnly = true;
+        final next = replace(handler, ['song-3']);
+        await entered.future;
+        await handler.setVolume(0.5);
+        expect(player.volume, closeTo(0.5 * 0.15848931924611134, 1e-9));
+        load.complete();
+        await next;
+      },
+    );
 
     test('a superseded queue failure does not clear the newer play', () async {
       late GatedLibraryDao dao;
