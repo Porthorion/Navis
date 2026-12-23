@@ -20,7 +20,9 @@
 		D0A110AD1040000000000002 /* HapticKinds.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A110AD1040000000000001 /* HapticKinds.swift */; };
 		D0A110AD1040000000000004 /* HapticKindsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A110AD1040000000000003 /* HapticKindsTests.swift */; };
 		D0A110AD1050000000000002 /* SiriPlayMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A110AD1050000000000001 /* SiriPlayMedia.swift */; };
+		D0A110AD1370000000000002 /* WaveformReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A110AD1370000000000001 /* WaveformReader.swift */; };
 		D0A110AD1050000000000004 /* SiriPlayMediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A110AD1050000000000003 /* SiriPlayMediaTests.swift */; };
+		D0A110AD1370000000000004 /* WaveformReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A110AD1370000000000003 /* WaveformReaderTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,7 +69,9 @@
 		D0A110AD1030000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D0A110AD1040000000000001 /* HapticKinds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticKinds.swift; sourceTree = "<group>"; };
 		D0A110AD1050000000000001 /* SiriPlayMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriPlayMedia.swift; sourceTree = "<group>"; };
+		D0A110AD1370000000000001 /* WaveformReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformReader.swift; sourceTree = "<group>"; };
 		D0A110AD1050000000000003 /* SiriPlayMediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriPlayMediaTests.swift; sourceTree = "<group>"; };
+		D0A110AD1370000000000003 /* WaveformReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformReaderTests.swift; sourceTree = "<group>"; };
 		D0A110AD1050000000000005 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 		D0A110AD1040000000000003 /* HapticKindsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticKindsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -97,6 +101,7 @@
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				D0A110AD1040000000000003 /* HapticKindsTests.swift */,
 				D0A110AD1050000000000003 /* SiriPlayMediaTests.swift */,
+				D0A110AD1370000000000003 /* WaveformReaderTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -146,6 +151,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				D0A110AD1040000000000001 /* HapticKinds.swift */,
 				D0A110AD1050000000000001 /* SiriPlayMedia.swift */,
+				D0A110AD1370000000000001 /* WaveformReader.swift */,
 				D0A110AD1050000000000005 /* Runner.entitlements */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -302,6 +308,7 @@
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 				D0A110AD1040000000000004 /* HapticKindsTests.swift in Sources */,
 				D0A110AD1050000000000004 /* SiriPlayMediaTests.swift in Sources */,
+				D0A110AD1370000000000004 /* WaveformReaderTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -314,6 +321,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				D0A110AD1040000000000002 /* HapticKinds.swift in Sources */,
 				D0A110AD1050000000000002 /* SiriPlayMedia.swift in Sources */,
+				D0A110AD1370000000000002 /* WaveformReader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

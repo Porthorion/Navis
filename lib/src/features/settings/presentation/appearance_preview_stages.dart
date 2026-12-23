@@ -1317,7 +1317,7 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
 }
 
 /// What Now Playing options the schematic draws, from the live settings. The
-/// waveform is app-wide (not on iOS, off in Performance Mode); the title,
+/// waveform is app-wide (off in Performance Mode); the title,
 /// full cover and status bar are the touch player's, so the desktop shell
 /// draws none of them (the rows are hidden there too).
 @immutable
