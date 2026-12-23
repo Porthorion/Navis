@@ -198,6 +198,21 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
+    version: '1.5.6',
+    summary: 'Steadier volume with ReplayGain, and Pause is kept while a radio station starts.',
+    entries: [
+      ChangelogEntry(
+        'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pause pressed while a radio station is starting is now kept, instead of the station playing anyway. Pausing right after tapping a song no longer leaves it stuck on loading.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
     version: '1.5.5',
     summary:
         'Navis 1.5.5 takes better care of your likes and ratings when music '

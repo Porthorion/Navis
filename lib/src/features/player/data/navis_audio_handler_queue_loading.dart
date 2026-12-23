@@ -73,10 +73,48 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _warmMuteArmed && _isLoading && !_loadingSourceInPlayer;
 
   /// The one writer of the playing deck's volume outside a cross-fade ramp:
-  /// the warm mute turns every other value into silence. [volume] defaults to
-  /// the level [_restoreActivePlayerVolume] would pick.
-  Future<void> _writeActiveVolume([double? volume]) =>
-      _player.setVolume(_warmMuted ? 0 : volume ?? _restoreVolumeLevel());
+  /// the warm mute turns every value into silence. While a load has not landed
+  /// the queue already names the next song, so the level is [_heldGain]'s,
+  /// lowered to the entry the player is on: the old queue can move by itself.
+  Future<void> _writeActiveVolume() {
+    if (_warmMuted) return _player.setVolume(0);
+    // While a queue reload loads, the player's early index and the loading
+    // state of a newer command both name the wrong song.
+    final reloading = _reloadingItem;
+    if (reloading != null) {
+      return _player.setVolume(_replayGainVolumeFor(reloading));
+    }
+    if (_loadNotLanded) {
+      final sounding = _nativeItemAt(_player.currentIndex);
+      if (sounding != null) _lowerHeldGain(sounding);
+    } else {
+      _heldGain = _replayGainFactorFor(
+        _resolveCurrentQueueMetadata().mediaItem,
+      );
+    }
+    return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
+  }
+
+  /// A load is pending and its song is not the audible one yet.
+  bool get _loadNotLanded =>
+      (_isLoading || _pendingLogicalQueueSongIds != null) &&
+      !_loadingSourceInPlayer;
+
+  /// For a source that can start to sound before its load has landed: it must
+  /// not play above its own level.
+  void _lowerHeldGain(MediaItem? item) =>
+      _heldGain = math.min(_heldGain, _replayGainFactorFor(item));
+
+  /// Best-effort level for a source swap that gets no write of its own: a
+  /// superseded load.
+  Future<void> _levelSupersededSource() async {
+    if (_disposeHandlerStarted) return;
+    try {
+      await _writeActiveVolume().timeout(_playerResetTimeout);
+    } on Object catch (error, stack) {
+      AppLogger.warning('Superseded load volume write failed: $error\n$stack');
+    }
+  }
 
   /// Desktop holds the old song for a cold [item] only when its sidecar can
   /// be waited on ([_sidecarWaitFor]); there is no origin warm (#681).
@@ -101,6 +139,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _emitSnapshot();
     _applyWarmMute();
   }
+
+  /// The song of the player's entry at [index], also for a rolling-cache
+  /// source, which carries no tag.
+  MediaItem? _nativeItemAt(int? index) => switch (_nativeSourceAt(index)) {
+    final source? => _mediaItemOfSource(source),
+    null => null,
+  };
 
   IndexedAudioSource? _nativeSourceAt(int? index) {
     final sequence = _player.sequence;
@@ -280,6 +325,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _clearPendingLogicalQueue();
     _pendingLogicalQueueSongs = null;
     if (_radioStation == null) {
+      // The station is gone, and a request left for it would show buffering.
+      _pendingRadioRecovery = null;
       // A failed load that left the player empty keeps the loading song on
       // every platform (#203), so failover or Play can still act on it.
       final departure = _prematureTranscodeDeparture;
@@ -823,15 +870,26 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ..clear()
         ..addAll(prepared.map((item) => item.mediaItem));
       _deferredTail.insertAll(0, beyond.map(_deferredEntryForItem));
-      await _player
-          .setAudioSources(
-            prepared.map((item) => item.audioSource).toList(growable: false),
-            initialIndex: landed,
-            initialPosition: offsets[current] == null
-                ? Duration.zero
-                : capture.position,
-          )
-          .timeout(_playerLoadTimeout);
+      // The gain of the song this player will hold, before it can sound. No
+      // write after the load: a seek made during a failing jump would time
+      // out in that gap and reload the wrong song. A write that fails or
+      // hangs skips the load.
+      _reloadingItem = _queueItems[landed];
+      _lowerHeldGain(_reloadingItem);
+      try {
+        await _writeActiveVolume().timeout(_playerResetTimeout);
+        await _player
+            .setAudioSources(
+              prepared.map((item) => item.audioSource).toList(growable: false),
+              initialIndex: landed,
+              initialPosition: offsets[current] == null
+                  ? Duration.zero
+                  : capture.position,
+            )
+            .timeout(_playerLoadTimeout);
+      } finally {
+        _reloadingItem = null;
+      }
       _observeLockCacheForPrepared(prepared);
       _setCurrentMediaItem(_queueItems[landed]);
       _reportDroppedSongs(dropped, QueueDropReason.rebuild);
@@ -1903,50 +1961,71 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'preload': preload,
       },
     );
-    _sourceAppliesInFlight++;
+    final startSource = audioSources.elementAtOrNull(initialIndex);
+    final startItem = startSource is IndexedAudioSource
+        ? _mediaItemOfSource(startSource)
+        : null;
     try {
-      for (var attempt = 0; attempt < operations.length; attempt++) {
-        try {
-          if (generation > 0) {
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: operations[attempt],
-              timeout: timeout,
-              action: apply,
-              songId: songId,
-              extendWhileDownloading: preload,
-              // Poll cancellation with hardCap == initial for offset loads.
-              fixedLoadDeadline:
-                  _isDesktopRuntime && initialPosition != Duration.zero,
-            );
-          } else {
-            await apply();
+      _sourceAppliesInFlight++;
+      try {
+        for (var attempt = 0; attempt < operations.length; attempt++) {
+          // A player with no sources yet takes the start song's level before
+          // it can sound.
+          if (startItem != null && _player.sequence.isEmpty) {
+            _reloadingItem = startItem;
+            await _writeActiveVolume().timeout(_playerResetTimeout);
+            token?.checkCancelled();
+            _abortLoadIfDisposing(audioSources);
           }
-          break;
-        } on Object catch (error, stackTrace) {
-          if (attempt == operations.length - 1) rethrow;
-          token?.checkCancelled();
-          if (!_isAndroidDspInitializationFailure(error)) rethrow;
-          AppLogger.warning(
-            attempt == 0
-                ? 'Android DSP initialization failed during queue apply. '
-                      'Disabling DSP pipeline for this session and retrying. '
-                      '$error\n$stackTrace'
-                : 'Android DSP fallback retry failed again. Rebuilding a plain player '
-                      'instance and retrying one final time. '
-                      '$error\n$stackTrace',
-          );
-          await _rebuildPlayerWithoutEqualizer();
+          // Per attempt: a DSP rebuild can move the cut out of the pipeline.
+          if (startItem != null) _lowerHeldGain(startItem);
+          try {
+            if (generation > 0) {
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: operations[attempt],
+                timeout: timeout,
+                action: apply,
+                songId: songId,
+                extendWhileDownloading: preload,
+                // Poll cancellation with hardCap == initial for offset loads.
+                fixedLoadDeadline:
+                    _isDesktopRuntime && initialPosition != Duration.zero,
+              );
+            } else {
+              await apply();
+            }
+            break;
+          } on Object catch (error, stackTrace) {
+            if (attempt == operations.length - 1) rethrow;
+            token?.checkCancelled();
+            if (!_isAndroidDspInitializationFailure(error)) rethrow;
+            AppLogger.warning(
+              attempt == 0
+                  ? 'Android DSP initialization failed during queue apply. '
+                        'Disabling DSP pipeline for this session and retrying. '
+                        '$error\n$stackTrace'
+                  : 'Android DSP fallback retry failed again. Rebuilding a plain player '
+                        'instance and retrying one final time. '
+                        '$error\n$stackTrace',
+            );
+            await _rebuildPlayerWithoutEqualizer();
+          }
         }
+      } finally {
+        _sourceAppliesInFlight--;
       }
+      token?.checkCancelled();
+      // Dispose began during the apply: its snapshot of writers predates these.
+      _abortLoadIfDisposing(audioSources);
+      _loadedSourceApplied = true;
+      await _restoreActivePlayerVolume();
+    } on OperationCancelledException {
+      await _levelSupersededSource();
+      rethrow;
     } finally {
-      _sourceAppliesInFlight--;
+      if (identical(_reloadingItem, startItem)) _reloadingItem = null;
     }
-    token?.checkCancelled();
-    // Dispose began during the apply: its snapshot of writers predates these.
-    _abortLoadIfDisposing(audioSources);
-    _loadedSourceApplied = true;
-    await _restoreActivePlayerVolume();
   }
 
   /// Sources resolved or applied after disposal began are outside its writer
@@ -2268,17 +2347,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// Gives a rebuilt or freshly sourced player its volume: the user volume,
   /// plus the current song's ReplayGain. A queue load that has not applied
-  /// its source yet gets the plain user volume: the old song may still be
+  /// its source yet keeps the old song's gain: the old song may still be
   /// audible, and the new song's gain waits for its own source.
   Future<void> _restoreActivePlayerVolume() => _writeActiveVolume();
-
-  double _restoreVolumeLevel() {
-    if ((_isLoading || _pendingLogicalQueueSongIds != null) &&
-        !_loadingSourceInPlayer) {
-      return _baseVolumeFor().clamp(0.0, 1.0);
-    }
-    return _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem);
-  }
 
   bool _isAndroidDspInitializationFailure(Object error) {
     return navisIsAndroidDspInitializationFailure(
@@ -2357,7 +2428,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _restoredQueuePosition = Duration.zero;
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = suppliedRows;
-    _supersedeTransportIntent(shouldPlay: autoPlay);
+    _admitLoadIntent(shouldPlay: autoPlay);
     final start = ids.isEmpty ? 0 : startIndex.clamp(0, ids.length - 1);
     if (ids.isNotEmpty) {
       _navigationIntent.select(start);
@@ -2493,7 +2564,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           startIndex,
           canonicalSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: expandMatchFlows,
         inPlayOrder: inPlayOrder,
         originalOrder: originalOrder
@@ -2520,7 +2591,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           expansion.startIndex,
           expandedSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: false,
         inPlayOrder: inPlayOrder,
         originalOrder: originalOrder,
@@ -2639,6 +2710,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
           token: token,
         );
         if (startItem != null) {
+          // Landed: a later failure must leave this song playing.
+          if (_isActiveLoadGeneration(generation)) _wantedBeforeLoad = null;
           _phase1StartedSongId = startItem.song.id;
           await _persistLogicalQueue(
             songs.map((song) => song.id).toList(growable: false),
@@ -2714,6 +2787,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
           );
         }
       } on Object {
+        // A queue that never started must not leave its own "play" for a
+        // later failed tap or recovery to start the old song with.
+        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+          _dropFailedLoadPlay();
+        }
         _completeQueueLoad(
           generation,
           loadingSongId: loadingSongId,

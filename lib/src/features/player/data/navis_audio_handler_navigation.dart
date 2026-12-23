@@ -27,8 +27,29 @@ extension _NavisNavigation on NavisAudioHandler {
     _radioRecovered = null;
     _remotePlaybackRecoveryAttempts.clear();
     _firstByteAllowanceUsed.clear();
-    if (shouldPlay != null) _latestExplicitTransportPlaying = shouldPlay;
+    if (shouldPlay != null) {
+      _latestExplicitTransportPlaying = shouldPlay;
+      _wantedBeforeLoad = null;
+    }
     return ++_transportGeneration;
+  }
+
+  /// Takes over the intent for a command that loads another song. Its own
+  /// [shouldPlay] counts as wanted only once the song landed: a failed load
+  /// keeps "play" only if it was wanted before this one and every unfinished
+  /// load it superseded. A player that is playing has landed.
+  int _admitLoadIntent({required bool shouldPlay}) {
+    final wasWanted =
+        _requestedPlaying && (_player.playing || (_wantedBeforeLoad ?? true));
+    final generation = _supersedeTransportIntent(shouldPlay: shouldPlay);
+    _wantedBeforeLoad = wasWanted;
+    return generation;
+  }
+
+  /// Ends the "play" of a load that failed: it was not wanted before. The
+  /// caller checks that the load is still the current one.
+  void _dropFailedLoadPlay() {
+    if (_wantedBeforeLoad == false) _latestExplicitTransportPlaying = false;
   }
 
   bool _isCurrentTransportIntent(int generation) =>
@@ -136,9 +157,7 @@ extension _NavisNavigation on NavisAudioHandler {
     _navigationInFlightRevision = decision.revision;
     _navigationIssuedAt = DateTime.now();
     _queueFinished = false;
-    final transportGeneration = _supersedeTransportIntent(
-      shouldPlay: shouldPlay,
-    );
+    final transportGeneration = _admitLoadIntent(shouldPlay: shouldPlay);
     final generation = _supersedeQueueWork(
       isLoading: true,
       loadingSongId: targetId,
@@ -183,6 +202,8 @@ extension _NavisNavigation on NavisAudioHandler {
           return;
         }
         selectionConfirmed = true;
+        // The landed song is what a later failed tap must leave playing.
+        _wantedBeforeLoad = null;
         _navigationIntent.confirm(decision.revision);
         _navigationCompletedCount++;
         _scheduleTransportPersistence(context: context);
@@ -190,6 +211,14 @@ extension _NavisNavigation on NavisAudioHandler {
       }
 
       Future<void> failNavigation(Object error, StackTrace stackTrace) async {
+        // The navigation's own "play" ends with it, before anything reads it:
+        // a restore or a later failed tap would start a paused player.
+        // The live field, not the transport generation: a seek bumps that
+        // without saying play or pause, while Play and Pause set the field.
+        // Only for the latest navigation: the field is the newest one's.
+        if (_navigationIntent.isCurrent(decision.revision)) {
+          _dropFailedLoadPlay();
+        }
         final restore = farJumpRestore;
         if (restore != null) await _restoreQueueAfterFailedJump(restore);
         _navigationIntent.confirm(decision.revision);
@@ -406,50 +435,58 @@ extension _NavisNavigation on NavisAudioHandler {
               coldRemote = _coldRemoteUriAt(index, targetId) != null;
             }
           }
-          if (_player.processingState != ProcessingState.loading) {
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: 'manual queue navigation',
-              action: () => _seekPlayerToIndex(index),
-              songId: targetId,
-              timeout: coldRemote
-                  ? _timeouts.remoteLoad
-                  : _playerControlTimeout,
-            );
-          }
-          _checkQueueWorkCurrent(token, generation);
-          // just_audio ignores seek while loading. Reload the complete source
-          // list at the desired index rather than accepting that no-op as
-          // success; `audioSource` alone is only the first playlist child.
-          if (_player.processingState == ProcessingState.loading ||
-              _player.currentIndex != index) {
-            final sources = List<AudioSource>.of(_player.audioSources);
-            if (sources.isEmpty || index >= sources.length) {
-              throw StateError(
-                'Playback source is unavailable for navigation.',
+          // The target can sound as soon as the player moves to it.
+          _lowerHeldGain(_queueItems.elementAtOrNull(index));
+          try {
+            if (_player.processingState != ProcessingState.loading) {
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: 'manual queue navigation',
+                action: () => _seekPlayerToIndex(index),
+                songId: targetId,
+                timeout: coldRemote
+                    ? _timeouts.remoteLoad
+                    : _playerControlTimeout,
               );
             }
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: 'manual navigation stop loading',
-              action: _player.stop,
-              songId: targetId,
-              timeout: _playerResetTimeout,
-            );
             _checkQueueWorkCurrent(token, generation);
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: 'manual navigation reload',
-              extendWhileDownloading: true,
-              timeout: coldRemote ? _timeouts.remoteLoad : _playerLoadTimeout,
-              action: () => _player.setAudioSources(
-                sources,
-                preload: true,
-                initialIndex: index,
-                initialPosition: Duration.zero,
-              ),
-              songId: targetId,
-            );
+            // just_audio ignores seek while loading. Reload the complete source
+            // list at the desired index rather than accepting that no-op as
+            // success; `audioSource` alone is only the first playlist child.
+            if (_player.processingState == ProcessingState.loading ||
+                _player.currentIndex != index) {
+              final sources = List<AudioSource>.of(_player.audioSources);
+              if (sources.isEmpty || index >= sources.length) {
+                throw StateError(
+                  'Playback source is unavailable for navigation.',
+                );
+              }
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: 'manual navigation stop loading',
+                action: _player.stop,
+                songId: targetId,
+                timeout: _playerResetTimeout,
+              );
+              _checkQueueWorkCurrent(token, generation);
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: 'manual navigation reload',
+                extendWhileDownloading: true,
+                timeout: coldRemote ? _timeouts.remoteLoad : _playerLoadTimeout,
+                action: () => _player.setAudioSources(
+                  sources,
+                  preload: true,
+                  initialIndex: index,
+                  initialPosition: Duration.zero,
+                ),
+                songId: targetId,
+              );
+            }
+            _checkQueueWorkCurrent(token, generation);
+          } on OperationCancelledException {
+            await _levelSupersededSource();
+            rethrow;
           }
         }
 
