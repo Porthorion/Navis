@@ -7187,5 +7187,59 @@ void main() {
       await calm(handler);
       expect(active(handler).isPlaying, isTrue);
     });
+
+    test(
+      'a landed, interrupted station stays wanted after a failed queue',
+      () async {
+        final (handler, player, _, _, _) = await started(ids: songs);
+        await handler.pause();
+        await handler.playRadioStream(
+          stationId: 's',
+          stationName: 'S',
+          streamUrl: 'https://radio.example/stream',
+        );
+        await calm(handler);
+        expect(active(handler).isPlaying, isTrue, reason: 'station plays');
+        active(handler).isPlaying = false; // system interruption
+        player.failLoadSongId = 'song-2';
+        await replace(handler, ['song-2']);
+        await calm(handler);
+        player.failLoadSongId = null;
+        expect(handler.debugRequestedPlaying, isTrue, reason: 'kept');
+      },
+    );
+
+    test('a landed, interrupted tap stays wanted after a failed tap', () async {
+      final (handler, player, _, db, _) = await started(ids: songs);
+      await handler.pause();
+      await handler.playFromIndex(1);
+      await calm(handler);
+      expect(active(handler).audibleSongId, 'song-1');
+      active(handler).isPlaying = false;
+      await (db.delete(
+        db.songsTable,
+      )..where((t) => t.id.equals('song-3'))).go();
+      player.failLoadSongId = 'song-5';
+      player.rejectNextSeek = true;
+      await handler.playFromIndex(3);
+      await calm(handler);
+      expect(handler.debugRequestedPlaying, isTrue);
+    });
+
+    test(
+      'a landed, interrupted queue stays wanted after a failed queue',
+      () async {
+        final (handler, player, _, _, _) = await started(ids: songs);
+        await handler.pause();
+        await replace(handler, ['song-1']);
+        await calm(handler);
+        active(handler).isPlaying = false; // system interruption
+        player.failLoadSongId = 'song-2';
+        await replace(handler, ['song-2']);
+        await calm(handler);
+        player.failLoadSongId = null;
+        expect(handler.debugRequestedPlaying, isTrue);
+      },
+    );
   });
 }
