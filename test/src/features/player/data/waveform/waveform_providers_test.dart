@@ -285,11 +285,11 @@ void main() {
       expect(gateNow().decodeAllowed, isFalse);
     });
 
-    test('iOS is not supported until the iOS engine lands', () async {
+    test('iOS shows and decodes like the other platforms', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       final g = await gateFor();
-      expect(g.showWaveform, isFalse);
-      expect(g.decodeAllowed, isFalse);
+      expect(g.showWaveform, isTrue);
+      expect(g.decodeAllowed, isTrue);
     });
   });
 

@@ -106,6 +106,7 @@ import UIKit
     }
 
     SiriBridge.shared.attach(messenger: messenger)
+    WaveformReader.attach(messenger: messenger)
 
     FlutterMethodChannel(
       name: networkCostChannelName,

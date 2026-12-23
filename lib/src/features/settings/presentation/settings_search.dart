@@ -66,7 +66,7 @@ enum SettingsRowAvailability {
   /// shows a static Files-app tile instead.
   customFolder,
 
-  /// The waveform seek bar rows: not on iOS, which has no waveform reader.
+  /// The waveform seek bar rows: wherever a waveform can be decoded.
   waveform,
 
   /// Cast Devices and its options: only while casting is enabled.

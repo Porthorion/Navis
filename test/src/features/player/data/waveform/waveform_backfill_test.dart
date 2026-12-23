@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -319,6 +320,40 @@ void main() {
   });
 
   group('cancel and failure', () {
+    test('iOS in the background stops the decode without failing the song, '
+        'and it resumes on return', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      // The engine's own order: AppLifecycleListener asserts on a jump.
+      void lifecycle(List<AppLifecycleState> states) =>
+          states.forEach(binding.handleAppLifecycleStateChanged);
+      const back = [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ];
+      try {
+        build();
+        await download('a');
+        held['/x/a.mp3'] = Completer();
+        start();
+        await until(() => decoded.length == 1);
+        lifecycle(const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]);
+        await cancelled.first.future;
+        await quiet();
+        expect(decoded, hasLength(1), reason: 'nothing starts while away');
+        held.clear();
+        lifecycle(back);
+        await until(() => decoded.length == 2, what: 'not marked failed');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     test('a blocker mid decode cancels without failing the song', () async {
       build();
       await download('a');
