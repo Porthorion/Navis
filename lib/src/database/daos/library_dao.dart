@@ -2310,6 +2310,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           .map((song) {
             final canonical = song.copyWith(
               serverDeletedAt: const Value(null),
+              catalogAvailability: const Value(null),
               isProvisional: const Value(false),
               isExternal: const Value(false),
             );
@@ -2392,6 +2393,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             guard.song(
               song.copyWith(
                 serverDeletedAt: const Value(null),
+                catalogAvailability: const Value(null),
                 isProvisional: const Value(false),
                 isExternal: const Value(false),
               ),
@@ -3453,7 +3455,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       )..limit(1)).getSingleOrNull();
       // Song deletion cascades to listening history and pending submissions too.
       // Keep user-owned references while server metadata is re-fetched, and
-      // what waits in Unavailable Items: the server cannot give that back.
+      // what waits in Unavailable Items or is hidden but chosen (not listed
+      // there yet, on an app upgrade): the server cannot give that back.
       await customUpdate(
         'DELETE FROM songs WHERE id NOT IN ($_localOnlyDownloadIds) '
         'AND id NOT IN '
@@ -3466,7 +3469,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'AND id NOT IN (${_openReviewIdsSql('song')}) '
         // A held album or artist may be listed for what a song carries.
         'AND id NOT IN (SELECT s.id FROM songs s WHERE '
-        '(s.album_id IN (${_openReviewIdsSql('album')}) '
+        '(s.server_deleted_at IS NOT NULL '
+        'OR s.album_id IN (${_openReviewIdsSql('album')}) '
         'OR s.artist_id IN (${_openReviewIdsSql('artist')})) '
         'AND ${LibrarySyncDao.userChosenSongSql('s')})',
         variables: [Variable<String>(server?.username ?? '')],
@@ -3481,8 +3485,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         updates: {songGenreIndexTable},
         updateKind: UpdateKind.delete,
       );
+      // A hidden song has nothing to reconfirm and must not be provisional: a
+      // search or a queued stored copy would revive it, and the provisional
+      // clean-up drops a rated one.
       await customUpdate(
-        'UPDATE songs SET is_provisional = 1 '
+        'UPDATE songs SET is_provisional = '
+        '(server_deleted_at IS NULL OR is_external = 1) '
         'WHERE id NOT IN ($_localOnlyDownloadIds)',
         updates: {songsTable},
         updateKind: UpdateKind.update,

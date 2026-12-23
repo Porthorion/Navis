@@ -277,4 +277,20 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  test('a catalog write of a hidden song clears its missing mark', () async {
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 's', title: 's'),
+    ]);
+    await database.customStatement(
+      'UPDATE songs SET server_deleted_at = 1, '
+      "catalog_availability = 'confirmedMissing' WHERE id = 's'",
+    );
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 's', title: 's'),
+    ]);
+    final song = (await database.libraryDao.getSongById('s'))!;
+    expect(song.serverDeletedAt, isNull);
+    expect(song.catalogAvailability, isNull);
+  }, skip: !sqliteAvailable);
 }
