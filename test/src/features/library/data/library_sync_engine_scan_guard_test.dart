@@ -2,6 +2,7 @@ import 'package:navis/src/features/library/domain/library_sync_request.dart';
 
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -694,35 +695,158 @@ void main() {
     }, skip: !sqliteAvailable);
 
     /// A run that dies at its promotion read, leaving a resumable candidate.
-    Future<void> interrupted() async {
+    Future<void> interrupted({
+      SyncExecutionPlan? plan,
+      ScanStatus? status = const ScanStatus(scanning: false, count: 10),
+    }) async {
       var reads = 0;
       api.onGetScanStatus = () async {
         if (reads++ == 1) engine.cancelSync();
-        return untimed(10);
+        return status;
       };
-      expect((await runPlan()).status, LibrarySyncStatus.cancelled);
-      scanScript(<Object?>[untimed(10)]);
+      expect((await runPlan(plan)).status, LibrarySyncStatus.cancelled);
+      scanScript(<Object?>[status]);
       api.calls.clear();
     }
 
-    test('a tokenless candidate from before a file rename is collected '
-        'again', () async {
-      await commitRunOne(reads: <Object?>[untimed(10)]);
+    /// The queued snapshot a manual check runs.
+    SyncExecutionPlan manualSnapshot() => syncPlanForTest(
+      LibrarySyncPlanKind.catalogSnapshot,
+      intent: SyncRunIntent.manualCatalogCheck,
+      scanTriggered: true,
+    );
+
+    Future<void> ageCandidate(int serverId, int minutes) =>
+        database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(serverId),
+            candidateStartedAt: Value(
+              DateTime.now().subtract(Duration(minutes: minutes)),
+            ),
+          ),
+        );
+
+    void renameSong5({String? musicBrainzId}) =>
+        api.albumDetails['album-5'] = Album(
+          id: 'album-5',
+          name: 'Album 5',
+          songs: <Song>[
+            Song(
+              id: 'song-5-renamed',
+              title: 'Song 5',
+              albumId: 'album-5',
+              musicBrainzId: musicBrainzId,
+            ),
+          ],
+        );
+
+    test('an interrupted tokenless Repair resumes', () async {
+      final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
       await interrupted();
-      api.albumDetails['album-5'] = const Album(
-        id: 'album-5',
-        name: 'Album 5',
-        songs: <Song>[
-          Song(id: 'song-5-renamed', title: 'Song 5', albumId: 'album-5'),
-        ],
-      );
+      await ageCandidate(serverId, 120);
       await runPlan();
-      expect(api.calls, contains('getAlbum:album-5'));
-      expect(
-        (await database.libraryDao.getSongsByIds(['song-5-renamed'])),
-        hasLength(1),
-      );
+      expect(api.calls, isNot(contains('getAlbum:album-5')));
     }, skip: !sqliteAvailable);
+
+    for (final (label, status) in [
+      ('idle', const ScanStatus(scanning: false, count: 10)),
+      ('unsupported', null),
+    ]) {
+      for (final (minutes, resumes) in [(59, true), (61, false)]) {
+        test('a tokenless snapshot ($label) '
+            '${resumes ? 'resumes' : 'restarts'} at $minutes min', () async {
+          final serverId = await commitRunOne(reads: <Object?>[status]);
+          await interrupted(plan: manualSnapshot(), status: status);
+          await ageCandidate(serverId, minutes);
+          await runPlan(manualSnapshot());
+          expect(
+            api.calls,
+            resumes
+                ? isNot(contains('getAlbum:album-5'))
+                : contains('getAlbum:album-5'),
+          );
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    for (final (label, mbid) in [
+      ('moved', '55555555-5555-4555-8555-555555555555'),
+      ('listed', null),
+    ]) {
+      test('the next snapshot repairs a stale resume: like and rating '
+          '$label', () async {
+        final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+        final liked = DateTime.utc(2026, 9, 5);
+        await database.customStatement(
+          'UPDATE songs SET starred = ?, user_rating = 4, recording_mbid = ? '
+          "WHERE id = 'song-5'",
+          [liked.millisecondsSinceEpoch ~/ 1000, mbid],
+        );
+        // Collected with the old id, then the file is renamed.
+        api.albumDetails['album-5'] = Album(
+          id: 'album-5',
+          name: 'Album 5',
+          songs: <Song>[
+            Song(
+              id: 'song-5',
+              title: 'Song 5',
+              albumId: 'album-5',
+              starred: liked,
+              userRating: 4,
+              musicBrainzId: mbid,
+            ),
+          ],
+        );
+        await interrupted(plan: manualSnapshot());
+        renameSong5(musicBrainzId: mbid);
+        // The stale resume promotes the old id.
+        await runPlan(manualSnapshot());
+        expect(api.calls, isNot(contains('getAlbum:album-5')));
+
+        await runPlan(manualSnapshot());
+
+        final song = await database.libraryDao.getSongById(
+          mbid == null ? 'song-5' : 'song-5-renamed',
+        );
+        expect(song!.starred, isNotNull);
+        expect(song.userRating, 4);
+        expect(
+          await database.libraryDao.getSongsByIds(['song-5-renamed']),
+          hasLength(1),
+        );
+        expect([
+          for (final row
+              in await database
+                  .select(database.libraryRecoveryReviewTable)
+                  .get())
+            row.oldId,
+        ], mbid == null ? ['song-5'] : isEmpty);
+        expect(
+          (await database.librarySyncDao.getOrCreateState(serverId))
+              .candidateStatus,
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    test(
+      'a snapshot over one run budget finishes over two manual checks',
+      () async {
+        await commitRunOne(reads: <Object?>[untimed(10)]);
+        api.albumErrors['album-9'] = const SubsonicSyncLimitException(
+          'timeBudget',
+        );
+        api.calls.clear();
+        await runPlan(manualSnapshot());
+        expect(api.calls, contains('getAlbum:album-1'));
+        api.albumErrors.clear();
+        api.calls.clear();
+        final second = await runPlan(manualSnapshot());
+        expect(second.status, LibrarySyncStatus.succeeded);
+        expect(api.calls, isNot(contains('getAlbum:album-1')));
+      },
+      skip: !sqliteAvailable,
+    );
 
     test('an interrupted tokenless first setup still resumes', () async {
       listAlbums(10);

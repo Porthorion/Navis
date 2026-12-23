@@ -3155,13 +3155,24 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         (scanTokenAtCollection.read == _ScanRead.scanning ||
             storedCandidateToken == _candidateCollectedMidScanToken ||
             (scanTokenAtCollection.read == _ScanRead.idle &&
-                (storedCandidateToken != scanTokenAtCollection.token ||
-                    // No token cannot show that the server rescanned, and
-                    // equal album pages can hide renamed song files.
-                    // ponytail: a walk over one run budget restarts each
-                    // time; a per-page song check would let it resume.
-                    (scanTokenAtCollection.token == null &&
-                        persistentState.currentGeneration > 0))))) {
+                storedCandidateToken != scanTokenAtCollection.token))) {
+      resumableGeneration = null;
+    }
+    // A rescan snapshot of a server that names no scan cannot tell whether the
+    // server rescanned, and equal album pages can hide renamed song files. It
+    // resumes for an hour, so a walk over one run budget can still finish.
+    // ponytail: a rename inside that hour promotes the old song ids until the
+    // next snapshot, and a walk needing over an hour never finishes; a
+    // per-page song check would lift both.
+    if (resumableGeneration != null &&
+        !held &&
+        _activeExecutionPlan?.scanTriggered == true &&
+        persistentState.currentGeneration > 0 &&
+        scanTokenAtCollection.token == null &&
+        (scanTokenAtCollection.read == _ScanRead.idle ||
+            scanTokenAtCollection.read == _ScanRead.unsupported) &&
+        DateTime.now().difference(persistentState.candidateStartedAt!) >=
+            const Duration(hours: 1)) {
       resumableGeneration = null;
     }
     if (resumableGeneration != null &&

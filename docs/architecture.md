@@ -10214,14 +10214,17 @@ contract.
   row carries the stored token, or `tokenless`, as `evidenceVersion`: the same
   metered rule applies, and a server that alternates between sending and
   omitting `lastScan` does not change it. Without a token two idle reads whose
-  item `count` differs are a scan too, and a server with a committed catalog
-  resumes no interrupted candidate (equal album pages can hide renamed song
-  files), so a walk longer than one run budget starts over. Collection reads the token before it starts
+  item `count` differs are a scan too. An interrupted scan snapshot of a
+  committed catalog that reads no token (idle or unsupported) resumes only for
+  an hour from `candidateStartedAt`, then starts over (equal album pages can
+  hide renamed song files): long enough for a walk over one run budget, and a
+  rename inside the hour is repaired by the next snapshot. Repair Library
+  resumes as before. Collection reads the token before it starts
   and promotion re-observes it: if a scan landed mid-collection the promotion
   waits, the ledger records `scanChangedDuringCollection` (with a per-server
   deferral streak in `libraryScanDeferralStreak`), and the candidate, stored
   with its collection token (`libraryCandidateScanToken`), resumes only while
-  the server is still at that token (without one, only a first setup resumes); otherwise its pages are discarded and
+  the server is still at that token (a scan snapshot without one, for an hour, as above); otherwise its pages are discarded and
   collected again. A candidate whose collection read a running scan is stored
   with a sentinel token (`scanning`) that no later read matches, tokenless
   servers included, so it is always discarded. A scan running at either
