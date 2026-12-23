@@ -9757,7 +9757,75 @@ collaborators does not read locale settings or open the database for localizatio
    expected song count exactly match. Explicit Repair Library always hydrates
    the remaining albums authoritatively instead of carrying their songs forward.
    New, changed, or incomplete albums remain on the authoritative `getAlbum`
-   fallback.
+   fallback. So does an album that a finished, complete index lists only in
+   part, even when its header did not change, up to half of the album budget
+   left and at most 2,000. Such an album that is unchanged and complete locally
+   is reused after all when its request fails (timeout, not found, forbidden)
+   or its answer is unusable; an authentication error still fails the run. A
+   complete index ended on an empty page and left none of the pending albums
+   out. One that failed, repeated a page, hit the page limit or visibly
+   stops short asks no extra albums: unchanged ones are reused.
+   Some servers keep an album's `songCount` at its old, higher number after a
+   song leaves it, so a snapshot or repair does not treat every short answer
+   as damage. The songs of a non-empty, otherwise valid `getAlbum` answer are
+   always added, also when it lists more or fewer than its `songCount`. A
+   short answer replaces the album's songs, which lets the removed ones be
+   relinked, listed as unavailable or deleted like any other absent song, only
+   when the previous promoted snapshot got the same set of song ids, or this
+   run's complete `search3` index lists exactly that set. An index, complete
+   or not, that lists a song the answer omits contradicts it: the answer is
+   then not believed, whatever the previous snapshot got, and is no evidence
+   for the next one. Until then the album stays incomplete and keeps its other
+   songs; a partial answer never takes a song another album's answer staged. A
+   song id that any `search3` page or `getAlbum` answer of the run listed,
+   under any album or none, is not removed by the run's stale-song pass.
+   A believed short answer is only held in memory while albums are asked. When
+   all of them were, the run first marks the candidate like one collected
+   mid-scan and then marks those albums complete, so a candidate with a
+   believed answer is never resumed: after a deferral, a hold, a failure, a
+   cancellation or the app being closed, the next run collects a fresh one.
+   A run that resumes an interrupted candidate (one stopped while asking)
+   believes no short answer; it adds the listed songs and keeps its answers as
+   evidence. A check that is always interrupted therefore heals only with an
+   uninterrupted snapshot or Repair Library. Delta runs add no evidence and
+   remove nothing on a short answer; a full answer to a delta or to opening the
+   album drops the album's evidence, so the next short answer counts as the
+   first one. A library with fewer pending albums
+   than the bulk search needs, and no stored bulk query, has no index, so the
+   change applies at the second snapshot: after the next server scan or a
+   Repair Library, not at a second Check for Updates. With a capped or
+   incomplete index, snapshots reuse an unchanged album, so the change applies
+   once Repair Library has asked it and a later snapshot or repair gets the
+   same answer. Empty answers stay incomplete. The evidence for the next
+   snapshot is `libraryShortAlbumAnswers` in the Navis capabilities namespace,
+   an album id to song-id hash map (at most 2,000 albums, short answers first)
+   that each promoted snapshot replaces; runs that do not promote leave it
+   alone, apart from the dropped entries above. An `index:` entry records what
+   a complete index listed for an album that then answered in full: while the
+   index lists the same ids, a snapshot
+   reuses the unchanged album instead of asking again, and the entry never
+   confirms a short answer. Album hydration and opening an album still reject
+   a short answer.
+   An album whose count stays too high, or whose short answer the index keeps
+   contradicting, costs one request in every snapshot; while its last answer is
+   not believed it is incomplete, so a delta run asks it too. Playing its artist
+   asks such an album once more as well, because it has fewer songs than its count.
+   Accepted limits:
+   - When the index lists none of the missing songs, a server that cuts an
+     answer at the same place twice is believed (owned songs are then kept and
+     listed, not deleted).
+   - A server whose `search3` still lists songs that are gone does not heal.
+   - A song that left an album and that the index never listed stays while the
+     index lists that album the same way, until Repair Library.
+   - A song that moved to an album whose `getAlbum` fails in the run that
+     removes it from the old one is treated as gone until that album answers,
+     as when the old count is right.
+   - A moved song named only by a later index page is not seen when every
+     pending album is complete before that page.
+   - A song still held under an album that the server removed goes with that
+     album, also when the run's index named it elsewhere without staging it.
+   - A resumed run does not know what the interrupted one listed without
+     staging it.
    Hydration progress advances only after an album has been written and marked
    hydrated; albums merely observed in a bulk search page are not presented as
    complete. Library shows hydration progress only while a run is active.
@@ -9888,8 +9956,9 @@ collaborators does not read locale settings or open the database for localizatio
    row is then retained silently (no Unavailable Items entry) rather than
    deleted if the server later removes it. A kept song stays an ordinary row
    under its old id until a full sync or album hydration relinks or retires
-   it; both reject an album answer whose `songCount` differs from the songs it
-   lists, so neither happens while the server reports it that way (#1483).
+   it. Album hydration rejects an album answer whose `songCount` differs from
+   the songs it lists; a full sync uses a shorter one once it is confirmed
+   (see the snapshot rules above).
    Known limits:
    - A server whose album listing still says `starred` after an unlike keeps
      the like until it is removed in Navis.

@@ -753,6 +753,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Songs that were moved or removed from an album usually no longer stay behind when the server still reports the old song count. In some libraries this takes until after the next server scan, or up to two Repair Library runs.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'On phones, Now Playing has one row of five actions (Queue, Like, '
         'Lyrics, Cast and Settings) that sits on the bottom edge in every '
         'layout.',
