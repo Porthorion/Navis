@@ -495,6 +495,11 @@ class NavisAudioHandler extends BaseAudioHandler
   MediaItem? _currentMediaItem;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 
+  /// The ReplayGain factor last written for the song that sounds. While a load
+  /// has not landed the queue already names the next song, so writes keep this
+  /// one. Only a write for a landed song raises it ([_writeActiveVolume]).
+  double _heldGain = 1;
+
   /// Pins the playing song to its new row while a native queue edit has not
   /// yet reported the shifted index. Separate from the replacement anchor,
   /// which also means "a replacement is loading".
@@ -846,6 +851,12 @@ class NavisAudioHandler extends BaseAudioHandler
       _activeStartupTrace?.attempt == attempt &&
       _activeStartupTrace?.awaitingHandler == true;
 
+  @visibleForTesting
+  void debugArmWarmMute(MediaItem? item) => _armWarmMute(item);
+
+  @visibleForTesting
+  bool get debugWarmMuteArmed => _warmMuteArmed;
+
   @override
   PlaybackSnapshot get snapshot => _snapshot;
 
@@ -1106,7 +1117,8 @@ class NavisAudioHandler extends BaseAudioHandler
 
   Future<void> _initialize() async {
     AppLogger.info('Audio handler init: start.');
-    await _writeActiveVolume(_userVolume);
+    // No song yet: not [_writeActiveVolume], which cuts an untagged one.
+    await _player.setVolume(_userVolume);
     AppLogger.info(
       'Audio handler init: user volume applied '
       '(${_userVolume.toStringAsFixed(2)}).',
@@ -3383,8 +3395,7 @@ class NavisAudioHandler extends BaseAudioHandler
                         : _crossfadeDurationSeconds * 1000))
                 .clamp(0.0, 1.0);
       await _player.setVolume(
-        _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem) *
-            (1 - progress),
+        _replayGainVolumeFor(_fadingDeckItem) * (1 - progress),
       );
       final deck = _crossfadePlayer;
       if (deck != null) {
@@ -3398,9 +3409,7 @@ class NavisAudioHandler extends BaseAudioHandler
         );
       }
     } else {
-      await _writeActiveVolume(
-        _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem),
-      );
+      await _writeActiveVolume();
     }
   }
 
