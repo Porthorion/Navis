@@ -27,6 +27,7 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/models/models.dart' as models;
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
@@ -10699,6 +10700,138 @@ void main() {
         expect(active().isPlaying, isFalse);
         expect(handler.playbackState.value.playing, isFalse);
       });
+
+      for (final read in ['items', 'entries', 'none']) {
+        for (final fails in [false, true]) {
+          final when = read == 'none'
+              ? 'prepare is asked while a new queue resolves'
+              : 'a new queue is tapped while prepare reads the saved $read';
+          test('a late restore: $when, the new queue fails=$fails', () async {
+            directory = await Directory.systemTemp.createTemp('navis-i1472-');
+            late _HeldQueueDao rows;
+            (handler, _, db) = await createHandler(
+              directory,
+              9,
+              queueWindow: smallWindow,
+              createPlayQueueDao: (db) => rows = _HeldQueueDao(db),
+              wrapResolver: (base) => gate = _HoldingGate(base),
+            );
+            addTearDown(() async {
+              await handler.disposeHandler();
+              await db.close();
+              await directory.delete(recursive: true);
+            });
+            await handler.debugWaitForStartupQueueRestore();
+            await db.playQueueDao.saveQueue(
+              currentIndex: 4,
+              songIds: six,
+              positionMs: 75000,
+              shuffleMode: ShuffleMode.all,
+              repeatMode: RepeatMode.one,
+              originalOrder: [0, 1, 2, 3, 4, 5],
+            );
+            final old = (row: 4, ids: six, modes: 'all one');
+            rows.holdFor = read;
+            Future<Object?>? prepare;
+            if (read != 'none') {
+              prepare = outcome(handler.prepare());
+              await rows.entered.future;
+            }
+            final release = gate.hold('song-6');
+            final work = outcome(
+              handler.replaceQueue(incoming, expandMatchFlows: false),
+            );
+            await gate.entries['song-6']!.future;
+            prepare ??= outcome(handler.prepare());
+            await pumpEventQueue();
+            rows.release.complete();
+            await prepare;
+            if (fails) gate.fails.add('song-6');
+            release.complete();
+            await work;
+            await settle();
+            if (!fails) {
+              await expectQueue(0, incoming);
+              expect(active().sourceIds[active().index!], 'song-6');
+              return;
+            }
+            expect(
+              await disk(),
+              queued(4, six, ms: 75000, modes: 'all one', original: six),
+              reason: 'saved queue',
+            );
+            gate.fails.clear();
+            await handler.play();
+            await settle();
+            expect(active().sourceIds[active().index!], 'song-4');
+            expect(active().position.inSeconds, 75);
+            await handler.pause();
+            await settle();
+            await expectOld(old);
+          });
+        }
+      }
+
+      test('a late restore: a new queue that listed while prepare read the '
+          'saved items stays', () async {
+        directory = await Directory.systemTemp.createTemp('navis-i1472-');
+        late _HeldQueueDao rows;
+        (handler, _, db) = await createHandler(
+          directory,
+          9,
+          queueWindow: smallWindow,
+          createPlayQueueDao: (db) => rows = _HeldQueueDao(db),
+          wrapResolver: (base) => gate = _HoldingGate(base),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await db.close();
+          await directory.delete(recursive: true);
+        });
+        await handler.debugWaitForStartupQueueRestore();
+        await db.playQueueDao.saveQueue(currentIndex: 4, songIds: six);
+        rows.holdFor = 'items';
+        final prepare = outcome(handler.prepare());
+        await rows.entered.future;
+        await handler.replaceQueue(incoming, expandMatchFlows: false);
+        await idle();
+        rows.release.complete();
+        await prepare;
+        await settle();
+        await expectQueue(0, incoming);
+        expect(active().sourceIds[active().index!], 'song-6');
+      });
+
+      for (final keeps in [false, true]) {
+        for (final row in [0, 2]) {
+          test('retaining the song of a new queue that failed natively at '
+              'row $row makes it the whole queue, keeps=$keeps', () async {
+            await oldQueue(restored: false, shuffled: false, keeps: keeps);
+            final song = three[row];
+            active().failLoadSongId = song;
+            await outcome(
+              handler.replaceQueue(
+                three,
+                startIndex: row,
+                expandMatchFlows: false,
+              ),
+            );
+            await settle();
+            active().failLoadSongId = null;
+            final held = active().sourceIds.toList();
+
+            await handler.retainCurrentSongAsQueue(song);
+            await settle();
+
+            expect(active().sourceIds, held, reason: 'no native edit');
+            await expectQueue(0, [song]);
+            await handler.play();
+            await settle();
+            expect(active().sourceIds, [song]);
+            expect(active().index, 0);
+          });
+        }
+      }
     });
 
     group('pinned guards', () {
@@ -11035,3 +11168,33 @@ mixin _Dies on ControllableAudioPlayer {
 class _DeadPlayer extends ControllableAudioPlayer with _Dies {}
 
 class _DeadKeepingPlayer extends _KeepingPlayer with _Dies {}
+
+/// Holds the first read of the saved queue's [holdFor]: its `items` or its
+/// `entries`.
+class _HeldQueueDao extends PlayQueueDao {
+  new(super.attachedDatabase);
+
+  String? holdFor;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  Future<void> _hold(String read) async {
+    if (holdFor != read) return;
+    holdFor = null;
+    entered.complete();
+    await release.future;
+  }
+
+  @override
+  Future<List<SongsTableData>> getQueueItems() async {
+    await _hold('items');
+    return await super.getQueueItems();
+  }
+
+  @override
+  Future<List<({SongsTableData song, int? originalOrder})>>
+  getQueueEntries() async {
+    await _hold('entries');
+    return await super.getQueueEntries();
+  }
+}

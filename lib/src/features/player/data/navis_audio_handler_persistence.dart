@@ -151,7 +151,10 @@ extension _NavisPersistence on NavisAudioHandler {
       return;
     }
 
+    final owner = _activeLoadGeneration;
     final queuedSongs = await _playQueueDao.getQueueItems();
+    // A queue command issued during the read is newer than this restore.
+    if (!_isActiveLoadGeneration(owner)) return;
     if (queuedSongs.isEmpty) {
       AppLogger.debug('Android Auto prepare: no persisted queue to restore.');
       return;

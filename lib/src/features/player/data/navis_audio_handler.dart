@@ -1738,10 +1738,15 @@ class NavisAudioHandler extends BaseAudioHandler
     bool prepareSources = true,
   }) async {
     if (_standDownForDamage()) return;
+    // Taken before the reads: a queue command issued during them is newer.
+    final owner = ownershipGeneration ?? _activeLoadGeneration;
     final queueState = await _playQueueDao.getQueueState();
     final entries = await _playQueueDao.getQueueEntries();
     var queuedSongs = <SongsTableData>[for (final entry in entries) entry.song];
-    if (token?.isCancelled ?? false) {
+    // So is a queue that was already coming when this restore was asked for.
+    if ((token?.isCancelled ?? false) ||
+        !_isActiveLoadGeneration(owner) ||
+        _incoming?.modes != null) {
       if (_queueRestoreOutcome != 'timeout') {
         _queueRestoreOutcome = 'superseded';
       }
@@ -2473,8 +2478,8 @@ class NavisAudioHandler extends BaseAudioHandler
     return submit((token) async {
       await _ready;
       await _prepareRestoredQueueInLane(token);
-      // The load failed and the old queue is back: nothing of it may be cut,
-      // and the mix that asked must not add its songs to it.
+      // The load failed before the song was listed, so the old queue stayed:
+      // nothing of it may be cut, and the mix that asked must not add to it.
       // Songs added behind the seed while it loaded are cut below.
       if (loading &&
           !listEquals(_logicalQueueIds, seed) &&
@@ -2530,6 +2535,14 @@ class NavisAudioHandler extends BaseAudioHandler
             currentIndex == 0 &&
             _deferredHead.isEmpty &&
             _deferredTail.isEmpty) {
+          return;
+        }
+
+        if (_unlandedRow != null) {
+          // The player does not hold this queue: nothing native to cut.
+          _listQueue(takesIncoming: false, items: [_queueItems[currentIndex]]);
+          _clearQueueReplacementMetadataAnchor();
+          _setCurrentMediaItem(_queueItems.first);
           return;
         }
 
