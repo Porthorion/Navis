@@ -398,7 +398,10 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   corrected retry to reuse its fully hydrated candidate. Promotion completes
   the durable broad work item in the same transaction, so a restart cannot
   repeat the catalog scan while independent auxiliary hydration is unfinished.
-- Schema v140 (`from139To140`) adds `parent_moves` and `albums.max_song_count`.
+- `parent_moves` and `albums.max_song_count` are added when missing as the
+  database opens (and on a fresh install), not by a schema step: the schema stays
+  at 122, because 123 and up mean other things in 1.6, and 1.6's v140 step skips
+  what already exists. Keep both shapes identical to it.
   When a server song write (`upsertSongs`, album reconciliation) moves a song
   off a liked or rated album or artist, or one with a queued like or rating,
   the same transaction records `(parent_type, old_id, song_id, target_id)`. A
