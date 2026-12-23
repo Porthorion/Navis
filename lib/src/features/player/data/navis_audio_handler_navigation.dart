@@ -651,11 +651,16 @@ extension _NavisNavigation on NavisAudioHandler {
   /// item, from the start.
   _QueueRestorePoint _currentQueueRestorePoint({
     List<String> missing = const <String>[],
+    // The current song's logical row, for a caller whose own admission has
+    // already made its target the current song.
+    int? row,
   }) {
     final held = _sequenceMatchesQueue(_player);
     final currentRow = math.max(
       0,
-      _queueItems.indexWhere((item) => item.id == _currentMediaItem?.id),
+      row == null
+          ? _queueItems.indexWhere((item) => item.id == _currentMediaItem?.id)
+          : math.min(row - _deferredHead.length, _queueItems.length - 1),
     );
     return _QueueRestorePoint(
       head: List<_DeferredQueueEntry>.of(_deferredHead),

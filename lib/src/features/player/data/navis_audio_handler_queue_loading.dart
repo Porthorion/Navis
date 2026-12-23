@@ -99,6 +99,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
   }
 
+  /// A tapped song is being saved; its load has not reached the handler.
+  bool get _savingSelection {
+    final trace = _activeStartupTrace;
+    return trace != null &&
+        trace.awaitingHandler &&
+        _loadingSongId == trace.songId;
+  }
+
   /// A new queue is listed and its first song loads or its fill runs.
   bool get _queueFilling =>
       _isLoading &&
@@ -297,7 +305,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         mediaItem: _currentMediaItem?.id == pending.mediaItem.id
             ? _currentMediaItem
             : pending.mediaItem,
-        currentIndex: pending.expectedIndex - _deferredHead.length,
+        // While the song is saved the queue stays on the audible one, which
+        // an edit may move.
+        currentIndex:
+            (_savingSelection && _sequenceMatchesQueue(_player)
+                ? _player.currentIndex
+                : null) ??
+            pending.expectedIndex - _deferredHead.length,
       );
     }
     return navisResolveQueueMetadata(
@@ -335,6 +349,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _clearQueueReplacementMetadataAnchor();
     _clearPendingLogicalQueue();
     _pendingLogicalQueueSongs = null;
+    _rowBeforeSelection = null;
     if (_radioStation == null) {
       // The station is gone, and a request left for it would show buffering.
       _pendingRadioRecovery = null;
@@ -369,6 +384,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _lastFailedSongId = loadingSongId;
     }
     _emitSnapshot();
+    _settleOwedClear();
     _continueIntoDeferredTail();
     // The native player can report a source failure after its load returned
     // but before this load ends (libmpv opens a file after `open` returns, so
@@ -391,6 +407,32 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
       );
     }
+  }
+
+  /// Finishes a Clear queue that a newer load overtook and that left nothing
+  /// in its place: the player and the saved queue still hold the cleared one.
+  void _settleOwedClear() {
+    if (!_clearOwed) return;
+    unawaited(
+      _queueLane
+          .enqueue((_) async {
+            if (!_clearOwed) return;
+            // Songs listed since then replaced the cleared queue, but may
+            // not be saved over it.
+            if (_queueItems.isNotEmpty) {
+              _clearOwed = false;
+              _scheduleQueueItemsPersistence(context: 'replaced after clear');
+              return;
+            }
+            await _clearQueueInternal(
+              persist: true,
+              generation: _activeLoadGeneration,
+            );
+          })
+          .catchError((Object error) {
+            AppLogger.debug('Owed queue clear did not finish: $error');
+          }),
+    );
   }
 
   void _reportDroppedSongs(List<String> songIds, QueueDropReason reason) {
@@ -825,6 +867,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     var timedOut = false;
     final elapsed = Stopwatch()..start();
     final operationPlayer = _player;
+    final clears = _queueClears;
+    // An edit that must be committed even when superseded is still dropped by
+    // Clear queue: the lists it would write are gone.
+    bool cleared() => !cancelAfterSuccess && clears != _queueClears;
     try {
       final progress =
           extendWhileDownloading && _radioStation == null && songId != null
@@ -870,7 +916,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
               isCurrent: isCurrent,
             );
       startupTrace?.mark('player:$operation:complete');
-      if (cancelAfterSuccess && !_isActiveLoadGeneration(generation)) {
+      if (cleared() ||
+          (cancelAfterSuccess && !_isActiveLoadGeneration(generation))) {
         throw OperationCancelledException();
       }
       return result;
@@ -923,6 +970,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
         songId: songId,
         timeoutDuration: timeoutDuration,
       );
+    } on Object {
+      // A call that fails after Clear queue is dropped like one that succeeds.
+      if (cleared()) throw OperationCancelledException();
+      rethrow;
     }
   }
 
@@ -1876,7 +1927,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // the queue lists only what is left to load: a rethrow below must not
       // leave [start, next] behind while the player holds neither.
       nextItem = null;
-      commitQueue();
+      // Clear queue may have emptied the lists during the load.
+      if (_queueItems.isNotEmpty) commitQueue();
       _checkQueueWorkCurrent(token, generation);
       final seek = _pendingSeek;
       final retryColdSeek =
@@ -3068,7 +3120,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _pendingLogicalQueueSongs = songs;
 
         _phase1BeganSongId = startSongId = songs[resolvedStartIndex].id;
-        if (_queueItems.isNotEmpty) restore = _currentQueueRestorePoint();
+        if (_queueItems.isNotEmpty) {
+          restore = _currentQueueRestorePoint(row: _rowBeforeSelection);
+        }
         final startItem = await _replaceQueuePhase1(
           songs: songs,
           startIndex: resolvedStartIndex,
@@ -3320,6 +3374,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       await _playQueueDao.clearQueue();
       checkCurrent();
     }
+    _clearOwed = false;
     _broadcastPlaybackState();
     _emitSnapshot();
   }

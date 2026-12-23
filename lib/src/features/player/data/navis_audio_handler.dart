@@ -542,7 +542,19 @@ class NavisAudioHandler extends BaseAudioHandler
   DateTime? _tailReleaseRetryAt;
   List<String>? _pendingLogicalQueueSongIds;
   List<SongsTableData>? _pendingLogicalQueueSongs;
+
+  /// Counts Clear queue, which empties the lists at once: a native edit that
+  /// returns after one must not write them.
+  int _queueClears = 0;
+
+  /// The queue was cleared, but the player and the saved queue may still hold
+  /// it: a newer command overtook that work.
+  bool _clearOwed = false;
   MediaItem? _currentMediaItem;
+
+  /// The queue's current row from before a tapped song took over what is
+  /// shown, for a player that does not hold the queue.
+  int? _rowBeforeSelection;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 
   /// The song a queue reload is loading into the active player; it sets the
@@ -918,9 +930,13 @@ class NavisAudioHandler extends BaseAudioHandler
       _navigationIntent.reset();
       _admitLoadIntent(shouldPlay: true);
       _cancelCrossfade();
+      // The song is not queued yet: edits and saves made meanwhile act on the
+      // queue as it is, at the song it is on.
+      final current = _logicalCurrentIndex;
+      if (!_isLoading) _rowBeforeSelection = current;
       _supersedeQueueWork(isLoading: true, loadingSongId: songId);
       _setQueueReplacementMetadataAnchor(
-        expectedIndex: 0,
+        expectedIndex: current ?? 0,
         mediaItem: _mediaItemForSong(song),
       );
       _setCurrentMediaItem(_queueReplacementMetadataAnchor!.mediaItem);
@@ -2528,6 +2544,10 @@ class NavisAudioHandler extends BaseAudioHandler
         () => _persistQueueState(includeQueueItems: true),
         context: 'retain current queue item',
       );
+      // This work cancelled any load in progress, so it ends that load.
+      if (_isLoading && !token.isCancelled) {
+        _completeQueueLoad(_activeLoadGeneration);
+      }
       _broadcastPlaybackState();
       _emitSnapshot();
     });
@@ -2635,6 +2655,13 @@ class NavisAudioHandler extends BaseAudioHandler
     _radioMetadataService.stop();
     _radioStation = null;
     final generation = _supersedeQueueWork();
+    // Now, not in the lane: a newer command can cancel the work below, and the
+    // cleared songs must not come back when that command fails.
+    _queueClears++;
+    _clearOwed = true;
+    _queueItems.clear();
+    _deferredHead.clear();
+    _deferredTail.clear();
     return _queueLane.run((token) async {
       await _ready;
       _checkQueueWorkCurrent(token, generation);
@@ -2991,6 +3018,9 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> seek(Duration position) {
     if (_radioStation != null) return Future<void>.value();
+    // A tapped song still being saved has no source to seek, and its load
+    // would drop the seek anyway.
+    if (_savingSelection) return Future<void>.value();
     final songId =
         _loadingSongId ?? _resolveCurrentQueueMetadata().mediaItem?.id;
     if (songId == null) return Future<void>.value();
@@ -3642,7 +3672,11 @@ class NavisAudioHandler extends BaseAudioHandler
     _userPlaybackIntent++;
     _invalidatePendingStartupSelection();
     final transportGeneration = _supersedeTransportIntent(shouldPlay: false);
-    if (_isLoading) _supersedeQueueWork();
+    if (_isLoading) {
+      _supersedeQueueWork();
+      _scheduleQueueItemsPersistence(context: 'stop while loading');
+      _settleOwedClear();
+    }
     await _ready;
     if (!_isCurrentTransportIntent(transportGeneration)) return;
     _cancelCrossfade();
@@ -3907,15 +3941,27 @@ class NavisAudioHandler extends BaseAudioHandler
     for (final key in _songIdentityAliases.keys.toList(growable: false)) {
       _songIdentityAliases[key] = _canonicalSongId(_songIdentityAliases[key]!);
     }
+    // With no queue now, a discarded remap has nothing to come back to.
+    _remapQueueWhenFree(keep: _queueItems.isNotEmpty);
+    return Future<void>.value();
+  }
+
+  void _remapQueueWhenFree({required bool keep}) {
     unawaited(
       _enqueueQueueEdit((_) async {
         _remapQueueToCanonicalIds();
       }, prepareSources: false).catchError((Object error) {
-        // A replacement discarded it; the new queue uses canonical rows.
+        // A newer command discards waiting edits, and the queue may outlive
+        // it: a failed replacement, Stop, a tapped song that is not saved.
+        if (keep &&
+            error is OperationCancelledException &&
+            !_disposeHandlerStarted) {
+          _remapQueueWhenFree(keep: keep);
+          return;
+        }
         AppLogger.debug('Song identity queue remap skipped: $error');
       }),
     );
-    return Future<void>.value();
   }
 
   @override
@@ -4182,6 +4228,11 @@ class NavisAudioHandler extends BaseAudioHandler
         // A station never ends, so it shows no loop state; the next queue
         // takes its mode from "When the queue ends" again.
         _desiredLoopMode = LoopMode.off;
+        // A station keeps the saved queue, but not one that was cleared.
+        if (_clearOwed && _queueItems.isEmpty) {
+          await _playQueueDao.clearQueue();
+        }
+        _clearOwed = false;
         _queueItems.clear();
         await _clearDeferredTail();
         _updateScrobbleSession(null);
