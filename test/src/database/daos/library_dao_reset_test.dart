@@ -121,6 +121,20 @@ void main() {
     expect(row.catalogAvailability, isNull);
   });
 
+  test('a hidden external song kept by history stays provisional', () async {
+    await song('ext-1');
+    await database.customStatement(
+      "UPDATE songs SET is_external = 1 WHERE id = 'ext-1'",
+    );
+    await database.customStatement(
+      'INSERT INTO play_history (song_id, played_at) '
+      "VALUES ('ext-1', 0)",
+    );
+    await database.libraryDao.clearLibraryData();
+    final row = (await database.libraryDao.getSongById('ext-1'))!;
+    expect(row.isProvisional, isTrue);
+  });
+
   test('what has no open review is still deleted', () async {
     // Hidden but not chosen: a rating of 0 is how a server says unrated.
     await song('none', rating: 0);

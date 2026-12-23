@@ -1759,6 +1759,27 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
+      // The run's matching session read the old songs after its first batch, so
+      // the new copy of a song a later batch hid never met it. Match once more
+      // before anything is listed. A promotion hydrates no library rows: it
+      // matched against its whole snapshot.
+      if (metrics.hydratedSongIds.isNotEmpty &&
+          (await _database.librarySyncDao.unlistedHiddenChosenSongIds(
+            serverId: serverConfig.id!,
+            owner: serverConfig.username,
+          )).isNotEmpty) {
+        _ensureBackgroundWorkAllowed();
+        metrics
+          ..identitySession = null
+          // This pass looks at every hydrated song again.
+          ..ambiguousMatchCount = 0;
+        await _reconcileHydratedSongIds(
+          canonicalSongIds: metrics.hydratedSongIds,
+          sameIdProvisionalSongs: const <String>{},
+          metrics: metrics,
+        );
+      }
+
       // A promotion reconciles parents from its own complete snapshot and
       // leaves the evidence for a later incremental run.
       if (state.mode != LibrarySyncMode.forceFull) {
@@ -6986,14 +7007,18 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     if (ids.isEmpty) {
       return;
     }
-    final canonicalSongs = await _database.libraryDao.getSongsByIds(ids);
+    metrics.hydratedSongIds.addAll(ids);
     final session = metrics.identitySession ??= await SongIdentityReconciler(
       _database.songIdentityDao,
       onBeforeRemap: onBeforeSongIdentityRemap,
       readActiveSongId: readActiveSongId,
     ).startSession();
     final before = session.summary;
-    await session.reconcile(canonicalSongs);
+    for (final chunk in chunked(ids.toList(growable: false), writeChunkSize)) {
+      final songs = await _database.libraryDao.getSongsByIds(chunk);
+      // A song hidden again since it was hydrated is no new copy of anything.
+      await session.reconcile(songs.where((s) => s.serverDeletedAt == null));
+    }
     // Targeted hydration resolves claims per batch: the album's complete
     // song set has been observed, so two-sided uniqueness is enforced and
     // buffered claims apply before the next hydration batch runs.
@@ -7376,6 +7401,9 @@ class _SyncRunMetrics {
 
   /// Every song id any search3 page or `getAlbum` answer of this run listed.
   final listedSongIds = <String>{};
+
+  /// Every song id this run hydrated into the library.
+  final hydratedSongIds = <String>{};
   SongIdentityReconciliationSession? identitySession;
   static const _maxFailureDiagnostics = 12;
 

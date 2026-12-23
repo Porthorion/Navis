@@ -5513,6 +5513,153 @@ void main() {
           expect(await entries(), isEmpty);
         });
 
+        /// A retag: every album is read again in one incremental check, in
+        /// batches, so an old song of a later batch is hidden only after the
+        /// run's first matching pass read its old songs.
+        for (final newAlbums in [false, true]) {
+          for (final withMbid in [true, false]) {
+            test('new song ids${newAlbums ? ' in new albums' : ''} are not '
+                'listed, recording MBID $withMbid', () async {
+              const n = 40;
+              Song copy(int i, String id, String albumId) =>
+                  song(id, albumId, mbid: withMbid ? 'm$i' : null).copyWith(
+                    title: 'T$i',
+                    // Without an MBID the album name is part of the match.
+                    album: 'N q$i',
+                  );
+              await saveSession();
+              await publish([
+                for (var i = 0; i < n; i++)
+                  of('q$i', [
+                    copy(i, 'o$i', 'q$i').copyWith(starred: likedAt),
+                    song('x$i', 'q$i'),
+                  ]),
+              ], fullRepair);
+
+              await publish([
+                for (var i = 0; i < n; i++)
+                  if (newAlbums) ...[
+                    of('q$i', [song('x$i', 'q$i')]),
+                    of('z$i', [copy(i, 'n$i', 'z$i')]).copyWith(name: 'N q$i'),
+                  ] else
+                    of('q$i', [
+                      copy(i, 'n$i', 'q$i'),
+                      song('x$i', 'q$i'),
+                      song('y$i', 'q$i'),
+                    ]),
+              ]);
+
+              expect(await entries(), isEmpty);
+              for (var i = 0; i < n; i++) {
+                expect((await row('n$i'))?.starred, isNotNull, reason: 'n$i');
+                expect(await row('o$i'), isNull, reason: 'o$i');
+              }
+            });
+          }
+        }
+
+        test('a later batch still lists what is gone or ambiguous', () async {
+          const n = 40;
+          await saveSession();
+          await publish([
+            for (var i = 0; i < n; i++)
+              of('q$i', [
+                if (i == 30) song('gone', 'q$i', liked: true),
+                if (i == 32) song('old', 'q$i', liked: true, mbid: 'dup'),
+                song('x$i', 'q$i'),
+                song('y$i', 'q$i'),
+              ]),
+          ], fullRepair);
+
+          // Two songs claim `old`, in albums far apart: more new ids between
+          // them than the matching reads at once.
+          await publish([
+            for (var i = 0; i < n; i++)
+              of('q$i', [
+                if (i == 20) song('n1', 'q$i', mbid: 'dup'),
+                if (i == 39) song('n2', 'q$i', mbid: 'dup'),
+                for (final id in ['x', 'y', 'z', 'w']) song('$id$i', 'q$i'),
+              ]),
+          ]);
+
+          expect(await entries(), {'gone': 'pending', 'old': 'pending'});
+          expect((await row('old'))?.starred, isNotNull);
+          expect((await row('n1'))?.starred, isNull);
+          expect((await row('n2'))?.starred, isNull);
+        });
+
+        for (final disposition in [
+          'keptForLater',
+          'removedFromLiked',
+          'relinked',
+        ]) {
+          test(
+            'a song back after a $disposition entry is listed again',
+            () async {
+              await seedSongs([s1, s2]);
+              await publish([
+                of('a', [s2]),
+                other,
+              ]);
+              await database.customStatement(
+                'UPDATE library_recovery_review SET disposition = ?',
+                [disposition],
+              );
+              await publish([
+                of('a', [s1, s2]),
+                other,
+              ]);
+              expect(await entries(), isEmpty);
+              await publish([
+                of('a', [s2]),
+                other,
+              ]);
+              expect(await entries(), {'s1': 'pending'});
+            },
+          );
+        }
+
+        test('a tombstone not confirmed missing is not listed', () async {
+          await seedSongs([s1, s2]);
+          await hide('s1');
+          await database.customStatement(
+            "UPDATE songs SET catalog_availability = NULL WHERE id = 's1'",
+          );
+          await publish([
+            of('a', [s2]),
+            other,
+          ]);
+          expect(await entries(), isEmpty);
+        });
+
+        // Accepted limit: the server's playlist no longer has the song either.
+        test(
+          'a song only a playlist chose, dropped from it, is not listed',
+          () async {
+            await seedSongs([s2, song('s4', 'a')]);
+            await database
+                .into(database.playlistsTable)
+                .insert(
+                  PlaylistsTableCompanion.insert(
+                    id: 'p',
+                    name: 'P',
+                    owner: const Value('alice'),
+                  ),
+                );
+            await database.customStatement(
+              'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+              "VALUES ('p', 's4', 0)",
+            );
+            await hide('s4');
+            await database.playlistDao.replacePlaylistSongs('p', []);
+            await publish([
+              of('a', [s2]),
+              other,
+            ]);
+            expect(await entries(), isEmpty);
+          },
+        );
+
         for (final disposition in ['keptForLater', 'removedFromLiked']) {
           test('a $disposition entry is not reopened', () async {
             await seedSongs([s1, s2]);

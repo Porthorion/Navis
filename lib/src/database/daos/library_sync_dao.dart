@@ -1665,27 +1665,12 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     required String? owner,
   }) async => (await userChosenIds(entityType, [id], owner: owner)).isNotEmpty;
 
-  /// Lists what a library check hid without listing it: an album
-  /// reconciliation (of this run, or of an older build) keeps a chosen song as
-  /// unavailable and writes no review row, and a promotion skips such a row.
-  /// Also drops pending missing-song entries whose song is live, or relinked,
-  /// again. Run it after every album of a run was read, never per album: a
-  /// song that moves with the same id leaves one album before it enters the
-  /// other.
-  Future<void> listHiddenChosenSongs({
+  /// Unavailable songs the user chose that have no review row and no complete
+  /// permanent download: what [listHiddenChosenSongs] lists.
+  Future<Set<String>> unlistedHiddenChosenSongIds({
     required int serverId,
     required String? owner,
-  }) => transaction(() async {
-    await customUpdate(
-      'DELETE FROM library_recovery_review WHERE server_id = ? '
-      "AND entity_type = 'song' AND reason = 'missingFromCatalog' "
-      "AND disposition = 'pending' AND old_id NOT IN "
-      '(SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
-      'OR is_provisional = 1)',
-      variables: [Variable<int>(serverId)],
-      updates: {libraryRecoveryReviewTable},
-      updateKind: UpdateKind.delete,
-    );
+  }) async {
     final unlisted = await customSelect(
       'SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
       "AND catalog_availability = 'confirmedMissing' "
@@ -1695,7 +1680,34 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       "WHERE server_id = ? AND entity_type = 'song')",
       variables: [Variable<int>(serverId)],
     ).map((row) => row.read<String>('id')).get();
-    final chosen = await userChosenSongIds(unlisted, owner: owner);
+    return await userChosenSongIds(unlisted, owner: owner);
+  }
+
+  /// Lists what a library check hid without listing it: an album
+  /// reconciliation (of this run, or of an older build) keeps a chosen song as
+  /// unavailable and writes no review row, and a promotion skips such a row.
+  /// Also drops missing-song entries, closed and kept ones included, whose song
+  /// is live, or relinked, again, so that a later loss is listed again. Run it
+  /// after every album of a run was read, never per album: a song that moves
+  /// with the same id leaves one album before it enters the other.
+  Future<void> listHiddenChosenSongs({
+    required int serverId,
+    required String? owner,
+  }) => transaction(() async {
+    await customUpdate(
+      'DELETE FROM library_recovery_review WHERE server_id = ? '
+      "AND entity_type = 'song' AND reason = 'missingFromCatalog' "
+      'AND old_id NOT IN '
+      '(SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
+      'OR is_provisional = 1)',
+      variables: [Variable<int>(serverId)],
+      updates: {libraryRecoveryReviewTable},
+      updateKind: UpdateKind.delete,
+    );
+    final chosen = await unlistedHiddenChosenSongIds(
+      serverId: serverId,
+      owner: owner,
+    );
     for (final ids in chunked(chosen.toList(growable: false), 500)) {
       await recordRecoveryReviewBatch(
         serverId: serverId,

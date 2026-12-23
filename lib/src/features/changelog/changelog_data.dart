@@ -226,7 +226,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Liked, rated and playlist songs that disappear from their album during a library check are now listed in Unavailable Items instead of vanishing without a word.',
+        'Liked and rated songs that disappear from their album during a library check are now listed in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
