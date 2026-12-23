@@ -3434,7 +3434,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<void> clearLibraryData() async {
     await transaction(() async {
       // Song deletion cascades to listening history and pending submissions too.
-      // Keep user-owned references while server metadata is re-fetched.
+      // Keep user-owned references while server metadata is re-fetched, and
+      // what waits in Unavailable Items: the server cannot give that back.
       await customUpdate(
         'DELETE FROM songs WHERE id NOT IN ($_localOnlyDownloadIds) '
         'AND id NOT IN '
@@ -3443,7 +3444,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1) '
         'AND id NOT IN (SELECT song_id FROM play_history) '
         'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
-        'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue)',
+        'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
+        'AND id NOT IN (SELECT old_id FROM library_recovery_review '
+        "WHERE entity_type = 'song' "
+        "AND disposition IN ('pending', 'keptForLater'))",
         updates: {songsTable},
         updateKind: UpdateKind.delete,
       );
@@ -3476,14 +3480,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       // but force server-observed parents through the normal metadata upsert.
       await customUpdate(
         'DELETE FROM albums WHERE id NOT IN '
-        '(SELECT album_id FROM songs WHERE album_id IS NOT NULL)',
+        '(SELECT album_id FROM songs WHERE album_id IS NOT NULL) '
+        'AND NOT ${_heldForReviewSql('album', 'albums')}',
         updates: {albumsTable},
         updateKind: UpdateKind.delete,
       );
       await customUpdate(
         'DELETE FROM artists WHERE id NOT IN ( '
         'SELECT artist_id FROM songs WHERE artist_id IS NOT NULL '
-        'UNION SELECT artist_id FROM albums WHERE artist_id IS NOT NULL)',
+        'UNION SELECT artist_id FROM albums WHERE artist_id IS NOT NULL) '
+        'AND NOT ${_heldForReviewSql('artist', 'artists')}',
         updates: {artistsTable},
         updateKind: UpdateKind.delete,
       );

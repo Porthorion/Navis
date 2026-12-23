@@ -1014,6 +1014,13 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         DELETE FROM songs
         WHERE is_provisional = 1
           AND starred IS NULL
+          -- A rated song waiting in Unavailable Items keeps its rating.
+          AND NOT EXISTS (
+            SELECT 1 FROM library_recovery_review r
+            WHERE r.entity_type = 'song' AND r.old_id = songs.id
+              AND r.disposition IN ('pending', 'keptForLater')
+              AND songs.user_rating > 0 AND songs.is_external = 0
+          )
           AND NOT EXISTS (
             SELECT 1 FROM cached_tracks c WHERE c.song_id = songs.id
           )

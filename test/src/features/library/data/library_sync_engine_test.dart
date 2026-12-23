@@ -261,7 +261,9 @@ void main() {
     );
 
     setUp(() {
-      database = NavisDatabase(NativeDatabase.memory());
+      database = NavisDatabase(
+        NativeDatabase.memory(setup: registerSearchFoldFunction),
+      );
       credentials = FakeSyncCredentialStore();
       serverConfigRepository = ServerConfigRepository(
         database,
@@ -3542,6 +3544,13 @@ void main() {
       await database.libraryDao.upsertArtists([
         ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
       ]);
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'album-live',
+          name: 'Unrelated',
+          songsHydrated: const Value(true),
+        ),
+      ]);
       if (liveBefore) {
         // A confirmed live album that only changes (song count) this run.
         await database.libraryDao.upsertAlbums([
@@ -3558,7 +3567,25 @@ void main() {
         ]);
       }
       api.artists.add(const Artist(id: 'artist-1', name: 'Artist'));
+      const unrelated = Album(
+        id: 'album-live',
+        name: 'Unrelated',
+        artistId: 'artist-1',
+        artist: 'Artist',
+        songCount: 1,
+      );
+      api.albumDetails['album-live'] = unrelated.copyWith(
+        songs: const [
+          Song(
+            id: 'song-live',
+            title: 'Unrelated',
+            albumId: 'album-live',
+            artistId: 'artist-1',
+          ),
+        ],
+      );
       api.fastPathPages[0] = const <Album>[
+        unrelated,
         Album(
           id: 'album-new',
           name: 'Retagged',
@@ -4333,6 +4360,363 @@ void main() {
       await sync(LibrarySyncPlanKind.fullRepair);
       expect(await reviewRows(), isEmpty);
     }, skip: !sqliteAvailable);
+
+    // #1485: a reset must not delete what waits in Unavailable Items.
+    group('a library reset', () {
+      test('does not move a held like to an album that coexisted', () async {
+        await foldedNamePromotion(liveBefore: true);
+        await database.libraryDao.clearLibraryData();
+        await sync(LibrarySyncPlanKind.fullRepair);
+        final held = await database.libraryDao.getAlbumById('album-old');
+        expect(held?.starred, isNotNull);
+        final reviews = await pendingRecoveryReviews(database, 1);
+        expect(reviews.single.oldId, 'album-old');
+        expect(
+          (await database.libraryDao.getAlbumById('album-new'))!.starred,
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+
+      final liked = DateTime.utc(2026, 9, 5);
+      const songMbid = '33333333-3333-4333-8333-333333333333';
+      const albumMbid = '11111111-1111-4111-8111-111111111111';
+      const artistMbid = '22222222-2222-4222-8222-222222222222';
+
+      // A song, an album and an artist all leave the server, each with the
+      // user's like or rating on it.
+      Future<void> vanish({
+        bool likedSong = true,
+        int? songRating,
+        Future<void> Function()? seedMore,
+      }) async {
+        await likedParentPromotion(
+          oldAlbumMbid: albumMbid,
+          oldArtistMbid: artistMbid,
+          likedArtist: true,
+          albumRating: 4,
+          newAlbum: unrelated,
+          seedExtra: () async {
+            await database.libraryDao.upsertSongs([
+              SongsTableCompanion.insert(
+                id: 'song-old',
+                title: 'Track',
+                recordingMbid: const Value(songMbid),
+                starred: Value(likedSong ? liked : null),
+                userRating: Value(songRating),
+              ),
+            ]);
+            await seedMore?.call();
+          },
+        );
+      }
+
+      Future<List<String>> openReviews() async => [
+        for (final row
+            in await database.select(database.libraryRecoveryReviewTable).get())
+          '${row.entityType} ${row.oldId} ${row.disposition}',
+      ]..sort();
+
+      Future<void> expectHeld([String disposition = 'pending']) async {
+        final song = await database.libraryDao.getSongById('song-old');
+        expect(song?.starred, isNotNull);
+        expect(song?.serverDeletedAt, isNotNull);
+        final album = await database.libraryDao.getAlbumById('album-old');
+        expect(album?.starred, isNotNull);
+        expect(album?.userRating, 4);
+        expect(
+          (await database.libraryDao.getArtistById('artist-old'))?.starred,
+          isNotNull,
+        );
+        expect(await openReviews(), [
+          'album album-old $disposition',
+          'artist artist-old $disposition',
+          'song song-old $disposition',
+        ]);
+      }
+
+      // Everything a normal screen lists, counts or finds.
+      Future<Map<String, Set<String>>> views() async {
+        final dao = database.libraryDao;
+        final counts = await dao.getCatalogCounts();
+        return {
+          'artists': {for (final a in await dao.watchArtists().first) a.id},
+          'likedArtists': {
+            for (final a in await dao.watchLikedArtists().first) a.id,
+          },
+          'albums': {for (final a in await dao.watchAllAlbums().first) a.id},
+          'likedAlbums': {
+            for (final a in await dao.watchLikedAlbums().first) a.id,
+          },
+          'likedSongs': {
+            for (final s in await dao.watchStarredSongs(limit: 50).first) s.id,
+          },
+          'songSearch': {
+            for (final s in await dao.searchSongsLocal('Track')) s.id,
+          },
+          'albumSearch': {
+            for (final a in await dao.searchAlbumsLocal('Retagged')) a.id,
+          },
+          'artistSearch': {
+            for (final a in await dao.searchArtistsLocal('Old')) a.id,
+          },
+          'counts': {
+            'artists ${counts.artists}',
+            'albums ${counts.albums}',
+            'songs ${counts.songs}',
+          },
+        };
+      }
+
+      Future<void> expectNothingNewShown(
+        Map<String, Set<String>> before,
+      ) async {
+        final after = await views();
+        expect(after['counts'], before['counts']);
+        for (final entry in after.entries) {
+          expect(
+            before[entry.key],
+            containsAll(entry.value),
+            reason: entry.key,
+          );
+        }
+      }
+
+      for (final disposition in ['pending', 'keptForLater']) {
+        test('keeps $disposition items through the rebuild', () async {
+          await vanish();
+          if (disposition == 'keptForLater') {
+            await database.librarySyncDao.keepAllPendingRecoveryReview(1);
+          }
+          await expectHeld(disposition);
+          final before = await views();
+
+          await database.libraryDao.clearLibraryData();
+          await sync(LibrarySyncPlanKind.fullRepair);
+
+          await expectHeld(disposition);
+          await expectNothingNewShown(before);
+        }, skip: !sqliteAvailable);
+      }
+
+      test('keeps a song held for its rating alone', () async {
+        await vanish(likedSong: false, songRating: 3);
+        await database.libraryDao.clearLibraryData();
+        await sync(LibrarySyncPlanKind.fullRepair);
+        await sync(LibrarySyncPlanKind.deltaReconcile);
+        expect(
+          (await database.libraryDao.getSongById('song-old'))?.userRating,
+          3,
+        );
+        expect(await openReviews(), contains('song song-old pending'));
+      }, skip: !sqliteAvailable);
+
+      test('changes nothing more on later syncs', () async {
+        await vanish();
+        // An ambiguous match is listed under the live song it could not take.
+        await database.librarySyncDao.recordRecoveryReview(
+          serverId: 1,
+          entityType: 'song',
+          oldId: 'song-fill-1',
+          reason: 'ambiguousMatch',
+        );
+        final before = await views();
+        await database.libraryDao.clearLibraryData();
+        await sync(LibrarySyncPlanKind.fullRepair);
+        for (final kind in [
+          LibrarySyncPlanKind.deltaReconcile,
+          LibrarySyncPlanKind.fullRepair,
+          LibrarySyncPlanKind.deltaReconcile,
+        ]) {
+          await sync(kind);
+          final song = await database.libraryDao.getSongById('song-old');
+          expect(song?.starred, isNotNull);
+          expect(
+            (await database.libraryDao.getAlbumById('album-old'))?.userRating,
+            4,
+          );
+          expect(
+            (await database.libraryDao.getArtistById('artist-old'))?.starred,
+            isNotNull,
+          );
+          await expectNothingNewShown(before);
+        }
+        expect(
+          (await database.librarySyncDao.getOrCreateState(1))
+              .deletionCandidateCount,
+          anyOf(isNull, 0),
+        );
+        final filler = await database.libraryDao.getSongById('song-fill-1');
+        expect(filler?.isProvisional, isFalse);
+        expect(filler?.serverDeletedAt, isNull);
+        expect(await openReviews(), contains('song song-old pending'));
+      }, skip: !sqliteAvailable);
+
+      test('lets an item return under the same id', () async {
+        await vanish();
+        await database.libraryDao.clearLibraryData();
+        serve(
+          oldAgain.copyWith(
+            starred: liked,
+            songs: [oldAgain.songs.single.copyWith(starred: liked)],
+          ),
+        );
+        api.artists.add(
+          Artist(id: 'artist-old', name: 'Old Artist', starred: liked),
+        );
+        await sync(LibrarySyncPlanKind.fullRepair);
+
+        final song = await database.libraryDao.getSongById('song-old');
+        expect(song?.serverDeletedAt, isNull);
+        expect(song?.isProvisional, isFalse);
+        expect(song?.starred, isNotNull);
+        final album = await database.libraryDao.getAlbumById('album-old');
+        expect(album?.isProvisional, isFalse);
+        expect(album?.starred, isNotNull);
+        final artist = await database.libraryDao.getArtistById('artist-old');
+        expect(artist?.isProvisional, isFalse);
+        expect(artist?.starred, isNotNull);
+        expect(await openReviews(), isEmpty);
+        expect(
+          await database.libraryDao.searchSongsLocal('Track'),
+          hasLength(1),
+        );
+      }, skip: !sqliteAvailable);
+
+      test('moves the like when an item returns under a new id', () async {
+        await vanish();
+        await database.libraryDao.clearLibraryData();
+        serve(
+          renamedFolder.copyWith(
+            musicBrainzId: albumMbid,
+            songs: [
+              renamedFolder.songs.single.copyWith(musicBrainzId: songMbid),
+            ],
+          ),
+        );
+        api.artists.add(
+          const Artist(
+            id: 'artist-new',
+            name: 'Old Artist',
+            musicBrainzId: artistMbid,
+          ),
+        );
+        await sync(LibrarySyncPlanKind.fullRepair);
+
+        expect(await database.libraryDao.getSongById('song-old'), isNull);
+        expect(await database.libraryDao.getAlbumById('album-old'), isNull);
+        expect(await database.libraryDao.getArtistById('artist-old'), isNull);
+        expect(
+          (await database.libraryDao.getSongById('song-new'))?.starred,
+          isNotNull,
+        );
+        expect(
+          (await database.libraryDao.getAlbumById('album-new'))?.starred,
+          isNotNull,
+        );
+        expect(
+          (await database.libraryDao.getArtistById('artist-new'))?.starred,
+          isNotNull,
+        );
+        expect(await queuedRatings(), ['album-new 4']);
+        expect(await openReviews(), isEmpty);
+      }, skip: !sqliteAvailable);
+
+      // The playlist was last read with the gone song between two others.
+      for (final reset in [false, true]) {
+        test('an own server playlist ends up the same '
+            '${reset ? 'with' : 'without'} a reset', () async {
+          await vanish();
+          await database.playlistDao.upsertPlaylists([
+            PlaylistsTableCompanion.insert(
+              id: 'pl',
+              name: 'Mine',
+              owner: const Value('alice'),
+              songCount: const Value(3),
+            ),
+          ]);
+          await database.playlistDao.replacePlaylistSongs('pl', [
+            for (final (i, id) in [
+              'song-fill-1',
+              'song-old',
+              'song-fill-2',
+            ].indexed)
+              PlaylistSongsTableCompanion.insert(
+                playlistId: 'pl',
+                songId: id,
+                sortOrder: i,
+              ),
+          ]);
+          Future<List<String>> entries() async => [
+            for (final row in await (database.select(
+              database.playlistSongsTable,
+            )..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])).get())
+              '${row.sortOrder} ${row.songId}',
+          ];
+
+          if (reset) {
+            await database.libraryDao.clearLibraryData();
+            // Until the playlist is read again, the gone song keeps its place.
+            expect(await entries(), ['1 song-old']);
+          }
+
+          // The server has dropped the gone song from it by now.
+          final served = Playlist(
+            id: 'pl',
+            name: 'Mine',
+            owner: 'alice',
+            songCount: 2,
+            entries: [
+              for (final n in [1, 2])
+                api.albumDetails['album-fill-$n']!.songs.single,
+            ],
+          );
+          api.playlists = [served.copyWith(entries: const [])];
+          api.playlistDetails['pl'] = served;
+          await sync(LibrarySyncPlanKind.fullRepair);
+          await engine.hydratePlaylist('pl');
+
+          expect(await entries(), ['0 song-fill-1', '1 song-fill-2']);
+          expect(
+            (await database.libraryDao.getSongById('song-old'))?.starred,
+            isNotNull,
+          );
+        }, skip: !sqliteAvailable);
+      }
+
+      // A playlist header with no song count is never re-read.
+      test('keeps a gone song in an own server playlist', () async {
+        const playlist = Playlist(id: 'pl', name: 'Mine', owner: 'alice');
+        api.playlists = [playlist];
+        api.playlistDetails['pl'] = playlist;
+        await vanish();
+        await database.playlistDao.upsertPlaylists([
+          PlaylistsTableCompanion.insert(
+            id: 'pl',
+            name: 'Mine',
+            owner: const Value('alice'),
+          ),
+        ]);
+        await database.playlistDao.replacePlaylistSongs('pl', [
+          PlaylistSongsTableCompanion.insert(
+            playlistId: 'pl',
+            songId: 'song-old',
+            sortOrder: 0,
+          ),
+        ]);
+        Future<List<String>> entries() async => [
+          for (final row
+              in await database.select(database.playlistSongsTable).get())
+            '${row.sortOrder} ${row.songId}',
+        ];
+        await sync(LibrarySyncPlanKind.fullRepair);
+        final withoutReset = await entries();
+        expect(withoutReset, ['0 song-old']);
+
+        await database.libraryDao.clearLibraryData();
+        await sync(LibrarySyncPlanKind.fullRepair);
+        expect(await entries(), withoutReset);
+      }, skip: !sqliteAvailable);
+    });
 
     // #1454: songs keep their id while their album or artist gets a new one.
     group('relinking moved parents (incremental)', () {

@@ -10304,7 +10304,8 @@ contract.
   `foldedName` (last tier, before `missingFromCatalog`) matches an old album
   that has no provisional songs left (it survives only through album-level
   user data) to a candidate that was not a live album before this promotion
-  (the engine passes `newAlbumIds`) when folded name and folded artist are
+  (the engine passes `newAlbumIds`, empty when there were no live albums at
+  all, as after a library reset) when folded name and folded artist are
   equal and non-empty, and either both years are known and equal or a year is
   missing and the song counts are equal and known (0 counts as missing). A
   differing year or two different release MBIDs vetoes the match. Uniqueness is
@@ -10368,8 +10369,13 @@ contract.
   album or artist that is starred, so an external liked album is no longer
   collected while it is liked, and a library album rated above 0 while its
   review is pending or kept for later, or one while its like or rating is
-  still queued. A library reset or minor app update still removes a held album
-  without songs (#1485).
+  still queued. A library reset or minor app update (`clearLibraryData`) keeps
+  every song, album and artist with a pending or kept-for-later review, with
+  its like, rating and own-playlist entries, and leaves the review rows as they
+  are; the clean-up spares a held rated song the same way it does an album.
+  The sign-out wipe (`ServerDataResetService`) still removes the library.
+  The rebuild after a reset has no live albums to compare with, so it moves no
+  held album by `foldedName`: the entry stays in Unavailable Items.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
