@@ -8398,6 +8398,78 @@ void main() {
     );
 
     test(
+      'a newer album moves its pending artist to the front of the tail',
+      () async {
+        await saveSession(
+          lastSynced: DateTime.now().subtract(const Duration(hours: 2)),
+          lastFullSyncedAt: DateTime.now(),
+        );
+        final artists = List<Artist>.generate(100, (index) {
+          final id = 'artist-${index.toString().padLeft(3, '0')}';
+          return Artist(id: id, name: id);
+        });
+        for (final artist in artists) {
+          api.artistDetails[artist.id] = artist;
+        }
+        api.indexes = Indexes(
+          lastModified: DateTime.utc(2026, 2, 1),
+          indexes: <IndexesIndex>[IndexesIndex(name: 'A', artists: artists)],
+        );
+        List<String> requestedArtists() => api.calls
+            .where((call) => call.startsWith('getArtist:'))
+            .map((call) => call.substring('getArtist:'.length))
+            .toList();
+
+        final first = await engine.executeSyncPlan(
+          syncPlanForTest(LibrarySyncPlanKind.deltaReconcile),
+        );
+        expect(first.remainingVerificationCount, 52);
+        final verified = requestedArtists();
+
+        const album = Album(
+          id: 'album-late',
+          name: 'Late Album',
+          artistId: 'artist-099',
+          artist: 'artist-099',
+        );
+        // This one's artist is verified already and must not block the other.
+        const verifiedAlbum = Album(
+          id: 'album-verified',
+          name: 'Verified Album',
+          artistId: 'artist-000',
+          artist: 'artist-000',
+        );
+        api.fastPathPages[0] = const <Album>[verifiedAlbum, album];
+        api.albumDetails[verifiedAlbum.id] = verifiedAlbum;
+        api.artistDetails['artist-099'] = const Artist(
+          id: 'artist-099',
+          name: 'artist-099',
+          albums: <Album>[album],
+        );
+        api.albumDetails[album.id] = album;
+
+        var next = first;
+        String? firstPrioritised;
+        do {
+          api.calls.clear();
+          next = await engine.executeSyncPlan(
+            syncPlanForTest(
+              LibrarySyncPlanKind.deltaReconcile,
+              intent: SyncRunIntent.automaticCatalogCheck,
+            ),
+          );
+          expect(next.status, LibrarySyncStatus.succeeded);
+          firstPrioritised ??= requestedArtists().first;
+          verified.addAll(requestedArtists());
+        } while (next.remainingVerificationCount > 0);
+
+        expect(firstPrioritised, 'artist-099');
+        expect(verified..sort(), artists.map((artist) => artist.id).toList());
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
       'failed artist stays pending without advancing server cursor',
       () async {
         final previousLastSynced = DateTime.now().subtract(

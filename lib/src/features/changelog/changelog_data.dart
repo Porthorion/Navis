@@ -205,6 +205,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A library check no longer fails when a new or changed album belongs to an artist that was still waiting to be checked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
