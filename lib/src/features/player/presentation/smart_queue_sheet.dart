@@ -144,7 +144,7 @@ Future<void> _togglePreferredMixMode({
 
   instantMix.deactivate();
   if (sameVibesState.active) {
-    sameVibes.deactivate();
+    sameVibes.stopByHand();
     return;
   }
   await sameVibes.activate(seedSongId);

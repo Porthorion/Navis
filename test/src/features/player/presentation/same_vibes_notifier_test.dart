@@ -17,9 +17,11 @@ import 'package:navis/src/features/player/domain/same_vibes_state.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/recommendation_session_coordinator.dart';
 import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
+import 'package:navis/src/features/player/presentation/smart_queue_sheet.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/recommendation_test_harness.dart';
+import '../../../../helpers/test_database.dart';
 
 class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
 
@@ -164,6 +166,8 @@ class _LiveRig {
     List<bool> appendInserts = const <bool>[],
     Map<int, Completer<void>> appendGates = const <int, Completer<void>>{},
     this.initialQueue = const <String>['seed'],
+    // The player's mix button reads the mix choice from the stored settings.
+    bool storedSettings = false,
   }) : answers = answers ?? [_liveTracks('ABCDEFGHIJ')] {
     final first = this.answers.first;
     final gated = {
@@ -235,8 +239,11 @@ class _LiveRig {
         cancelToken: any(named: 'cancelToken'),
       ),
     ).thenAnswer((_) async => await fill?.call() ?? const <Song>[]);
+    final database = storedSettings ? createTestDatabase() : null;
+    if (database != null) addTearDown(database.close);
     container = createRecommendationContainer(
       overrides: [
+        if (database != null) ...withTestDatabase(database),
         sameVibesProvider.overrideWith(() => SameVibesNotifier(now: () => now)),
         queueProvider.overrideWith(
           () => _ScriptedQueue(
@@ -4996,6 +5003,61 @@ void main() {
           expect(quietStops, [quiet]);
         },
       );
+    }
+
+    // The button is lit while a tap's mix still loads (#1035).
+    for (final (phase, rig) in <(String, _LiveRig Function(Completer<bool>))>[
+      (
+        'the lookup',
+        (seed) => _LiveRig(seedGates: {'seed': seed}, storedSettings: true),
+      ),
+      ('streaming', (_) => _LiveRig(gateFrom: 2, storedSettings: true)),
+    ]) {
+      for (final (end, quiet) in <(String, bool)>[
+        ('toggle', false),
+        ('button', false),
+        ('replace', true),
+        ('tap', true),
+      ]) {
+        test('a tap\'s mix ended during $phase by $end', () async {
+          final seed = Completer<bool>();
+          final live = rig(seed);
+          final notifier = live.container.read(sameVibesProvider.notifier);
+          final quietStops = <bool>[];
+          live.container.listen(sameVibesProvider, (previous, next) {
+            if ((previous?.active ?? false) && !next.active) {
+              quietStops.add(notifier.quietStop);
+            }
+          });
+          live.emit(<String>['seed'], 'seed');
+          final run = notifier.activate('seed', automatic: true);
+          await live.reachGate();
+          expect(live.state.active, isTrue);
+
+          Future<void>? next;
+          switch (end) {
+            case 'toggle':
+              await notifier.toggle('seed');
+            case 'button':
+              await togglePreferredMixModeFromContainer(
+                live.container,
+                seedSongId: 'seed',
+              );
+            case 'replace':
+              live.container
+                  .read(regularQueueReplacementEpochProvider.notifier)
+                  .bump();
+            default:
+              next = notifier.activate('other', automatic: true);
+          }
+          expect(quietStops, [quiet]);
+
+          seed.complete(true);
+          live.gate.complete();
+          await run;
+          await next;
+        });
+      }
     }
 
     group('a mix started by a Search tap fails quietly (#1035)', () {

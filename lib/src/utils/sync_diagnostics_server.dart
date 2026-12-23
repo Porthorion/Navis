@@ -372,7 +372,7 @@ class SyncDiagnosticsServer {
           return;
         }
         _container.read(instantMixProvider.notifier).deactivate();
-        _container.read(sameVibesProvider.notifier).deactivate();
+        _container.read(sameVibesProvider.notifier).stopByHand();
         _container.read(personalRadioProvider.notifier).stop();
         await _respond(request, HttpStatus.ok, _mixStatusJson());
         return;

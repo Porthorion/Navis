@@ -76,7 +76,7 @@ no library copy. A start like this fails quietly: the song plays on alone, the
 mix is off and no notice shows; a mix started by hand still reports. A
 successful one shows no "started" notice either, and no "stopped" notice when
 another queue replaces it (`SameVibesNotifier.quietStop`); stopping it by hand
-is announced. It only
+is announced, also while it still loads. It only
 appends: what was queued, removed or skipped to while the similar songs loaded
 stays as it is, an edit still running is not cancelled, and Repeat and Shuffle
 keep their setting. Storage:

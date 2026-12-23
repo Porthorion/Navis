@@ -171,7 +171,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
 
   /// Whether this state change gets no "started" or "stopped" notice: a mix
   /// started by itself that is still starting, or that ends because its queue
-  /// was replaced (#1035). Stopping it by hand is announced as usual.
+  /// was replaced (#1035). [stopByHand] ends both.
   bool get quietStop =>
       _quietStart ||
       (_automaticEpoch != null &&
@@ -319,9 +319,17 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     _quietStart = false;
   }
 
+  /// The user stops the mix: always announced, also while a start the app
+  /// made by itself is still loading (#1035).
+  void stopByHand() {
+    _quietStart = false;
+    _automaticEpoch = null;
+    deactivate();
+  }
+
   Future<void> toggle(String? currentSongId) async {
     if (state.active) {
-      deactivate();
+      stopByHand();
     } else if (currentSongId != null && currentSongId.trim().isNotEmpty) {
       await activate(currentSongId.trim());
     }
