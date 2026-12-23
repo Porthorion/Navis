@@ -77,7 +77,9 @@ void main() {
         }),
       ),
     );
-    return (await repo.getActiveServer())!.id!;
+    final id = (await repo.getActiveServer())!.id!;
+    await serveReconciledScan(db, id, [api]);
+    return id;
   }
 
   Future<void> seed() async {
@@ -1836,6 +1838,121 @@ void main() {
     },
   );
 
+  // #1479: servers that answer getScanStatus without a lastScan.
+  group('without a scan time', () {
+    const idle = ScanStatus(scanning: false, count: 2);
+    const repair = LibrarySyncRequest(
+      origin: SyncRunOrigin.settingsRepair,
+      intent: SyncRunIntent.repairLibrary,
+    );
+    late DateTime clock;
+
+    setUp(() async {
+      clock = DateTime.now();
+      await session();
+      await seed();
+      await db.delete(db.libraryScanObservationTable).go();
+      api.scanStatus = idle;
+      engine = serialDriftEngine(
+        api: api,
+        database: db,
+        repository: repo,
+        networkType: NetworkType.wifi,
+        fastPathPageSize: 2,
+      );
+      coordinator = AdaptiveLibrarySyncCoordinator(
+        executor: engine,
+        database: db,
+        serverConfigRepository: repo,
+        networkType: NetworkType.wifi,
+        staleAfter: const Duration(hours: 1),
+        readHasActivePlayback: () => false,
+        now: () => clock,
+      );
+    });
+
+    test('a manual retry after a failed snapshot finds a new album', () async {
+      Album extra(String id) =>
+          Album(id: id, name: id, artistId: 'ar', artist: 'Artist');
+      void serve(String id) => api.albumDetails[id] = extra(id).copyWith(
+        songs: [Song(id: 's-$id', title: id, albumId: id, artistId: 'ar')],
+      );
+      serve('b');
+      api.fastPathPages[0] = [album, extra('b')];
+      await coordinator.requestSync(repair);
+
+      serve('g');
+      api.fastPathPages[2] = [extra('g')];
+      api.newestPages[0] = [extra('g'), album];
+      api.artistDetails['ar'] = api.artistDetails['ar']!.copyWith(
+        albums: [album, extra('b'), extra('g')],
+      );
+      api.fastPathErrors[2] = const SubsonicGenericException(
+        code: 500,
+        message: 'broken page',
+      );
+      final first = await coordinator.requestSync(
+        const LibrarySyncRequest.checkForUpdates(),
+      );
+      expect(first.planKind, LibrarySyncPlanKind.catalogSnapshot);
+      expect(first.status, LibrarySyncStatus.failed);
+
+      clock = clock.add(const Duration(minutes: 1));
+      final second = await coordinator.requestSync(
+        const LibrarySyncRequest.checkForUpdates(),
+      );
+
+      expect(second.planKind, LibrarySyncPlanKind.deltaReconcile);
+      expect(await db.libraryDao.getAlbumById('g'), isNotNull);
+    });
+
+    test('a published Repair is the daily snapshot', () async {
+      await coordinator.requestSync(repair);
+      final id = (await repo.getActiveServer())!.id!;
+      expect(
+        (await db.librarySyncDao.getOrCreateState(id)).candidateStatus,
+        isNot('collecting'),
+      );
+      api.calls.clear();
+
+      for (var pass = 0; pass < 3; pass++) {
+        clock = clock.add(const Duration(hours: 2));
+        final check = await coordinator.requestSync(
+          const LibrarySyncRequest.automatic(),
+        );
+        expect(check.planKind, isNot(LibrarySyncPlanKind.catalogSnapshot));
+      }
+      expect(api.calls.where((c) => c.startsWith('getAlbumListPage')), isEmpty);
+
+      clock = clock.add(const Duration(hours: 19));
+      final next = await coordinator.requestSync(
+        const LibrarySyncRequest.automatic(),
+      );
+      expect(next.planKind, LibrarySyncPlanKind.catalogSnapshot);
+    });
+
+    test('a Repair deferred by a scan is not the daily snapshot', () async {
+      api.scanStatusQueue.addAll(const [
+        idle,
+        ScanStatus(scanning: true, count: 2),
+      ]);
+      await coordinator.requestSync(repair);
+      expect(
+        (await db.librarySyncDao.getOrCreateState(
+          (await repo.getActiveServer())!.id!,
+        )).candidateStatus,
+        'collecting',
+      );
+
+      clock = clock.add(const Duration(hours: 2));
+      final check = await coordinator.requestSync(
+        const LibrarySyncRequest.automatic(),
+      );
+
+      expect(check.planKind, LibrarySyncPlanKind.catalogSnapshot);
+    });
+  });
+
   group('worker hand-off', () {
     const albumIds = ['a', 'b', 'c', 'd', 'e', 'f'];
     const pageOffsets = [0, 2, 4, 6];
@@ -1956,6 +2073,7 @@ void main() {
       apiF = FakeLibrarySyncApi();
       serve(apiW);
       serve(apiF);
+      await serveReconciledScan(db, serverId, [apiW, apiF]);
       engineW = newEngine(apiW);
       engineF = newEngine(apiF);
       worker = newWorker(engineW);
@@ -2227,7 +2345,7 @@ void main() {
       final gate = Completer<void>();
       apiW.onGetScanStatus = () async {
         if (++scanCalls == 2) await gate.future;
-        return null;
+        return apiW.scanStatus;
       };
       final w = startWorker();
       await until(() => scanCalls >= 2, 'worker at the promotion scan check');
@@ -2364,6 +2482,42 @@ void main() {
       // The foreground ran its own plan and fetched no catalog pages.
       expect(pages(apiF), {0: 0, 2: 0, 4: 0, 6: 0});
       expect(fetches(apiF), only({}));
+    });
+
+    test('19t a check right after a worker snapshot walks once more without a scan time', () async {
+      await db.delete(db.libraryScanObservationTable).go();
+      apiW.scanStatus = apiF.scanStatus = const ScanStatus(
+        scanning: false,
+        count: 6,
+      );
+      await warmUp();
+      final workerResult = await startWorker();
+      expect(workerResult.status, LibrarySyncStatus.succeeded);
+      expect(await db.librarySyncDao.getExecutionLease(serverId), isNull);
+      // The worker's promotion is committed and only its lease release is
+      // pending: nothing is running, but the lease is still live.
+      await db.librarySyncDao.acquireExecutionLease(
+        serverId: serverId,
+        ownerToken: 'finishing-worker',
+        ownerKind: 'androidWorker',
+        now: DateTime.now(),
+        ttl: const Duration(minutes: 10),
+      );
+
+      final f = await fg.requestSync(check);
+
+      await expectHandedOff(
+        f,
+        workerResult,
+        workerMayFinish: true,
+        leaseLost: 0,
+        generationAdvance: 2,
+      );
+      expect(pages(apiW), {0: 1, 2: 1, 4: 1, 6: 1});
+      expect(fetches(apiW), only({for (final id in albumIds) id: 1}));
+      // The foreground ran its own plan and walked the catalog once more.
+      expect(pages(apiF), {0: 1, 2: 1, 4: 1, 6: 1});
+      expect(fetches(apiF), only({for (final id in albumIds) id: 1}));
     });
 
     test('20 the heartbeat stops a worker whose lease was taken', () async {

@@ -46,7 +46,8 @@ class _ProbeLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   @override
-  Future<void> observeServerScan(int serverId) async {}
+  Future<TokenlessScan> observeServerScan(int serverId) async =>
+      TokenlessScan.none;
 
   @override
   Future<LibrarySyncState> executeSyncPlan(

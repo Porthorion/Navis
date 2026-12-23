@@ -223,6 +223,10 @@ const List<ChangelogVersion> changelogs = [
         platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
       ),
       ChangelogEntry(
+        'On servers that do not say when they last scanned, Check for updates now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'With ReplayGain on, changing the volume while the next song is still loading no longer makes the playing song jump to the next song\'s level.',
         type: ChangelogEntryType.fix,
       ),

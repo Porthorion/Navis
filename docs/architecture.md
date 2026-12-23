@@ -10202,7 +10202,8 @@ contract.
   automatic pass runs it at most once per 24 hours from the previous attempt
   (the work row's last transition; a clock that moved back counts as due), and
   a failed snapshot retries automatically at most once per 24 hours too, while
-  a manual check retries it at once. A failed or incomplete rescan snapshot is
+  a manual check retries it at once
+  (except on a server without a scan time, below). A failed or incomplete rescan snapshot is
   not a successful check and leaves the failure circuit alone. While a
   large-deletion candidate waits for confirmation no new snapshot is queued, so
   the retag in that candidate waits with the deletions. Installing the update
@@ -10211,7 +10212,35 @@ contract.
   `lastScan` records no token, and one without the endpoint is recorded once as
   unsupported; both keep the album verification rotation (16 albums per pass,
   7 days), and the one-request observation still runs before each eligible
-  manual or due automatic pass. Collection reads the token before it starts
+  manual or due automatic pass. Neither can say that the server rescanned, so
+  they get the same snapshot without a token: on every manual check, and, only
+  while the status reads idle, on a due automatic pass at most once per 24
+  hours. So every manual check there walks the whole catalog (without a usable
+  bulk song index, one request per album), and a manual check pressed while an
+  automatic snapshot runs starts a second walk after it. Two exceptions. After
+  a failed snapshot, a manual check inside its retry backoff runs the
+  incremental check instead, so a walk that keeps failing does not hide new
+  albums; checks spaced wider than the backoff try the walk again and fail. A
+  completed Repair Library that published its catalog counts towards the 24
+  hour limit; one that a scan deferred does not, and a snapshot already queued
+  before the Repair still runs once. A walk over one run budget continues on the following passes until it
+  finishes; the daily limit applies from there. Without any scan status a
+  running scan cannot be seen, so an automatic pass never queues it there,
+  though it does finish one that a manual check started (large removals are
+  still held, likes kept). The observation
+  answers which case it is (`TokenlessScan`), from the current read, so a
+  server that stops sending `lastScan` still gets the daily snapshot. Its work
+  row carries the stored token, or `tokenless`, as `evidenceVersion`: the same
+  metered rule applies, and a server that alternates between sending and
+  omitting `lastScan` does not change it. Without a token two idle reads whose
+  item `count` differs are a scan too. An interrupted scan snapshot without a
+  token resumes like any other candidate (24 hours from `candidateStartedAt`);
+  equal album pages can hide renamed song files, so a stale one may promote old
+  song ids, which the next snapshot repairs. When a scan defers the promotion
+  of a snapshot whose collection read idle without a token (a changed `count`,
+  or a scan running at the end), its pages are stored under the `scanning`
+  sentinel and collected again; Repair Library and first setup resume theirs,
+  and so does a snapshot that picks up a deferred Repair's candidate. Collection reads the token before it starts
   and promotion re-observes it: if a scan landed mid-collection the promotion
   waits, the ledger records `scanChangedDuringCollection` (with a per-server
   deferral streak in `libraryScanDeferralStreak`), and the candidate, stored
@@ -10227,7 +10256,17 @@ contract.
   (Subsonic code 0, 40 or 50, HTTP 404 or 501) reads as an unsupported endpoint like a
   missing one, so such a server promotes on every run (HTTP 429 and other 5xx
   stay unreadable, token or not, since a busy server mid-scan answers them); an
-  unsupported endpoint at both never blocks. Unreadable deferrals record
+  unsupported endpoint at both never blocks. The exception to both is the queued
+  automatic snapshot without a token: one that read idle without a token at
+  collection waits on any other end read, whatever the server sent before, and
+  on a server that never named a scan any other read at collection stops it
+  before a page is requested. (A server that once sent `lastScan` and whose
+  status cannot be read at either end follows the unreadable rule below, so its
+  third try promotes; large removals are held there too.) It waits
+  (`scanStatusNotIdle`) in its own streak (`libraryScanNotIdleStreak`), which
+  releases nothing and leaves the scan-churn streak alone; the longer of the two
+  streaks sets the backoff, then once a day. A run that began with a token
+  keeps the rules above. Unreadable deferrals record
   `scanStatusUnreadable` and count in their own streak
   (`libraryScanUnreadableStreak`), which leaves the scan-churn streak and the
   coordinator backoff alone. At the third one a final status read decides: a

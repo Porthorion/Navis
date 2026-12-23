@@ -228,13 +228,18 @@ bool scanSnapshotAttemptStale(LibrarySyncWorkTableData work, DateTime now) {
 /// Whether a completed server scan has not yet been reconciled by a promoted
 /// catalog snapshot and a new snapshot may start now.
 ///
-/// A scan in progress records no token and so is never pending.
+/// A scan in progress records no token and so is never pending. A [tokenless]
+/// read has no scan to reconcile: only the snapshot work row decides.
 bool scanSnapshotDue({
   required LibraryScanObservationTableData? observation,
   required LibrarySyncWorkTableData? work,
   required DateTime now,
   required bool manual,
+  bool tokenless = false,
 }) {
+  if (tokenless) {
+    return scanSnapshotWorkDue(work: work, now: now, manual: manual);
+  }
   final token = observation?.observedToken;
   return observation != null &&
       observation.scanSupported &&

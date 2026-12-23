@@ -262,6 +262,34 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  test('the read says when a server names no completed scan', () async {
+    Future<TokenlessScan> read(ScanStatus? status) {
+      api.scanStatus = status;
+      return engine.observeServerScan(serverId);
+    }
+
+    const idle = ScanStatus(scanning: false, count: 12);
+    // The server had a token before and stopped sending it.
+    expect(await read(idle), TokenlessScan.idle);
+    expect(
+      await read(ScanStatus(scanning: false, lastScan: scan1)),
+      TokenlessScan.none,
+    );
+    expect(
+      await read(const ScanStatus(scanning: true, count: 12)),
+      TokenlessScan.none,
+    );
+    // A missing endpoint after a token may be a restarting proxy.
+    expect(await read(null), TokenlessScan.none);
+    api.onGetScanStatus = () async => throw StateError('network down');
+    expect(await engine.observeServerScan(serverId), TokenlessScan.none);
+    api.onGetScanStatus = null;
+
+    await database.delete(database.libraryScanObservationTable).go();
+    expect(await read(idle), TokenlessScan.idle);
+    expect(await read(null), TokenlessScan.unsupported);
+  }, skip: !sqliteAvailable);
+
   test('E3: a running scan records no token and nothing is thrown', () async {
     api.scanStatus = const ScanStatus(scanning: true, count: 12);
     await engine.observeServerScan(serverId);
