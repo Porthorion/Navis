@@ -78,6 +78,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// lowered to the entry the player is on: the old queue can move by itself.
   Future<void> _writeActiveVolume() {
     if (_warmMuted) return _player.setVolume(0);
+    // While a queue reload loads, the player's early index and the loading
+    // state of a newer command both name the wrong song.
+    final reloading = _reloadingItem;
+    if (reloading != null) {
+      return _player.setVolume(_replayGainVolumeFor(reloading));
+    }
     if (_loadNotLanded) {
       final sounding = _nativeItemAt(_player.currentIndex);
       if (sounding != null) _lowerHeldGain(sounding);
@@ -100,7 +106,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _heldGain = math.min(_heldGain, _replayGainFactorFor(item));
 
   /// Best-effort level for a source swap that gets no write of its own: a
-  /// superseded load, or a queue reload while a pick waits.
+  /// superseded load.
   Future<void> _levelSupersededSource() async {
     if (_disposeHandlerStarted) return;
     try {
@@ -864,21 +870,28 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ..clear()
         ..addAll(prepared.map((item) => item.mediaItem));
       _deferredTail.insertAll(0, beyond.map(_deferredEntryForItem));
-      // The song this player will hold can sound before its level is written.
-      _lowerHeldGain(_queueItems[landed]);
-      await _player
-          .setAudioSources(
-            prepared.map((item) => item.audioSource).toList(growable: false),
-            initialIndex: landed,
-            initialPosition: offsets[current] == null
-                ? Duration.zero
-                : capture.position,
-          )
-          .timeout(_playerLoadTimeout);
+      // The gain of the song this player will hold, before it can sound. No
+      // write after the load: a seek made during a failing jump would time
+      // out in that gap and reload the wrong song. A write that fails or
+      // hangs skips the load.
+      _reloadingItem = _queueItems[landed];
+      _lowerHeldGain(_reloadingItem);
+      try {
+        await _writeActiveVolume().timeout(_playerResetTimeout);
+        await _player
+            .setAudioSources(
+              prepared.map((item) => item.audioSource).toList(growable: false),
+              initialIndex: landed,
+              initialPosition: offsets[current] == null
+                  ? Duration.zero
+                  : capture.position,
+            )
+            .timeout(_playerLoadTimeout);
+      } finally {
+        _reloadingItem = null;
+      }
       _observeLockCacheForPrepared(prepared);
       _setCurrentMediaItem(_queueItems[landed]);
-      // A waiting pick keeps the metadata write above from levelling it.
-      await _levelSupersededSource();
       _reportDroppedSongs(dropped, QueueDropReason.rebuild);
       if (dropped.isNotEmpty) {
         AppLogger.warning(
@@ -2541,7 +2554,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           startIndex,
           canonicalSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: expandMatchFlows,
         inPlayOrder: inPlayOrder,
         originalOrder: originalOrder
@@ -2568,7 +2581,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           expansion.startIndex,
           expandedSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: false,
         inPlayOrder: inPlayOrder,
         originalOrder: originalOrder,

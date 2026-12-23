@@ -552,6 +552,8 @@ class NavisAudioHandler extends BaseAudioHandler
   // The published current song is the provisional target, which a reload after
   // a native timeout in the swap must not follow (the navigation seeks).
   String? _sidecarSwapPlayingId;
+  // The song a queue reload is loading: volume writes level this one.
+  MediaItem? _reloadingItem;
   Timer? _positionPersistTimer;
   late final Future<void> _ready;
   late final Future<void> _startupQueueRestore;
