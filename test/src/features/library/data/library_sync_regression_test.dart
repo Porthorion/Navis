@@ -1906,6 +1906,31 @@ void main() {
       expect(await db.libraryDao.getAlbumById('g'), isNotNull);
     });
 
+    test('a published Repair is the daily snapshot', () async {
+      await coordinator.requestSync(repair);
+      final id = (await repo.getActiveServer())!.id!;
+      expect(
+        (await db.librarySyncDao.getOrCreateState(id)).candidateStatus,
+        isNot('collecting'),
+      );
+      api.calls.clear();
+
+      for (var pass = 0; pass < 3; pass++) {
+        clock = clock.add(const Duration(hours: 2));
+        final check = await coordinator.requestSync(
+          const LibrarySyncRequest.automatic(),
+        );
+        expect(check.planKind, isNot(LibrarySyncPlanKind.catalogSnapshot));
+      }
+      expect(api.calls.where((c) => c.startsWith('getAlbumListPage')), isEmpty);
+
+      clock = clock.add(const Duration(hours: 19));
+      final next = await coordinator.requestSync(
+        const LibrarySyncRequest.automatic(),
+      );
+      expect(next.planKind, LibrarySyncPlanKind.catalogSnapshot);
+    });
+
     test('a Repair deferred by a scan is not the daily snapshot', () async {
       api.scanStatusQueue.addAll(const [
         idle,
