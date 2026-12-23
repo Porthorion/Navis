@@ -1719,6 +1719,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
     try {
       _ensureBackgroundWorkAllowed();
+      await _database.librarySyncDao.dropRecoveredSongEntries(serverConfig.id!);
       if (pendingHydrationCount > 0 &&
           verificationContinuation &&
           pendingArtistVerificationCount == 0) {
@@ -1764,6 +1765,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       if (state.mode != LibrarySyncMode.forceFull) {
         await _relinkMovedParents(serverConfig.id!, metrics);
       }
+
+      // Only a published catalog comparison shows what the server holds, so
+      // only it may say a hidden song has no new copy.
+      await _database.librarySyncDao.listHiddenChosenSongs(
+        serverId: serverConfig.id!,
+        owner: serverConfig.username,
+        published: state.catalogPublishedThisRun,
+        listedByServer: metrics.listedSongIds,
+      );
 
       // Songs were written or promoted: rebuild the derived genre index now
       // so the first Genres page read does not pay for it. Readers repair it

@@ -201,6 +201,10 @@ const List<ChangelogVersion> changelogs = [
     version: '1.5.5',
     entries: [
       ChangelogEntry(
+        'Liked and rated songs that disappear from their album are now listed in Unavailable Items after the next full library check.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Songs that were moved or removed from an album usually no longer stay behind when the server still reports the old song count. In some libraries this takes until after the next server scan, or up to two Repair Library runs.',
         type: ChangelogEntryType.fix,
       ),
