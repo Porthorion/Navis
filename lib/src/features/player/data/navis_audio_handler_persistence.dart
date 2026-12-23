@@ -301,12 +301,15 @@ extension _NavisPersistence on NavisAudioHandler {
   (schema.RepeatMode, schema.ShuffleMode, int) _playbackSaveFields({
     bool includePosition = true,
   }) => (
-    switch (_desiredLoopMode) {
+    // A newer queue that has listed nothing has not changed the saved modes.
+    switch (_modesBeforeLoad?.repeat ?? _desiredLoopMode) {
       LoopMode.one => schema.RepeatMode.one,
       LoopMode.all => schema.RepeatMode.all,
       LoopMode.off => schema.RepeatMode.off,
     },
-    _shuffleEnabled ? schema.ShuffleMode.all : schema.ShuffleMode.off,
+    (_modesBeforeLoad?.shuffled ?? _shuffleEnabled)
+        ? schema.ShuffleMode.all
+        : schema.ShuffleMode.off,
     includePosition
         ? (_restoredQueueIndex == null
                   ? _transportPosition

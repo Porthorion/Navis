@@ -1959,6 +1959,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
       queue.add(List<MediaItem>.unmodifiable(_queueItems));
     }
 
+    // Closing saves the queue listed now: nothing lists itself after that.
+    _abortLoadIfDisposing([startItem.audioSource, ?nextItem?.audioSource]);
     commitQueue();
     _setQueueReplacementMetadataAnchor(
       expectedIndex: clampedIndex,
@@ -3352,7 +3354,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     required bool inPlayOrder,
     List<String>? originalOrder,
   }) {
-    if (inPlayOrder) return;
+    // A closing handler has saved, or is saving, the queue's own modes.
+    if (inPlayOrder || _disposeHandlerStarted) return;
     _shuffleEnabled = originalOrder != null;
     _originalOrder = originalOrder == null
         ? null

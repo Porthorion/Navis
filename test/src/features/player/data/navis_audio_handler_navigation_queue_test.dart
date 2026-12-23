@@ -9601,7 +9601,12 @@ void main() {
             // What a killed process leaves on disk: nothing runs after this.
             final killed = (await db.playQueueDao.getQueueState())!;
             expect((killed.currentIndex, killed.positionMs), row);
-            if (how == 'the app closes') expect(await savedModes(), before);
+            expect(
+              await savedModes(),
+              how == 'repeat changes'
+                  ? before.replaceFirst('all one', 'all all')
+                  : before,
+            );
             release.complete();
             await work;
           },
@@ -9659,6 +9664,43 @@ void main() {
         await work;
       });
     }
+
+    test('closing gives up a new queue that is still resolving', () async {
+      await start(count: 9);
+      await shuffleAndRepeatOne();
+      await settledSave();
+      final before = await savedModes();
+      final listed = handler.snapshot.queueSongIds;
+      final release = gate.hold('song-6');
+      final work = outcome(
+        handler.replaceQueue(newQueue, expandMatchFlows: false),
+      );
+      await gate.entries['song-6']!.future;
+      await handler.disposeHandler();
+      release.complete();
+      await work;
+      await calm();
+      // Landing later, it would list itself over what the close saved.
+      expect(handler.snapshot.queueSongIds, listed);
+      expect(await savedModes(), before);
+    });
+
+    test(
+      'closing right after a new queue is asked for keeps the old modes',
+      () async {
+        await start(count: 9);
+        await shuffleAndRepeatOne();
+        await settledSave();
+        final before = await savedModes();
+        final work = outcome(
+          handler.replaceQueue(newQueue, expandMatchFlows: false),
+        );
+        await handler.disposeHandler();
+        await work;
+        await calm();
+        expect(await savedModes(), before);
+      },
+    );
 
     test('a new queue that times out over a restored one does not start at '
         'its place', () async {

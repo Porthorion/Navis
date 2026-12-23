@@ -4177,6 +4177,8 @@ class NavisAudioHandler extends BaseAudioHandler
     _radioMetadataService.dispose();
     await _networkRecoverySubscription?.cancel();
     await _disposeInactiveCrossfadeDeck();
+    // As Stop: a tapped queue still loading is not retried.
+    _userPlaybackIntent++;
     _settleOwedQueueSave();
     await _flushQueueItemsPersistence();
     // A close that runs long must not hold up the rest of disposal; a flush
