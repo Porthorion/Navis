@@ -7510,7 +7510,7 @@ void main() {
 
         for (final (name, songCount, relinked) in <(String, int, bool)>[
           ('a matching', 2, true),
-          // #1483: the answer is rejected, so the old row stays.
+          // #1483: opening the album rejects the answer; snapshots use it.
           ('a too high', 3, false),
         ]) {
           test('opening an album with $name song count', () async {
@@ -7527,6 +7527,11 @@ void main() {
               relinked ? isNull : isNotNull,
             );
             expect(await songLiked(relinked ? 'n1' : 's1'), isTrue);
+            if (relinked) return;
+            await run(LibrarySyncPlanKind.catalogSnapshot);
+            await run(LibrarySyncPlanKind.catalogSnapshot);
+            expect(await database.libraryDao.getSongById('s1'), isNull);
+            expect(await songLiked('n1'), isTrue);
           });
         }
 
@@ -10961,7 +10966,12 @@ void main() {
         expect(first.status, LibrarySyncStatus.succeeded);
         expect(first.pendingHydrationCount, 1);
         expect(first.onlyIncompleteAlbumDetails, isTrue);
-        expect((await database.libraryDao.getCatalogCounts()).songs, 1);
+        // The listed song is added; the album stays incomplete.
+        expect((await database.libraryDao.getCatalogCounts()).songs, 2);
+        expect(
+          (await database.libraryDao.getAlbumById('partial'))!.songsHydrated,
+          isFalse,
+        );
 
         api.albumDetails['partial'] = const Album(
           id: 'partial',
