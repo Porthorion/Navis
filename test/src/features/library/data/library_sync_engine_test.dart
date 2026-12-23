@@ -4048,7 +4048,7 @@ void main() {
                 lastAuxiliarySyncedAt: Value(DateTime.now()),
               ),
             );
-            return AdaptiveLibrarySyncCoordinator(
+            return await AdaptiveLibrarySyncCoordinator(
               executor: engine,
               database: database,
               serverConfigRepository: serverConfigRepository,
