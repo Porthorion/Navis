@@ -187,11 +187,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       seek.queueIndex = _logicalCurrentIndex;
     }
     // An edit may have emptied the deferred tail, which re-enables repeat-all.
-    unawaited(
-      _syncNativeLoopMode().catchError((Object error) {
-        AppLogger.debug('Repeat mode sync after "$context" failed: $error');
-      }),
-    );
+    _resyncLoopMode(context);
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
     _syncSidecarChain();
     // An index event emitted during the native edit may have been deferred

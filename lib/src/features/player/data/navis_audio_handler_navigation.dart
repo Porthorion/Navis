@@ -159,6 +159,9 @@ extension _NavisNavigation on NavisAudioHandler {
     _queueFinished = false;
     final transportGeneration = _admitLoadIntent(shouldPlay: shouldPlay);
     final interruptsFill = _queueFilling;
+    // The load this cancels may not have saved its queue yet, a one-song
+    // queue included.
+    final interruptsLoad = _isLoading;
     final generation = _supersedeQueueWork(
       isLoading: true,
       loadingSongId: targetId,
@@ -213,6 +216,7 @@ extension _NavisNavigation on NavisAudioHandler {
         _navigationIntent.confirm(decision.revision);
         _navigationCompletedCount++;
         _scheduleTransportPersistence(context: context);
+        if (interruptsLoad) _scheduleQueueItemsPersistence(context: context);
         _emitSnapshot();
       }
 

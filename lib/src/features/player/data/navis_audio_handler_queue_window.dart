@@ -74,6 +74,12 @@ extension _NavisQueueWindow on NavisAudioHandler {
   bool _shouldDeferTail(int queueLength) =>
       queueLength > _queueWindow.deferThreshold;
 
+  void _resyncLoopMode(String context) => unawaited(
+    _syncNativeLoopMode().catchError((Object error) {
+      AppLogger.debug('Repeat mode sync after "$context" failed: $error');
+    }),
+  );
+
   /// Native Repeat All requires a complete, unshuffled queue. Navis owns
   /// shuffled passes and wraps across deferred songs itself.
   Future<void> _syncNativeLoopMode() async {

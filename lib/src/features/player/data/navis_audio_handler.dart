@@ -960,6 +960,8 @@ class NavisAudioHandler extends BaseAudioHandler
           loadingSongId: trace?.songId,
           failed: true,
         );
+        // The load this tap cancelled may not have saved its queue yet.
+        _scheduleQueueItemsPersistence(context: 'newer load failed');
         // A dead station that is still wanted reconnects now: its reconnect
         // waited for this load, or the tap dropped it.
         if (_radioStation != null &&
@@ -2450,7 +2452,13 @@ class NavisAudioHandler extends BaseAudioHandler
     // While this song's own one-song queue loads, wait behind the load:
     // superseding it would load the song a second time.
     final seed = <String>[songId.trim()];
-    final loading = _isLoading && listEquals(_logicalQueueIds, seed);
+    final loading =
+        _isLoading &&
+        (listEquals(_logicalQueueIds, seed) ||
+            // Still resolving: not listed yet.
+            listEquals([
+              ...?_pendingLogicalQueueSongs?.map((song) => song.id),
+            ], seed));
     final submit = loading ? _queueLane.enqueue : _queueLane.run;
     return submit((token) async {
       await _ready;
@@ -2794,12 +2802,13 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
-    // A failed queue load left the player empty: Play loads the listed queue
-    // at its current row. A remote song was re-prepared above.
+    // A failed or superseded load left the player empty: Play loads the listed
+    // queue at its current row. A remote song was re-prepared above. A busy
+    // lane may be about to fill the player (output switch, timeout reload).
     if (_radioStation == null &&
         _restoredQueueIndex == null &&
         !_isLoading &&
-        _loadedSourceFailed &&
+        (_loadedSourceFailed || _queueLane.isIdle) &&
         _player.audioSources.isEmpty &&
         _queueItems.isNotEmpty) {
       await playFromIndex(_logicalCurrentIndex ?? _deferredHead.length);
@@ -3685,6 +3694,7 @@ class NavisAudioHandler extends BaseAudioHandler
     if (_isLoading) {
       _supersedeQueueWork();
       _scheduleQueueItemsPersistence(context: 'stop while loading');
+      _resyncLoopMode('stop while loading');
       _settleOwedClear();
     }
     await _ready;
