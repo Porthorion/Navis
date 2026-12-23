@@ -10766,109 +10766,122 @@ void main() {
         expect(handler.playbackState.value.playing, isFalse);
       });
 
-      for (final read in ['items', 'entries', 'none']) {
-        for (final fails in [false, true]) {
-          final when = read == 'none'
-              ? 'prepare is asked while a new queue resolves'
-              : 'a new queue is tapped while prepare reads the saved $read';
-          test('a late restore: $when, the new queue fails=$fails', () async {
-            directory = await Directory.systemTemp.createTemp('navis-i1472-');
-            late _HeldQueueDao rows;
-            (handler, _, db) = await createHandler(
-              directory,
-              9,
-              queueWindow: smallWindow,
-              createPlayQueueDao: (db) => rows = _HeldQueueDao(db),
-              wrapResolver: (base) => gate = _HoldingGate(base),
-            );
-            addTearDown(() async {
-              await handler.disposeHandler();
-              await db.close();
-              await directory.delete(recursive: true);
-            });
-            await handler.debugWaitForStartupQueueRestore();
-            await db.playQueueDao.saveQueue(
-              currentIndex: 4,
-              songIds: six,
-              positionMs: 75000,
-              shuffleMode: ShuffleMode.all,
-              repeatMode: RepeatMode.one,
-              originalOrder: [0, 1, 2, 3, 4, 5],
-            );
-            final old = (row: 4, ids: six, modes: 'all one');
-            rows.holdFor = read;
-            Future<Object?>? prepare;
-            if (read != 'none') {
-              prepare = outcome(handler.prepare());
-              await rows.entered.future;
-            }
-            final release = gate.hold('song-6');
-            final work = outcome(
-              handler.replaceQueue(incoming, expandMatchFlows: false),
-            );
-            await gate.entries['song-6']!.future;
-            prepare ??= outcome(handler.prepare());
-            await pumpEventQueue();
-            rows.release.complete();
-            await prepare;
-            if (fails) gate.fails.add('song-6');
-            release.complete();
-            await work;
-            await settle();
-            if (!fails) {
-              await expectQueue(0, incoming);
-              expect(active().sourceIds[active().index!], 'song-6');
-              return;
-            }
-            expect(
-              await disk(),
-              queued(4, six, ms: 75000, modes: 'all one', original: six),
-              reason: 'saved queue',
-            );
-            gate.fails.clear();
-            await handler.play();
-            await settle();
-            expect(active().sourceIds[active().index!], 'song-4');
-            expect(active().position.inSeconds, 75);
-            await handler.pause();
-            await settle();
-            await expectOld(old);
+      for (final (by, read, fails) in [
+        for (final by in ['prepare', 'Play'])
+          for (final read in ['items', 'entries', 'none'])
+            for (final fails in [false, true]) (by, read, fails),
+      ]) {
+        final when = read == 'none'
+            ? '$by is asked while a new queue resolves'
+            : 'a new queue is tapped while $by reads the saved $read';
+        test('a late restore: $when, the new queue fails=$fails', () async {
+          directory = await Directory.systemTemp.createTemp('navis-i1472-');
+          late _HeldQueueDao rows;
+          (handler, _, db) = await createHandler(
+            directory,
+            9,
+            queueWindow: smallWindow,
+            createPlayQueueDao: (db) => rows = _HeldQueueDao(db),
+            wrapResolver: (base) => gate = _HoldingGate(base),
+          );
+          addTearDown(() async {
+            await handler.disposeHandler();
+            await db.close();
+            await directory.delete(recursive: true);
           });
-        }
+          await handler.debugWaitForStartupQueueRestore();
+          await db.playQueueDao.saveQueue(
+            currentIndex: 4,
+            songIds: six,
+            positionMs: 75000,
+            shuffleMode: ShuffleMode.all,
+            repeatMode: RepeatMode.one,
+            originalOrder: [0, 1, 2, 3, 4, 5],
+          );
+          final old = (row: 4, ids: six, modes: 'all one');
+          rows.holdFor = read;
+          Future<Object?> ask() =>
+              outcome(by == 'Play' ? handler.play() : handler.prepare());
+          Future<Object?>? prepare;
+          if (read != 'none') {
+            prepare = ask();
+            await rows.entered.future;
+          }
+          final release = gate.hold('song-6');
+          final work = outcome(
+            handler.replaceQueue(incoming, expandMatchFlows: false),
+          );
+          await gate.entries['song-6']!.future;
+          prepare ??= ask();
+          await pumpEventQueue();
+          rows.release.complete();
+          // Play may wait for the queue that is coming.
+          if (by == 'prepare') await prepare;
+          await pumpEventQueue();
+          if (fails) gate.fails.add('song-6');
+          release.complete();
+          await work;
+          await prepare;
+          await settle();
+          if (!fails) {
+            await expectQueue(0, incoming);
+            expect(active().sourceIds[active().index!], 'song-6');
+            return;
+          }
+          if (by == 'Play') await handler.pause();
+          await settle();
+          expect(
+            await disk(),
+            queued(4, six, ms: 75000, modes: 'all one', original: six),
+            reason: 'saved queue',
+          );
+          gate.fails.clear();
+          await handler.play();
+          await settle();
+          expect(active().sourceIds[active().index!], 'song-4');
+          expect(active().position.inSeconds, 75);
+          await handler.pause();
+          await settle();
+          await expectOld(old);
+        });
       }
 
-      test('a late restore: a new queue that listed while prepare read the '
-          'saved items stays', () async {
-        directory = await Directory.systemTemp.createTemp('navis-i1472-');
-        late _HeldQueueDao rows;
-        (handler, _, db) = await createHandler(
-          directory,
-          9,
-          queueWindow: smallWindow,
-          createPlayQueueDao: (db) => rows = _HeldQueueDao(db),
-          wrapResolver: (base) => gate = _HoldingGate(base),
-        );
-        addTearDown(() async {
-          await handler.disposeHandler();
-          await db.close();
-          await directory.delete(recursive: true);
+      for (final by in ['prepare', 'Play']) {
+        test('a late restore: a new queue that listed while $by read the '
+            'saved items stays', () async {
+          directory = await Directory.systemTemp.createTemp('navis-i1472-');
+          late _HeldQueueDao rows;
+          (handler, _, db) = await createHandler(
+            directory,
+            9,
+            queueWindow: smallWindow,
+            createPlayQueueDao: (db) => rows = _HeldQueueDao(db),
+            wrapResolver: (base) => gate = _HoldingGate(base),
+          );
+          addTearDown(() async {
+            await handler.disposeHandler();
+            await db.close();
+            await directory.delete(recursive: true);
+          });
+          await handler.debugWaitForStartupQueueRestore();
+          await db.playQueueDao.saveQueue(currentIndex: 4, songIds: six);
+          rows.holdFor = 'items';
+          final prepare = outcome(
+            by == 'Play' ? handler.play() : handler.prepare(),
+          );
+          await rows.entered.future;
+          await handler.replaceQueue(incoming, expandMatchFlows: false);
+          await idle();
+          final loads = active().sourceLoads;
+          rows.release.complete();
+          await prepare;
+          await settle();
+          await expectQueue(0, incoming);
+          expect(active().sourceIds[active().index!], 'song-6');
+          expect(active().isPlaying, isTrue);
+          expect(active().sourceLoads, loads, reason: 'not loaded again');
         });
-        await handler.debugWaitForStartupQueueRestore();
-        await db.playQueueDao.saveQueue(currentIndex: 4, songIds: six);
-        rows.holdFor = 'items';
-        final prepare = outcome(handler.prepare());
-        await rows.entered.future;
-        await handler.replaceQueue(incoming, expandMatchFlows: false);
-        await idle();
-        final loads = active().sourceLoads;
-        rows.release.complete();
-        await prepare;
-        await settle();
-        await expectQueue(0, incoming);
-        expect(active().sourceIds[active().index!], 'song-6');
-        expect(active().isPlaying, isTrue);
-        expect(active().sourceLoads, loads, reason: 'not loaded again');
-      });
+      }
 
       for (final keeps in [false, true]) {
         for (final row in [0, 2]) {
