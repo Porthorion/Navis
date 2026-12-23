@@ -1381,8 +1381,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   Completer<void>? pauseGate;
   Completer<void>? pauseEntered;
 
+  void Function()? onPause;
   @override
   Future<void> pause() async {
+    onPause?.call();
     simulatedPosition = position;
     isPlaying = false;
     emitPlayerEvent();

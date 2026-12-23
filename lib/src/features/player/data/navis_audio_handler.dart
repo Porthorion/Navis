@@ -2757,6 +2757,18 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
+    // A failed queue load left the player empty: Play loads the listed queue
+    // at its current row. A remote song was re-prepared above.
+    if (_radioStation == null &&
+        _restoredQueueIndex == null &&
+        !_isLoading &&
+        _loadedSourceFailed &&
+        _player.audioSources.isEmpty &&
+        _queueItems.isNotEmpty) {
+      await playFromIndex(_logicalCurrentIndex ?? _deferredHead.length);
+      return;
+    }
+
     // A stuck-buffering station is left to the stall watchdog. While a newer
     // load is owed, the reconnect waits for it.
     if (_radioStation != null &&

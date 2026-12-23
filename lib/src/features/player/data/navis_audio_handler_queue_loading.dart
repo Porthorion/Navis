@@ -724,7 +724,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _isDucked = false;
       _audioInterrupted = false;
       _interruptedTransportGeneration = null;
+      // The load behind this switch may still fail and drop its own play.
+      final wantedBeforeLoad = _wantedBeforeLoad;
       _supersedeTransportIntent(shouldPlay: capture.playing);
+      _wantedBeforeLoad = wantedBeforeLoad;
       await _recoverPlayersFromTimeout(
         generation: _loadGeneration,
         operation: 'output switch',
@@ -3020,7 +3023,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     return _queueLane.run((token) async {
       int? nextRecoveryIndex;
-      int? failedStartIndex;
+      // The queue a failure before the start song landed brings back.
+      _QueueRestorePoint? restore;
+      String? startSongId;
+      var landed = false;
       try {
         await _ready;
         _checkQueueWorkCurrent(token, generation);
@@ -3043,7 +3049,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
           _completeQueueLoad(generation);
           return;
         }
-        failedStartIndex = resolvedStartIndex;
         final nextOccurrence = _nextPlayableIndexAfterFailure(
           resolvedStartIndex,
           songs.length,
@@ -3062,7 +3067,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
             : null;
         _pendingLogicalQueueSongs = songs;
 
-        _phase1BeganSongId = songs[resolvedStartIndex].id;
+        _phase1BeganSongId = startSongId = songs[resolvedStartIndex].id;
+        if (_queueItems.isNotEmpty) restore = _currentQueueRestorePoint();
         final startItem = await _replaceQueuePhase1(
           songs: songs,
           startIndex: resolvedStartIndex,
@@ -3075,6 +3081,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
           // Landed: a later failure must leave this song playing.
           if (_isActiveLoadGeneration(generation)) _wantedBeforeLoad = null;
           _phase1StartedSongId = startItem.song.id;
+          landed = true;
+          restore = null;
+          // A fill that fails stays on the song that landed.
+          nextRecoveryIndex = null;
           await _persistLogicalQueue(
             songs.map((song) => song.id).toList(growable: false),
             resolvedStartIndex,
@@ -3105,31 +3115,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         final capped = _autoFailovers >= _maxAutoFailovers;
         final nextIndex = capped ? null : nextRecoveryIndex;
         if (_player.audioSources.isEmpty && nextIndex != null) {
-          _queueItems.clear();
           _clearQueueReplacementMetadataAnchor();
           _setCurrentMediaItem(null);
           queue.add(const <MediaItem>[]);
         } else if (_player.audioSources.isEmpty && _queueItems.isNotEmpty) {
-          // Keep the failed final occurrence reloadable by an explicit Play.
-          final ids = _logicalQueueIds;
-          final seek = _pendingSeek;
-          _restoreQueueLists(
-            _pendingQueueRestorePoint(
-              ids,
-              _pendingLogicalQueueSongs ?? const <SongsTableData>[],
-              _queueItems.first,
-              seek?.queueIndex ?? failedStartIndex ?? ids.length - 1,
-              (
-                index: 0,
-                position: seek?.position ?? Duration.zero,
-                playing: false,
-              ),
-            ),
-          );
+          // Keep the listed queue reloadable by an explicit Play.
+          _clearQueueReplacementMetadataAnchor();
           _loadedSourceFailed = true;
-          // The failed load never reached the success publish, so the
-          // lock screen and Now Playing still hold the previous queue.
-          queue.add(List<MediaItem>.unmodifiable(_queueItems));
         }
         if (nextIndex != null) {
           // Admission of the recovery owns the next loading target; do not
@@ -3142,9 +3134,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
             ),
           );
         } else {
+          // With an empty player the song that landed stays current, not the
+          // one of the fill batch that hung.
           _completeQueueLoad(
             generation,
-            loadingSongId: error.songId ?? loadingSongId,
+            loadingSongId: landed && _player.audioSources.isEmpty
+                ? startSongId
+                : error.songId ?? loadingSongId,
             failed: true,
           );
         }
@@ -3154,11 +3150,35 @@ extension _NavisQueueLoading on NavisAudioHandler {
         if (_isActiveLoadGeneration(generation) && !_player.playing) {
           _dropFailedLoadPlay();
         }
+        if (restore != null && _isActiveLoadGeneration(generation)) {
+          await _restoreQueueAfterFailedJump(restore, token);
+        }
+        // Nothing could be loaded: the listed queue stays for an explicit
+        // Play, on the row of the old queue if that one is listed again, else
+        // on the new start song.
+        final reloadable =
+            _player.audioSources.isEmpty && _queueItems.isNotEmpty;
+        if (reloadable && _isActiveLoadGeneration(generation)) {
+          _loadedSourceFailed = true;
+        }
         _completeQueueLoad(
           generation,
-          loadingSongId: loadingSongId,
-          failed: false,
+          loadingSongId: reloadable
+              ? restore?.items
+                        .elementAtOrNull(restore.capture.index ?? 0)
+                        ?.id ??
+                    startSongId
+              : loadingSongId,
+          failed: reloadable,
         );
+        // Phase 1 may have paused the queue that stays.
+        if (_isActiveLoadGeneration(generation) &&
+            _requestedPlaying &&
+            _queueItems.isNotEmpty &&
+            !_player.playing &&
+            _sequenceMatchesQueue(_player)) {
+          unawaited(_playWithFocusRecovery());
+        }
         rethrow;
       }
     });

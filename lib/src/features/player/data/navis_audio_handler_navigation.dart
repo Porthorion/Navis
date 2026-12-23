@@ -198,6 +198,9 @@ extension _NavisNavigation on NavisAudioHandler {
       // Set for a far jump, so a target that cannot load leaves the old
       // queue playing.
       _QueueRestorePoint? farJumpRestore;
+      // Once the rebuild's song landed it stays: a later failure in the fill
+      // does not bring the old queue back.
+      var rebuildLanded = false;
       void confirmSelection() {
         if (selectionConfirmed ||
             !_isActiveLoadGeneration(generation) ||
@@ -222,7 +225,7 @@ extension _NavisNavigation on NavisAudioHandler {
         if (_navigationIntent.isCurrent(decision.revision)) {
           _dropFailedLoadPlay();
         }
-        final restore = farJumpRestore;
+        final restore = rebuildLanded ? null : farJumpRestore;
         if (restore != null) await _restoreQueueAfterFailedJump(restore, token);
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
@@ -261,9 +264,11 @@ extension _NavisNavigation on NavisAudioHandler {
           if (index < 0) {
             throw StateError('The selected song is no longer queued.');
           }
-          // While a new queue still fills, a tapped song the player does not
-          // hold yet loads alone first, as below, not behind a released page.
-          if (!interruptsFill &&
+          // A player that no longer holds the queue (rebuilt empty after a
+          // timeout) is rebuilt around the target, as for a far jump.
+          final playerHoldsQueue = _sequenceMatchesQueue(_player);
+          if (playerHoldsQueue &&
+              !interruptsFill &&
               index < _deferredHead.length &&
               _deferredHead.length - index <= _queueWindow.nearJump) {
             // A played song released from the player: bring it back with
@@ -281,14 +286,12 @@ extension _NavisNavigation on NavisAudioHandler {
           final logicalTarget = index;
           final materialised = index - _deferredHead.length;
           final offset = materialised - _queueItems.length;
-          // A player that no longer holds the queue (rebuilt empty after a
-          // timeout) is rebuilt around the target, as for a far jump.
-          final playerHoldsQueue = _sequenceMatchesQueue(_player);
           if (playerHoldsQueue &&
               materialised >= 0 &&
               materialised < _queueItems.length) {
             index = materialised;
           } else if (playerHoldsQueue &&
+              // Of a queue still filling, load the song alone first.
               !interruptsFill &&
               offset >= 0 &&
               offset < _queueWindow.nearJump) {
@@ -326,17 +329,7 @@ extension _NavisNavigation on NavisAudioHandler {
             if (jumpIndex < 0) {
               throw StateError('The selected song is no longer available.');
             }
-            farJumpRestore = _QueueRestorePoint(
-              head: List<_DeferredQueueEntry>.of(_deferredHead),
-              items: List<MediaItem>.of(_queueItems),
-              tail: List<_DeferredQueueEntry>.of(_deferredTail),
-              capture: (
-                index: _player.currentIndex,
-                position: _player.position,
-                playing: _player.playing,
-              ),
-              missing: missing,
-            );
+            farJumpRestore = _currentQueueRestorePoint(missing: missing);
             rebuildSongs = songs;
             index = jumpIndex;
             _setQueueReplacementMetadataAnchor(
@@ -353,6 +346,9 @@ extension _NavisNavigation on NavisAudioHandler {
 
         if (rebuildSongs != null) {
           rebuiltPendingQueue = true;
+          if (_queueItems.isNotEmpty) {
+            farJumpRestore ??= _currentQueueRestorePoint();
+          }
           final songs = rebuildSongs;
           final rebuildIds = songs
               .map((song) => song.id)
@@ -366,6 +362,7 @@ extension _NavisNavigation on NavisAudioHandler {
             generation: generation,
             token: token,
           );
+          rebuildLanded = startItem != null;
           _checkQueueWorkCurrent(token, generation);
           if (shouldPlay && _isCurrentTransportIntent(transportGeneration)) {
             unawaited(_playWithFocusRecovery());
@@ -628,10 +625,53 @@ extension _NavisNavigation on NavisAudioHandler {
           _queueItems.map((item) => item.id).toList(growable: false),
           restore.items.map((item) => item.id).toList(growable: false),
         );
-    if (unchanged) return;
+    // A restored queue is not in the player until it is played.
+    if (unchanged &&
+        (_restoredQueueIndex != null || _sequenceMatchesQueue(_player))) {
+      // The load this one cut short listed its queue but may not have saved it.
+      _scheduleQueueItemsPersistence(context: 'load failed');
+      return;
+    }
     _restoreQueueLists(restore);
     // A newer command owns playback: the old queue loads but does not start.
-    await _reloadQueueAfterTimeout(restore.capture, token: token);
+    await _reloadQueueAfterTimeout(
+      restore.capture,
+      // The player still publishes the failed target; a second copy of it in
+      // the old queue must not take the old song's place.
+      playingSongId: restore.items
+          .elementAtOrNull(restore.capture.index ?? 0)
+          ?.id,
+      token: token,
+    );
+  }
+
+  /// The queue lists and the player's place in them. A player that does not
+  /// hold them (a load superseded before its song landed, or one that failed
+  /// and left it empty) is at the current song's row, else at their first
+  /// item, from the start.
+  _QueueRestorePoint _currentQueueRestorePoint({
+    List<String> missing = const <String>[],
+  }) {
+    final held = _sequenceMatchesQueue(_player);
+    final currentRow = math.max(
+      0,
+      _queueItems.indexWhere((item) => item.id == _currentMediaItem?.id),
+    );
+    return _QueueRestorePoint(
+      head: List<_DeferredQueueEntry>.of(_deferredHead),
+      items: List<MediaItem>.of(_queueItems),
+      tail: List<_DeferredQueueEntry>.of(_deferredTail),
+      capture: (
+        index: held ? _player.currentIndex : _restoredQueueIndex ?? currentRow,
+        position: held
+            ? _player.position
+            : _restoredQueueIndex != null
+            ? _restoredQueuePosition
+            : Duration.zero,
+        playing: _player.playing,
+      ),
+      missing: missing,
+    );
   }
 
   /// Puts back the queue lists [restore] captured, without touching the
