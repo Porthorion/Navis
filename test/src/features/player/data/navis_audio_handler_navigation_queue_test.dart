@@ -26,6 +26,7 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/models/models.dart' as models;
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
@@ -3249,11 +3250,15 @@ void main() {
         player.failLoadSongId = 'song-0';
         await handler.replaceQueueWithData(songs).catchError((Object _) {});
         await pumpEventQueue(times: 50);
-        // The player holds nothing; the queue must not list the next song it
-        // never received (a restore would take it for a loaded single song).
+        // The player holds nothing and the whole new queue is listed; a tap
+        // loads it from the song that failed.
         expect(player.sourceIds, isEmpty);
-        expect(handler.snapshot.queueSongIds, isNot(contains('song-1')));
-        expect(handler.snapshot.queueSongIds.length, lessThanOrEqualTo(1));
+        expect(handler.snapshot.queueSongIds, allSongs);
+        player.failLoadSongId = null;
+        await handler.playFromIndex(0);
+        await settleQueue(handler);
+        expect(player.sourceIds[player.index!], 'song-0');
+        expect(handler.snapshot.queueSongIds, allSongs);
       },
     );
 
@@ -6756,6 +6761,668 @@ void main() {
       }
     }, timeout: const Timeout(Duration(minutes: 10)));
   });
+
+  // Issue #1472: a load that ends early while the queue is still filling
+  // keeps every song.
+  group('fill interrupted', () {
+    const smallWindow = NavisQueueWindow(
+      deferThreshold: 3,
+      ahead: 1,
+      lowWater: 1,
+      page: 1,
+      nearJump: 1,
+      behind: 1,
+    );
+    final six = [for (var i = 0; i < 6; i++) 'song-$i'];
+
+    late NavisAudioHandler handler;
+    late NavisDatabase db;
+    late _HoldingGate gate;
+    late Directory directory;
+
+    Future<void> start({
+      List<String>? ids,
+      int startIndex = 0,
+      int count = 6,
+      bool crossfade = false,
+      bool paused = true,
+      NavisQueueWindow window = smallWindow,
+      List<String>? originalOrder,
+      bool? ios,
+    }) async {
+      directory = await Directory.systemTemp.createTemp('navis-i1472-');
+      (handler, _, db) = await createHandler(
+        directory,
+        count,
+        crossfade: crossfade,
+        queueWindow: window,
+        iosRuntimeOverride: ios,
+        rebuiltPlayers: <ControllableAudioPlayer>[],
+        wrapResolver: (base) => gate = _HoldingGate(base),
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await db.close();
+        await directory.delete(recursive: true);
+      });
+      await handler.replaceQueue(
+        ids ?? six,
+        startIndex: startIndex,
+        originalOrder: originalOrder,
+        expandMatchFlows: false,
+      );
+      await settleQueue(handler);
+      if (paused) await handler.pause();
+    }
+
+    ControllableAudioPlayer active() =>
+        handler.debugActivePlayer as ControllableAudioPlayer;
+    Future<void> calm() async {
+      for (var i = 0; i < 3; i++) {
+        await pumpEventQueue();
+        await until(() => handler.debugQueueLaneIdle);
+      }
+      await pumpEventQueue();
+    }
+
+    Future<List<String>> saved([NavisDatabase? from]) async => [
+      for (final s in await (from ?? db).playQueueDao.getQueueItems()) s.id,
+    ];
+
+    /// Far tap lands on [target], the fill is held resolving [held].
+    Future<Completer<void>> landAndHoldFill(int target, String held) async {
+      final release = gate.hold(held);
+      await handler.playFromIndex(target);
+      await gate.entries[held]!.future;
+      await pumpEventQueue();
+      return release;
+    }
+
+    Future<void> check(
+      List<String> expected, {
+      String? audible,
+      int? loads,
+    }) async {
+      // The next save (position, edit, backgrounding) must write the full queue.
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      expect(handler.snapshot.queueSongIds, expected, reason: 'logical queue');
+      expectNativeMirrorsQueue(handler, active());
+      if (audible != null) {
+        expect(handler.snapshot.currentSongId, audible);
+        expect(active().sourceIds[active().index!], audible);
+      }
+      if (loads != null) {
+        expect(active().sourceLoads, loads, reason: 'audible song reloaded');
+      }
+    }
+
+    for (final paused in [true, false]) {
+      test('V1 paused=$paused far 4, fill held before, tap 1 fails', () async {
+        await start(paused: paused);
+        final release = await landAndHoldFill(4, 'song-3');
+        final loads = active().sourceLoads;
+        gate.fails.add('song-1');
+        await handler.playFromIndex(1);
+        release.complete();
+        await calm();
+        await check(six, audible: 'song-4', loads: loads);
+        expect(await saved(), six);
+      });
+    }
+
+    test('V1b far 4, tap 5 is already in the player', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      final loads = active().sourceLoads;
+      gate.fails.add('song-5');
+      await handler.playFromIndex(5);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-5', loads: loads);
+    });
+
+    test('V1b far 3, tap 5 fails (not in the player yet)', () async {
+      await start();
+      final release = await landAndHoldFill(3, 'song-2');
+      gate.fails.add('song-5');
+      await handler.playFromIndex(5);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-3');
+    });
+
+    test('V1c reverse: start 5, far 1, tap 4 fails', () async {
+      await start(startIndex: 5);
+      final release = await landAndHoldFill(1, 'song-0');
+      final loads = active().sourceLoads;
+      gate.fails.add('song-4');
+      await handler.playFromIndex(4);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-1', loads: loads);
+    });
+
+    test('V1d far 4, tap 1 fails in the NATIVE load', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      active().failLoadSongId = 'song-1';
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-4');
+    });
+
+    test('V1e edit after the failure saves the queue; restart', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      gate.fails.clear();
+      await handler.addToQueue(['song-2'], expandMatchFlows: false);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      final (again, _, _) = await createHandler(
+        directory,
+        6,
+        queueWindow: smallWindow,
+        sharedDatabase: db,
+      );
+      addTearDown(again.disposeHandler);
+      await pumpEventQueue();
+      expect(again.snapshot.queueSongIds, [...six, 'song-2']);
+      expect(again.snapshot.currentSongId, 'song-4');
+    });
+
+    test('V1f kill right after the failure, no edit; restart', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await handler.pause();
+      await calm();
+      final (again, _, _) = await createHandler(
+        directory,
+        6,
+        queueWindow: smallWindow,
+        sharedDatabase: db,
+      );
+      addTearDown(again.disposeHandler);
+      await pumpEventQueue();
+      expect(again.snapshot.queueSongIds, six);
+      expect(again.snapshot.currentSongId, 'song-4');
+    });
+
+    test('V2a two failing taps, one after the other', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      gate.fails.addAll(['song-1', 'song-2']);
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await handler.playFromIndex(
+        handler.snapshot.queueSongIds.length > 2 ? 2 : 0,
+      );
+      await calm();
+      await check(six, audible: 'song-4');
+    });
+
+    test('V2b second failing tap while the first still resolves', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      final loads = active().sourceLoads;
+      gate.fails.addAll(['song-1', 'song-2']);
+      final slow = gate.hold('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await gate.entries['song-1']!.future;
+      await handler.playFromIndex(2);
+      slow.complete();
+      await calm();
+      await check(six, audible: 'song-4', loads: loads);
+    });
+
+    test(
+      'V2c second failing tap while the first is in its native load',
+      () async {
+        await start();
+        final release = await landAndHoldFill(4, 'song-3');
+        gate.fails.add('song-2');
+        final player = active();
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        await handler.playFromIndex(1);
+        release.complete();
+        await entered.future;
+        await handler.playFromIndex(2);
+        load.complete();
+        await calm();
+        await check(six, audible: 'song-1');
+      },
+    );
+
+    test('V3a first tap still resolving, second fails', () async {
+      await start();
+      final slow = gate.hold('song-4');
+      gate.fails.add('song-5');
+      await handler.playFromIndex(4);
+      await gate.entries['song-4']!.future;
+      await handler.playFromIndex(5);
+      slow.complete();
+      await calm();
+      await check(six, audible: 'song-0');
+    });
+
+    test('V3b first tap in its native load, second fails', () async {
+      await start();
+      gate.fails.add('song-5');
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      await handler.playFromIndex(4);
+      await entered.future;
+      await handler.playFromIndex(5);
+      load.complete();
+      await calm();
+      await check(six, audible: 'song-4');
+    });
+
+    test('V3c T4: first tap fails, second during its restore fails', () async {
+      await start();
+      active().failLoadSongId = 'song-4';
+      final slow = gate.hold('song-0');
+      gate.fails.add('song-5');
+      await handler.playFromIndex(4);
+      await gate.entries['song-0']!.future;
+      await handler.playFromIndex(5);
+      slow.complete();
+      await calm();
+      await check(six, audible: 'song-0');
+    });
+
+    test('V4 shuffled queue', () async {
+      const order = [
+        'song-3',
+        'song-0',
+        'song-5',
+        'song-1',
+        'song-4',
+        'song-2',
+      ];
+      await start(ids: order, originalOrder: six);
+      final release = await landAndHoldFill(4, 'song-1');
+      gate.fails.add('song-0');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(order, audible: 'song-4');
+    });
+
+    test('V5 the same song twice', () async {
+      const ids = ['song-0', 'song-4', 'song-2', 'song-3', 'song-4', 'song-5'];
+      await start(ids: ids);
+      final release = await landAndHoldFill(4, 'song-3');
+      gate.fails.add('song-2');
+      await handler.playFromIndex(2);
+      release.complete();
+      await calm();
+      await check(ids, audible: 'song-4');
+      expect(handler.snapshot.currentIndex, 4);
+    });
+
+    test('V7 the rest of the queue still plays after the failure', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await handler.skipToNext();
+      await calm();
+      expect(handler.snapshot.currentSongId, 'song-5');
+      for (final id in ['song-4', 'song-3']) {
+        await handler.skipToPrevious();
+        await calm();
+        expect(handler.snapshot.currentSongId, id);
+      }
+    });
+
+    test('V8 short queue, normal window: Play, then a failing tap', () async {
+      await start(paused: false, window: const NavisQueueWindow());
+      final release = gate.hold('song-3');
+      unawaited(
+        handler
+            .replaceQueue(six, startIndex: 4, expandMatchFlows: false)
+            .catchError((Object _) {}),
+      );
+      await gate.entries['song-3']!.future;
+      await pumpEventQueue();
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-4');
+    });
+
+    test('V9 a failing NEW queue during the fill', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      gate.fails.add('song-1');
+      unawaited(
+        handler
+            .replaceQueue(['song-1'], expandMatchFlows: false)
+            .catchError((Object _) {}),
+      );
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-4');
+    });
+
+    test('V10 control: the second tap loads', () async {
+      await start(window: const NavisQueueWindow());
+      final release = gate.hold('song-3');
+      unawaited(
+        handler
+            .replaceQueue(six, startIndex: 4, expandMatchFlows: false)
+            .catchError((Object _) {}),
+      );
+      await gate.entries['song-3']!.future;
+      await pumpEventQueue();
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-1');
+    });
+
+    test('V11 the player advanced during the fill', () async {
+      await start(paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      final loads = active().sourceLoads;
+      active().moveTo(1);
+      await pumpEventQueue();
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-5', loads: loads);
+    });
+
+    test(
+      'V12 a hole: only the first batch before the song was added',
+      () async {
+        final ids = [for (var i = 0; i < 20; i++) 'song-$i'];
+        await start(
+          ids: ids,
+          count: 20,
+          paused: false,
+          window: const NavisQueueWindow(),
+        );
+        final release = gate.hold('song-9');
+        unawaited(
+          handler
+              .replaceQueue(ids, startIndex: 15, expandMatchFlows: false)
+              .catchError((Object _) {}),
+        );
+        await gate.entries['song-9']!.future;
+        await pumpEventQueue();
+        final loads = active().sourceLoads;
+        gate.fails.add('song-2');
+        await handler.playFromIndex(2);
+        release.complete();
+        await calm();
+        await check(ids, audible: 'song-15', loads: loads);
+      },
+    );
+
+    test(
+      'V13 a remote selection that cannot be saved during the fill',
+      () async {
+        await start();
+        final release = await landAndHoldFill(4, 'song-3');
+        final song = (await db.libraryDao.getSongsByIds(['song-1'])).single;
+        final attempt = handler.beginPlaybackSelection(
+          'song-1',
+          isExternal: true,
+          song: song,
+        );
+        handler.notePlaybackSelectionStage(
+          attempt,
+          'provisionalPersistenceFailed',
+        );
+        release.complete();
+        await calm();
+        await check(six, audible: 'song-4');
+      },
+    );
+
+    test('V14 crossfade on: V1', () async {
+      await start(crossfade: true, paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      final loads = active().sourceLoads;
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-4', loads: loads);
+    });
+
+    test('V16 new queue resolving, then a failing tap', () async {
+      await start();
+      final other = six.reversed.toList();
+      final slow = gate.hold('song-3');
+      unawaited(
+        handler
+            .replaceQueue(other, startIndex: 2, expandMatchFlows: false)
+            .catchError((Object _) {}),
+      );
+      await gate.entries['song-3']!.future;
+      gate.fails.add('song-5');
+      await handler.playFromIndex(0);
+      slow.complete();
+      await calm();
+      await check(six, audible: 'song-0');
+    });
+
+    test('V17 Stop during the fill (nothing fails)', () async {
+      await start(paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      final loads = active().sourceLoads;
+      await handler.stop();
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-4', loads: loads);
+      expect(active().isPlaying, isFalse);
+    });
+
+    test('a station started during the fill stays', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      final radio = handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example.invalid/live',
+      );
+      release.complete();
+      await radio;
+      await calm();
+      gate.fails.add('song-1');
+      await expectLater(
+        handler.replaceQueue(['song-1'], expandMatchFlows: false),
+        throwsA(anything),
+      );
+      await calm();
+      expect(handler.snapshot.queueSongIds, isEmpty);
+      expect(active().sourceIds, ['radio:fixture']);
+    });
+
+    for (final (retired, row) in [('song-2', 2), ('song-4', 4)]) {
+      test('$retired gets a new id during the fill', () async {
+        await start(count: 7);
+        final release = await landAndHoldFill(4, 'song-3');
+        await handler.applySongIdentityAliases({retired: 'song-6'});
+        await db.songIdentityDao.remapSongIdentity(
+          oldSongId: retired,
+          canonicalSongId: 'song-6',
+          matchReason: 'exactMetadata',
+        );
+        gate.fails.add('song-1');
+        await handler.playFromIndex(1);
+        release.complete();
+        await calm();
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        await handler.debugFlushQueuePersistence();
+        final expected = [...six]..[row] = 'song-6';
+        expect(handler.snapshot.queueSongIds, expected);
+        expect(await saved(), expected);
+      });
+    }
+
+    for (final fails in [false, true]) {
+      test('a third tap while a batch insert is held, fails=$fails', () async {
+        await start();
+        final player = active();
+        final insert = player.insertGate = Completer<void>();
+        final entered = player.insertEntered = Completer<void>();
+        await handler.playFromIndex(4);
+        await entered.future;
+        final loads = player.sourceLoads;
+        if (fails) gate.fails.addAll(['song-1', 'song-0']);
+        await handler.playFromIndex(1);
+        await handler.playFromIndex(0);
+        insert.complete();
+        await calm();
+        // Failing: the held batch is listed, so the audible song is not
+        // loaded again.
+        await check(
+          six,
+          audible: fails ? 'song-4' : 'song-0',
+          loads: fails ? loads : null,
+        );
+      });
+    }
+
+    test('the song returns at its position after a native failure', () async {
+      await start();
+      final release = await landAndHoldFill(4, 'song-3');
+      await handler.pause();
+      active().simulatedPosition = const Duration(seconds: 42);
+      active().failLoadSongId = 'song-1';
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-4');
+      expect(active().position, const Duration(seconds: 42));
+      expect(active().isPlaying, isFalse);
+    });
+
+    for (final advanced in [false, true]) {
+      test('iOS, a preloaded next song, advanced=$advanced', () async {
+        await start(ios: true, paused: false);
+        final release = await landAndHoldFill(4, 'song-3');
+        final loads = active().sourceLoads;
+        if (advanced) {
+          active().moveTo(1);
+          await pumpEventQueue();
+        }
+        gate.fails.add('song-1');
+        await handler.playFromIndex(1);
+        release.complete();
+        await calm();
+        await check(six, audible: advanced ? 'song-5' : 'song-4', loads: loads);
+      });
+    }
+
+    test('iOS, a tap lands while the next song still resolves', () async {
+      await start(ios: true);
+      final next = gate.hold('song-5');
+      await handler.playFromIndex(4);
+      await gate.entries['song-5']!.future;
+      // Phase 1 now waits for the next song.
+      await pumpEventQueue();
+      gate.fails.add('song-1');
+      await handler.playFromIndex(1);
+      next.complete();
+      await calm();
+      await check(six, audible: 'song-0');
+    });
+
+    for (final previous in [false, true]) {
+      test('a failing skip during the fill, previous=$previous', () async {
+        await start();
+        await handler.setRepeatMode(AudioServiceRepeatMode.all);
+        final release = await landAndHoldFill(4, 'song-3');
+        final loads = active().sourceLoads;
+        gate.fails.add(previous ? 'song-3' : 'song-5');
+        previous ? await handler.skipToPrevious() : await handler.skipToNext();
+        release.complete();
+        await calm();
+        await check(six, audible: previous ? 'song-4' : 'song-5', loads: loads);
+      });
+    }
+
+    test('a new queue at 5 whose fill hangs keeps every song', () async {
+      await start();
+      active().hang.add('insertAudioSources');
+      await handler
+          .replaceQueue(six, startIndex: 5, expandMatchFlows: false)
+          .catchError((Object _) {});
+      await until(() => !handler.snapshot.isLoading);
+      await calm();
+      await check(six, audible: 'song-5');
+    });
+
+    test('a saved queue whose startup fill hangs keeps every song', () async {
+      final ids = [for (var i = 0; i < 70; i++) 'song-$i'];
+      await start(ids: ids, count: 70, window: const NavisQueueWindow());
+      await handler.disposeHandler();
+      final player = ControllableAudioPlayer()..hang.add('addAudioSources');
+      final rebuilt = <ControllableAudioPlayer>[];
+      final (again, _, _) = await createHandler(
+        directory,
+        70,
+        sharedDatabase: db,
+        initialPlayer: player,
+        rebuiltPlayers: rebuilt,
+        timeouts: const NavisPlaybackTimeouts(load: Duration(seconds: 2)),
+      );
+      addTearDown(again.disposeHandler);
+      await pumpEventQueue();
+      await again.play();
+      await pumpEventQueue();
+      await until(() => rebuilt.isNotEmpty);
+      await until(() => !again.snapshot.isLoading && again.debugQueueLaneIdle);
+      await pumpEventQueue();
+      expect(again.snapshot.queueSongIds, ids);
+    });
+
+    test('Pause while a tapped song is saved keeps the queue', () async {
+      await start(paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      final loads = active().sourceLoads;
+      final song = (await db.libraryDao.getSongsByIds(['song-1'])).single;
+      handler.beginPlaybackSelection('song-1', isExternal: true, song: song);
+      await handler.pause();
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-4', loads: loads);
+      expect(active().isPlaying, isFalse);
+    });
+
+    test('a tap right after Stop keeps the queue', () async {
+      await start(paused: false);
+      final release = await landAndHoldFill(4, 'song-3');
+      await handler.stop();
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm();
+      await check(six, audible: 'song-1');
+    });
+  });
 }
 
 /// Like the native player: a move returns before the index event that follows
@@ -6819,5 +7486,40 @@ class _LateIndexPlayer extends ControllableAudioPlayer {
       moved = playing + 1;
     }
     _later(moved);
+  }
+}
+
+class _HoldingGate extends GatedSourceResolver {
+  new(super.delegate);
+  final holds = <String, Completer<void>>{};
+  final entries = <String, Completer<void>>{};
+  final fails = <String>{};
+
+  Completer<void> hold(String id) {
+    entries[id] = Completer<void>();
+    return holds[id] = Completer<void>();
+  }
+
+  @override
+  Future<ResolvedPlaybackSource> resolveForSong(
+    SongsTableData song, {
+    bool preferLockCaching = true,
+    bool allowStreaming = true,
+    Duration? transcodeOffset,
+    bool fastSeekBridge = false,
+  }) async {
+    final entered = entries[song.id];
+    if (entered != null && !entered.isCompleted) entered.complete();
+    await holds[song.id]?.future;
+    if (fails.contains(song.id)) {
+      throw PlaybackSourceTemporarilyUnavailableException('offline ${song.id}');
+    }
+    return await super.resolveForSong(
+      song,
+      preferLockCaching: preferLockCaching,
+      allowStreaming: allowStreaming,
+      transcodeOffset: transcodeOffset,
+      fastSeekBridge: fastSeekBridge,
+    );
   }
 }

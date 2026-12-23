@@ -236,7 +236,10 @@ extension _NavisQueueEditing on NavisAudioHandler {
             (earlier) => earlier < sequence,
           );
           if (behindWaitingEdit ||
-              (!waitedForLoad && _pendingLogicalQueueSongIds != null)) {
+              (!waitedForLoad &&
+                  (_pendingLogicalQueueSongIds != null ||
+                      // Listed, but its first song has not reached the player.
+                      (_isLoading && !_sequenceMatchesQueue(_player))))) {
             if (!behindWaitingEdit) waitedForLoad = true;
             _requeuedQueueEdits.add(sequence);
             requeue = true;

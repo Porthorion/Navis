@@ -2,7 +2,7 @@ part of 'navis_audio_handler.dart';
 
 extension _NavisQueueWindow on NavisAudioHandler {
   /// Every queued song id in play order: the materialised queue followed by
-  /// the deferred tail, or the requested order while a replacement loads.
+  /// the deferred tail, or the requested order until a replacement is listed.
   /// Cached per revision so playback events do not rebuild it.
   List<String> get _logicalQueueIds {
     final pending = _pendingLogicalQueueSongIds;

@@ -158,6 +158,7 @@ extension _NavisNavigation on NavisAudioHandler {
     _navigationIssuedAt = DateTime.now();
     _queueFinished = false;
     final transportGeneration = _admitLoadIntent(shouldPlay: shouldPlay);
+    final interruptsFill = _queueFilling;
     final generation = _supersedeQueueWork(
       isLoading: true,
       loadingSongId: targetId,
@@ -175,7 +176,9 @@ extension _NavisNavigation on NavisAudioHandler {
         _armWarmMute(_queueItems.elementAtOrNull(row));
       }
     }
-    final pendingSongs = _pendingLogicalQueueSongs;
+    final pendingSongs = _pendingLogicalQueueSongIds == null
+        ? null
+        : _pendingLogicalQueueSongs;
     final issuedAt = _navigationIssuedAt!;
     final work = _queueLane.navigate((token) async {
       // The gap from `navigate` is the wait for the lane; the gap to the end
@@ -258,7 +261,10 @@ extension _NavisNavigation on NavisAudioHandler {
           if (index < 0) {
             throw StateError('The selected song is no longer queued.');
           }
-          if (index < _deferredHead.length &&
+          // While a new queue still fills, a tapped song the player does not
+          // hold yet loads alone first, as below, not behind a released page.
+          if (!interruptsFill &&
+              index < _deferredHead.length &&
               _deferredHead.length - index <= _queueWindow.nearJump) {
             // A played song released from the player: bring it back with
             // the songs after it and a page before it (so further Previous
@@ -283,6 +289,7 @@ extension _NavisNavigation on NavisAudioHandler {
               materialised < _queueItems.length) {
             index = materialised;
           } else if (playerHoldsQueue &&
+              !interruptsFill &&
               offset >= 0 &&
               offset < _queueWindow.nearJump) {
             // Near the materialised end: release through the target and
@@ -364,13 +371,14 @@ extension _NavisNavigation on NavisAudioHandler {
             unawaited(_playWithFocusRecovery());
           }
           final preparedMetadata = _resolveCurrentQueueMetadata();
-          if (preparedMetadata.currentIndex == index &&
+          if (_logicalIndexOf(preparedMetadata.currentIndex) == index &&
               preparedMetadata.mediaItem?.id == rebuildIds[index]) {
             confirmSelection();
           }
           await _persistLogicalQueue(rebuildIds, index, generation: generation);
+          if (startItem != null) preparedTargetIndex = 0;
           if (startItem != null && songs.length > 1) {
-            await _replaceQueuePhase2(
+            preparedTargetIndex = await _replaceQueuePhase2(
               songs: songs,
               startIndex: index,
               startItem: startItem,
@@ -380,9 +388,6 @@ extension _NavisNavigation on NavisAudioHandler {
               deferTail: _shouldDeferTail(songs.length),
             );
           }
-          preparedTargetIndex = _queueItems.indexWhere(
-            (item) => identical(item, startItem?.mediaItem),
-          );
         } else {
           final uri = _coldRemoteUriAt(index, targetId);
           var coldRemote = uri != null;

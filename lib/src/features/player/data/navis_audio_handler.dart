@@ -1918,7 +1918,8 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Runs inside `_queueLane.run` entries so it serialises with other queue
   /// mutations.  Checks [token] between batches to bail out early when a
   /// newer command supersedes this one.
-  Future<void> _replaceQueuePhase2({
+  /// Returns the start song's place in [_queueItems].
+  Future<int> _replaceQueuePhase2({
     required List<SongsTableData> songs,
     required int startIndex,
     required _PreparedQueueItem startItem,
@@ -1967,10 +1968,6 @@ class NavisAudioHandler extends BaseAudioHandler
     _queueFillBatches = 0;
     // The song after the start one may already be in the native player (iOS).
     final preloadedNext = afterStart.isEmpty ? null : startItem.gaplessNext;
-    final preparedByIndex = <int, _PreparedQueueItem>{
-      clampedIndex: startItem,
-      if (preloadedNext != null) clampedIndex + 1: preloadedNext,
-    };
     final skippedSongIds = <String>[];
 
     AppLogger.debug(
@@ -1984,14 +1981,9 @@ class NavisAudioHandler extends BaseAudioHandler
     // first batch is small so the upcoming track is available for gapless
     // playback almost immediately.
     //
-    // _queueItems is intentionally NOT updated during these inserts: the
-    // playbackEventStream fires position ticks on every event loop turn, and
-    // any _emitSnapshot() call between _queueItems.insert() and the player
-    // acknowledging the new currentIndex would produce a stale snapshot.
-    // Keeping _queueItems as phase 1 left it (the start song, plus the next
-    // song on iOS) throughout Phase 2 lets the metadata anchor keep the display
-    // on the tapped song until _queueItems is rebuilt atomically from
-    // allPrepared at the very end.
+    // Every batch moves from the deferred lists to _queueItems as it lands, so
+    // the lists hold the whole queue, and match the player, wherever the fill
+    // stops. The metadata anchor keeps the display on the tapped song.
     //
     // Songs after the start are appended first so the next track is queued
     // before the (possibly long) prefix is inserted behind the current item.
@@ -2004,85 +1996,50 @@ class NavisAudioHandler extends BaseAudioHandler
       );
       await _fillQueueBatch(
         batch: afterStart.sublist(appended, batchEnd),
-        firstOriginalIndex: clampedIndex + 1 + appended,
-        preparedByIndex: preparedByIndex,
+        before: false,
         skippedSongIds: skippedSongIds,
         generation: generation,
         token: token,
         operation: 'replace queue append after',
-        apply: _player.addAudioSources,
       );
       appended = batchEnd;
     }
 
-    var insertedBeforeCount = 0;
-    var resolvedBefore = 0;
-    while (resolvedBefore < beforeStart.length) {
-      final batchEnd = math.min(
-        resolvedBefore + _queueFillBatchSize(resolvedBefore),
-        beforeStart.length,
+    // Nearest the start song first, so the player never holds a gap.
+    var startRow = 0;
+    var unresolvedBefore = beforeStart.length;
+    while (unresolvedBefore > 0) {
+      final batchStart = math.max(
+        0,
+        unresolvedBefore -
+            _queueFillBatchSize(beforeStart.length - unresolvedBefore),
       );
-      final insertAt = insertedBeforeCount;
-      insertedBeforeCount += await _fillQueueBatch(
-        batch: beforeStart.sublist(resolvedBefore, batchEnd),
-        firstOriginalIndex: headSongs.length + resolvedBefore,
-        preparedByIndex: preparedByIndex,
+      startRow += await _fillQueueBatch(
+        batch: beforeStart.sublist(batchStart, unresolvedBefore),
+        before: true,
         skippedSongIds: skippedSongIds,
         generation: generation,
         token: token,
         operation: 'replace queue insert before',
-        apply: (sources) => _player.insertAudioSources(insertAt, sources),
       );
-      resolvedBefore = batchEnd;
+      unresolvedBefore = batchStart;
+      _setQueueReplacementMetadataAnchor(
+        expectedIndex: _deferredHead.length + startRow,
+        mediaItem: startItem.mediaItem,
+      );
     }
 
     fillTimings['applyMs'] = fillWatch.elapsedMilliseconds;
     fillTimings['resolveTotalMs'] = _queueFillResolveMs;
     fillTimings['nativeTotalMs'] = _queueFillNativeMs;
     fillTimings['nativeBatches'] = _queueFillBatches;
-    // Build the prepared list in album order for two purposes:
-    // (a) syncing the crossfade inactive deck, and
-    // (b) atomically rebuilding _queueItems now that all inserts are done.
-    final allPrepared = <_PreparedQueueItem>[];
-    for (var i = 0; i < songs.length; i++) {
-      final prepared = preparedByIndex[i];
-      if (prepared != null) allPrepared.add(prepared);
-    }
-    final preparedStartIndex = allPrepared.indexWhere(
-      (item) => identical(item, startItem),
-    );
-    final finalStartIndex = preparedStartIndex < 0 ? 0 : preparedStartIndex;
-
     _checkQueueWorkCurrent(token, generation);
     await _clearInactiveDeckForQueueChange(
       generation: generation,
       songId: startItem.song.id,
     );
 
-    // Atomically update _queueItems from the fully resolved list.  This is
-    // the first point at which _queueItems reflects the complete queue, so the
-    // metadata anchor can resolve the tapped song at its final queue index
-    // even if the backend still reports the old temporary index.
-    _queueItems
-      ..clear()
-      ..addAll(allPrepared.map((p) => p.mediaItem));
-    _deferredTail
-      ..clear()
-      ..addAll(deferredSongs.map(_deferredEntryFor));
-    _deferredHead
-      ..clear()
-      ..addAll(headSongs.map(_deferredEntryFor));
-    _clearPendingLogicalQueue();
-    if (_queueItems.length > 1 &&
-        finalStartIndex >= 0 &&
-        finalStartIndex < _queueItems.length) {
-      _setQueueReplacementMetadataAnchor(
-        expectedIndex: finalStartIndex,
-        mediaItem: startItem.mediaItem,
-      );
-    } else {
-      _clearQueueReplacementMetadataAnchor();
-    }
+    if (_queueItems.length <= 1) _clearQueueReplacementMetadataAnchor();
 
     fillTimings['deckClearMs'] = fillWatch.elapsedMilliseconds;
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
@@ -2090,14 +2047,14 @@ class NavisAudioHandler extends BaseAudioHandler
     _broadcastPlaybackState();
     _emitSnapshot();
     fillTimings['snapshotMs'] = fillWatch.elapsedMilliseconds;
-    fillTimings['prepared'] = allPrepared.length;
+    fillTimings['prepared'] = _queueItems.length;
     fillTimings['skipped'] = skippedSongIds.length;
     fillTimings['deferred'] = deferredSongs.length;
     _transportTrace.record(
       'queueFill',
       () => <String, Object?>{
         'phase': 'phase2Complete',
-        'prepared': allPrepared.length,
+        'prepared': _queueItems.length,
         'skipped': skippedSongIds.length,
         'deferred': deferredSongs.length,
       },
@@ -2106,7 +2063,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
     AppLogger.debug(
       'Queue replacement phase 2 complete: requested=${songs.length} '
-      'prepared=${allPrepared.length} skipped=${skippedSongIds.length} '
+      'prepared=${_queueItems.length} skipped=${skippedSongIds.length} '
       'skippedIds=${skippedSongIds.join(',')}',
     );
 
@@ -2117,6 +2074,7 @@ class NavisAudioHandler extends BaseAudioHandler
       }, context: 'queue replacement (phase 2)');
     }
     fillTimings['persistMs'] = fillWatch.elapsedMilliseconds;
+    return startRow;
   }
 
   static const int _queueFillFirstBatchSize = 8;

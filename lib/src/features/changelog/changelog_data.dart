@@ -891,6 +891,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Fixed songs disappearing from the queue when playback was interrupted, stopped or could not load while Navis was still adding the rest of the queue.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Haptics settings open with a status card and group their switches '
         'under Feedback For and Alerts, and Home & Library folds the Home '
         'sections into one list with the song title preview beside its switch',

@@ -1124,7 +1124,7 @@ extension _NavisMediaSession on NavisAudioHandler {
   /// The pair is frozen per song in [_smartNeighbours], so it is read once
   /// per song start, not on every volume write. An entry is dropped when
   /// another song starts (pruned in [_applyReplayGainVolume]), when the queue
-  /// is replaced or cleared ([_clearDeferredTail]) and when the ReplayGain
+  /// is replaced ([_replaceQueuePhase1]) or cleared and when the ReplayGain
   /// mode changes ([applyRuntimeSettings]). It is kept across
   /// ducking, cross-fade ramps, volume changes, shuffle toggles and queue
   /// edits, so the level never jumps mid-song. Every navigation, including a
@@ -1588,12 +1588,14 @@ extension _NavisMediaSession on NavisAudioHandler {
   }
 
   void _updateScrobbleSession(MediaItem? currentItem, {int? currentIndex}) {
+    // Logical: a reload that starts with the current song alone keeps it.
+    final logicalIndex = _logicalIndexOf(currentIndex);
     final departure = _prematureTranscodeDeparture;
     if (departure != null) {
       // A source reopen continues this occurrence, including its existing session.
       if (currentItem?.id == departure.item.id) {
         _activeScrobbleItem = currentItem;
-        _activeScrobbleIndex = currentIndex;
+        _activeScrobbleIndex = logicalIndex;
       }
       return;
     }
@@ -1607,9 +1609,9 @@ extension _NavisMediaSession on NavisAudioHandler {
     if (songId != null &&
         songId == _activeScrobbleSongId &&
         (identical(currentItem, _activeScrobbleItem) ||
-            currentIndex == _activeScrobbleIndex)) {
+            logicalIndex == _activeScrobbleIndex)) {
       _activeScrobbleItem = currentItem;
-      _activeScrobbleIndex = currentIndex;
+      _activeScrobbleIndex = logicalIndex;
       return;
     }
 
@@ -1624,7 +1626,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     }
 
     _activeScrobbleItem = currentItem;
-    _activeScrobbleIndex = currentIndex;
+    _activeScrobbleIndex = logicalIndex;
     _activeScrobbleSongId = songId;
     _activeScrobbleSessionKey =
         '${songId}_${DateTime.now().microsecondsSinceEpoch}';
@@ -1672,7 +1674,8 @@ extension _NavisMediaSession on NavisAudioHandler {
       radioStation: _radioStation,
       isLoading: _isLoading,
       hasPendingLogicalQueue:
-          _radioStation == null && _pendingLogicalQueueSongIds != null,
+          _radioStation == null &&
+          (_pendingLogicalQueueSongIds != null || _queueFilling),
       pendingQueueIndex: _navigationIntent.isPending
           ? _navigationIntent.desiredIndex
           : null,

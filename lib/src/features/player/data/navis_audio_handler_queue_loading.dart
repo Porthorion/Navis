@@ -99,6 +99,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
   }
 
+  /// A new queue is listed and its first song loads or its fill runs.
+  bool get _queueFilling =>
+      _isLoading &&
+      _pendingLogicalQueueSongIds == null &&
+      (_pendingLogicalQueueSongs?.length ?? 0) > 1;
+
   /// A load is pending and its song is not the audible one yet.
   bool get _loadNotLanded =>
       (_isLoading || _pendingLogicalQueueSongIds != null) &&
@@ -1599,8 +1605,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// set a single audio source on the player, and start playback immediately.
   /// Returns the list of all songs (for Phase 2) and the prepared start item.
   ///
-  /// While phase 1 prepares the transport queue with only the start item, the
-  /// pending logical queue lets snapshots expose the full requested order.
+  /// While phase 1 prepares the start item, the pending logical queue lets
+  /// snapshots expose the requested order. Before the player is given the
+  /// sources, the queue lists take over and hold the whole order.
   Future<_PreparedQueueItem?> _replaceQueuePhase1({
     required List<SongsTableData> songs,
     required int startIndex,
@@ -1777,8 +1784,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
 
     _checkQueueWorkCurrent(token, generation);
-    await _clearDeferredTail();
-    _checkQueueWorkCurrent(token, generation);
     // A slow resolve of the next song must not delay this one: past the bound
     // the queue starts with one source and phase 2 appends the next song.
     var nextItem = nextFuture == null
@@ -1814,18 +1819,39 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Native index 0 must resolve to the selected occurrence as soon as
     // setAudioSources starts emitting events, including single-song loads.
     _restoredQueueIndex = null;
-    // The queue lists every source the player is given, the preloaded next
-    // song included, so an advance to it before phase 2 finishes resolves.
-    _queueItems
-      ..clear()
-      ..add(startItem.mediaItem)
-      ..addAll([?nextItem?.mediaItem]);
+    _smartNeighbours.clear();
+    _tailReleaseFailures = 0;
+    _tailReleaseRetryAt = null;
+    // The whole queue is listed from here on, so whatever ends this load early
+    // loses no song: the sources the player is given (an iOS preloaded next
+    // song included) in [_queueItems], every other song deferred.
+    void commitQueue() {
+      _queueItems
+        ..clear()
+        ..add(startItem.mediaItem)
+        ..addAll([?nextItem?.mediaItem]);
+      _deferredHead
+        ..clear()
+        ..addAll(songs.take(clampedIndex).map(_deferredEntryFor));
+      _deferredTail
+        ..clear()
+        ..addAll(
+          songs.skip(clampedIndex + _queueItems.length).map(_deferredEntryFor),
+        );
+      _clearPendingLogicalQueue();
+      _pendingLogicalQueueSongs = songs;
+      queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    }
+
+    commitQueue();
     _setQueueReplacementMetadataAnchor(
       expectedIndex: clampedIndex,
       mediaItem: startItem.mediaItem,
     );
     _setCurrentMediaItem(startItem.mediaItem);
     _emitSnapshot();
+    await _syncNativeLoopMode();
+    _checkQueueWorkCurrent(token, generation);
     startupTrace?.mark('selectedSourceApplyStart');
     try {
       await _setAudioSourcesWithFallback(
@@ -1847,9 +1873,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // the queue lists only what is left to load: a rethrow below must not
       // leave [start, next] behind while the player holds neither.
       nextItem = null;
-      _queueItems
-        ..clear()
-        ..add(startItem.mediaItem);
+      commitQueue();
       _checkQueueWorkCurrent(token, generation);
       final seek = _pendingSeek;
       final retryColdSeek =
@@ -1892,9 +1916,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       );
       stampStart();
       _checkQueueWorkCurrent(token, generation);
-      _queueItems
-        ..clear()
-        ..add(startItem.mediaItem);
+      commitQueue();
       if (songs.length > 1 || retryColdSeek) {
         _setQueueReplacementMetadataAnchor(
           expectedIndex: clampedIndex,
@@ -1939,21 +1961,22 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return startItem;
   }
 
-  /// Resolves [batch] and applies every playable source with one [apply]
-  /// call. Returns the number of sources applied to the player.
+  /// Resolves [batch] and gives the player every playable source in one call,
+  /// at its start ([before]) or end. The batch then moves from the deferred
+  /// head or tail to [_queueItems] in the same step as that call succeeds,
+  /// even for superseded work, so the lists always match the player. Returns
+  /// the number of sources applied.
   ///
   /// A timeout leaves the player in an uncertain state and is rethrown, as is
   /// cancellation. Any other failure skips the whole batch, matching the
   /// previous per-song skip semantics at batch granularity.
   Future<int> _fillQueueBatch({
     required List<SongsTableData> batch,
-    required int firstOriginalIndex,
-    required Map<int, _PreparedQueueItem> preparedByIndex,
+    required bool before,
     required List<String> skippedSongIds,
     required int generation,
     required OperationToken token,
     required String operation,
-    required Future<void> Function(List<AudioSource> sources) apply,
   }) async {
     _checkQueueWorkCurrent(token, generation);
     // Each resolution is independent and mostly waits on a database or file
@@ -1964,7 +1987,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
     _queueFillResolveMs += resolveWatch.elapsedMilliseconds;
     final prepared = <_PreparedQueueItem>[];
-    final preparedIndexes = <int>[];
     for (var j = 0; j < batch.length; j++) {
       final item = resolved[j];
       if (item == null) {
@@ -1972,11 +1994,23 @@ extension _NavisQueueLoading on NavisAudioHandler {
         continue;
       }
       prepared.add(item);
-      preparedIndexes.add(firstOriginalIndex + j);
     }
     _shareLockCacheSources(prepared);
     _checkQueueWorkCurrent(token, generation);
+    void commit(List<_PreparedQueueItem> added) {
+      final items = added.map((item) => item.mediaItem);
+      if (before) {
+        _queueItems.insertAll(0, items);
+        _deferredHead.length -= batch.length;
+      } else {
+        _queueItems.addAll(items);
+        _deferredTail.removeRange(0, batch.length);
+      }
+      queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    }
+
     if (prepared.isEmpty) {
+      commit(prepared);
       return 0;
     }
     final applyWatch = Stopwatch()..start();
@@ -1985,15 +2019,21 @@ extension _NavisQueueLoading on NavisAudioHandler {
       await _runTimedPlayerOperation(
         generation: generation,
         operation: operation,
-        action: () => apply(
-          prepared.map((item) => item.audioSource).toList(growable: false),
-        ),
+        action: () {
+          final sources = prepared
+              .map((item) => item.audioSource)
+              .toList(growable: false);
+          return before
+              ? _player.insertAudioSources(0, sources)
+              : _player.addAudioSources(sources);
+        },
         songId: prepared.first.song.id,
         reloadQueueOnTimeout: true,
         // An append that succeeded is committed: register it below, then let
         // the supersession check discard the fill.
         cancelAfterSuccess: false,
       );
+      commit(prepared);
     } on PlaybackLoadTimeoutException catch (error) {
       _lastFailedSongId = error.songId ?? prepared.first.song.id;
       AppLogger.warning(
@@ -2015,6 +2055,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'Queue fill "$operation" failed for ${prepared.length} songs; '
         'skipping the batch. $error\n$stackTrace',
       );
+      commit(const <_PreparedQueueItem>[]);
       return 0;
     }
     _queueFillNativeMs += applyWatch.elapsedMilliseconds;
@@ -2028,9 +2069,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'applyMs': applyWatch.elapsedMilliseconds,
       },
     );
-    for (var j = 0; j < prepared.length; j++) {
-      preparedByIndex[preparedIndexes[j]] = prepared[j];
-    }
     // Observe before the supersession check: the batch is already in the
     // player, so the registry must hold what it holds even if this fill is stale.
     _observeLockCacheForPrepared(prepared);
