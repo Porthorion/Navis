@@ -507,7 +507,6 @@ extension _NavisNavigation on NavisAudioHandler {
         final confirmedMetadata = _resolveCurrentQueueMetadata();
         if (rebuiltPendingQueue
             ? preparedTargetIndex == null ||
-                  preparedTargetIndex < 0 ||
                   confirmedMetadata.currentIndex != preparedTargetIndex ||
                   confirmedMetadata.mediaItem?.id !=
                       rebuildSongs?.elementAtOrNull(index)?.id

@@ -1923,9 +1923,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     } on OperationCancelledException {
       rethrow;
     } on Object catch (error, stackTrace) {
-      // The retired player disposes the next source with the start source, and
-      // the queue lists only what is left to load: a rethrow below must not
-      // leave [start, next] behind while the player holds neither.
+      // The retired player disposes the next source with the start source, so
+      // the next song goes back to the deferred tail.
       nextItem = null;
       // Clear queue may have emptied the lists during the load.
       if (_queueItems.isNotEmpty) commitQueue();
@@ -2084,8 +2083,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
         },
         songId: prepared.first.song.id,
         reloadQueueOnTimeout: true,
-        // An append that succeeded is committed: register it below, then let
-        // the supersession check discard the fill.
+        // A batch that succeeded is committed: list it, then let the
+        // supersession check discard the fill.
         cancelAfterSuccess: false,
       );
       commit(prepared);

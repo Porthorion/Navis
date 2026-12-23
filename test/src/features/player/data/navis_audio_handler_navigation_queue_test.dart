@@ -8245,6 +8245,119 @@ void main() {
       },
     );
 
+    // Same Vibes and Instant Mix retain the song of a one-song queue they
+    // have just started: it must not be reloaded, sought or paused.
+    for (final when in [
+      'playing',
+      'native load',
+      'resolve',
+      'resolve, listed',
+    ]) {
+      test('retain current of a one-song queue, $when', () async {
+        await start(
+          ids: when == 'resolve'
+              ? ['song-0', 'song-1']
+              : when == 'resolve, listed'
+              ? six
+              : ['song-2'],
+          paused: false,
+        );
+        final player = active();
+        var pauses = 0;
+        final loads = player.sourceLoads;
+        final seeks = player.seekCalls;
+        Future<Object?>? started;
+        Completer<void>? release;
+        if (when == 'native load') {
+          // Another one-song queue, so that its load is what is held.
+          release = player.loadGate = Completer<void>();
+          final entered = player.loadEntered = Completer<void>();
+          started = outcome(
+            handler.replaceQueue(['song-3'], expandMatchFlows: false),
+          );
+          await entered.future;
+        } else if (when.startsWith('resolve')) {
+          release = gate.hold('song-3');
+          started = outcome(
+            handler.replaceQueue(['song-3'], expandMatchFlows: false),
+          );
+          await gate.entries['song-3']!.future;
+        }
+        final song = when == 'playing' ? 'song-2' : 'song-3';
+        player.onPause = () => pauses++;
+        final retain = handler.retainCurrentSongAsQueue(song);
+        release?.complete();
+        await retain;
+        await started;
+        await idle();
+        await check([song], audible: song);
+        expect(await saved(), [song]);
+        expect(player.isPlaying, isTrue);
+        expect(player.seekCalls, seeks, reason: 'seek');
+        expect(
+          player.sourceLoads,
+          when == 'playing' ? loads : loads + 1,
+          reason: 'loads',
+        );
+        if (!when.startsWith('resolve')) expect(pauses, 0);
+      });
+    }
+
+    for (final then in ['pause', 'load fails']) {
+      test('retain current during a one-song native load, $then', () async {
+        await start(paused: false);
+        final player = active();
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        final started = outcome(
+          handler.replaceQueue(['song-2'], expandMatchFlows: false),
+        );
+        await entered.future;
+        final retain = outcome(handler.retainCurrentSongAsQueue('song-2'));
+        if (then == 'pause') {
+          unawaited(handler.pause());
+          load.complete();
+        } else {
+          load.completeError(StateError('load failed'));
+        }
+        final error = await retain;
+        await started;
+        await idle();
+        // A new queue that fails keeps the old one; the retain fails, so the
+        // mix neither cuts it nor adds to it.
+        expect(error, then == 'pause' ? isNull : isStateError);
+        final expected = then == 'pause' ? ['song-2'] : six;
+        expect(handler.snapshot.queueSongIds, expected);
+        expect(await saved(), expected);
+        expectNativeMirrorsQueue(handler, active());
+        expect(active().isPlaying, then != 'pause');
+      });
+    }
+
+    test('retain current during a one-song load takes the mix mode', () async {
+      await start(paused: false);
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final started = outcome(
+        handler.replaceQueue(
+          ['song-2'],
+          originalOrder: ['song-2'],
+          expandMatchFlows: false,
+        ),
+      );
+      await entered.future;
+      final retain = handler.retainCurrentSongAsQueue('song-2');
+      load.complete();
+      await retain;
+      await started;
+      await idle();
+      expect(
+        handler.playbackState.value.shuffleMode,
+        AudioServiceShuffleMode.none,
+      );
+    });
+
     test('retain current during the fill ends the load', () async {
       await start(paused: false);
       final release = await landAndHoldFill(4, 'song-3');

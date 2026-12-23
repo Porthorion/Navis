@@ -2447,9 +2447,19 @@ class NavisAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> retainCurrentSongAsQueue(String songId) {
-    return _queueLane.run((token) async {
+    // While this song's own one-song queue loads, wait behind the load:
+    // superseding it would load the song a second time.
+    final seed = <String>[songId.trim()];
+    final loading = _isLoading && listEquals(_logicalQueueIds, seed);
+    final submit = loading ? _queueLane.enqueue : _queueLane.run;
+    return submit((token) async {
       await _ready;
       await _prepareRestoredQueueInLane(token);
+      // The load failed and the old queue is back: nothing of it may be cut,
+      // and the mix that asked must not add its songs to it.
+      if (loading && !listEquals(_logicalQueueIds, seed)) {
+        throw StateError('The song to retain did not load.');
+      }
       final normalizedSongId = songId.trim();
       if (normalizedSongId.isEmpty) {
         return;

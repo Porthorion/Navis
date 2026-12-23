@@ -8607,9 +8607,9 @@ reports loading while the selected source is unready and retains native queue
 coordinates. Android notifications/lock screen/AVRCP and the existing MPRIS and
 SMTC media-item subscriptions receive the same publication as Now Playing,
 mini players and the desktop bar. A hung stop retires the deck and continues
-loading the selected song on the rebuilt player. Failed phase-1 loads realign
-the materialised queue and current item with an empty rebuilt player before
-recovery. Abandoned players receive independent fire-and-forget mute and pause
+loading the selected song on the rebuilt player. A failed phase-1 load clears
+the current item of an empty rebuilt player before recovery; the queue lists
+stay whole. Abandoned players receive independent fire-and-forget mute and pause
 requests before stop/dispose, so a hung cleanup cannot leave them playing.
 Stall watching, remote failure recovery and ReplayGain lookup wait while a
 selection is loading or a logical queue replacement is pending. Snapshot and
@@ -8627,10 +8627,20 @@ preserving duplicate occurrences when rows are missing during resolution.
 Eager queue loading and saved-queue restoration keep their separate contracts.
 If library rows are missing during ID resolution, Match Flow expansion, or a canonical
 reread, the selected occurrence is remapped past those missing rows; duplicate
-song occurrences keep their relative position. While phase 2 is loading, `PlaybackSnapshot.queueSongIds` can represent the pending logical
-queue rather than the prepared transport queue, with
-`hasPendingLogicalQueue == true`. Queue UIs should display those IDs but avoid
-remove, reorder, or play-index actions until the transport queue catches up.
+song occurrences keep their relative position. Until phase 1
+lists a replacement, `PlaybackSnapshot.queueSongIds` is the requested (pending)
+order. From then on, and before the player is given any source, the queue lists
+themselves hold that whole order: the start song (and an iOS preloaded next
+song) materialised, every other song deferred. Phase 2 moves each batch from the
+deferred head or tail into the materialised queue in the same step as its native
+call succeeds, songs before the start nearest first. Whatever stops a fill (a
+failed or newer command, Stop, a timeout) therefore leaves an ordinary partly
+released queue, and nothing has to be put back. A replacement that fails before
+its start song lands restores the previous queue; with no queue to restore and
+an empty player, the listed one stays and an explicit Play loads it.
+`hasPendingLogicalQueue` is true while the order is pending or a multi-song
+replacement loads; queue UIs should display the IDs but avoid remove, reorder,
+or play-index actions until the transport queue catches up.
 Player transport controls distinguish that background queue fill from an
 unready selected remote source. They also show remote buffering after the
 queue operation ends and show the pending target's metadata immediately. A ready
@@ -8662,6 +8672,14 @@ page of 32 is released with a single `addAudioSources` append; once more than
 48 played songs (`behind` 32 + `trimSlack` 16) pile up in a long queue, the
 oldest beyond 32 move to the head with one range removal. Releases and trims
 run as idle queue lane work and never cancel a user command.
+Clear queue empties all three lists at once; a native edit that returns after it
+writes nothing, and if a newer load overtakes the rest of the clear and lists no
+songs, that load's completion finishes clearing the player and the saved queue.
+While a tapped song is still being saved, the queue stays the one before the
+tap: edits apply to it and seeks are ignored. Retaining the current song while
+its own one-song queue is still loading waits behind that load instead of
+superseding it, so the song is not loaded twice; if the load fails and the old
+queue returns, the retain fails.
 `PlaybackSnapshot.queueSongIds` always lists the whole logical queue, so the
 Queue UI shows and edits every song. Tapping a deferred song within 64 of the
 window (either side) releases through it, and a page more for Previous, then
