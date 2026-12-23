@@ -213,7 +213,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like waits in Unavailable Items.',
+        'When a library check finds that a rated album is gone from the server, its rating moves to the album that replaced it, or the album waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like or rating waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

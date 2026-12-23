@@ -1513,6 +1513,31 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// A closed album review (removed from liked, relinked) is about a loss that
+  /// ends when the album is back, and would hide the next one. Drops those of
+  /// albums in the [generation] snapshot, and of [staleAlbumIds] still
+  /// canonical (live until now): call before the promotion holds them.
+  Future<void> expireClosedAlbumReviews({
+    required int serverId,
+    required int generation,
+    required Iterable<String> staleAlbumIds,
+  }) => customUpdate(
+    'DELETE FROM library_recovery_review WHERE server_id = ? '
+    "AND entity_type = 'album' "
+    "AND disposition NOT IN ('pending', 'keptForLater') "
+    'AND (old_id IN (SELECT id FROM library_sync_candidate_albums '
+    'WHERE server_id = ? AND generation = ?) '
+    'OR old_id IN (SELECT a.id FROM json_each(?) j '
+    'CROSS JOIN albums a ON a.id = j.value WHERE a.is_provisional = 0))',
+    variables: [
+      Variable<int>(serverId),
+      Variable<int>(serverId),
+      Variable<int>(generation),
+      Variable<String>(jsonEncode(staleAlbumIds.toList(growable: false))),
+    ],
+    updates: {libraryRecoveryReviewTable},
+  );
+
   /// Bulk-creates review entries for retained unavailable rows.
   ///
   /// `INSERT OR IGNORE` on the (server, type, old-id) key keeps existing
@@ -1558,7 +1583,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
-  /// SQL for "the user chose this song": starred, rated, or in a local
+  /// SQL for "the user chose this song": starred, rated above 0, or in a local
   /// playlist or one the user owns (one `?` for the owner, bound by the
   /// caller after the other variables). Remote rows (`is_external`, `ext-`,
   /// legacy `remote-`) never qualify. The playlist test is the SQL form of
@@ -1566,7 +1591,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   static String _userChosenSongSql(String a) =>
       "($a.is_external = 0 AND $a.id NOT LIKE 'ext-%' "
       "AND $a.id NOT LIKE 'remote-%' AND "
-      '($a.starred IS NOT NULL OR $a.user_rating IS NOT NULL OR EXISTS '
+      '($a.starred IS NOT NULL OR $a.user_rating > 0 OR EXISTS '
       '(SELECT 1 FROM playlist_songs ps JOIN playlists p '
       'ON p.id = ps.playlist_id WHERE ps.song_id = $a.id '
       'AND (p.is_local = 1 OR (COALESCE(p.read_only, 0) = 0 '
@@ -1574,10 +1599,11 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       "AND COALESCE(p.comment, '') NOT LIKE 'Auto-imported from ''%')))))";
 
   /// Of [ids] (songs, albums or artists, by [entityType]), those carrying
-  /// something the user chose: a favorite or rating, or a song they put in a
-  /// local or own playlist. With [ownStateOnly] (parents #716 keeps through a
-  /// promotion), an album or artist counts only for its own favorite, and an
-  /// external one never, not for a rating or for what its songs carry.
+  /// something the user chose: a favorite or a rating above 0 (0 is how a
+  /// server says "unrated"), or a song they put in a local or own playlist.
+  /// With [ownStateOnly] (parents #716 keeps through a promotion), an album or
+  /// artist counts only for its own favorite, album rating or queued album
+  /// action, not for what its songs carry, and an external one never.
   /// Chunked, so cost follows rows, not statements.
   Future<Set<String>> userChosenIds(
     String entityType,
@@ -1589,11 +1615,14 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       'song' => ('songs', _userChosenSongSql('x')),
       'album' when ownStateOnly => (
         'albums',
-        '(x.starred IS NOT NULL AND x.is_external = 0)',
+        // A queued action (a removal too) has to follow to the new id.
+        '((x.starred IS NOT NULL OR x.user_rating > 0 OR x.id IN '
+            "(SELECT item_id FROM star_sync_queue WHERE item_type = 'album')) "
+            'AND x.is_external = 0)',
       ),
       'album' => (
         'albums',
-        '(x.starred IS NOT NULL OR x.user_rating IS NOT NULL OR EXISTS '
+        '(x.starred IS NOT NULL OR x.user_rating > 0 OR EXISTS '
             '(SELECT 1 FROM songs s WHERE s.album_id = x.id AND '
             '${_userChosenSongSql('s')}))',
       ),
@@ -1637,10 +1666,12 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   }) async => (await userChosenIds(entityType, [id], owner: owner)).isNotEmpty;
 
   /// Deletes pending review rows that no longer need a decision: the old id
-  /// is live again in [generation] (`missingFromCatalog` songs, and albums
-  /// and artists of any reason: their old id is the old entity itself; an
-  /// ambiguous song row's old id is the new canonical song, so it is exempt),
-  /// an identity alias exists, the row is gone, or nothing the user chose
+  /// is live again (`missingFromCatalog` songs, in [generation]; albums and
+  /// artists of any reason, in any generation since an unchanged row keeps its
+  /// own: their old id is the old entity itself; an ambiguous song row's old
+  /// id is the new canonical song, so it is exempt), an identity alias exists
+  /// (for an album or artist only with nothing chosen left, as a returned id
+  /// keeps its old alias), the row is gone, or nothing the user chose
   /// references it. Rows are deleted, never given a disposition, so an item
   /// that disappears again is listed again. Other dispositions are never
   /// touched. Idempotent: run it on every promotion. Work is chunked
@@ -1666,7 +1697,10 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         'album' => 'albums',
         _ => 'artists',
       };
-      final live = type == 'song' ? ' AND server_deleted_at IS NULL' : '';
+      // Promotion has held or deleted every stale album and artist by now.
+      final live = type == 'song'
+          ? ' AND catalog_generation = ? AND server_deleted_at IS NULL'
+          : '';
       for (final chunk in chunked(rows, 500)) {
         final ids = [for (final row in chunk) row.oldId];
         final marks = List.filled(ids.length, '?').join(',');
@@ -1680,10 +1714,10 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
             row.read<String>(name),
         };
         final current = await column(
-          'SELECT id FROM $table WHERE id IN ($marks) AND is_provisional = 0 '
-              'AND catalog_generation = ?$live',
+          'SELECT id FROM $table WHERE id IN ($marks) AND is_provisional = 0'
+              '$live',
           'id',
-          [...idVars, Variable<int>(generation)],
+          [...idVars, if (type == 'song') Variable<int>(generation)],
         );
         final present = await column(
           'SELECT id FROM $table WHERE id IN ($marks)',
@@ -1704,7 +1738,8 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
           final liveAgain =
               (missing || type != 'song') && current.contains(row.oldId);
           if (liveAgain ||
-              aliased.contains(row.oldId) ||
+              (aliased.contains(row.oldId) &&
+                  (type == 'song' || !chosen.contains(row.oldId))) ||
               !present.contains(row.oldId) ||
               (missing && !chosen.contains(row.oldId))) {
             doomed.add(row.id);

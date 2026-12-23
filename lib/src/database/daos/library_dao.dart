@@ -3408,6 +3408,15 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         updates: {artistsTable},
         updateKind: UpdateKind.delete,
       );
+      // The last point that tells a live album from a held one: a closed review
+      // of a live one would hide its next loss (see expireClosedAlbumReviews).
+      await customUpdate(
+        "DELETE FROM library_recovery_review WHERE entity_type = 'album' "
+        "AND disposition NOT IN ('pending', 'keptForLater') "
+        'AND old_id IN (SELECT id FROM albums WHERE is_provisional = 0)',
+        updates: {attachedDatabase.libraryRecoveryReviewTable},
+        updateKind: UpdateKind.delete,
+      );
       await update(albumsTable)
           .write(const AlbumsTableCompanion(isProvisional: Value(true)));
       await update(artistsTable)
@@ -3813,7 +3822,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         await (select(songsTable)..where(
               (table) =>
                   table.id.isIn(ids) &
-                  (table.starred.isNotNull() | table.userRating.isNotNull()),
+                  (table.starred.isNotNull() |
+                      table.userRating.isBiggerThanValue(0)),
             ))
             .get();
     owned.addAll(metadataRows.map((row) => row.id));

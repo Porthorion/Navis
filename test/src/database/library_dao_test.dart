@@ -362,57 +362,85 @@ void main() {
       skip: !sqliteAvailable,
     );
 
-    test(
-      'a rated-only stale album is not a chosen parent, nor is an external one',
-      () async {
-        final at = Value(DateTime.utc(2026, 9, 5));
-        await database.libraryDao.upsertAlbums([
-          AlbumsTableCompanion.insert(
-            id: 'album-rated',
-            name: 'Rated',
-            userRating: const Value(4),
-          ),
-          AlbumsTableCompanion.insert(
-            id: 'album-liked',
-            name: 'Liked',
-            starred: at,
-          ),
-          AlbumsTableCompanion.insert(
-            id: 'album-external',
-            name: 'External',
-            starred: at,
-            isExternal: const Value(true),
-          ),
-        ]);
-        await database.libraryDao.upsertArtists([
-          ArtistsTableCompanion.insert(
-            id: 'artist-external',
-            name: 'External',
-            starred: at,
-            isExternal: const Value(true),
-          ),
-        ]);
-        expect(
-          await database.librarySyncDao.userChosenIds(
-            'album',
-            ['album-rated', 'album-liked', 'album-external'],
-            owner: 'alice',
-            ownStateOnly: true,
-          ),
-          {'album-liked'},
-        );
-        expect(
-          await database.librarySyncDao.userChosenIds(
-            'artist',
-            ['artist-external'],
-            owner: 'alice',
-            ownStateOnly: true,
-          ),
-          isEmpty,
-        );
-      },
-      skip: !sqliteAvailable,
-    );
+    test('a stale album rated above 0 is a chosen parent, one rated 0 or external is not', () async {
+      final at = Value(DateTime.utc(2026, 9, 5));
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'album-rated',
+          name: 'Rated',
+          userRating: const Value(4),
+        ),
+        // 0 is what Navidrome stores for an unrated album.
+        AlbumsTableCompanion.insert(
+          id: 'album-zero',
+          name: 'Zero',
+          userRating: const Value(0),
+        ),
+        AlbumsTableCompanion.insert(
+          id: 'album-liked',
+          name: 'Liked',
+          starred: at,
+        ),
+        AlbumsTableCompanion.insert(
+          id: 'album-external',
+          name: 'External',
+          starred: at,
+          isExternal: const Value(true),
+        ),
+      ]);
+      await database.libraryDao.upsertArtists([
+        ArtistsTableCompanion.insert(
+          id: 'artist-external',
+          name: 'External',
+          starred: at,
+          isExternal: const Value(true),
+        ),
+      ]);
+      expect(
+        await database.librarySyncDao.userChosenIds(
+          'album',
+          ['album-rated', 'album-zero', 'album-liked', 'album-external'],
+          owner: 'alice',
+          ownStateOnly: true,
+        ),
+        {'album-rated', 'album-liked'},
+      );
+      expect(
+        await database.librarySyncDao.userChosenIds('album', [
+          'album-rated',
+          'album-zero',
+        ], owner: 'alice'),
+        {'album-rated'},
+      );
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-rated',
+          title: 'Rated',
+          userRating: const Value(1),
+        ),
+        SongsTableCompanion.insert(
+          id: 'song-zero',
+          title: 'Zero',
+          userRating: const Value(0),
+        ),
+      ]);
+      expect(
+        await database.librarySyncDao.userChosenSongIds([
+          'song-rated',
+          'song-zero',
+        ], owner: 'alice'),
+        {'song-rated'},
+      );
+      expect(
+        await database.librarySyncDao.userChosenIds(
+          'artist',
+          ['artist-external'],
+          owner: 'alice',
+          ownStateOnly: true,
+        ),
+        isEmpty,
+      );
+    }, skip: !sqliteAvailable);
 
     test('metadata upserts never execute primary-key updates', () async {
       // UPDATE OF observes column assignment even when the value is unchanged.

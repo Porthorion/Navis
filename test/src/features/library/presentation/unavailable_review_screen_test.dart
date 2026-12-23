@@ -580,6 +580,33 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    testWidgets('a rated-only album offers Keep, not Remove from Liked', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await database.libraryDao.upsertProvisionalAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'album-gone',
+          name: 'Lost Album',
+          userRating: const Value(4),
+        ),
+      ]);
+      await _review(
+        database,
+        serverId,
+        'album-gone',
+        'Lost Album',
+        type: 'album',
+      );
+
+      await _pumpScreen(tester, database, serverId);
+
+      expect(find.text('Keep for Later'), findsOneWidget);
+      expect(find.byTooltip('Remove from Liked'), findsNothing);
+      expect(find.text('Remove All from Liked'), findsNothing);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
     testWidgets('an external row offers no Remove from Liked', (tester) async {
       final (database, serverId) = await _seedServer();
       await _song(database, 'ext-1', 'Remote', liked: true);
