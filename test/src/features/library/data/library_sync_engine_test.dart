@@ -5706,6 +5706,43 @@ void main() {
           });
         }
 
+        for (final kind in [incremental, fullRepair]) {
+          test(
+            'a starred-only copy of a library song stays, ${kind.name}',
+            () async {
+              final gone = song('s3', 'a', liked: true);
+              final lib = song('L', 'b', mbid: 'm');
+              await seedSongs([gone, s2]);
+              await publish([
+                of('a', [gone, s2]),
+                of('b', [lib]),
+                of('c', [song('u1', 'c'), song('u2', 'c')]),
+              ], fullRepair);
+              offer([
+                of('a', [s2]),
+                of('b', [lib]),
+                of('c', [
+                  song('u1', 'c'),
+                  song('n1', 'c', liked: true, mbid: 'm'),
+                ]),
+              ]);
+              await engine.syncStarredContent();
+              expect((await row('n1'))!.isProvisional, isTrue);
+
+              await check(kind);
+
+              expect(await row('n1'), isNotNull);
+              expect((await row('L'))!.starred, isNull);
+              expect(
+                await database
+                    .customSelect('SELECT * FROM star_sync_queue')
+                    .get(),
+                isEmpty,
+              );
+            },
+          );
+        }
+
         test('two live copies are ambiguous, never guessed', () async {
           await seedSongs([song('s1', 'a', liked: true, mbid: 'm'), s2]);
           await publish([

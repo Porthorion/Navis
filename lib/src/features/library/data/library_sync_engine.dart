@@ -7020,7 +7020,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   /// hidden or provisional: the same rivals a snapshot would see, so an
   /// ambiguous copy stays ambiguous. Claims apply once, after the last page.
   Future<void> _reconcileLibrarySongs(_SyncRunMetrics metrics) async {
-    final session = await _startIdentitySession();
+    final session = await _startIdentitySession()
+      ..hiddenOnly = true;
     await for (final page in _keysetPages(
       fetch: (afterId) => _database.songIdentityDao.getLibrarySongsPage(
         afterId: afterId,
