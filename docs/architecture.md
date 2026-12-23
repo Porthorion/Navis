@@ -10447,7 +10447,9 @@ contract.
   songs with a pending or kept-for-later review, held (provisional) albums and
   artists with one, and the songs the user chose (like, rating, own or local
   playlist) whose album or artist has one, which also keeps that parent. A
-  canonical album or artist with no such song is dropped and fetched again.
+  canonical album or artist with no such song is dropped and fetched again. It
+  also keeps every hidden (server-deleted) song the user chose, with or without
+  an entry, so the next catalog run can list it.
   Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
   the library.
   Clean-up spares a kept-for-later song, and a rated song with a review of
@@ -10501,9 +10503,11 @@ contract.
   download, including ones an older build hid. A closed or kept-for-later
   entry keeps its disposition. It runs once per run, never per album, so a song
   that moves with the same id is not listed; if the run reads its new album
-  only later, the entry goes then. Known limit: a library reset deletes a song
-  that was hidden and not yet listed, unless a queue, local playlist, history,
-  pending submission or download still refers to it.
+  only later, the entry goes then. A library reset keeps a hidden chosen song
+  that is not listed yet (the upgrade reset runs before the first catalog run),
+  so this pass lists it afterwards; a hidden row is not made provisional. Album
+  hydration or a catalog or playlist write that lists a hidden song again
+  clears both its tombstone and its `confirmedMissing` availability.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed
@@ -10858,7 +10862,9 @@ download naming throws when all 100 collision candidates are occupied.
    referenced by those songs or albums. These five referencing tables cascade on
    song deletion; retaining the songs preserves listening history and pending
    submissions,
-   including retry metadata. Retained songs and parents become provisional.
+   including retry metadata. It also keeps every hidden song the user chose
+   (see Hidden songs are listed). Retained songs and parents become provisional,
+   hidden songs excepted.
    On-server songs awaiting reconfirmation also receive `pendingRebuild`
    catalog availability, excluding them from normal search even with queue or
    download references. This is distinct from isolated-404 suspicion, which

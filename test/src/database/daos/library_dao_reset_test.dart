@@ -111,9 +111,20 @@ void main() {
     });
   }
 
+  test('a hidden song a catalog write lists again is fully back', () async {
+    await song('s');
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 's', title: 's'),
+    ]);
+    final row = (await database.libraryDao.getSongById('s'))!;
+    expect(row.serverDeletedAt, isNull);
+    expect(row.catalogAvailability, isNull);
+  });
+
   test('what has no open review is still deleted', () async {
-    await song('none');
-    await song('closed');
+    // Hidden but not chosen: a rating of 0 is how a server says unrated.
+    await song('none', rating: 0);
+    await song('closed', rating: 0);
     await review('song', 'closed', 'removedFromLiked');
     await album('none');
     await album('closed');

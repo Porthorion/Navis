@@ -15,6 +15,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
@@ -5351,6 +5352,7 @@ void main() {
             other,
           ]);
           expect((await row('s1'))!.serverDeletedAt, isNull);
+          expect((await row('s1'))!.catalogAvailability, isNull);
           expect((await row('s1'))!.starred, isNotNull);
           expect(await entries(), isEmpty);
           await check();
@@ -5380,6 +5382,134 @@ void main() {
             other,
           ]);
           expect((await row('s1'))!.serverDeletedAt, isNull);
+          expect(await entries(), isEmpty);
+        });
+
+        /// An app update resets the library before the first catalog run.
+        Future<void> reset() =>
+            LibraryCacheResetService(database: database).reset();
+
+        test(
+          'a library reset keeps hidden chosen songs to be listed',
+          () async {
+            await seedSongs([
+              song('s1', 'a', liked: true),
+              s2,
+              song('s3', 'a', rating: 4),
+              song('s4', 'a'),
+              song('s5', 'a', rating: 0),
+              song('s6', 'a'),
+            ]);
+            await database
+                .into(database.playlistsTable)
+                .insert(
+                  PlaylistsTableCompanion.insert(
+                    id: 'p',
+                    name: 'P',
+                    owner: const Value('alice'),
+                  ),
+                );
+            await database.customStatement(
+              'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+              "VALUES ('p', 's4', 0)",
+            );
+            for (final id in ['s1', 's3', 's4', 's5', 's6']) {
+              await hide(id);
+            }
+            // As an older build's reset left one.
+            await database.customStatement(
+              "UPDATE songs SET is_provisional = 1 WHERE id = 's3'",
+            );
+            await reset();
+            // Playing a stored copy before the first catalog run is no proof
+            // that the server has it.
+            await database.libraryDao.upsertProvisionalSongs([
+              SongsTableCompanion.insert(id: 's3', title: 's3'),
+            ]);
+            expect((await row('s3'))?.serverDeletedAt, isNotNull);
+            // The rolling cache runs this clean-up whenever it trims.
+            await database.songIdentityDao
+                .garbageCollectUnreferencedProvisionalMetadata();
+            expect((await row('s1'))?.starred, isNotNull);
+            expect((await row('s3'))?.userRating, 4);
+            expect(await row('s4'), isNotNull);
+            expect(await row('s5'), isNull);
+            expect(await row('s6'), isNull);
+
+            await publish([
+              of('a', [s2]),
+              other,
+            ], fullRepair);
+            expect((await entries()).keys, unorderedEquals(['s1', 's3', 's4']));
+            expect((await row('s3'))?.userRating, 4);
+          },
+        );
+
+        for (final disposition in ['keptForLater', 'removedFromLiked']) {
+          test('a $disposition entry is not reopened by a reset', () async {
+            await seedSongs([s1, s2]);
+            await hide('s1');
+            await addEntry('s1', disposition);
+            await reset();
+            await publish([
+              of('a', [s2]),
+              other,
+            ], fullRepair);
+            expect((await row('s1'))?.starred, isNotNull);
+            expect(await entries(), {'s1': disposition});
+          });
+        }
+
+        test('a starred sync before the first catalog run', () async {
+          await seedSongs([s1, s2]);
+          await hide('s1');
+          await reset();
+          api.starredContent = const StarredContent();
+          api.notFoundSongIds.add('s1');
+          for (var i = 0; i < 3; i++) {
+            await engine.executeSyncPlan(
+              syncPlanForTest(
+                LibrarySyncPlanKind.targetedHydration,
+                target: const LibrarySyncTarget.starred(),
+              ),
+            );
+          }
+          server([
+            of('a', [s2]),
+            other,
+          ]);
+          await check(fullRepair);
+          expect((await row('s1'))?.starred, isNotNull);
+          expect(await entries(), {'s1': 'pending'});
+        });
+
+        test('a kept hidden song the server lists again is live', () async {
+          await seedSongs([s1, s2]);
+          await hide('s1');
+          await reset();
+          await publish([
+            of('a', [s1, s2]),
+            other,
+          ], fullRepair);
+          final back = (await row('s1'))!;
+          expect(back.serverDeletedAt, isNull);
+          expect(back.catalogAvailability, isNull);
+          expect(back.isProvisional, isFalse);
+          expect(back.starred, isNotNull);
+          expect(await entries(), isEmpty);
+        });
+
+        test('a kept hidden song moves to its new copy', () async {
+          await seedSongs([song('s1', 'a', liked: true, mbid: 'mbid'), s2]);
+          await hide('s1');
+          await reset();
+          await publish([
+            of('a', [s2]),
+            of('c', [song('n1', 'c', mbid: 'mbid')]),
+            other,
+          ], fullRepair);
+          expect(await row('s1'), isNull);
+          expect((await row('n1'))!.starred, isNotNull);
           expect(await entries(), isEmpty);
         });
 
