@@ -7241,5 +7241,36 @@ void main() {
         expect(handler.debugRequestedPlaying, isTrue);
       },
     );
+
+    test('a failed tap during a tapped jump keeps the jump wanted', () async {
+      final (handler, _, gate, _, _) = await started(
+        gains: {'song-4': 0, 'song-5': -3},
+        ids: [for (var i = 0; i < 6; i++) 'song-$i'],
+        queueWindow: const NavisQueueWindow(
+          deferThreshold: 3,
+          ahead: 1,
+          lowWater: 0,
+          page: 1,
+          nearJump: 1,
+        ),
+      );
+      await handler.pause();
+      hold(gate, 'song-5'); // the queue fill behind the jump
+      await handler.playFromIndex(4);
+      await gate.entered!.future;
+      await pumpEventQueue();
+      expect(active(handler).audibleSongId, 'song-4');
+      final release = gate.release!;
+      gate
+        ..blockedSongId = 'song-1'
+        ..entered = null
+        ..release = null
+        ..failure = StateError('offline');
+      await handler.playFromIndex(1);
+      release.complete();
+      await calm(handler);
+      gate.blockedSongId = null;
+      expect(handler.debugRequestedPlaying, isTrue);
+    });
   });
 }
