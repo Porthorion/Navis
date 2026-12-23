@@ -224,7 +224,10 @@ extension _NavisQueueEditing on NavisAudioHandler {
       try {
         await _queueLane.enqueue((token) async {
           await _ready;
-          if (prepareSources) await _prepareRestoredQueueInLane(token);
+          if (prepareSources) {
+            await _prepareRestoredQueueInLane(token);
+            await _loadUnlandedQueue(token);
+          }
           // A replacement cancelled this edit while it waited above; attempt()
           // already settled it, so requeueing would leak its sequence.
           if (token.isCancelled) return;

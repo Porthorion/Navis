@@ -10102,7 +10102,12 @@ void main() {
               await pressed;
               await settle();
               if (fails) {
-                await expectOld(old);
+                // The pressed repeat stays; shuffle was for the new queue.
+                await expectOld(
+                  press == 'repeat'
+                      ? (row: old.row, ids: old.ids, modes: 'off all')
+                      : old,
+                );
               } else {
                 await expectQueue(
                   0,
@@ -10631,6 +10636,68 @@ void main() {
           await disk(),
           queued(old.row, old.ids, ms: 75000, modes: old.modes, original: six),
         );
+      });
+
+      test('A1 a far jump overtaken by Clear does not come back behind a new '
+          'queue', () async {
+        await oldQueue(restored: false);
+        final load = holdLoad(error: StateError('late'));
+        await handler.playFromIndex(5);
+        await load.entered.future;
+        final cleared = outcome(handler.clearQueue());
+        final release = gate.hold('song-6');
+        final work = outcome(
+          handler.replaceQueue(incoming, expandMatchFlows: false),
+        );
+        await pumpEventQueue();
+        load.release.complete();
+        await gate.entries['song-6']!.future;
+        await pumpEventQueue();
+        gate.fails.add('song-6');
+        release.complete();
+        await work;
+        await cleared;
+        await settle();
+        expect(handler.snapshot.queueSongIds, isEmpty);
+        expect(await saved(), isEmpty);
+      });
+
+      test('A7 closing before the listing does not give a jumped-to song the '
+          'old time', () async {
+        await oldQueue(restored: false);
+        final load = holdLoad();
+        await handler.playFromIndex(5);
+        await load.entered.future;
+        final release = gate.hold('song-6');
+        final work = outcome(
+          handler.replaceQueue(incoming, expandMatchFlows: false),
+        );
+        await pumpEventQueue();
+        final close = handler.disposeHandler();
+        await pumpEventQueue();
+        load.release.complete();
+        release.complete();
+        await work;
+        await close;
+        final state = (await db.playQueueDao.getQueueState())!;
+        expect((state.currentIndex, state.positionMs), isNot((5, 75000)));
+      });
+
+      test('A3 removing a song after a new queue failed natively over a '
+          'playing queue stays paused', () async {
+        await oldQueue(restored: false, shuffled: false);
+        await handler.play();
+        await idle();
+        active().failLoadSongId = 'song-8';
+        await outcome(
+          handler.replaceQueue(three, startIndex: 2, expandMatchFlows: false),
+        );
+        await settle();
+        active().failLoadSongId = null;
+        await handler.removeAt(0);
+        await settle();
+        expect(active().isPlaying, isFalse);
+        expect(handler.playbackState.value.playing, isFalse);
       });
     });
 

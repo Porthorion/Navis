@@ -552,21 +552,16 @@ class NavisAudioHandler extends BaseAudioHandler
   bool _clearOwed = false;
   MediaItem? _currentMediaItem;
 
-  /// The queue's current row from before a tapped song took over what is
-  /// shown, for a player that does not hold the queue.
-  int? _rowBeforeSelection;
+  /// A new queue that has not listed yet. It affects what is shown only;
+  /// saves read the listed queue.
+  _IncomingQueue? _incoming;
 
-  /// The place in a restored, unplayed queue that is still listed while a
-  /// newer queue loads over it.
-  ({int index, Duration position})? _restoredBeforeLoad;
+  /// Counts the incoming queues that listed with their own modes.
+  int _incomingModeListings = 0;
 
-  /// Shuffle, unshuffled order and repeat of the listed queue while a newer
-  /// one has taken them over but not yet listed a song.
-  ({bool shuffled, List<String>? originalOrder, LoopMode repeat})?
-  _modesBeforeLoad;
-
-  /// A load was cut short, so the listed queue may not be saved.
-  bool _queueSaveOwed = false;
+  /// The start row of a listed new queue whose first song has not loaded: the
+  /// queue is there, at 0:00, whatever the player still reports.
+  int? _unlandedRow;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 
   /// The song a queue reload is loading into the active player; it sets the
@@ -944,11 +939,14 @@ class NavisAudioHandler extends BaseAudioHandler
       _cancelCrossfade();
       // The song is not queued yet: edits and saves made meanwhile act on the
       // queue as it is, at the song it is on.
-      final current = _logicalCurrentIndex;
-      if (!_isLoading) _rowBeforeSelection = current;
-      _supersedeQueueWork(isLoading: true, loadingSongId: songId);
+      final place = _listedPlace;
+      _supersedeQueueWork(
+        isLoading: true,
+        loadingSongId: songId,
+        incoming: _IncomingQueue(over: place),
+      );
       _setQueueReplacementMetadataAnchor(
-        expectedIndex: current ?? 0,
+        expectedIndex: place.row ?? 0,
         mediaItem: _mediaItemForSong(song),
       );
       _setCurrentMediaItem(_queueReplacementMetadataAnchor!.mediaItem);
@@ -2527,8 +2525,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
         // The mix starts a new queue from the current song: it takes its own
         // mode (in order, shuffle off), not the previous queue's.
-        _applyNewQueueMode(inPlayOrder: false);
-        _modesBeforeLoad = null;
+        _setQueueModes(_newQueueModes(null));
         if (_queueItems.length == 1 &&
             currentIndex == 0 &&
             _deferredHead.isEmpty &&
@@ -2681,8 +2678,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _userPlaybackIntent++;
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
-    _restoredBeforeLoad = null;
-    _modesBeforeLoad = null;
+    _unlandedRow = null;
     _invalidatePendingStartupSelection();
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = null;
@@ -2807,7 +2803,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
     // A failed stream cannot play: re-prepare it once where it stopped.
     if (_radioStation == null &&
-        _restoredQueueIndex == null &&
+        _restoredRow == null &&
         !_isLoading &&
         _remoteSourceFailed &&
         _rearmRemoteRecovery(
@@ -2825,10 +2821,10 @@ class NavisAudioHandler extends BaseAudioHandler
     // queue at its current row. A remote song was re-prepared above. A busy
     // lane may be about to fill the player (output switch, timeout reload).
     if (_radioStation == null &&
-        _restoredQueueIndex == null &&
+        _restoredRow == null &&
         !_isLoading &&
         (_loadedSourceFailed || _queueLane.isIdle) &&
-        _player.audioSources.isEmpty &&
+        (_player.audioSources.isEmpty || _unlandedRow != null) &&
         _queueItems.isNotEmpty) {
       await playFromIndex(_logicalCurrentIndex ?? _deferredHead.length);
       return;
@@ -2859,7 +2855,7 @@ class NavisAudioHandler extends BaseAudioHandler
     }
 
     if (_radioStation == null &&
-        (_queueItems.isEmpty || _restoredQueueIndex != null)) {
+        (_queueItems.isEmpty || _restoredRow != null)) {
       final prepared = await _prepareBestAvailableQueueForUserPlay(
         transportGeneration,
       );
@@ -3497,6 +3493,9 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
     cancelSeekPreview();
+    // Pressed while a queue with its own modes is coming, it is for that one.
+    final forIncoming = _incoming?.modes != null;
+    final listings = _incomingModeListings;
     await _ready;
     final enabled = shuffleMode == AudioServiceShuffleMode.all;
     _transportTrace.record(
@@ -3504,6 +3503,8 @@ class NavisAudioHandler extends BaseAudioHandler
       () => <String, Object?>{'action': 'shuffle', 'enabled': enabled},
     );
     await _enqueueQueueEdit((token) async {
+      // That queue never listed: the listed one keeps its own order.
+      if (forIncoming && listings == _incomingModeListings) return;
       if (enabled == _shuffleEnabled) return;
       _cancelCrossfade();
       final entries = _logicalQueueEntries();
@@ -3549,10 +3550,7 @@ class NavisAudioHandler extends BaseAudioHandler
         _originalOrder = previousOriginalOrder;
       }
     });
-    await _persistSafely(
-      () => _persistQueueState(includePosition: false),
-      context: 'set shuffle mode',
-    );
+    await _persistSafely(_persistQueueState, context: 'set shuffle mode');
     await _syncNativeLoopMode();
     _broadcastPlaybackState();
     _emitSnapshot();
@@ -3572,19 +3570,18 @@ class NavisAudioHandler extends BaseAudioHandler
       _cancelCrossfade();
     }
     _desiredLoopMode = loopMode;
-    // Said of the listed queue too, should the newer one be given up.
-    if (_modesBeforeLoad case final modes?) {
-      _modesBeforeLoad = (
-        shuffled: modes.shuffled,
-        originalOrder: modes.originalOrder,
-        repeat: loopMode,
+    if (_incoming case _IncomingQueue(:final over, :final modes?)) {
+      _incoming = _IncomingQueue(
+        over: over,
+        modes: (
+          shuffled: modes.shuffled,
+          originalOrder: modes.originalOrder,
+          repeat: loopMode,
+        ),
       );
     }
     await _syncNativeLoopMode();
-    await _persistSafely(
-      () => _persistQueueState(includePosition: false),
-      context: 'set repeat mode',
-    );
+    await _persistSafely(_persistQueueState, context: 'set repeat mode');
     _broadcastPlaybackState();
     _emitSnapshot();
   }
@@ -3719,11 +3716,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _invalidatePendingStartupSelection();
     final transportGeneration = _supersedeTransportIntent(shouldPlay: false);
     if (_isLoading) {
-      _supersedeQueueWork();
-      _reinstateRestoredQueue();
-      _settleOwedQueueSave();
-      _resyncLoopMode('stop while loading');
-      _settleOwedClear();
+      _completeQueueLoad(_supersedeQueueWork());
     }
     await _ready;
     if (!_isCurrentTransportIntent(transportGeneration)) return;
@@ -4089,10 +4082,10 @@ class NavisAudioHandler extends BaseAudioHandler
       return Future<void>.value();
     }
     if (name == navisCycleRepeatAction) {
-      return setRepeatMode(nextRepeatMode(_mapRepeatMode(_desiredLoopMode)));
+      return setRepeatMode(nextRepeatMode(_mapRepeatMode(_shownRepeat)));
     }
     if (name == navisToggleShuffleAction) {
-      final targetMode = _shuffleEnabled
+      final targetMode = _shownShuffle
           ? AudioServiceShuffleMode.none
           : AudioServiceShuffleMode.all;
       return setShuffleMode(targetMode);
@@ -4179,7 +4172,6 @@ class NavisAudioHandler extends BaseAudioHandler
     await _disposeInactiveCrossfadeDeck();
     // As Stop: a tapped queue still loading is not retried.
     _userPlaybackIntent++;
-    _settleOwedQueueSave();
     await _flushQueueItemsPersistence();
     // A close that runs long must not hold up the rest of disposal; a flush
     // slower than the cap may still land after dispose returns.
@@ -4238,9 +4230,6 @@ class NavisAudioHandler extends BaseAudioHandler
     if (!(_readRadioPlaybackAllowed?.call(Uri.parse(streamUrl)) ?? true)) {
       return Future<void>.error(const RadioPlaybackBlockedException());
     }
-    _restoredQueueIndex = null;
-    _restoredQueuePosition = Duration.zero;
-    _restoredBeforeLoad = null;
     _admitLoadIntent(shouldPlay: true);
     // A stall timer armed for the previous connection must not reconnect
     // over this new selection.
@@ -4266,6 +4255,11 @@ class NavisAudioHandler extends BaseAudioHandler
           );
         }
 
+        // Nothing saves the queue once the station is set (#1507).
+        await _flushQueueItemsPersistence();
+        _checkQueueWorkCurrent(token, generation);
+        _restoredQueueIndex = null;
+        _restoredQueuePosition = Duration.zero;
         // Invalidate old polls and ICY listeners before publishing the new
         // station, including while the new source is still loading.
         _radioMetadataService.stop();
@@ -4285,6 +4279,7 @@ class NavisAudioHandler extends BaseAudioHandler
           await _playQueueDao.clearQueue();
         }
         _clearOwed = false;
+        _unlandedRow = null;
         _queueItems.clear();
         await _clearDeferredTail();
         _updateScrobbleSession(null);

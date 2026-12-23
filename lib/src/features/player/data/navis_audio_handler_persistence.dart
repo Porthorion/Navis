@@ -33,6 +33,24 @@ extension _NavisPersistence on NavisAudioHandler {
     await _restoreQueueFromDisk(token: token, prepareSources: true);
   }
 
+  /// A listed queue the player never held is loaded before it is edited, at
+  /// its start song, paused. A failed load keeps the queue and fails the edit.
+  Future<void> _loadUnlandedQueue(OperationToken token) async {
+    final row = _unlandedRow;
+    if (row == null || _isLoading || _incoming != null) return;
+    await _player.pause();
+    await _reloadQueueAfterTimeout(
+      (
+        index: row - _deferredHead.length,
+        position: Duration.zero,
+        playing: false,
+      ),
+      propagateFailure: true,
+      resume: false,
+      token: token,
+    );
+  }
+
   Future<void> _restoreSavedQueue({
     required OperationToken token,
     bool prepareSources = true,
@@ -154,7 +172,7 @@ extension _NavisPersistence on NavisAudioHandler {
       final prepared = await inFlight;
       if (!_isCurrentTransportIntent(transportGeneration) ||
           _radioStation != null ||
-          (_queueItems.isNotEmpty && _restoredQueueIndex == null)) {
+          (_queueItems.isNotEmpty && _restoredRow == null)) {
         return prepared;
       }
       // A newer Play may have joined preparation owned by an older transport
@@ -189,20 +207,20 @@ extension _NavisPersistence on NavisAudioHandler {
     // Supersession is normal completion in the preparation lane. Leave any
     // newer selection alone; Play itself checks its transport ownership.
     if (_radioStation != null ||
-        (_queueItems.isNotEmpty && _restoredQueueIndex == null)) {
+        (_queueItems.isNotEmpty && _restoredRow == null)) {
       return true;
     }
-    if (_restoredQueueIndex == null) {
+    if (_restoredRow == null) {
       final persistedSongs = await _playQueueDao.getQueueItems();
       if (!isCurrent()) return true;
       if (persistedSongs.isNotEmpty) await _restoreQueueFromDisk();
       if (!isCurrent()) return true;
-      if (_queueItems.isNotEmpty && _restoredQueueIndex == null) return true;
+      if (_queueItems.isNotEmpty && _restoredRow == null) return true;
     }
-    if (_restoredQueueIndex != null) {
+    if (_restoredRow != null) {
       await _prepareRestoredQueueForTransport();
       if (!isCurrent()) return true;
-      if (_restoredQueueIndex == null && _queueItems.isNotEmpty) return true;
+      if (_restoredRow == null && _queueItems.isNotEmpty) return true;
     }
 
     // Restore can advance load ownership itself (large queues). Capture that
@@ -298,44 +316,10 @@ extension _NavisPersistence on NavisAudioHandler {
     return _persistQueueState();
   }
 
-  (schema.RepeatMode, schema.ShuffleMode, int) _playbackSaveFields({
-    bool includePosition = true,
-  }) => (
-    // A newer queue that has listed nothing has not changed the saved modes.
-    switch (_modesBeforeLoad?.repeat ?? _desiredLoopMode) {
-      LoopMode.one => schema.RepeatMode.one,
-      LoopMode.all => schema.RepeatMode.all,
-      LoopMode.off => schema.RepeatMode.off,
-    },
-    (_modesBeforeLoad?.shuffled ?? _shuffleEnabled)
-        ? schema.ShuffleMode.all
-        : schema.ShuffleMode.off,
-    includePosition
-        ? (_restoredQueueIndex == null
-                  ? _transportPosition
-                  : _restoredQueuePosition)
-              .inMilliseconds
-        : _snapshot.position.inMilliseconds,
-  );
-
-  Future<void> _persistLogicalQueue(
-    List<String> songIds,
-    int index, {
-    required int generation,
-  }) {
-    final immutableIds = List<String>.unmodifiable(songIds);
-    final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields();
-    return _persistSafely(() async {
-      if (!_isActiveLoadGeneration(generation)) return;
-      await _playQueueDao.saveQueue(
-        currentIndex: index,
-        songIds: immutableIds,
-        shuffleMode: shuffleMode,
-        repeatMode: repeatMode,
-        positionMs: positionMs,
-        originalOrder: _originalRanksFor(immutableIds),
-      );
-    }, context: 'logical queue selection');
+  /// Saves the listed queue now, songs included.
+  Future<void> _saveListedQueue() {
+    _queueItemsPersistContext = 'queue selection';
+    return _flushQueueItemsPersistence();
   }
 
   /// Each song's unshuffled position while shuffle is on, for saving.
@@ -351,6 +335,8 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   void _scheduleQueueItemsPersistence({required String context}) {
+    // Closing has saved, or is saving, the queue.
+    if (_disposeHandlerStarted) return;
     _queueItemsPersistTimer?.cancel();
     _queueItemsPersistContext = context;
     // Coalesce bursts, but never postpone a save by more than two seconds.
@@ -390,10 +376,7 @@ extension _NavisPersistence on NavisAudioHandler {
     });
   }
 
-  Future<void> _persistQueueState({
-    bool includePosition = true,
-    bool includeQueueItems = false,
-  }) async {
+  Future<void> _persistQueueState({bool includeQueueItems = false}) async {
     // Don't persist radio state into the song queue table.
     if (_radioStation != null) {
       return;
@@ -402,28 +385,27 @@ extension _NavisPersistence on NavisAudioHandler {
       return;
     }
 
-    final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields(
-      includePosition: includePosition,
-    );
-    // Until a newer queue lists a song, the old one keeps its own row: the
-    // saved place if it was restored and never played, else the player's.
-    final restored = _restoredBeforeLoad;
-    final savedPositionMs = restored?.position.inMilliseconds ?? positionMs;
-    final resolvedCurrentIndex = _radioStation == null
-        ? restored?.index ??
-              (_modesBeforeLoad != null && _sequenceMatchesQueue(_player)
-                  ? _logicalIndexOf(_player.currentIndex)
-                  : _logicalCurrentIndex)
-        : null;
+    final repeatMode = switch (_desiredLoopMode) {
+      LoopMode.one => schema.RepeatMode.one,
+      LoopMode.all => schema.RepeatMode.all,
+      LoopMode.off => schema.RepeatMode.off,
+    };
+    final shuffleMode = _shuffleEnabled
+        ? schema.ShuffleMode.all
+        : schema.ShuffleMode.off;
+    final positionMs = _listedPosition.inMilliseconds;
+    final resolvedCurrentIndex = _listedIndex;
+    // While songs wait to be saved, a row alone would point into other songs.
+    final withSongs = includeQueueItems || _queueItemsPersistTimer != null;
 
-    if (includeQueueItems) {
-      final songIds = _logicalQueueIds;
+    if (withSongs) {
+      final songIds = _listedQueueIds;
       await _playQueueDao.saveQueue(
         currentIndex: resolvedCurrentIndex,
         songIds: songIds,
         shuffleMode: shuffleMode,
         repeatMode: repeatMode,
-        positionMs: savedPositionMs,
+        positionMs: positionMs,
         originalOrder: _originalRanksFor(songIds),
       );
       return;
@@ -433,7 +415,7 @@ extension _NavisPersistence on NavisAudioHandler {
       currentIndex: resolvedCurrentIndex,
       shuffleMode: shuffleMode,
       repeatMode: repeatMode,
-      positionMs: savedPositionMs,
+      positionMs: positionMs,
     );
   }
 }

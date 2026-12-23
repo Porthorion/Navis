@@ -5,8 +5,11 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// the deferred tail, or the requested order until a replacement is listed.
   /// Cached per revision so playback events do not rebuild it.
   List<String> get _logicalQueueIds {
-    final pending = _pendingLogicalQueueSongIds;
-    if (pending != null) return pending;
+    return _pendingLogicalQueueSongIds ?? _listedQueueIds;
+  }
+
+  /// The listed queue's songs, whatever is pending: what is saved.
+  List<String> get _listedQueueIds {
     final cached = _logicalIdsCache;
     if (cached != null &&
         _logicalIdsQueueRevision == _queueItems.revision &&
@@ -59,6 +62,109 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// The logical index of the current song.
   int? get _logicalCurrentIndex =>
       _logicalIndexOf(_resolveCurrentQueueMetadata().currentIndex);
+
+  /// The restored, unplayed queue's row while nothing is coming over it.
+  int? get _restoredRow => _incoming == null ? _restoredQueueIndex : null;
+
+  bool get _shownShuffle => _incoming?.modes?.shuffled ?? _shuffleEnabled;
+  LoopMode get _shownRepeat => _incoming?.modes?.repeat ?? _desiredLoopMode;
+
+  /// The listed queue's own current row, also while another is coming.
+  int? get _listedIndex {
+    if (_restoredQueueIndex != null) {
+      return _logicalIndexOf(_restoredQueueIndex);
+    }
+    final incoming = _incoming;
+    if (incoming == null) return _unlandedRow ?? _logicalCurrentIndex;
+    return _sequenceMatchesQueue(_player)
+        ? _logicalIndexOf(_player.currentIndex)
+        : incoming.over.row;
+  }
+
+  Duration get _listedPosition {
+    if (_restoredQueueIndex != null) return _restoredQueuePosition;
+    final incoming = _incoming;
+    if (incoming != null && !_sequenceMatchesQueue(_player)) {
+      return incoming.over.position;
+    }
+    return _transportPosition;
+  }
+
+  /// The listed queue's place, as a selection takes over what is shown. A
+  /// player that does not hold the queue (an output switch is reloading it)
+  /// leaves only the position last shown.
+  _QueuePlace get _listedPlace => (
+    row: _listedIndex,
+    position:
+        _incoming != null ||
+            _restoredQueueIndex != null ||
+            _unlandedRow != null ||
+            _sequenceMatchesQueue(_player)
+        ? _listedPosition
+        // While something loads, what is shown may belong to another row.
+        : _isLoading
+        ? Duration.zero
+        : _snapshot.position,
+  );
+
+  /// A new queue takes its shuffle mode from the action that started it:
+  /// entity Shuffle supplies its play order with the pre-shuffle ranks
+  /// ([originalOrder], never shuffled twice) and turns shuffle on; every other
+  /// start (Play, a song tap, search, radio, mixes, links) plays in order with
+  /// shuffle off. `inPlayOrder` reloads of the current queue (failure
+  /// recovery) keep the mode and order they have. The shuffle toggle still
+  /// acts on the current queue afterwards. Repeat follows the same rule:
+  /// "When the queue ends" picks Repeat All (start again from the top) or
+  /// Repeat Off (stop) for every new queue, so a per-queue Repeat One or Off
+  /// never carries over.
+  _QueueModes _newQueueModes(List<String>? originalOrder) => (
+    shuffled: originalOrder != null,
+    originalOrder: originalOrder,
+    repeat: _newQueueLoopMode,
+  );
+
+  void _setQueueModes(_QueueModes modes) {
+    _shuffleEnabled = modes.shuffled;
+    _originalOrder = modes.originalOrder;
+    _desiredLoopMode = modes.repeat;
+  }
+
+  /// The one place a whole queue replaces the listed one. The incoming queue
+  /// becomes the listed one here, with its modes, and is saved from here on.
+  /// Without [takesIncoming] these are not its songs (the listed queue put
+  /// back, or an overtaken load): it stays coming.
+  void _listQueue({
+    bool takesIncoming = true,
+    required List<MediaItem> items,
+    int start = 0,
+    List<_DeferredQueueEntry> head = const [],
+    List<_DeferredQueueEntry> tail = const [],
+  }) {
+    final incoming = takesIncoming ? _incoming : null;
+    if (takesIncoming) _incoming = null;
+    _restoredQueueIndex = null;
+    if (incoming != null || _unlandedRow != null) {
+      _unlandedRow = head.length + start;
+    }
+    if (incoming?.modes case final modes?) {
+      _setQueueModes(modes);
+      _incomingModeListings++;
+    }
+    _queueItems
+      ..clear()
+      ..addAll(items);
+    _deferredHead
+      ..clear()
+      ..addAll(head);
+    _deferredTail
+      ..clear()
+      ..addAll(tail);
+    _clearPendingLogicalQueue();
+    queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    if (incoming != null) {
+      _scheduleQueueItemsPersistence(context: 'queue listed');
+    }
+  }
 
   void _rememberRemoteRow(SongsTableData song) {
     if (!song.isExternal) return;

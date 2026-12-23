@@ -334,7 +334,7 @@ extension _NavisMediaSession on NavisAudioHandler {
         previous: _finishObservedProcessingState,
         current: processing,
         continuingPastCompletion: _continuingIntoDeferredTail,
-        position: _restoredQueueIndex != null
+        position: _restoredRow != null
             ? _restoredQueuePosition
             : _player.position,
         duration: _player.duration,
@@ -494,7 +494,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           _broadcastPlaybackState();
           unawaited(
             _persistSafely(
-              () => _persistQueueState(includePosition: false),
+              _persistQueueState,
               context: 'shuffle mode stream update',
             ),
           );
@@ -505,10 +505,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       _repushReplayGainLevels();
       _broadcastPlaybackState();
       unawaited(
-        _persistSafely(
-          () => _persistQueueState(includePosition: false),
-          context: 'loop mode stream update',
-        ),
+        _persistSafely(_persistQueueState, context: 'loop mode stream update'),
       );
     });
 
@@ -533,7 +530,9 @@ extension _NavisMediaSession on NavisAudioHandler {
             if (!holding || held != null) {
               _positionController.add(
                 held ??
-                    (_outgoingAdvancedMidFade ? _transportPosition : position),
+                    (_outgoingAdvancedMidFade || _unlandedRow != null
+                        ? _transportPosition
+                        : position),
               );
               _lastPositionEmitAt = DateTime.now();
             }
@@ -1430,7 +1429,7 @@ extension _NavisMediaSession on NavisAudioHandler {
             _pendingRadioRecovery != null ||
             _prematureTranscodeDeparture != null
         ? AudioProcessingState.buffering
-        : _restoredQueueIndex != null && !pending
+        : _restoredRow != null && !pending
         ? AudioProcessingState.ready
         : pending
         ? AudioProcessingState.loading
@@ -1448,8 +1447,8 @@ extension _NavisMediaSession on NavisAudioHandler {
     );
     final controls = navisNotificationControls(
       capabilities: capabilities,
-      shuffleEnabled: _shuffleEnabled,
-      repeatMode: _mapRepeatMode(_desiredLoopMode),
+      shuffleEnabled: _shownShuffle,
+      repeatMode: _mapRepeatMode(_shownRepeat),
       liked: currentItem?.extras?['likeable'] == false
           ? null
           : currentItem?.extras?['liked'] as bool? ?? false,
@@ -1461,7 +1460,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           navisNotificationCompactActionIndicesForControls(controls),
       processingState: processingState,
       playing: _visiblePlaying,
-      updatePosition: _restoredQueueIndex != null
+      updatePosition: _restoredRow != null
           ? _restoredQueuePosition
           : pending
           ? Duration.zero
@@ -1469,10 +1468,10 @@ extension _NavisMediaSession on NavisAudioHandler {
       bufferedPosition: pending ? Duration.zero : _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: _radioStation == null
-          ? (_restoredQueueIndex ?? _player.currentIndex)
+          ? (_restoredRow ?? _player.currentIndex)
           : null,
-      repeatMode: _mapRepeatMode(_desiredLoopMode),
-      shuffleMode: _shuffleEnabled
+      repeatMode: _mapRepeatMode(_shownRepeat),
+      shuffleMode: _shownShuffle
           ? AudioServiceShuffleMode.all
           : AudioServiceShuffleMode.none,
     );
@@ -1655,21 +1654,21 @@ extension _NavisMediaSession on NavisAudioHandler {
               _pendingRadioRecovery != null ||
               _prematureTranscodeDeparture != null
           ? AudioProcessingState.buffering
-          : _restoredQueueIndex != null && !_isLoading
+          : _restoredRow != null && !_isLoading
           ? AudioProcessingState.ready
           // The old song is muted under the new title: it is loading.
           : _warmMuted
           ? AudioProcessingState.loading
           : _mapProcessingState(_player.processingState),
-      position: _restoredQueueIndex != null
+      position: _restoredRow != null
           ? _restoredQueuePosition
           : _transportPosition,
       duration: _effectivePlaybackDuration(currentItem),
       bufferedPosition: _player.bufferedPosition,
-      shuffleMode: _shuffleEnabled
+      shuffleMode: _shownShuffle
           ? AudioServiceShuffleMode.all
           : AudioServiceShuffleMode.none,
-      repeatMode: _mapRepeatMode(_desiredLoopMode),
+      repeatMode: _mapRepeatMode(_shownRepeat),
       isCurrentSongLiked: _radioStation == null && isLiked,
       radioStation: _radioStation,
       isLoading: _isLoading,
