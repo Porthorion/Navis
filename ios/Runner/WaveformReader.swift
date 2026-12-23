@@ -122,7 +122,13 @@ final class WaveformReader {
       found = tracks?.first
       loaded.signal()
     }
-    loaded.wait()
+    // A stalled load must not hold the queue: a cancel still ends the job.
+    while loaded.wait(timeout: .now() + 0.1) == .timedOut {
+      if cancelled() {
+        asset.cancelLoading()
+        return answer("cancelled")
+      }
+    }
     guard let track = found, let reader = try? AVAssetReader(asset: asset) else {
       return answer("unsupported")
     }
