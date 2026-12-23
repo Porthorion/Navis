@@ -19,9 +19,9 @@ import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
-import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/radio_playback.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/search/presentation/play_search_song.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart'
     show SettingsPageWidth;
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
@@ -1405,9 +1405,7 @@ class _SongResultsSection extends ConsumerWidget {
                       ),
                     )
                   : null,
-              onTap: () => unawaited(
-                ref.read(queueProvider.notifier).replaceWithSongs(<Song>[song]),
-              ),
+              onTap: () => unawaited(playSearchSong(ref.container, song)),
               onLongPress: () => showSearchSongMenu(
                 context,
                 ref,

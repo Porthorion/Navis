@@ -4957,6 +4957,57 @@ void main() {
       );
     }
 
+    group('a mix started by a Search tap fails quietly (#1035)', () {
+      for (final (name, rig) in <(String, _LiveRig Function())>[
+        ('nothing found', () => _LiveRig(answers: [const []])),
+        ('an unloadable seed', () => _LiveRig(loadable: false)),
+        (
+          'songs that do not insert',
+          () => _LiveRig(appendInserts: List<bool>.filled(20, false)),
+        ),
+      ]) {
+        test('$name: off, no error, the queue left alone', () async {
+          final live = rig();
+          await live.container
+              .read(sameVibesProvider.notifier)
+              .activate('seed', automatic: true);
+          expect(live.state.active, isFalse);
+          expect(live.state.error, isNull);
+          expect(live.queue.replaces, 0);
+        });
+      }
+
+      // The lookup takes a while: what the user did meanwhile stays (#1035).
+      for (final (current, automatic) in <(String, bool)>[
+        ('seed', true),
+        ('ArtistA-SongA', true),
+        ('seed', false),
+      ]) {
+        test('a song queued during the lookup, $current playing, '
+            '${automatic ? 'stays' : 'is replaced by hand'}', () async {
+          final gate = Completer<bool>();
+          final live = _LiveRig(seedGates: {'seed': gate});
+          live.emit(<String>['seed'], 'seed');
+          final started = live.notifier.activate('seed', automatic: automatic);
+          await pumpEventQueue();
+          live.emit(<String>['seed', 'ArtistA-SongA'], current);
+          gate.complete(true);
+          await started;
+          final queued = live.queue.queuedSongs.map((song) => song.id);
+          expect(live.queue.retainedSongIds, automatic ? isEmpty : ['seed']);
+          expect(queued, contains('ArtistB-SongB'));
+          expect(queued.contains('ArtistA-SongA'), !automatic);
+        });
+      }
+
+      test('a mix started by hand still reports and restores', () async {
+        final live = _LiveRig(appendInserts: List<bool>.filled(20, false));
+        await live.container.read(sameVibesProvider.notifier).activate('seed');
+        expect(live.state.error, SameVibesError.networkError);
+        expect(live.queue.replaces, 1);
+      });
+    });
+
     test(
       'a seed that cannot be loaded stops the run after the first group',
       () async {

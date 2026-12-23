@@ -5913,6 +5913,9 @@ class SyncDiagnosticsServer {
       'disabled': parseDisabledIntegrationKeys(
         settings.disabledIntegrations,
       ).toList()..sort(),
+      'sameVibesFromSearch': sameVibesFromSearchEnabled(
+        settings.disabledIntegrations,
+      ),
       'noticeDismissed': settings.integrationsNoticeDismissed,
       'setupHighlightsSeen': settings.setupHighlightsSeen.toList(),
       'setupHighlightsSeenRelease': settings.setupHighlightsSeenRelease,

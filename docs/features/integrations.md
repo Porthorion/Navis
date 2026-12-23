@@ -68,6 +68,19 @@ choosing Server Mix keeps the remembered source. `lastfm.sameVibes` and
 Vibes may call this service"; they no longer switch the mode, so scripts that
 toggled `lastfm.sameVibes` to change modes must use the picker or the column.
 
+**Same Vibes From Search** (on by default, the row under the Instant Mix
+choice): a tap on a song in Search, its Top Result card or a quick-search row
+plays the song at once, then starts the mix above from it (`playSearchSong`).
+Albums, artists and playlists are unchanged, and so are voice search, Siri and
+Android Auto. No mix starts when another choice replaced the queue meanwhile,
+offline, without a server client, or with Server Mix on a remote song that has
+no library copy. A start like this fails quietly: the song plays on alone, the
+mix is off and no notice shows; a mix started by hand still reports. It also
+never trims the queue: what was queued or skipped to while the similar songs
+loaded stays, and they are appended after it. Storage:
+off is the reserved entry `sameVibes.fromSearch.off` in
+`disabled_integrations`; absent means on.
+
 **Same Vibes sources.** In Deezer mode a refill resolves the seed's artist
 (the server artist id, else the name; `DeezerArtistResolver`, cached 30 days)
 and queues `artist/{id}/radio`, mapped to your server by the same search

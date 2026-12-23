@@ -240,6 +240,7 @@ enum SettingsSearchItem {
   ),
   removeAllDownloads(SettingsPage.downloads),
   scrobbling(SettingsPage.integrations),
+  sameVibesFromSearch(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
   syncLibraryNow(SettingsPage.sync),
   syncInterval(SettingsPage.sync),
@@ -833,6 +834,13 @@ enum SettingsSearchItem {
         intents: l.settingsSearchKeywordsScrobbling,
         options: null,
         section: l.integrationsGroupListeningHistory,
+      ),
+      sameVibesFromSearch => (
+        title: l.integrationsSameVibesFromSearchTitle,
+        helper: l.integrationsSameVibesFromSearchSubtitle,
+        intents: l.settingsSearchKeywordsSameVibesFromSearch,
+        options: null,
+        section: l.integrationsGroupNavis,
       ),
       syncMobileData => (
         title: l.syncSettingsBackgroundUnmeteredOnlyLabel,

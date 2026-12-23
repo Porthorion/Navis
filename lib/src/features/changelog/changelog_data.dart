@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Tap a song in Search and similar songs follow it, picked by your Same Vibes source. You can turn this off in Settings > Integrations.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'Liked songs that get a new ID on the server now keep their like until Navis finds the new copy.',
         type: ChangelogEntryType.fix,
       ),

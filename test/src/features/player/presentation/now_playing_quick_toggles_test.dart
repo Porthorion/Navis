@@ -26,7 +26,7 @@ class _SpyInstantMixNotifier extends InstantMixNotifier {
   final activations = <String>[];
 
   @override
-  Future<void> activate(String seedSongId) async {
+  Future<void> activate(String seedSongId, {bool automatic = false}) async {
     activations.add(seedSongId);
   }
 }
