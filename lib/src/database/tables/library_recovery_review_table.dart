@@ -4,8 +4,8 @@ import 'package:navis/src/database/tables/server_config_table.dart';
 /// [LibraryRecoveryReviewTable.evidenceGeneration] of an open album review
 /// after a library reset. The reset drops the albums that stood beside the
 /// held one, so they look new to the next full check and its like must not
-/// move to one by name. That check writes the real generation back into a
-/// pending row; a kept-for-later row stays marked.
+/// move to one by name. That check then replaces the mark with its own
+/// generation.
 const resetEvidenceGeneration = -1;
 
 /// Items that identity recovery could not relink automatically and that a

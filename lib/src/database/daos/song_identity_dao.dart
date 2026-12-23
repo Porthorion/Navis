@@ -1015,23 +1015,31 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         WHERE is_provisional = 1
           AND starred IS NULL
           -- A song waiting in Unavailable Items stays while the user may still
-          -- decide: kept for later, or rated.
-          AND NOT EXISTS (
-            SELECT 1 FROM library_recovery_review r
-            WHERE r.entity_type = 'song' AND r.old_id = songs.id
-              AND (r.disposition = 'keptForLater'
-                OR (r.disposition = 'pending'
-                  AND songs.user_rating > 0 AND songs.is_external = 0))
+          -- decide: kept for later, or rated. After a library reset, a rated
+          -- song of a held album or artist has no review of its own until the
+          -- next full check. The lists are not correlated: a correlated
+          -- look-up costs songs x reviews.
+          AND id NOT IN (
+            SELECT old_id FROM library_recovery_review
+            WHERE entity_type = 'song' AND disposition = 'keptForLater'
           )
-          -- After a library reset, a rated song of a held album or artist has
-          -- no review of its own until the next full check.
           AND NOT (
-            COALESCE(songs.user_rating, 0) > 0 AND songs.is_external = 0
-            AND EXISTS (
-              SELECT 1 FROM library_recovery_review r
-              WHERE r.disposition IN ('pending', 'keptForLater')
-                AND ((r.entity_type = 'album' AND r.old_id = songs.album_id)
-                  OR (r.entity_type = 'artist' AND r.old_id = songs.artist_id))
+            COALESCE(user_rating, 0) > 0 AND is_external = 0 AND (
+              id IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'song' AND disposition = 'pending'
+              )
+              -- COALESCE: a NULL parent would make NOT (...) NULL.
+              OR COALESCE(album_id, '') IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'album'
+                  AND disposition IN ('pending', 'keptForLater')
+              )
+              OR COALESCE(artist_id, '') IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'artist'
+                  AND disposition IN ('pending', 'keptForLater')
+              )
             )
           )
           AND NOT EXISTS (

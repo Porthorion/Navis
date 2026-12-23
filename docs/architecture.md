@@ -10379,9 +10379,11 @@ contract.
   its own or its album's or artist's. The reset also marks each open album
   review (`evidence_generation = -1`), because the albums that stood beside
   the held one look new afterwards: a marked album is never matched by
-  `foldedName` (it still claims its matches). The next full promotion writes
-  the real generation back into a pending review; a kept-for-later one stays
-  marked and only an MBID or membership match can still move it.
+  `foldedName` (it still claims its matches). The next full promotion, after
+  reconciling, writes its generation over the marks, since every coexisting
+  album is live again. Rows the reset kept (`pendingRebuild`) do not count in
+  the large-deletion guard: promotion keeps what the user owns as unavailable,
+  and a row that carries nothing of theirs is removed without asking.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so

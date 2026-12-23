@@ -189,6 +189,58 @@ void main() {
     expect(await database.libraryDao.getAlbumById('held'), isNotNull);
   });
 
+  // A rated provisional song of [artistId], with no review of its own.
+  Future<void> ratedSong(String id, {String? artistId}) async {
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(
+        id: id,
+        title: id,
+        artistId: Value(artistId),
+        userRating: const Value(3),
+      ),
+    ]);
+    await database.customStatement(
+      'UPDATE songs SET is_provisional = 1 WHERE id = ?',
+      [id],
+    );
+  }
+
+  test('the clean-up keeps a rated song of a held artist', () async {
+    await artist('held');
+    await review('artist', 'held');
+    await ratedSong('mine', artistId: 'held');
+    await database.libraryDao.clearLibraryData();
+    await database.songIdentityDao
+        .garbageCollectUnreferencedProvisionalMetadata();
+    expect(await database.libraryDao.getSongById('mine'), isNotNull);
+  });
+
+  test('the clean-up collects a rated song without parents beside open '
+      'reviews', () async {
+    await album('held');
+    await review('album', 'held');
+    await artist('held');
+    await review('artist', 'held');
+    await ratedSong('loose');
+    await database.songIdentityDao
+        .garbageCollectUnreferencedProvisionalMetadata();
+    expect(await database.libraryDao.getSongById('loose'), isNull);
+  });
+
+  test('a song kept by the reset counts as live until the rebuild', () async {
+    await song('held');
+    await review('song', 'held');
+    await database.libraryDao.clearLibraryData();
+    // Held rows are nothing a snapshot could lose.
+    expect(await database.libraryDao.hasLiveCatalogRows(), isFalse);
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 'played', title: 'played'),
+    ]);
+    await review('song', 'played');
+    await database.libraryDao.clearLibraryData();
+    expect(await database.libraryDao.hasLiveCatalogRows(), isTrue);
+  });
+
   test('a reset marks only the open album reviews', () async {
     await review('album', 'open');
     await review('album', 'kept', 'keptForLater');

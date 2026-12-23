@@ -4989,9 +4989,7 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
   /// server lists again is never held by a stale review row. Such a row keeps its like while the
   /// server cannot list the old id, and is not shown as a liked tile.
   String _heldForReviewSql(String type, String alias) =>
-      "($alias.is_provisional = 1 AND EXISTS (SELECT 1 FROM library_recovery_review r "
-      "WHERE r.entity_type = '$type' AND r.old_id = $alias.id "
-      "AND r.disposition IN ('pending', 'keptForLater')))";
+      '($alias.is_provisional = 1 AND $alias.id IN (${_openReviewIdsSql(type)}))';
 
   String _likedAlbumPredicate(String albumAlias) {
     // Only explicitly starred albums — liked songs have their own section.

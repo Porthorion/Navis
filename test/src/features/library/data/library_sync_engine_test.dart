@@ -4788,21 +4788,23 @@ void main() {
       }, skip: !sqliteAvailable);
 
       for (final disposition in ['pending', 'keptForLater']) {
-        final moves = disposition == 'pending';
-        test('${moves ? 'moves' : 'does not move'} a $disposition like to an '
-            'album that appears after the first rebuild', () async {
+        test('moves a $disposition like to an album that appears after the '
+            'first rebuild, not to one that coexisted', () async {
           await foldedNamePromotion(liveBefore: true);
-          if (!moves) {
+          if (disposition == 'keptForLater') {
             await database.librarySyncDao.keepAllPendingRecoveryReview(1);
           }
           await database.libraryDao.clearLibraryData();
           await sync(LibrarySyncPlanKind.fullRepair);
+          Future<DateTime?> likeOn(String id) async =>
+              (await database.libraryDao.getAlbumById(id))?.starred;
+          expect(await likeOn('album-old'), isNotNull);
+          expect(await likeOn('album-new'), isNull);
           list(later);
           await sync(LibrarySyncPlanKind.fullRepair);
-          final old = await database.libraryDao.getAlbumById('album-old');
-          final added = await database.libraryDao.getAlbumById('album-later');
-          expect(old?.starred, moves ? isNull : isNotNull);
-          expect(added?.starred, moves ? isNotNull : isNull);
+          expect(await likeOn('album-old'), isNull);
+          expect(await likeOn('album-later'), isNotNull);
+          expect(await likeOn('album-new'), isNull);
         }, skip: !sqliteAvailable);
       }
 
@@ -4878,6 +4880,63 @@ void main() {
           }, skip: !sqliteAvailable);
         }
       }
+
+      // #1485 S3: more rows than the large-deletion guard allows.
+      final many = [for (var i = 0; i < 501; i++) 'song-many-$i'];
+      Future<void> seedMany({String? albumId, DateTime? starred}) =>
+          database.libraryDao.upsertSongs([
+            for (final id in many)
+              SongsTableCompanion.insert(
+                id: id,
+                title: id,
+                albumId: Value(albumId),
+                artistId: const Value('artist-1'),
+                starred: Value(starred),
+              ),
+          ]);
+      Future<List<SongsTableData>> keptMany() async => [
+        for (final song in await database.libraryDao.getSongsByIds(many))
+          if (song.serverDeletedAt != null) song,
+      ];
+
+      test('a rebuild keeps 501 chosen songs of a held album without '
+          'asking', () async {
+        await likedParentPromotion(newAlbum: unrelated);
+        await seedMany(albumId: 'album-old', starred: liked);
+        await database.libraryDao.clearLibraryData();
+        await fullRebuild();
+        final kept = await keptMany();
+        expect(kept, hasLength(501));
+        expect(kept.where((song) => song.starred == null), isEmpty);
+      }, skip: !sqliteAvailable);
+
+      test('a rebuild keeps 501 played songs the server dropped without '
+          'asking', () async {
+        await likedParentPromotion(newAlbum: unrelated);
+        await seedMany();
+        await database.batch(
+          (batch) => batch.insertAll(database.playHistoryTable, [
+            for (final id in many)
+              PlayHistoryTableCompanion.insert(songId: id, playedAt: liked),
+          ]),
+        );
+        await database.libraryDao.clearLibraryData();
+        await fullRebuild();
+        expect(await keptMany(), hasLength(501));
+        expect(
+          await database.select(database.playHistoryTable).get(),
+          hasLength(501),
+        );
+      }, skip: !sqliteAvailable);
+
+      test('a full check still holds the loss of 501 live songs', () async {
+        await likedParentPromotion(newAlbum: unrelated);
+        await seedMany();
+        final result = await engine.executeSyncPlan(
+          syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+        );
+        expect(result.candidateStatus, 'awaitingDeletionConfirmation');
+      }, skip: !sqliteAvailable);
 
       // #1485 S2: a listed album or artist that is still canonical.
       for (final type in ['album', 'artist']) {
