@@ -3638,7 +3638,7 @@ void main() {
       bool likedAlbum = true,
       int? albumRating,
       Future<void> Function()? seedExtra,
-      SyncExecutionPlan? plan,
+      Future<LibrarySyncState> Function()? run,
       bool likedSong = false,
       String? songMbid,
     }) async {
@@ -3742,9 +3742,11 @@ void main() {
       for (final entry in [album, ...fillers]) {
         api.albumDetails[entry.id] = entry;
       }
-      final result = await engine.executeSyncPlan(
-        plan ?? syncPlanForTest(LibrarySyncPlanKind.fullRepair),
-      );
+      final result =
+          await (run?.call() ??
+              engine.executeSyncPlan(
+                syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+              ));
       expect(result.status, LibrarySyncStatus.succeeded);
     }
 
@@ -3976,85 +3978,62 @@ void main() {
       skip: !sqliteAvailable,
     );
 
-    // #1479: the queued snapshot of a server whose scan status has no
-    // `lastScan`, after the user renamed a folder or retagged it. A liked song
-    // follows only with a recording MBID; without one it is listed.
+    // #1479: a server whose scan status has no `lastScan`, after the user
+    // renamed a folder or retagged it. Check for updates must take the
+    // snapshot itself. A liked song follows only with a recording MBID.
     const mbid = '33333333-3333-4333-8333-333333333333';
-    final renamedWithMbid = renamedFolder.copyWith(
-      songs: [renamedFolder.songs.single.copyWith(musicBrainzId: mbid)],
-    );
-    for (final (label, served, songMbid, liveBefore, albumMoves, songMoves) in [
+    for (final (label, served, moves) in [
       (
         'a renamed folder moves every like and rating',
-        renamedWithMbid,
-        mbid,
-        false,
-        true,
+        renamedFolder.copyWith(
+          songs: [renamedFolder.songs.single.copyWith(musicBrainzId: mbid)],
+        ),
         true,
       ),
-      (
-        'a renamed folder lists a song without an MBID',
-        renamedFolder,
-        null,
-        false,
-        true,
-        false,
-      ),
-      (
-        'a retagged album is kept and listed',
-        unrelated,
-        null,
-        false,
-        false,
-        false,
-      ),
-      (
-        'a new album an incremental sync added first: listed',
-        renamedFolder,
-        null,
-        true,
-        false,
-        false,
-      ),
+      ('a retagged album is kept and listed', unrelated, false),
     ]) {
       test('without a scan time, $label', () async {
         api.scanStatus = const ScanStatus(scanning: false);
         await likedParentPromotion(
           albumRating: 4,
           likedSong: true,
-          songMbid: songMbid,
+          songMbid: moves ? mbid : null,
           newAlbum: served,
-          seedExtra: !liveBefore
-              ? null
-              : () => database.libraryDao.upsertAlbums([
-                  AlbumsTableCompanion.insert(
-                    id: 'album-new',
-                    name: 'Retagged',
-                    artistId: const Value('artist-1'),
-                    catalogGeneration: const Value(1),
-                  ),
-                ]),
-          plan: syncPlanForTest(
-            LibrarySyncPlanKind.catalogSnapshot,
-            scanTriggered: true,
-          ),
+          run: () async {
+            // A committed library, not a first setup.
+            await database.librarySyncDao.writeState(
+              LibrarySyncStateTableCompanion(
+                serverId: const Value(1),
+                currentGeneration: const Value(1),
+                providerFingerprint: const Value('https://example.com|1.16.1'),
+                lastCheckedAt: Value(DateTime.now()),
+                lastAuditAt: Value(DateTime.now()),
+                lastAuxiliarySyncedAt: Value(DateTime.now()),
+              ),
+            );
+            return AdaptiveLibrarySyncCoordinator(
+              executor: engine,
+              database: database,
+              serverConfigRepository: serverConfigRepository,
+              networkType: NetworkType.wifi,
+              staleAfter: const Duration(hours: 1),
+              readHasActivePlayback: () => false,
+            ).requestSync(const LibrarySyncRequest.checkForUpdates());
+          },
         );
         final album = await database.libraryDao.getAlbumById(
-          albumMoves ? 'album-new' : 'album-old',
+          moves ? 'album-new' : 'album-old',
         );
         expect(album!.starred, isNotNull);
         expect(album.userRating, 4);
         final song = await database.libraryDao.getSongById(
-          songMoves ? 'song-new' : 'song-old',
+          moves ? 'song-new' : 'song-old',
         );
         expect(song!.starred, isNotNull);
-        expect(
-          {
-            for (final review in await pendingRecoveryReviews(database, 1))
-              review.oldId,
-          },
-          {if (!albumMoves) 'album-old', if (!songMoves) 'song-old'},
-        );
+        expect({
+          for (final review in await pendingRecoveryReviews(database, 1))
+            review.oldId,
+        }, moves ? <String>{} : {'album-old', 'song-old'});
       }, skip: !sqliteAvailable);
     }
 

@@ -2163,8 +2163,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     );
   }
 
-  /// The server's consecutive scan-churn deferrals, which the engine records
-  /// next to its other verification evidence; it paces the retry backoff.
+  /// The server's consecutive scan-churn or waiting-for-idle deferrals (the
+  /// longer streak), which the engine records next to its other verification
+  /// evidence; it paces the retry backoff.
   Future<int> _scanDeferralStreak(int serverId) async {
     try {
       final config = await (_database.select(
@@ -2172,8 +2173,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       )..where((row) => row.id.equals(serverId))).getSingleOrNull();
       final root = jsonDecode(config?.capabilities ?? '');
       final navis = root is Map ? root['navis'] : null;
-      final value = navis is Map ? navis['libraryScanDeferralStreak'] : null;
-      return int.tryParse('${value ?? ''}') ?? 1;
+      int streak(String key) =>
+          int.tryParse('${(navis is Map ? navis[key] : null) ?? ''}') ?? 0;
+      final longest = max(
+        streak('libraryScanDeferralStreak'),
+        streak('libraryScanNotIdleStreak'),
+      );
+      return longest == 0 ? 1 : longest;
     } on FormatException {
       return 1;
     }

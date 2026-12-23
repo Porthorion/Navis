@@ -1321,7 +1321,7 @@ void main() {
       'a snapshot that waited for a readable status retries daily',
       () async {
         await repository.updateCapabilitiesJson(
-          '{"navis":{"libraryScanDeferralStreak":"4"}}',
+          '{"navis":{"libraryScanNotIdleStreak":"4"}}',
         );
         final deferring = executorReturning(
           (plan) => plan.kind == LibrarySyncPlanKind.catalogSnapshot
@@ -1346,6 +1346,53 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test(
+      'after a walk over several passes, incremental checks run again',
+      () async {
+        var passes = 0;
+        executor = executorReturning(
+          (plan) =>
+              plan.kind == LibrarySyncPlanKind.catalogSnapshot && ++passes < 4
+              ? LibrarySyncState(
+                  status: LibrarySyncStatus.deferred,
+                  stage: LibrarySyncStage.collectingCandidate,
+                  failureCategory: 'timeBudget',
+                )
+              : LibrarySyncState(
+                  status: LibrarySyncStatus.succeeded,
+                  stage: LibrarySyncStage.completed,
+                  metadataReady: true,
+                  completedAt: clock,
+                ),
+        )..scanRead = TokenlessScan.idle;
+        for (var pass = 0; pass < 4; pass++) {
+          expect(await check(automatic, after: const Duration(minutes: 61)), [
+            LibrarySyncPlanKind.catalogSnapshot,
+          ]);
+        }
+        expect(await check(automatic, after: const Duration(minutes: 61)), [
+          LibrarySyncPlanKind.deltaReconcile,
+        ]);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('an automatic pass finishes what a manual check started', () async {
+      await seedWork(
+        _snapshot,
+        status: 'queued',
+        age: const Duration(hours: 2),
+        checkpointJson:
+            '{"intent":"checkForUpdates","evidenceVersion":"tokenless"}',
+      );
+      executor.scanRead = TokenlessScan.unsupported;
+      await check(automatic);
+      final plan = executor.plans.firstWhere(
+        (plan) => plan.kind == LibrarySyncPlanKind.catalogSnapshot,
+      );
+      expect(plan.request.isAutomatic, isFalse);
+    }, skip: !sqliteAvailable);
 
     test('an automatic pass leaves a failed snapshot alone', () async {
       await seedWork(
