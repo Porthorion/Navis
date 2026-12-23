@@ -506,6 +506,15 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   Explicit relinks from recovery review run outside a promotion and delete
   immediately. Unchanged catalogs therefore avoid metadata rewrites and
   large in-memory ID collections.
+  A song or album rating the server sends marks its row changed when it
+  differs from the stored one (0 and no rating both mean unrated), so ratings
+  made in another client arrive with the next snapshot or repair; a rating
+  alone does not start one. An answer without a rating proves nothing and
+  marks nothing, so a removal arrives on its own only if the server sends 0.
+  A row that changes for another reason is written as received, so an omitted
+  rating then clears the stored one. Queued and newer local ratings still win.
+  Albums reused from the local catalog instead of being listed again keep their
+  local song ratings.
 - Native Drift access uses WAL plus two pooled readers. Candidate collection
   and classification stay on the writer while an interactive read can proceed
   alongside a long catalog read, without a second `NavisDatabase` or candidate

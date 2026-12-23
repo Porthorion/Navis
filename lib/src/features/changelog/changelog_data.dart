@@ -919,6 +919,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Themes is now Appearance, split into Colors, Layout and Shape, and '
         'Home & Library lists Language last.',
         type: ChangelogEntryType.improvement,
