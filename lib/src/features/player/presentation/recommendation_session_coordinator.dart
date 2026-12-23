@@ -105,6 +105,11 @@ class RecommendationSessionCoordinator
     extends Notifier<RecommendationSessionStatus> {
   RecommendationSession? _session;
 
+  /// How many sessions were ever started. Unlike the generation it does not
+  /// move on a stop, so a queue replacement leaves it alone (#1035).
+  int get starts => _starts;
+  int _starts = 0;
+
   @override
   RecommendationSessionStatus build() {
     ref.listen<int>(regularQueueReplacementEpochProvider, (previous, next) {
@@ -133,6 +138,7 @@ class RecommendationSessionCoordinator
     final generation = state.generation + 1;
     final session = RecommendationSession(generation: generation, mode: mode);
     _session = session;
+    _starts++;
     state = RecommendationSessionStatus(
       generation: generation,
       mode: mode,

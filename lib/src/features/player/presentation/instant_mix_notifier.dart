@@ -95,20 +95,14 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       ? const InstantMixState.inactive()
       : InstantMixState(error: error);
 
-  /// The queue as it is now, when a quiet start must leave it alone: the user
-  /// queued, skipped or started a station since the tap. A queue that is still
-  /// only the seed, and any start by hand, answers null: retain it.
-  PlaybackSnapshot? _queueToKeep(String seedSongId) {
-    if (!_quietStart) return null;
-    final PlaybackSnapshot live =
-        ref.read(audioHandlerProvider)?.snapshot ??
-        ref.read(playerStateProvider);
-    final justSeed =
-        !live.isRadioMode &&
-        live.queueSongIds.length == 1 &&
-        live.queueSongIds.single == seedSongId;
-    return justSeed ? null : live;
-  }
+  /// The queue as it is now, when the start only appends to it. A start the
+  /// app made never retains: the queue already is the tapped song, or holds
+  /// what the user did since, and a retain would cancel an edit still running
+  /// and reset repeat and shuffle (#1035). Null for a start by hand.
+  PlaybackSnapshot? _queueToKeep() => _quietStart
+      ? ref.read(audioHandlerProvider)?.snapshot ??
+            ref.read(playerStateProvider)
+      : null;
 
   Future<void> activate(String seedSongId, {bool automatic = false}) async {
     final normalizedSeedSongId = seedSongId.trim();
@@ -377,7 +371,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
           _reportFailed(session, InstantMixError.networkError);
           return;
         }
-        final kept = _queueToKeep(seedSongId);
+        final kept = _queueToKeep();
         if (kept == null) {
           queueChangeAttempted = true;
           await ref
@@ -401,7 +395,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       if (!coordinator.owns(session)) return;
       if (epoch != _refillEpoch) return;
       if (queuedCount <= 0) {
-        if (previousQueue != null) {
+        if (queueChangeAttempted && previousQueue != null) {
           await _restorePreviousQueue(previousQueue, session);
         }
         if (isInitial) {
@@ -517,8 +511,6 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
     PlaybackSnapshot snapshot,
     RecommendationSession session,
   ) async {
-    // A quiet start keeps the tapped song playing: nothing to put back.
-    if (_quietStart) return;
     if (!ref.read(recommendationSessionProvider.notifier).owns(session)) return;
     try {
       await ref
@@ -553,6 +545,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
           .appendRecommendationTracks(
             songs,
             expandMatchFlows: false,
+            onlyOntoQueue: _quietStart,
             // The queue checks this after its own awaits, so a refill that
             // timed out meanwhile appends nothing.
             isCurrent: () =>

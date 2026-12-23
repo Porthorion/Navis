@@ -11,6 +11,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/domain/same_vibes_state.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/recommendation_session_coordinator.dart';
 import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
 import 'package:navis/src/features/player/presentation/server_mix_seed_provider.dart';
 import 'package:navis/src/features/search/presentation/play_search_song.dart';
@@ -237,6 +238,30 @@ void main() {
   test('Server Mix cannot start from a remote-only song', () async {
     stored = stored.copyWith(legacyInstantMixEnabled: true);
     await playSearchSong(container(serverSeed: false), _a);
+    expect(log, ['replace:a']);
+  });
+
+  test('the same song made current by another replace: no mix', () async {
+    final c = container();
+    settingsGate = Completer<void>();
+    final tap = playSearchSong(c, _a);
+    await pumpEventQueue();
+    // An album starting with it, for one.
+    await c.read(queueProvider.notifier).replaceWithSongs(<Song>[_a]);
+    settingsGate!.complete();
+    await tap;
+    expect(log, ['replace:a', 'replace:a']);
+  });
+
+  test('a mix started by hand since the tap: no automatic one', () async {
+    final c = container();
+    queue.gates['a'] = Completer<void>();
+    final tap = playSearchSong(c, _a);
+    c
+        .read(recommendationSessionProvider.notifier)
+        .start(RecommendationMode.personalRadio);
+    queue.gates['a']!.complete();
+    await tap;
     expect(log, ['replace:a']);
   });
 }

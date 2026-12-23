@@ -117,6 +117,7 @@ class _ScriptedQueue extends RecordingRecommendationQueue {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) async {
     if (isCurrent != null && !isCurrent()) {
       return const RecommendationQueueResult(<String>[]);
@@ -4997,6 +4998,34 @@ void main() {
           expect(live.queue.retainedSongIds, automatic ? isEmpty : ['seed']);
           expect(queued, contains('ArtistB-SongB'));
           expect(queued.contains('ArtistA-SongA'), !automatic);
+        });
+      }
+
+      for (final (name, queued, automatic) in <(String, List<String>, bool)>[
+        ('only the seed', <String>['seed'], true),
+        ('a station', <String>['station'], true),
+        ('an emptied queue', <String>[], true),
+      ]) {
+        // The handler may be ahead of the session's own stop.
+        test('$name by the time the songs arrive', () async {
+          final live = _LiveRig();
+          live.container
+              .read(recommendationSnapshotProvider.notifier)
+              .emitSnapshot(
+                recommendationSnapshot(
+                  queueSongIds: queued,
+                  currentSongId: queued.firstOrNull,
+                  currentIndex: queued.isEmpty ? null : 0,
+                  radioMode: name == 'a station',
+                ),
+              );
+
+          await live.notifier.activate('seed', automatic: automatic);
+
+          final appends = name == 'only the seed';
+          expect(live.state.active, appends);
+          expect(live.queue.queuedSongs.isNotEmpty, appends);
+          expect(live.queue.retainedSongIds, isEmpty);
         });
       }
 

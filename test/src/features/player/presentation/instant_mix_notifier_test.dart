@@ -33,6 +33,7 @@ class _DryingQueueController extends RecordingRecommendationQueue {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) {
     appends++;
     if (appends > 1) {
@@ -67,6 +68,7 @@ class _GatedQueueController extends RecordingRecommendationQueue {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) async {
     final pending = gate;
     if (pending != null) await pending.future;
@@ -1040,9 +1042,51 @@ void main() {
       final state = container.read(instantMixProvider);
       expect(state.active, isFalse);
       expect(state.error, isNull);
-      expect(queue.retainedSongIds, <String>['local-1']);
+      expect(queue.retainedSongIds, isEmpty);
       expect(queue.replaces, 0);
     });
+
+    for (final (name, queued, automatic) in <(String, List<String>, bool)>[
+      ('only the seed', <String>['local-1'], true),
+      ('only the seed', <String>['local-1'], false),
+      ('a station', <String>['station'], true),
+      ('an emptied queue', <String>[], true),
+    ]) {
+      // The handler may be ahead of the session's own stop (#1035).
+      test('$name by the time the songs arrive, '
+          '${automatic ? 'a Search tap start' : 'by hand'}', () async {
+        when(
+          () => api.getSimilarSongs2(
+            'local-1',
+            count: any(named: 'count'),
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer((_) async => songs(3));
+        final container = playingLocal();
+        container
+            .read(recommendationSnapshotProvider.notifier)
+            .emitSnapshot(
+              recommendationSnapshot(
+                queueSongIds: queued,
+                currentSongId: queued.firstOrNull,
+                currentIndex: queued.isEmpty ? null : 0,
+                radioMode: name == 'a station',
+              ),
+            );
+
+        await container
+            .read(instantMixProvider.notifier)
+            .activate('local-1', automatic: automatic);
+
+        final queue = container.read(
+          queueProvider.notifier,
+        ) as RecordingRecommendationQueue;
+        final appends = name == 'only the seed';
+        expect(container.read(instantMixProvider).active, appends);
+        expect(queue.queuedSongs, hasLength(appends ? 3 : 0));
+        expect(queue.retainedSongIds, automatic ? isEmpty : ['local-1']);
+      });
+    }
 
     test('started by a Search tap, a failure ends quietly (#1035)', () async {
       when(

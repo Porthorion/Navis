@@ -170,20 +170,14 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
       ? const SameVibesState.inactive()
       : SameVibesState(error: error);
 
-  /// The queue as it is now, when a quiet start must leave it alone: the user
-  /// queued, skipped or started a station since the tap. A queue that is still
-  /// only the seed, and any start by hand, answers null: retain it.
-  PlaybackSnapshot? _queueToKeep(String seedSongId) {
-    if (!_quietStart) return null;
-    final PlaybackSnapshot live =
-        ref.read(audioHandlerProvider)?.snapshot ??
-        ref.read(playerStateProvider);
-    final justSeed =
-        !live.isRadioMode &&
-        live.queueSongIds.length == 1 &&
-        live.queueSongIds.single == seedSongId;
-    return justSeed ? null : live;
-  }
+  /// The queue as it is now, when the start only appends to it. A start the
+  /// app made never retains: the queue already is the tapped song, or holds
+  /// what the user did since, and a retain would cancel an edit still running
+  /// and reset repeat and shuffle (#1035). Null for a start by hand.
+  PlaybackSnapshot? _queueToKeep() => _quietStart
+      ? ref.read(audioHandlerProvider)?.snapshot ??
+            ref.read(playerStateProvider)
+      : null;
 
   @override
   SameVibesState build() {
@@ -507,8 +501,9 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         return;
       }
 
-      // The first refill keeps only the seed in the queue (it retains the
-      // seed before appending), so only the seed counts as already queued.
+      // A start by hand keeps only the seed in the queue (it retains the
+      // seed before appending), so only the seed counts as already queued. A
+      // start that only appends filters the live queue below instead.
       // Blocking the whole old queue made starting over from a song whose
       // previous mix was still queued insert nothing.
       final queueSongIds = isInitial
@@ -574,8 +569,8 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
       Future<bool> flush(List<Song> chunk) async {
         if (!alive()) return false;
         var songs = chunk;
-        // The first chunk of an initial run sees the old queue, which the
-        // retain below replaces; every other chunk sees the live one.
+        // The first chunk of an initial run is settled against the queue
+        // below; every other chunk filters the live one here.
         if (!isInitial || seedRetained) {
           final live =
               ref.read(audioHandlerProvider)?.snapshot.queueSongIds ??
@@ -609,7 +604,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
             seedUnloadable = true;
             return false;
           }
-          final kept = _queueToKeep(normalizedSeedSongId);
+          final kept = _queueToKeep();
           if (kept == null) {
             initialQueueChangeAttempted = true;
             await queue.retainCurrentAsQueue(normalizedSeedSongId);
@@ -628,6 +623,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         final result = await queue.appendRecommendationTracks(
           ordered,
           expandMatchFlows: false,
+          onlyOntoQueue: _quietStart,
           isCurrent: () =>
               ref.mounted &&
               ref.read(recommendationSessionProvider.notifier).owns(session),
@@ -1184,8 +1180,6 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     PlaybackSnapshot snapshot,
     RecommendationSession session,
   ) async {
-    // A quiet start keeps the tapped song playing: nothing to put back.
-    if (_quietStart) return;
     if (!ref.read(recommendationSessionProvider.notifier).owns(session)) return;
     try {
       await ref

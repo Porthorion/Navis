@@ -73,11 +73,14 @@ choice): a tap on a song in Search, its Top Result card or a quick-search row
 plays the song at once, then starts the mix above from it (`playSearchSong`).
 Albums, artists and playlists are unchanged, and so are voice search, Siri and
 Android Auto. No mix starts when another choice replaced the queue meanwhile,
+when you started a mix or radio yourself since the tap (also one already
+switched off again),
 offline, without a server client, or with Server Mix on a remote song that has
 no library copy. A start like this fails quietly: the song plays on alone, the
-mix is off and no notice shows; a mix started by hand still reports. It also
-never trims the queue: what was queued or skipped to while the similar songs
-loaded stays, and they are appended after it. Storage:
+mix is off and no notice shows; a mix started by hand still reports. It only
+appends: what was queued, removed or skipped to while the similar songs loaded
+stays as it is, an edit still running is not cancelled, and Repeat and Shuffle
+keep their setting. Storage:
 off is the reserved entry `sameVibes.fromSearch.off` in
 `disabled_integrations`; absent means on.
 

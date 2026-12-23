@@ -70,6 +70,7 @@ class _QueueController extends RecordingRecommendationQueue {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) async {
     final result = await super.appendRecommendationTracks(
       songs,
