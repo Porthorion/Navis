@@ -1394,6 +1394,59 @@ void main() {
       expect(plan.request.isAutomatic, isFalse);
     }, skip: !sqliteAvailable);
 
+    test('a manual check waits out a failed snapshot backoff', () async {
+      await seedWork(
+        _snapshot,
+        status: 'failed',
+        age: const Duration(minutes: 1),
+        notBefore: _clock.add(const Duration(minutes: 14)),
+        checkpointJson: '{"evidenceVersion":"tokenless"}',
+      );
+      expect(await check(manual), [LibrarySyncPlanKind.deltaReconcile]);
+      expect(await check(manual, after: const Duration(minutes: 14)), [
+        LibrarySyncPlanKind.catalogSnapshot,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('a finished Repair counts as the daily snapshot', () async {
+      await seedWork(
+        LibrarySyncPlanKind.fullRepair.name,
+        status: 'completed',
+        age: Duration.zero,
+      );
+      for (var pass = 0; pass < 3; pass++) {
+        expect(await check(automatic, after: const Duration(hours: 2)), [
+          LibrarySyncPlanKind.deltaReconcile,
+        ]);
+      }
+      expect(await check(automatic, after: const Duration(hours: 19)), [
+        LibrarySyncPlanKind.catalogSnapshot,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('a manual check right after Repair still takes a snapshot', () async {
+      await seedWork(
+        LibrarySyncPlanKind.fullRepair.name,
+        status: 'completed',
+        age: Duration.zero,
+      );
+      expect(await check(manual), [LibrarySyncPlanKind.catalogSnapshot]);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a scan time after Repair still gets its automatic snapshot',
+      () async {
+        await seedWork(
+          LibrarySyncPlanKind.fullRepair.name,
+          status: 'completed',
+          age: Duration.zero,
+        );
+        executor = executorObserving();
+        expect(await check(automatic), [LibrarySyncPlanKind.catalogSnapshot]);
+      },
+      skip: !sqliteAvailable,
+    );
+
     test('an automatic pass leaves a failed snapshot alone', () async {
       await seedWork(
         _snapshot,

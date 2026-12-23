@@ -1392,6 +1392,84 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    // ---- #1479: a server without a scan time cannot tell stale pages apart --
+
+    const quiet = ScanStatus(scanning: false, count: 10);
+    const grown = ScanStatus(scanning: false, count: 11);
+    const rescanning = ScanStatus(scanning: true, count: 11);
+    for (final (label, atEnd, automatic, repair) in const [
+      ('the item count changed', grown, false, false),
+      ('a manual check ends in a scan', rescanning, false, false),
+      ('an automatic pass ends in a scan', rescanning, true, false),
+      // Repair Library keeps resuming, as on servers with a scan time.
+      ('Repair ends in a scan', rescanning, false, true),
+    ]) {
+      test(
+        'pages deferred because $label are '
+        '${repair ? 'resumed' : 'collected again'} without a scan time',
+        () async {
+          engine = serialDriftEngine(
+            api: api,
+            database: database,
+            repository: serverConfigRepository,
+            fastPathPageSize: 2,
+            scanSettlePollInterval: const Duration(milliseconds: 1),
+            scanSettleMaxPolls: 2,
+          );
+          void serveAlbum(int page, int index, String id, String name) {
+            final album = Album(
+              id: id,
+              name: name,
+              artist: 'Artist 1',
+              artistId: 'artist-1',
+              songCount: 1,
+            );
+            (api.fastPathPages[page] ??= <Album>[album, album])[index] = album;
+            api.albumDetails[id] = album.copyWith(
+              songs: <Song>[Song(id: 'song-$id', title: name, albumId: id)],
+            );
+          }
+
+          api.artists.add(const Artist(id: 'artist-1', name: 'Artist 1'));
+          for (var i = 0; i < 6; i++) {
+            serveAlbum(i ~/ 2 * 2, i % 2, 'album-$i', 'Album $i');
+          }
+          api.scanStatus = quiet;
+          await saveSession();
+          await runPlan();
+          Future<LibrarySyncState> check() => runPlan(
+            repair
+                ? null
+                : syncPlanForTest(
+                    LibrarySyncPlanKind.catalogSnapshot,
+                    intent: automatic
+                        ? SyncRunIntent.automaticCatalogCheck
+                        : SyncRunIntent.manualCatalogCheck,
+                    scanTriggered: true,
+                  ),
+          );
+          api.scanStatusQueue.addAll(<ScanStatus?>[quiet, atEnd]);
+          await check();
+
+          // Renamed on the middle page, which a resume does not recheck.
+          serveAlbum(2, 0, 'album-2', 'Renamed');
+          api.scanStatus = grown;
+          api.calls.clear();
+          await check();
+
+          expect(
+            (await database.libraryDao.getAlbumById('album-2'))!.name,
+            repair ? 'Album 2' : 'Renamed',
+          );
+          expect(
+            api.calls.where((c) => c.startsWith('getAlbumListPage:2:')),
+            repair ? isEmpty : isNotEmpty,
+          );
+        },
+        skip: !sqliteAvailable,
+      );
+    }
   });
 }
 

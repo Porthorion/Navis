@@ -10194,7 +10194,8 @@ contract.
   automatic pass runs it at most once per 24 hours from the previous attempt
   (the work row's last transition; a clock that moved back counts as due), and
   a failed snapshot retries automatically at most once per 24 hours too, while
-  a manual check retries it at once. A failed or incomplete rescan snapshot is
+  a manual check retries it at once
+  (except on a server without a scan time, below). A failed or incomplete rescan snapshot is
   not a successful check and leaves the failure circuit alone. While a
   large-deletion candidate waits for confirmation no new snapshot is queued, so
   the retag in that candidate waits with the deletions. Installing the update
@@ -10206,7 +10207,14 @@ contract.
   manual or due automatic pass. Neither can say that the server rescanned, so
   they get the same snapshot without a token: on every manual check, and, only
   while the status reads idle, on a due automatic pass at most once per 24
-  hours. A walk over one run budget continues on the following passes until it
+  hours. So every manual check there walks the whole catalog (without a usable
+  bulk song index, one request per album), and a manual check pressed while an
+  automatic snapshot runs starts a second walk after it. Two exceptions. After
+  a failed snapshot, a manual check inside its retry backoff runs the
+  incremental check instead, so a walk that keeps failing does not hide new
+  albums; checks spaced wider than the backoff try the walk again and fail. A
+  completed Repair Library that published its catalog counts towards the 24
+  hour limit; one that a scan deferred does not. A walk over one run budget continues on the following passes until it
   finishes; the daily limit applies from there. Without any scan status a
   running scan cannot be seen, so an automatic pass never queues it there,
   though it does finish one that a manual check started (large removals are
@@ -10219,7 +10227,11 @@ contract.
   item `count` differs are a scan too. An interrupted scan snapshot without a
   token resumes like any other candidate (24 hours from `candidateStartedAt`);
   equal album pages can hide renamed song files, so a stale one may promote old
-  song ids, which the next snapshot repairs. Collection reads the token before it starts
+  song ids, which the next snapshot repairs. When a scan defers the promotion
+  of a snapshot whose collection read idle without a token (a changed `count`,
+  or a scan running at the end), its pages are stored under the `scanning`
+  sentinel and collected again; Repair Library and first setup resume theirs,
+  and so does a snapshot that picks up a deferred Repair's candidate. Collection reads the token before it starts
   and promotion re-observes it: if a scan landed mid-collection the promotion
   waits, the ledger records `scanChangedDuringCollection` (with a per-server
   deferral streak in `libraryScanDeferralStreak`), and the candidate, stored

@@ -1874,6 +1874,27 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       return;
     }
     final read = await _executor.observeServerScan(serverId);
+    // Servers without a scan time only.
+    if (read != TokenlessScan.none) {
+      // The user's retry of a failed walk stays incremental until the backoff
+      // ends: a walk that keeps failing would hide new albums.
+      if (existing?.status == 'failed' &&
+          existing!.notBefore?.isAfter(now) == true) {
+        return;
+      }
+      final repair = await _database.librarySyncDao.getWork(
+        serverId: serverId,
+        kind: LibrarySyncPlanKind.fullRepair.name,
+      );
+      // A Repair that a scan deferred also completes its row, but leaves its
+      // candidate collecting: nothing was published, so it does not count.
+      if (!manual &&
+          persisted.candidateStatus != 'collecting' &&
+          repair?.status == 'completed' &&
+          !scanSnapshotAttemptStale(repair!, now)) {
+        return;
+      }
+    }
     final observation = await _database.librarySyncDao.getScanObservation(
       serverId,
     );

@@ -3950,6 +3950,23 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
   }
 
+  /// Without a scan time nothing later shows that a deferred snapshot's pages
+  /// predate a scan, so they are marked to be collected again. Repair and first
+  /// setup keep resuming.
+  Future<void> _dropCandidatePages(
+    _ScanObservation atCollection,
+    _SyncRunMetrics metrics,
+  ) async {
+    if (_activeExecutionPlan?.scanTriggered != true ||
+        atCollection.read != _ScanRead.idle ||
+        atCollection.token != null) {
+      return;
+    }
+    await _updateVerificationCapabilities(<String, Object?>{
+      _libraryCandidateScanTokenCapabilityKey: _candidateCollectedMidScanToken,
+    }, metrics);
+  }
+
   bool get _isAutomaticScanSnapshot {
     final plan = _activeExecutionPlan;
     return plan != null && plan.scanTriggered && plan.request.isAutomatic;
@@ -4037,6 +4054,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         scanTokenAtCollection.token == null &&
         scanAtPromotion.read != _ScanRead.idle) {
       await _countScanNotIdle(metrics);
+      if (verdict == _ScanVerdict.scan) {
+        await _dropCandidatePages(scanTokenAtCollection, metrics);
+      }
       await _deferPromotion(
         serverId: serverId,
         startedHeld: startedHeld,
@@ -4124,6 +4144,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         await _updateVerificationCapabilities(<String, Object?>{
           _libraryScanDeferralStreakCapabilityKey: deferralStreak,
         }, metrics);
+        await _dropCandidatePages(scanTokenAtCollection, metrics);
         await _deferPromotion(
           serverId: serverId,
           startedHeld: startedHeld,
