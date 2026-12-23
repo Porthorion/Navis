@@ -3841,35 +3841,6 @@ void main() {
       expect(all.map((a) => a.id), isNot(contains('album-old')));
     }, skip: !sqliteAvailable);
 
-    test(
-      'a rated-only stale album is deleted as before, with no review row',
-      () async {
-        await likedParentPromotion(
-          likedAlbum: false,
-          albumRating: 4,
-          newAlbum: const Album(
-            id: 'album-other',
-            name: 'Something Else',
-            artistId: 'artist-1',
-            artist: 'Artist',
-            year: 1999,
-            songCount: 3,
-            songs: <Song>[
-              Song(
-                id: 'song-other',
-                title: 'Other',
-                albumId: 'album-other',
-                artistId: 'artist-1',
-              ),
-            ],
-          ),
-        );
-        expect(await database.libraryDao.getAlbumById('album-old'), isNull);
-        expect(await pendingRecoveryReviews(database, 1), isEmpty);
-      },
-      skip: !sqliteAvailable,
-    );
-
     test('a liked external album with no songs gets no review row and keeps its like', () async {
       await likedParentPromotion(
         likedAlbum: false,
@@ -3893,6 +3864,417 @@ void main() {
       await likedParentPromotion(likedAlbum: false);
       expect(await database.libraryDao.getAlbumById('album-old'), isNull);
       expect(await pendingRecoveryReviews(database, 1), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    // #1479: a rating is kept and moved like a like. 0 is what Navidrome
+    // stores for an unrated album, so it is no rating.
+    const renamedFolder = Album(
+      id: 'album-new',
+      name: 'Retagged',
+      artistId: 'artist-1',
+      artist: 'Artist',
+      year: 2001,
+      songCount: 1,
+      songs: <Song>[
+        Song(
+          id: 'song-new',
+          title: 'Track',
+          albumId: 'album-new',
+          artistId: 'artist-1',
+        ),
+      ],
+    );
+    const unrelated = Album(
+      id: 'album-other',
+      name: 'Something Else',
+      artistId: 'artist-1',
+      artist: 'Artist',
+      year: 1999,
+      songCount: 3,
+      songs: <Song>[
+        Song(
+          id: 'song-other',
+          title: 'Other',
+          albumId: 'album-other',
+          artistId: 'artist-1',
+        ),
+      ],
+    );
+
+    Future<List<String>> queuedRatings() async => [
+      for (final action in await database.starSyncDao.getPendingActions())
+        if (action.operation == 'rating') '${action.itemId} ${action.action}',
+    ];
+
+    for (final served in <int?>[0, null]) {
+      test('a confirmed deletion moves the rating of a renamed-folder album '
+          '(new album rated $served)', () async {
+        await likedParentPromotion(
+          likedAlbum: false,
+          albumRating: 4,
+          newAlbum: renamedFolder.copyWith(userRating: served),
+        );
+
+        Future<void> expectMoved() async {
+          expect(await database.libraryDao.getAlbumById('album-old'), isNull);
+          expect(
+            (await database.libraryDao.getAlbumById('album-new'))!.userRating,
+            4,
+          );
+          expect(await queuedRatings(), ['album-new 4']);
+          expect(await pendingRecoveryReviews(database, 1), isEmpty);
+        }
+
+        await expectMoved();
+        // The server still answers the same.
+        await engine.executeSyncPlan(
+          syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+        );
+        await expectMoved();
+      }, skip: !sqliteAvailable);
+    }
+
+    test(
+      'a confirmed deletion lists a rated album when nothing matches',
+      () async {
+        await likedParentPromotion(
+          likedAlbum: false,
+          albumRating: 4,
+          newAlbum: unrelated,
+        );
+
+        Future<void> expectListed() async {
+          final album = await database.libraryDao.getAlbumById('album-old');
+          expect(album!.isProvisional, isTrue);
+          expect(album.userRating, 4);
+          final review = await pendingRecoveryReviews(database, 1);
+          expect(review.single.oldId, 'album-old');
+        }
+
+        await expectListed();
+        for (final kind in [
+          LibrarySyncPlanKind.deltaReconcile,
+          LibrarySyncPlanKind.fullRepair,
+        ]) {
+          final result = await engine.executeSyncPlan(syncPlanForTest(kind));
+          expect(result.status, LibrarySyncStatus.succeeded);
+          await expectListed();
+        }
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('an album rated 0 is removed, not listed', () async {
+      await likedParentPromotion(
+        likedAlbum: false,
+        albumRating: 0,
+        newAlbum: unrelated,
+      );
+      expect(await database.libraryDao.getAlbumById('album-old'), isNull);
+      expect(await pendingRecoveryReviews(database, 1), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    // The server lists [next] in place of the album it listed before.
+    void serve(Album next) {
+      api.albumDetails.remove(api.fastPathPages[0]!.first.id);
+      api.fastPathPages[0] = [
+        next.copyWith(songs: const <Song>[]),
+        ...api.fastPathPages[0]!.skip(1),
+      ];
+      api.albumDetails[next.id] = next;
+    }
+
+    Future<void> sync(LibrarySyncPlanKind kind) async {
+      final result = await engine.executeSyncPlan(syncPlanForTest(kind));
+      expect(result.status, LibrarySyncStatus.succeeded);
+    }
+
+    const oldAgain = Album(
+      id: 'album-old',
+      name: 'Retagged',
+      artistId: 'artist-1',
+      artist: 'Artist',
+      year: 2001,
+      songCount: 1,
+      userRating: 4,
+      songs: <Song>[
+        Song(
+          id: 'song-old',
+          title: 'Track',
+          albumId: 'album-old',
+          artistId: 'artist-1',
+        ),
+      ],
+    );
+
+    Future<void> seedReview(String disposition) => database.customStatement(
+      'INSERT INTO library_recovery_review (server_id, entity_type, old_id, '
+      'reason, disposition, created_at, updated_at) '
+      "VALUES (1, 'album', 'album-old', 'missingFromCatalog', ?, 0, 0)",
+      [disposition],
+    );
+
+    Future<List<String>> reviewRows() async => [
+      for (final row
+          in await database.select(database.libraryRecoveryReviewTable).get())
+        if (row.entityType != 'song') '${row.oldId} ${row.disposition}',
+    ];
+
+    Future<void> expectHeld(int rating) async {
+      expect(
+        (await database.libraryDao.getAlbumById('album-old'))?.userRating,
+        rating,
+      );
+      expect(await reviewRows(), ['album-old pending']);
+    }
+
+    for (final closed in ['removedFromLiked', 'relinked']) {
+      test('a $closed review of a live album does not hide its next '
+          'loss', () async {
+        await likedParentPromotion(
+          likedAlbum: false,
+          albumRating: 4,
+          newAlbum: unrelated,
+          seedExtra: () => seedReview(closed),
+        );
+        await expectHeld(4);
+        await sync(LibrarySyncPlanKind.deltaReconcile);
+        await expectHeld(4);
+      }, skip: !sqliteAvailable);
+    }
+
+    // A library reset holds every album, so the review must already be gone.
+    test('an album that returns expires its closed review', () async {
+      await likedParentPromotion(
+        likedAlbum: false,
+        newAlbum: oldAgain,
+        seedExtra: () async {
+          await seedReview('removedFromLiked');
+          await database.customStatement(
+            "UPDATE albums SET is_provisional = 1 WHERE id = 'album-old'",
+          );
+        },
+      );
+      expect(await reviewRows(), isEmpty);
+
+      await database.customStatement(
+        "UPDATE albums SET is_provisional = 1 WHERE id = 'album-old'",
+      );
+      serve(unrelated);
+      await sync(LibrarySyncPlanKind.fullRepair);
+      await sync(LibrarySyncPlanKind.deltaReconcile);
+      await expectHeld(4);
+    }, skip: !sqliteAvailable);
+
+    test('a library reset drops the closed review of a live album', () async {
+      await likedParentPromotion(likedAlbum: false, newAlbum: oldAgain);
+      // Back through an incremental run, which leaves a closed review.
+      await seedReview('removedFromLiked');
+      await database.customStatement(
+        "INSERT INTO play_history (song_id, played_at) VALUES ('song-old', 0)",
+      );
+      await database.libraryDao.clearLibraryData();
+      serve(unrelated);
+      await sync(LibrarySyncPlanKind.fullRepair);
+      await sync(LibrarySyncPlanKind.deltaReconcile);
+      await expectHeld(4);
+    }, skip: !sqliteAvailable);
+
+    test('an album kept for later stays so when it returns', () async {
+      await likedParentPromotion(
+        likedAlbum: false,
+        newAlbum: oldAgain,
+        seedExtra: () => seedReview('keptForLater'),
+      );
+      await sync(LibrarySyncPlanKind.fullRepair);
+      expect(await reviewRows(), ['album-old keptForLater']);
+    }, skip: !sqliteAvailable);
+
+    for (final closed in ['removedFromLiked', 'keptForLater']) {
+      test('a $closed album that stays gone is not listed again', () async {
+        await likedParentPromotion(albumRating: 4, newAlbum: unrelated);
+        final row = (await pendingRecoveryReviews(database, 1)).single;
+        await database.librarySyncDao.setRecoveryReviewDisposition(
+          id: row.id,
+          disposition: closed,
+        );
+        if (closed == 'removedFromLiked') {
+          await database.starSyncDao.clearSongLikesLocally([
+            'album-old',
+          ], itemType: 'album');
+        }
+        await sync(LibrarySyncPlanKind.fullRepair);
+        expect(await reviewRows(), ['album-old $closed']);
+      }, skip: !sqliteAvailable);
+    }
+
+    // #1479: aliases are never removed, so an id that returned still has one.
+    test('a rated album whose id went A, B, A is listed when A goes', () async {
+      await likedParentPromotion(
+        likedAlbum: false,
+        albumRating: 4,
+        newAlbum: renamedFolder,
+      );
+      serve(oldAgain.copyWith(userRating: null));
+      await sync(LibrarySyncPlanKind.fullRepair);
+      serve(unrelated);
+      await sync(LibrarySyncPlanKind.fullRepair);
+      await expectHeld(4);
+      await sync(LibrarySyncPlanKind.deltaReconcile);
+      await expectHeld(4);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a liked artist whose id went A, B, A is listed when A goes',
+      () async {
+        const mbid = '22222222-2222-4222-8222-222222222222';
+        const returned = Artist(
+          id: 'artist-new',
+          name: 'Old Artist',
+          musicBrainzId: mbid,
+        );
+        await likedParentPromotion(
+          likedArtist: true,
+          likedAlbum: false,
+          oldArtistMbid: mbid,
+          newArtist: returned,
+        );
+        api.artists.removeWhere((artist) => artist.id == 'artist-new');
+        api.artists.add(
+          const Artist(
+            id: 'artist-old',
+            name: 'Old Artist',
+            musicBrainzId: mbid,
+          ),
+        );
+        await sync(LibrarySyncPlanKind.fullRepair);
+        expect(await database.libraryDao.getArtistById('artist-new'), isNull);
+        api.artists.removeWhere((artist) => artist.id == 'artist-old');
+        await sync(LibrarySyncPlanKind.fullRepair);
+        await sync(LibrarySyncPlanKind.deltaReconcile);
+        expect(
+          (await database.libraryDao.getArtistById('artist-old'))?.starred,
+          isNotNull,
+        );
+        expect(await reviewRows(), ['artist-old pending']);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    Future<void> removeRating() => database.starSyncDao.setRating(
+      itemId: 'album-old',
+      itemType: 'album',
+      rating: 0,
+    );
+
+    test(
+      'a queued rating removal follows a gone album to its new id',
+      () async {
+        await likedParentPromotion(
+          likedAlbum: false,
+          albumRating: 4,
+          newAlbum: renamedFolder.copyWith(userRating: 4),
+          seedExtra: removeRating,
+        );
+        expect(await database.libraryDao.getAlbumById('album-old'), isNull);
+        expect(
+          (await database.libraryDao.getAlbumById('album-new'))!.userRating,
+          isNull,
+        );
+        expect(await queuedRatings(), ['album-new 0']);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    for (final matched in [true, false]) {
+      test(
+        'an album kept only for a queued removal is not listed and goes once '
+        'it is ${matched ? 'matched' : 'sent'}',
+        () async {
+          await likedParentPromotion(
+            likedAlbum: false,
+            albumRating: 4,
+            newAlbum: unrelated,
+            seedExtra: removeRating,
+          );
+
+          Future<void> expectWaiting() async {
+            final album = await database.libraryDao.getAlbumById('album-old');
+            expect(album?.isProvisional, isTrue);
+            expect(await reviewRows(), isEmpty);
+            expect(await queuedRatings(), ['album-old 0']);
+          }
+
+          await expectWaiting();
+          await sync(LibrarySyncPlanKind.deltaReconcile);
+          await expectWaiting();
+
+          if (matched) {
+            serve(renamedFolder.copyWith(userRating: 4));
+            await sync(LibrarySyncPlanKind.fullRepair);
+            expect(await queuedRatings(), ['album-new 0']);
+          } else {
+            for (final action
+                in await database.starSyncDao.getPendingActions()) {
+              await database.starSyncDao.removeAction(action.id);
+            }
+            await sync(LibrarySyncPlanKind.deltaReconcile);
+          }
+          expect(await database.libraryDao.getAlbumById('album-old'), isNull);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+
+    test('a queued song rating removal follows a gone song', () async {
+      const mbid = '33333333-3333-4333-8333-333333333333';
+      await likedParentPromotion(
+        likedAlbum: false,
+        newAlbum: renamedFolder.copyWith(
+          songs: <Song>[
+            renamedFolder.songs.single.copyWith(musicBrainzId: mbid),
+          ],
+        ),
+        seedExtra: () async {
+          await database.libraryDao.upsertSongs([
+            SongsTableCompanion.insert(
+              id: 'song-old',
+              title: 'Track',
+              recordingMbid: const Value(mbid),
+            ),
+          ]);
+          await database.starSyncDao.setRating(
+            itemId: 'song-old',
+            itemType: 'song',
+            rating: 0,
+          );
+        },
+      );
+      expect(await queuedRatings(), ['song-new 0']);
+    }, skip: !sqliteAvailable);
+
+    // An incremental run restores the album without a new generation.
+    test('a held album that returned leaves Unavailable Items', () async {
+      await likedParentPromotion(
+        likedAlbum: false,
+        albumRating: 4,
+        newAlbum: unrelated,
+      );
+      await expectHeld(4);
+      serve(oldAgain);
+      await sync(LibrarySyncPlanKind.deltaReconcile);
+      expect(
+        (await database.libraryDao.getAlbumById('album-old'))!.isProvisional,
+        isFalse,
+      );
+      await sync(LibrarySyncPlanKind.fullRepair);
+      expect(await reviewRows(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('an old rating of 0 is not queued with a moved like', () async {
+      await likedParentPromotion(albumRating: 0);
+      await expectLikeMovedToNewAlbum();
+      expect(await queuedRatings(), isEmpty);
     }, skip: !sqliteAvailable);
 
     test(
@@ -3931,6 +4313,25 @@ void main() {
       final review = await pendingRecoveryReviews(database, 1);
       expect(review.single.entityType, 'artist');
       expect(review.single.oldId, 'artist-old');
+    }, skip: !sqliteAvailable);
+
+    test('a held artist that returned leaves Unavailable Items', () async {
+      await likedParentPromotion(likedArtist: true, likedAlbum: false);
+      expect(await reviewRows(), ['artist-old pending']);
+      // What an incremental run writes for it: canonical again, but no new
+      // generation. The server then lists it exactly as stored.
+      await database.libraryDao.upsertArtists([
+        ArtistsTableCompanion.insert(id: 'artist-old', name: 'Old Artist'),
+      ]);
+      api.artists.add(
+        Artist(
+          id: 'artist-old',
+          name: 'Old Artist',
+          starred: DateTime.utc(2026, 9, 5),
+        ),
+      );
+      await sync(LibrarySyncPlanKind.fullRepair);
+      expect(await reviewRows(), isEmpty);
     }, skip: !sqliteAvailable);
 
     // #1454: songs keep their id while their album or artist gets a new one.
@@ -4378,7 +4779,7 @@ void main() {
       });
 
       test(
-        'a rated split album is listed until a full sync drops it',
+        'a rated split album stays listed with its rating through a full sync',
         () async {
           await seed(likeAlbum: false, rating: 4);
           server(
@@ -4392,8 +4793,11 @@ void main() {
           expect(await evidence(), 0);
           expect(await review(), ['old']);
           await run(fullRepair);
-          expect(await database.libraryDao.getAlbumById('old'), isNull);
-          expect(await review(), isEmpty);
+          expect(
+            (await database.libraryDao.getAlbumById('old'))!.userRating,
+            4,
+          );
+          expect(await review(), ['old']);
         },
       );
 
@@ -4936,22 +5340,25 @@ void main() {
         expect(await evidence(), 0);
       });
 
-      test('a reviewed rated album does not turn provisional', () async {
-        await seed(likeAlbum: false, rating: 4);
-        server(
-          [
-            album('x', 'Name', ['s1']),
-            album('y', 'Name', ['s2']),
-          ],
-          gone: {'old'},
-        );
-        await run(incremental);
-        expect(await review(), ['old']);
-        expect(
-          (await database.libraryDao.getAlbumById('old'))!.isProvisional,
-          isFalse,
-        );
-      });
+      test(
+        'a reviewed rated album turns provisional and keeps its rating',
+        () async {
+          await seed(likeAlbum: false, rating: 4);
+          server(
+            [
+              album('x', 'Name', ['s1']),
+              album('y', 'Name', ['s2']),
+            ],
+            gone: {'old'},
+          );
+          await run(incremental);
+          await run(incremental);
+          expect(await review(), ['old']);
+          final old = await database.libraryDao.getAlbumById('old');
+          expect(old!.isProvisional, isTrue);
+          expect(old.userRating, 4);
+        },
+      );
 
       test('evidence with nothing left to lose is dropped unasked', () async {
         await seed();
