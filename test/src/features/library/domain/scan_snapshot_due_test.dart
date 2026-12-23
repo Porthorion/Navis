@@ -39,11 +39,13 @@ bool _due(
   LibraryScanObservationTableData? observation,
   LibrarySyncWorkTableData? work, {
   bool manual = false,
+  bool tokenless = false,
 }) => scanSnapshotDue(
   observation: observation,
   work: work,
   now: _now,
   manual: manual,
+  tokenless: tokenless,
 );
 
 void main() {
@@ -136,5 +138,26 @@ void main() {
         expect(_due(_observation(), runnable, manual: true), isFalse);
       },
     );
+  });
+
+  test('without a scan time only the snapshot work row decides', () {
+    bool due(LibrarySyncWorkTableData? work, {bool manual = false}) =>
+        _due(null, work, manual: manual, tokenless: true);
+    expect(due(null), isTrue);
+    expect(due(null, manual: true), isTrue);
+    expect(due(_work('completed', const Duration(hours: 23))), isFalse);
+    expect(due(_work('completed', const Duration(hours: 24))), isTrue);
+    expect(
+      due(_work('completed', const Duration(hours: 1)), manual: true),
+      isTrue,
+    );
+    final failed = _work('failed', const Duration(days: 3));
+    expect(due(failed), isFalse);
+    expect(due(failed, manual: true), isTrue);
+    for (final status in ['queued', 'running']) {
+      final work = _work(status, const Duration(days: 3));
+      expect(due(work), isFalse, reason: status);
+      expect(due(work, manual: true), isFalse, reason: status);
+    }
   });
 }

@@ -373,3 +373,27 @@ class FakeLibrarySyncApi implements LibrarySyncApi {
     return SearchResult3(songs: bulkSongPages[offset] ?? const <Song>[]);
   }
 }
+
+/// The server names its last completed scan and Navis has already read that
+/// scan, so a check finds no new scan and stays an incremental one.
+Future<void> serveReconciledScan(
+  NavisDatabase database,
+  int serverId,
+  Iterable<FakeLibrarySyncApi> apis,
+) async {
+  final lastScan = DateTime.utc(2026, 1, 2);
+  for (final api in apis) {
+    api.scanStatus = ScanStatus(scanning: false, lastScan: lastScan);
+  }
+  final token = lastScan.toIso8601String();
+  await database.librarySyncDao.recordScanObservation(
+    serverId: serverId,
+    scanInProgress: false,
+    supported: true,
+    providerScanToken: token,
+  );
+  await database.librarySyncDao.markScanReconciled(
+    serverId: serverId,
+    token: token,
+  );
+}

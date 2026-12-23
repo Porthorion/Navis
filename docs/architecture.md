@@ -2061,7 +2061,7 @@ target-selection rules.
     desktop shell. The seek row is the real `WaveformTrackShape` and
     `PlayheadThumbShape` in a `Slider` on a fixed sample (bar count from
     `kWaveformBarsPhone`) in the chosen Waveform Style, with or without the
-    handle, and the plain bar when Waveform Seek Bar is Off, unsupported (iOS)
+    handle, and the plain bar when Waveform Seek Bar is Off
     or Performance Mode is on. Lyrics Style stays unpreviewed: it changes the
     lyrics view, not this schematic), Navigation and Mini Player (phone only for the nav rows; both
     sections share `MiniPlayerPreviewStage`, which on the phone draws the bottom
@@ -6321,6 +6321,14 @@ bar on screen. The diagnostics `waveform` entry reports `effective` and `state` 
 gate inputs (`eligible`, `casting`,
 `decodeAllowed`, `songId`, `downloadStatus`).
 
+Decoding (#1370): `decodeWaveform` asks Android's render engine or iOS's
+`ios/Runner/WaveformReader.swift` (channel `com.navis.app/waveform`, `peaks` and `cancel`) for
+bytes; desktop renders an 8 kHz WAV with libmpv and scans it. The iOS reader streams the file
+through `AVAssetReader` as s16 PCM at its own rate and channels, one song at a time on a utility
+queue, and never touches the audio session. AVFoundation goes by the file name, so a `.bin` or
+misnamed cache file is retried through a temporary link named after its first bytes. A file it still cannot open answers `unsupported`
+and the seek bar stays a line. All three use the bucket formula of `waveform_peaks.dart`.
+
 Backfill (#1371): `waveformBackfillProvider` (`WaveformBackfill`, started and kept alive by
 `waveformSweepProvider`) decodes peaks for complete permanent downloads that have none, one song at
 a time with a 500 ms gap, off the Now Playing controller's path. Allowed while signed in, mode not
@@ -6329,7 +6337,7 @@ network-gated (a decode reads a local file) and not charging-gated. Passes start
 finishes, when a `cached_tracks` change settles for 5 s, and when it becomes allowed or the
 controller goes idle; a trigger mid-pass queues one more pass. The controller wins: while it is
 waiting or decoding the backfill does not start a song, and a running backfill decode is cancelled
-(never marked failed) and retried. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
+(never marked failed) and retried. On iOS it also stops while the app is in the background, so a suspended read never counts as a failure. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
 the playing song shows when the controller next looks (song change). Diagnostics `waveform.backfill`
 reports `running`, `done`, `pending` of the current pass.
 
@@ -6350,7 +6358,7 @@ appear once; stored ones, and song changes, show at once.
 
 Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On / Off; no
 network gate, a decode reads the file on disk), Waveform Style and Show Seek Handle, which hide
-while Off and on iOS (`waveformPlatformSupported`, also the search availability); the desktop
+while Off (`waveformPlatformSupported` also gates them and the search availability); the desktop
 bottom-bar switch is in Settings > Desktop > Player Bar and follows the Appearance mode. With Performance Mode on the mode row shows the same "Off while
 Performance Mode is on" line as Dynamic Album Color and keeps the stored choice. All four rows
 are search items (`waveform*`, value readout in `settingsSearchValue`); only the style is a Look
@@ -8584,9 +8592,13 @@ native index event writes once (not during a cross-fade). A radio item's factor
 is 1. A cross-fade writes the playing deck by the song on it, never by a waiting
 pick. Where a source can start to sound earlier (a queue apply, a
 navigation seek, a queue reload, the cross-fade swap) `_lowerHeldGain` folds that
-song's factor in, so nothing plays above its own level, at the price of the old
-song being quieter for a moment. A superseded apply or seek writes the held level
-once before it ends (`_levelSupersededSource`).
+song's factor in, so later writes are lowered before that load, at the price of
+the old song being quieter for a moment. It changes the factor, not the player:
+a native song change (Next, a tapped queue row, Play during a held apply) can
+still sound above its level for a short moment. A queue reload after a timeout
+and an apply on an empty player also write the incoming song's level before the
+load (`_reloadingItem`). A superseded apply or seek writes the held level once
+before it ends (`_levelSupersededSource`).
 A queue move, removal or into-window insert that shifts the playing row sets
 `_reorderMetadataAnchor` (via `_anchorPlayingRow`) before the native edit, because
 the native index event follows the edit late; `_resolveCurrentQueueMetadata` passes
@@ -10227,7 +10239,8 @@ contract.
   automatic pass runs it at most once per 24 hours from the previous attempt
   (the work row's last transition; a clock that moved back counts as due), and
   a failed snapshot retries automatically at most once per 24 hours too, while
-  a manual check retries it at once. A failed or incomplete rescan snapshot is
+  a manual check retries it at once
+  (except on a server without a scan time, below). A failed or incomplete rescan snapshot is
   not a successful check and leaves the failure circuit alone. While a
   large-deletion candidate waits for confirmation no new snapshot is queued, so
   the retag in that candidate waits with the deletions. Installing the update
@@ -10236,7 +10249,35 @@ contract.
   `lastScan` records no token, and one without the endpoint is recorded once as
   unsupported; both keep the album verification rotation (16 albums per pass,
   7 days), and the one-request observation still runs before each eligible
-  manual or due automatic pass. Collection reads the token before it starts
+  manual or due automatic pass. Neither can say that the server rescanned, so
+  they get the same snapshot without a token: on every manual check, and, only
+  while the status reads idle, on a due automatic pass at most once per 24
+  hours. So every manual check there walks the whole catalog (without a usable
+  bulk song index, one request per album), and a manual check pressed while an
+  automatic snapshot runs starts a second walk after it. Two exceptions. After
+  a failed snapshot, a manual check inside its retry backoff runs the
+  incremental check instead, so a walk that keeps failing does not hide new
+  albums; checks spaced wider than the backoff try the walk again and fail. A
+  completed Repair Library that published its catalog counts towards the 24
+  hour limit; one that a scan deferred does not, and a snapshot already queued
+  before the Repair still runs once. A walk over one run budget continues on the following passes until it
+  finishes; the daily limit applies from there. Without any scan status a
+  running scan cannot be seen, so an automatic pass never queues it there,
+  though it does finish one that a manual check started (large removals are
+  still held, likes kept). The observation
+  answers which case it is (`TokenlessScan`), from the current read, so a
+  server that stops sending `lastScan` still gets the daily snapshot. Its work
+  row carries the stored token, or `tokenless`, as `evidenceVersion`: the same
+  metered rule applies, and a server that alternates between sending and
+  omitting `lastScan` does not change it. Without a token two idle reads whose
+  item `count` differs are a scan too. An interrupted scan snapshot without a
+  token resumes like any other candidate (24 hours from `candidateStartedAt`);
+  equal album pages can hide renamed song files, so a stale one may promote old
+  song ids, which the next snapshot repairs. When a scan defers the promotion
+  of a snapshot whose collection read idle without a token (a changed `count`,
+  or a scan running at the end), its pages are stored under the `scanning`
+  sentinel and collected again; Repair Library and first setup resume theirs,
+  and so does a snapshot that picks up a deferred Repair's candidate. Collection reads the token before it starts
   and promotion re-observes it: if a scan landed mid-collection the promotion
   waits, the ledger records `scanChangedDuringCollection` (with a per-server
   deferral streak in `libraryScanDeferralStreak`), and the candidate, stored
@@ -10252,7 +10293,17 @@ contract.
   (Subsonic code 0, 40 or 50, HTTP 404 or 501) reads as an unsupported endpoint like a
   missing one, so such a server promotes on every run (HTTP 429 and other 5xx
   stay unreadable, token or not, since a busy server mid-scan answers them); an
-  unsupported endpoint at both never blocks. Unreadable deferrals record
+  unsupported endpoint at both never blocks. The exception to both is the queued
+  automatic snapshot without a token: one that read idle without a token at
+  collection waits on any other end read, whatever the server sent before, and
+  on a server that never named a scan any other read at collection stops it
+  before a page is requested. (A server that once sent `lastScan` and whose
+  status cannot be read at either end follows the unreadable rule below, so its
+  third try promotes; large removals are held there too.) It waits
+  (`scanStatusNotIdle`) in its own streak (`libraryScanNotIdleStreak`), which
+  releases nothing and leaves the scan-churn streak alone; the longer of the two
+  streaks sets the backoff, then once a day. A run that began with a token
+  keeps the rules above. Unreadable deferrals record
   `scanStatusUnreadable` and count in their own streak
   (`libraryScanUnreadableStreak`), which leaves the scan-churn streak and the
   coordinator backoff alone. At the third one a final status read decides: a

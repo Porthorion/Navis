@@ -379,6 +379,10 @@ void main() {
   test(
     'server-incomplete promotion is current and the next check is bounded',
     () async {
+      api.scanStatus = ScanStatus(
+        scanning: false,
+        lastScan: DateTime.utc(2026, 1, 2),
+      );
       final first = await coordinator.requestSync(
         const LibrarySyncRequest(
           origin: SyncRunOrigin.settingsRepair,
