@@ -3042,13 +3042,13 @@ void main() {
       expect(handleSwitch, findsNothing);
     });
 
-    testWidgets('iOS has no waveform rows', (tester) async {
+    testWidgets('iOS has the waveform rows', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       try {
         await pump(tester);
-        expect(modeSelector, findsNothing);
-        expect(styleSelector, findsNothing);
-        expect(handleSwitch, findsNothing);
+        expect(modeSelector, findsOneWidget);
+        expect(styleSelector, findsOneWidget);
+        expect(handleSwitch, findsOneWidget);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

@@ -12,7 +12,8 @@ import 'package:navis/src/utils/app_logger.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-const _channel = MethodChannel('com.navis.just_audio/render');
+const _androidChannel = MethodChannel('com.navis.just_audio/render');
+const _iosChannel = MethodChannel('com.navis.app/waveform');
 
 /// Desktop peaks decode at this rate (channels kept): a ~5 MB temp WAV per
 /// 5 minutes instead of ~50 MB, and 100 ms buckets are 800 frames.
@@ -39,11 +40,12 @@ String? waveformInputFor(CachedTracksTableData track) =>
 var _jobs = 0;
 
 /// Decodes [input] (a path or `content:` URI) into 100 ms RMS/peak buckets
-/// with the platform's engine: Android's native render engine (`peaks`),
-/// desktop's headless libmpv into an 8 kHz temp WAV scanned in an isolate; iOS
-/// has none yet (null). Null on every failure, a cancel ([cancel] completing)
-/// and a decode whose length is not [duration]'s; the caller tells a cancel
-/// from a failure itself, and nothing is left on disk.
+/// with the platform's engine: Android's native render engine and iOS's
+/// `WaveformReader` (both `peaks`), desktop's headless libmpv into an 8 kHz
+/// temp WAV scanned in an isolate. Null on every failure, a container the
+/// platform cannot read, a cancel ([cancel] completing) and a decode whose
+/// length is not [duration]'s; the caller tells a cancel from a failure
+/// itself, and nothing is left on disk.
 Future<WaveformPeaks?> decodeWaveform({
   required String input,
   required Duration duration,
@@ -53,7 +55,8 @@ Future<WaveformPeaks?> decodeWaveform({
 }) async {
   try {
     final peaks = switch (defaultTargetPlatform) {
-      TargetPlatform.android => await _android(input, cancel),
+      TargetPlatform.android => await _native(_androidChannel, input, cancel),
+      TargetPlatform.iOS => await _native(_iosChannel, input, cancel),
       TargetPlatform.linux ||
       TargetPlatform.windows ||
       TargetPlatform.macOS => await _desktop(
@@ -81,21 +84,25 @@ Future<Directory> _supportTemp() async => Directory(
   p.join((await getApplicationSupportDirectory()).path, 'waveforms', 'tmp'),
 );
 
-Future<WaveformPeaks?> _android(String input, Future<void> cancel) async {
+Future<WaveformPeaks?> _native(
+  MethodChannel channel,
+  String input,
+  Future<void> cancel,
+) async {
   final job = 'peaks-${_jobs++}';
   var running = true;
   unawaited(
     cancel.then((_) async {
       if (!running) return;
       try {
-        await _channel.invokeMethod<void>('cancel', {'job': job});
+        await channel.invokeMethod<void>('cancel', {'job': job});
       } on Object catch (_) {
         // The job's own reply ends it.
       }
     }),
   );
   try {
-    final reply = await _channel.invokeMapMethod<Object?, Object?>('peaks', {
+    final reply = await channel.invokeMapMethod<Object?, Object?>('peaks', {
       'job': job,
       'input': input,
     });

@@ -37,9 +37,10 @@ final waveformStartDelayProvider = Provider<Duration>(
   (ref) => const Duration(seconds: 2),
 );
 
-/// Android and desktop only until the iOS reader lands (Phase 3).
+/// Every shipped platform has a decoder (see [decodeWaveform]).
 bool get waveformPlatformSupported => switch (defaultTargetPlatform) {
   TargetPlatform.android ||
+  TargetPlatform.iOS ||
   TargetPlatform.linux ||
   TargetPlatform.windows ||
   TargetPlatform.macOS => true,
@@ -497,6 +498,7 @@ final waveformBackfillProvider =
 class WaveformBackfill extends Notifier<BackfillStatus> {
   var _running = false;
   var _again = false;
+  var _background = false;
   var _gen = 0;
   Completer<void>? _cancel;
   Timer? _debounce;
@@ -519,7 +521,21 @@ class WaveformBackfill extends Notifier<BackfillStatus> {
             trigger,
           );
         });
+    // iOS suspends a backgrounded app, which can break a read: stop there, so
+    // it never counts as a failed song.
+    final lifecycle = AppLifecycleListener(
+      onStateChange: (next) {
+        final away =
+            defaultTargetPlatform == TargetPlatform.iOS &&
+            (next == AppLifecycleState.paused ||
+                next == AppLifecycleState.hidden);
+        if (away == _background) return;
+        _background = away;
+        away ? _stopDecode() : trigger();
+      },
+    );
     ref
+      ..onDispose(lifecycle.dispose)
       ..onDispose(changes.cancel)
       ..onDispose(() => _debounce?.cancel())
       ..onDispose(_stopDecode)
@@ -549,6 +565,7 @@ class WaveformBackfill extends Notifier<BackfillStatus> {
 
   bool get _ready =>
       ref.mounted &&
+      !_background &&
       ref.read(_backfillAllowedProvider) &&
       !_busy(ref.read(currentWaveformProvider).status);
 

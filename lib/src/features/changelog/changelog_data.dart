@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The waveform seek bar works on iPhone.',
+        type: ChangelogEntryType.newFeature,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'With ReplayGain on, changing the volume while the next song is still loading no longer makes the playing song jump to the next song\'s level.',
         type: ChangelogEntryType.fix,
       ),

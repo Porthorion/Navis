@@ -2061,7 +2061,7 @@ target-selection rules.
     desktop shell. The seek row is the real `WaveformTrackShape` and
     `PlayheadThumbShape` in a `Slider` on a fixed sample (bar count from
     `kWaveformBarsPhone`) in the chosen Waveform Style, with or without the
-    handle, and the plain bar when Waveform Seek Bar is Off, unsupported (iOS)
+    handle, and the plain bar when Waveform Seek Bar is Off
     or Performance Mode is on. Lyrics Style stays unpreviewed: it changes the
     lyrics view, not this schematic), Navigation and Mini Player (phone only for the nav rows; both
     sections share `MiniPlayerPreviewStage`, which on the phone draws the bottom
@@ -6321,6 +6321,13 @@ bar on screen. The diagnostics `waveform` entry reports `effective` and `state` 
 gate inputs (`eligible`, `casting`,
 `decodeAllowed`, `songId`, `downloadStatus`).
 
+Decoding (#1370): `decodeWaveform` asks Android's render engine or iOS's
+`ios/Runner/WaveformReader.swift` (channel `com.navis.app/waveform`, `peaks` and `cancel`) for
+bytes; desktop renders an 8 kHz WAV with libmpv and scans it. The iOS reader streams the file
+through `AVAssetReader` as s16 PCM at its own rate and channels, one song at a time on a utility
+queue, and never touches the audio session. A file AVFoundation cannot open answers `unsupported`
+and the seek bar stays a line. All three use the bucket formula of `waveform_peaks.dart`.
+
 Backfill (#1371): `waveformBackfillProvider` (`WaveformBackfill`, started and kept alive by
 `waveformSweepProvider`) decodes peaks for complete permanent downloads that have none, one song at
 a time with a 500 ms gap, off the Now Playing controller's path. Allowed while signed in, mode not
@@ -6329,7 +6336,7 @@ network-gated (a decode reads a local file) and not charging-gated. Passes start
 finishes, when a `cached_tracks` change settles for 5 s, and when it becomes allowed or the
 controller goes idle; a trigger mid-pass queues one more pass. The controller wins: while it is
 waiting or decoding the backfill does not start a song, and a running backfill decode is cancelled
-(never marked failed) and retried. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
+(never marked failed) and retried. On iOS it also stops while the app is in the background, so a suspended read never counts as a failure. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
 the playing song shows when the controller next looks (song change). Diagnostics `waveform.backfill`
 reports `running`, `done`, `pending` of the current pass.
 
@@ -6350,7 +6357,7 @@ appear once; stored ones, and song changes, show at once.
 
 Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On / Off; no
 network gate, a decode reads the file on disk), Waveform Style and Show Seek Handle, which hide
-while Off and on iOS (`waveformPlatformSupported`, also the search availability); the desktop
+while Off (`waveformPlatformSupported` also gates them and the search availability); the desktop
 bottom-bar switch is in Settings > Desktop > Player Bar and follows the Appearance mode. With Performance Mode on the mode row shows the same "Off while
 Performance Mode is on" line as Dynamic Album Color and keeps the stored choice. All four rows
 are search items (`waveform*`, value readout in `settingsSearchValue`); only the style is a Look

@@ -12,6 +12,7 @@ import 'package:navis/src/features/player/data/waveform/waveform_decoder.dart';
 import 'package:navis/src/features/player/data/waveform/waveform_peaks.dart';
 
 const _channel = MethodChannel('com.navis.just_audio/render');
+const _iosChannel = MethodChannel('com.navis.app/waveform');
 
 /// A 16-bit mono PCM WAV of [seconds] of a 1 kHz sine at [rate].
 Uint8List _wav(int rate, int seconds) {
@@ -54,101 +55,130 @@ void main() {
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
     messenger.setMockMethodCallHandler(_channel, null);
+    messenger.setMockMethodCallHandler(_iosChannel, null);
   });
 
-  group('Android', () {
-    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.android);
+  for (final (name, platform, channel) in [
+    ('Android', TargetPlatform.android, _channel),
+    ('iOS', TargetPlatform.iOS, _iosChannel),
+  ]) {
+    group(name, () {
+      setUp(() => debugDefaultTargetPlatformOverride = platform);
 
-    Uint8List pairs(int buckets) => Uint8List.fromList([
-      for (var i = 0; i < buckets; i++) ...[i, 255 - i],
-    ]);
+      Uint8List pairs(int buckets) => Uint8List.fromList([
+        for (var i = 0; i < buckets; i++) ...[i, 255 - i],
+      ]);
 
-    test('engine bytes become WaveformPeaks', () async {
-      MethodCall? seen;
-      messenger.setMockMethodCallHandler(_channel, (call) async {
-        seen = call;
-        return {
-          'code': 'ok',
-          'peaks': pairs(10),
-          'frames': 48000,
-          'sampleRate': 48000,
-        };
-      });
-      final peaks = await decodeWaveform(
-        input: 'content://tree/doc',
-        duration: const Duration(seconds: 1),
-        cancel: Completer<void>().future,
-      );
-      expect(seen!.method, 'peaks');
-      expect(seen!.arguments['input'], 'content://tree/doc');
-      expect(peaks!.count, 10);
-      expect(peaks.rms, [for (var i = 0; i < 10; i++) i]);
-      expect(peaks.peak, [for (var i = 0; i < 10; i++) 255 - i]);
-      expect(peaks.durationMs, 1000);
-    });
-
-    test('a decode far from the song duration is discarded', () async {
-      messenger.setMockMethodCallHandler(
-        _channel,
-        (call) async => {
-          'code': 'ok',
-          'peaks': pairs(10),
-          'frames': 48000,
-          'sampleRate': 48000,
-        },
-      );
-      expect(
-        await decodeWaveform(
-          input: '/a.mp3',
-          duration: const Duration(minutes: 3),
+      test('engine bytes become WaveformPeaks', () async {
+        MethodCall? seen;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          seen = call;
+          return {
+            'code': 'ok',
+            'peaks': pairs(10),
+            'frames': 48000,
+            'sampleRate': 48000,
+          };
+        });
+        final peaks = await decodeWaveform(
+          input: 'content://tree/doc',
+          duration: const Duration(seconds: 1),
           cancel: Completer<void>().future,
-        ),
-        isNull,
-      );
-    });
-
-    test('cancel sends cancel with the job id and returns null', () async {
-      final calls = <MethodCall>[];
-      final running = Completer<Map<String, Object?>>();
-      messenger.setMockMethodCallHandler(_channel, (call) async {
-        calls.add(call);
-        if (call.method == 'cancel') {
-          running.complete({'code': 'cancelled'});
-          return null;
-        }
-        return running.future;
+        );
+        expect(seen!.method, 'peaks');
+        expect(seen!.arguments['input'], 'content://tree/doc');
+        expect(peaks!.count, 10);
+        expect(peaks.rms, [for (var i = 0; i < 10; i++) i]);
+        expect(peaks.peak, [for (var i = 0; i < 10; i++) 255 - i]);
+        expect(peaks.durationMs, 1000);
       });
-      final cancel = Completer<void>();
-      final result = decodeWaveform(
-        input: '/a.mp3',
-        duration: const Duration(seconds: 1),
-        cancel: cancel.future,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      cancel.complete();
-      expect(await result, isNull);
-      expect(calls.map((c) => c.method), ['peaks', 'cancel']);
-      expect(calls[1].arguments['job'], calls[0].arguments['job']);
-    });
 
-    test('an engine error or a failure code is null', () async {
-      messenger.setMockMethodCallHandler(
-        _channel,
-        (call) async => throw PlatformException(code: 'boom'),
-      );
-      Future<Object?> run() => decodeWaveform(
-        input: '/a.mp3',
-        duration: const Duration(seconds: 1),
-        cancel: Completer<void>().future,
-      );
-      expect(await run(), isNull);
-      messenger.setMockMethodCallHandler(
-        _channel,
-        (call) async => {'code': 'thermal'},
-      );
-      expect(await run(), isNull);
+      test('a decode far from the song duration is discarded', () async {
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => {
+            'code': 'ok',
+            'peaks': pairs(10),
+            'frames': 48000,
+            'sampleRate': 48000,
+          },
+        );
+        expect(
+          await decodeWaveform(
+            input: '/a.mp3',
+            duration: const Duration(minutes: 3),
+            cancel: Completer<void>().future,
+          ),
+          isNull,
+        );
+      });
+
+      test('cancel sends cancel with the job id and returns null', () async {
+        final calls = <MethodCall>[];
+        final running = Completer<Map<String, Object?>>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          if (call.method == 'cancel') {
+            running.complete({'code': 'cancelled'});
+            return null;
+          }
+          return running.future;
+        });
+        final cancel = Completer<void>();
+        final result = decodeWaveform(
+          input: '/a.mp3',
+          duration: const Duration(seconds: 1),
+          cancel: cancel.future,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        cancel.complete();
+        expect(await result, isNull);
+        expect(calls.map((c) => c.method), ['peaks', 'cancel']);
+        expect(calls[1].arguments['job'], calls[0].arguments['job']);
+      });
+
+      test('an engine error or a failure code is null', () async {
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => throw PlatformException(code: 'boom'),
+        );
+        Future<Object?> run() => decodeWaveform(
+          input: '/a.mp3',
+          duration: const Duration(seconds: 1),
+          cancel: Completer<void>().future,
+        );
+        expect(await run(), isNull);
+        messenger.setMockMethodCallHandler(
+          channel,
+          (call) async => {'code': 'thermal'},
+        );
+        expect(await run(), isNull);
+      });
+
+      test('unsupported and malformed answers are null', () async {
+        for (final Object? reply in [
+          {'code': 'unsupported'},
+          null,
+          'ok',
+          {'code': 'ok'},
+          {'code': 'ok', 'peaks': 'x', 'frames': 48000, 'sampleRate': 48000},
+          {'code': 'ok', 'peaks': pairs(10), 'frames': 48000, 'sampleRate': 0},
+          {'code': 'ok', 'peaks': pairs(10), 'sampleRate': 48000},
+        ]) {
+          messenger.setMockMethodCallHandler(channel, (call) async => reply);
+          expect(
+            await decodeWaveform(
+              input: '/a.opus',
+              duration: const Duration(seconds: 1),
+              cancel: Completer<void>().future,
+            ),
+            isNull,
+            reason: '$reply',
+          );
+        }
+      });
     });
-  });
+  }
 
   group('desktop', () {
     late Directory tmp;
@@ -270,18 +300,6 @@ void main() {
       expect(await decode(duration: const Duration(minutes: 4)), isNull);
       expect(tmp.listSync(), isEmpty);
     });
-  });
-
-  test('iOS has no engine until phase 3', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    expect(
-      await decodeWaveform(
-        input: '/a.mp3',
-        duration: const Duration(seconds: 1),
-        cancel: Completer<void>().future,
-      ),
-      isNull,
-    );
   });
 
   test('a content: input is only decodable on Android', () {
