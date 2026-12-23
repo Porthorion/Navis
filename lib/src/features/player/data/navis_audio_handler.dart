@@ -2455,10 +2455,12 @@ class NavisAudioHandler extends BaseAudioHandler
     final loading =
         _isLoading &&
         (listEquals(_logicalQueueIds, seed) ||
-            // Still resolving: not listed yet.
-            listEquals([
-              ...?_pendingLogicalQueueSongs?.map((song) => song.id),
-            ], seed));
+            // Still resolving: not listed yet. A tapped song that is only
+            // being saved loads nothing.
+            !_savingSelection &&
+                listEquals([
+                  ...?_pendingLogicalQueueSongs?.map((song) => song.id),
+                ], seed));
     final submit = loading ? _queueLane.enqueue : _queueLane.run;
     return submit((token) async {
       await _ready;

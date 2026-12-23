@@ -9134,6 +9134,18 @@ void main() {
       });
     }
 
+    test('retain current while the tapped song is only being saved', () async {
+      await start(count: 7, paused: false);
+      final song = (await db.libraryDao.getSongsByIds(['song-6'])).single;
+      handler.beginPlaybackSelection('song-6', isExternal: true, song: song);
+      expect(
+        await outcome(handler.retainCurrentSongAsQueue('song-6')),
+        isNull,
+      );
+      await calm();
+      expect(handler.snapshot.queueSongIds, ['song-6']);
+    });
+
     test('retain current of a resolving one-song queue that fails', () async {
       await start(paused: false);
       final release = gate.hold('song-3');
