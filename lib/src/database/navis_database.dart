@@ -964,6 +964,7 @@ class NavisDatabase extends _$NavisDatabase {
 
   /// Moved album and artist evidence (#1454): one new, empty table, and the
   /// largest song count of each album, starting at the current one.
+  // Released 1.5.5 databases already carry these: keep this shape and its checks.
   Future<void> from139To140(Migrator migrator) async {
     if (!await _tableExists('parent_moves')) {
       await migrator.createTable(parentMoveTable);
