@@ -3982,23 +3982,60 @@ void main() {
     // renamed a folder or retagged it. Check for updates must take the
     // snapshot itself. A liked song follows only with a recording MBID.
     const mbid = '33333333-3333-4333-8333-333333333333';
-    for (final (label, served, moves) in [
+    final renamedWithMbid = renamedFolder.copyWith(
+      songs: [renamedFolder.songs.single.copyWith(musicBrainzId: mbid)],
+    );
+    for (final (label, served, songMbid, liveBefore, albumMoves, songMoves) in [
       (
         'a renamed folder moves every like and rating',
-        renamedFolder.copyWith(
-          songs: [renamedFolder.songs.single.copyWith(musicBrainzId: mbid)],
-        ),
+        renamedWithMbid,
+        mbid,
+        false,
+        true,
         true,
       ),
-      ('a retagged album is kept and listed', unrelated, false),
+      (
+        'a renamed folder lists a song without an MBID',
+        renamedFolder,
+        null,
+        false,
+        true,
+        false,
+      ),
+      (
+        'a retagged album is kept and listed',
+        unrelated,
+        null,
+        false,
+        false,
+        false,
+      ),
+      (
+        'a new album an incremental sync added first: listed',
+        renamedFolder,
+        null,
+        true,
+        false,
+        false,
+      ),
     ]) {
       test('without a scan time, $label', () async {
         api.scanStatus = const ScanStatus(scanning: false);
         await likedParentPromotion(
           albumRating: 4,
           likedSong: true,
-          songMbid: moves ? mbid : null,
+          songMbid: songMbid,
           newAlbum: served,
+          seedExtra: !liveBefore
+              ? null
+              : () => database.libraryDao.upsertAlbums([
+                  AlbumsTableCompanion.insert(
+                    id: 'album-new',
+                    name: 'Retagged',
+                    artistId: const Value('artist-1'),
+                    catalogGeneration: const Value(1),
+                  ),
+                ]),
           run: () async {
             // A committed library, not a first setup.
             await database.librarySyncDao.writeState(
@@ -4022,18 +4059,21 @@ void main() {
           },
         );
         final album = await database.libraryDao.getAlbumById(
-          moves ? 'album-new' : 'album-old',
+          albumMoves ? 'album-new' : 'album-old',
         );
         expect(album!.starred, isNotNull);
         expect(album.userRating, 4);
         final song = await database.libraryDao.getSongById(
-          moves ? 'song-new' : 'song-old',
+          songMoves ? 'song-new' : 'song-old',
         );
         expect(song!.starred, isNotNull);
-        expect({
-          for (final review in await pendingRecoveryReviews(database, 1))
-            review.oldId,
-        }, moves ? <String>{} : {'album-old', 'song-old'});
+        expect(
+          {
+            for (final review in await pendingRecoveryReviews(database, 1))
+              review.oldId,
+          },
+          {if (!albumMoves) 'album-old', if (!songMoves) 'song-old'},
+        );
       }, skip: !sqliteAvailable);
     }
 
