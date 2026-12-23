@@ -6799,9 +6799,13 @@ native index event writes once (not during a cross-fade). A radio item's factor
 is 1. A cross-fade writes the playing deck by the song on it, never by a waiting
 pick. Where a source can start to sound earlier (a queue apply, a
 navigation seek, a queue reload, the cross-fade swap) `_lowerHeldGain` folds that
-song's factor in, so nothing plays above its own level, at the price of the old
-song being quieter for a moment. A superseded apply or seek writes the held level
-once before it ends (`_levelSupersededSource`).
+song's factor in, so later writes are lowered before that load, at the price of
+the old song being quieter for a moment. It changes the factor, not the player:
+a native song change (Next, a tapped queue row, Play during a held apply) can
+still sound above its level for a short moment. A queue reload after a timeout
+and an apply on an empty player also write the incoming song's level before the
+load (`_reloadingItem`). A superseded apply or seek writes the held level once
+before it ends (`_levelSupersededSource`).
 A queue move, removal or into-window insert that shifts the playing row sets
 `_reorderMetadataAnchor` (via `_anchorPlayingRow`) before the native edit, because
 the native index event follows the edit late; `_resolveCurrentQueueMetadata` passes

@@ -198,6 +198,21 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
+    version: '1.5.6',
+    summary: 'Steadier volume with ReplayGain, and Pause is kept while music starts.',
+    entries: [
+      ChangelogEntry(
+        'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pause pressed while a radio station or a tapped song is still starting is now kept, instead of playback starting anyway or staying on loading.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
     version: '1.5.5',
     summary:
         'Navis 1.5.5 takes better care of your likes and ratings when music '
@@ -247,14 +262,6 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Pause pressed while a radio station or a tapped song is still starting is now kept, instead of playback starting anyway or staying on loading.',
         type: ChangelogEntryType.fix,
       ),
     ],
