@@ -4806,6 +4806,17 @@ void main() {
         }, skip: !sqliteAvailable);
       }
 
+      // A parked candidate also ends the run as succeeded.
+      Future<void> fullRebuild() async {
+        final dao = database.librarySyncDao;
+        final before = (await dao.getOrCreateState(1)).currentGeneration;
+        await sync(LibrarySyncPlanKind.fullRepair);
+        final state = await dao.getOrCreateState(1);
+        expect(state.currentGeneration, greaterThan(before));
+        expect(state.candidateGeneration, isNull);
+        expect(state.deletionCandidateCount, anyOf(isNull, 0));
+      }
+
       // #1485 B2: the open review is the album's, the choice is on a song.
       for (final rating in <int?>[null, 4]) {
         for (final kinds in [
@@ -4846,7 +4857,9 @@ void main() {
 
             await database.libraryDao.clearLibraryData();
             for (final kind in kinds) {
-              await sync(kind);
+              await (kind == LibrarySyncPlanKind.fullRepair
+                  ? fullRebuild()
+                  : sync(kind));
             }
 
             final song = await database.libraryDao.getSongById('song-mine');
@@ -4914,7 +4927,7 @@ void main() {
                 ? database.libraryDao.getAlbumById('moved')
                 : database.libraryDao.getArtistById('moved');
             expect(await parent(), isNotNull);
-            await sync(LibrarySyncPlanKind.fullRepair);
+            await fullRebuild();
             await sync(LibrarySyncPlanKind.deltaReconcile);
 
             expect(

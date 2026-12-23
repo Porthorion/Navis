@@ -10369,10 +10369,12 @@ contract.
   collected while it is liked, and a library album rated above 0 while its
   review is pending or kept for later, or one while its like or rating is
   still queued. A library reset or minor app update (`clearLibraryData`) keeps
-  every song, album and artist with a pending or kept-for-later review, and
-  every song the user chose (like, rating, own or local playlist) whose album
-  or artist has one, so a reviewed parent keeps its songs. Review rows stay;
-  the sign-out wipe (`ServerDataResetService`) still removes the library.
+  songs with a pending or kept-for-later review, held (provisional) albums and
+  artists with one, and the songs the user chose (like, rating, own or local
+  playlist) whose album or artist has one, which also keeps that parent. A
+  canonical album or artist with no such song is dropped and fetched again.
+  Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
+  the library.
   Clean-up spares a kept-for-later song, and a rated song with a review of
   its own or its album's or artist's. The reset also marks each open album
   review (`evidence_generation = -1`), because the albums that stood beside
