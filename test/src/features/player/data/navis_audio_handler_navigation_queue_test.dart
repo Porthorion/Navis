@@ -6802,6 +6802,7 @@ void main() {
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
       bool keeps = false,
       bool startAgain = false,
+      bool lockCached = false,
     }) async {
       directory = await Directory.systemTemp.createTemp('navis-i1472-');
       (handler, _, db) = await createHandler(
@@ -6816,7 +6817,9 @@ void main() {
         deckFactory: keeps ? _KeepingPlayer.new : null,
         queueEndStartAgain: startAgain,
         rebuiltPlayers: <ControllableAudioPlayer>[],
-        wrapResolver: (base) => gate = _HoldingGate(base),
+        wrapResolver: (base) => gate = _HoldingGate(
+          lockCached ? FreshRangeResolver(base, directory, []) : base,
+        ),
       );
       addTearDown(() async {
         await handler.disposeHandler();
@@ -9048,6 +9051,47 @@ void main() {
         expect(active().isPlaying, isTrue);
       });
     }
+
+    test('Stop at the volume write of an empty player, then Play', () async {
+      await start(count: 7, ids: const []);
+      final player = active();
+      final release = player.volumeGate = Completer<void>();
+      final entered = player.volumeEntered = Completer<void>();
+      final work = outcome(handler.replaceQueue(six, expandMatchFlows: false));
+      await entered.future;
+      final stop = handler.stop();
+      release.complete();
+      await stop;
+      await work;
+      await idle();
+      expect(active().sourceIds, isEmpty);
+      await handler.play();
+      await idle();
+      await check(six, audible: 'song-0');
+    });
+
+    test('iOS, a retried first load keeps the next song once', () async {
+      await start(
+        ids: const [],
+        count: 12,
+        ios: true,
+        keeps: true,
+        lockCached: true,
+      );
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      player.blockedLoadError = StateError('native');
+      final work = outcome(handler.replaceQueue(six, expandMatchFlows: false));
+      await entered.future;
+      load.complete();
+      await work;
+      await idle();
+      // The first load took two songs and failed; the retry takes one, and
+      // the next song is still released, once.
+      expect(handler.snapshot.queueSongIds, six);
+      expectNativeMirrorsQueue(handler, active());
+    });
 
     test('Play during a load over an empty player loads it once', () async {
       await start(count: 7, ids: const []);

@@ -8635,9 +8635,17 @@ song) materialised, every other song deferred. Phase 2 moves each batch from the
 deferred head or tail into the materialised queue in the same step as its native
 call succeeds, songs before the start nearest first. Whatever stops a fill (a
 failed or newer command, Stop, a timeout) therefore leaves an ordinary partly
-released queue, and nothing has to be put back. A replacement that fails before
-its start song lands restores the previous queue; with no queue to restore and
-an empty player, the listed one stays and an explicit Play loads it.
+released queue, and nothing has to be put back. Nothing cancellable runs between
+the listing and the first load (the loop mode is written once the load succeeded,
+and again when a cancelled load ends; only an empty player takes a volume write
+first). A batch that fails after a newer command drops none of its songs. After a
+failed first load the lists keep what the player still holds, so a kept iOS next
+song is not released twice. A replacement that fails before its start song lands
+restores the previous queue; with no queue to restore and an empty player, the
+listed one stays and an explicit Play loads it. Play does the same for any listed
+queue over an empty player once the queue lane is idle. A Previous, Next or tap
+that cancels a load, and a tapped song that cannot be saved, save the listed
+queue.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.
@@ -8675,11 +8683,12 @@ run as idle queue lane work and never cancel a user command.
 Clear queue empties all three lists at once; a native edit that returns after it
 writes nothing, and if a newer load overtakes the rest of the clear and lists no
 songs, that load's completion finishes clearing the player and the saved queue.
+A timeout reload that Clear overtakes writes no list, current song or save.
 While a tapped song is still being saved, the queue stays the one before the
 tap: edits apply to it and seeks are ignored. Retaining the current song while
-its own one-song queue is still loading waits behind that load instead of
-superseding it, so the song is not loaded twice; if the load fails and the old
-queue returns, the retain fails.
+its own one-song queue is still resolving or loading waits behind that load
+instead of superseding it, so the song is not loaded twice; if the load fails and
+the old queue returns, the retain fails.
 `PlaybackSnapshot.queueSongIds` always lists the whole logical queue, so the
 Queue UI shows and edits every song. Tapping a deferred song within 64 of the
 window (either side) releases through it, and a page more for Previous, then
