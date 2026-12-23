@@ -8643,9 +8643,10 @@ failed first load the lists keep what the player still holds, so a kept iOS next
 song is not released twice. A replacement that fails before its start song lands
 restores the previous queue; with no queue to restore and an empty player, the
 listed one stays and an explicit Play loads it. Play does the same for any listed
-queue over an empty player once the queue lane is idle. A Previous, Next or tap
-that cancels a load, and a tapped song that cannot be saved, save the listed
-queue.
+queue over an empty player once the queue lane is idle. A load that cuts another
+load, or a scheduled queue save, short saves the listed queue when it ends,
+successfully or not (Stop included). A restored queue that has not been played
+stays at its saved row and position until a newer queue lists its songs over it.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.
@@ -8688,7 +8689,8 @@ While a tapped song is still being saved, the queue stays the one before the
 tap: edits apply to it and seeks are ignored. Retaining the current song while
 its own one-song queue is still resolving or loading waits behind that load
 instead of superseding it, so the song is not loaded twice; if the load fails and
-the old queue returns, the retain fails.
+the old queue returns, the retain fails. While the queue is still resolving, this
+wait applies only when the replacement supplied song rows, not ids alone.
 `PlaybackSnapshot.queueSongIds` always lists the whole logical queue, so the
 Queue UI shows and edits every song. Tapping a deferred song within 64 of the
 window (either side) releases through it, and a page more for Previous, then

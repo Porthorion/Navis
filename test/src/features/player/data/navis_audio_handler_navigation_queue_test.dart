@@ -8342,6 +8342,48 @@ void main() {
       });
     }
 
+    test('retain waits for a one-song load that gets a song added', () async {
+      await start(paused: false);
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final started = outcome(
+        handler.replaceQueue(['song-2'], expandMatchFlows: false),
+      );
+      await entered.future;
+      final added = outcome(
+        handler.addToQueue(['song-3'], expandMatchFlows: false),
+      );
+      final retain = outcome(handler.retainCurrentSongAsQueue('song-2'));
+      load.complete();
+      expect(await retain, isNull);
+      await added;
+      await started;
+      await idle();
+      expect(handler.snapshot.queueSongIds, ['song-2']);
+      expectNativeMirrorsQueue(handler, active());
+    });
+
+    test(
+      'retain fails when its song fails and the old queue starts with it',
+      () async {
+        await start(paused: false);
+        final player = active();
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        final started = outcome(
+          handler.replaceQueue(['song-0'], expandMatchFlows: false),
+        );
+        await entered.future;
+        final retain = outcome(handler.retainCurrentSongAsQueue('song-0'));
+        load.completeError(StateError('load failed'));
+        expect(await retain, isStateError);
+        await started;
+        await idle();
+        expect(handler.snapshot.queueSongIds, six);
+      },
+    );
+
     test('retain current during a one-song load takes the mix mode', () async {
       await start(paused: false);
       final player = active();
@@ -9001,6 +9043,175 @@ void main() {
         await expectSaved(twelve);
       });
     }
+
+    /// Saves a paused queue at row 4, 1:15, and restarts on it, unplayed.
+    Future<void> restartAtRow4() async {
+      await start(startIndex: 4);
+      await handler.seek(const Duration(seconds: 75));
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      await handler.disposeHandler();
+      final (again, _, _) = await createHandler(
+        directory,
+        9,
+        queueWindow: smallWindow,
+        sharedDatabase: db,
+        wrapResolver: (base) => gate = _HoldingGate(base),
+      );
+      addTearDown(again.disposeHandler);
+      await pumpEventQueue();
+      handler = again;
+    }
+
+    Future<void> expectPlace(List<String> ids) async {
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      final state = (await db.playQueueDao.getQueueState())!;
+      expect((state.currentIndex, state.positionMs), (4, 75000));
+      expect(await saved(), ids);
+    }
+
+    for (final how in [
+      'cannot be resolved',
+      'fails natively',
+      'follows a tapped song',
+      'follows another that had not landed',
+    ]) {
+      test(
+        'a new queue over a restored one that $how keeps its place',
+        () async {
+          await restartAtRow4();
+          if (how == 'fails natively') {
+            active().failLoadSongId = 'song-7';
+          } else {
+            gate.fails.add('song-7');
+          }
+          if (how == 'follows a tapped song') {
+            handler.beginPlaybackSelection(
+              'song-7',
+              isExternal: true,
+              song: await db.libraryDao.getSongById('song-7'),
+            );
+            await pumpEventQueue();
+          }
+          Completer<void>? first;
+          Future<Object?>? superseded;
+          if (how == 'follows another that had not landed') {
+            first = gate.hold('song-8');
+            superseded = outcome(
+              handler.replaceQueue(['song-8'], expandMatchFlows: false),
+            );
+            await gate.entries['song-8']!.future;
+          }
+          final work = outcome(
+            handler.replaceQueue(['song-7'], expandMatchFlows: false),
+          );
+          first?.complete();
+          await work;
+          await superseded;
+          await idle();
+          expect(handler.snapshot.queueSongIds, six);
+          await expectPlace(six);
+          active().failLoadSongId = null;
+          await handler.play();
+          await idle();
+          expect(handler.snapshot.currentSongId, 'song-4');
+          expect(active().sourceIds[active().index!], 'song-4');
+          expect(active().position.inSeconds, 75);
+        },
+      );
+    }
+
+    for (final command in ['Stop', 'a tapped song and Pause']) {
+      test('$command while a new queue resolves over a restored one keeps '
+          'its place', () async {
+        await restartAtRow4();
+        final release = gate.hold('song-7');
+        final work = outcome(
+          handler.replaceQueue(['song-7'], expandMatchFlows: false),
+        );
+        await gate.entries['song-7']!.future;
+        if (command == 'Stop') {
+          await handler.stop();
+        } else {
+          handler.beginPlaybackSelection(
+            'song-8',
+            isExternal: true,
+            song: await db.libraryDao.getSongById('song-8'),
+          );
+          await handler.pause();
+        }
+        release.complete();
+        await work;
+        await idle();
+        await expectPlace(six);
+      });
+    }
+
+    test(
+      'Clear while a new queue resolves over a restored one clears',
+      () async {
+        await restartAtRow4();
+        final release = gate.hold('song-7');
+        final work = outcome(
+          handler.replaceQueue(['song-7'], expandMatchFlows: false),
+        );
+        await gate.entries['song-7']!.future;
+        final clear = outcome(handler.clearQueue());
+        release.complete();
+        await clear;
+        await work;
+        await idle();
+        await expectCleared();
+      },
+    );
+
+    for (final previous in [false, true]) {
+      test('Pause while a tapped song is saved during a new queue load saves '
+          'the new queue, Previous first=$previous', () async {
+        await start(ids: before, count: 12);
+        final player = active();
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        final work = outcome(
+          handler.replaceQueue(six, startIndex: 2, expandMatchFlows: false),
+        );
+        await entered.future;
+        Future<Object?>? skip;
+        if (previous) {
+          skip = outcome(handler.skipToPrevious());
+          await pumpEventQueue();
+        }
+        handler.beginPlaybackSelection(
+          'song-7',
+          isExternal: true,
+          song: await db.libraryDao.getSongById('song-7'),
+        );
+        await handler.pause();
+        load.complete();
+        await work;
+        await skip;
+        await idle();
+        await expectSaved(six);
+      });
+    }
+
+    test('a failing tap during a new queue load saves the new queue', () async {
+      await start(ids: before, count: 12);
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final work = outcome(handler.replaceQueue(six, expandMatchFlows: false));
+      await entered.future;
+      player.rejectNextSeek = true;
+      final tap = outcome(handler.playFromIndex(0));
+      await pumpEventQueue();
+      load.complete();
+      await tap;
+      await work;
+      await idle();
+      await expectSaved(six);
+    });
 
     test('Play after a superseded hung load loads the listed queue', () async {
       await start(

@@ -555,6 +555,13 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The queue's current row from before a tapped song took over what is
   /// shown, for a player that does not hold the queue.
   int? _rowBeforeSelection;
+
+  /// The place in a restored, unplayed queue that is still listed while a
+  /// newer queue loads over it.
+  ({int index, Duration position})? _restoredBeforeLoad;
+
+  /// A load was cut short, so the listed queue may not be saved.
+  bool _queueSaveOwed = false;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 
   /// The song a queue reload is loading into the active player; it sets the
@@ -960,8 +967,6 @@ class NavisAudioHandler extends BaseAudioHandler
           loadingSongId: trace?.songId,
           failed: true,
         );
-        // The load this tap cancelled may not have saved its queue yet.
-        _scheduleQueueItemsPersistence(context: 'newer load failed');
         // A dead station that is still wanted reconnects now: its reconnect
         // waited for this load, or the tap dropped it.
         if (_radioStation != null &&
@@ -2467,7 +2472,11 @@ class NavisAudioHandler extends BaseAudioHandler
       await _prepareRestoredQueueInLane(token);
       // The load failed and the old queue is back: nothing of it may be cut,
       // and the mix that asked must not add its songs to it.
-      if (loading && !listEquals(_logicalQueueIds, seed)) {
+      // Songs added behind the seed while it loaded are cut below.
+      if (loading &&
+          !listEquals(_logicalQueueIds, seed) &&
+          !(_logicalQueueIds.firstOrNull == seed.single &&
+              _selectionLanded(seed.single))) {
         throw StateError('The song to retain did not load.');
       }
       final normalizedSongId = songId.trim();
@@ -2666,6 +2675,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _userPlaybackIntent++;
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
+    _restoredBeforeLoad = null;
     _invalidatePendingStartupSelection();
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = null;
@@ -3695,7 +3705,8 @@ class NavisAudioHandler extends BaseAudioHandler
     final transportGeneration = _supersedeTransportIntent(shouldPlay: false);
     if (_isLoading) {
       _supersedeQueueWork();
-      _scheduleQueueItemsPersistence(context: 'stop while loading');
+      _reinstateRestoredQueue();
+      _settleOwedQueueSave();
       _resyncLoopMode('stop while loading');
       _settleOwedClear();
     }
@@ -4211,6 +4222,7 @@ class NavisAudioHandler extends BaseAudioHandler
     }
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
+    _restoredBeforeLoad = null;
     _admitLoadIntent(shouldPlay: true);
     // A stall timer armed for the previous connection must not reconnect
     // over this new selection.

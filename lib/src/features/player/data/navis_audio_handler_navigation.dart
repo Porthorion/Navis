@@ -159,9 +159,6 @@ extension _NavisNavigation on NavisAudioHandler {
     _queueFinished = false;
     final transportGeneration = _admitLoadIntent(shouldPlay: shouldPlay);
     final interruptsFill = _queueFilling;
-    // The load this cancels may not have saved its queue yet, a one-song
-    // queue included.
-    final interruptsLoad = _isLoading;
     final generation = _supersedeQueueWork(
       isLoading: true,
       loadingSongId: targetId,
@@ -216,7 +213,6 @@ extension _NavisNavigation on NavisAudioHandler {
         _navigationIntent.confirm(decision.revision);
         _navigationCompletedCount++;
         _scheduleTransportPersistence(context: context);
-        if (interruptsLoad) _scheduleQueueItemsPersistence(context: context);
         _emitSnapshot();
       }
 
@@ -631,8 +627,6 @@ extension _NavisNavigation on NavisAudioHandler {
     // A restored queue is not in the player until it is played.
     if (unchanged &&
         (_restoredQueueIndex != null || _sequenceMatchesQueue(_player))) {
-      // The load this one cut short listed its queue but may not have saved it.
-      _scheduleQueueItemsPersistence(context: 'load failed');
       return;
     }
     _restoreQueueLists(restore);
@@ -659,6 +653,9 @@ extension _NavisNavigation on NavisAudioHandler {
     int? row,
   }) {
     final held = _sequenceMatchesQueue(_player);
+    final restored = _restoredQueueIndex != null
+        ? (index: _restoredQueueIndex!, position: _restoredQueuePosition)
+        : _restoredBeforeLoad;
     final currentRow = math.max(
       0,
       row == null
@@ -670,12 +667,8 @@ extension _NavisNavigation on NavisAudioHandler {
       items: List<MediaItem>.of(_queueItems),
       tail: List<_DeferredQueueEntry>.of(_deferredTail),
       capture: (
-        index: held ? _player.currentIndex : _restoredQueueIndex ?? currentRow,
-        position: held
-            ? _player.position
-            : _restoredQueueIndex != null
-            ? _restoredQueuePosition
-            : Duration.zero,
+        index: held ? _player.currentIndex : restored?.index ?? currentRow,
+        position: held ? _player.position : restored?.position ?? Duration.zero,
         playing: _player.playing,
       ),
       missing: missing,

@@ -16,6 +16,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (_restoreDeferred) {
       _queueRestoreOutcome = 'superseded';
     }
+    // Whatever this cuts short, a scheduled save included, is saved when the
+    // load ends ([_settleOwedQueueSave]).
+    _queueSaveOwed |=
+        _isLoading || (!navigation && _queueItemsPersistTimer != null);
     // Navigation keeps the queue, so a coalesced save of an earlier edit
     // must still land; any other supersession persists its own queue.
     if (!navigation) {
@@ -350,6 +354,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _clearPendingLogicalQueue();
     _pendingLogicalQueueSongs = null;
     _rowBeforeSelection = null;
+    _settleOwedQueueSave();
     if (_radioStation == null) {
       // The station is gone, and a request left for it would show buffering.
       _pendingRadioRecovery = null;
@@ -370,6 +375,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     } else {
       _setCurrentMediaItem(_mediaItemForRadioStation(_radioStation!));
     }
+    _reinstateRestoredQueue();
     _captureTranscodeEndOccurrence(indexEvent: true);
     _broadcastPlaybackState();
     _applyReplayGainVolume();
@@ -412,6 +418,24 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
       );
     }
+  }
+
+  /// A newer queue that ended without listing a song leaves the restored one
+  /// as it was: unplayed, at its saved place.
+  void _reinstateRestoredQueue() {
+    final restored = _restoredBeforeLoad;
+    _restoredBeforeLoad = null;
+    if (restored == null || _player.audioSources.isNotEmpty) return;
+    _restoredQueueIndex = restored.index;
+    _restoredQueuePosition = restored.position;
+    _setCurrentMediaItem(_queueItems.elementAtOrNull(restored.index));
+  }
+
+  /// Saves the listed queue if a load was cut short before it did.
+  void _settleOwedQueueSave() {
+    if (!_queueSaveOwed) return;
+    _queueSaveOwed = false;
+    _scheduleQueueItemsPersistence(context: 'load ended');
   }
 
   /// Finishes a Clear queue that a newer load overtook and that left nothing
@@ -1898,6 +1922,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // loses no song: the sources the player is given (an iOS preloaded next
     // song included) in [_queueItems], every other song deferred.
     void commitQueue() {
+      _restoredBeforeLoad = null;
       _queueItems
         ..clear()
         ..add(startItem.mediaItem)
@@ -2170,6 +2195,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
+    _restoredBeforeLoad = null;
     _queueItems
       ..clear()
       ..addAll(prepared.map((entry) => entry.mediaItem));
@@ -2866,6 +2892,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _desiredLoopMode = _newQueueLoopMode;
     }
     _cancelCrossfade();
+    // A failure brings the restored queue back at this place.
+    final restored = _restoredQueueIndex;
+    if (restored != null) {
+      _restoredBeforeLoad = (index: restored, position: _restoredQueuePosition);
+    } else if (!_isLoading) {
+      _restoredBeforeLoad = null;
+    }
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
     _navigationIntent.reset();
@@ -3238,7 +3271,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
         final reloadable =
             _player.audioSources.isEmpty && _queueItems.isNotEmpty;
         if (reloadable && _isActiveLoadGeneration(generation)) {
-          _loadedSourceFailed = true;
+          // A restored queue is reinstated as unplayed instead.
+          _loadedSourceFailed = _restoredBeforeLoad == null;
         }
         _completeQueueLoad(
           generation,
