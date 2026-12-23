@@ -5747,9 +5747,11 @@ void main() {
 
         test('an unread liked copy does not send the like elsewhere', () async {
           final h = song('h', 'a', liked: true, mbid: 'm');
-          await seedSongs([s2]);
+          // `g` goes missing in the checked run, so its late pass runs.
+          final g = song('g', 'a', liked: true);
+          await seedSongs([s2, g]);
           await publish([
-            of('a', [s2, h]),
+            of('a', [s2, h, g]),
             other,
           ], fullRepair);
           await hide('h');
@@ -5773,6 +5775,8 @@ void main() {
             song('s1', 'a', liked: true, mbid: 'm'),
             song('p1', 'a', mbid: 'm'),
             s2,
+            // Goes missing in the checked run, so its late pass runs.
+            song('g', 'a', liked: true),
           ]);
           await hide('s1');
           await database.customStatement(
@@ -5783,7 +5787,36 @@ void main() {
             of('b', [song('t1', 'b'), song('n1', 'b', mbid: 'm')]),
           ], fullRepair);
           await expectNotMoved('s1', 'n1');
-          expect(await entries(), {'s1': 'pending'});
+          expect((await entries())['s1'], 'pending');
+        });
+
+        test('the late pass does not take a refused rival', () async {
+          final g = song('g', 'a', liked: true);
+          await seedSongs([s2, g]);
+          // Two editions of one song, known from a search only.
+          await database.libraryDao.upsertProvisionalSongs([
+            for (final (id, mbid) in [('p1', 'm'), ('p2', 'q')])
+              SongsTableCompanion.insert(
+                id: id,
+                title: 'T',
+                albumName: const Value('N b'),
+                artistName: const Value('ar'),
+                duration: const Value(100),
+                recordingMbid: Value(mbid),
+              ),
+          ]);
+
+          // `n1` takes `p1` by its MBID; `n2` matches both, so takes neither.
+          await publish([
+            of('a', [s2]),
+            of('b', [
+              song('n1', 'b', mbid: 'm').copyWith(title: 'T'),
+              song('n2', 'b').copyWith(title: 'T'),
+            ]),
+          ], fullRepair);
+
+          expect(await row('p1'), isNull);
+          expect(await row('p2'), isNotNull);
         });
 
         test('two live copies are ambiguous, never guessed', () async {
