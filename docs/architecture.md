@@ -10368,8 +10368,22 @@ contract.
   album or artist that is starred, so an external liked album is no longer
   collected while it is liked, and a library album rated above 0 while its
   review is pending or kept for later, or one while its like or rating is
-  still queued. A library reset or minor app update still removes a held album
-  without songs (#1485).
+  still queued. A library reset or minor app update (`clearLibraryData`) keeps
+  songs with a pending or kept-for-later review, held (provisional) albums and
+  artists with one, and the songs the user chose (like, rating, own or local
+  playlist) whose album or artist has one, which also keeps that parent. A
+  canonical album or artist with no such song is dropped and fetched again.
+  Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
+  the library.
+  Clean-up spares a kept-for-later song, and a rated song with a review of
+  its own or its album's or artist's. The reset also marks each open album
+  review (`evidence_generation = -1`), because the albums that stood beside
+  the held one look new afterwards: a marked album is never matched by
+  `foldedName` (it still claims its matches). The next full promotion, after
+  reconciling, writes its generation over the marks, since every coexisting
+  album is live again. Rows the reset kept (`pendingRebuild`) do not count in
+  the large-deletion guard: promotion keeps what the user owns as unavailable,
+  and a row that carries nothing of theirs is removed without asking.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
