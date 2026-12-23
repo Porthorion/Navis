@@ -5700,7 +5700,8 @@ void main() {
         }
 
         // A starred sync stores an unseen favorite as reference metadata, not
-        // as a library song, so it is no candidate for the old one.
+        // as a library song. A full check keeps it out of the matching for a
+        // song hidden before it (accepted limit): listed once, then relinked.
         for (final kind in [incremental, fullRepair]) {
           test('a copy only a starred sync brought in, ${kind.name}', () async {
             await seedTwoInB();
@@ -5712,14 +5713,78 @@ void main() {
             await engine.syncStarredContent();
             expect((await row('n1'))!.isProvisional, isTrue);
 
+            Future<void> likesIntact() async {
+              expect((await row('n1'))!.starred, isNotNull);
+              expect(await database.starSyncDao.getPendingActions(), isEmpty);
+            }
+
             await check(kind);
 
             expect(await entries(), isEmpty);
-            if (kind == incremental) await check(fullRepair);
-            expect(await entries(), isEmpty);
-            expect((await row('n1'))!.starred, isNotNull);
+            await likesIntact();
+            if (kind == incremental) {
+              // s1 is hidden already when the first full check starts.
+              await check(fullRepair);
+              expect(await entries(), {'s1': 'pending'});
+              expect((await row('s1'))!.starred, isNotNull);
+              await likesIntact();
+              await check(fullRepair);
+              expect(await entries(), isEmpty);
+            }
+            await likesIntact();
+            expect(await row('s1'), isNull);
           });
         }
+
+        // The late identity pass must take no rival away from the first one:
+        // each of these once moved a like to what may be another edition.
+        Future<void> expectNotMoved(String old, String candidate) async {
+          expect((await row(old))?.starred, isNotNull);
+          expect((await row(candidate))!.starred, isNull);
+          expect(await database.songIdentityDao.getAliases(), isEmpty);
+          expect(await database.starSyncDao.getPendingActions(), isEmpty);
+        }
+
+        test('an unread liked copy does not send the like elsewhere', () async {
+          final h = song('h', 'a', liked: true, mbid: 'm');
+          await seedSongs([s2]);
+          await publish([
+            of('a', [s2, h]),
+            other,
+          ], fullRepair);
+          await hide('h');
+          offer([
+            of('a', [s2]),
+            of('b', [song('t1', 'b'), song('c1', 'b', mbid: 'm')]),
+            of('z', [song('c2', 'z', liked: true, mbid: 'm')]),
+          ]);
+          api.albumErrors['z'] = const SubsonicConnectionException('down');
+          await engine.syncStarredContent();
+
+          expect((await run(fullRepair)).catalogPublishedThisRun, isTrue);
+          await expectNotMoved('h', 'c1');
+          api.albumErrors.clear();
+          await check(fullRepair);
+          await expectNotMoved('h', 'c1');
+        });
+
+        test('two old rows of one song stay ambiguous', () async {
+          await seedSongs([
+            song('s1', 'a', liked: true, mbid: 'm'),
+            song('p1', 'a', mbid: 'm'),
+            s2,
+          ]);
+          await hide('s1');
+          await database.customStatement(
+            "UPDATE songs SET is_provisional = 1 WHERE id = 'p1'",
+          );
+          await publish([
+            of('a', [s2]),
+            of('b', [song('t1', 'b'), song('n1', 'b', mbid: 'm')]),
+          ], fullRepair);
+          await expectNotMoved('s1', 'n1');
+          expect(await entries(), {'s1': 'pending'});
+        });
 
         test('two live copies are ambiguous, never guessed', () async {
           await seedSongs([song('s1', 'a', liked: true, mbid: 'm'), s2]);
@@ -5774,6 +5839,73 @@ void main() {
             },
           );
         }
+
+        test('a song revived by opening its album is listed again', () async {
+          await seedSongs([s1, s2]);
+          await publish([
+            of('a', [s2]),
+            other,
+          ], fullRepair);
+          await database.customStatement(
+            "UPDATE library_recovery_review SET disposition = 'keptForLater'",
+          );
+          offer([
+            of('a', [s1, s2]),
+            other,
+          ]);
+          await engine.hydrateAlbum('a');
+          expect((await row('s1'))!.serverDeletedAt, isNull);
+          // No run in between: this one hides the song again.
+          await publish([
+            of('a', [s2]),
+            other,
+          ], fullRepair);
+          expect(await entries(), {'s1': 'pending'});
+        });
+
+        test('an ambiguous entry of a live song stays', () async {
+          await seedSongs([s1, s2]);
+          await database.librarySyncDao.recordRecoveryReview(
+            serverId: (await database.select(database.serverConfigTable).get())
+                .single
+                .id,
+            entityType: 'song',
+            oldId: 's1',
+            reason: 'ambiguousMatch',
+          );
+          await check();
+          final rows = await database
+              .select(database.libraryRecoveryReviewTable)
+              .get();
+          expect(rows.single.reason, 'ambiguousMatch');
+        });
+
+        test('an unfinished download does not hide a lost song', () async {
+          await seedSongs([s1, s2]);
+          await hide('s1');
+          await database.customStatement(
+            'INSERT INTO cached_tracks (song_id, file_path, file_size, format, '
+            'cache_type, download_status, last_accessed_at) '
+            "VALUES ('s1', '/x', 1, 'mp3', 'permanent', 'downloading', 0)",
+          );
+          await publish([
+            of('a', [s2]),
+            other,
+          ], fullRepair);
+          expect(await entries(), {'s1': 'pending'});
+        });
+
+        test('a closed entry lets a rated provisional song go', () async {
+          await seedSongs([song('s1', 'a', rating: 4), s2]);
+          await hide('s1');
+          await addEntry('s1', 'removedFromLiked');
+          await database.customStatement(
+            "UPDATE songs SET is_provisional = 1 WHERE id = 's1'",
+          );
+          await database.songIdentityDao
+              .garbageCollectUnreferencedProvisionalMetadata();
+          expect(await row('s1'), isNull);
+        });
 
         test('a tombstone not confirmed missing is not listed', () async {
           await seedSongs([s1, s2]);

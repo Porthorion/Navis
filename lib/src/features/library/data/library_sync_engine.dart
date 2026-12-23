@@ -1719,6 +1719,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
     try {
       _ensureBackgroundWorkAllowed();
+      await _database.librarySyncDao.dropRecoveredSongEntries(serverConfig.id!);
       if (pendingHydrationCount > 0 &&
           verificationContinuation &&
           pendingArtistVerificationCount == 0) {
@@ -4411,21 +4412,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // then. Only promotions that kept rows pay for this pass.
       SongIdentityReconciliationSession? lateIdentitySession;
       var lateProvisionalSongs = const <SongsTableData>[];
-      if (preserved.songIds.isNotEmpty ||
-          retainedUnavailableCount > 0 ||
-          provisionalSongs.any((song) => song.serverDeletedAt != null)) {
+      if (preserved.songIds.isNotEmpty || retainedUnavailableCount > 0) {
         final knownProvisionalIds = <String>{
           for (final song in provisionalSongs) song.id,
         };
         lateProvisionalSongs =
             (await _database.songIdentityDao.getProvisionalSongs())
-                // Songs hidden earlier again: a reference row's claim on
-                // its own id took their new copy above.
-                .where(
-                  (song) =>
-                      song.serverDeletedAt != null ||
-                      !knownProvisionalIds.contains(song.id),
-                )
+                .where((song) => !knownProvisionalIds.contains(song.id))
                 .toList(growable: false);
         if (lateProvisionalSongs.isNotEmpty) {
           lateIdentitySession = await SongIdentityReconciler(

@@ -10495,12 +10495,14 @@ contract.
   itself before it clears a like, whatever the evidence says.
 - **Hidden songs are listed (#1481).** Album hydration and album deletion keep
   such a song without writing a review row, and a promotion skips rows that are
-  already unavailable. So every run ends (after all its albums and before the
-  provisional garbage collection) with `listHiddenChosenSongs`. It drops
-  missing-song entries, closed and kept-for-later ones included, whose song is
-  live again or gone, so that a later loss is listed again (a row a library
-  reset kept, not yet reconfirmed, keeps its entry). Only when the run
-  published a catalog comparison does it then list every unavailable song the
+  already unavailable. So every run starts with `dropRecoveredSongEntries` and
+  ends (after all its albums and before the provisional garbage collection)
+  with `listHiddenChosenSongs`, which drops again. A drop takes missing-song
+  entries, closed and kept-for-later ones included, whose song is live again or
+  gone, so that a later loss is listed again (a row a library reset kept, not
+  yet reconfirmed, keeps its entry). A song that is revived and lost again with
+  neither a run's start nor its end in between keeps its old entry. Only when
+  the run published a catalog comparison does the listing then add every unavailable song the
   user chose (`userChosenSongIds`) that has no review row, no complete
   permanent download and no id in any answer of that run, including ones an
   older build hid. An incremental check, or a full run that published nothing,
@@ -10513,11 +10515,18 @@ contract.
   chosen only through a server playlist, which the server removed from that
   playlist before the next full comparison, is no longer chosen and is not
   listed. The listing runs once per run, never per album, so a song that moves
-  with the same id is not listed. A library reset keeps a hidden chosen song
+  with the same id is not listed. Known limit: a starred sync stores an unseen
+  favorite as provisional metadata, which the promotion's matching does not
+  revisit for a song hidden earlier. When such a favorite is that song's new
+  copy, the first full comparison may list the old song; the next one relinks
+  it and drops the entry. The new copy is liked already, and a matching pass
+  widened to close this gap moved likes to other editions, so there is none.
+  A library reset keeps a hidden chosen song
   that is not listed yet (the upgrade reset runs before the first catalog
-  run); a hidden row is not made provisional. Album hydration or a catalog or
-  playlist write that lists a hidden song again clears both its tombstone and
-  its `confirmedMissing` availability.
+  run); a hidden row is not made provisional. Album hydration or a canonical
+  catalog or playlist write (`upsertSongs`) that lists a hidden song again
+  clears both its tombstone and its `confirmedMissing` availability; a
+  provisional write (`upsertProvisionalSongs`) clears the tombstone only.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed
