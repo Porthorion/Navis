@@ -3854,8 +3854,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             scanAtPromotion.read == _ScanRead.scanning)) {
       // With no committed rows there is nothing to delete, so first setup
       // never waits on a busy or unreadable scan status.
-      final counts = await _database.libraryDao.getCatalogCounts();
-      if (counts.artists + counts.albums + counts.songs == 0) {
+      if (!await _database.libraryDao.hasLiveCatalogRows()) {
         verdict = _ScanVerdict.none;
       }
     }

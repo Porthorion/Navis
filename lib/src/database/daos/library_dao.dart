@@ -9,6 +9,8 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/library_recovery_review_table.dart';
+import 'package:navis/src/database/daos/library_sync_dao.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/snapshot_write_guard.dart';
 import 'package:navis/src/api/subsonic_error.dart';
@@ -2945,6 +2947,19 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Whether any row could be lost to a snapshot taken during a server scan.
+  /// Held and unavailable rows survive every promotion, so they do not count.
+  Future<bool> hasLiveCatalogRows() async {
+    final row = await customSelect(
+      'SELECT EXISTS (SELECT 1 FROM artists WHERE is_provisional = 0) '
+      'OR EXISTS (SELECT 1 FROM albums WHERE is_provisional = 0) '
+      'OR EXISTS (SELECT 1 FROM songs WHERE '
+      '(is_provisional = 0 AND server_deleted_at IS NULL) '
+      "OR catalog_availability = 'pendingRebuild') AS committed",
+    ).getSingle();
+    return row.read<bool>('committed');
+  }
+
   Future<List<SongsTableData>> getAllSongs() async {
     final rows = await customSelect(
       'SELECT * FROM ${songsTable.actualTableName} '
@@ -3433,6 +3448,9 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   Future<void> clearLibraryData() async {
     await transaction(() async {
+      final server = await (select(
+        attachedDatabase.serverConfigTable,
+      )..limit(1)).getSingleOrNull();
       // Song deletion cascades to listening history and pending submissions too.
       // Keep user-owned references while server metadata is re-fetched, and
       // what waits in Unavailable Items: the server cannot give that back.
@@ -3445,9 +3463,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'AND id NOT IN (SELECT song_id FROM play_history) '
         'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
         'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
-        'AND id NOT IN (SELECT old_id FROM library_recovery_review '
-        "WHERE entity_type = 'song' "
-        "AND disposition IN ('pending', 'keptForLater'))",
+        'AND id NOT IN (${_openReviewIdsSql('song')}) '
+        // A held album or artist may be listed for what a song carries.
+        'AND id NOT IN (SELECT s.id FROM songs s WHERE '
+        '(s.album_id IN (${_openReviewIdsSql('album')}) '
+        'OR s.artist_id IN (${_openReviewIdsSql('artist')})) '
+        'AND ${LibrarySyncDao.userChosenSongSql('s')})',
+        variables: [Variable<String>(server?.username ?? '')],
         updates: {songsTable},
         updateKind: UpdateKind.delete,
       );
@@ -3506,6 +3528,14 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           .write(const AlbumsTableCompanion(isProvisional: Value(true)));
       await update(artistsTable)
           .write(const ArtistsTableCompanion(isProvisional: Value(true)));
+      await customUpdate(
+        'UPDATE library_recovery_review '
+        'SET evidence_generation = $resetEvidenceGeneration '
+        "WHERE entity_type = 'album' "
+        "AND disposition IN ('pending', 'keptForLater')",
+        updates: {attachedDatabase.libraryRecoveryReviewTable},
+        updateKind: UpdateKind.update,
+      );
     });
   }
 
@@ -4948,6 +4978,11 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
           rows.map((row) => albumsTable.map(row.data)).toList(growable: false),
     );
   }
+
+  /// SQL: the ids of [type] rows with a review the user has not closed.
+  String _openReviewIdsSql(String type) =>
+      "SELECT old_id FROM library_recovery_review WHERE entity_type = '$type' "
+      "AND disposition IN ('pending', 'keptForLater')";
 
   /// SQL: the provisional [type] row `[alias].id` waits in Unavailable Items
   /// (a pending or kept-for-later review row, #716); a canonical row the

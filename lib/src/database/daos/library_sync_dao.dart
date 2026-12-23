@@ -1588,7 +1588,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   /// caller after the other variables). Remote rows (`is_external`, `ext-`,
   /// legacy `remote-`) never qualify. The playlist test is the SQL form of
   /// `isOwnPlaylist` (playlist_ownership.dart); keep the two in step.
-  static String _userChosenSongSql(String a) =>
+  static String userChosenSongSql(String a) =>
       "($a.is_external = 0 AND $a.id NOT LIKE 'ext-%' "
       "AND $a.id NOT LIKE 'remote-%' AND "
       '($a.starred IS NOT NULL OR $a.user_rating > 0 OR EXISTS '
@@ -1612,7 +1612,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     bool ownStateOnly = false,
   }) async {
     final (table, own) = switch (entityType) {
-      'song' => ('songs', _userChosenSongSql('x')),
+      'song' => ('songs', userChosenSongSql('x')),
       'album' when ownStateOnly => (
         'albums',
         // A queued action (a removal too) has to follow to the new id.
@@ -1624,7 +1624,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         'albums',
         '(x.starred IS NOT NULL OR x.user_rating > 0 OR EXISTS '
             '(SELECT 1 FROM songs s WHERE s.album_id = x.id AND '
-            '${_userChosenSongSql('s')}))',
+            '${userChosenSongSql('s')}))',
       ),
       _ when ownStateOnly => (
         'artists',
@@ -1633,7 +1633,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       _ => (
         'artists',
         '(x.starred IS NOT NULL OR EXISTS (SELECT 1 FROM songs s WHERE '
-            's.artist_id = x.id AND ${_userChosenSongSql('s')}))',
+            's.artist_id = x.id AND ${userChosenSongSql('s')}))',
       ),
     };
     final chosen = <String>{};

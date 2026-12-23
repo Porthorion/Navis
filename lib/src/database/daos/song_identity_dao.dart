@@ -1014,12 +1014,25 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         DELETE FROM songs
         WHERE is_provisional = 1
           AND starred IS NULL
-          -- A rated song waiting in Unavailable Items keeps its rating.
+          -- A song waiting in Unavailable Items stays while the user may still
+          -- decide: kept for later, or rated.
           AND NOT EXISTS (
             SELECT 1 FROM library_recovery_review r
             WHERE r.entity_type = 'song' AND r.old_id = songs.id
-              AND r.disposition IN ('pending', 'keptForLater')
-              AND songs.user_rating > 0 AND songs.is_external = 0
+              AND (r.disposition = 'keptForLater'
+                OR (r.disposition = 'pending'
+                  AND songs.user_rating > 0 AND songs.is_external = 0))
+          )
+          -- After a library reset, a rated song of a held album or artist has
+          -- no review of its own until the next full check.
+          AND NOT (
+            COALESCE(songs.user_rating, 0) > 0 AND songs.is_external = 0
+            AND EXISTS (
+              SELECT 1 FROM library_recovery_review r
+              WHERE r.disposition IN ('pending', 'keptForLater')
+                AND ((r.entity_type = 'album' AND r.old_id = songs.album_id)
+                  OR (r.entity_type = 'artist' AND r.old_id = songs.artist_id))
+            )
           )
           AND NOT EXISTS (
             SELECT 1 FROM cached_tracks c WHERE c.song_id = songs.id

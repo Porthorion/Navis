@@ -10304,8 +10304,7 @@ contract.
   `foldedName` (last tier, before `missingFromCatalog`) matches an old album
   that has no provisional songs left (it survives only through album-level
   user data) to a candidate that was not a live album before this promotion
-  (the engine passes `newAlbumIds`, empty when there were no live albums at
-  all, as after a library reset) when folded name and folded artist are
+  (the engine passes `newAlbumIds`) when folded name and folded artist are
   equal and non-empty, and either both years are known and equal or a year is
   missing and the song counts are equal and known (0 counts as missing). A
   differing year or two different release MBIDs vetoes the match. Uniqueness is
@@ -10370,12 +10369,17 @@ contract.
   collected while it is liked, and a library album rated above 0 while its
   review is pending or kept for later, or one while its like or rating is
   still queued. A library reset or minor app update (`clearLibraryData`) keeps
-  every song, album and artist with a pending or kept-for-later review, with
-  its like, rating and own-playlist entries, and leaves the review rows as they
-  are; the clean-up spares a held rated song the same way it does an album.
-  The sign-out wipe (`ServerDataResetService`) still removes the library.
-  The rebuild after a reset has no live albums to compare with, so it moves no
-  held album by `foldedName`: the entry stays in Unavailable Items.
+  every song, album and artist with a pending or kept-for-later review, and
+  every song the user chose (like, rating, own or local playlist) whose album
+  or artist has one, so a reviewed parent keeps its songs. Review rows stay;
+  the sign-out wipe (`ServerDataResetService`) still removes the library.
+  Clean-up spares a kept-for-later song, and a rated song with a review of
+  its own or its album's or artist's. The reset also marks each open album
+  review (`evidence_generation = -1`), because the albums that stood beside
+  the held one look new afterwards: a marked album is never matched by
+  `foldedName` (it still claims its matches). The next full promotion writes
+  the real generation back into a pending review; a kept-for-later one stays
+  marked and only an MBID or membership match can still move it.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so

@@ -163,4 +163,46 @@ void main() {
         .garbageCollectUnreferencedProvisionalMetadata();
     expect((await database.libraryDao.getSongById('held'))?.userRating, 3);
   });
+
+  test('the clean-up after a reset keeps a kept-for-later song with nothing '
+      'chosen', () async {
+    await song('held', rating: 0);
+    await review('song', 'held', 'keptForLater');
+    await database.libraryDao.clearLibraryData();
+    await database.songIdentityDao
+        .garbageCollectUnreferencedProvisionalMetadata();
+    expect(await database.libraryDao.getSongById('held'), isNotNull);
+  });
+
+  test('a song with nothing chosen on a held album is still deleted', () async {
+    await album('held');
+    await review('album', 'held');
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(
+        id: 'plain',
+        title: 'plain',
+        albumId: const Value('held'),
+      ),
+    ]);
+    await database.libraryDao.clearLibraryData();
+    expect(await database.libraryDao.getSongById('plain'), isNull);
+    expect(await database.libraryDao.getAlbumById('held'), isNotNull);
+  });
+
+  test('a reset marks only the open album reviews', () async {
+    await review('album', 'open');
+    await review('album', 'kept', 'keptForLater');
+    await review('album', 'closed', 'relinked');
+    await review('artist', 'open');
+    await review('song', 'open');
+    await database.libraryDao.clearLibraryData();
+    expect(
+      {
+        for (final row
+            in await database.select(database.libraryRecoveryReviewTable).get())
+          if (row.evidenceGeneration == -1) '${row.entityType} ${row.oldId}',
+      },
+      {'album open', 'album kept'},
+    );
+  });
 }

@@ -3544,13 +3544,6 @@ void main() {
       await database.libraryDao.upsertArtists([
         ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
       ]);
-      await database.libraryDao.upsertAlbums([
-        AlbumsTableCompanion.insert(
-          id: 'album-live',
-          name: 'Unrelated',
-          songsHydrated: const Value(true),
-        ),
-      ]);
       if (liveBefore) {
         // A confirmed live album that only changes (song count) this run.
         await database.libraryDao.upsertAlbums([
@@ -3567,25 +3560,7 @@ void main() {
         ]);
       }
       api.artists.add(const Artist(id: 'artist-1', name: 'Artist'));
-      const unrelated = Album(
-        id: 'album-live',
-        name: 'Unrelated',
-        artistId: 'artist-1',
-        artist: 'Artist',
-        songCount: 1,
-      );
-      api.albumDetails['album-live'] = unrelated.copyWith(
-        songs: const [
-          Song(
-            id: 'song-live',
-            title: 'Unrelated',
-            albumId: 'album-live',
-            artistId: 'artist-1',
-          ),
-        ],
-      );
       api.fastPathPages[0] = const <Album>[
-        unrelated,
         Album(
           id: 'album-new',
           name: 'Retagged',
@@ -4716,6 +4691,264 @@ void main() {
         await sync(LibrarySyncPlanKind.fullRepair);
         expect(await entries(), withoutReset);
       }, skip: !sqliteAvailable);
+
+      // A live album the reset drops and the server lists again.
+      const extra = Album(
+        id: 'album-extra',
+        name: 'Extra',
+        artistId: 'artist-1',
+        artist: 'Artist',
+        songCount: 1,
+        songs: <Song>[
+          Song(
+            id: 'song-extra',
+            title: 'Extra',
+            albumId: 'album-extra',
+            artistId: 'artist-1',
+          ),
+        ],
+      );
+      // Same name, artist and year as the held 'album-old'.
+      const later = Album(
+        id: 'album-later',
+        name: 'Retagged',
+        artistId: 'artist-1',
+        artist: 'Artist',
+        year: 2001,
+        songCount: 1,
+        songs: <Song>[
+          Song(
+            id: 'song-later',
+            title: 'Track',
+            albumId: 'album-later',
+            artistId: 'artist-1',
+          ),
+        ],
+      );
+      void list(Album album) {
+        api.albumDetails[album.id] = album;
+        api.fastPathPages[0] = [
+          ...api.fastPathPages[0]!,
+          album.copyWith(songs: const <Song>[]),
+        ];
+      }
+
+      Future<void> expectLikeNotMoved(String newId) async {
+        final held = await database.libraryDao.getAlbumById('album-old');
+        expect(held?.starred, isNotNull);
+        expect(
+          (await database.libraryDao.getAlbumById(newId))!.starred,
+          isNull,
+        );
+        expect(
+          (await pendingRecoveryReviews(database, 1)).map((r) => r.oldId),
+          ['album-old'],
+        );
+      }
+
+      test('does not move a held like when an album was opened during '
+          'the rebuild', () async {
+        await foldedNamePromotion(liveBefore: true);
+        await database.libraryDao.clearLibraryData();
+        await database.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(id: 'album-extra', name: 'Extra'),
+        ]);
+        list(extra);
+        await sync(LibrarySyncPlanKind.fullRepair);
+        await expectLikeNotMoved('album-new');
+      }, skip: !sqliteAvailable);
+
+      test('does not move a held like after a delta run without the '
+          'coexisting album', () async {
+        await foldedNamePromotion(liveBefore: true);
+        await database.libraryDao.clearLibraryData();
+        final listed = api.fastPathPages[0]!;
+        api.fastPathPages[0] = const <Album>[];
+        list(extra);
+        await sync(LibrarySyncPlanKind.deltaReconcile);
+        expect(
+          (await database.libraryDao.getAlbumById('album-extra'))
+              ?.isProvisional,
+          isFalse,
+        );
+        api.fastPathPages[0] = listed;
+        list(extra);
+        await sync(LibrarySyncPlanKind.fullRepair);
+        await expectLikeNotMoved('album-new');
+        await sync(LibrarySyncPlanKind.fullRepair);
+        await expectLikeNotMoved('album-new');
+      }, skip: !sqliteAvailable);
+
+      test('does not move a held like after two resets in a row', () async {
+        await foldedNamePromotion(liveBefore: true);
+        await database.libraryDao.clearLibraryData();
+        await database.libraryDao.clearLibraryData();
+        await sync(LibrarySyncPlanKind.fullRepair);
+        await expectLikeNotMoved('album-new');
+      }, skip: !sqliteAvailable);
+
+      for (final disposition in ['pending', 'keptForLater']) {
+        final moves = disposition == 'pending';
+        test('${moves ? 'moves' : 'does not move'} a $disposition like to an '
+            'album that appears after the first rebuild', () async {
+          await foldedNamePromotion(liveBefore: true);
+          if (!moves) {
+            await database.librarySyncDao.keepAllPendingRecoveryReview(1);
+          }
+          await database.libraryDao.clearLibraryData();
+          await sync(LibrarySyncPlanKind.fullRepair);
+          list(later);
+          await sync(LibrarySyncPlanKind.fullRepair);
+          final old = await database.libraryDao.getAlbumById('album-old');
+          final added = await database.libraryDao.getAlbumById('album-later');
+          expect(old?.starred, moves ? isNull : isNotNull);
+          expect(added?.starred, moves ? isNotNull : isNull);
+        }, skip: !sqliteAvailable);
+      }
+
+      // #1485 B2: the open review is the album's, the choice is on a song.
+      for (final rating in <int?>[null, 4]) {
+        for (final kinds in [
+          [LibrarySyncPlanKind.fullRepair, LibrarySyncPlanKind.deltaReconcile],
+          [LibrarySyncPlanKind.deltaReconcile, LibrarySyncPlanKind.fullRepair],
+        ]) {
+          final what = rating == null ? 'liked' : 'rated';
+          test('keeps a $what song of a held album through '
+              '${kinds.first.name} then ${kinds.last.name}', () async {
+            await likedParentPromotion(
+              likedAlbum: false,
+              newAlbum: unrelated,
+              seedExtra: () async {
+                await database.libraryDao.upsertSongs([
+                  SongsTableCompanion.insert(
+                    id: 'song-mine',
+                    title: 'Mine',
+                    albumId: const Value('album-old'),
+                    artistId: const Value('artist-1'),
+                    starred: Value(rating == null ? liked : null),
+                    userRating: Value(rating),
+                  ),
+                ]);
+                await database.cacheDao.upsertCachedTrack(
+                  CachedTracksTableCompanion.insert(
+                    songId: 'song-old',
+                    filePath: '/music/song-old.flac',
+                    fileSize: 1,
+                    format: 'flac',
+                    downloadStatus: DownloadStatus.complete,
+                    cacheType: CacheType.permanent,
+                    lastAccessedAt: liked,
+                  ),
+                );
+              },
+            );
+            expect(await openReviews(), ['album album-old pending']);
+
+            await database.libraryDao.clearLibraryData();
+            for (final kind in kinds) {
+              await sync(kind);
+            }
+
+            final song = await database.libraryDao.getSongById('song-mine');
+            expect(song, isNotNull);
+            expect(song!.starred, rating == null ? isNotNull : isNull);
+            expect(song.userRating, rating);
+            expect(
+              await openReviews(),
+              anyOf(
+                contains('song song-mine pending'),
+                contains('album album-old pending'),
+              ),
+            );
+            final filler = await database.libraryDao.getSongById('song-fill-1');
+            expect(filler?.isProvisional, isFalse);
+          }, skip: !sqliteAvailable);
+        }
+      }
+
+      // #1485 S2: a listed album or artist that is still canonical.
+      for (final type in ['album', 'artist']) {
+        test(
+          'keeps a reviewed $type whose song is in an own playlist',
+          () async {
+            await vanish(likedSong: false);
+            await database.libraryDao.upsertAlbums([
+              if (type == 'album')
+                AlbumsTableCompanion.insert(id: 'moved', name: 'Moved'),
+            ]);
+            await database.libraryDao.upsertArtists([
+              if (type == 'artist')
+                ArtistsTableCompanion.insert(id: 'moved', name: 'Moved'),
+            ]);
+            await database.libraryDao.upsertSongs([
+              SongsTableCompanion.insert(
+                id: 'song-mine',
+                title: 'Mine',
+                albumId: Value(type == 'album' ? 'moved' : null),
+                artistId: Value(type == 'artist' ? 'moved' : null),
+              ),
+            ]);
+            await database.playlistDao.upsertPlaylists([
+              PlaylistsTableCompanion.insert(
+                id: 'pl',
+                name: 'Mine',
+                owner: const Value('alice'),
+              ),
+            ]);
+            await database.playlistDao.replacePlaylistSongs('pl', [
+              PlaylistSongsTableCompanion.insert(
+                playlistId: 'pl',
+                songId: 'song-mine',
+                sortOrder: 0,
+              ),
+            ]);
+            await database.librarySyncDao.recordRecoveryReview(
+              serverId: 1,
+              entityType: type,
+              oldId: 'moved',
+              reason: 'missingFromCatalog',
+            );
+
+            await database.libraryDao.clearLibraryData();
+            Future<Object?> parent() => type == 'album'
+                ? database.libraryDao.getAlbumById('moved')
+                : database.libraryDao.getArtistById('moved');
+            expect(await parent(), isNotNull);
+            await sync(LibrarySyncPlanKind.fullRepair);
+            await sync(LibrarySyncPlanKind.deltaReconcile);
+
+            expect(
+              await database.libraryDao.getSongById('song-mine'),
+              isNotNull,
+            );
+            expect(
+              await openReviews(),
+              anyOf(
+                contains('song song-mine pending'),
+                contains('$type moved pending'),
+              ),
+            );
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+
+      // #1485 S1: held rows are nothing a busy server scan could delete.
+      test(
+        'rebuilds while the server scans and only held items remain',
+        () async {
+          await vanish();
+          await database.libraryDao.clearLibraryData();
+          api.scanStatus = const ScanStatus(scanning: true, count: 10);
+          await sync(LibrarySyncPlanKind.fullRepair);
+          expect(
+            (await database.libraryDao.getSongById('song-fill-1'))
+                ?.isProvisional,
+            isFalse,
+          );
+        },
+        skip: !sqliteAvailable,
+      );
     });
 
     // #1454: songs keep their id while their album or artist gets a new one.
