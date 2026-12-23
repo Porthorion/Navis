@@ -12,6 +12,7 @@ class PresetPickerEntry {
     required this.id,
     required this.label,
     this.icon,
+    this.mirrorIcon = false,
     this.enabled = true,
     this.disabledReason,
   });
@@ -21,6 +22,9 @@ class PresetPickerEntry {
 
   /// Leading icon; the picker's own `icon` when null.
   final IconData? icon;
+
+  /// Draws the leading icon flipped left to right.
+  final bool mirrorIcon;
 
   /// A disabled entry stays listed, with [disabledReason] as the tooltip of
   /// its block icon.
@@ -404,6 +408,8 @@ class PresetPicker extends StatefulWidget {
     required this.onSaveNew,
     required this.onRename,
     required this.onDelete,
+    this.customIcon = Icons.tune,
+    this.mirrorCustomIcon = false,
     this.onUpdate,
     this.onDiscard,
     this.updateId,
@@ -419,6 +425,10 @@ class PresetPicker extends StatefulWidget {
   final String? selectedId;
   final PresetPickerLabels labels;
   final IconData icon;
+
+  /// The "Custom" entry's icon, flipped with [mirrorCustomIcon].
+  final IconData customIcon;
+  final bool mirrorCustomIcon;
   final bool enabled;
   final String keyPrefix;
 
@@ -471,13 +481,15 @@ class _PresetPickerState extends State<PresetPicker> {
         NavisMenuOption(
           value: _customId,
           label: edited == null ? labels.custom : '${edited.label}*',
-          icon: Icons.tune,
+          icon: widget.customIcon,
+          mirrorIcon: widget.mirrorCustomIcon,
         ),
       for (final entry in widget.entries)
         NavisMenuOption(
           value: entry.id,
           label: entry.label,
           icon: entry.icon ?? widget.icon,
+          mirrorIcon: entry.mirrorIcon,
           enabled: entry.enabled,
           disabledReason: entry.disabledReason,
         ),

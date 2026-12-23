@@ -562,6 +562,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Speed & Pitch preset icons show what each preset does: the gauge '
+        'points left for slower and right for faster, and a music note marks '
+        'a change of pitch only.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Home sections return to the new default order once after updating '
         'to 1.6; rearrange or hide them again in Settings, Home & Library.',
         type: ChangelogEntryType.improvement,

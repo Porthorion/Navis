@@ -7731,7 +7731,10 @@ editing back to its values selects it again. `PresetPickerLabels` carries every 
 async callbacks (`onSelect`, `onSaveNew`, `onUpdate`, `onRename`, `onDelete`)
 own persistence; `onSaveNew` and `onRename` return the error shown inline in
 the name dialog. The panel supplies the Speed and Pitch wording and
-`PlaybackAdjustmentController` calls. Its `TextEntryDialog` also serves exact
+`PlaybackAdjustmentController` calls. Each preset's icon (and the Custom
+entry's) shows what its values do: the gauge mirrored to point left when
+slower, the plain gauge when faster or unchanged, and a music note when only
+pitch changes; Normal keeps its reset icon. Its `TextEntryDialog` also serves exact
 entry, which allows two decimals and decimal commas, validated inline.
 
 Rulers move continuously under a fixed marker with ticks at 0.01 and labels at
