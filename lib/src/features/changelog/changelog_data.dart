@@ -199,14 +199,14 @@ enum ChangelogHighlightIcon {
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.6',
-    summary: 'Steadier volume with ReplayGain, and Pause is kept while music starts.',
+    summary: 'Steadier volume with ReplayGain, and Pause is kept while a radio station starts.',
     entries: [
       ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Pause pressed while a radio station or a tapped song is still starting is now kept, instead of playback starting anyway or staying on loading.',
+        'Pause pressed while a radio station is starting is now kept, instead of the station playing anyway. Pausing right after tapping a song no longer leaves it stuck on loading.',
         type: ChangelogEntryType.fix,
       ),
     ],
