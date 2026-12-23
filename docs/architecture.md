@@ -10214,7 +10214,8 @@ contract.
   incremental check instead, so a walk that keeps failing does not hide new
   albums; checks spaced wider than the backoff try the walk again and fail. A
   completed Repair Library that published its catalog counts towards the 24
-  hour limit; one that a scan deferred does not. A walk over one run budget continues on the following passes until it
+  hour limit; one that a scan deferred does not, and a snapshot already queued
+  before the Repair still runs once. A walk over one run budget continues on the following passes until it
   finishes; the daily limit applies from there. Without any scan status a
   running scan cannot be seen, so an automatic pass never queues it there,
   though it does finish one that a manual check started (large removals are
@@ -10248,10 +10249,12 @@ contract.
   missing one, so such a server promotes on every run (HTTP 429 and other 5xx
   stay unreadable, token or not, since a busy server mid-scan answers them); an
   unsupported endpoint at both never blocks. The exception to both is the queued
-  automatic snapshot without a token: it needs an idle status at both ends, so
-  one that read idle without a token waits on any other end read, whatever the
-  server sent before, and on a server that never named a scan any other read at
-  collection stops it before a page is requested. It waits
+  automatic snapshot without a token: one that read idle without a token at
+  collection waits on any other end read, whatever the server sent before, and
+  on a server that never named a scan any other read at collection stops it
+  before a page is requested. (A server that once sent `lastScan` and whose
+  status cannot be read at either end follows the unreadable rule below, so its
+  third try promotes; large removals are held there too.) It waits
   (`scanStatusNotIdle`) in its own streak (`libraryScanNotIdleStreak`), which
   releases nothing and leaves the scan-churn streak alone; the longer of the two
   streaks sets the backoff, then once a day. A run that began with a token
