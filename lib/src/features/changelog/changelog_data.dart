@@ -201,6 +201,10 @@ const List<ChangelogVersion> changelogs = [
     version: '1.5.5',
     entries: [
       ChangelogEntry(
+        'Liked and rated items waiting in Unavailable Items are no longer lost when an app update or a library reset rebuilds your library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
         type: ChangelogEntryType.fix,
       ),

@@ -13,6 +13,8 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/library_recovery_review_table.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -3397,7 +3399,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       ),
       id: (row) => row.id,
     )) {
-      staleSongIds.addAll(page.map((row) => row.id));
+      // Rows a library reset kept do not count in the large-deletion guard:
+      // promotion keeps what the user owns as unavailable.
+      staleSongIds.addAll(
+        page
+            .where(
+              (row) =>
+                  row.catalogAvailability !=
+                  CatalogAvailability.pendingRebuild.name,
+            )
+            .map((row) => row.id),
+      );
     }
     if (keepHold &&
         await _holdDiscarded(
@@ -3854,8 +3866,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             scanAtPromotion.read == _ScanRead.scanning)) {
       // With no committed rows there is nothing to delete, so first setup
       // never waits on a busy or unreadable scan status.
-      final counts = await _database.libraryDao.getCatalogCounts();
-      if (counts.artists + counts.albums + counts.songs == 0) {
+      if (!await _database.libraryDao.hasLiveCatalogRows()) {
         verdict = _ScanVerdict.none;
       }
     }
@@ -4372,6 +4383,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             ],
             newAlbumIds: newAlbumIds,
           );
+      // Every album that stood beside a held one is live again, so "new" is
+      // reliable from here on: drop the marks of a library reset.
+      await _database.customUpdate(
+        'UPDATE library_recovery_review SET evidence_generation = ? '
+        "WHERE server_id = ? AND entity_type = 'album' "
+        'AND evidence_generation = $resetEvidenceGeneration',
+        variables: [Variable<int>(generation), Variable<int>(serverId)],
+        updates: {_database.libraryRecoveryReviewTable},
+      );
       if (entityIdentitySummary.aliases > 0 ||
           entityIdentitySummary.reviewCount > 0) {
         AppLogger.info(
