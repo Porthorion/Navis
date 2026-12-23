@@ -218,7 +218,7 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'The waveform seek bar works on iPhone.',
+        'The waveform seek bar works on iPhone and iPad.',
         type: ChangelogEntryType.newFeature,
         platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
       ),

@@ -6325,7 +6325,8 @@ Decoding (#1370): `decodeWaveform` asks Android's render engine or iOS's
 `ios/Runner/WaveformReader.swift` (channel `com.navis.app/waveform`, `peaks` and `cancel`) for
 bytes; desktop renders an 8 kHz WAV with libmpv and scans it. The iOS reader streams the file
 through `AVAssetReader` as s16 PCM at its own rate and channels, one song at a time on a utility
-queue, and never touches the audio session. A file AVFoundation cannot open answers `unsupported`
+queue, and never touches the audio session. AVFoundation goes by the file name, so a `.bin` or
+misnamed cache file is retried through a temporary link named after its first bytes. A file it still cannot open answers `unsupported`
 and the seek bar stays a line. All three use the bucket formula of `waveform_peaks.dart`.
 
 Backfill (#1371): `waveformBackfillProvider` (`WaveformBackfill`, started and kept alive by

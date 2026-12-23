@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import XCTest
 
@@ -86,6 +87,53 @@ class WaveformReaderTests: XCTestCase {
     XCTAssertEqual(WaveformReader.read(path: garbage) { false }["code"] as? String, "unsupported")
     XCTAssertEqual(
       WaveformReader.read(path: "/nowhere/a.mp3") { false }["code"] as? String, "unsupported")
+  }
+
+  /// One second of audio as AVFoundation writes it.
+  private func encoded(_ format: AudioFormatID, _ name: String) throws -> Data {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: url) }
+    try autoreleasepool {
+      let file = try AVAudioFile(
+        forWriting: url,
+        settings: [
+          AVFormatIDKey: format, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1,
+          AVLinearPCMBitDepthKey: 16,
+        ])
+      let buffer = try XCTUnwrap(
+        AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100))
+      buffer.frameLength = 44100
+      try file.write(from: buffer)
+    }
+    return try Data(contentsOf: url)
+  }
+
+  /// Silent MPEG-1 Layer III frames (128 kbit/s, 44.1 kHz).
+  private var mp3: Data {
+    let frame = [0xFF, 0xFB, 0x90, 0x64] + [UInt8](repeating: 0, count: 413)
+    return Data(Array([[UInt8]](repeating: frame, count: 40).joined()))
+  }
+
+  /// The rolling cache can name a file `.bin`, or after a format the server
+  /// did not send.
+  func testReadsByContentWhenTheNameIsWrong() throws {
+    let cases = [
+      (mp3, ["mp3", "bin", "m4a"]),
+      (try encoded(kAudioFormatMPEG4AAC, "source.m4a"), ["m4a", "bin", "mp3"]),
+      (try encoded(kAudioFormatFLAC, "source.flac"), ["flac", "bin", "m4a"]),
+    ]
+    for (data, names) in cases {
+      for name in names {
+        let path = try file("\(names[0])-as.\(name)", data)
+        let reply = WaveformReader.read(path: path) { false }
+        XCTAssertEqual(reply["code"] as? String, "ok", "\(names[0]) named .\(name)")
+      }
+    }
+    let left = try FileManager.default.contentsOfDirectory(
+      atPath: FileManager.default.temporaryDirectory.path)
+    XCTAssertEqual(left.filter { $0.hasPrefix("waveform-link-") }, [])
+    let fake = try file("fake.bin", Data("fLaC".utf8) + Data(repeating: 0x5A, count: 4096))
+    XCTAssertEqual(WaveformReader.read(path: fake) { false }["code"] as? String, "unsupported")
   }
 
   func testCancelBeforeAndDuringTheRead() throws {

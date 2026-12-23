@@ -110,11 +110,49 @@ final class WaveformReader {
   /// Decodes the file at [path] to s16 at its own rate and channels and buckets
   /// it. Never throws: the answer's `code` says what happened.
   static func read(path: String, cancelled: () -> Bool) -> [String: Any] {
+    let url = URL(fileURLWithPath: path)
+    let reply = decode(url, cancelled: cancelled)
+    // AVFoundation picks the demuxer by the file's name, and a cached file can
+    // be `.bin` or named for a format the server did not send: try once more
+    // under the name its first bytes call for.
+    guard reply["code"] as? String == "unsupported", let type = sniffedExtension(url),
+      type != url.pathExtension.lowercased()
+    else { return reply }
+    let link = FileManager.default.temporaryDirectory
+      .appendingPathComponent("waveform-link-\(UUID().uuidString).\(type)")
+    guard (try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)) != nil
+    else { return reply }
+    defer { try? FileManager.default.removeItem(at: link) }
+    return decode(link, cancelled: cancelled)
+  }
+
+  /// The extension the container's magic bytes call for, if they are known.
+  private static func sniffedExtension(_ url: URL) -> String? {
+    guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+    guard let data = try? handle.read(upToCount: 12), data.count == 12 else { return nil }
+    let head = [UInt8](data)
+    func has(_ tag: String, at offset: Int = 0) -> Bool {
+      head[offset..<offset + tag.utf8.count].elementsEqual(tag.utf8)
+    }
+    if has("fLaC") { return "flac" }
+    if has("ftyp", at: 4) { return "m4a" }
+    if has("OggS") { return "ogg" }
+    if has("RIFF") && has("WAVE", at: 8) { return "wav" }
+    if has("FORM") && has("AIF", at: 8) { return "aiff" }
+    if has("caff") { return "caf" }
+    if has("ID3") { return "mp3" }
+    if head[0] == 0xFF && head[1] & 0xF6 == 0xF0 { return "aac" }  // ADTS
+    if head[0] == 0xFF && head[1] & 0xE6 == 0xE2 { return "mp3" }  // MPEG layer III
+    return nil
+  }
+
+  private static func decode(_ url: URL, cancelled: () -> Bool) -> [String: Any] {
     func answer(_ code: String) -> [String: Any] { ["code": code] }
     if cancelled() { return answer("cancelled") }
 
     let asset = AVURLAsset(
-      url: URL(fileURLWithPath: path),
+      url: url,
       options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
     let loaded = DispatchSemaphore(value: 0)
     var found: AVAssetTrack?
