@@ -437,8 +437,20 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _setCurrentMediaItem(_queueItems.elementAtOrNull(restored.index));
   }
 
-  /// Saves the listed queue if a load was cut short before it did.
+  /// The listed queue stays. A newer one that never listed a song is given up:
+  /// shuffle, repeat and navigation are the listed one's again. The queue is
+  /// saved if a load was cut short before doing so.
   void _settleOwedQueueSave() {
+    final modes = _modesBeforeLoad;
+    if (modes != null) {
+      _modesBeforeLoad = null;
+      _shuffleEnabled = modes.shuffled;
+      _originalOrder = modes.originalOrder;
+      _desiredLoopMode = modes.repeat;
+      _navigationIntent.reset();
+      _clearPendingLogicalQueue();
+      _clearQueueReplacementMetadataAnchor();
+    }
     if (!_queueSaveOwed) return;
     _queueSaveOwed = false;
     _scheduleQueueItemsPersistence(context: 'load ended');
@@ -1929,6 +1941,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // song included) in [_queueItems], every other song deferred.
     void commitQueue() {
       _restoredBeforeLoad = null;
+      _modesBeforeLoad = null;
       _queueItems
         ..clear()
         ..add(startItem.mediaItem)
@@ -2202,6 +2215,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       throw OperationCancelledException();
     }
     _restoredBeforeLoad = null;
+    _modesBeforeLoad = null;
     _queueItems
       ..clear()
       ..addAll(prepared.map((entry) => entry.mediaItem));
@@ -2894,6 +2908,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // the rows are known: saving the old queue against it would reconcile it
     // away.
     if (!inPlayOrder) {
+      _modesBeforeLoad ??= (
+        shuffled: _shuffleEnabled,
+        originalOrder: _originalOrder,
+        repeat: _desiredLoopMode,
+      );
       _shuffleEnabled = shuffled;
       _desiredLoopMode = _newQueueLoopMode;
     }
@@ -3143,6 +3162,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _QueueRestorePoint? restore;
       // Set when that queue is a restored one that was never played.
       ({int index, Duration position})? restoredPlace;
+      // Its modes, for when the new one is listed but never lands.
+      ({bool shuffled, List<String>? originalOrder, LoopMode repeat})?
+      restoredModes;
       String? startSongId;
       var landed = false;
       try {
@@ -3188,6 +3210,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _phase1BeganSongId = startSongId = songs[resolvedStartIndex].id;
         if (_queueItems.isNotEmpty) {
           restoredPlace = _restoredBeforeLoad;
+          restoredModes = _modesBeforeLoad;
           restore = _currentQueueRestorePoint(row: _rowBeforeSelection);
         }
         final startItem = await _replaceQueuePhase1(
@@ -3274,6 +3297,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
           _dropFailedLoadPlay();
         }
         if (restore != null && _isActiveLoadGeneration(generation)) {
+          // Still held if the new one never listed a song.
+          _modesBeforeLoad ??= restoredModes;
           await _restoreQueueAfterFailedJump(restore, token);
           // The old queue could not load either: it keeps its saved place.
           if (_player.processingState == ProcessingState.idle) {
@@ -3390,6 +3415,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
     checkCurrent();
     _restoredBeforeLoad = null;
+    _modesBeforeLoad = null;
     _restoredQueueIndex = null;
     _clearQueueReplacementMetadataAnchor();
     _queueItems.clear();

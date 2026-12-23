@@ -8643,10 +8643,14 @@ failed first load the lists keep what the player still holds, so a kept iOS next
 song is not released twice. A replacement that fails before its start song lands
 restores the previous queue; with no queue to restore and an empty player, the
 listed one stays and an explicit Play loads it. Play does the same for any listed
-queue over an empty player once the queue lane is idle. A load that cuts another
-load, or a scheduled queue save, short saves the listed queue when it ends,
-successfully or not (Stop included). A restored queue that has not been played
-stays at its saved row and position until a newer queue lists its songs over it.
+queue over an empty player once the queue lane is idle. A queue load that cuts
+another load, or a scheduled queue save, short saves the listed queue when it
+ends, successfully or not (Stop and app close included; a radio station start
+does not save it). A restored queue that has not been played stays at its saved
+row and position until a newer queue lists its songs over it. A newer queue that
+never lists its songs (it fails, is stopped, or the app closes while it
+resolves) leaves the old one with its shuffle, unshuffled order and repeat mode,
+and Next and Previous go from its row.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.

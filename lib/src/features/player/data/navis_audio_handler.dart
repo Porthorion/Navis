@@ -560,6 +560,11 @@ class NavisAudioHandler extends BaseAudioHandler
   /// newer queue loads over it.
   ({int index, Duration position})? _restoredBeforeLoad;
 
+  /// Shuffle, unshuffled order and repeat of the listed queue while a newer
+  /// one has taken them over but not yet listed a song.
+  ({bool shuffled, List<String>? originalOrder, LoopMode repeat})?
+  _modesBeforeLoad;
+
   /// A load was cut short, so the listed queue may not be saved.
   bool _queueSaveOwed = false;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
@@ -2523,6 +2528,7 @@ class NavisAudioHandler extends BaseAudioHandler
         // The mix starts a new queue from the current song: it takes its own
         // mode (in order, shuffle off), not the previous queue's.
         _applyNewQueueMode(inPlayOrder: false);
+        _modesBeforeLoad = null;
         if (_queueItems.length == 1 &&
             currentIndex == 0 &&
             _deferredHead.isEmpty &&
@@ -2676,6 +2682,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
     _restoredBeforeLoad = null;
+    _modesBeforeLoad = null;
     _invalidatePendingStartupSelection();
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = null;
@@ -3565,6 +3572,14 @@ class NavisAudioHandler extends BaseAudioHandler
       _cancelCrossfade();
     }
     _desiredLoopMode = loopMode;
+    // Said of the listed queue too, should the newer one be given up.
+    if (_modesBeforeLoad case final modes?) {
+      _modesBeforeLoad = (
+        shuffled: modes.shuffled,
+        originalOrder: modes.originalOrder,
+        repeat: loopMode,
+      );
+    }
     await _syncNativeLoopMode();
     await _persistSafely(
       () => _persistQueueState(includePosition: false),
@@ -4162,6 +4177,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _radioMetadataService.dispose();
     await _networkRecoverySubscription?.cancel();
     await _disposeInactiveCrossfadeDeck();
+    _settleOwedQueueSave();
     await _flushQueueItemsPersistence();
     // A close that runs long must not hold up the rest of disposal; a flush
     // slower than the cap may still land after dispose returns.

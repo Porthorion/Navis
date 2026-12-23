@@ -9045,9 +9045,14 @@ void main() {
     }
 
     /// Saves a paused queue at row 4, 1:15, and restarts on it, unplayed.
-    Future<void> restartAtRow4({ControllableAudioPlayer? player}) async {
+    Future<void> restartAtRow4({
+      ControllableAudioPlayer? player,
+      NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+      Future<void> Function()? beforeClose,
+    }) async {
       await start(startIndex: 4);
       await handler.seek(const Duration(seconds: 75));
+      await beforeClose?.call();
       await Future<void>.delayed(const Duration(milliseconds: 450));
       await calm();
       await handler.disposeHandler();
@@ -9057,6 +9062,8 @@ void main() {
         queueWindow: smallWindow,
         sharedDatabase: db,
         initialPlayer: player,
+        timeouts: timeouts,
+        rebuiltPlayers: <ControllableAudioPlayer>[],
         wrapResolver: (base) => gate = _HoldingGate(base),
       );
       addTearDown(again.disposeHandler);
@@ -9415,6 +9422,257 @@ void main() {
       await started;
       await idle();
       await expectSaved(six);
+    });
+
+    Future<void> shuffleAndRepeatOne() async {
+      await handler.setShuffleMode(AudioServiceShuffleMode.all);
+      await handler.setRepeatMode(AudioServiceRepeatMode.one);
+    }
+
+    /// Shuffle, repeat and each saved song's unshuffled position.
+    Future<String> savedModes() async {
+      final state = (await db.playQueueDao.getQueueState())!;
+      final entries = await db.playQueueDao.getQueueEntries();
+      return '${state.shuffleMode.name} ${state.repeatMode.name} '
+          '${[for (final e in entries) '${e.song.id}:${e.originalOrder}']}';
+    }
+
+    Future<void> settledSave() async {
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+    }
+
+    const newQueue = ['song-6', 'song-7'];
+
+    for (final how in [
+      'cannot be resolved',
+      'fails natively',
+      'is stopped',
+      'follows a restored queue',
+      'follows another that had not landed',
+    ]) {
+      test('a failed new queue that $how leaves shuffle, its order and repeat '
+          'as they were', () async {
+        if (how == 'follows a restored queue') {
+          await restartAtRow4(beforeClose: shuffleAndRepeatOne);
+        } else {
+          await start(count: 9);
+          await shuffleAndRepeatOne();
+        }
+        await settledSave();
+        final before = await savedModes();
+        expect(before, startsWith('all one'));
+        if (how == 'is stopped') {
+          final release = gate.hold('song-6');
+          final work = outcome(
+            handler.replaceQueue(newQueue, expandMatchFlows: false),
+          );
+          await gate.entries['song-6']!.future;
+          await handler.stop();
+          release.complete();
+          await work;
+        } else {
+          if (how == 'fails natively') {
+            active().failLoadSongId = 'song-6';
+          } else {
+            gate.fails.add('song-6');
+          }
+          Completer<void>? first;
+          Future<Object?>? superseded;
+          if (how == 'follows another that had not landed') {
+            first = gate.hold('song-8');
+            superseded = outcome(
+              handler.replaceQueue(['song-8'], expandMatchFlows: false),
+            );
+            await gate.entries['song-8']!.future;
+          }
+          final work = outcome(
+            handler.replaceQueue(newQueue, expandMatchFlows: false),
+          );
+          first?.complete();
+          await superseded;
+          await work;
+        }
+        await idle();
+        await settledSave();
+        expect(await savedModes(), before);
+        final state = handler.playbackState.value;
+        expect(state.shuffleMode, AudioServiceShuffleMode.all);
+        expect(state.repeatMode, AudioServiceRepeatMode.one);
+      });
+    }
+
+    test(
+      'repeat changed while a new queue resolves survives its failure',
+      () async {
+        await start(count: 9);
+        final release = gate.hold('song-6');
+        gate.fails.add('song-6');
+        final work = outcome(
+          handler.replaceQueue(newQueue, expandMatchFlows: false),
+        );
+        await gate.entries['song-6']!.future;
+        await handler.setRepeatMode(AudioServiceRepeatMode.all);
+        release.complete();
+        await work;
+        await idle();
+        await settledSave();
+        expect(
+          handler.playbackState.value.repeatMode,
+          AudioServiceRepeatMode.all,
+        );
+        expect((await savedModes()).split(' ')[1], 'all');
+      },
+    );
+
+    for (final (how, command, expected) in [
+      ('cannot be resolved', 'next', 'song-4'),
+      ('cannot be resolved', 'previous', 'song-2'),
+      ('is stopped', 'next', 'song-4'),
+    ]) {
+      test(
+        '$command after a new queue that $how goes from the listed row',
+        () async {
+          await start(count: 9, startIndex: 3);
+          if (how == 'is stopped') {
+            final release = gate.hold('song-6');
+            final work = outcome(
+              handler.replaceQueue(newQueue, expandMatchFlows: false),
+            );
+            await gate.entries['song-6']!.future;
+            await handler.stop();
+            release.complete();
+            await work;
+          } else {
+            gate.fails.add('song-6');
+            await outcome(
+              handler.replaceQueue(newQueue, expandMatchFlows: false),
+            );
+          }
+          await idle();
+          command == 'next'
+              ? await handler.skipToNext()
+              : await handler.skipToPrevious();
+          await idle();
+          expect(handler.snapshot.currentSongId, expected);
+        },
+      );
+    }
+
+    for (final how in [
+      'the app closes',
+      'the task is removed',
+      'repeat changes',
+    ]) {
+      for (final restored in [true, false]) {
+        test(
+          '$how while a new queue resolves over a '
+          '${restored ? 'restored' : 'playing'} queue keeps its row',
+          () async {
+            if (restored) {
+              await restartAtRow4(beforeClose: shuffleAndRepeatOne);
+            } else {
+              await start(count: 9, startIndex: 4);
+              await handler.seek(const Duration(seconds: 75));
+              await shuffleAndRepeatOne();
+            }
+            await settledSave();
+            final state = (await db.playQueueDao.getQueueState())!;
+            final row = (state.currentIndex, state.positionMs);
+            expect(row.$2, 75000);
+            final before = await savedModes();
+            final release = gate.hold('song-7');
+            final work = outcome(
+              handler.replaceQueue(
+                newQueue,
+                startIndex: 1,
+                expandMatchFlows: false,
+              ),
+            );
+            await gate.entries['song-7']!.future;
+            switch (how) {
+              case 'the app closes':
+                await handler.disposeHandler();
+              case 'the task is removed':
+                await handler.onTaskRemoved();
+              default:
+                await handler.setRepeatMode(AudioServiceRepeatMode.all);
+            }
+            // What a killed process leaves on disk: nothing runs after this.
+            final killed = (await db.playQueueDao.getQueueState())!;
+            expect((killed.currentIndex, killed.positionMs), row);
+            if (how == 'the app closes') expect(await savedModes(), before);
+            release.complete();
+            await work;
+          },
+        );
+      }
+    }
+
+    test('retaining the current song while a new queue resolves keeps the '
+        'mode the retain sets', () async {
+      await start(count: 9);
+      await shuffleAndRepeatOne();
+      final current = handler.snapshot.currentSongId!;
+      final release = gate.hold('song-6');
+      final work = outcome(
+        handler.replaceQueue(newQueue, expandMatchFlows: false),
+      );
+      await gate.entries['song-6']!.future;
+      // A pause first: no retry of the tapped queue then cancels the retain.
+      await handler.pause();
+      final retain = outcome(handler.retainCurrentSongAsQueue(current));
+      await pumpEventQueue();
+      release.complete();
+      expect(await retain, isNull);
+      await work;
+      await idle();
+      await settledSave();
+      expect(await savedModes(), 'off off [$current:null]');
+    });
+
+    for (final how in ['an edit, then a new queue', 'a new queue listed']) {
+      test('closing after $how saves the queue that is listed', () async {
+        await start(count: 9);
+        Completer<void>? release;
+        Future<Object?>? work;
+        var listed = newQueue;
+        if (how == 'a new queue listed') {
+          release = active().loadGate = Completer<void>();
+          final entered = active().loadEntered = Completer<void>();
+          work = outcome(
+            handler.replaceQueue(newQueue, expandMatchFlows: false),
+          );
+          await entered.future;
+        } else {
+          await handler.removeAt(5);
+          listed = handler.snapshot.queueSongIds;
+          release = gate.hold('song-6');
+          work = outcome(
+            handler.replaceQueue(newQueue, expandMatchFlows: false),
+          );
+          await gate.entries['song-6']!.future;
+        }
+        await handler.disposeHandler();
+        expect(await saved(), listed);
+        release.complete();
+        await work;
+      });
+    }
+
+    test('a new queue that times out over a restored one does not start at '
+        'its place', () async {
+      await restartAtRow4(timeouts: short);
+      final never = active().loadGate = active().replacementLoadGate =
+          Completer<void>();
+      addTearDown(() {
+        if (!never.isCompleted) never.complete();
+      });
+      await outcome(handler.replaceQueue(newQueue, expandMatchFlows: false));
+      await idle();
+      await settledSave();
+      final state = (await db.playQueueDao.getQueueState())!;
+      expect(state.positionMs, 0);
     });
 
     group('pinned guards', () {

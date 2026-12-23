@@ -402,8 +402,15 @@ extension _NavisPersistence on NavisAudioHandler {
     final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields(
       includePosition: includePosition,
     );
+    // Until a newer queue lists a song, the old one keeps its own row: the
+    // saved place if it was restored and never played, else the player's.
+    final restored = _restoredBeforeLoad;
+    final savedPositionMs = restored?.position.inMilliseconds ?? positionMs;
     final resolvedCurrentIndex = _radioStation == null
-        ? _logicalCurrentIndex
+        ? restored?.index ??
+              (_modesBeforeLoad != null && _sequenceMatchesQueue(_player)
+                  ? _logicalIndexOf(_player.currentIndex)
+                  : _logicalCurrentIndex)
         : null;
 
     if (includeQueueItems) {
@@ -413,7 +420,7 @@ extension _NavisPersistence on NavisAudioHandler {
         songIds: songIds,
         shuffleMode: shuffleMode,
         repeatMode: repeatMode,
-        positionMs: positionMs,
+        positionMs: savedPositionMs,
         originalOrder: _originalRanksFor(songIds),
       );
       return;
@@ -423,7 +430,7 @@ extension _NavisPersistence on NavisAudioHandler {
       currentIndex: resolvedCurrentIndex,
       shuffleMode: shuffleMode,
       repeatMode: repeatMode,
-      positionMs: positionMs,
+      positionMs: savedPositionMs,
     );
   }
 }
