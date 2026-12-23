@@ -6886,6 +6886,65 @@ void main() {
       }
     }
 
+    Future<Object?> outcome(Future<void> work) =>
+        work.then((_) => null, onError: (Object error) => error);
+
+    /// A new queue whose native load failed after it was listed: it alone is
+    /// listed and saved, on [row] at 0:00 with its own modes, not playing.
+    /// With [play], Play then loads it.
+    Future<void> expectFailedNewQueue(
+      List<String> ids, {
+      int row = 0,
+      List<String>? original,
+      bool play = true,
+    }) async {
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      final snapshot = handler.snapshot;
+      expect(snapshot.queueSongIds, ids, reason: 'logical queue');
+      expect(snapshot.currentIndex, row);
+      expect(snapshot.currentSongId, ids[row]);
+      expect(snapshot.position, Duration.zero);
+      final state = handler.playbackState.value;
+      expect(
+        state.shuffleMode,
+        original == null
+            ? AudioServiceShuffleMode.none
+            : AudioServiceShuffleMode.all,
+      );
+      expect(state.repeatMode, AudioServiceRepeatMode.none);
+      expect(state.playing, isFalse);
+      expect(active().isPlaying, isFalse);
+      final stored = (await db.playQueueDao.getQueueState())!;
+      expect(
+        (
+          stored.currentIndex,
+          stored.positionMs,
+          stored.shuffleMode,
+          stored.repeatMode,
+        ),
+        (
+          row,
+          0,
+          original == null ? ShuffleMode.off : ShuffleMode.all,
+          RepeatMode.off,
+        ),
+      );
+      expect(
+        [
+          for (final entry in await db.playQueueDao.getQueueEntries())
+            '${entry.song.id}:${entry.originalOrder}',
+        ],
+        [for (final id in ids) '$id:${original?.indexOf(id)}'],
+        reason: 'saved queue',
+      );
+      if (!play) return;
+      active().failLoadSongId = null;
+      await outcome(handler.play());
+      await idle();
+      await check(ids, audible: ids[row]);
+    }
+
     for (final paused in [true, false]) {
       test('V1 paused=$paused far 4, fill held before, tap 1 fails', () async {
         await start(paused: paused);
@@ -7480,7 +7539,7 @@ void main() {
       await check(ids, audible: 'song-0');
     });
 
-    test('V16 native new queue resolving, then a failing tap', () async {
+    test('V16 native new queue resolving, then a failing tap in it', () async {
       await start();
       final other = six.reversed.toList();
       final slow = gate.hold('song-3');
@@ -7494,7 +7553,7 @@ void main() {
       await handler.playFromIndex(0);
       slow.complete();
       await calm();
-      await check(six, audible: 'song-0');
+      await expectFailedNewQueue(other);
     });
 
     test('the recovery fill of a long queue hangs', () async {
@@ -7533,9 +7592,7 @@ void main() {
             );
             release?.complete();
             await idle();
-            await check(six, audible: filling ? 'song-4' : 'song-0');
-            expect(active().isPlaying, isTrue);
-            expect(await saved(), six);
+            await expectFailedNewQueue(next);
           },
         );
       }
@@ -7650,33 +7707,38 @@ void main() {
     });
 
     for (final native in [true, false]) {
-      test(
-        'a new queue that fails, native=$native, during a fill keeps the old one',
-        () async {
-          await start(paused: false);
-          final release = await landAndHoldFill(4, 'song-3');
-          if (native) {
-            active().failLoadSongId = 'song-1';
-          } else {
-            gate.fails.add('song-1');
-          }
-          unawaited(
-            handler
-                .replaceQueue(
-                  ['song-1', 'song-2', 'song-0'],
-                  expandMatchFlows: false,
-                  originalOrder: ['song-0', 'song-1', 'song-2'],
-                )
-                .catchError((Object _) {}),
+      test('a new queue that fails during a fill, native=$native: '
+          '${native ? 'it stays listed' : 'the old one stays'}', () async {
+        await start(paused: false);
+        final release = await landAndHoldFill(4, 'song-3');
+        if (native) {
+          active().failLoadSongId = 'song-1';
+        } else {
+          gate.fails.add('song-1');
+        }
+        unawaited(
+          handler
+              .replaceQueue(
+                ['song-1', 'song-2', 'song-0'],
+                expandMatchFlows: false,
+                originalOrder: ['song-0', 'song-1', 'song-2'],
+              )
+              .catchError((Object _) {}),
+        );
+        release.complete();
+        await idle();
+        if (native) {
+          await expectFailedNewQueue(
+            ['song-1', 'song-2', 'song-0'],
+            original: ['song-0', 'song-1', 'song-2'],
           );
-          release.complete();
-          await idle();
-          await check(six, audible: 'song-4');
-          expect(active().isPlaying, isTrue);
-          expect(await saved(), six);
-          expect((await db.playQueueDao.getQueueState())!.currentIndex, 4);
-        },
-      );
+          return;
+        }
+        await check(six, audible: 'song-4');
+        expect(active().isPlaying, isTrue);
+        expect(await saved(), six);
+        expect((await db.playQueueDao.getQueueState())!.currentIndex, 4);
+      });
     }
 
     // Amendment A: an explicit Play loads what a failed new queue listed.
@@ -7707,36 +7769,16 @@ void main() {
       );
     }
 
-    test('a failed new queue whose old queue cannot load either', () async {
+    test('a failed new queue whose Play fails again stays listed', () async {
       await start(startIndex: 2);
-      gate.fails.addAll(six.sublist(0, 5));
-      // Like a native player, the failed load leaves no old source behind.
-      final entered = Completer<void>();
-      final open = Completer<void>();
-      final failing = active()
-        ..blockedLoadError = StateError('load failed')
-        ..loadEntered = entered
-        ..loadGate = open;
-      final done = handler
-          .replaceQueue(['song-5'], expandMatchFlows: false)
-          .catchError((Object _) {});
-      await entered.future;
-      failing
-        ..queuedSources.clear()
-        ..index = null;
-      open.complete();
-      await done;
+      active().failLoadSongId = 'song-5';
+      await outcome(handler.replaceQueue(['song-5'], expandMatchFlows: false));
       await idle();
-      expect(active().sourceIds, isEmpty);
-      expect(handler.snapshot.queueSongIds, six);
-      expect(handler.snapshot.currentSongId, 'song-2');
-      expect(handler.snapshot.currentIndex, 2);
-      gate.fails.clear();
-      active().blockedLoadError = null;
-      unawaited(handler.play());
-      await until(() => active().sourceIds.isNotEmpty);
+      await expectFailedNewQueue(['song-5'], play: false);
+      await outcome(handler.play());
       await idle();
-      await check(six, audible: 'song-2');
+      await handler.pause();
+      await expectFailedNewQueue(['song-5']);
     });
 
     // Amendment B: the timeout path keeps a queue that is already part filled.
@@ -7776,9 +7818,6 @@ void main() {
       await check(ids, audible: 'song-19');
     });
 
-    Object? failure(Object error) => error;
-    Future<Object?> outcome(Future<void> work) =>
-        work.then((_) => null, onError: failure);
     Future<void> queueThatFails([String id = 'song-6']) async {
       gate.fails.add(id);
       unawaited(outcome(handler.replaceQueue([id], expandMatchFlows: false)));
@@ -8333,14 +8372,16 @@ void main() {
         final error = await retain;
         await started;
         await idle();
-        // A new queue that fails keeps the old one; the retain fails, so the
-        // mix neither cuts it nor adds to it.
-        expect(error, then == 'pause' ? isNull : isStateError);
-        final expected = then == 'pause' ? ['song-2'] : six;
-        expect(handler.snapshot.queueSongIds, expected);
-        expect(await saved(), expected);
+        // The song is listed, so it is retained even when its load fails.
+        expect(error, isNull);
+        if (then == 'load fails') {
+          await expectFailedNewQueue(['song-2']);
+          return;
+        }
+        expect(handler.snapshot.queueSongIds, ['song-2']);
+        expect(await saved(), ['song-2']);
         expectNativeMirrorsQueue(handler, active());
-        expect(active().isPlaying, then != 'pause');
+        expect(active().isPlaying, isFalse);
       });
     }
 
@@ -8367,22 +8408,23 @@ void main() {
     });
 
     test(
-      'retain fails when its song fails and the old queue starts with it',
+      'retain fails when its song cannot be resolved and the old queue starts '
+      'with it',
       () async {
         await start(paused: false);
-        final player = active();
-        final load = player.loadGate = Completer<void>();
-        final entered = player.loadEntered = Completer<void>();
+        final release = gate.hold('song-0');
         final started = outcome(
           handler.replaceQueue(['song-0'], expandMatchFlows: false),
         );
-        await entered.future;
+        await gate.entries['song-0']!.future;
         final retain = outcome(handler.retainCurrentSongAsQueue('song-0'));
-        load.completeError(StateError('load failed'));
+        gate.fails.add('song-0');
+        release.complete();
         expect(await retain, isStateError);
         await started;
         await idle();
         expect(handler.snapshot.queueSongIds, six);
+        expect(await saved(), six);
       },
     );
 
@@ -8464,7 +8506,7 @@ void main() {
       }
     }
 
-    test('a second failed new queue leaves the listed one paused', () async {
+    test('a second failed new queue replaces the first, paused', () async {
       await start(count: 7, ids: const []);
       active().failLoadSongId = 'song-2';
       await outcome(
@@ -8475,8 +8517,7 @@ void main() {
       active().failLoadSongId = 'song-1';
       await outcome(handler.replaceQueue(['song-1'], expandMatchFlows: false));
       await idle();
-      expect(handler.snapshot.queueSongIds, ['song-2', 'song-3']);
-      expect(active().isPlaying, isFalse);
+      await expectFailedNewQueue(['song-1']);
     });
 
     test('a song saved during a new queue load keeps its row', () async {
@@ -8523,7 +8564,7 @@ void main() {
     );
 
     test(
-      'a saved song that fails on an unloaded queue keeps the row',
+      'a saved song that fails natively over a restored queue is listed alone',
       () async {
         await start(startIndex: 4, paused: false);
         await handler.disposeHandler();
@@ -8542,35 +8583,36 @@ void main() {
         again.beginPlaybackSelection('song-1', isExternal: true, song: song);
         player.failLoadSongId = 'song-1';
         await outcome(again.replaceQueue(['song-1'], expandMatchFlows: false));
-        await until(
-          () => !again.snapshot.isLoading && again.debugQueueLaneIdle,
-        );
-        await pumpEventQueue();
-        expect(again.snapshot.queueSongIds, six);
-        expect(again.snapshot.currentSongId, 'song-4');
+        handler = again;
+        await idle();
+        await expectFailedNewQueue(['song-1']);
       },
     );
 
-    test('a saved song that fails on an empty player keeps the row', () async {
-      await start(count: 7, ids: const []);
-      active().failLoadSongId = 'song-3';
-      await outcome(
-        handler.replaceQueue(
-          ['song-2', 'song-3'],
-          startIndex: 1,
-          expandMatchFlows: false,
-        ),
-      );
-      await idle();
-      expect(active().sourceIds, isEmpty);
-      final song = (await db.libraryDao.getSongsByIds(['song-1'])).single;
-      handler.beginPlaybackSelection('song-1', isExternal: true, song: song);
-      active().failLoadSongId = 'song-1';
-      await outcome(handler.replaceQueue(['song-1'], expandMatchFlows: false));
-      await idle();
-      expect(handler.snapshot.queueSongIds, ['song-2', 'song-3']);
-      expect(handler.snapshot.currentSongId, 'song-3');
-    });
+    test(
+      'a saved song that fails over a failed new queue is listed alone',
+      () async {
+        await start(count: 7, ids: const []);
+        active().failLoadSongId = 'song-3';
+        await outcome(
+          handler.replaceQueue(
+            ['song-2', 'song-3'],
+            startIndex: 1,
+            expandMatchFlows: false,
+          ),
+        );
+        await idle();
+        expect(active().sourceIds, isEmpty);
+        final song = (await db.libraryDao.getSongsByIds(['song-1'])).single;
+        handler.beginPlaybackSelection('song-1', isExternal: true, song: song);
+        active().failLoadSongId = 'song-1';
+        await outcome(
+          handler.replaceQueue(['song-1'], expandMatchFlows: false),
+        );
+        await idle();
+        await expectFailedNewQueue(['song-1']);
+      },
+    );
 
     for (final url in ['mms://radio.example.invalid/live', 'not a url']) {
       test('a station with a bad URL during the fill: $url', () async {
@@ -9088,7 +9130,8 @@ void main() {
       'follows another that had not landed',
     ]) {
       test(
-        'a new queue over a restored one that $how keeps its place',
+        'a new queue over a restored one that $how '
+        '${how == 'fails natively' ? 'replaces it at 0:00' : 'keeps its place'}',
         () async {
           await restartAtRow4();
           if (how == 'fails natively') {
@@ -9120,6 +9163,11 @@ void main() {
           await work;
           await superseded;
           await idle();
+          if (how == 'fails natively') {
+            await expectFailedNewQueue(['song-7']);
+            expect(active().position, Duration.zero);
+            return;
+          }
           expect(handler.snapshot.queueSongIds, six);
           await expectPlace(six);
           active().failLoadSongId = null;
@@ -9177,8 +9225,8 @@ void main() {
     }
 
     for (final keeps in [false, true]) {
-      test('a new queue over a restored one keeps its place when the old '
-          'one cannot load either, keeps=$keeps', () async {
+      test('a failed new queue over a restored one stays while nothing loads, '
+          'keeps=$keeps', () async {
         final _Dies player = keeps ? _DeadKeepingPlayer() : _DeadPlayer();
         await restartAtRow4(player: player);
         player.dead = true;
@@ -9186,14 +9234,14 @@ void main() {
           handler.replaceQueue(['song-7'], expandMatchFlows: false),
         );
         await idle();
-        expect(handler.snapshot.queueSongIds, six);
-        await expectPlace(six);
-        player.dead = false;
-        await handler.play();
+        await expectFailedNewQueue(['song-7'], play: false);
+        await outcome(handler.play());
         await idle();
-        expect(handler.snapshot.currentSongId, 'song-4');
-        expect(active().sourceIds[active().index!], 'song-4');
-        expect(active().position.inSeconds, 75);
+        await expectFailedNewQueue(['song-7'], play: false);
+        player.dead = false;
+        await handler.pause();
+        await expectFailedNewQueue(['song-7']);
+        expect(active().position, Duration.zero);
       });
     }
 
@@ -9378,16 +9426,23 @@ void main() {
     for (final via in ['a failed new queue', 'an output switch']) {
       test('Clear during the reload after $via, overtaken', () async {
         await start(count: 12, paused: false);
-        final release = gate.hold('song-1');
+        // After a failed new queue, Play is what reloads it.
+        final reloaded = via == 'a failed new queue' ? 'song-7' : 'song-1';
         if (via == 'a failed new queue') {
           active().failLoadSongId = 'song-7';
-          unawaited(
-            outcome(handler.replaceQueue(['song-7'], expandMatchFlows: false)),
+          await outcome(
+            handler.replaceQueue(['song-7'], expandMatchFlows: false),
           );
+          await idle();
+          active().failLoadSongId = null;
+        }
+        final release = gate.hold(reloaded);
+        if (via == 'a failed new queue') {
+          unawaited(outcome(handler.play()));
         } else {
           unawaited(outcome(handler.switchOutput(ControllableAudioPlayer.new)));
         }
-        await gate.entries['song-1']!.future;
+        await gate.entries[reloaded]!.future;
         unawaited(outcome(handler.clearQueue()));
         await failSelection();
         release.complete();
@@ -9410,21 +9465,24 @@ void main() {
       expect(handler.snapshot.queueSongIds, ['song-6']);
     });
 
-    test('retain current of a resolving one-song queue that fails', () async {
-      await start(paused: false);
-      final release = gate.hold('song-3');
-      final started = outcome(
-        handler.replaceQueue(['song-3'], expandMatchFlows: false),
-      );
-      await gate.entries['song-3']!.future;
-      final retain = outcome(handler.retainCurrentSongAsQueue('song-3'));
-      active().failLoadSongId = 'song-3';
-      release.complete();
-      expect(await retain, isStateError);
-      await started;
-      await idle();
-      await expectSaved(six);
-    });
+    test(
+      'retain current of a resolving one-song queue that fails natively',
+      () async {
+        await start(paused: false);
+        final release = gate.hold('song-3');
+        final started = outcome(
+          handler.replaceQueue(['song-3'], expandMatchFlows: false),
+        );
+        await gate.entries['song-3']!.future;
+        final retain = outcome(handler.retainCurrentSongAsQueue('song-3'));
+        active().failLoadSongId = 'song-3';
+        release.complete();
+        expect(await retain, isNull);
+        await started;
+        await idle();
+        await expectFailedNewQueue(['song-3']);
+      },
+    );
 
     Future<void> shuffleAndRepeatOne() async {
       await handler.setShuffleMode(AudioServiceShuffleMode.all);
@@ -9453,55 +9511,62 @@ void main() {
       'follows a restored queue',
       'follows another that had not landed',
     ]) {
-      test('a failed new queue that $how leaves shuffle, its order and repeat '
-          'as they were', () async {
-        if (how == 'follows a restored queue') {
-          await restartAtRow4(beforeClose: shuffleAndRepeatOne);
-        } else {
-          await start(count: 9);
-          await shuffleAndRepeatOne();
-        }
-        await settledSave();
-        final before = await savedModes();
-        expect(before, startsWith('all one'));
-        if (how == 'is stopped') {
-          final release = gate.hold('song-6');
-          final work = outcome(
-            handler.replaceQueue(newQueue, expandMatchFlows: false),
-          );
-          await gate.entries['song-6']!.future;
-          await handler.stop();
-          release.complete();
-          await work;
-        } else {
-          if (how == 'fails natively') {
-            active().failLoadSongId = 'song-6';
+      test(
+        'a failed new queue that $how '
+        '${how == 'fails natively' ? 'keeps its own modes' : 'leaves shuffle, its order and repeat as they were'}',
+        () async {
+          if (how == 'follows a restored queue') {
+            await restartAtRow4(beforeClose: shuffleAndRepeatOne);
           } else {
-            gate.fails.add('song-6');
+            await start(count: 9);
+            await shuffleAndRepeatOne();
           }
-          Completer<void>? first;
-          Future<Object?>? superseded;
-          if (how == 'follows another that had not landed') {
-            first = gate.hold('song-8');
-            superseded = outcome(
-              handler.replaceQueue(['song-8'], expandMatchFlows: false),
+          await settledSave();
+          final before = await savedModes();
+          expect(before, startsWith('all one'));
+          if (how == 'is stopped') {
+            final release = gate.hold('song-6');
+            final work = outcome(
+              handler.replaceQueue(newQueue, expandMatchFlows: false),
             );
-            await gate.entries['song-8']!.future;
+            await gate.entries['song-6']!.future;
+            await handler.stop();
+            release.complete();
+            await work;
+          } else {
+            if (how == 'fails natively') {
+              active().failLoadSongId = 'song-6';
+            } else {
+              gate.fails.add('song-6');
+            }
+            Completer<void>? first;
+            Future<Object?>? superseded;
+            if (how == 'follows another that had not landed') {
+              first = gate.hold('song-8');
+              superseded = outcome(
+                handler.replaceQueue(['song-8'], expandMatchFlows: false),
+              );
+              await gate.entries['song-8']!.future;
+            }
+            final work = outcome(
+              handler.replaceQueue(newQueue, expandMatchFlows: false),
+            );
+            first?.complete();
+            await superseded;
+            await work;
           }
-          final work = outcome(
-            handler.replaceQueue(newQueue, expandMatchFlows: false),
-          );
-          first?.complete();
-          await superseded;
-          await work;
-        }
-        await idle();
-        await settledSave();
-        expect(await savedModes(), before);
-        final state = handler.playbackState.value;
-        expect(state.shuffleMode, AudioServiceShuffleMode.all);
-        expect(state.repeatMode, AudioServiceRepeatMode.one);
-      });
+          await idle();
+          await settledSave();
+          if (how == 'fails natively') {
+            await expectFailedNewQueue(newQueue);
+            return;
+          }
+          expect(await savedModes(), before);
+          final state = handler.playbackState.value;
+          expect(state.shuffleMode, AudioServiceShuffleMode.all);
+          expect(state.repeatMode, AudioServiceRepeatMode.one);
+        },
+      );
     }
 
     test(
@@ -9683,7 +9748,7 @@ void main() {
       await work;
       await calm();
       // Landing later, it would list itself over what the close saved.
-      expect(handler.snapshot.queueSongIds, listed);
+      expect(await saved(), listed);
       expect(await savedModes(), before);
     });
 
@@ -10795,11 +10860,14 @@ void main() {
         await rows.entered.future;
         await handler.replaceQueue(incoming, expandMatchFlows: false);
         await idle();
+        final loads = active().sourceLoads;
         rows.release.complete();
         await prepare;
         await settle();
         await expectQueue(0, incoming);
         expect(active().sourceIds[active().index!], 'song-6');
+        expect(active().isPlaying, isTrue);
+        expect(active().sourceLoads, loads, reason: 'not loaded again');
       });
 
       for (final keeps in [false, true]) {

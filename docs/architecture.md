@@ -1470,7 +1470,7 @@ target-selection rules.
     `readRuntimeSettings`). It picks the repeat mode a NEW queue starts with:
     Start again from the top = Repeat All (the default, also for existing
     profiles), Stop = Repeat Off. The single hook is
-    `_applyNewQueueMode` (every replace, Android Auto load and in-place mix
+    `_newQueueModes` (every replace, Android Auto load and in-place mix
     start); the Repeat button, MPRIS, SMTC and Android Auto keep showing the
     real mode, and a per-queue Repeat One or Off does not carry to the next
     queue. Restores (app start, Android Auto resume), `inPlayOrder` reloads and
@@ -8652,17 +8652,29 @@ the listing and the first load (the loop mode is written once the load succeeded
 and again when a cancelled load ends; only an empty player takes a volume write
 first). A batch that fails after a newer command drops none of its songs. After a
 failed first load the lists keep what the player still holds, so a kept iOS next
-song is not released twice. A replacement that fails before its start song lands
-restores the previous queue; with no queue to restore and an empty player, the
-listed one stays and an explicit Play loads it. Play does the same for any listed
-queue over an empty player once the queue lane is idle. A queue load that cuts
-another load, or a scheduled queue save, short saves the listed queue when it
-ends, successfully or not (Stop and app close included; a radio station start
-does not save it). A restored queue that has not been played stays at its saved
-row and position until a newer queue lists its songs over it. A newer queue that
-never lists its songs (it fails, is stopped, or the app closes while it
-resolves) leaves the old one with its shuffle, unshuffled order and repeat mode,
-and Next and Previous go from its row.
+song is not released twice. Exactly one queue is listed at any time: its songs,
+shuffle, unshuffled order, repeat, row and position. A replacement is held aside
+(its modes are only shown) until `_listQueue` lists it, so until then the old
+queue stays as it was, playing on. A replacement that fails before that, or is
+given up (Stop, app close), leaves the old queue with nothing to put back. The
+listing is final: from then on only the new queue exists and it is what gets
+saved. If its start song then fails to load natively, the whole new queue stays
+listed and saved on that row at 0:00 with its own modes, not playing; the player
+stays silent, and Play or a tap loads it. A queue edit loads it first, paused,
+and keeping only the current song (a mix start) cuts the lists without touching
+the player. A load timeout keeps the listed queue too, and its recovery may
+advance to the next song.
+While a replacement is still coming, Next, Previous and a row tap select within
+it (while a one-song replacement resolves they act on the old queue and give the
+new one up), a shuffle press belongs to it and is dropped if it fails before
+listing, and a repeat press applies to both queues. Clear empties both; a
+station start gives the incoming one up and writes a pending save of the listed
+one first. A start-up or prepare restore that a newer queue command overtakes
+lists nothing. A save always describes the listed queue, never an incoming one,
+and nothing schedules a save once closing began. Play also loads any listed
+queue over an empty player once the queue lane is idle. A restored queue that
+has not been played stays at its saved row and position until a newer queue
+lists its songs over it, and Next and Previous go from its row.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.
@@ -8749,9 +8761,9 @@ without restarting it or resetting its playback position, then shuffles every
 other occurrence, including played songs and deferred head/tail entries, with
 `shuffledFromStart`. `_rearrangeQueue` retains the current native source and
 materialises only the usual window; the remaining shuffled entries stay
-deferred. Shuffle belongs to a queue, not to the app: `_applyNewQueueMode`,
+deferred. Shuffle belongs to a queue, not to the app: `_newQueueModes`,
 the single decision point for every new queue, takes the mode from the action
-that started it. Entity Shuffle (and Android Auto’s Shuffle liked) supplies its
+that started it, and `_listQueue` applies it. Entity Shuffle (and Android Auto’s Shuffle liked) supplies its
 play order with the optional `originalOrder` of the unshuffled IDs and turns
 shuffle on, including its persisted toggle state; the handler preserves the
 supplied order and never shuffles it twice. Every other start (Play, a song
