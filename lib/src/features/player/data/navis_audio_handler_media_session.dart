@@ -209,8 +209,16 @@ extension _NavisMediaSession on NavisAudioHandler {
         error.runtimeType,
         stackTrace,
       );
-      // Network failures retain the station and its requested playback.
-      if (_radioStation != null && _isTransientRadioFailure(error)) {
+      // Network failures retain the station and its requested playback. So
+      // does any failure while a newer load is owed: stopping the old station
+      // would drop that load (#1474), and if the load fails the reconnect
+      // meets the error again. A station's own start stops as usual.
+      final starting = _radioStartApplying;
+      final newerLoadOwed =
+          _isLoading &&
+          (starting == null || !_isActiveLoadGeneration(starting));
+      if (_radioStation != null &&
+          (newerLoadOwed || _isTransientRadioFailure(error))) {
         _beginRadioRecovery(reason: 'playback event stream error');
       } else if (_radioStation != null) {
         unawaited(_stopUnavailableRadio());

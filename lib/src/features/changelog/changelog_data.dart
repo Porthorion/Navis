@@ -253,6 +253,10 @@ const List<ChangelogVersion> changelogs = [
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Pause pressed while a radio station or a tapped song is still starting is now kept, instead of playback starting anyway or staying on loading.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),

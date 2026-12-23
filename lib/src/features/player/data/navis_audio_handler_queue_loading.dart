@@ -319,6 +319,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _clearPendingLogicalQueue();
     _pendingLogicalQueueSongs = null;
     if (_radioStation == null) {
+      // The station is gone, and a request left for it would show buffering.
+      _pendingRadioRecovery = null;
       // A failed load that left the player empty keeps the loading song on
       // every platform (#203), so failover or Play can still act on it.
       final departure = _prematureTranscodeDeparture;
@@ -2403,7 +2405,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _restoredQueuePosition = Duration.zero;
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = suppliedRows;
-    _supersedeTransportIntent(shouldPlay: autoPlay);
+    _admitLoadIntent(shouldPlay: autoPlay);
     final start = ids.isEmpty ? 0 : startIndex.clamp(0, ids.length - 1);
     if (ids.isNotEmpty) {
       _navigationIntent.select(start);
@@ -2685,6 +2687,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
           token: token,
         );
         if (startItem != null) {
+          // Landed: a later failure must leave this song playing.
+          if (_isActiveLoadGeneration(generation)) _wantedBeforeLoad = null;
           _phase1StartedSongId = startItem.song.id;
           await _persistLogicalQueue(
             songs.map((song) => song.id).toList(growable: false),
@@ -2760,6 +2764,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
           );
         }
       } on Object {
+        // A queue that never started must not leave its own "play" for a
+        // later failed tap or recovery to start the old song with.
+        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+          _dropFailedLoadPlay();
+        }
         _completeQueueLoad(
           generation,
           loadingSongId: loadingSongId,
