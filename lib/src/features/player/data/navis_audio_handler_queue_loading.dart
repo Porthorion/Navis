@@ -1969,6 +1969,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _sourceAppliesInFlight++;
       try {
         for (var attempt = 0; attempt < operations.length; attempt++) {
+          // A player with no sources yet takes the start song's level before
+          // it can sound.
+          if (startItem != null && _player.sequence.isEmpty) {
+            _reloadingItem = startItem;
+            await _writeActiveVolume().timeout(_playerResetTimeout);
+            token?.checkCancelled();
+            _abortLoadIfDisposing(audioSources);
+          }
           // Per attempt: a DSP rebuild can move the cut out of the pipeline.
           if (startItem != null) _lowerHeldGain(startItem);
           try {
@@ -2015,6 +2023,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     } on OperationCancelledException {
       await _levelSupersededSource();
       rethrow;
+    } finally {
+      if (identical(_reloadingItem, startItem)) _reloadingItem = null;
     }
   }
 

@@ -49,6 +49,9 @@ class _GatedResolver extends Fake implements PlaybackSourceResolver {
   /// The held resolve of [blockedSongId] fails once released.
   bool fail = false;
 
+  /// Resolves to bare rolling-cache sources, as Android streams them.
+  bool untagged = false;
+
   @override
   Uri? resolveArtUri(SongsTableData song) => delegate.resolveArtUri(song);
   @override
@@ -72,6 +75,20 @@ class _GatedResolver extends Fake implements PlaybackSourceResolver {
       if (!entered.isCompleted) entered.complete();
       await release.future;
       if (fail) throw StateError('resolve failed');
+    }
+    if (untagged) {
+      final uri = Uri.parse(
+        'https://example.invalid/rest/stream?id=${song.id}',
+      );
+      final file = File('unused-${song.id}');
+      return ResolvedPlaybackSource.lockCachedStream(
+        songId: song.id,
+        lockCachingStreamUri: uri,
+        // ignore: experimental_member_use, reason: Android rolling-cache playback uses it bare.
+        lockCachingAudioSource: LockCachingAudioSource(uri, cacheFile: file),
+        cachedFilePath: file.path,
+        metadata: (await delegate.resolveForSong(song)).metadata,
+      );
     }
     return await delegate.resolveForSong(
       song,
@@ -2132,6 +2149,28 @@ void main() {
         edit.complete();
         await removed;
         await skip;
+      },
+    );
+
+    test(
+      'the first song on an empty player is levelled without a tag',
+      () async {
+        final rig = await create(PlaybackAdjustmentCapabilities.ios, ios: true);
+        rig.resolver
+          ..armed = false
+          ..untagged = true;
+        final gate = rig.player.applyGate = Completer<void>();
+        final done = rig.handler.replaceQueue([
+          'song-0',
+        ], expandMatchFlows: false);
+        await rig.player.applyEntered.future;
+        expect(rig.player.sequence.single.tag, isNull);
+        expect(
+          rig.player.volume,
+          closeTo(pow(10, firstSongGainDb / 20), 0.00001),
+        );
+        gate.complete();
+        await done;
       },
     );
 
