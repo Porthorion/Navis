@@ -26,6 +26,7 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/models/models.dart' as models;
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
@@ -9717,6 +9718,922 @@ void main() {
       expect(state.positionMs, 0);
     });
 
+    // #1472 plan 3: exactly one queue is listed; a queue that is coming is held
+    // aside until it lists, and listing is final.
+    group('one listed queue', () {
+      const incoming = ['song-6', 'song-7'];
+      const three = ['song-6', 'song-7', 'song-8'];
+
+      String queued(
+        int row,
+        List<String> ids, {
+        int ms = 0,
+        String modes = 'off off',
+        List<String>? original,
+      }) =>
+          '$row $ms $modes '
+          '${[for (final id in ids) '$id:${original?.indexOf(id)}']}';
+
+      Future<String> disk() async {
+        final state = (await db.playQueueDao.getQueueState())!;
+        return '${state.currentIndex} ${state.positionMs} ${await savedModes()}';
+      }
+
+      String memory(NavisAudioHandler of) {
+        final snapshot = of.snapshot;
+        final state = of.playbackState.value;
+        final shuffle = state.shuffleMode == AudioServiceShuffleMode.all
+            ? 'all'
+            : 'off';
+        final repeat = state.repeatMode == AudioServiceRepeatMode.none
+            ? 'off'
+            : state.repeatMode.name;
+        return '${snapshot.currentIndex} ${snapshot.position.inMilliseconds} '
+            '$shuffle $repeat ${snapshot.queueSongIds}';
+      }
+
+      String inMemory(
+        int row,
+        List<String> ids, {
+        int ms = 0,
+        String modes = 'off off',
+      }) => '$row $ms $modes $ids';
+
+      /// Loads ended, and a save they scheduled written.
+      Future<void> settle() async {
+        await idle();
+        await handler.debugFlushQueuePersistence();
+        await calm();
+      }
+
+      /// The listed queue: as saved, then in memory, the position last.
+      Future<void> expectQueue(
+        int row,
+        List<String> ids, {
+        int ms = 0,
+        String modes = 'off off',
+        List<String>? original,
+      }) async {
+        expect(
+          await disk(),
+          queued(row, ids, ms: ms, modes: modes, original: original),
+          reason: 'saved queue',
+        );
+        String place(String text) => text.replaceFirst(RegExp(r' \d+'), '');
+        expect(
+          place(memory(handler)),
+          place(inMemory(row, ids, ms: ms, modes: modes)),
+          reason: 'in memory',
+        );
+        expect(
+          handler.snapshot.position.inMilliseconds,
+          ms,
+          reason: 'in-memory position',
+        );
+      }
+
+      /// A second start of the app on the same database, the first still alive
+      /// (nothing more is flushed for it).
+      Future<NavisAudioHandler> startAgainOnDisk() async {
+        final (again, _, _) = await createHandler(
+          directory,
+          9,
+          queueWindow: smallWindow,
+          sharedDatabase: db,
+          rebuiltPlayers: <ControllableAudioPlayer>[],
+        );
+        addTearDown(again.disposeHandler);
+        await pumpEventQueue();
+        return again;
+      }
+
+      Future<void> expectRestarts(
+        int row,
+        List<String> ids, {
+        int ms = 0,
+        String modes = 'off off',
+      }) async {
+        expect(
+          memory(await startAgainOnDisk()),
+          inMemory(row, ids, ms: ms, modes: modes),
+          reason: 'after restart',
+        );
+      }
+
+      /// The old queue of six at row 4 and 1:15, playing paused or restored.
+      Future<({int row, List<String> ids, String modes})> oldQueue({
+        required bool restored,
+        bool shuffled = true,
+        ControllableAudioPlayer? player,
+        bool keeps = false,
+      }) async {
+        Future<void> modes() async {
+          if (shuffled) {
+            await handler.setShuffleMode(AudioServiceShuffleMode.all);
+          }
+          await handler.setRepeatMode(AudioServiceRepeatMode.one);
+        }
+
+        if (restored) {
+          await restartAtRow4(beforeClose: modes, player: player);
+        } else {
+          await start(count: 9, startIndex: 4, keeps: keeps);
+          await handler.seek(const Duration(seconds: 75));
+          await modes();
+        }
+        await settle();
+        return (
+          row: handler.snapshot.currentIndex!,
+          ids: handler.snapshot.queueSongIds,
+          modes: shuffled ? 'all one' : 'off one',
+        );
+      }
+
+      Future<void> expectOld(
+        ({int row, List<String> ids, String modes}) old, {
+        int? row,
+        int ms = 75000,
+      }) => expectQueue(
+        row ?? old.row,
+        old.ids,
+        ms: ms,
+        modes: old.modes,
+        original: old.modes.startsWith('all') ? six : null,
+      );
+
+      /// Holds the next native load of a non-empty queue.
+      ({Completer<void> release, Completer<void> entered}) holdLoad({
+        StateError? error,
+      }) {
+        final release = Completer<void>();
+        final entered = Completer<void>();
+        active()
+          ..gateNonEmptyLoadsOnly = true
+          ..loadGate = release
+          ..loadEntered = entered
+          ..blockedLoadError = error;
+        return (release: release, entered: entered);
+      }
+
+      for (final restored in [false, true]) {
+        final over = 'over a ${restored ? 'restored' : 'playing'} queue';
+
+        for (final command in ['Next', 'a row tap']) {
+          test('F1 $command while a new queue resolves, its target fails, '
+              '$over', () async {
+            await oldQueue(restored: restored);
+            final release = gate.hold('song-6');
+            final work = outcome(
+              handler.replaceQueue(three, expandMatchFlows: false),
+            );
+            await gate.entries['song-6']!.future;
+            active().failLoadSongId = 'song-7';
+            final skip = outcome(
+              command == 'Next'
+                  ? handler.skipToNext()
+                  : handler.playFromIndex(1),
+            );
+            await pumpEventQueue();
+            release.complete();
+            await work;
+            await skip;
+            await settle();
+            await expectQueue(1, three);
+            expect(
+              active().sourceIds,
+              isNot(contains('song-7')),
+              reason: 'set-up: the target never loaded',
+            );
+            await expectRestarts(1, three);
+          });
+        }
+
+        test('F2 repeat pressed after the listing, then a native failure, '
+            '$over', () async {
+          await oldQueue(restored: restored);
+          final load = holdLoad(error: StateError('late'));
+          final work = outcome(
+            handler.replaceQueue(incoming, expandMatchFlows: false),
+          );
+          await load.entered.future;
+          await handler.setRepeatMode(AudioServiceRepeatMode.all);
+          load.release.complete();
+          await work;
+          await settle();
+          await expectQueue(0, incoming, modes: 'off all');
+          await expectRestarts(0, incoming, modes: 'off all');
+        });
+
+        test('F3/F6 close after the listing, then the held load ends, '
+            '$over', () async {
+          await oldQueue(restored: restored);
+          final load = holdLoad();
+          final work = outcome(
+            handler.replaceQueue(
+              incoming,
+              startIndex: 1,
+              expandMatchFlows: false,
+            ),
+          );
+          await load.entered.future;
+          await handler.disposeHandler();
+          expect(await disk(), queued(1, incoming), reason: 'at close');
+          load.release.complete();
+          await work;
+          await calm();
+          // Nothing to await for a write that must not happen.
+          await settledSave();
+          expect(await disk(), queued(1, incoming), reason: 'after the load');
+          await expectRestarts(1, incoming);
+        });
+
+        for (final how in ['task removed', 'repeat pressed']) {
+          test('F5 $how after the listing, $over', () async {
+            await oldQueue(restored: restored);
+            final load = holdLoad();
+            final work = outcome(
+              handler.replaceQueue(
+                incoming,
+                startIndex: 1,
+                expandMatchFlows: false,
+              ),
+            );
+            await load.entered.future;
+            if (how == 'task removed') {
+              await handler.onTaskRemoved();
+            } else {
+              await handler.setRepeatMode(AudioServiceRepeatMode.all);
+            }
+            // What a killed process leaves on disk.
+            expect(
+              await disk(),
+              queued(
+                1,
+                incoming,
+                modes: how == 'task removed' ? 'off off' : 'off all',
+              ),
+            );
+            load.release.complete();
+            await work;
+          });
+        }
+
+        for (final then in ['Play', 'Next', 'Stop', 'close']) {
+          test('F4 a new queue fails natively, then $then, $over', () async {
+            await oldQueue(restored: restored);
+            active().failLoadSongId = 'song-6';
+            await outcome(
+              handler.replaceQueue(incoming, expandMatchFlows: false),
+            );
+            await settle();
+            await expectQueue(0, incoming);
+            active().failLoadSongId = null;
+            switch (then) {
+              case 'Play':
+                await handler.play();
+              case 'Next':
+                await handler.skipToNext();
+              case 'Stop':
+                await handler.stop();
+              default:
+                await handler.disposeHandler();
+            }
+            if (then == 'close') {
+              expect(await disk(), queued(0, incoming));
+              await expectRestarts(0, incoming);
+              return;
+            }
+            await settle();
+            final row = then == 'Next' ? 1 : 0;
+            await expectQueue(row, incoming);
+            if (then == 'Play') {
+              expect(active().isPlaying, isTrue);
+              expect(active().sourceIds[active().index!], 'song-6');
+              expect(active().position, Duration.zero);
+            }
+          });
+        }
+
+        test('F4 Play after a failure that left the player its sources, '
+            '$over', () async {
+          final kept = restored ? _KeepingPlayer() : null;
+          await oldQueue(restored: restored, player: kept, keeps: !restored);
+          active().failLoadSongId = 'song-6';
+          await outcome(
+            handler.replaceQueue(incoming, expandMatchFlows: false),
+          );
+          await settle();
+          active().failLoadSongId = null;
+          await handler.play();
+          await settle();
+          await expectQueue(0, incoming);
+          expect(active().isPlaying, isTrue);
+          expect(active().sourceIds[active().index!], 'song-6');
+          expect(active().position, Duration.zero);
+        });
+
+        for (final how in ['fails', 'Stop', 'Next', 'close', 'task removed']) {
+          test('a one-song queue resolving, then $how, $over', () async {
+            final old = await oldQueue(restored: restored);
+            final release = gate.hold('song-8');
+            final work = outcome(
+              handler.replaceQueue(['song-8'], expandMatchFlows: false),
+            );
+            await gate.entries['song-8']!.future;
+            if (how == 'fails') gate.fails.add('song-8');
+            if (how == 'Stop') await handler.stop();
+            if (how == 'Next') await handler.skipToNext();
+            if (how == 'close') await handler.disposeHandler();
+            if (how == 'task removed') await handler.onTaskRemoved();
+            if (how == 'close' || how == 'task removed') {
+              expect(
+                await disk(),
+                queued(
+                  old.row,
+                  old.ids,
+                  ms: 75000,
+                  modes: old.modes,
+                  original: six,
+                ),
+                reason: 'what a killed app keeps',
+              );
+            }
+            release.complete();
+            await work;
+            if (how == 'task removed') return;
+            if (how == 'close') {
+              await expectRestarts(
+                old.row,
+                old.ids,
+                ms: 75000,
+                modes: old.modes,
+              );
+              return;
+            }
+            await settle();
+            final next = how == 'Next';
+            await expectOld(
+              old,
+              row: next ? old.row + 1 : null,
+              ms: next ? 0 : 75000,
+            );
+          });
+        }
+
+        for (final press in ['shuffle', 'repeat']) {
+          for (final fails in [false, true]) {
+            test('A5 $press pressed while a one-song queue resolves belongs '
+                'to it, fails=$fails, $over', () async {
+              final old = await oldQueue(restored: restored, shuffled: false);
+              final release = gate.hold('song-8');
+              final work = outcome(
+                handler.replaceQueue(['song-8'], expandMatchFlows: false),
+              );
+              await gate.entries['song-8']!.future;
+              final pressed = outcome(
+                press == 'shuffle'
+                    ? handler.setShuffleMode(AudioServiceShuffleMode.all)
+                    : handler.setRepeatMode(AudioServiceRepeatMode.all),
+              );
+              await pumpEventQueue();
+              if (fails) gate.fails.add('song-8');
+              release.complete();
+              await work;
+              await pressed;
+              await settle();
+              if (fails) {
+                await expectOld(old);
+              } else {
+                await expectQueue(
+                  0,
+                  ['song-8'],
+                  modes: press == 'shuffle' ? 'all off' : 'off all',
+                  original: press == 'shuffle' ? ['song-8'] : null,
+                );
+              }
+            });
+          }
+        }
+
+        for (final command in ['remove', 'move', 'shuffle']) {
+          test('A3 $command after a new queue failed natively, then Play and '
+              'restart, $over', () async {
+            await oldQueue(restored: restored, shuffled: false);
+            active().failLoadSongId = 'song-8';
+            await outcome(
+              handler.replaceQueue(
+                three,
+                startIndex: 2,
+                expandMatchFlows: false,
+              ),
+            );
+            await settle();
+            await expectQueue(2, three);
+            active().failLoadSongId = null;
+            switch (command) {
+              case 'remove':
+                await handler.removeAt(0);
+              case 'move':
+                await handler.reorderQueue(0, 3);
+              default:
+                await handler.setShuffleMode(AudioServiceShuffleMode.all);
+            }
+            await settle();
+            final row = command == 'shuffle' ? 0 : 1;
+            final modes = command == 'shuffle' ? 'all off' : 'off off';
+            var ids = command == 'remove'
+                ? ['song-7', 'song-8']
+                : ['song-7', 'song-8', 'song-6'];
+            if (command == 'shuffle') {
+              // The order of the other two is random.
+              ids = handler.snapshot.queueSongIds;
+              expect(ids.first, 'song-8');
+              expect(ids, unorderedEquals(three));
+            }
+            final original = command == 'shuffle' ? three : null;
+            await expectQueue(row, ids, modes: modes, original: original);
+            await handler.play();
+            await settle();
+            await expectQueue(row, ids, modes: modes, original: original);
+            expect(active().sourceIds[active().index!], 'song-8');
+            expect(active().position, Duration.zero);
+            await expectRestarts(row, ids, modes: modes);
+          });
+        }
+      }
+
+      test('F4/item 4 a repeat press between the listing and the retry of a '
+          'lock-cached first load survives', () async {
+        await start(
+          ids: const [],
+          count: 9,
+          ios: true,
+          keeps: true,
+          lockCached: true,
+        );
+        await handler.replaceQueue(six, expandMatchFlows: false);
+        await settle();
+        final load = holdLoad(error: StateError('native'));
+        final work = outcome(
+          handler.replaceQueue(incoming, expandMatchFlows: false),
+        );
+        await load.entered.future;
+        final retry = gate.hold('song-6');
+        load.release.complete();
+        await gate.entries['song-6']!.future;
+        await handler.setRepeatMode(AudioServiceRepeatMode.all);
+        retry.complete();
+        await work;
+        await settle();
+        await expectQueue(0, incoming, modes: 'off all');
+      });
+
+      for (final fails in [false, true]) {
+        test('item 6 a lock-cache retry pending when another queue is tapped '
+            'never lists with its modes, fails=$fails', () async {
+          await start(
+            ids: const [],
+            count: 9,
+            ios: true,
+            keeps: true,
+            lockCached: true,
+          );
+          await handler.replaceQueue(six, expandMatchFlows: false);
+          await settle();
+          final seen = <String>{};
+          final watch = handler.playbackState.listen((state) {
+            final ids = handler.snapshot.queueSongIds;
+            seen.add('${state.shuffleMode.name} ${ids.join(',')}');
+          });
+          addTearDown(watch.cancel);
+          final load = holdLoad(error: StateError('native'));
+          final first = outcome(
+            handler.replaceQueue(incoming, expandMatchFlows: false),
+          );
+          await load.entered.future;
+          final retry = gate.hold('song-6');
+          load.release.complete();
+          await gate.entries['song-6']!.future;
+          final second = gate.hold('song-8');
+          const next = ['song-8', 'song-1'];
+          final work = outcome(
+            handler.replaceQueue(
+              next,
+              originalOrder: ['song-1', 'song-8'],
+              expandMatchFlows: false,
+            ),
+          );
+          await pumpEventQueue();
+          retry.complete();
+          await gate.entries['song-8']!.future;
+          await pumpEventQueue();
+          if (fails) gate.fails.add('song-8');
+          second.complete();
+          await first;
+          await work;
+          await settle();
+          expect(
+            seen,
+            isNot(contains('all ${incoming.join(',')}')),
+            reason: "the first queue with the second one's shuffle",
+          );
+          if (fails) {
+            await expectQueue(0, incoming);
+          } else {
+            await expectQueue(
+              0,
+              next,
+              modes: 'all off',
+              original: ['song-1', 'song-8'],
+            );
+          }
+        });
+      }
+
+      test(
+        'a failing far jump over an unplayed queue, then close (pin)',
+        () async {
+          final old = await oldQueue(restored: true);
+          gate.fails.add(old.ids[5]);
+          await handler.playFromIndex(5);
+          await idle();
+          await handler.disposeHandler();
+          expect(
+            await disk(),
+            queued(
+              old.row,
+              old.ids,
+              ms: 75000,
+              modes: old.modes,
+              original: six,
+            ),
+          );
+          await expectRestarts(old.row, old.ids, ms: 75000, modes: old.modes);
+        },
+      );
+
+      test('a second tap during a far jump that then fails (pin)', () async {
+        final old = await oldQueue(restored: false);
+        final release = gate.hold(old.ids[5]);
+        await handler.playFromIndex(5);
+        await gate.entries[old.ids[5]]!.future;
+        gate.fails.add(old.ids[3]);
+        await handler.playFromIndex(3);
+        release.complete();
+        await settle();
+        await expectOld(old);
+      });
+
+      test('a station right after an edit keeps the edit', () async {
+        await start(count: 9);
+        await handler.reorderQueue(5, 1);
+        final ids = handler.snapshot.queueSongIds;
+        await outcome(
+          handler.playRadioStream(
+            stationId: 's',
+            stationName: 'S',
+            streamUrl: 'https://radio.example.invalid/live',
+          ),
+        );
+        await settle();
+        expect(await disk(), queued(0, ids));
+        await expectRestarts(0, ids);
+      });
+
+      for (final how in ['Clear', 'a station']) {
+        test(
+          'a failed new queue, then $how, then the next queue and Next',
+          () async {
+            await oldQueue(restored: false);
+            active().failLoadSongId = 'song-7';
+            await outcome(
+              handler.replaceQueue(
+                incoming,
+                startIndex: 1,
+                expandMatchFlows: false,
+              ),
+            );
+            await settle();
+            active().failLoadSongId = null;
+            if (how == 'Clear') {
+              await handler.clearQueue();
+            } else {
+              await outcome(
+                handler.playRadioStream(
+                  stationId: 's',
+                  stationName: 'S',
+                  streamUrl: 'https://radio.example.invalid/live',
+                ),
+              );
+              await handler.stopRadio();
+            }
+            await idle();
+            const next = ['song-1', 'song-2', 'song-3'];
+            await handler.replaceQueue(next, expandMatchFlows: false);
+            await idle();
+            await handler.skipToNext();
+            await settle();
+            await expectQueue(1, next);
+          },
+        );
+      }
+
+      for (final fails in [false, true]) {
+        test('A1 a far jump fails late while a new queue is coming, the new '
+            'queue fails=$fails', () async {
+          final old = await oldQueue(restored: false);
+          final load = holdLoad(error: StateError('late'));
+          await handler.playFromIndex(5);
+          await load.entered.future;
+          final release = gate.hold('song-6');
+          final work = outcome(
+            handler.replaceQueue(
+              incoming,
+              originalOrder: ['song-7', 'song-6'],
+              expandMatchFlows: false,
+            ),
+          );
+          await pumpEventQueue();
+          load.release.complete();
+          await gate.entries['song-6']!.future;
+          await pumpEventQueue();
+          if (fails) gate.fails.add('song-6');
+          release.complete();
+          await work;
+          await settle();
+          if (!fails) {
+            await expectQueue(
+              0,
+              incoming,
+              modes: 'all off',
+              original: ['song-7', 'song-6'],
+            );
+            return;
+          }
+          await expectOld(old);
+          await handler.play();
+          await settle();
+          expect(active().sourceIds[active().index!], old.ids[old.row]);
+          expect(active().position.inSeconds, 75);
+        });
+
+        test('A1 the restore of the old queue fails while a new queue is '
+            'coming, the new queue fails=$fails', () async {
+          final old = await oldQueue(restored: true);
+          final restore = gate.hold(old.ids[old.row]);
+          final play = outcome(handler.play());
+          await gate.entries[old.ids[old.row]]!.future;
+          final release = gate.hold('song-6');
+          final work = outcome(
+            handler.replaceQueue(
+              incoming,
+              originalOrder: ['song-7', 'song-6'],
+              expandMatchFlows: false,
+            ),
+          );
+          await pumpEventQueue();
+          gate.fails.addAll(old.ids);
+          restore.complete();
+          await play;
+          await gate.entries['song-6']!.future;
+          await pumpEventQueue();
+          if (fails) gate.fails.add('song-6');
+          release.complete();
+          await work;
+          await settle();
+          if (!fails) {
+            await expectQueue(
+              0,
+              incoming,
+              modes: 'all off',
+              original: ['song-7', 'song-6'],
+            );
+            return;
+          }
+          await expectOld(old);
+          gate.fails.clear();
+          await handler.play();
+          await settle();
+          expect(active().sourceIds[active().index!], old.ids[old.row]);
+          expect(active().position.inSeconds, 75);
+        });
+      }
+
+      for (final fails in [false, true]) {
+        test('A1 a restore that no newer command cancels fails while a new '
+            'queue is coming, the new queue fails=$fails', () async {
+          await start(ids: const [], count: 9);
+          await db.playQueueDao.saveQueue(
+            currentIndex: 4,
+            songIds: six,
+            positionMs: 75000,
+          );
+          final restore = gate.hold('song-4');
+          // Android Auto's prepare restores the saved queue outside the lane.
+          final prepare = outcome(handler.prepare());
+          await gate.entries['song-4']!.future;
+          final release = gate.hold('song-6');
+          final work = outcome(
+            handler.replaceQueue(
+              incoming,
+              originalOrder: ['song-7', 'song-6'],
+              expandMatchFlows: false,
+            ),
+          );
+          await pumpEventQueue();
+          gate.fails.addAll(six);
+          restore.complete();
+          await prepare;
+          await gate.entries['song-6']!.future;
+          await pumpEventQueue();
+          final restored = handler
+              .collectPlaybackDiagnostics()['queueRestoreOutcome'];
+          if (fails) gate.fails.add('song-6');
+          release.complete();
+          await work;
+          await settle();
+          if (fails) {
+            expect(
+              await disk(),
+              queued(4, six, ms: 75000),
+              reason: 'saved queue',
+            );
+          } else {
+            await expectQueue(
+              0,
+              incoming,
+              modes: 'all off',
+              original: ['song-7', 'song-6'],
+            );
+          }
+          expect(restored, 'deferred_auth', reason: 'set-up');
+        });
+      }
+
+      test('A2 rows still in flight do not take the modes of an entity Shuffle '
+          'tap', () async {
+        directory = await Directory.systemTemp.createTemp('navis-i1472-');
+        late _HeldRowsDao rows;
+        (handler, _, db) = await createHandler(
+          directory,
+          9,
+          queueWindow: smallWindow,
+          createLibraryDao: (db) => rows = _HeldRowsDao(db),
+          wrapResolver: (base) => gate = _HoldingGate(base),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await db.close();
+          await directory.delete(recursive: true);
+        });
+        rows.holdFor = 'song-0';
+        // An empty queue: adding sets up a queue from these ids.
+        final add = outcome(
+          handler.addToQueue(['song-0'], expandMatchFlows: false),
+        );
+        await rows.entered.future;
+        final work = outcome(
+          handler.replaceQueue(
+            incoming,
+            originalOrder: ['song-7', 'song-6'],
+            expandMatchFlows: false,
+          ),
+        );
+        await pumpEventQueue();
+        rows.release.complete();
+        await add;
+        await work;
+        await settle();
+        await expectQueue(
+          0,
+          incoming,
+          modes: 'all off',
+          original: ['song-7', 'song-6'],
+        );
+      });
+
+      for (final (how, stays) in [
+        ('a failed tap', false),
+        ('Stop', false),
+        ('Stop', true),
+      ]) {
+        test('A4 $how leaves a listed queue whose load is still held silent'
+            '${stays ? ', the player left finished' : ''}', () async {
+          await oldQueue(restored: false, shuffled: false);
+          await handler.play();
+          await idle();
+          final player = active();
+          final load = holdLoad();
+          final work = outcome(
+            handler.replaceQueue(
+              incoming,
+              startIndex: 1,
+              expandMatchFlows: false,
+            ),
+          );
+          await load.entered.future;
+          Future<Object?> command;
+          if (how == 'Stop') {
+            command = outcome(handler.stop());
+          } else {
+            gate.fails.add('song-8');
+            command = outcome(
+              handler.replaceQueue(['song-8'], expandMatchFlows: false),
+            );
+          }
+          await pumpEventQueue();
+
+          /// The source it holds moves on, then finishes.
+          Future<void> moveAndFinish() async {
+            final index = player.index;
+            final state = player.state;
+            if (index != null && player.sourceIds.length > 1) {
+              final to = index + 1 < player.sourceIds.length
+                  ? index + 1
+                  : index - 1;
+              player.index = to;
+              player.emitAutoAdvance(from: index, to: to);
+              player.indexEvents.add(to);
+              player.playbackEvents.add(player.playbackEvent);
+              await pumpEventQueue();
+              // Back to the source it holds: only the events were stale.
+              player.index = index;
+            }
+            player.state = ProcessingState.completed;
+            player.playbackEvents.add(player.playbackEvent);
+            await pumpEventQueue();
+            if (!stays) player.state = state;
+          }
+
+          // The player still holds the old queue.
+          await moveAndFinish();
+          load.release.complete();
+          await work;
+          await command;
+          await settle();
+          await moveAndFinish();
+          await settle();
+          expect(active(), same(player), reason: 'player not rebuilt');
+          expect(player.isPlaying, isFalse);
+          await expectQueue(1, incoming);
+          await handler.play();
+          await settle();
+          expect(player.isPlaying, isTrue);
+          expect(player.sourceIds[player.index!], 'song-7');
+          expect(player.position, Duration.zero);
+          await expectQueue(1, incoming);
+        });
+      }
+
+      test('A6 a station over a restored queue with a save pending keeps its '
+          'place', () async {
+        final old = await oldQueue(restored: true);
+        final retired = old.ids[5];
+        await handler.applySongIdentityAliases({retired: 'song-6'});
+        await db.songIdentityDao.remapSongIdentity(
+          oldSongId: retired,
+          canonicalSongId: 'song-6',
+          matchReason: 'exactMetadata',
+        );
+        await outcome(
+          handler.playRadioStream(
+            stationId: 's',
+            stationName: 'S',
+            streamUrl: 'https://radio.example.invalid/live',
+          ),
+        );
+        await settle();
+        final state = (await db.playQueueDao.getQueueState())!;
+        expect((state.currentIndex, state.positionMs), (old.row, 75000));
+        expect(await saved(), [...old.ids]..[5] = 'song-6');
+      });
+
+      test('A7 closing before the listing saves the old place when the player '
+          'no longer holds the old queue', () async {
+        final old = await oldQueue(restored: false);
+        final moving = gate.hold(old.ids[old.row]);
+        final move = outcome(handler.switchOutput(ControllableAudioPlayer.new));
+        await gate.entries[old.ids[old.row]]!.future;
+        final release = gate.hold('song-6');
+        final work = outcome(
+          handler.replaceQueue(incoming, expandMatchFlows: false),
+        );
+        await pumpEventQueue();
+        expect(active().sourceIds, isEmpty, reason: 'set-up');
+        final close = handler.disposeHandler();
+        await pumpEventQueue();
+        moving.complete();
+        release.complete();
+        await move;
+        await work;
+        await close;
+        expect(
+          await disk(),
+          queued(old.row, old.ids, ms: 75000, modes: old.modes, original: six),
+        );
+      });
+    });
+
     group('pinned guards', () {
       final twelve = [for (var i = 0; i < 12; i++) 'song-$i'];
 
@@ -9998,6 +10915,31 @@ class _HoldingGate extends GatedSourceResolver {
       allowStreaming: allowStreaming,
       transcodeOffset: transcodeOffset,
       fastSeekBridge: fastSeekBridge,
+    );
+  }
+}
+
+/// Holds the first rows read that asks for [holdFor] alone.
+class _HeldRowsDao extends LibraryDao {
+  new(super.attachedDatabase);
+
+  String? holdFor;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<List<SongsTableData>> getSongsByIds(
+    Iterable<String> songIds, {
+    bool includeLocalOnly = true,
+  }) async {
+    if (songIds.length == 1 && songIds.single == holdFor) {
+      holdFor = null;
+      entered.complete();
+      await release.future;
+    }
+    return await super.getSongsByIds(
+      songIds,
+      includeLocalOnly: includeLocalOnly,
     );
   }
 }
