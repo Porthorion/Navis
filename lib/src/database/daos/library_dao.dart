@@ -8,6 +8,8 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/library_recovery_review_table.dart';
+import 'package:navis/src/database/daos/library_sync_dao.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/snapshot_write_guard.dart';
 import 'package:navis/src/api/subsonic_error.dart';
@@ -1930,6 +1932,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       await (update(albumsTable)..where((t) => t.syncedAt.isNull())).write(
         AlbumsTableCompanion(syncedAt: Value(now)),
       );
+      await raiseMaxSongCounts([for (final album in albums) album.id.value]);
     });
   }
 
@@ -2011,6 +2014,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// Keeps `albums.max_song_count` up; call it in the transaction of every
+  /// write that sets `song_count`.
+  Future<void> raiseMaxSongCounts(Iterable<String> albumIds) => customUpdate(
+    'UPDATE albums SET max_song_count = song_count '
+    'WHERE id IN (SELECT value FROM json_each(?)) '
+    'AND song_count > COALESCE(max_song_count, 0)',
+    variables: [Variable<String>(jsonEncode(albumIds.toList()))],
+    updates: {albumsTable},
+  );
+
   Future<void> upsertProvisionalAlbums(
     List<AlbumsTableCompanion> albums, {
     DateTime? snapshotStartedAt,
@@ -2064,6 +2077,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           ),
         );
       }
+      await raiseMaxSongCounts([
+        for (final album in albums)
+          if (album.id.present) album.id.value,
+      ]);
     });
   }
 
@@ -2186,6 +2203,9 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             );
           }
         });
+        await raiseMaxSongCounts([
+          for (final album in albumMetadata) album.id.value,
+        ]);
       }
       final existingRows = await (select(
         songsTable,
@@ -2219,12 +2239,23 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           .map((song) {
             final canonical = song.copyWith(
               serverDeletedAt: const Value(null),
+              catalogAvailability: const Value(null),
               isProvisional: const Value(false),
               isExternal: const Value(false),
             );
             return guard.song(canonical);
           })
           .toList(growable: false);
+      // An album the server just listed songs for is still there, but may be
+      // half way through a retag: its evidence sleeps. An empty one may still
+      // be purged, so its evidence stays awake. Before recording, so that
+      // songs leaving in this same batch wake it.
+      final identity = attachedDatabase.songIdentityDao;
+      await identity.settleAlbumParentMoves([
+        for (final entry in songsByAlbumId.entries)
+          if (entry.value.isNotEmpty) entry.key,
+      ]);
+      await identity.recordParentMoves(currentSongs);
       if (currentSongs.isNotEmpty) {
         await batch((batch) {
           for (final song in currentSongs) {
@@ -2285,20 +2316,26 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         snapshotStartedAt: snapshotStartedAt,
       );
       final externalIds = external.map((row) => row.id.value).toSet();
+      final canonical = [
+        for (final song in songs)
+          if (!externalIds.contains(song.id.value))
+            guard.song(
+              song.copyWith(
+                serverDeletedAt: const Value(null),
+                catalogAvailability: const Value(null),
+                isProvisional: const Value(false),
+                isExternal: const Value(false),
+              ),
+            ),
+      ];
+      await attachedDatabase.songIdentityDao.recordParentMoves(canonical);
       await batch((batch) {
-        for (final song in songs) {
-          if (externalIds.contains(song.id.value)) continue;
-          var canonicalSong = song.copyWith(
-            serverDeletedAt: const Value(null),
-            isProvisional: const Value(false),
-            isExternal: const Value(false),
-          );
-          canonicalSong = guard.song(canonicalSong);
+        for (final song in canonical) {
           batch.insert(
             songsTable,
-            canonicalSong,
+            song,
             onConflict: DoUpdate(
-              (old) => canonicalSong.copyWith(id: const Value.absent()),
+              (old) => song.copyWith(id: const Value.absent()),
               target: [songsTable.id],
             ),
           );
@@ -2425,7 +2462,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  /// Journals a local star or rating write so a concurrent sync run keeps it.
+  /// Journals a star or rating write made here, or a song unlike confirmed by
+  /// the starred check, so a concurrent sync run and a later relink keep it.
   Future<void> recordLocalMutation({
     required String entityType,
     required String entityId,
@@ -2576,10 +2614,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<Set<String>> getStarredIds(
     String type, {
     bool excludeUnavailable = false,
+    bool externalOnly = false,
   }) async {
     final table = _entityTable(type);
     final rows = await customSelect(
       'SELECT id FROM ${table.actualTableName} WHERE starred IS NOT NULL'
+      '${externalOnly ? ' AND is_external = 1' : ''}'
       '${excludeUnavailable ? switch (type) {
               'song' => ' AND server_deleted_at IS NULL',
               _ => ' AND NOT ${_heldForReviewSql(type, table.actualTableName)}',
@@ -2836,6 +2876,19 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       albums: albumRow.read(albumCount) ?? 0,
       songs: songRow.read(songCount) ?? 0,
     );
+  }
+
+  /// Whether any row could be lost to a snapshot taken during a server scan.
+  /// Held and unavailable rows survive every promotion, so they do not count.
+  Future<bool> hasLiveCatalogRows() async {
+    final row = await customSelect(
+      'SELECT EXISTS (SELECT 1 FROM artists WHERE is_provisional = 0) '
+      'OR EXISTS (SELECT 1 FROM albums WHERE is_provisional = 0) '
+      'OR EXISTS (SELECT 1 FROM songs WHERE '
+      '(is_provisional = 0 AND server_deleted_at IS NULL) '
+      "OR catalog_availability = 'pendingRebuild') AS committed",
+    ).getSingle();
+    return row.read<bool>('committed');
   }
 
   Future<List<SongsTableData>> getAllSongs() async {
@@ -3318,8 +3371,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   Future<void> clearLibraryData() async {
     await transaction(() async {
+      final server = await (select(
+        attachedDatabase.serverConfigTable,
+      )..limit(1)).getSingleOrNull();
       // Song deletion cascades to listening history and pending submissions too.
-      // Keep user-owned references while server metadata is re-fetched.
+      // Keep user-owned references while server metadata is re-fetched, and
+      // what waits in Unavailable Items or is hidden but chosen (not listed
+      // there yet, on an app upgrade): the server cannot give that back.
       await customUpdate(
         'DELETE FROM songs WHERE id NOT IN ($_localOnlyDownloadIds) '
         'AND id NOT IN '
@@ -3328,7 +3386,15 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1) '
         'AND id NOT IN (SELECT song_id FROM play_history) '
         'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
-        'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue)',
+        'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
+        'AND id NOT IN (${_openReviewIdsSql('song')}) '
+        // A held album or artist may be listed for what a song carries.
+        'AND id NOT IN (SELECT s.id FROM songs s WHERE '
+        '(s.server_deleted_at IS NOT NULL '
+        'OR s.album_id IN (${_openReviewIdsSql('album')}) '
+        'OR s.artist_id IN (${_openReviewIdsSql('artist')})) '
+        'AND ${LibrarySyncDao.userChosenSongSql('s')})',
+        variables: [Variable<String>(server?.username ?? '')],
         updates: {songsTable},
         updateKind: UpdateKind.delete,
       );
@@ -3340,8 +3406,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         updates: {songGenreIndexTable},
         updateKind: UpdateKind.delete,
       );
+      // A hidden song has nothing to reconfirm and must not be provisional: a
+      // search or a queued stored copy would revive it, and the provisional
+      // clean-up drops a rated one.
       await customUpdate(
-        'UPDATE songs SET is_provisional = 1 '
+        'UPDATE songs SET is_provisional = '
+        '(server_deleted_at IS NULL OR is_external = 1) '
         'WHERE id NOT IN ($_localOnlyDownloadIds)',
         updates: {songsTable},
         updateKind: UpdateKind.update,
@@ -3361,21 +3431,40 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       // but force server-observed parents through the normal metadata upsert.
       await customUpdate(
         'DELETE FROM albums WHERE id NOT IN '
-        '(SELECT album_id FROM songs WHERE album_id IS NOT NULL)',
+        '(SELECT album_id FROM songs WHERE album_id IS NOT NULL) '
+        'AND NOT ${_heldForReviewSql('album', 'albums')}',
         updates: {albumsTable},
         updateKind: UpdateKind.delete,
       );
       await customUpdate(
         'DELETE FROM artists WHERE id NOT IN ( '
         'SELECT artist_id FROM songs WHERE artist_id IS NOT NULL '
-        'UNION SELECT artist_id FROM albums WHERE artist_id IS NOT NULL)',
+        'UNION SELECT artist_id FROM albums WHERE artist_id IS NOT NULL) '
+        'AND NOT ${_heldForReviewSql('artist', 'artists')}',
         updates: {artistsTable},
+        updateKind: UpdateKind.delete,
+      );
+      // The last point that tells a live album from a held one: a closed review
+      // of a live one would hide its next loss (see expireClosedAlbumReviews).
+      await customUpdate(
+        "DELETE FROM library_recovery_review WHERE entity_type = 'album' "
+        "AND disposition NOT IN ('pending', 'keptForLater') "
+        'AND old_id IN (SELECT id FROM albums WHERE is_provisional = 0)',
+        updates: {attachedDatabase.libraryRecoveryReviewTable},
         updateKind: UpdateKind.delete,
       );
       await update(albumsTable)
           .write(const AlbumsTableCompanion(isProvisional: Value(true)));
       await update(artistsTable)
           .write(const ArtistsTableCompanion(isProvisional: Value(true)));
+      await customUpdate(
+        'UPDATE library_recovery_review '
+        'SET evidence_generation = $resetEvidenceGeneration '
+        "WHERE entity_type = 'album' "
+        "AND disposition IN ('pending', 'keptForLater')",
+        updates: {attachedDatabase.libraryRecoveryReviewTable},
+        updateKind: UpdateKind.update,
+      );
     });
   }
 
@@ -3689,6 +3778,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     final retainedUnavailableIds = <String>[];
     const chunkSize = 500;
     for (final chunk in chunked(ids, chunkSize)) {
+      await attachedDatabase.songIdentityDao.recordLeavingSongs(chunk);
       final caches = await (select(
         cachedTracksTable,
       )..where((table) => table.songId.isIn(chunk))).get();
@@ -3776,7 +3866,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         await (select(songsTable)..where(
               (table) =>
                   table.id.isIn(ids) &
-                  (table.starred.isNotNull() | table.userRating.isNotNull()),
+                  (table.starred.isNotNull() |
+                      table.userRating.isBiggerThanValue(0)),
             ))
             .get();
     owned.addAll(metadataRows.map((row) => row.id));
@@ -4772,14 +4863,17 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
     );
   }
 
+  /// SQL: the ids of [type] rows with a review the user has not closed.
+  String _openReviewIdsSql(String type) =>
+      "SELECT old_id FROM library_recovery_review WHERE entity_type = '$type' "
+      "AND disposition IN ('pending', 'keptForLater')";
+
   /// SQL: the provisional [type] row `[alias].id` waits in Unavailable Items
   /// (a pending or kept-for-later review row, #716); a canonical row the
   /// server lists again is never held by a stale review row. Such a row keeps its like while the
   /// server cannot list the old id, and is not shown as a liked tile.
   String _heldForReviewSql(String type, String alias) =>
-      "($alias.is_provisional = 1 AND EXISTS (SELECT 1 FROM library_recovery_review r "
-      "WHERE r.entity_type = '$type' AND r.old_id = $alias.id "
-      "AND r.disposition IN ('pending', 'keptForLater')))";
+      '($alias.is_provisional = 1 AND $alias.id IN (${_openReviewIdsSql(type)}))';
 
   String _likedAlbumPredicate(String albumAlias) {
     // Only explicitly starred albums — liked songs have their own section.

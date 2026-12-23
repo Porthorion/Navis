@@ -14,6 +14,7 @@ import 'package:navis/src/database/tables/external_lyrics_cache_table.dart';
 import 'package:navis/src/database/tables/listenbrainz_feedback_queue_table.dart';
 import 'package:navis/src/database/tables/listenbrainz_weekly_cache_table.dart';
 import 'package:navis/src/database/tables/match_flow_songs_table.dart';
+import 'package:navis/src/database/tables/parent_moves_table.dart';
 import 'package:navis/src/database/tables/play_history_table.dart';
 import 'package:navis/src/database/tables/play_queue_items_table.dart';
 import 'package:navis/src/database/tables/playlist_songs_table.dart';
@@ -63,6 +64,35 @@ class ProvisionalGarbageCollectionResult {
   final int artists;
 }
 
+/// What the server said about an album or artist id. [hasContent]: it lists
+/// songs (an artist: albums). [songIds] are the songs an album lists,
+/// [starredSongIds] those of them that carry a star. For a song id,
+/// [hasContent]: it answers for this id and is not liked.
+typedef MovedParentAnswer = ({
+  bool found,
+  bool hasContent,
+  Set<String> songIds,
+  Set<String> starredSongIds,
+});
+
+/// A liked or rated parent that songs moved away from (`parent_moves`).
+class MovedParent {
+  new({required this.type, required this.oldId});
+
+  /// 'album' or 'artist'.
+  final String type;
+  final String oldId;
+
+  /// The songs on record.
+  final Set<String> songs = <String>{};
+
+  /// Where the evidence says the songs went.
+  final Set<String> recorded = <String>{};
+
+  /// Where the recorded songs are now, with those on each.
+  final Map<String, Set<String>> current = <String, Set<String>>{};
+}
+
 @DriftAccessor(
   tables: [
     ArtistsTable,
@@ -80,11 +110,223 @@ class ProvisionalGarbageCollectionResult {
     ListenBrainzFeedbackQueueTable,
     StarSyncQueueTable,
     ListenBrainzWeeklyCacheTable,
+    ParentMoveTable,
   ],
 )
 class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$SongIdentityDaoMixin {
   new(super.attachedDatabase);
+
+  /// Keeps the old-to-new parent link of [incoming] server songs before their
+  /// rows are rewritten; call it in the same transaction as that write. Only
+  /// parents with something to lose are recorded: liked, a rated album, or one
+  /// with a queued like or rating. Remote catalog parents never are.
+  Future<void> recordParentMoves(Iterable<SongsTableCompanion> incoming) async {
+    final rows = [
+      for (final song in incoming)
+        [
+          song.id.value,
+          song.albumId.present ? song.albumId.value : null,
+          song.artistId.present ? song.artistId.value : null,
+        ],
+    ];
+    if (rows.isEmpty) return;
+    final variables = [Variable<String>(jsonEncode(rows))];
+    final updates = {parentMoveTable};
+    for (final (kind, column) in const [('album', 1), ('artist', 2)]) {
+      final moves =
+          "(SELECT json_extract(value, '\$[0]') AS song_id, "
+          "json_extract(value, '\$[$column]') AS target_id "
+          'FROM json_each(?)) AS m';
+      final old = 's.${kind}_id';
+      // A song already on record moved again, whatever it is leaving now.
+      // CROSS JOIN and the unary + keep the plan on the song_id index; a scan
+      // of the evidence per page takes minutes on a large retag.
+      await customUpdate(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        'SELECT e.parent_type, e.old_id, e.song_id, m.target_id '
+        'FROM $moves CROSS JOIN parent_moves e ON e.song_id = m.song_id '
+        "WHERE +e.parent_type = '$kind' AND m.target_id <> '' "
+        'AND e.target_id <> m.target_id '
+        'ON CONFLICT (parent_type, old_id, song_id) '
+        'DO UPDATE SET target_id = excluded.target_id, '
+        // A song row already on the new target was re-pointed by a remap of
+        // the target; any other song moved on.
+        // A row with no destination yet always wakes.
+        "settled = settled AND parent_moves.target_id <> '' "
+        'AND EXISTS (SELECT 1 FROM songs s '
+        'WHERE s.id = excluded.song_id '
+        'AND s.${kind}_id = excluded.target_id)',
+        variables: variables,
+        updates: updates,
+      );
+      await customUpdate(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        "SELECT '$kind', $old, s.id, m.target_id "
+        'FROM $moves CROSS JOIN songs s ON s.id = m.song_id '
+        "WHERE m.target_id <> '' AND $old <> m.target_id "
+        'AND ${_hasSomethingToLose(kind)} '
+        'ON CONFLICT (parent_type, old_id, song_id) '
+        'DO UPDATE SET target_id = excluded.target_id, settled = 0',
+        variables: variables,
+        updates: updates,
+      );
+      // Back on its old parent: nothing moved.
+      await customUpdate(
+        "DELETE FROM parent_moves WHERE +parent_type = '$kind' "
+        'AND old_id = target_id AND song_id IN '
+        "(SELECT json_extract(value, '\$[0]') FROM json_each(?))",
+        variables: variables,
+        updates: updates,
+      );
+    }
+  }
+
+  /// Whether the `album_id` or `artist_id` of song `s` is a library parent
+  /// that is liked, a rated album, or has a like or rating queued.
+  String _hasSomethingToLose(String kind) {
+    final id = 's.${kind}_id';
+    final rated = kind == 'album' ? ' OR p.user_rating > 0' : '';
+    return "$id NOT LIKE 'ext-%' AND $id NOT LIKE 'remote-%' "
+        'AND NOT EXISTS (SELECT 1 FROM ${kind}s p '
+        'WHERE p.id = $id AND p.is_external = 1) '
+        'AND (EXISTS (SELECT 1 FROM ${kind}s p '
+        'WHERE p.id = $id AND (p.starred IS NOT NULL$rated)) '
+        'OR $id IN (SELECT q.item_id FROM star_sync_queue q '
+        "WHERE q.item_type = '$kind'))";
+  }
+
+  /// Keeps which parents [songIds] belonged to before they leave the library;
+  /// call it in the same transaction, before the rows are deleted or detached.
+  /// Where they went is not known yet (`target_id` empty): such a row sleeps,
+  /// and only counts towards the old album's size until the song turns up.
+  Future<void> recordLeavingSongs(Iterable<String> songIds) async {
+    final variables = [
+      Variable<String>(jsonEncode(songIds.toList(growable: false))),
+    ];
+    for (final kind in const ['album', 'artist']) {
+      await customUpdate(
+        'INSERT INTO parent_moves '
+        '(parent_type, old_id, song_id, target_id, settled) '
+        "SELECT '$kind', s.${kind}_id, s.id, '', 1 "
+        'FROM json_each(?) AS j CROSS JOIN songs s ON s.id = j.value '
+        'WHERE s.${kind}_id IS NOT NULL AND ${_hasSomethingToLose(kind)} '
+        'ON CONFLICT (parent_type, old_id, song_id) DO NOTHING',
+        variables: variables,
+        updates: {parentMoveTable},
+      );
+    }
+  }
+
+  /// Drops the evidence about the old parents [oldIds] of one [parentType].
+  Future<void> forgetParentMoves(
+    String parentType,
+    Iterable<String> oldIds,
+  ) async {
+    await customUpdate(
+      'DELETE FROM parent_moves WHERE parent_type = ? '
+      'AND old_id IN (SELECT value FROM json_each(?))',
+      variables: [
+        Variable<String>(parentType),
+        Variable<String>(jsonEncode(oldIds.toList(growable: false))),
+      ],
+      updates: {parentMoveTable},
+    );
+  }
+
+  /// Puts the evidence about the albums [oldIds] to sleep: they still list
+  /// songs, which may be the rest of a retag not seen whole yet. With [songs],
+  /// only those rows: one added since the server was asked stays awake.
+  Future<void> settleAlbumParentMoves(
+    Iterable<String> oldIds, {
+    Iterable<String>? songs,
+  }) async {
+    await customUpdate(
+      "UPDATE parent_moves SET settled = 1 WHERE parent_type = 'album' "
+      'AND old_id IN (SELECT value FROM json_each(?))'
+      '${songs == null ? '' : ' AND song_id IN (SELECT value FROM json_each(?))'}',
+      variables: [
+        Variable<String>(jsonEncode(oldIds.toList(growable: false))),
+        if (songs != null)
+          Variable<String>(jsonEncode(songs.toList(growable: false))),
+      ],
+      updates: {parentMoveTable},
+    );
+  }
+
+  Future<void> clearParentMoves() => delete(parentMoveTable).go();
+
+  /// Drops evidence whose old parent has nothing left to lose: not liked, not
+  /// a rated album, and no like or rating still queued for it. With [only],
+  /// that parent's alone, without reading the rest of the table.
+  Future<void> pruneParentMoves({MovedParent? only}) async {
+    await customUpdate(
+      'DELETE FROM parent_moves WHERE '
+      '${only == null ? '' : 'parent_type = ? AND old_id = ? AND '}'
+      // One plain list per type: a lookup of both columns at once scans the
+      // whole queue for every row.
+      "NOT (parent_type = 'album' AND old_id IN "
+      "(SELECT item_id FROM star_sync_queue WHERE item_type = 'album')) "
+      "AND NOT (parent_type = 'artist' AND old_id IN "
+      "(SELECT item_id FROM star_sync_queue WHERE item_type = 'artist')) "
+      "AND NOT EXISTS (SELECT 1 FROM albums a WHERE parent_type = 'album' "
+      'AND a.id = old_id '
+      'AND (a.starred IS NOT NULL OR a.user_rating > 0)) '
+      "AND NOT EXISTS (SELECT 1 FROM artists r WHERE parent_type = 'artist' "
+      'AND r.id = old_id AND r.starred IS NOT NULL)',
+      variables: [
+        if (only != null) ...[
+          Variable<String>(only.type),
+          Variable<String>(only.oldId),
+        ],
+      ],
+      updates: {parentMoveTable},
+    );
+  }
+
+  /// The evidence grouped per old parent (or only for [only]), read against
+  /// the `songs` rows as they are now. Parents whose rows are all settled are
+  /// not read: nothing to ask.
+  Future<List<MovedParent>> getMovedParents({MovedParent? only}) async {
+    final rows = await customSelect(
+      'SELECT m.parent_type, m.old_id, m.song_id, m.target_id, '
+      "CASE m.parent_type WHEN 'album' THEN s.album_id "
+      'ELSE s.artist_id END AS parent_id '
+      'FROM parent_moves m LEFT JOIN songs s ON s.id = m.song_id '
+      'WHERE (m.parent_type, m.old_id) IN (SELECT parent_type, old_id '
+      'FROM parent_moves WHERE settled = 0)'
+      '${only == null ? '' : ' AND m.parent_type = ? AND m.old_id = ?'}'
+      // A fixed order: the same parent must read the same way twice.
+      ' ORDER BY m.song_id',
+      variables: [
+        if (only != null) ...[
+          Variable<String>(only.type),
+          Variable<String>(only.oldId),
+        ],
+      ],
+      readsFrom: {parentMoveTable, songsTable},
+    ).get();
+    final parents = <(String, String), MovedParent>{};
+    for (final row in rows) {
+      final type = row.read<String>('parent_type');
+      final oldId = row.read<String>('old_id');
+      final parent = parents[(type, oldId)] ??= MovedParent(
+        type: type,
+        oldId: oldId,
+      );
+      final songId = row.read<String>('song_id');
+      parent.songs.add(songId);
+      final target = row.read<String>('target_id');
+      // No destination: the song counts as not moved.
+      if (target.isEmpty) continue;
+      parent.recorded.add(target);
+      final now = row.readNullable<String>('parent_id');
+      if (now != null && now != oldId) {
+        (parent.current[now] ??= <String>{}).add(songId);
+      }
+    }
+    return parents.values.toList();
+  }
 
   /// Provisional candidates for identity reconciliation.
   ///
@@ -428,6 +670,88 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     ],
   };
 
+  /// Which side's local star and rating writes survive a remap. The canonical
+  /// id's write wins while it is still queued, unless the old id queued a later
+  /// one (on a same-second tie the higher row id is later), or when its journal
+  /// row is newer than anything the old id has. Journal rows are restamped at
+  /// delivery, so a delivered write counts as of its delivery.
+  Future<_AnnotationWrites> _annotationWrites(
+    _IdentityKind kind,
+    String oldId,
+    String canonicalId, {
+    required DateTime? oldStarred,
+    required int? canonicalRating,
+  }) async {
+    final ids = [oldId, canonicalId];
+    final queued = await (select(
+      starSyncQueueTable,
+    )..where((t) => t.itemType.equals(kind.name) & t.itemId.isIn(ids))).get();
+    final journal =
+        await (attachedDatabase.select(
+              attachedDatabase.librarySyncLocalMutationsTable,
+            )..where(
+              (t) => t.entityType.equals(kind.name) & t.entityId.isIn(ids),
+            ))
+            .get();
+    DateTime? latest(Iterable<DateTime?> times) => times.nonNulls.fold(
+      null,
+      (max, time) => max == null || time.isAfter(max) ? time : max,
+    );
+    final keepNew = <String>{};
+    final oldPending = <String, StarSyncQueueTableData>{};
+    for (final operation in const ['star', 'rating']) {
+      StarSyncQueueTableData? queuedFor(String id) => queued
+          .where((row) => row.operation == operation && row.itemId == id)
+          .fold(null, (max, row) {
+            return max == null || _queuedLater(row, max) ? row : max;
+          });
+      final newRow = queuedFor(canonicalId);
+      final oldRow = queuedFor(oldId);
+      final newJournal = latest([
+        for (final row in journal)
+          if (row.operation == operation && row.entityId == canonicalId)
+            row.createdAt,
+      ]);
+      final oldWrite = latest([
+        if (operation == 'star') oldStarred,
+        for (final row in journal)
+          if (row.operation == operation && row.entityId == oldId)
+            row.createdAt,
+        oldRow?.queuedAt,
+      ]);
+      // A carried rating is no more a write than the value it was copied
+      // from, so it does not replace one already on the canonical row.
+      final keepValue =
+          operation == 'rating' &&
+          canonicalRating != null &&
+          oldRow != null &&
+          oldRow.id < 0;
+      final keep =
+          keepValue ||
+          (newRow != null
+              ? oldRow == null || !_queuedLater(oldRow, newRow)
+              : newJournal != null &&
+                    (oldWrite == null || newJournal.isAfter(oldWrite)));
+      if (keep) {
+        keepNew.add(operation);
+      } else if (oldRow != null) {
+        oldPending[operation] = oldRow;
+      }
+    }
+    return _AnnotationWrites(
+      keepNew: keepNew,
+      oldPending: oldPending,
+      oldRatingTime: latest([
+        for (final row in journal)
+          if (row.operation == 'rating' && row.entityId == oldId) row.createdAt,
+      ]),
+    );
+  }
+
+  bool _queuedLater(StarSyncQueueTableData a, StarSyncQueueTableData b) =>
+      a.queuedAt.isAfter(b.queuedAt) ||
+      (a.queuedAt == b.queuedAt && a.id > b.id);
+
   Future<bool> _remapIdentity(
     _IdentityKind kind,
     String oldIdentity,
@@ -493,35 +817,59 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       // the library song has no pending unlike (see the carry below).
       final remoteCopy =
           kind == _IdentityKind.song && !isServerAddressableSongId(oldId);
-      var carryRemoteLike = false;
-      if (remoteCopy) {
-        final pending = await attachedDatabase.starSyncDao.getPendingActions(
-          operation: 'star',
-        );
-        bool has(String id, String action) => pending.any(
-          (row) =>
-              row.itemType == 'song' &&
-              row.itemId == id &&
-              row.action == action,
-        );
-        carryRemoteLike = has(oldId, 'star') && !has(canonicalId, 'unstar');
-        await customUpdate(
-          "DELETE FROM star_sync_queue WHERE item_type = 'song' AND item_id = ?",
-          variables: [Variable<String>(oldId)],
-          updates: {starSyncQueueTable},
-        );
-      } else {
-        await customUpdate(
-          'UPDATE star_sync_queue SET item_id = ? WHERE item_type = ? AND item_id = ?',
-          variables: [
-            Variable<String>(canonicalId),
-            Variable<String>(kind.name),
-            Variable<String>(oldId),
-          ],
-          updates: {starSyncQueueTable},
-          updateKind: UpdateKind.update,
-        );
+      // A stored 0 is "unrated" (Navidrome albums), the same as null.
+      int? storedRating(QueryRow? row) {
+        final value = kind.hasRating
+            ? row?.readNullable<int>('user_rating')
+            : null;
+        return value == 0 ? null : value;
       }
+
+      final canonicalRating = storedRating(canonical);
+      // Read before the rows move, while the two sides can still be told apart.
+      final writes = remoteCopy
+          ? const _AnnotationWrites()
+          : await _annotationWrites(
+              kind,
+              oldId,
+              canonicalId,
+              oldStarred: old?.readNullable<DateTime>('starred'),
+              canonicalRating: canonicalRating,
+            );
+      final starSync = attachedDatabase.starSyncDao;
+      DateTime? remoteLikedAt;
+      if (remoteCopy) {
+        final pending = await starSync.getPendingActions(operation: 'star');
+        StarSyncQueueTableData? find(String id, String action) => pending
+            .where(
+              (row) =>
+                  row.itemType == 'song' &&
+                  row.itemId == id &&
+                  row.action == action,
+            )
+            .firstOrNull;
+        if (find(canonicalId, 'unstar') == null) {
+          remoteLikedAt = find(oldId, 'star')?.queuedAt;
+        }
+      } else {
+        // Re-inserted, not renamed: a send still in flight for the old id
+        // acknowledges the old row id and must not delete the moved action.
+        // The winner replaces the canonical row, so one stays per field.
+        for (final row in writes.oldPending.values) {
+          await starSync.queueAction(
+            itemId: canonicalId,
+            itemType: kind.name,
+            operation: row.operation,
+            action: row.action,
+            queuedAt: row.queuedAt,
+            carried: row.id < 0,
+          );
+        }
+      }
+      await (delete(starSyncQueueTable)..where(
+            (t) => t.itemType.equals(kind.name) & t.itemId.equals(oldId),
+          ))
+          .go();
       await customUpdate(
         'UPDATE OR IGNORE starred_absence_candidates SET entity_id = ? '
         'WHERE entity_type = ? AND entity_id = ?',
@@ -549,38 +897,73 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         updateKind: UpdateKind.update,
       );
 
-      // An explicit canonical annotation wins; otherwise carry the old local value.
+      // A newer local write on the canonical id wins, then a pending one on the
+      // old id (removals included). Otherwise an explicit canonical annotation
+      // wins over the old local value.
+      final pendingStar = writes.oldPending['star'];
+      final unlike = pendingStar?.action == 'unstar';
       final starred =
-          canonical.readNullable<DateTime>('starred') == null &&
-              (!remoteCopy || carryRemoteLike)
-          ? old?.readNullable<DateTime>('starred')
+          !unlike &&
+              !writes.keepNew.contains('star') &&
+              canonical.readNullable<DateTime>('starred') == null &&
+              (!remoteCopy || remoteLikedAt != null)
+          ? old?.readNullable<DateTime>('starred') ?? pendingStar?.queuedAt
           : null;
-      final rating =
-          kind.hasRating && canonical.readNullable<int>('user_rating') == null
-          ? old?.readNullable<int>('user_rating')
+      // '0' is a pending removal; the column stores it as NULL.
+      final pendingRating = int.tryParse(
+        writes.oldPending['rating']?.action ?? '',
+      );
+      final carriedRating =
+          pendingRating == null &&
+              !writes.keepNew.contains('rating') &&
+              canonicalRating == null
+          ? storedRating(old)
           : null;
-      if (starred != null || rating != null) {
+      final rating = pendingRating == null
+          ? carriedRating
+          : (pendingRating == 0 ? null : pendingRating);
+      final setStarred = starred != null || unlike;
+      final setRating = rating != null || pendingRating != null;
+      if (setStarred || setRating) {
         await customUpdate(
           'UPDATE ${table.actualTableName} SET '
-          '${[if (starred != null) 'starred = ?', if (rating != null) 'user_rating = ?'].join(', ')} WHERE id = ?',
+          '${[if (setStarred) 'starred = ?', if (setRating) 'user_rating = ?'].join(', ')} WHERE id = ?',
           variables: [
-            if (starred != null) Variable<DateTime>(starred),
-            if (rating != null) Variable<int>(rating),
+            if (setStarred) Variable<DateTime>(starred),
+            if (setRating) Variable<int>(rating),
             Variable<String>(canonicalId),
           ],
           updates: {table},
           updateKind: UpdateKind.update,
         );
       }
-      // An unsent remote like is queued for the library song even when the
-      // copy's own flag was already cleared.
-      if (starred != null ||
-          (carryRemoteLike &&
-              canonical.readNullable<DateTime>('starred') == null)) {
-        await attachedDatabase.starSyncDao.queueStarAction(
+      // Queued so a later server value cannot overwrite it, at the old side's
+      // own time: the epoch marks a rating no user write is known for.
+      if (carriedRating != null && !remoteCopy) {
+        await starSync.queueAction(
           itemId: canonicalId,
           itemType: kind.name,
+          operation: 'rating',
+          action: '$carriedRating',
+          queuedAt:
+              writes.oldRatingTime ?? DateTime.fromMillisecondsSinceEpoch(0),
+          carried: true,
+        );
+      }
+      // An unsent remote like is a user write: it is queued for the library
+      // song even when the copy's own flag was already cleared.
+      final likedAt = starred ?? remoteLikedAt;
+      if (likedAt != null &&
+          (remoteCopy
+              ? canonical.readNullable<DateTime>('starred') == null
+              : pendingStar == null)) {
+        await starSync.queueAction(
+          itemId: canonicalId,
+          itemType: kind.name,
+          operation: 'star',
           action: 'star',
+          queuedAt: likedAt,
+          carried: !remoteCopy,
         );
       }
       await into(entityIdentityAliasTable).insert(
@@ -606,6 +989,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         ),
       );
       await afterAlias?.call();
+      await forgetParentMoves(kind.name, [oldId]);
       // The item resolved: its pending review row has nothing left to decide.
       await customUpdate(
         "DELETE FROM library_recovery_review WHERE entity_type = ? "
@@ -630,6 +1014,38 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
         DELETE FROM songs
         WHERE is_provisional = 1
           AND starred IS NULL
+          -- A song waiting in Unavailable Items stays while the user may still
+          -- decide: kept for later, or rated. After a library reset, a rated
+          -- song of a held album or artist, or a hidden one, has no review of
+          -- its own until the next full check. The lists are not correlated: a
+          -- correlated look-up costs songs x reviews.
+          AND id NOT IN (
+            SELECT old_id FROM library_recovery_review
+            WHERE entity_type = 'song' AND disposition = 'keptForLater'
+          )
+          AND NOT (
+            COALESCE(user_rating, 0) > 0 AND is_external = 0 AND (
+              id IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'song' AND disposition = 'pending'
+              )
+              OR (server_deleted_at IS NOT NULL AND id NOT IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'song'
+              ))
+              -- COALESCE: a NULL parent would make NOT (...) NULL.
+              OR COALESCE(album_id, '') IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'album'
+                  AND disposition IN ('pending', 'keptForLater')
+              )
+              OR COALESCE(artist_id, '') IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'artist'
+                  AND disposition IN ('pending', 'keptForLater')
+              )
+            )
+          )
           AND NOT EXISTS (
             SELECT 1 FROM cached_tracks c WHERE c.song_id = songs.id
           )
@@ -691,6 +1107,19 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           AND starred IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM songs s WHERE s.album_id = albums.id
+          )
+          -- A rated album waiting in Unavailable Items keeps its rating.
+          AND NOT EXISTS (
+            SELECT 1 FROM library_recovery_review r
+            WHERE r.entity_type = 'album' AND r.old_id = albums.id
+              AND r.disposition IN ('pending', 'keptForLater')
+              AND albums.user_rating > 0 AND albums.is_external = 0
+          )
+          -- A queued action waits here to follow the album to a new id.
+          AND NOT (
+            albums.is_external = 0 AND albums.id IN (
+              SELECT item_id FROM star_sync_queue WHERE item_type = 'album'
+            )
           );
         ''',
         updates: <TableInfo<Table, Object?>>{albumsTable},
@@ -793,6 +1222,23 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       winner.toCompanion(false).copyWith(songId: Value(canonicalSongId)),
     );
   }
+}
+
+class _AnnotationWrites {
+  const new({
+    this.keepNew = const {},
+    this.oldPending = const {},
+    this.oldRatingTime,
+  });
+
+  /// Operations (`star`, `rating`) where the canonical id's write wins.
+  final Set<String> keepNew;
+
+  /// Queued actions of the old id that still have to apply, by operation.
+  final Map<String, StarSyncQueueTableData> oldPending;
+
+  /// When the old id's rating was last written by the user, if known.
+  final DateTime? oldRatingTime;
 }
 
 class _CacheChoice {

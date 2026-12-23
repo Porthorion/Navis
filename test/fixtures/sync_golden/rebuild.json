@@ -19,7 +19,7 @@
         "name": "Mbid Artist",
         "artist_mbid": "mb-artist-1",
         "is_provisional": 0,
-        "starred": 0
+        "starred": 1
       },
       {
         "id": "ar-plain",
@@ -72,7 +72,7 @@
         "artist_id": "ar-plain",
         "release_mbid": null,
         "is_provisional": 0,
-        "starred": 0,
+        "starred": 1,
         "user_rating": null
       }
     ],
@@ -140,7 +140,7 @@
         "recording_mbid": "mb-rec-1",
         "is_provisional": 0,
         "server_deleted": 0,
-        "starred": 0,
+        "starred": 1,
         "user_rating": null
       },
       {
@@ -263,7 +263,7 @@
         "name": "Mbid Artist",
         "artist_mbid": "mb-artist-1",
         "is_provisional": 0,
-        "starred": 0
+        "starred": 1
       },
       {
         "id": "ar-plain",
@@ -334,7 +334,7 @@
         "artist_id": "ar-plain",
         "release_mbid": null,
         "is_provisional": 1,
-        "starred": 0,
+        "starred": 1,
         "user_rating": null
       },
       {
@@ -411,7 +411,7 @@
         "recording_mbid": "mb-rec-1",
         "is_provisional": 0,
         "server_deleted": 0,
-        "starred": 0,
+        "starred": 1,
         "user_rating": null
       },
       {
@@ -572,7 +572,18 @@
         "disposition": "pending"
       }
     ],
-    "starActions": [],
+    "starActions": [
+      {
+        "item_id": "ar-mb2",
+        "item_type": "artist",
+        "action": "star"
+      },
+      {
+        "item_id": "s-mb2-1",
+        "item_type": "song",
+        "action": "star"
+      }
+    ],
     "cachedTracks": [
       {
         "song_id": "s-gone-1",

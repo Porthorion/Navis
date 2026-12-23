@@ -5474,6 +5474,98 @@ SET group_listening_enabled = 1,
     expect(saved.map((entry) => entry.song.id), ['b', 'a']);
     expect(saved.map((entry) => entry.originalOrder), [1, 0]);
   }, skip: !sqliteAvailable);
+
+  // 1.5 stays at schema 122: these are added when missing, not by a version
+  // step, because 123 and up mean other things in 1.6.
+  group('122 parent moves without a version step', () {
+    Future<File> fixture({required int userVersion}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_pm_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement(
+        'INSERT INTO albums (id, name, starred, user_rating, song_count) '
+        "VALUES ('a', 'A', 1, 4, 7), ('n', 'N', NULL, NULL, NULL)",
+      );
+      await seed.customStatement(
+        'INSERT INTO star_sync_queue '
+        '(item_id, item_type, action, operation, queued_at) '
+        "VALUES ('a', 'album', 'star', 'star', 1)",
+      );
+      await seed.customStatement('DROP TABLE parent_moves');
+      await seed.customStatement(
+        'ALTER TABLE albums DROP COLUMN max_song_count',
+      );
+      await seed.customStatement('PRAGMA user_version = $userVersion');
+      await seed.close();
+      return file;
+    }
+
+    Future<List<int?>> maxCounts(NavisDatabase db) async => [
+      for (final row
+          in await db
+              .customSelect(
+                'SELECT max_song_count AS n FROM albums ORDER BY id',
+              )
+              .get())
+        row.read<int?>('n'),
+    ];
+
+    Future<void> expectAdditions(NavisDatabase db) async {
+      expect(await db.select(db.parentMoveTable).get(), isEmpty);
+      expect(
+        await db
+            .customSelect(
+              'SELECT 1 FROM sqlite_master '
+              "WHERE type = 'index' AND name LIKE 'idx_parent_moves_%'",
+            )
+            .get(),
+        hasLength(2),
+      );
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        122,
+      );
+      expect(NavisDatabase.currentSchemaVersion, 122);
+    }
+
+    // 121 runs onUpgrade, which creates the indexes before beforeOpen does.
+    for (final userVersion in [122, 121]) {
+      test('a $userVersion database gains them once and keeps data', () async {
+        final file = await fixture(userVersion: userVersion);
+        var db = createTestDatabase(file: file);
+        await expectAdditions(db);
+        final album = (await db.libraryDao.getAlbumById('a'))!;
+        expect(album.starred, isNotNull);
+        expect(album.userRating, 4);
+        expect(await maxCounts(db), [7, null]);
+        expect(await db.starSyncDao.getPendingActions(), hasLength(1));
+        await db.customStatement(
+          "UPDATE albums SET max_song_count = 9 WHERE id = 'a'",
+        );
+        await db.customStatement(
+          'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+          "VALUES ('album', 'a', 's', 'b')",
+        );
+        await db.close();
+
+        db = createTestDatabase(file: file);
+        addTearDown(db.close);
+        expect(await maxCounts(db), [9, null]);
+        final move = (await db.select(db.parentMoveTable).get()).single;
+        expect(move.settled, isFalse);
+      });
+    }
+
+    test('a fresh install has them', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(await maxCounts(db), isEmpty);
+      await expectAdditions(db);
+    });
+  }, skip: !sqliteAvailable);
 }
 
 /// Reads the retired Listen Together columns straight from SQLite; the app no

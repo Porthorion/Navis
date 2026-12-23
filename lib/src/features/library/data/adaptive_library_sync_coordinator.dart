@@ -1604,8 +1604,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         SyncEndpoint.album,
       },
       LibrarySyncPlanKind.targetedHydration => switch (request.target.kind) {
+        // Artist, album and song: an unlike of one is checked before it
+        // clears.
         LibrarySyncTargetKind.starred => const <SyncEndpoint>{
           SyncEndpoint.starred,
+          SyncEndpoint.artist,
+          SyncEndpoint.album,
+          SyncEndpoint.song,
         },
         LibrarySyncTargetKind.playlistHeaders => const <SyncEndpoint>{
           SyncEndpoint.playlists,

@@ -198,6 +198,48 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
+    version: '1.5.5',
+    entries: [
+      ChangelogEntry(
+        'Liked and rated songs that disappear from their album are now listed in Unavailable Items after the next full library check.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs that were moved or removed from an album usually no longer stay behind when the server still reports the old song count. In some libraries this takes until after the next server scan, or up to two Repair Library runs.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked and rated items waiting in Unavailable Items are no longer lost when an app update or a library reset rebuilds your library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked songs that get a new ID on the server now keep their like until Navis finds the new copy.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A library check no longer fails when a new or changed album belongs to an artist that was still waiting to be checked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When a library check finds that a rated album is gone from the server, its rating moves to the album that replaced it, or the album waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like or rating waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
     version: '1.5.4',
     summary:
         'Navis 1.5.4 adds a Downloaded page in the Library, finds artists by '

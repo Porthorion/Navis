@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -12,6 +13,8 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/library_recovery_review_table.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -49,15 +52,21 @@ class SyncNetworkDeferredException implements Exception {
 }
 
 class _AlbumFetchResult {
-  const new({this.album, this.transient = false});
+  const new({this.album, this.shortAlbum, this.transient = false});
 
   final Album? album;
+
+  /// Listed songs of an answer shorter or longer than its `songCount`: staged,
+  /// but the album stays pending, so none of its other songs are removed. A
+  /// short one that is believed completes it once every album was asked.
+  final Album? shortAlbum;
   final bool transient;
 }
 
 typedef _AlbumBatchFetchResult = ({
   List<Album> albums,
   List<String> pendingAlbumIds,
+  List<Album> shortAlbums,
 });
 
 /// Version 3 counts the albums each page added to the candidate; version 2
@@ -129,6 +138,7 @@ abstract class LibrarySyncApi {
   Future<List<Artist>> getArtists();
   Future<Artist> getArtist(String id, {int? maxResponseBytes});
   Future<Album> getAlbum(String id, {int? maxResponseBytes});
+  Future<Song> getSong(String id);
   Future<Playlist> getPlaylist(String id, {int? maxResponseBytes}) {
     throw UnsupportedError('Targeted playlist hydration is unsupported.');
   }
@@ -273,6 +283,11 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
       );
 
   @override
+  Future<Song> getSong(String id) => _withCancelToken(
+    (api, cancelToken) => api.getSong(id, cancelToken: cancelToken),
+  );
+
+  @override
   Future<Playlist> getPlaylist(String id, {int? maxResponseBytes}) =>
       _withCancelToken(
         (api, cancelToken) => api.getPlaylist(
@@ -367,6 +382,21 @@ const _libraryIndexesUnsupportedAtCapabilityKey = 'libraryIndexesUnsupportedAt';
 const _libraryHealthCheckedAtCapabilityKey = 'libraryHealthCheckedAt';
 const _libraryFreshnessCapabilityKey = 'libraryFreshness';
 const _libraryIncompleteAlbumEvidenceKey = 'libraryIncompleteAlbumEvidence';
+
+/// Album id to song-id hash of each short `getAlbum` answer in the last
+/// promoted snapshot, or, after [_indexAnswerPrefix], of what a whole search3
+/// index listed for an album that then answered in full.
+const _libraryShortAlbumAnswersKey = 'libraryShortAlbumAnswers';
+
+/// Such an entry is never equal to an answer's hash, so it confirms none.
+const _indexAnswerPrefix = 'index:';
+// ponytail: caps the capabilities JSON; past it, short albums still heal
+// through a finished search3 index and partly listed ones are asked again.
+const _maxShortAlbumAnswers = 2000;
+
+String _songIdsHash(Set<String> ids) =>
+    sha1.convert(utf8.encode(jsonEncode(ids.toList()..sort()))).toString();
+
 const _librarySyncFailureDiagnosticsCapabilityKey =
     'librarySyncFailureDiagnostics';
 const _librarySyncFailureRecordedAtCapabilityKey =
@@ -391,9 +421,10 @@ const _libraryScanUnreadableStreakCapabilityKey = 'libraryScanUnreadableStreak';
 /// candidate may only resume while the server is still at that token.
 const _libraryCandidateScanTokenCapabilityKey = 'libraryCandidateScanToken';
 
-/// Stored as the candidate token when its collection read a running scan. It
-/// is not an ISO timestamp and never null, so no later read (real token or
-/// tokenless idle) matches it and the candidate cannot resume.
+/// Stored as the candidate token when its collection read a running scan, or
+/// once a run believed a short album answer in it. It is not an ISO timestamp
+/// and never null, so no later read (real token or tokenless idle) matches it
+/// and the candidate cannot resume.
 const _candidateCollectedMidScanToken = 'scanning';
 
 /// `failureCategory` of a scan-triggered run whose promotion waits because
@@ -858,9 +889,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       operation: (state, metrics) async {
         final evidence = await _pendingAlbumEvidence([normalizedId]);
         final config = await _serverConfigRepository.getActiveServer();
-        final classified = _readIncompleteAlbumEvidence(
-          config?.capabilitiesJson,
-        )..remove(normalizedId);
+        final classified = _readAlbumEvidence(config?.capabilitiesJson)
+          ..remove(normalizedId);
         await _writeIncompleteAlbumEvidence(classified, metrics);
         try {
           final startedAt = state.startedAt!;
@@ -891,6 +921,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               preserveExternalTree ? detail.copyWith(isExternal: true) : detail,
               requestedId: normalizedId,
             );
+          }
+          if (!isExternalDetail) {
+            await _dropShortAlbumAnswers([normalizedId], metrics);
           }
           final externalReferences = isExternalDetail
               ? <Song>[]
@@ -1686,6 +1719,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
     try {
       _ensureBackgroundWorkAllowed();
+      await _database.librarySyncDao.dropRecoveredSongEntries(serverConfig.id!);
       if (pendingHydrationCount > 0 &&
           verificationContinuation &&
           pendingArtistVerificationCount == 0) {
@@ -1725,6 +1759,21 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           onProgress: onProgress,
         );
       }
+
+      // A promotion reconciles parents from its own complete snapshot and
+      // leaves the evidence for a later incremental run.
+      if (state.mode != LibrarySyncMode.forceFull) {
+        await _relinkMovedParents(serverConfig.id!, metrics);
+      }
+
+      // Only a published catalog comparison shows what the server holds, so
+      // only it may say a hidden song has no new copy.
+      await _database.librarySyncDao.listHiddenChosenSongs(
+        serverId: serverConfig.id!,
+        owner: serverConfig.username,
+        published: state.catalogPublishedThisRun,
+        listedByServer: metrics.listedSongIds,
+      );
 
       // Songs were written or promoted: rebuild the derived genre index now
       // so the first Genres page read does not pay for it. Readers repair it
@@ -1984,6 +2033,274 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
   }
 
+  /// A check started closer to the deadline than this can run into it and end
+  /// the whole run as `timeBudget`.
+  static const _minCheckTimeLeft = Duration(seconds: 5);
+
+  /// Whether the run's budget still allows [checks] detail requests for a
+  /// [type]; asking past it would stop the whole run.
+  bool _canCheckParent(String type, int checks) {
+    final scope = SyncRequestScope.current;
+    if (scope == null) return true;
+    final endpoint = switch (type) {
+      'album' => 'getAlbum',
+      'song' => 'getSong',
+      _ => 'getArtist',
+    };
+    final bytes = scope.maxTotalBytes;
+    if (scope.stopped != null ||
+        !scope.canRequest() ||
+        scope.timeLeft < _minCheckTimeLeft ||
+        !scope.allowedEndpoints.contains(endpoint) ||
+        (bytes != null && scope.byteCount >= bytes)) {
+      return false;
+    }
+    final used = math.max(
+      scope.requestCount,
+      scope.logicalRequests.values.fold(0, (a, b) => a + b),
+    );
+    // One request slot stays free for the transport's retry, which would
+    // otherwise stop the run.
+    return scope.maxRequests - used > checks &&
+        (type != 'album' || scope.remainingAlbumHydrations >= checks);
+  }
+
+  /// Asks whether an album, artist or song id is still on the server, for one
+  /// pass.
+  /// `ask` answers null when this run cannot tell; `halted` says that nothing
+  /// else will answer either.
+  ({
+    Future<MovedParentAnswer?> Function(String type, String id) ask,
+    bool Function() halted,
+  })
+  _parentAsker(_SyncRunMetrics metrics) {
+    var halted = false;
+    Future<MovedParentAnswer?> ask(String type, String id) async {
+      if (halted || !_canCheckParent(type, 1)) return null;
+      try {
+        if (type == 'album') {
+          final album = await _request(
+            () => _api.getAlbum(id),
+            metrics: metrics,
+            endpoint: 'getAlbum',
+          );
+          return (
+            found: true,
+            hasContent: album.songs.isNotEmpty,
+            songIds: {for (final song in album.songs) song.id},
+            starredSongIds: {
+              for (final song in album.songs)
+                if (song.starred != null) song.id,
+            },
+          );
+        }
+        if (type == 'song') {
+          final song = await _request(
+            () => _api.getSong(id),
+            metrics: metrics,
+            endpoint: 'getSong',
+          );
+          return (
+            found: true,
+            // Answers for this id and is not liked.
+            hasContent: song.id == id && song.starred == null,
+            songIds: const <String>{},
+            starredSongIds: const <String>{},
+          );
+        }
+        final artist = await _request(
+          () => _api.getArtist(id),
+          metrics: metrics,
+          endpoint: 'getArtist',
+        );
+        return (
+          found: true,
+          hasContent: artist.albums.isNotEmpty,
+          songIds: const <String>{},
+          starredSongIds: const <String>{},
+        );
+      } on SubsonicNotFoundException {
+        return (
+          found: false,
+          hasContent: false,
+          songIds: const <String>{},
+          starredSongIds: const <String>{},
+        );
+      } on Object catch (error) {
+        // A scope stop cancels the run's requests too; only a user cancel
+        // ends the sync, and it can surface as a connection error.
+        final stopped = SyncRequestScope.current?.stopped != null;
+        if (!stopped) {
+          if (error is SyncCancelledException) rethrow;
+          _checkCancelled();
+        }
+        // Without a connection nothing else will answer either. A stopped
+        // scope needs no flag: _canCheckParent refuses it.
+        halted =
+            error is SubsonicConnectionException || _isFatalEntityError(error);
+        AppLogger.debug('$type $id could not be checked: $error');
+        return null;
+      }
+    }
+
+    return (ask: ask, halted: () => halted);
+  }
+
+  Future<void> _relinkMovedParents(
+    int serverId,
+    _SyncRunMetrics metrics,
+  ) async {
+    try {
+      await EntityIdentityReconciler(_database).relinkMovedParents(
+        serverId: serverId,
+        canStart: (type) => _canCheckParent(type, 2),
+        ask: _parentAsker(metrics).ask,
+      );
+    } on SyncCancelledException {
+      rethrow;
+    } on Object catch (error) {
+      // The evidence stays for the next run.
+      AppLogger.warning('Moved album/artist relink postponed: $error');
+    }
+  }
+
+  /// An album, artist or song the server has moved to a new id is as absent
+  /// from the starred list as an unliked one. So before a second absence clears
+  /// such a like, something has to answer for it: an album or artist id still
+  /// lists content, a song is listed by its album without a star. `present` are
+  /// the ids vouched for that way, `kept` the other ids asked about.
+  Future<
+    ({
+      Map<String, Set<String>> present,
+      Map<String, Set<String>> kept,
+      bool halted,
+    })
+  >
+  _checkAbsentLikes(
+    int serverId,
+    _SyncRunMetrics metrics,
+    Map<String, Map<String, DateTime?>> listed,
+  ) async {
+    // Keeps a run short of its deadline; the rest wait for the next one.
+    const maxChecksPerRun = 20;
+    const maxCheckTime = Duration(seconds: 10);
+    final watch = Stopwatch()..start();
+    // Never null for a type: that would clear its unasked likes.
+    final present = {for (final type in listed.keys) type: <String>{}};
+    final kept = {for (final type in listed.keys) type: <String>{}};
+    final asker = _parentAsker(metrics);
+    final liked = {
+      for (final type in present.keys)
+        type: await _database.libraryDao.getStarredIds(
+          type,
+          excludeUnavailable: true,
+        ),
+    };
+    // Needing no answer: a retag cannot move an external id.
+    for (final type in present.keys) {
+      present[type]!.addAll({
+        ...await _database.libraryDao.getStarredIds(type, externalOnly: true),
+        ...liked[type]!.where((id) => isExternalCatalogSource(id: id)),
+      });
+    }
+    // Longest waiting first: an id that was asked about and kept starts over.
+    final candidates = [
+      for (final row
+          in await _database.librarySyncDao.getStarredAbsenceCandidates(
+            serverId,
+          ))
+        if ((liked[row.entityType]?.contains(row.entityId) ?? false) &&
+            !listed[row.entityType]!.containsKey(row.entityId) &&
+            !present[row.entityType]!.contains(row.entityId))
+          row,
+    ];
+    final songAlbums = {
+      for (final song in await _database.libraryDao.getSongsByIds([
+        for (final row in candidates)
+          if (row.entityType == 'song') row.entityId,
+      ]))
+        song.id: song.albumId,
+    };
+    // One album answers for all its songs; a song without one is asked itself.
+    final songGroups = <(String, String), List<String>>{};
+    for (final row in candidates) {
+      if (row.entityType != 'song') continue;
+      final albumId = songAlbums[row.entityId]?.trim() ?? '';
+      songGroups
+          .putIfAbsent(
+            albumId.isEmpty ? ('song', row.entityId) : ('album', albumId),
+            () => [],
+          )
+          .add(row.entityId);
+    }
+    final parents = [
+      for (final row in candidates)
+        if (row.entityType != 'song') (row.entityType, row.entityId),
+    ];
+    final parentTurns = [
+      for (final parent in parents) (parent, null as List<String>?),
+    ];
+    final songTurns = [
+      for (final group in songGroups.entries)
+        (group.key, group.value as List<String>?),
+    ];
+    // Taken in turn, so neither kind can use up the run. The one that has
+    // waited longest starts, or a run with one request would never leave the
+    // other.
+    final (first, second) = candidates.firstOrNull?.entityType == 'song'
+        ? (songTurns, parentTurns)
+        : (parentTurns, songTurns);
+    final queue = [
+      for (var i = 0; i < math.max(first.length, second.length); i++) ...[
+        if (i < first.length) first[i],
+        if (i < second.length) second[i],
+      ],
+    ];
+    var checks = 0;
+    final albumAnswers = <String, MovedParentAnswer?>{};
+    for (final ((type, id), songIds) in queue) {
+      final answered = type == 'album' && albumAnswers.containsKey(id);
+      var answer = albumAnswers[id];
+      if (!answered) {
+        if (checks >= maxChecksPerRun ||
+            watch.elapsed >= maxCheckTime ||
+            asker.halted()) {
+          break;
+        }
+        if (!_canCheckParent(type, 1)) continue;
+        checks++;
+        answer = await asker.ask(type, id);
+        if (type == 'album') albumAnswers[id] = answer;
+      }
+      if (songIds != null) {
+        for (final songId in songIds) {
+          // The album has to list the song itself; other content proves
+          // nothing about it.
+          final unliked = type == 'song'
+              ? answer?.hasContent ?? false
+              : (answer?.songIds.contains(songId) ?? false) &&
+                    !answer!.starredSongIds.contains(songId);
+          (unliked ? present : kept)['song']!.add(songId);
+        }
+        continue;
+      }
+      var clears = answer != null && answer.hasContent;
+      // A track-only performer lists no albums and must still be unlikeable
+      // from another client; an artist Navis has albums for should list some,
+      // and one whose songs just moved away may be waiting to be purged.
+      if (!clears && type == 'artist' && (answer?.found ?? false)) {
+        final moved = await _database.songIdentityDao.getMovedParents(
+          only: MovedParent(type: type, oldId: id),
+        );
+        clears =
+            moved.isEmpty &&
+            (await _database.libraryDao.getAlbumsByArtist(id)).isEmpty;
+      }
+      (clears ? present : kept)[type]!.add(id);
+    }
+    return (present: present, kept: kept, halted: asker.halted());
+  }
+
   Future<void> _syncStarredContentStrict(_SyncRunMetrics metrics) async {
     final snapshotStartedAt = DateTime.now();
     final starred = await _request(
@@ -2008,6 +2325,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final serverId = serverConfig?.id;
 
     await _moveRemoteLikesToLibrary();
+    // Asked outside the transaction, which reads pending and newer local
+    // likes itself.
+    final checked = serverId == null
+        ? null
+        : await _checkAbsentLikes(serverId, metrics, {
+            'album': albumStarredAt,
+            'artist': artistStarredAt,
+            'song': songStarredAt,
+          });
     await _database.transaction(() async {
       final pendingActions = await _database.starSyncDao.getPendingActions();
       final pendingByType = <String, Set<String>>{
@@ -2085,7 +2411,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           type,
           excludeUnavailable: true,
         );
-        final confirmedAbsentIds = await _confirmedStarredAbsences(
+        // Asked and kept: to the back of the queue.
+        final kept = checked?.kept[type];
+        if (serverId != null && kept != null) {
+          await _database.librarySyncDao.clearStarredAbsenceCandidates(
+            serverId: serverId,
+            entityType: type,
+            ids: kept,
+          );
+        }
+        var confirmedAbsentIds = await _confirmedStarredAbsences(
           serverId: serverId,
           entityType: type,
           localIds: absenceCandidateIds,
@@ -2093,13 +2428,45 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           serverIds: starredAt.keys.toSet(),
           protectedIds: pendingByType[type]!,
         );
+        // What the server did not vouch for stays liked.
+        final present = checked?.present[type];
+        if (present != null) {
+          confirmedAbsentIds = confirmedAbsentIds.intersection(present);
+        }
         removed['${type}s'] = confirmedAbsentIds.length;
+        // Read while still liked: the clear below empties this list.
+        final externalIds = type == 'song'
+            ? await _database.libraryDao.getStarredIds(type, externalOnly: true)
+            : const <String>{};
         await _database.libraryDao.batchReconcileStarred(
           type,
           starredAt,
           excludeIds: pendingByType[type]!,
           confirmedAbsentIds: confirmedAbsentIds,
         );
+        // A like that comes back has to be absent twice again.
+        if (serverId != null) {
+          await _database.librarySyncDao.clearStarredAbsenceCandidates(
+            serverId: serverId,
+            entityType: type,
+            ids: confirmedAbsentIds,
+          );
+        }
+        // Journaled like an unlike made here: the old copy of a song that got
+        // this id may still be liked, and its relink must not undo this one.
+        // External songs were not checked and stay as they were.
+        if (type == 'song') {
+          for (final id in confirmedAbsentIds) {
+            if (externalIds.contains(id) || isExternalCatalogSource(id: id)) {
+              continue;
+            }
+            await _database.libraryDao.recordLocalMutation(
+              entityType: type,
+              entityId: id,
+              operation: 'star',
+            );
+          }
+        }
       }
       if (serverId != null && removed.values.any((count) => count > 0)) {
         final after = <String, int>{};
@@ -2126,7 +2493,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // a network failure cannot roll back the annotation snapshot.
     const maxStarredHydrationsPerRun = 5;
     for (final albumId in incompleteAlbumIds.take(maxStarredHydrationsPerRun)) {
-      if (_cancelled) {
+      if (_cancelled ||
+          (checked?.halted ?? false) ||
+          !_canCheckParent('album', 1)) {
         break;
       }
       final result = await _hydrateAlbumWithinRun(albumId);
@@ -2509,11 +2878,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
   }
 
-  Map<String, String> _readIncompleteAlbumEvidence(String? capabilitiesJson) {
-    final raw = _readNavisStringCapability(
-      capabilitiesJson,
-      _libraryIncompleteAlbumEvidenceKey,
-    );
+  Map<String, String> _readAlbumEvidence(
+    String? capabilitiesJson, [
+    String key = _libraryIncompleteAlbumEvidenceKey,
+  ]) {
+    final raw = _readNavisStringCapability(capabilitiesJson, key);
     if (raw == null) return {};
     try {
       final decoded = jsonDecode(raw);
@@ -2527,6 +2896,27 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     } on FormatException {
       return {};
     }
+  }
+
+  /// A full answer ends the run of short ones that
+  /// [_libraryShortAlbumAnswersKey] records.
+  Future<void> _dropShortAlbumAnswers(
+    Iterable<String> albumIds,
+    _SyncRunMetrics metrics,
+  ) async {
+    final config = await _serverConfigRepository.getActiveServer();
+    final answers = _readAlbumEvidence(
+      config?.capabilitiesJson,
+      _libraryShortAlbumAnswersKey,
+    );
+    final before = answers.length;
+    albumIds.forEach(answers.remove);
+    if (answers.length == before) return;
+    await _updateVerificationCapabilities(<String, Object?>{
+      _libraryShortAlbumAnswersKey: answers.isEmpty
+          ? null
+          : jsonEncode(answers),
+    }, metrics);
   }
 
   Future<void> _writeIncompleteAlbumEvidence(
@@ -2589,7 +2979,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     int? catalogGeneration,
   }) async {
     final config = await _serverConfigRepository.getActiveServer();
-    final evidence = _readIncompleteAlbumEvidence(config?.capabilitiesJson);
+    final evidence = _readAlbumEvidence(config?.capabilitiesJson);
     final currentEvidence = await _pendingAlbumEvidence(
       pendingAlbumIds,
       candidateServerId: candidateServerId,
@@ -2776,6 +3166,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             resumableGeneration > persistentState.currentGeneration
         ? resumableGeneration
         : persistentState.currentGeneration + 1;
+    // A held candidate is cleared and collected again: not a resumed one.
+    final resumed = resumableGeneration == catalogGeneration && !held;
     final candidateStartedAt = resumableGeneration == catalogGeneration
         ? persistentState.candidateStartedAt ?? DateTime.now()
         : DateTime.now();
@@ -3021,6 +3413,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       excludedAlbumIds: const <String>{},
       catalogGeneration: catalogGeneration,
       candidateServerId: serverId,
+      resumed: resumed,
       metrics: metrics,
       onProgress: onProgress,
     );
@@ -3038,6 +3431,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                       .carryForwardPendingAlbums(
                         serverId: serverId,
                         generation: catalogGeneration,
+                        excluding: metrics.shortAlbumAnswers.keys,
                       ))
                   .length);
     current = _withMetrics(
@@ -3064,7 +3458,19 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       ),
       id: (row) => row.id,
     )) {
-      staleSongIds.addAll(page.map((row) => row.id));
+      // A song the server still lists anywhere is not gone. Rows a library reset
+      // kept do not count in the large-deletion guard: promotion keeps what the
+      // user owns as unavailable.
+      staleSongIds.addAll(
+        page
+            .where(
+              (row) =>
+                  !metrics.listedSongIds.contains(row.id) &&
+                  row.catalogAvailability !=
+                      CatalogAvailability.pendingRebuild.name,
+            )
+            .map((row) => row.id),
+      );
     }
     if (keepHold &&
         await _holdDiscarded(
@@ -3192,6 +3598,23 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
 
     current = current.copyWith(catalogPublishedThisRun: true);
+    // Only a promoted snapshot may confirm the next one's short answers, and
+    // each replaces the last one's. Short answers go first under the cap.
+    final answers = [
+      for (final MapEntry(:key, :value) in metrics.shortAlbumAnswers.entries)
+        if (value != null) MapEntry(key, value),
+    ];
+    bool fromIndex(MapEntry<String, String> entry) =>
+        entry.value.startsWith(_indexAnswerPrefix);
+    final evidence = [
+      ...answers.where((entry) => !fromIndex(entry)),
+      ...answers.where(fromIndex),
+    ];
+    await _updateVerificationCapabilities(<String, Object?>{
+      _libraryShortAlbumAnswersKey: evidence.isEmpty
+          ? null
+          : jsonEncode(Map.fromEntries(evidence.take(_maxShortAlbumAnswers))),
+    }, metrics);
 
     if (!current.hasBlockingPendingAlbums) {
       await _refreshIndexesCursorAfterFullSync(metrics);
@@ -3521,8 +3944,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             scanAtPromotion.read == _ScanRead.scanning)) {
       // With no committed rows there is nothing to delete, so first setup
       // never waits on a busy or unreadable scan status.
-      final counts = await _database.libraryDao.getCatalogCounts();
-      if (counts.artists + counts.albums + counts.songs == 0) {
+      if (!await _database.libraryDao.hasLiveCatalogRows()) {
         verdict = _ScanVerdict.none;
       }
     }
@@ -3682,6 +4104,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       ),
     );
     onStage(LibrarySyncStage.applyingCandidate);
+    // The older snapshot's answers must not outlive it if the app dies between
+    // the commit below and the write of this run's. Outside the transaction:
+    // reading the server config reads the credential store.
+    await _updateVerificationCapabilities(<String, Object?>{
+      _libraryShortAlbumAnswersKey: null,
+    }, metrics);
     await _database.transaction(() async {
       final beforeCatalog = await _database.libraryDao.getCatalogCounts();
       final candidateNewestRanks = await _database.librarySyncCandidateDao
@@ -3759,18 +4187,22 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             ),
         id: (row) => row.id,
       )) {
-        changedAlbumIds.addAll(page.map((album) => album.id));
-        final knownAlbumIds = {
+        final knownAlbums = {
           for (final row in await _database.libraryDao.getAlbumsByIds(
             page.map((album) => album.id),
           ))
-            row.id,
+            row.id: row,
         };
-        newAlbumIds.addAll(
-          page
-              .map((album) => album.id)
-              .where((id) => !knownAlbumIds.contains(id)),
-        );
+        for (final album in page) {
+          final known = knownAlbums[album.id];
+          if (known == null) newAlbumIds.add(album.id);
+          if (LibraryCatalogDiffAnalyzer.albumChangedBesidesRating(
+            album,
+            known,
+          )) {
+            changedAlbumIds.add(album.id);
+          }
+        }
         await _database.libraryDao.upsertAlbums([
           for (final album in page)
             AlbumsTableCompanion.insert(
@@ -3919,11 +4351,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 ..where((t) => t.id.equals(serverId)))
               .map((row) => row.username)
               .getSingleOrNull();
-      // Stale albums and artists the user liked themselves stay as
-      // bare provisional rows (a subset of what the reconciler's review gate
-      // accepts), so a re-tag can carry the like to the new id instead of
-      // losing it with the row. A liked song alone does not keep its album:
-      // the song is retained and reviewed on its own.
+      await _database.librarySyncDao.expireClosedAlbumReviews(
+        serverId: serverId,
+        generation: generation,
+        staleAlbumIds: staleAlbumIds,
+      );
+      // Stale albums and artists the user liked (or, for albums, rated or has
+      // an action queued on) themselves stay as bare provisional rows (a
+      // subset of what the reconciler's review gate accepts, but for a queued
+      // action), so a re-tag can carry that to the new id instead of losing it
+      // with the row. A liked song alone does not keep its album: the song is
+      // retained and reviewed on its own.
       final preserved = await _database.libraryDao
           .preserveCachedLegacyRowsAsProvisional(
             staleArtistIds: staleArtistIds,
@@ -3954,11 +4392,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         ),
         id: (row) => row.id,
       )) {
+        final unlisted = [
+          for (final song in staleSongs)
+            if (!metrics.listedSongIds.contains(song.id)) song,
+        ];
         final removal = await _database.libraryDao.retainOrRemoveServerSongs(
-          staleSongs,
+          unlisted,
         );
         removedSongCount +=
-            staleSongs.length - removal.retainedUnavailableIds.length;
+            unlisted.length - removal.retainedUnavailableIds.length;
         deferredCacheFiles.addAll(removal.deferredCacheFiles);
         retainedUnavailableCount += removal.retainedUnavailableIds.length;
         retainedForReview.addAll(removal.retainedUnavailableIds);
@@ -4029,6 +4471,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             ],
             newAlbumIds: newAlbumIds,
           );
+      // Every album that stood beside a held one is live again, so "new" is
+      // reliable from here on: drop the marks of a library reset.
+      await _database.customUpdate(
+        'UPDATE library_recovery_review SET evidence_generation = ? '
+        "WHERE server_id = ? AND entity_type = 'album' "
+        'AND evidence_generation = $resetEvidenceGeneration',
+        variables: [Variable<int>(generation), Variable<int>(serverId)],
+        updates: {_database.libraryRecoveryReviewTable},
+      );
       if (entityIdentitySummary.aliases > 0 ||
           entityIdentitySummary.reviewCount > 0) {
         AppLogger.info(
@@ -4586,15 +5037,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }
     if (healthProbe.artistIds.isNotEmpty && samePendingSnapshot) {
       final remaining = orderedArtistIds.sublist(pendingOffset);
-      final prioritizedRemaining = _dedupeArtistIds(<Iterable<String>>[
-        healthProbe.artistIds.toList(growable: false)..sort(),
-        remaining,
-      ]);
-      if (prioritizedRemaining.length == remaining.length) {
-        orderedArtistIds
-          ..removeRange(pendingOffset, orderedArtistIds.length)
-          ..addAll(prioritizedRemaining);
-      }
+      final pending = remaining.toSet();
+      // A new list: the stored pending IDs are fixed-length. Reported artists
+      // that are not pending were verified already.
+      orderedArtistIds = <String>[
+        ...orderedArtistIds.take(pendingOffset),
+        ..._dedupeArtistIds(<Iterable<String>>[
+          healthProbe.artistIds.where(pending.contains).toList()..sort(),
+          remaining,
+        ]),
+      ];
     }
 
     var passLimit = fallbackVerification
@@ -5160,6 +5612,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     Iterable<String>? restrictedAlbumIds,
     int? catalogGeneration,
     int? candidateServerId,
+    bool resumed = false,
     required _SyncRunMetrics metrics,
     LibrarySyncProgressCallback? onProgress,
   }) async {
@@ -5303,6 +5756,25 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         onProgress?.call(current);
       }
 
+      if (batchResult.shortAlbums.isNotEmpty) {
+        // Only candidate fetches return short answers.
+        await _database.librarySyncCandidateDao.replaceSongsForAlbums(
+          serverId: candidateServerId!,
+          generation: catalogGeneration!,
+          keepExisting: true,
+          songsByAlbum: {
+            for (final album in batchResult.shortAlbums)
+              album.id: await _toSongCompanions(
+                album.songs,
+                defaultAlbumId: album.id,
+                validArtistIds: validArtistIds,
+                catalogGeneration: catalogGeneration,
+              ),
+          },
+        );
+        metrics.addDbWriteBatch();
+      }
+
       if (batchResult.albums.isEmpty) {
         return;
       }
@@ -5380,6 +5852,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           )
         : null;
     var bulkIndexCompleted = false;
+    // Filled by the index, so what it listed survives a failure part way.
+    final listedByIndex = <String, Map<String, Song>>{};
+    var indexIsWhole = false;
     if (bulkQuery != null && pendingAlbumIds.isNotEmpty) {
       current = _withMetrics(
         current.copyWith(fastPathActive: true, isHydrating: true),
@@ -5387,8 +5862,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       );
       onProgress?.call(current);
       try {
-        await _hydratePendingSongsWithBulkSearch(
+        indexIsWhole = await _hydratePendingSongsWithBulkSearch(
           query: bulkQuery,
+          importedSongsByAlbum: listedByIndex,
           pendingAlbumIds: pendingAlbumIds,
           expectedSongCounts: expectedSongCounts,
           validArtistIds: validArtistIds,
@@ -5428,21 +5904,75 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       }
     }
 
+    // The albums the index listed only in part.
+    final indexedSongIds = {
+      for (final entry in listedByIndex.entries)
+        entry.key: entry.value.keys.toSet(),
+    };
+    final config = await _serverConfigRepository.getActiveServer();
+    final previousAnswers = _readAlbumEvidence(
+      config?.capabilitiesJson,
+      _libraryShortAlbumAnswersKey,
+    );
+
+    // Albums asked only because the index listed them in part, unchanged and
+    // complete locally: reused after all when the ask brings no usable answer.
+    var askedInPart = const <String>{};
+
     // A server-capped bulk index can omit a stable tail of an otherwise
     // complete library. Reuse locally authoritative tracks only for candidate
     // albums whose complete metadata and song count still match. This keeps
     // later catalog snapshots fast without masking new or changed albums, which
-    // remain on the bounded getAlbum fallback.
+    // remain on the bounded getAlbum fallback. An album a whole index lists only
+    // in part is asked too: a song may have left it under an unchanged count. A
+    // capped or incomplete index says nothing about that, so it asks no more.
     if (candidateMode &&
         bulkIndexCompleted &&
         pendingAlbumIds.isNotEmpty &&
         _activeExecutionPlan!.kind != LibrarySyncPlanKind.fullRepair) {
+      // Partly listed albums to ask: not those that answered in full last time
+      // while the index listed the same songs.
+      final answeredInFull = <String>{};
+      final toAsk = <String>[];
+      if (indexIsWhole) {
+        for (final MapEntry(:key, :value) in indexedSongIds.entries) {
+          previousAnswers[key] == '$_indexAnswerPrefix${_songIdsHash(value)}'
+              ? answeredInFull.add(key)
+              : toAsk.add(key);
+        }
+      }
+      // ponytail: leaves half the album budget to albums that must be asked
+      // anyway, and asks no more than can be remembered; the rest are reused
+      // and keep songs that left them.
+      final inPart = toAsk
+          .take(
+            math.min(
+              (SyncRequestScope.current?.remainingAlbumHydrations ??
+                      toAsk.length * 2) ~/
+                  2,
+              _maxShortAlbumAnswers - answeredInFull.length,
+            ),
+          )
+          .toSet();
+      askedInPart =
+          (await _database.librarySyncCandidateDao.carryForwardPendingAlbums(
+            serverId: candidateServerId,
+            generation: catalogGeneration,
+            only: inPart,
+            dryRun: true,
+          )).toSet();
       final carriedAlbumIds = await _database.librarySyncCandidateDao
           .carryForwardPendingAlbums(
             serverId: candidateServerId,
             generation: catalogGeneration,
             markHydrated: true,
+            excluding: inPart,
           );
+      for (final id in carriedAlbumIds) {
+        if (answeredInFull.contains(id)) {
+          metrics.shortAlbumAnswers[id] = previousAnswers[id];
+        }
+      }
       if (carriedAlbumIds.isNotEmpty) {
         metrics.addDbWriteBatch();
         current = _withMetrics(
@@ -5482,12 +6012,55 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         metrics: metrics,
         candidateServerId: candidateServerId,
         catalogGeneration: catalogGeneration,
+        mayReuse: askedInPart,
+        previousAnswers: previousAnswers,
+        indexedSongIds: indexedSongIds,
+        indexIsWhole: indexIsWhole,
+        resumed: resumed,
       );
 
       await processAlbumBatch(batchResult);
       // Yield to the event loop between write batches so the UI can
       // render frames and respond to user input during long hydrations.
       await Future<void>.delayed(Duration.zero);
+    }
+
+    // A full, short or long answer has an entry; a failed or unusable one none.
+    final unanswered = askedInPart.difference(
+      metrics.shortAlbumAnswers.keys.toSet(),
+    );
+    if (unanswered.isNotEmpty) {
+      final reused = await _database.librarySyncCandidateDao
+          .carryForwardPendingAlbums(
+            serverId: candidateServerId!,
+            generation: catalogGeneration!,
+            markHydrated: true,
+            only: unanswered,
+            // Another album's answer of this run beats the local copy.
+            keepExisting: true,
+          );
+      current = current.copyWith(
+        carriedForwardEntityCount:
+            current.carriedForwardEntityCount + reused.length,
+      );
+    }
+
+    // Believed short answers count only from here, after every album was
+    // asked. The candidate holding one is never resumed: it is first marked
+    // like one collected mid-scan, so however this run ends now, the next one
+    // collects afresh and no resumed run takes the belief over.
+    if (candidateMode && metrics.believedShortAlbumIds.isNotEmpty) {
+      _checkCancelled();
+      await _updateVerificationCapabilities(<String, Object?>{
+        _libraryCandidateScanTokenCapabilityKey:
+            _candidateCollectedMidScanToken,
+      }, metrics);
+      await _database.librarySyncCandidateDao.markAlbumsHydrated(
+        serverId: candidateServerId,
+        generation: catalogGeneration,
+        albumIds: metrics.believedShortAlbumIds,
+      );
+      metrics.addDbWriteBatch();
     }
 
     final remainingPendingIds = candidateMode
@@ -5600,6 +6173,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           metrics: metrics,
           endpoint: 'searchSongsPage',
         );
+        metrics.listedSongIds.addAll(page.songs.map((song) => song.id));
+        for (final song in page.songs) {
+          (metrics.probedSongIds[song.albumId ?? ''] ??= {}).add(song.id);
+        }
         if (page.songs.isEmpty) {
           continue;
         }
@@ -5617,8 +6194,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     return null;
   }
 
-  Future<void> _hydratePendingSongsWithBulkSearch({
+  /// Returns whether the index is whole: it reached an empty page and left no
+  /// pending album out. [importedSongsByAlbum] is left with the songs of the
+  /// pending albums it listed only in part, also when it throws.
+  Future<bool> _hydratePendingSongsWithBulkSearch({
     required String query,
+    required Map<String, Map<String, Song>> importedSongsByAlbum,
     required Set<String> pendingAlbumIds,
     required Map<String, int?> expectedSongCounts,
     required Set<String> validArtistIds,
@@ -5631,9 +6212,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }) async {
     var offset = 0;
     var pageCount = 0;
+    var reachedEnd = false;
     String? lastPageSignature;
     final importedSongCountsByAlbum = <String, int>{};
-    final importedSongsByAlbum = <String, Map<String, Song>>{};
 
     Future<void> markHydrated(Iterable<String> albumIds) async {
       final ids = albumIds.toSet().toList(growable: false);
@@ -5702,8 +6283,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       );
 
       final songs = page.songs;
+      metrics.listedSongIds.addAll(songs.map((song) => song.id));
       await _repairExternalSourceEvidence(songs: songs);
       if (songs.isEmpty) {
+        reachedEnd = true;
         break;
       }
 
@@ -5761,10 +6344,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       await Future<void>.delayed(Duration.zero);
     }
 
-    if (importedSongsByAlbum.isEmpty) {
-      return;
-    }
-
     await reconcileAndMarkHydrated(
       _collectHydratedAlbumIds(
         candidateAlbumIds: pendingAlbumIds,
@@ -5773,6 +6352,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         importedSongCountsByAlbum: importedSongCountsByAlbum,
       ),
     );
+    // Hydrated albums have left both collections.
+    return reachedEnd &&
+        pendingAlbumIds.every(importedSongsByAlbum.containsKey);
   }
 
   List<String> _collectHydratedAlbumIds({
@@ -6176,15 +6758,62 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     String albumId, {
     required _SyncRunMetrics metrics,
     int? maxResponseBytes,
+    bool candidate = false,
+    String? previousAnswer,
+    Set<String>? indexedSongIds,
+    bool indexIsWhole = false,
+    bool resumed = false,
+    bool mayReuse = false,
   }) async {
     metrics.incompleteAlbumIds.remove(albumId);
+    Album? shortAlbum;
     try {
       final album = await _request(
         () => _api.getAlbum(albumId, maxResponseBytes: maxResponseBytes),
         metrics: metrics,
         endpoint: 'getAlbum',
       );
+      metrics.listedSongIds.addAll(album.songs.map((song) => song.id));
+      // A snapshot or repair can use a non-empty answer shorter than its own
+      // songCount, which some servers leave too high after a song leaves.
+      // It replaces the album only when the previous snapshot got the same
+      // songs or this run's whole search3 index lists exactly them, and never
+      // in a resumed run, nor when the index, whole or not, lists a song it
+      // omits. Otherwise, and when an answer is longer than its songCount, it
+      // only adds what it lists.
+      final count = album.songCount;
+      if (candidate && count != null && album.songs.length != count) {
+        final listed = canonicalAlbumSnapshot(
+          album.copyWith(songCount: album.songs.length),
+          requestedId: albumId,
+        );
+        if (listed.songs.isNotEmpty) {
+          metrics.shortAlbumAnswers[albumId] = null;
+          final ids = {for (final song in listed.songs) song.id};
+          final contradicted = [
+            ...?indexedSongIds,
+            ...?metrics.probedSongIds[albumId],
+          ].any((id) => !ids.contains(id));
+          if (album.songs.length < count && !contradicted) {
+            final answer = _songIdsHash(ids);
+            metrics.shortAlbumAnswers[albumId] = answer;
+            if (!resumed &&
+                (answer == previousAnswer ||
+                    indexIsWhole && indexedSongIds?.length == ids.length)) {
+              metrics.believedShortAlbumIds.add(albumId);
+              return _AlbumFetchResult(shortAlbum: listed);
+            }
+          }
+          shortAlbum = listed;
+        }
+      }
       final canonical = canonicalAlbumSnapshot(album, requestedId: albumId);
+      // Asked because the whole index lists only part of it, and full: not
+      // asked again while the index lists the same songs.
+      if (candidate && indexIsWhole && indexedSongIds != null) {
+        metrics.shortAlbumAnswers[albumId] =
+            '$_indexAnswerPrefix${_songIdsHash(indexedSongIds)}';
+      }
       return _AlbumFetchResult(album: canonical);
     } on SyncCancelledException {
       rethrow;
@@ -6207,14 +6836,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         entityId: albumId,
         error: error,
       );
-      if (_isFatalEntityError(error)) {
+      // A lasting denial of one album that was complete without asking must
+      // not fail the run. Authentication errors stay fatal.
+      if (_isFatalEntityError(error) &&
+          !(mayReuse && error is SubsonicForbiddenException)) {
         rethrow;
       }
       if (error is SubsonicIncompleteResponseException) {
         if (!error.isConflictingSnapshot) {
           metrics.incompleteAlbumIds.add(albumId);
         }
-        return const _AlbumFetchResult();
+        return _AlbumFetchResult(shortAlbum: shortAlbum);
       }
       if (_isTransient(error)) {
         return const _AlbumFetchResult(transient: true);
@@ -6230,9 +6862,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required _SyncRunMetrics metrics,
     int? candidateServerId,
     int? catalogGeneration,
+    Set<String> mayReuse = const {},
+    Map<String, String> previousAnswers = const {},
+    Map<String, Set<String>> indexedSongIds = const {},
+    bool indexIsWhole = false,
+    bool resumed = false,
   }) async {
     final albums = <Album>[];
     final pendingAlbumIds = <String>[];
+    final shortAlbums = <Album>[];
     var offset = 0;
     final maxResponseBytes = _meteredResponseBudgetBytes();
 
@@ -6250,7 +6888,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         catalogGeneration: catalogGeneration,
       );
       final config = await _serverConfigRepository.getActiveServer();
-      final classified = _readIncompleteAlbumEvidence(config?.capabilitiesJson)
+      final classified = _readAlbumEvidence(config?.capabilitiesJson)
         ..removeWhere((id, _) => batch.contains(id));
       // Revoke before requests: cancellation or a fatal outcome must not leave
       // an earlier incomplete response exempting this attempt.
@@ -6263,6 +6901,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             albumId,
             metrics: metrics,
             maxResponseBytes: maxResponseBytes,
+            candidate: candidateServerId != null,
+            previousAnswer: previousAnswers[albumId],
+            indexedSongIds: indexedSongIds[albumId],
+            indexIsWhole: indexIsWhole,
+            resumed: resumed,
+            mayReuse: mayReuse.contains(albumId),
           ),
         ),
       );
@@ -6285,7 +6929,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           successCount++;
         } else {
           pendingAlbumIds.add(albumId);
+          if (result.shortAlbum case final short?) shortAlbums.add(short);
         }
+      }
+
+      if (candidateServerId == null) {
+        await _dropShortAlbumAnswers([
+          for (var index = 0; index < results.length; index++)
+            if (results[index].album != null) batch[index],
+        ], metrics);
       }
 
       final avgLatencyMs = successCount == 0
@@ -6299,7 +6951,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       );
     }
 
-    return (albums: albums, pendingAlbumIds: pendingAlbumIds);
+    return (
+      albums: albums,
+      pendingAlbumIds: pendingAlbumIds,
+      shortAlbums: shortAlbums,
+    );
   }
 
   LibrarySyncState _withMetrics(
@@ -6709,6 +7365,20 @@ Future<List<R>> _mapConcurrent<T, R>(
 }
 
 class _SyncRunMetrics {
+  /// What [_libraryShortAlbumAnswersKey] will hold after this run, by album
+  /// id. Null for an answer that is no evidence for the next run (longer than
+  /// its count, or contradicted by the index); its staged songs still keep the
+  /// album out of the final carry-forward.
+  final shortAlbumAnswers = <String, String?>{};
+
+  /// Albums whose short answer this run believes.
+  final believedShortAlbumIds = <String>{};
+
+  /// Song ids the one-song search3 probes listed, by album id.
+  final probedSongIds = <String, Set<String>>{};
+
+  /// Every song id any search3 page or `getAlbum` answer of this run listed.
+  final listedSongIds = <String>{};
   SongIdentityReconciliationSession? identitySession;
   static const _maxFailureDiagnostics = 12;
 

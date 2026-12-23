@@ -56,6 +56,7 @@ import 'package:navis/src/database/tables/library_sync_work_table.dart';
 import 'package:navis/src/database/tables/library_scan_observation_table.dart';
 import 'package:navis/src/database/tables/library_recovery_review_table.dart';
 import 'package:navis/src/database/tables/entity_identity_aliases_table.dart';
+import 'package:navis/src/database/tables/parent_moves_table.dart';
 import 'package:navis/src/database/tables/library_sync_candidate_albums_table.dart';
 import 'package:navis/src/database/tables/library_sync_candidate_artists_table.dart';
 import 'package:navis/src/database/tables/library_sync_candidate_songs_table.dart';
@@ -137,6 +138,7 @@ part 'navis_database.g.dart';
     LibraryScanObservationTable,
     LibraryRecoveryReviewTable,
     EntityIdentityAliasTable,
+    ParentMoveTable,
   ],
   daos: [
     AppSettingsDao,
@@ -316,6 +318,7 @@ class NavisDatabase extends _$NavisDatabase {
       // after a partial run.
       await transaction(() async {
         await _runMigrations(m, from, to);
+        await _ensureParentMoves();
         await _createIndexes();
         await _ensureAppSettingsDefaults();
         // Commit the version with the schema. Drift's own write after this is
@@ -326,6 +329,7 @@ class NavisDatabase extends _$NavisDatabase {
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await customStatement('PRAGMA journal_mode = WAL');
+      await _ensureParentMoves();
       await _createIndexes();
       await _rebaseContainerPaths();
     },
@@ -376,6 +380,32 @@ class NavisDatabase extends _$NavisDatabase {
     await _ensureGroupListeningColumns();
     await _createIndexes();
     await _ensureAppSettingsDefaults();
+  }
+
+  /// Moved album and artist evidence (#1454): one new, empty table, and the
+  /// largest song count of each album, starting at the current one.
+  ///
+  /// Added when missing, not by a schema step: 1.5 stays at 122 because 123 and
+  /// up mean other things in 1.6, and a bump would break the upgrade to it.
+  /// 1.6's 139 to 140 step skips what exists, so both must keep one shape.
+  Future<void> _ensureParentMoves() async {
+    Future<bool> present() async =>
+        await _tableExists('parent_moves') &&
+        await _columnExists('albums', 'max_song_count');
+    if (await present()) return;
+    await transaction(() async {
+      // Writing first takes the writer lock, so a second connection (Android
+      // background sync) waits here and then finds both in place.
+      await customStatement('UPDATE app_settings SET id = id WHERE 0');
+      final migrator = createMigrator();
+      if (!await _tableExists('parent_moves')) {
+        await migrator.createTable(parentMoveTable);
+      }
+      if (!await _columnExists('albums', 'max_song_count')) {
+        await migrator.addColumn(albumsTable, albumsTable.maxSongCount);
+        await customStatement('UPDATE albums SET max_song_count = song_count');
+      }
+    });
   }
 
   Future<void> _resetPreReleaseDatabase(Migrator migrator) async {
@@ -2364,6 +2394,15 @@ FROM scrobble_queue;
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_library_sync_local_mutations_entity '
       'ON library_sync_local_mutations(entity_type, entity_id, created_at);',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_parent_moves_song '
+      'ON parent_moves(song_id);',
+    );
+    // Only the parents with a row awake are ever read.
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_parent_moves_awake '
+      'ON parent_moves(parent_type, old_id) WHERE settled = 0;',
     );
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_starred_absence_candidates_server '

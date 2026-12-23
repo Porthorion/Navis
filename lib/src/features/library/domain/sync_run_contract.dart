@@ -18,6 +18,7 @@ enum SyncEndpoint {
   artists({'getArtists'}),
   artist({'getArtist'}),
   album({'getAlbum'}),
+  song({'getSong'}),
   playlists({'getPlaylists', 'getPlaylist'}),
   starred({'getStarredContent'}),
   bulkSongs({'searchSongsPage'});
