@@ -1665,34 +1665,21 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     required String? owner,
   }) async => (await userChosenIds(entityType, [id], owner: owner)).isNotEmpty;
 
-  /// Unavailable songs the user chose that have no review row and no complete
-  /// permanent download: what [listHiddenChosenSongs] lists.
-  Future<Set<String>> unlistedHiddenChosenSongIds({
-    required int serverId,
-    required String? owner,
-  }) async {
-    final unlisted = await customSelect(
-      'SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
-      "AND catalog_availability = 'confirmedMissing' "
-      'AND id NOT IN (SELECT song_id FROM cached_tracks '
-      "WHERE cache_type = 'permanent' AND download_status = 'complete') "
-      'AND id NOT IN (SELECT old_id FROM library_recovery_review '
-      "WHERE server_id = ? AND entity_type = 'song')",
-      variables: [Variable<int>(serverId)],
-    ).map((row) => row.read<String>('id')).get();
-    return await userChosenSongIds(unlisted, owner: owner);
-  }
-
   /// Lists what a library check hid without listing it: an album
-  /// reconciliation (of this run, or of an older build) keeps a chosen song as
-  /// unavailable and writes no review row, and a promotion skips such a row.
-  /// Also drops missing-song entries, closed and kept ones included, whose song
-  /// is live, or relinked, again, so that a later loss is listed again. Run it
-  /// after every album of a run was read, never per album: a song that moves
-  /// with the same id leaves one album before it enters the other.
+  /// reconciliation (of an earlier run, or of an older build) keeps a chosen
+  /// song as unavailable and writes no review row, and a promotion skips such a
+  /// row. Only after a run that [published] a catalog comparison, and never a
+  /// song in [listedByServer], as the promotion does with its own.
+  ///
+  /// Every run also drops missing-song entries, closed and kept ones included,
+  /// whose song is live, or relinked, again, so that a later loss is listed
+  /// again. Run it after every album of a run was read, never per album: a song
+  /// that moves with the same id leaves one album before it enters the other.
   Future<void> listHiddenChosenSongs({
     required int serverId,
     required String? owner,
+    required bool published,
+    required Set<String> listedByServer,
   }) => transaction(() async {
     await customUpdate(
       'DELETE FROM library_recovery_review WHERE server_id = ? '
@@ -1704,8 +1691,18 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       updates: {libraryRecoveryReviewTable},
       updateKind: UpdateKind.delete,
     );
-    final chosen = await unlistedHiddenChosenSongIds(
-      serverId: serverId,
+    if (!published) return;
+    final unlisted = await customSelect(
+      'SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
+      "AND catalog_availability = 'confirmedMissing' "
+      'AND id NOT IN (SELECT song_id FROM cached_tracks '
+      "WHERE cache_type = 'permanent' AND download_status = 'complete') "
+      'AND id NOT IN (SELECT old_id FROM library_recovery_review '
+      "WHERE server_id = ? AND entity_type = 'song')",
+      variables: [Variable<int>(serverId)],
+    ).map((row) => row.read<String>('id')).get();
+    final chosen = await userChosenSongIds(
+      unlisted.where((id) => !listedByServer.contains(id)),
       owner: owner,
     );
     for (final ids in chunked(chosen.toList(growable: false), 500)) {

@@ -5184,12 +5184,15 @@ void main() {
           await publish([of('a', songs), other], fullRepair);
         }
 
+        /// Songs listed as missing. A full check also lists live rivals for an
+        /// old song as `ambiguousMatch`.
         Future<Map<String, String>> entries() async => {
           for (final row
               in await database
                   .select(database.libraryRecoveryReviewTable)
                   .get())
-            if (row.entityType == 'song') row.oldId: row.disposition,
+            if (row.entityType == 'song' && row.reason == 'missingFromCatalog')
+              row.oldId: row.disposition,
         };
 
         Future<SongsTableData?> row(String id) =>
@@ -5219,6 +5222,9 @@ void main() {
             other,
           ]);
           expect((await row('s1'))!.serverDeletedAt, isNotNull);
+          expect((await row('s1'))!.starred, isNotNull);
+          expect(await entries(), isEmpty);
+          await check(fullRepair);
           expect(await entries(), {'s1': 'pending'});
           await check();
           expect(await entries(), {'s1': 'pending'});
@@ -5253,7 +5259,7 @@ void main() {
             await publish([
               of('a', [s2]),
               other,
-            ]);
+            ], fullRepair);
             expect((await entries()).keys, unorderedEquals(['s1', 's4']));
           },
         );
@@ -5266,23 +5272,35 @@ void main() {
               of('a', [s2]),
               other,
             ], kind);
-            expect(await entries(), {'s1': 'pending'});
+            expect(
+              await entries(),
+              kind == fullRepair ? {'s1': 'pending'} : isEmpty,
+            );
           });
         }
 
-        test('a rated provisional song is listed before it is swept', () async {
-          await seedSongs([song('s1', 'a', rating: 4), s2]);
-          await hide('s1');
-          await database.customStatement(
-            "UPDATE songs SET is_provisional = 1 WHERE id = 's1'",
-          );
-          await publish([
-            of('a', [s2]),
-            other,
-          ]);
-          expect(await row('s1'), isNotNull);
-          expect(await entries(), {'s1': 'pending'});
-        });
+        test(
+          'a rated provisional song is not swept before it is listed',
+          () async {
+            await seedSongs([song('s1', 'a', rating: 4), s2]);
+            await hide('s1');
+            await database.customStatement(
+              "UPDATE songs SET is_provisional = 1 WHERE id = 's1'",
+            );
+            await publish([
+              of('a', [s2]),
+              other,
+            ]);
+            expect((await row('s1'))?.userRating, 4);
+            expect(await entries(), isEmpty);
+            await publish([
+              of('a', [s2]),
+              other,
+            ], fullRepair);
+            expect((await row('s1'))?.userRating, 4);
+            expect(await entries(), {'s1': 'pending'});
+          },
+        );
 
         test('a kept row not yet reconfirmed keeps its entry', () async {
           await seedSongs([song('s1', 'a', rating: 4), s2]);
@@ -5316,7 +5334,7 @@ void main() {
           await publish([
             of('a', [s2]),
             other,
-          ]);
+          ], fullRepair);
           expect(await entries(), isEmpty);
         });
 
@@ -5349,7 +5367,7 @@ void main() {
           await publish([
             of('a', [s2]),
             other,
-          ]);
+          ], fullRepair);
           expect(await entries(), {'s1': 'pending'});
           await publish([
             of('a', [s2]),
@@ -5589,16 +5607,10 @@ void main() {
                 }
 
                 expect(await entries(), isEmpty);
+                api.scanStatus = const ScanStatus(scanning: false, count: 10);
+                await check(fullRepair);
+                expect(await entries(), isEmpty);
                 for (var i = 0; i < n; i++) {
-                  // A full check that publishes nothing leaves the albums the
-                  // interrupted one never read: their old songs are still live.
-                  if (then == 'a full check that publishes nothing' &&
-                      await row('n$i') == null) {
-                    final old = (await row('o$i'))!;
-                    expect(old.serverDeletedAt, isNull, reason: 'o$i');
-                    expect(old.starred, isNotNull, reason: 'o$i');
-                    continue;
-                  }
                   expect((await row('n$i'))?.starred, isNotNull, reason: 'n$i');
                   expect(await row('o$i'), isNull, reason: 'o$i');
                 }
@@ -5631,6 +5643,8 @@ void main() {
               ]),
           ]);
 
+          expect(await entries(), isEmpty);
+          await check(fullRepair);
           expect(await entries(), {'gone': 'pending', 'old': 'pending'});
           expect((await row('old'))?.starred, isNotNull);
           expect((await row('n1'))?.starred, isNull);
@@ -5674,6 +5688,8 @@ void main() {
                 api.albumDetails['a'] = of('a', [s2]);
 
                 await check(kind);
+                expect(await entries(), isEmpty);
+                await check(fullRepair);
 
                 expect(await entries(), isEmpty);
                 expect((await row('n1'))!.starred, isNotNull);
@@ -5698,49 +5714,11 @@ void main() {
 
             await check(kind);
 
-            expect(
-              await entries(),
-              kind == fullRepair ? isEmpty : {'s1': 'pending'},
-            );
+            expect(await entries(), isEmpty);
+            if (kind == incremental) await check(fullRepair);
+            expect(await entries(), isEmpty);
             expect((await row('n1'))!.starred, isNotNull);
           });
-        }
-
-        for (final kind in [incremental, fullRepair]) {
-          test(
-            'a starred-only copy of a library song stays, ${kind.name}',
-            () async {
-              final gone = song('s3', 'a', liked: true);
-              final lib = song('L', 'b', mbid: 'm');
-              await seedSongs([gone, s2]);
-              await publish([
-                of('a', [gone, s2]),
-                of('b', [lib]),
-                of('c', [song('u1', 'c'), song('u2', 'c')]),
-              ], fullRepair);
-              offer([
-                of('a', [s2]),
-                of('b', [lib]),
-                of('c', [
-                  song('u1', 'c'),
-                  song('n1', 'c', liked: true, mbid: 'm'),
-                ]),
-              ]);
-              await engine.syncStarredContent();
-              expect((await row('n1'))!.isProvisional, isTrue);
-
-              await check(kind);
-
-              expect(await row('n1'), isNotNull);
-              expect((await row('L'))!.starred, isNull);
-              expect(
-                await database
-                    .customSelect('SELECT * FROM star_sync_queue')
-                    .get(),
-                isEmpty,
-              );
-            },
-          );
         }
 
         test('two live copies are ambiguous, never guessed', () async {
@@ -5758,7 +5736,7 @@ void main() {
           await engine.hydrateAlbum('b');
           await engine.hydrateAlbum('c');
 
-          await check();
+          await check(fullRepair);
 
           expect(await entries(), {'s1': 'pending'});
           expect((await row('s1'))!.starred, isNotNull);
@@ -5778,7 +5756,7 @@ void main() {
               await publish([
                 of('a', [s2]),
                 other,
-              ]);
+              ], fullRepair);
               await database.customStatement(
                 'UPDATE library_recovery_review SET disposition = ?',
                 [disposition],
@@ -5791,7 +5769,7 @@ void main() {
               await publish([
                 of('a', [s2]),
                 other,
-              ]);
+              ], fullRepair);
               expect(await entries(), {'s1': 'pending'});
             },
           );
@@ -5806,7 +5784,7 @@ void main() {
           await publish([
             of('a', [s2]),
             other,
-          ]);
+          ], fullRepair);
           expect(await entries(), isEmpty);
         });
 
@@ -5833,7 +5811,7 @@ void main() {
             await publish([
               of('a', [s2]),
               other,
-            ]);
+            ], fullRepair);
             expect(await entries(), isEmpty);
           },
         );
@@ -5846,10 +5824,109 @@ void main() {
             await publish([
               of('a', [s2]),
               other,
-            ]);
+            ], fullRepair);
             expect(await entries(), {'s1': disposition});
           });
         }
+
+        // A check has not read the new copy yet: another edition is no proof.
+        for (final unread in ['fails', 'is incomplete', 'is not read']) {
+          test('a new copy whose album $unread moves no like', () async {
+            final old = song('s1', 'a', liked: true, mbid: 'm');
+            final edition = of('c', [
+              song('L', 'c', mbid: 'm'),
+              song('u1', 'c'),
+            ]);
+            final b = of('b', [song('t1', 'b'), song('t2', 'b')]);
+            await seedSongs([old, s2]);
+            await publish([
+              of('a', [old, s2]),
+              b,
+              edition,
+            ], fullRepair);
+            final inB = unread == 'is not read';
+            // In a new album it carries the old album's name, as a retag does.
+            final n1 = inB
+                ? song('n1', 'b', mbid: 'm')
+                : song('n1', 'z', mbid: 'm').copyWith(album: 'N a');
+            offer([
+              of('a', [s2]),
+              if (inB) of('b', [song('t1', 'b'), n1]) else b,
+              edition,
+              if (!inB) of('z', [n1]).copyWith(name: 'N a'),
+            ]);
+            final served = api.albumDetails['z'];
+            if (unread == 'fails') {
+              api.albumErrors['z'] = const SubsonicConnectionException('down');
+            }
+            if (unread == 'is incomplete') {
+              api.albumDetails['z'] = served!.copyWith(songCount: 2);
+            }
+
+            await check();
+
+            expect((await row('L'))!.starred, isNull);
+            expect(await database.starSyncDao.getPendingActions(), isEmpty);
+            expect((await row('s1'))!.starred, isNotNull);
+            expect(await entries(), isEmpty);
+
+            api.albumErrors.clear();
+            if (served != null) api.albumDetails['z'] = served;
+            await check(fullRepair);
+
+            // Two candidates share the recording: listed, never guessed.
+            expect(await entries(), {'s1': 'pending'});
+            expect((await row('s1'))!.starred, isNotNull);
+            expect((await row('L'))!.starred, isNull);
+            expect((await row('n1'))!.starred, isNull);
+          });
+        }
+
+        test('a song that is gone is listed by a full check only', () async {
+          await seedSongs([s1, s2]);
+          await publish([
+            of('a', [s2]),
+            other,
+          ]);
+          expect(await entries(), isEmpty);
+          await reset();
+          await check();
+          expect((await row('s1'))!.starred, isNotNull);
+          expect(await entries(), isEmpty);
+          await check(fullRepair);
+          expect(await entries(), {'s1': 'pending'});
+        });
+
+        // As the promotion does for the songs it retires itself.
+        test('another unread album holds no listing back', () async {
+          final s3 = song('s3', 'a', liked: true);
+          await seedSongs([s1, s2, s3]);
+          await hide('s3');
+          offer([
+            of('a', [s2]),
+            other,
+            of('c', [song('u1', 'c')]),
+          ]);
+          api.albumErrors['c'] = const SubsonicConnectionException('down');
+          final state = await run(fullRepair);
+          expect(state.catalogPublishedThisRun, isTrue);
+          expect(state.pendingHydrationCount, 1);
+          expect(await entries(), {'s1': 'pending', 's3': 'pending'});
+        });
+
+        test('a song an incomplete answer still lists is not listed', () async {
+          await seedSongs([s1, s2]);
+          await hide('s1');
+          offer([
+            of('a', [s2]),
+            other,
+            of('c', [song('u1', 'c')]),
+          ]);
+          api.albumDetails['c'] = of('c', [s1]).copyWith(songCount: 2);
+          final state = await run(fullRepair);
+          expect(state.catalogPublishedThisRun, isTrue);
+          expect(await entries(), isEmpty);
+        });
       });
 
       Future<void> starredSyncs([int count = 3]) async {

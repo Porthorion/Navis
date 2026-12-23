@@ -1759,29 +1759,19 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
-      // The run's own matching misses copies: its session read the old songs
-      // after its first batch, and an earlier run (interrupted, or a playlist
-      // or album hydration) may have brought the new copy in. Match the whole
-      // library before anything is listed. A promotion already did.
-      if (!state.catalogPublishedThisRun &&
-          (await _database.librarySyncDao.unlistedHiddenChosenSongIds(
-            serverId: serverConfig.id!,
-            owner: serverConfig.username,
-          )).isNotEmpty) {
-        await _reconcileLibrarySongs(metrics);
-      }
-
       // A promotion reconciles parents from its own complete snapshot and
       // leaves the evidence for a later incremental run.
       if (state.mode != LibrarySyncMode.forceFull) {
         await _relinkMovedParents(serverConfig.id!, metrics);
       }
 
-      // Before the garbage collection below, which drops a rated provisional
-      // song that has no entry.
+      // Only a published catalog comparison shows what the server holds, so
+      // only it may say a hidden song has no new copy.
       await _database.librarySyncDao.listHiddenChosenSongs(
         serverId: serverConfig.id!,
         owner: serverConfig.username,
+        published: state.catalogPublishedThisRun,
+        listedByServer: metrics.listedSongIds,
       );
 
       // Songs were written or promoted: rebuild the derived genre index now
@@ -4421,13 +4411,21 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // then. Only promotions that kept rows pay for this pass.
       SongIdentityReconciliationSession? lateIdentitySession;
       var lateProvisionalSongs = const <SongsTableData>[];
-      if (preserved.songIds.isNotEmpty || retainedUnavailableCount > 0) {
+      if (preserved.songIds.isNotEmpty ||
+          retainedUnavailableCount > 0 ||
+          provisionalSongs.any((song) => song.serverDeletedAt != null)) {
         final knownProvisionalIds = <String>{
           for (final song in provisionalSongs) song.id,
         };
         lateProvisionalSongs =
             (await _database.songIdentityDao.getProvisionalSongs())
-                .where((song) => !knownProvisionalIds.contains(song.id))
+                // Songs hidden earlier again: a reference row's claim on
+                // its own id took their new copy above.
+                .where(
+                  (song) =>
+                      song.serverDeletedAt != null ||
+                      !knownProvisionalIds.contains(song.id),
+                )
                 .toList(growable: false);
         if (lateProvisionalSongs.isNotEmpty) {
           lateIdentitySession = await SongIdentityReconciler(
@@ -6999,7 +6997,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       return;
     }
     final canonicalSongs = await _database.libraryDao.getSongsByIds(ids);
-    final session = metrics.identitySession ??= await _startIdentitySession();
+    final session = metrics.identitySession ??= await SongIdentityReconciler(
+      _database.songIdentityDao,
+      onBeforeRemap: onBeforeSongIdentityRemap,
+      readActiveSongId: readActiveSongId,
+    ).startSession();
     final before = session.summary;
     await session.reconcile(canonicalSongs);
     // Targeted hydration resolves claims per batch: the album's complete
@@ -7013,42 +7015,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         ids.intersection(sameIdProvisionalSongs).length;
     metrics.ambiguousMatchCount +=
         summary.ambiguousMatchCount - before.ambiguousMatchCount;
-    _logIdentitySummary(summary);
-  }
-
-  /// Offers every live library song, a page at a time, to the songs that are
-  /// hidden or provisional: the same rivals a snapshot would see, so an
-  /// ambiguous copy stays ambiguous. Claims apply once, after the last page.
-  Future<void> _reconcileLibrarySongs(_SyncRunMetrics metrics) async {
-    final session = await _startIdentitySession()
-      ..hiddenOnly = true;
-    await for (final page in _keysetPages(
-      fetch: (afterId) => _database.songIdentityDao.getLibrarySongsPage(
-        afterId: afterId,
-        limit: writeChunkSize,
-      ),
-      id: (song) => song.id,
-    )) {
-      _checkCancelled();
-      _ensureBackgroundWorkAllowed();
-      await session.reconcile(page);
-    }
-    await session.finalize();
-    final summary = session.summary;
-    metrics.canonicalizedSongCount += summary.canonicalizedSongCount;
-    // This pass saw every song the run's own matching saw.
-    metrics.ambiguousMatchCount = summary.ambiguousMatchCount;
-    _logIdentitySummary(summary);
-  }
-
-  Future<SongIdentityReconciliationSession> _startIdentitySession() =>
-      SongIdentityReconciler(
-        _database.songIdentityDao,
-        onBeforeRemap: onBeforeSongIdentityRemap,
-        readActiveSongId: readActiveSongId,
-      ).startSession();
-
-  void _logIdentitySummary(SongIdentityReconciliationSummary summary) {
     if (summary.aliases.isNotEmpty ||
         summary.ambiguousMatchCount > 0 ||
         summary.retainedProvisionalCount > 0) {

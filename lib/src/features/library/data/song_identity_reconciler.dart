@@ -259,9 +259,6 @@ class SongIdentityReconciliationSession {
   var _ambiguous = 0;
   var _restoredLikes = 0;
 
-  /// Keeps live provisional rows as rivals but never remaps them.
-  bool hiddenOnly = false;
-
   SongIdentityReconciliationSummary get summary =>
       SongIdentityReconciliationSummary(
         aliases: List<SongIdentityAlias>.unmodifiable(_aliases),
@@ -344,7 +341,6 @@ class SongIdentityReconciliationSession {
   }
 
   Future<void> _applyDecision(_ClaimDecision decision) async {
-    if (hiddenOnly && decision.provisional.serverDeletedAt == null) return;
     final canonicalSong = decision.canonical;
     if (decision.reason == SongIdentityMatchReason.sameId) {
       await _reconciler._identityDao.markCanonical(canonicalSong.id);

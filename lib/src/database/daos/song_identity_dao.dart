@@ -345,25 +345,6 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     return query.get();
   }
 
-  /// Live library songs after [afterId] in id order: the songs a sync offers
-  /// as new copies of hidden ones.
-  Future<List<SongsTableData>> getLibrarySongsPage({
-    required String afterId,
-    required int limit,
-  }) {
-    final query = select(songsTable)
-      ..where(
-        (table) =>
-            table.id.isBiggerThanValue(afterId) &
-            table.isExternal.equals(false) &
-            table.isProvisional.equals(false) &
-            table.serverDeletedAt.isNull(),
-      )
-      ..orderBy([(table) => OrderingTerm.asc(table.id)])
-      ..limit(limit);
-    return query.get();
-  }
-
   /// External provisional rows among [ids] (remote catalog copies).
   Future<List<SongsTableData>> getExternalProvisionalSongs(
     Iterable<String> ids,
@@ -1035,9 +1016,9 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
           AND starred IS NULL
           -- A song waiting in Unavailable Items stays while the user may still
           -- decide: kept for later, or rated. After a library reset, a rated
-          -- song of a held album or artist has no review of its own until the
-          -- next full check. The lists are not correlated: a correlated
-          -- look-up costs songs x reviews.
+          -- song of a held album or artist, or a hidden one, has no review of
+          -- its own until the next full check. The lists are not correlated: a
+          -- correlated look-up costs songs x reviews.
           AND id NOT IN (
             SELECT old_id FROM library_recovery_review
             WHERE entity_type = 'song' AND disposition = 'keptForLater'
@@ -1048,6 +1029,10 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
                 SELECT old_id FROM library_recovery_review
                 WHERE entity_type = 'song' AND disposition = 'pending'
               )
+              OR (server_deleted_at IS NOT NULL AND id NOT IN (
+                SELECT old_id FROM library_recovery_review
+                WHERE entity_type = 'song'
+              ))
               -- COALESCE: a NULL parent would make NOT (...) NULL.
               OR COALESCE(album_id, '') IN (
                 SELECT old_id FROM library_recovery_review
