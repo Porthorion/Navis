@@ -157,6 +157,20 @@ class _IntegrationsSettingsScreenState
             ),
             const Divider(height: NavisSpace.lg),
             _buildMixMode(context, policy),
+            // Not dimmed by the master switch: Server Mix still works.
+            NavisSwitchListTile(
+              key: const ValueKey<String>(
+                'integrations-same-vibes-from-search',
+              ),
+              contentPadding: EdgeInsets.zero,
+              value: sameVibesFromSearchEnabled(settings.disabledIntegrations),
+              onChanged: (value) => _write(
+                (repository) =>
+                    repository.setSameVibesFromSearch(enabled: value),
+              ),
+              title: Text(l10n.integrationsSameVibesFromSearchTitle),
+              subtitle: Text(l10n.integrationsSameVibesFromSearchSubtitle),
+            ),
             for (final group in _groups)
               ..._buildGroup(
                 context,

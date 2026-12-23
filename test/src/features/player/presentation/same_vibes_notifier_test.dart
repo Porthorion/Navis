@@ -117,6 +117,7 @@ class _ScriptedQueue extends RecordingRecommendationQueue {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) async {
     if (isCurrent != null && !isCurrent()) {
       return const RecommendationQueueResult(<String>[]);
@@ -4961,6 +4962,126 @@ void main() {
         },
       );
     }
+
+    // 1.5 announces a started and a stopped mix (#1035).
+    for (final (name, automatic, end, quiet) in <(String, bool, String, bool)>[
+      ('by a tap, then replaced', true, 'replace', true),
+      ('by a tap, then stopped by hand', true, 'hand', false),
+      ('by hand, then replaced', false, 'replace', false),
+    ]) {
+      test(
+        'a mix started $name ${quiet ? 'says nothing' : 'says so'}',
+        () async {
+          final live = _LiveRig();
+          final notifier = live.container.read(sameVibesProvider.notifier);
+          final quietStops = <bool>[];
+          live.container.listen(sameVibesProvider, (previous, next) {
+            if ((previous?.active ?? false) && !next.active) {
+              quietStops.add(notifier.quietStop);
+            }
+          });
+
+          live.emit(<String>['seed'], 'seed');
+          await notifier.activate('seed', automatic: automatic);
+          expect(live.state.active, isTrue);
+          expect(live.state.pendingSnackbar, automatic ? isNull : isNotNull);
+
+          if (end == 'replace') {
+            live.container
+                .read(regularQueueReplacementEpochProvider.notifier)
+                .bump();
+          } else {
+            notifier.deactivate();
+          }
+          expect(quietStops, [quiet]);
+        },
+      );
+    }
+
+    group('a mix started by a Search tap fails quietly (#1035)', () {
+      for (final (name, rig) in <(String, _LiveRig Function())>[
+        ('nothing found', () => _LiveRig(answers: [const []])),
+        ('an unloadable seed', () => _LiveRig(loadable: false)),
+        (
+          'songs that do not insert',
+          () => _LiveRig(appendInserts: List<bool>.filled(20, false)),
+        ),
+      ]) {
+        test('$name: off, no error, the queue left alone', () async {
+          final live = rig();
+          final notifier = live.container.read(sameVibesProvider.notifier);
+          final quietStops = <bool>[];
+          live.container.listen(sameVibesProvider, (previous, next) {
+            if ((previous?.active ?? false) && !next.active) {
+              quietStops.add(notifier.quietStop);
+            }
+          });
+          await notifier.activate('seed', automatic: true);
+          expect(quietStops, [true], reason: 'no "stopped" notice');
+          expect(live.state.active, isFalse);
+          expect(live.state.error, isNull);
+          expect(live.queue.replaces, 0);
+        });
+      }
+
+      // The lookup takes a while: what the user did meanwhile stays (#1035).
+      for (final (current, automatic) in <(String, bool)>[
+        ('seed', true),
+        ('ArtistA-SongA', true),
+        ('seed', false),
+      ]) {
+        test('a song queued during the lookup, $current playing, '
+            '${automatic ? 'stays' : 'is replaced by hand'}', () async {
+          final gate = Completer<bool>();
+          final live = _LiveRig(seedGates: {'seed': gate});
+          live.emit(<String>['seed'], 'seed');
+          final started = live.notifier.activate('seed', automatic: automatic);
+          await pumpEventQueue();
+          live.emit(<String>['seed', 'ArtistA-SongA'], current);
+          gate.complete(true);
+          await started;
+          final queued = live.queue.queuedSongs.map((song) => song.id);
+          expect(live.queue.retainedSongIds, automatic ? isEmpty : ['seed']);
+          expect(queued, contains('ArtistB-SongB'));
+          expect(queued.contains('ArtistA-SongA'), !automatic);
+        });
+      }
+
+      for (final (name, queued, automatic) in <(String, List<String>, bool)>[
+        ('only the seed', <String>['seed'], true),
+        ('a station', <String>['station'], true),
+        ('an emptied queue', <String>[], true),
+      ]) {
+        // The handler may be ahead of the session's own stop.
+        test('$name by the time the songs arrive', () async {
+          final live = _LiveRig();
+          live.container
+              .read(recommendationSnapshotProvider.notifier)
+              .emitSnapshot(
+                recommendationSnapshot(
+                  queueSongIds: queued,
+                  currentSongId: queued.firstOrNull,
+                  currentIndex: queued.isEmpty ? null : 0,
+                  radioMode: name == 'a station',
+                ),
+              );
+
+          await live.notifier.activate('seed', automatic: automatic);
+
+          final appends = name == 'only the seed';
+          expect(live.state.active, appends);
+          expect(live.queue.queuedSongs.isNotEmpty, appends);
+          expect(live.queue.retainedSongIds, isEmpty);
+        });
+      }
+
+      test('a mix started by hand still reports and restores', () async {
+        final live = _LiveRig(appendInserts: List<bool>.filled(20, false));
+        await live.container.read(sameVibesProvider.notifier).activate('seed');
+        expect(live.state.error, SameVibesError.networkError);
+        expect(live.queue.replaces, 1);
+      });
+    });
 
     test(
       'a seed that cannot be loaded stops the run after the first group',

@@ -3424,6 +3424,18 @@ abstract class AppLocalizations {
   /// **'Lets Instant Mix find similar songs through Last.fm when you choose it under Instant Mix.'**
   String get integrationsFeatureLastFmSameVibesSubtitle;
 
+  /// No description provided for @integrationsSameVibesFromSearchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Same Vibes From Search'**
+  String get integrationsSameVibesFromSearchTitle;
+
+  /// No description provided for @integrationsSameVibesFromSearchSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a song in Search to play it and fill the queue with similar songs.'**
+  String get integrationsSameVibesFromSearchSubtitle;
+
   /// No description provided for @integrationsMixModeTitle.
   ///
   /// In en, this message translates to:

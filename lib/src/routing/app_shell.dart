@@ -890,7 +890,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         _appNoticeController.show(message: msg, level: AppNoticeLevel.error);
         ref.read(sameVibesProvider.notifier).clearError();
       }
-      if ((prev?.active ?? false) && !next.active && next.error == null) {
+      if ((prev?.active ?? false) &&
+          !next.active &&
+          next.error == null &&
+          !ref.read(sameVibesProvider.notifier).quietStop) {
         _appNoticeController.show(message: l10n.nowPlayingSameVibesStopped);
       }
     });

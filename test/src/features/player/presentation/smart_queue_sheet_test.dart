@@ -20,7 +20,7 @@ class _SpyInstantMixNotifier extends InstantMixNotifier {
   InstantMixState build() => const InstantMixState.inactive();
 
   @override
-  Future<void> activate(String seedSongId) async {
+  Future<void> activate(String seedSongId, {bool automatic = false}) async {
     activateCalls.add(seedSongId);
     state = InstantMixState(active: true, seedSongId: seedSongId);
   }
@@ -40,7 +40,7 @@ class _SpySameVibesNotifier extends SameVibesNotifier {
   SameVibesState build() => const SameVibesState.inactive();
 
   @override
-  Future<void> activate(String seedSongId) async {
+  Future<void> activate(String seedSongId, {bool automatic = false}) async {
     activateCalls.add(seedSongId);
     state = SameVibesState(active: true, seedSongId: seedSongId);
   }

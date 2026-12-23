@@ -3826,7 +3826,9 @@ and Subsonic delivery continues independently.
   (`listenbrainz.scrobbling`). `legacyInstantMixEnabled` is no feature's switch
   any more: it is the Instant Mix mode column (`true` is Server Mix), and the
   Same Vibes source is the reserved JSON entry `sameVibes.source.lastfm`
-  (see `docs/features/integrations.md`). Only features without a column live in
+  and similar songs after a Search tap are switched off by the reserved entry
+  `sameVibes.fromSearch.off` (absent means on; see
+  `docs/features/integrations.md`). Only features without a column live in
   the JSON set, and a column-backed key found there is ignored. The migration also turns
   `listenbrainz.feedback` off for an install with a valid token and scrobbling
   off, which keeps the old coupling of feedback to the scrobbling switch; from

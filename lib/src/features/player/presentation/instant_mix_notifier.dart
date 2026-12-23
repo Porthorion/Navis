@@ -87,7 +87,24 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
     return const InstantMixState.inactive();
   }
 
-  Future<void> activate(String seedSongId) async {
+  /// True during the first refill of a mix the app started by itself: a
+  /// failure ends it without an error and leaves the queue alone (#1035).
+  bool _quietStart = false;
+
+  InstantMixState _failed(InstantMixError error) => _quietStart
+      ? const InstantMixState.inactive()
+      : InstantMixState(error: error);
+
+  /// The queue as it is now, when the start only appends to it. A start the
+  /// app made never retains: the queue already is the tapped song, or holds
+  /// what the user did since, and a retain would cancel an edit still running
+  /// and reset repeat and shuffle (#1035). Null for a start by hand.
+  PlaybackSnapshot? _queueToKeep() => _quietStart
+      ? ref.read(audioHandlerProvider)?.snapshot ??
+            ref.read(playerStateProvider)
+      : null;
+
+  Future<void> activate(String seedSongId, {bool automatic = false}) async {
     final normalizedSeedSongId = seedSongId.trim();
     if (normalizedSeedSongId.isEmpty) {
       return;
@@ -103,6 +120,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       seedId: normalizedSeedSongId,
     );
     _session = session;
+    _quietStart = automatic;
     _activationInProgress = true;
     _suppressActivationSeedSnapshot = true;
     state = InstantMixState(active: true, seedSongId: normalizedSeedSongId);
@@ -112,6 +130,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       // A newer activation owns the flag now.
       if (identical(_session, session)) {
         _activationInProgress = false;
+        _quietStart = false;
       }
     }
   }
@@ -129,6 +148,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
     _mixSongIds = null;
     _nextRefillAllowedAt = null;
     _activationInProgress = false;
+    _quietStart = false;
     _suppressActivationSeedSnapshot = false;
     state = const InstantMixState.inactive();
   }
@@ -254,14 +274,14 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
             return;
           }
           ref.read(recommendationSessionProvider.notifier).stop(refillSession);
-          state = const InstantMixState(error: InstantMixError.networkError);
+          state = _failed(InstantMixError.networkError);
         },
       );
     } on Object catch (error, stackTrace) {
       if (!ref.mounted || !_isCurrent(refillSession)) return;
       AppLogger.debug('InstantMix refill failed: $error\n$stackTrace');
       if (isInitial) {
-        state = const InstantMixState(error: InstantMixError.networkError);
+        state = _failed(InstantMixError.networkError);
         _reportFailed(refillSession, InstantMixError.networkError);
         return;
       }
@@ -321,8 +341,8 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
         return;
       }
       if (batch.songs.isEmpty) {
-        state = InstantMixState(
-          error: batch.issue == RecommendationIssue.unsupported
+        state = _failed(
+          batch.issue == RecommendationIssue.unsupported
               ? InstantMixError.unsupported
               : InstantMixError.networkError,
         );
@@ -333,6 +353,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
         );
         return;
       }
+      var songs = batch.songs;
       if (isInitial) {
         // The handler loads the seed from the database when it is neither
         // playing nor queued; a seed it cannot load would clear the queue.
@@ -352,26 +373,39 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
         if (!coordinator.owns(session)) return;
         if (epoch != _refillEpoch) return;
         if (!loadable) {
-          state = const InstantMixState(error: InstantMixError.networkError);
+          state = _failed(InstantMixError.networkError);
           _reportFailed(session, InstantMixError.networkError);
           return;
         }
-        queueChangeAttempted = true;
-        await ref.read(queueProvider.notifier).retainCurrentAsQueue(seedSongId);
+        final kept = _queueToKeep();
+        if (kept == null) {
+          queueChangeAttempted = true;
+          await ref
+              .read(queueProvider.notifier)
+              .retainCurrentAsQueue(seedSongId);
+        } else if (kept.isRadioMode || kept.queueSongIds.isEmpty) {
+          deactivate();
+          return;
+        } else {
+          // Append after what is there, without repeating it.
+          songs = songs
+              .where((s) => !kept.queueSongIds.contains(s.id.trim()))
+              .toList();
+        }
         if (!ref.mounted) return;
         if (!coordinator.owns(session)) return;
         if (epoch != _refillEpoch) return;
       }
-      final queuedCount = await _queueMixSongs(batch.songs, session, epoch);
+      final queuedCount = await _queueMixSongs(songs, session, epoch);
       if (!ref.mounted) return;
       if (!coordinator.owns(session)) return;
       if (epoch != _refillEpoch) return;
       if (queuedCount <= 0) {
-        if (previousQueue != null) {
+        if (queueChangeAttempted && previousQueue != null) {
           await _restorePreviousQueue(previousQueue, session);
         }
         if (isInitial) {
-          state = const InstantMixState(error: InstantMixError.networkError);
+          state = _failed(InstantMixError.networkError);
           _reportFailed(session, InstantMixError.networkError);
         } else {
           _park(session, seedSongId);
@@ -382,14 +416,14 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       _retryTimer?.cancel();
       state = state.copyWith(
         refilling: false,
-        pendingSnackbar: isInitial ? '$queuedCount' : null,
+        pendingSnackbar: isInitial && !_quietStart ? '$queuedCount' : null,
       );
       coordinator.report(session, stage: 'active', insertedCount: queuedCount);
     } on SubsonicNotFoundException {
       if (!ref.mounted || !_isCurrent(session) || epoch != _refillEpoch) {
         return;
       }
-      state = const InstantMixState(error: InstantMixError.unsupported);
+      state = _failed(InstantMixError.unsupported);
       _reportFailed(session, InstantMixError.unsupported);
     } on Object catch (error, stackTrace) {
       if (!ref.mounted || epoch != _refillEpoch) return;
@@ -399,7 +433,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
       AppLogger.debug('InstantMix _doRefill error: $error\n$stackTrace');
       if (!_isCurrent(session)) return;
       if (isInitial) {
-        state = const InstantMixState(error: InstantMixError.networkError);
+        state = _failed(InstantMixError.networkError);
         _reportFailed(session, InstantMixError.networkError);
         return;
       }
@@ -520,6 +554,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
           .appendRecommendationTracks(
             songs,
             expandMatchFlows: false,
+            onlyOntoQueue: _quietStart,
             // The queue checks this after its own awaits, so a refill that
             // timed out meanwhile appends nothing.
             isCurrent: () =>
