@@ -667,6 +667,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'listenbrainz lastfm history listens';
 
   @override
+  String get settingsSearchKeywordsSameVibesFromSearch =>
+      'instant mix similar songs autoplay tap search result queue radio';
+
+  @override
   String get settingsSearchKeywordsSyncMobileData =>
       'stop using mobile data cellular data usage wifi metered battery background';
 
@@ -2678,6 +2682,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get integrationsFeatureLastFmSameVibesSubtitle =>
       'Lets Instant Mix find similar songs through Last.fm when you choose it under Instant Mix.';
+
+  @override
+  String get integrationsSameVibesFromSearchTitle => 'Same Vibes From Search';
+
+  @override
+  String get integrationsSameVibesFromSearchSubtitle =>
+      'Tap a song in Search to play it and fill the queue with similar songs.';
 
   @override
   String get integrationsMixModeTitle => 'Instant Mix';

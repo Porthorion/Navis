@@ -152,6 +152,29 @@ class IntegrationsSettingsScreen extends ConsumerWidget {
               service(IntegrationService.serverLinkedArtwork),
               heading(l10n.integrationsGroupNavis),
               _MixModeRow(policy: policy),
+              // Not dimmed by the master switch: Server Mix still works.
+              SettingsSearchTarget(
+                item: SettingsSearchItem.sameVibesFromSearch,
+                child: NavisSwitchListTile(
+                  key: const ValueKey<String>(
+                    'integrations-same-vibes-from-search',
+                  ),
+                  contentPadding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 16,
+                  ),
+                  value: sameVibesFromSearchEnabled(
+                    settings.disabledIntegrations,
+                  ),
+                  onChanged: (value) => writeIntegrationSetting(
+                    context,
+                    ref,
+                    (repository) =>
+                        repository.setSameVibesFromSearch(enabled: value),
+                  ),
+                  title: Text(l10n.integrationsSameVibesFromSearchTitle),
+                  subtitle: Text(l10n.integrationsSameVibesFromSearchSubtitle),
+                ),
+              ),
               if (updatesAvailable) service(IntegrationService.updates),
               service(IntegrationService.autoEq),
             ]),

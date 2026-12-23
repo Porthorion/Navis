@@ -50,6 +50,8 @@ class QueueReplaceSpy extends QueueController {
     bool expandMatchFlows = true,
     bool notifyMixSessionReset = true,
     List<String>? originalOrder,
-  }) async =>
-      _record(songs.map((s) => s.id).toList(), startIndex, expandMatchFlows);
+  }) async {
+    ref.read(regularQueueReplacementEpochProvider.notifier).bump();
+    _record(songs.map((s) => s.id).toList(), startIndex, expandMatchFlows);
+  }
 }

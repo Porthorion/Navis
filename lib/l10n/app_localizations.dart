@@ -1252,6 +1252,12 @@ abstract class AppLocalizations {
   /// **'listenbrainz lastfm history listens'**
   String get settingsSearchKeywordsScrobbling;
 
+  /// No description provided for @settingsSearchKeywordsSameVibesFromSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'instant mix similar songs autoplay tap search result queue radio'**
+  String get settingsSearchKeywordsSameVibesFromSearch;
+
   /// No description provided for @settingsSearchKeywordsSyncMobileData.
   ///
   /// In en, this message translates to:
@@ -4221,6 +4227,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Lets Instant Mix find similar songs through Last.fm when you choose it under Instant Mix.'**
   String get integrationsFeatureLastFmSameVibesSubtitle;
+
+  /// No description provided for @integrationsSameVibesFromSearchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Same Vibes From Search'**
+  String get integrationsSameVibesFromSearchTitle;
+
+  /// No description provided for @integrationsSameVibesFromSearchSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a song in Search to play it and fill the queue with similar songs.'**
+  String get integrationsSameVibesFromSearchSubtitle;
 
   /// No description provided for @integrationsMixModeTitle.
   ///

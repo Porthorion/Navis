@@ -30,6 +30,7 @@ import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
 import '../../../helpers/queue_replace_spy.dart';
+import '../../../helpers/song_mix_overrides.dart';
 import '../../../helpers/test_database.dart';
 
 const _artist = TopArtistResult(
@@ -291,6 +292,44 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('a tapped song starts a mix from itself (#1035)', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      final log = <String>[];
+      await pump(
+        tester,
+        [_song],
+        api: MockSongMixApi(),
+        overrides: songMixOverrides(log, 's'),
+      );
+      await tester.tap(find.text('Creep'));
+      await tester.pumpAndSettle();
+      expect(queue.lastReplaceIds, <String>['s']);
+      expect(log, <String>['sameVibes:s:true']);
+    });
+
+    for (final (kind, top, label) in <(String, SearchTopResult, String)>[
+      ('album', _album, 'Pablo Honey'),
+      ('artist', _artist, 'Radiohead'),
+    ]) {
+      testWidgets('opening an $kind starts no mix (#1035)', (tester) async {
+        if (!sqliteAvailable) return;
+        final log = <String>[];
+        await pump(
+          tester,
+          [top],
+          routed: true,
+          overrides: songMixOverrides(log, 's'),
+        );
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(opened, isNotEmpty);
+        expect(queue.lastReplaceIds, isNull);
+        expect(log, isEmpty);
+      });
+    }
 
     testWidgets('More opens the existing song menu with Add to Playlist', (
       tester,
