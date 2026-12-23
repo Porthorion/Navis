@@ -48,7 +48,7 @@ class StubLibrarySyncEngine extends LibrarySyncEngine {
 /// A [SyncPlanExecutor] that logs every executed plan and delegates the
 /// result to a handler.
 class StubSyncPlanExecutor implements SyncPlanExecutor {
-  new(this._handler, {this.onObserveScan});
+  new(this._handler, {this.onObserveScan, this.scanRead = TokenlessScan.none});
 
   final Future<LibrarySyncState> Function(
     SyncExecutionPlan plan, {
@@ -64,13 +64,17 @@ class StubSyncPlanExecutor implements SyncPlanExecutor {
   int cancelCalls = 0;
   int observeScanCalls = 0;
 
+  /// What [observeServerScan] answers.
+  TokenlessScan scanRead;
+
   @override
   void cancelSync() => cancelCalls++;
 
   @override
-  Future<void> observeServerScan(int serverId) async {
+  Future<TokenlessScan> observeServerScan(int serverId) async {
     observeScanCalls++;
     await onObserveScan?.call();
+    return scanRead;
   }
 
   @override

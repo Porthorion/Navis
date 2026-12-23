@@ -116,6 +116,10 @@ abstract class LibrarySyncEngine {
   });
 }
 
+/// What one scan-status read says about a server that names no completed scan.
+/// [none] covers a `lastScan`, a running scan and a read that failed.
+enum TokenlessScan { none, idle, unsupported }
+
 /// Executes the immutable plan admitted by the sync coordinator.
 abstract interface class SyncPlanExecutor {
   Future<LibrarySyncState> executeSyncPlan(
@@ -129,7 +133,7 @@ abstract interface class SyncPlanExecutor {
   /// Records [serverId]'s current scan state (one `getScanStatus` request,
   /// outside any run budget). Never throws: offline, unsupported and
   /// authentication failures surface from the run that follows.
-  Future<void> observeServerScan(int serverId);
+  Future<TokenlessScan> observeServerScan(int serverId);
 }
 
 abstract class LibrarySyncApi {
@@ -444,7 +448,9 @@ enum _ScanRead {
   idle,
 }
 
-typedef _ScanObservation = ({String? token, _ScanRead read});
+/// [count] is the scanned item count of an idle read; only servers without a
+/// token are compared on it.
+typedef _ScanObservation = ({String? token, _ScanRead read, int? count});
 
 /// How the scan reads around a collection bear on promoting it.
 enum _ScanVerdict { none, scan, unreadable }
@@ -3149,7 +3155,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         (scanTokenAtCollection.read == _ScanRead.scanning ||
             storedCandidateToken == _candidateCollectedMidScanToken ||
             (scanTokenAtCollection.read == _ScanRead.idle &&
-                storedCandidateToken != scanTokenAtCollection.token))) {
+                (storedCandidateToken != scanTokenAtCollection.token ||
+                    // No token cannot show that the server rescanned, and
+                    // equal album pages can hide renamed song files.
+                    // ponytail: a walk over one run budget restarts each
+                    // time; a per-page song check would let it resume.
+                    (scanTokenAtCollection.token == null &&
+                        persistentState.currentGeneration > 0))))) {
       resumableGeneration = null;
     }
     if (resumableGeneration != null &&
@@ -3735,7 +3747,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           scanInProgress: true,
           supported: true,
         );
-        return (token: null, read: _ScanRead.scanning);
+        return (token: null, read: _ScanRead.scanning, count: null);
       }
       final token = status.lastScan?.toIso8601String();
       await _database.librarySyncDao.recordScanObservation(
@@ -3744,7 +3756,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         supported: true,
         providerScanToken: token,
       );
-      return (token: token, read: _ScanRead.idle);
+      return (token: token, read: _ScanRead.idle, count: status.count);
     } on SubsonicApiException catch (error) {
       // A permanent answer (Subsonic code 0/40/50/70, HTTP 404/501) with no
       // token ever stored reads as an unsupported endpoint; anything else,
@@ -3753,10 +3765,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       if (const {0, 40, 50, 70, 404, 501}.contains(error.code)) {
         return await _missingScanEndpoint(serverId);
       }
-      return (token: null, read: _ScanRead.unreadable);
+      return (token: null, read: _ScanRead.unreadable, count: null);
     } on SubsonicException catch (error) {
       AppLogger.warning('Scan status unavailable: $error');
-      return (token: null, read: _ScanRead.unreadable);
+      return (token: null, read: _ScanRead.unreadable, count: null);
     }
   }
 
@@ -3764,36 +3776,43 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   /// until a token has been stored, unreadable afterwards.
   Future<_ScanObservation> _missingScanEndpoint(int serverId) async {
     if (await _scanEndpointWasSupported(serverId)) {
-      return (token: null, read: _ScanRead.unreadable);
+      return (token: null, read: _ScanRead.unreadable, count: null);
     }
     await _database.librarySyncDao.recordScanObservation(
       serverId: serverId,
       scanInProgress: false,
       supported: false,
     );
-    return (token: null, read: _ScanRead.unsupported);
+    return (token: null, read: _ScanRead.unsupported, count: null);
   }
 
   @override
-  Future<void> observeServerScan(int serverId) async {
+  Future<TokenlessScan> observeServerScan(int serverId) async {
     // A cancelled previous run leaves the API client refusing requests until
     // the next run begins; an idle engine can safely clear that flag.
     if (_activeRuns == 0) _api.beginRun();
     try {
-      await _recordScanObservation(
+      final observation = await _recordScanObservation(
         serverId: serverId,
         metrics: _SyncRunMetrics(),
       );
+      if (observation.read == _ScanRead.unsupported) {
+        return TokenlessScan.unsupported;
+      }
+      if (observation.read == _ScanRead.idle && observation.token == null) {
+        return TokenlessScan.idle;
+      }
     } on Object catch (error) {
       AppLogger.warning('Scan observation skipped: $error');
     }
+    return TokenlessScan.none;
   }
 
   /// Whether a scan around the collection makes its completeness evidence
   /// untrustworthy, in rule order: both sides unsupported never blocks; a scan
   /// running on either side invalidates; an unreadable or half-unsupported
-  /// pair is unknown; two idle reads invalidate only on a changed token
-  /// (tokenless servers compare null with null).
+  /// pair is unknown; two idle reads invalidate on a changed token, and
+  /// without one on a changed item count.
   _ScanVerdict _scanVerdict(
     _ScanObservation atCollection,
     _ScanObservation atPromotion,
@@ -3808,7 +3827,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         reads.contains(_ScanRead.unsupported)) {
       return _ScanVerdict.unreadable;
     }
-    return atCollection.token != atPromotion.token
+    final countChanged =
+        atCollection.token == null &&
+        atCollection.count != null &&
+        atPromotion.count != null &&
+        atCollection.count != atPromotion.count;
+    return atCollection.token != atPromotion.token || countChanged
         ? _ScanVerdict.scan
         : _ScanVerdict.none;
   }
@@ -3938,10 +3962,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     _checkCancelled();
     _ensureBackgroundWorkAllowed();
     var verdict = _scanVerdict(scanTokenAtCollection, scanAtPromotion);
+    final reads = {scanTokenAtCollection.read, scanAtPromotion.read};
+    // A scan running at both ends, or only a changed count between them.
+    final busyThroughout =
+        reads.length == 1 &&
+        (reads.single == _ScanRead.scanning ||
+            (reads.single == _ScanRead.idle &&
+                scanTokenAtCollection.token == scanAtPromotion.token));
     if (verdict == _ScanVerdict.unreadable ||
-        (verdict == _ScanVerdict.scan &&
-            scanTokenAtCollection.read == _ScanRead.scanning &&
-            scanAtPromotion.read == _ScanRead.scanning)) {
+        (verdict == _ScanVerdict.scan && busyThroughout)) {
       // With no committed rows there is nothing to delete, so first setup
       // never waits on a busy or unreadable scan status.
       if (!await _database.libraryDao.hasLiveCatalogRows()) {
@@ -3957,6 +3986,36 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           'readAtPromotion': scanAtPromotion.read.name,
           ...extra,
         };
+    // An automatic rescan snapshot of a server that never named a scan needs a
+    // readable status at both ends: no cap release, only the user's own check.
+    final plan = _activeExecutionPlan;
+    if (plan != null &&
+        plan.scanTriggered &&
+        plan.request.isAutomatic &&
+        syncState.currentGeneration > 0 &&
+        (reads.contains(_ScanRead.unsupported) ||
+            reads.contains(_ScanRead.unreadable)) &&
+        !await _scanEndpointWasSupported(serverId)) {
+      // The deferral streak spaces the retries out to one a day.
+      final capabilities =
+          (await _serverConfigRepository.getActiveServer())?.capabilitiesJson;
+      await _updateVerificationCapabilities(<String, Object?>{
+        _libraryScanDeferralStreakCapabilityKey:
+            _readNavisIntCapability(
+              capabilities,
+              _libraryScanDeferralStreakCapabilityKey,
+            ) +
+            1,
+      }, metrics);
+      await _deferPromotion(
+        serverId: serverId,
+        startedHeld: startedHeld,
+        droppedHold: droppedHold,
+        reason: 'scanStatusNotIdle',
+        details: scanDetails(const <String, Object?>{}),
+      );
+      return false;
+    }
     if (verdict == _ScanVerdict.unreadable) {
       // Unreadable status never writes `scanSupported=false` and never counts
       // toward the scan-churn streak. A bounded streak of them, then one

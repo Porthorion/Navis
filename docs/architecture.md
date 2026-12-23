@@ -10203,12 +10203,25 @@ contract.
   `lastScan` records no token, and one without the endpoint is recorded once as
   unsupported; both keep the album verification rotation (16 albums per pass,
   7 days), and the one-request observation still runs before each eligible
-  manual or due automatic pass. Collection reads the token before it starts
+  manual or due automatic pass. Neither can say that the server rescanned, so
+  they get the same snapshot without a token: on every manual check, and, only
+  while the status reads idle, on a due automatic pass at most once per 24
+  hours. Without any scan status a running scan cannot be seen, so an automatic
+  pass never takes it there, and a queued automatic one that reads no status at
+  collection or promotion waits (`scanStatusNotIdle`). The observation
+  answers which case it is (`TokenlessScan`), from the current read, so a
+  server that stops sending `lastScan` still gets the daily snapshot. Its work
+  row carries the stored token, or `tokenless`, as `evidenceVersion`: the same
+  metered rule applies, and a server that alternates between sending and
+  omitting `lastScan` does not change it. Without a token two idle reads whose
+  item `count` differs are a scan too, and a server with a committed catalog
+  resumes no interrupted candidate (equal album pages can hide renamed song
+  files), so a walk longer than one run budget starts over. Collection reads the token before it starts
   and promotion re-observes it: if a scan landed mid-collection the promotion
   waits, the ledger records `scanChangedDuringCollection` (with a per-server
   deferral streak in `libraryScanDeferralStreak`), and the candidate, stored
   with its collection token (`libraryCandidateScanToken`), resumes only while
-  the server is still at that token; otherwise its pages are discarded and
+  the server is still at that token (without one, only a first setup resumes); otherwise its pages are discarded and
   collected again. A candidate whose collection read a running scan is stored
   with a sentinel token (`scanning`) that no later read matches, tokenless
   servers included, so it is always discarded. A scan running at either
@@ -10219,7 +10232,10 @@ contract.
   (Subsonic code 0, 40 or 50, HTTP 404 or 501) reads as an unsupported endpoint like a
   missing one, so such a server promotes on every run (HTTP 429 and other 5xx
   stay unreadable, token or not, since a busy server mid-scan answers them); an
-  unsupported endpoint at both never blocks. Unreadable deferrals record
+  unsupported endpoint at both never blocks. The exception to both is the queued
+  automatic snapshot of a server that never named a scan: it waits
+  (`scanStatusNotIdle`), counts in the scan-churn streak and is never released,
+  so it retries after the usual backoff and then once a day. Unreadable deferrals record
   `scanStatusUnreadable` and count in their own streak
   (`libraryScanUnreadableStreak`), which leaves the scan-churn streak and the
   coordinator backoff alone. At the third one a final status read decides: a

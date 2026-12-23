@@ -1873,7 +1873,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     if (!scanSnapshotWorkDue(work: existing, now: now, manual: manual)) {
       return;
     }
-    await _executor.observeServerScan(serverId);
+    final read = await _executor.observeServerScan(serverId);
     final observation = await _database.librarySyncDao.getScanObservation(
       serverId,
     );
@@ -1882,20 +1882,26 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       work: existing,
       now: now,
       manual: manual,
+      // Without a scan status a running scan cannot be seen, so that server
+      // gets the snapshot only when the user asks.
+      tokenless:
+          read == TokenlessScan.idle ||
+          (manual && read == TokenlessScan.unsupported),
     )) {
       return;
     }
     // Not _enqueueCatalogFollowUp: that clears the retry backoff, which an
-    // automatic pass must leave alone. The scan token is the evidence version.
-    // Evidence merging keeps the previous checkpoint, so an automatic pass
-    // overwrites a stale manual provenance instead of inheriting it.
+    // automatic pass must leave alone. The scan token is the evidence version;
+    // a server that stops sending it keeps the stored one, since a changed
+    // value releases the backoff. Evidence merging keeps the previous
+    // checkpoint, so an automatic pass overwrites a stale manual provenance instead of inheriting it.
     await _database.librarySyncDao.enqueueWork(
       serverId: serverId,
       kind: LibrarySyncPlanKind.catalogSnapshot.name,
       // Above a manual delta (60), which an older leftover row would win by
       // creation order; below repair (80) and interaction work (100).
       priority: 70,
-      evidenceVersion: observation!.observedToken,
+      evidenceVersion: observation?.observedToken ?? 'tokenless',
       reactivateTerminal: true,
       releaseCooldown: manual,
       checkpointJson: _workCheckpoint(request) ?? '{"intent":null}',
