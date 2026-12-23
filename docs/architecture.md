@@ -10503,22 +10503,24 @@ contract.
   (`userChosenSongIds`) that has no review row and no complete permanent
   download, including ones an older build hid. The closed or kept-for-later
   entry of a still unavailable song keeps its disposition. Just before, when
-  there is such an unlisted song and the run hydrated any album, one more
-  identity pass matches every song the run hydrated: the matching during the run
-  read the old songs after its first album batch, so a copy of a song hidden by
-  a later batch never met it. It finalizes once, so two claims on one old song
-  stay ambiguous and the song is listed. It covers this run only: after a run
-  that hid songs and then failed, a later run that does not read the new albums
-  again lists them. Known limit: a song chosen only through a server playlist,
-  which the server removed from that playlist before the next check, is no
-  longer chosen and is not listed. The listing runs once per run, never per
-  album, so a song that moves with the same id is not listed; if the run reads
-  its new album only later, the entry goes then. A library reset keeps a hidden
-  chosen song that is not listed yet (the upgrade reset runs before the first
-  catalog run), so this pass lists it afterwards; a hidden row is not made
-  provisional. Album hydration or a catalog or playlist write that lists a
-  hidden song again clears both its tombstone and its `confirmedMissing`
-  availability.
+  there is such an unlisted song and this run published no catalog snapshot,
+  one more identity pass matches every live library song (not provisional, not
+  external), read in pages by id and finalized once. The matching during the
+  run read the old songs after its first album batch, and a new copy can also
+  have arrived earlier: an interrupted check, a playlist or an album hydration.
+  The pass sees the rivals a snapshot would see, so two claims on one old song
+  stay ambiguous and the song is listed. A copy that only a starred sync
+  brought in is provisional reference metadata, not a library song, so it is no
+  candidate until its album is read. Known limit: a song chosen only through a
+  server playlist, which the server removed from that playlist before the next
+  check, is no longer chosen and is not listed. The listing runs once per run,
+  never per album, so a song that moves with the same id is not listed; if the
+  run reads its new album only later, the entry goes then. A library reset
+  keeps a hidden chosen song that is not listed yet (the upgrade reset runs
+  before the first catalog run), so this pass lists it afterwards; a hidden row
+  is not made provisional. Album hydration or a catalog or playlist write that
+  lists a hidden song again clears both its tombstone and its
+  `confirmedMissing` availability.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed

@@ -5159,10 +5159,8 @@ void main() {
           expect(state.status, LibrarySyncStatus.succeeded);
         }
 
-        Future<void> publish(
-          List<Album> albums, [
-          LibrarySyncPlanKind kind = incremental,
-        ]) async {
+        /// [albums] become the server catalog; no check runs yet.
+        void offer(List<Album> albums) {
           server(albums);
           api.starredContent = StarredContent(
             songs: [
@@ -5171,6 +5169,13 @@ void main() {
                   if (s.starred != null) s,
             ],
           );
+        }
+
+        Future<void> publish(
+          List<Album> albums, [
+          LibrarySyncPlanKind kind = incremental,
+        ]) async {
+          offer(albums);
           await check(kind);
         }
 
@@ -5516,45 +5521,89 @@ void main() {
         /// A retag: every album is read again in one incremental check, in
         /// batches, so an old song of a later batch is hidden only after the
         /// run's first matching pass read its old songs.
-        for (final newAlbums in [false, true]) {
+        for (final (newAlbums, then) in [
+          (false, null),
+          (true, null),
+          (false, 'a check'),
+          (true, 'a check'),
+          (true, 'a full check'),
+          (true, 'a full check that publishes nothing'),
+        ]) {
           for (final withMbid in [true, false]) {
-            test('new song ids${newAlbums ? ' in new albums' : ''} are not '
-                'listed, recording MBID $withMbid', () async {
-              const n = 40;
-              Song copy(int i, String id, String albumId) =>
-                  song(id, albumId, mbid: withMbid ? 'm$i' : null).copyWith(
-                    title: 'T$i',
-                    // Without an MBID the album name is part of the match.
-                    album: 'N q$i',
-                  );
-              await saveSession();
-              await publish([
-                for (var i = 0; i < n; i++)
-                  of('q$i', [
-                    copy(i, 'o$i', 'q$i').copyWith(starred: likedAt),
-                    song('x$i', 'q$i'),
-                  ]),
-              ], fullRepair);
-
-              await publish([
-                for (var i = 0; i < n; i++)
-                  if (newAlbums) ...[
-                    of('q$i', [song('x$i', 'q$i')]),
-                    of('z$i', [copy(i, 'n$i', 'z$i')]).copyWith(name: 'N q$i'),
-                  ] else
+            test(
+              'new song ids${newAlbums ? ' in new albums' : ''} are not '
+              'listed, recording MBID $withMbid'
+              '${then == null ? '' : ', after an interrupted check and $then'}',
+              () async {
+                const n = 40;
+                Song copy(int i, String id, String albumId) =>
+                    song(id, albumId, mbid: withMbid ? 'm$i' : null).copyWith(
+                      title: 'T$i',
+                      // Without an MBID the album name is part of the match.
+                      album: 'N q$i',
+                    );
+                await saveSession();
+                await publish([
+                  for (var i = 0; i < n; i++)
                     of('q$i', [
-                      copy(i, 'n$i', 'q$i'),
+                      copy(i, 'o$i', 'q$i').copyWith(starred: likedAt),
                       song('x$i', 'q$i'),
-                      song('y$i', 'q$i'),
                     ]),
-              ]);
+                ], fullRepair);
 
-              expect(await entries(), isEmpty);
-              for (var i = 0; i < n; i++) {
-                expect((await row('n$i'))?.starred, isNotNull, reason: 'n$i');
-                expect(await row('o$i'), isNull, reason: 'o$i');
-              }
-            });
+                offer([
+                  for (var i = 0; i < n; i++)
+                    if (newAlbums) ...[
+                      of('q$i', [song('x$i', 'q$i')]),
+                      of('z$i', [
+                        copy(i, 'n$i', 'z$i'),
+                      ]).copyWith(name: 'N q$i'),
+                    ] else
+                      of('q$i', [
+                        copy(i, 'n$i', 'q$i'),
+                        song('x$i', 'q$i'),
+                        song('y$i', 'q$i'),
+                      ]),
+                ]);
+                if (then != null) {
+                  final last = newAlbums ? 'z${n - 1}' : 'q${n - 1}';
+                  final served = api.albumDetails[last]!;
+                  api.albumErrors[last] = const SyncCancelledException();
+                  expect(
+                    (await run(incremental)).status,
+                    isNot(LibrarySyncStatus.succeeded),
+                  );
+                  api.albumErrors.clear();
+                  api.albumDetails[last] = served;
+                }
+                if (then == 'a full check that publishes nothing') {
+                  api.scanStatus = const ScanStatus(scanning: true, count: 10);
+                  expect(
+                    (await run(fullRepair)).catalogPublishedThisRun,
+                    isFalse,
+                  );
+                } else {
+                  await check(
+                    then == 'a full check' ? fullRepair : incremental,
+                  );
+                }
+
+                expect(await entries(), isEmpty);
+                for (var i = 0; i < n; i++) {
+                  // A full check that publishes nothing leaves the albums the
+                  // interrupted one never read: their old songs are still live.
+                  if (then == 'a full check that publishes nothing' &&
+                      await row('n$i') == null) {
+                    final old = (await row('o$i'))!;
+                    expect(old.serverDeletedAt, isNull, reason: 'o$i');
+                    expect(old.starred, isNotNull, reason: 'o$i');
+                    continue;
+                  }
+                  expect((await row('n$i'))?.starred, isNotNull, reason: 'n$i');
+                  expect(await row('o$i'), isNull, reason: 'o$i');
+                }
+              },
+            );
           }
         }
 
@@ -5586,6 +5635,98 @@ void main() {
           expect((await row('old'))?.starred, isNotNull);
           expect((await row('n1'))?.starred, isNull);
           expect((await row('n2'))?.starred, isNull);
+        });
+
+        /// Liked `s1` in album `a`; album `b` holds two other songs. Its counts
+        /// stay when one is replaced, so a check does not read `b` again.
+        Future<void> seedTwoInB() async {
+          await seedSongs([song('s1', 'a', liked: true, mbid: 'm'), s2]);
+          await publish([
+            of('a', [song('s1', 'a', liked: true, mbid: 'm'), s2]),
+            of('b', [song('t1', 'b'), song('t2', 'b')]),
+          ], fullRepair);
+        }
+
+        for (final (name, bring) in [
+          ('a playlist', () => engine.hydratePlaylist('p')),
+          ('an album hydration', () => engine.hydrateAlbum('b')),
+        ]) {
+          for (final kind in [incremental, fullRepair]) {
+            test(
+              'a copy $name brought in before ${kind.name} is matched',
+              () async {
+                await seedTwoInB();
+                final n1 = song('n1', 'b', mbid: 'm');
+                offer([
+                  of('a', [s2]),
+                  of('b', [song('t1', 'b'), n1]),
+                ]);
+                api.playlistDetails['p'] = Playlist(
+                  id: 'p',
+                  name: 'P',
+                  songCount: 1,
+                  entries: [n1],
+                );
+                // The old song is still live, so nothing can match yet.
+                await bring();
+                expect((await row('n1'))!.isProvisional, isFalse);
+                expect((await row('s1'))!.serverDeletedAt, isNull);
+                api.albumDetails['a'] = of('a', [s2]);
+
+                await check(kind);
+
+                expect(await entries(), isEmpty);
+                expect((await row('n1'))!.starred, isNotNull);
+                expect(await row('s1'), isNull);
+              },
+            );
+          }
+        }
+
+        // A starred sync stores an unseen favorite as reference metadata, not
+        // as a library song, so it is no candidate for the old one.
+        for (final kind in [incremental, fullRepair]) {
+          test('a copy only a starred sync brought in, ${kind.name}', () async {
+            await seedTwoInB();
+            final n1 = song('n1', 'b', liked: true, mbid: 'm');
+            offer([
+              of('a', [s2]),
+              of('b', [song('t1', 'b'), n1]),
+            ]);
+            await engine.syncStarredContent();
+            expect((await row('n1'))!.isProvisional, isTrue);
+
+            await check(kind);
+
+            expect(
+              await entries(),
+              kind == fullRepair ? isEmpty : {'s1': 'pending'},
+            );
+            expect((await row('n1'))!.starred, isNotNull);
+          });
+        }
+
+        test('two live copies are ambiguous, never guessed', () async {
+          await seedSongs([song('s1', 'a', liked: true, mbid: 'm'), s2]);
+          await publish([
+            of('a', [song('s1', 'a', liked: true, mbid: 'm'), s2]),
+            of('b', [song('t1', 'b'), song('t2', 'b')]),
+            of('c', [song('u1', 'c'), song('u2', 'c')]),
+          ], fullRepair);
+          offer([
+            of('a', [s2]),
+            of('b', [song('t1', 'b'), song('n1', 'b', mbid: 'm')]),
+            of('c', [song('u1', 'c'), song('n2', 'c', mbid: 'm')]),
+          ]);
+          await engine.hydrateAlbum('b');
+          await engine.hydrateAlbum('c');
+
+          await check();
+
+          expect(await entries(), {'s1': 'pending'});
+          expect((await row('s1'))!.starred, isNotNull);
+          expect((await row('n1'))!.starred, isNull);
+          expect((await row('n2'))!.starred, isNull);
         });
 
         for (final disposition in [

@@ -1759,25 +1759,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
-      // The run's matching session read the old songs after its first batch, so
-      // the new copy of a song a later batch hid never met it. Match once more
-      // before anything is listed. A promotion hydrates no library rows: it
-      // matched against its whole snapshot.
-      if (metrics.hydratedSongIds.isNotEmpty &&
+      // The run's own matching misses copies: its session read the old songs
+      // after its first batch, and an earlier run (interrupted, or a playlist
+      // or album hydration) may have brought the new copy in. Match the whole
+      // library before anything is listed. A promotion already did.
+      if (!state.catalogPublishedThisRun &&
           (await _database.librarySyncDao.unlistedHiddenChosenSongIds(
             serverId: serverConfig.id!,
             owner: serverConfig.username,
           )).isNotEmpty) {
-        _ensureBackgroundWorkAllowed();
-        metrics
-          ..identitySession = null
-          // This pass looks at every hydrated song again.
-          ..ambiguousMatchCount = 0;
-        await _reconcileHydratedSongIds(
-          canonicalSongIds: metrics.hydratedSongIds,
-          sameIdProvisionalSongs: const <String>{},
-          metrics: metrics,
-        );
+        await _reconcileLibrarySongs(metrics);
       }
 
       // A promotion reconciles parents from its own complete snapshot and
@@ -7007,18 +6998,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     if (ids.isEmpty) {
       return;
     }
-    metrics.hydratedSongIds.addAll(ids);
-    final session = metrics.identitySession ??= await SongIdentityReconciler(
-      _database.songIdentityDao,
-      onBeforeRemap: onBeforeSongIdentityRemap,
-      readActiveSongId: readActiveSongId,
-    ).startSession();
+    final canonicalSongs = await _database.libraryDao.getSongsByIds(ids);
+    final session = metrics.identitySession ??= await _startIdentitySession();
     final before = session.summary;
-    for (final chunk in chunked(ids.toList(growable: false), writeChunkSize)) {
-      final songs = await _database.libraryDao.getSongsByIds(chunk);
-      // A song hidden again since it was hydrated is no new copy of anything.
-      await session.reconcile(songs.where((s) => s.serverDeletedAt == null));
-    }
+    await session.reconcile(canonicalSongs);
     // Targeted hydration resolves claims per batch: the album's complete
     // song set has been observed, so two-sided uniqueness is enforced and
     // buffered claims apply before the next hydration batch runs.
@@ -7030,6 +7013,41 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         ids.intersection(sameIdProvisionalSongs).length;
     metrics.ambiguousMatchCount +=
         summary.ambiguousMatchCount - before.ambiguousMatchCount;
+    _logIdentitySummary(summary);
+  }
+
+  /// Offers every live library song, a page at a time, to the songs that are
+  /// hidden or provisional: the same rivals a snapshot would see, so an
+  /// ambiguous copy stays ambiguous. Claims apply once, after the last page.
+  Future<void> _reconcileLibrarySongs(_SyncRunMetrics metrics) async {
+    final session = await _startIdentitySession();
+    await for (final page in _keysetPages(
+      fetch: (afterId) => _database.songIdentityDao.getLibrarySongsPage(
+        afterId: afterId,
+        limit: writeChunkSize,
+      ),
+      id: (song) => song.id,
+    )) {
+      _checkCancelled();
+      _ensureBackgroundWorkAllowed();
+      await session.reconcile(page);
+    }
+    await session.finalize();
+    final summary = session.summary;
+    metrics.canonicalizedSongCount += summary.canonicalizedSongCount;
+    // This pass saw every song the run's own matching saw.
+    metrics.ambiguousMatchCount = summary.ambiguousMatchCount;
+    _logIdentitySummary(summary);
+  }
+
+  Future<SongIdentityReconciliationSession> _startIdentitySession() =>
+      SongIdentityReconciler(
+        _database.songIdentityDao,
+        onBeforeRemap: onBeforeSongIdentityRemap,
+        readActiveSongId: readActiveSongId,
+      ).startSession();
+
+  void _logIdentitySummary(SongIdentityReconciliationSummary summary) {
     if (summary.aliases.isNotEmpty ||
         summary.ambiguousMatchCount > 0 ||
         summary.retainedProvisionalCount > 0) {
@@ -7401,9 +7419,6 @@ class _SyncRunMetrics {
 
   /// Every song id any search3 page or `getAlbum` answer of this run listed.
   final listedSongIds = <String>{};
-
-  /// Every song id this run hydrated into the library.
-  final hydratedSongIds = <String>{};
   SongIdentityReconciliationSession? identitySession;
   static const _maxFailureDiagnostics = 12;
 

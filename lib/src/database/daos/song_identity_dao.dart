@@ -345,6 +345,25 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     return query.get();
   }
 
+  /// Live library songs after [afterId] in id order: the songs a sync offers
+  /// as new copies of hidden ones.
+  Future<List<SongsTableData>> getLibrarySongsPage({
+    required String afterId,
+    required int limit,
+  }) {
+    final query = select(songsTable)
+      ..where(
+        (table) =>
+            table.id.isBiggerThanValue(afterId) &
+            table.isExternal.equals(false) &
+            table.isProvisional.equals(false) &
+            table.serverDeletedAt.isNull(),
+      )
+      ..orderBy([(table) => OrderingTerm.asc(table.id)])
+      ..limit(limit);
+    return query.get();
+  }
+
   /// External provisional rows among [ids] (remote catalog copies).
   Future<List<SongsTableData>> getExternalProvisionalSongs(
     Iterable<String> ids,
