@@ -115,7 +115,8 @@ final class WaveformReader {
     // AVFoundation picks the demuxer by the file's name, and a cached file can
     // be `.bin` or named for a format the server did not send: try once more
     // under the name its first bytes call for.
-    guard reply["code"] as? String == "unsupported", let type = sniffedExtension(url),
+    let code = reply["code"] as? String
+    guard code != "ok", code != "cancelled", let type = sniffedExtension(url),
       type != url.pathExtension.lowercased()
     else { return reply }
     let link = FileManager.default.temporaryDirectory

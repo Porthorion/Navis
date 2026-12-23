@@ -117,16 +117,23 @@ class WaveformReaderTests: XCTestCase {
   /// The rolling cache can name a file `.bin`, or after a format the server
   /// did not send.
   func testReadsByContentWhenTheNameIsWrong() throws {
-    let cases = [
-      (mp3, ["mp3", "bin", "m4a"]),
-      (try encoded(kAudioFormatMPEG4AAC, "source.m4a"), ["m4a", "bin", "mp3"]),
-      (try encoded(kAudioFormatFLAC, "source.flac"), ["flac", "bin", "m4a"]),
+    let sources = [
+      ("mp3", mp3),
+      ("m4a", try encoded(kAudioFormatMPEG4AAC, "source.m4a")),
+      ("flac", try encoded(kAudioFormatFLAC, "source.flac")),
+      ("wav", wav(sine(8000))),
     ]
-    for (data, names) in cases {
-      for name in names {
-        let path = try file("\(names[0])-as.\(name)", data)
+    for (type, data) in sources {
+      let named = WaveformReader.read(path: try file("right.\(type)", data)) { false }
+      let frames = try XCTUnwrap(named["frames"] as? Int, type)
+      for name in ["mp3", "m4a", "flac", "wav", "bin"] where name != type {
+        let path = try file("\(type)-as.\(name)", data)
         let reply = WaveformReader.read(path: path) { false }
-        XCTAssertEqual(reply["code"] as? String, "ok", "\(names[0]) named .\(name)")
+        XCTAssertEqual(reply["code"] as? String, "ok", "\(type) named .\(name)")
+        // One MP3 frame of slack: iOS reads a misnamed mp3 without the
+        // 529-sample decoder delay it adds under the right name.
+        XCTAssertEqual(
+          reply["frames"] as? Int ?? 0, frames, accuracy: 1152, "\(type) named .\(name)")
       }
     }
     let left = try FileManager.default.contentsOfDirectory(
