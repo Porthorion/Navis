@@ -9045,7 +9045,7 @@ void main() {
     }
 
     /// Saves a paused queue at row 4, 1:15, and restarts on it, unplayed.
-    Future<void> restartAtRow4() async {
+    Future<void> restartAtRow4({ControllableAudioPlayer? player}) async {
       await start(startIndex: 4);
       await handler.seek(const Duration(seconds: 75));
       await Future<void>.delayed(const Duration(milliseconds: 450));
@@ -9056,6 +9056,7 @@ void main() {
         9,
         queueWindow: smallWindow,
         sharedDatabase: db,
+        initialPlayer: player,
         wrapResolver: (base) => gate = _HoldingGate(base),
       );
       addTearDown(again.disposeHandler);
@@ -9145,6 +9146,45 @@ void main() {
         await work;
         await idle();
         await expectPlace(six);
+      });
+    }
+
+    for (final ids in [
+      <String>[],
+      ['no-such-song'],
+    ]) {
+      test('a replacement with $ids over a restored queue clears it', () async {
+        await restartAtRow4();
+        await outcome(handler.replaceQueue(ids, expandMatchFlows: false));
+        await idle();
+        await expectCleared();
+        expect(handler.snapshot.position, Duration.zero);
+        expect(handler.playbackState.value.updatePosition, Duration.zero);
+        await handler.addToQueue(['song-1'], expandMatchFlows: false);
+        await handler.play();
+        await idle();
+        expect(active().position, Duration.zero);
+      });
+    }
+
+    for (final keeps in [false, true]) {
+      test('a new queue over a restored one keeps its place when the old '
+          'one cannot load either, keeps=$keeps', () async {
+        final _Dies player = keeps ? _DeadKeepingPlayer() : _DeadPlayer();
+        await restartAtRow4(player: player);
+        player.dead = true;
+        await outcome(
+          handler.replaceQueue(['song-7'], expandMatchFlows: false),
+        );
+        await idle();
+        expect(handler.snapshot.queueSongIds, six);
+        await expectPlace(six);
+        player.dead = false;
+        await handler.play();
+        await idle();
+        expect(handler.snapshot.currentSongId, 'song-4');
+        expect(active().sourceIds[active().index!], 'song-4');
+        expect(active().position.inSeconds, 75);
       });
     }
 
@@ -9661,3 +9701,28 @@ class _HoldingGate extends GatedSourceResolver {
     );
   }
 }
+
+mixin _Dies on ControllableAudioPlayer {
+  bool dead = false;
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<AudioSource> sources, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+    ShuffleOrder? shuffleOrder,
+  }) async {
+    if (dead) throw StateError('nothing loads');
+    return await super.setAudioSources(
+      sources,
+      preload: preload,
+      initialIndex: initialIndex,
+      initialPosition: initialPosition,
+    );
+  }
+}
+
+class _DeadPlayer extends ControllableAudioPlayer with _Dies {}
+
+class _DeadKeepingPlayer extends _KeepingPlayer with _Dies {}

@@ -425,7 +425,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
   void _reinstateRestoredQueue() {
     final restored = _restoredBeforeLoad;
     _restoredBeforeLoad = null;
-    if (restored == null || _player.audioSources.isNotEmpty) return;
+    // Sources a player kept after a failed load are nothing to play.
+    if (restored == null ||
+        _queueItems.isEmpty ||
+        (_player.audioSources.isNotEmpty &&
+            _player.processingState != ProcessingState.idle)) {
+      return;
+    }
     _restoredQueueIndex = restored.index;
     _restoredQueuePosition = restored.position;
     _setCurrentMediaItem(_queueItems.elementAtOrNull(restored.index));
@@ -3135,6 +3141,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
       int? nextRecoveryIndex;
       // The queue a failure before the start song landed brings back.
       _QueueRestorePoint? restore;
+      // Set when that queue is a restored one that was never played.
+      ({int index, Duration position})? restoredPlace;
       String? startSongId;
       var landed = false;
       try {
@@ -3179,6 +3187,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
         _phase1BeganSongId = startSongId = songs[resolvedStartIndex].id;
         if (_queueItems.isNotEmpty) {
+          restoredPlace = _restoredBeforeLoad;
           restore = _currentQueueRestorePoint(row: _rowBeforeSelection);
         }
         final startItem = await _replaceQueuePhase1(
@@ -3202,6 +3211,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
             resolvedStartIndex,
             generation: generation,
           );
+          // The new queue is saved: nothing cut short so far is owed.
+          if (_isActiveLoadGeneration(generation)) _queueSaveOwed = false;
         }
         if (startItem == null || songs.length <= 1) {
           _completeQueueLoad(generation);
@@ -3264,6 +3275,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
         }
         if (restore != null && _isActiveLoadGeneration(generation)) {
           await _restoreQueueAfterFailedJump(restore, token);
+          // The old queue could not load either: it keeps its saved place.
+          if (_player.processingState == ProcessingState.idle) {
+            _restoredBeforeLoad = restoredPlace;
+          }
         }
         // Nothing could be loaded: the listed queue stays for an explicit
         // Play, on the row of the old queue if that one is listed again, else
@@ -3374,6 +3389,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
 
     checkCurrent();
+    _restoredBeforeLoad = null;
     _restoredQueueIndex = null;
     _clearQueueReplacementMetadataAnchor();
     _queueItems.clear();
