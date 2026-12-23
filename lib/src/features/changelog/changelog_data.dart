@@ -227,10 +227,6 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'With ReplayGain on, changing the volume while the next song is still loading no longer makes the playing song jump to the next song\'s level.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'The Downloads screen no longer overflows at large text sizes while the download folder notice shows: the notice scrolls when space is short.',
         type: ChangelogEntryType.fix,
       ),
@@ -953,19 +949,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'Pausing while a radio station is still starting now keeps it paused instead of playing as soon as it connects.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'After a song or station that could not start, a paused player now stays paused.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
         'Switching radio stations while the previous one is dropping or stopping no longer leaves the app stuck loading or silent.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Pausing a tapped song before it has started no longer leaves it showing as loading.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1004,6 +992,21 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
     ],
+  ),
+  ChangelogVersion(
+    version: '1.5.6',
+    summary: 'Steadier volume with ReplayGain, and Pause is kept while a radio station starts.',
+    entries: [
+      ChangelogEntry(
+        'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pause pressed while a radio station is starting is now kept, instead of the station playing anyway. Pausing right after tapping a song no longer leaves it stuck on loading.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
   ChangelogVersion(
     version: '1.5.5',
