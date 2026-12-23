@@ -200,14 +200,18 @@ const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.5',
     summary:
-        'Navis 1.5.5 keeps your likes and ratings when music changes on the '
-        'server. Liked and rated songs that disappear are listed in '
-        'Unavailable Items instead of getting lost. Tap a song in Search and '
-        'similar songs now follow it.',
+        'Navis 1.5.5 takes better care of your likes and ratings when music '
+        'changes on the server, and lists liked or rated songs that disappear '
+        'in Unavailable Items. Tap a song in Search and similar songs follow '
+        'it, unless you turn that off.',
     entries: [
       ChangelogEntry(
-        'Tap a song in Search and similar songs follow it, picked by your Same Vibes source. You can turn this off in Settings > Integrations.',
+        'Tap a song in Search and similar songs follow it, using your Instant Mix choice. Turn this off with Same Vibes From Search in Settings > Integrations.',
         type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Searching the initials of an artist, such as "ratm", now ranks that artist higher. If your server also offers music outside your library, Deezer search can find artists you do not have yet this way, such as "nin" for Nine Inch Nails.',
+        type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
         'Liked and rated songs that disappear from their album are now listed in Unavailable Items after the next full library check.',
