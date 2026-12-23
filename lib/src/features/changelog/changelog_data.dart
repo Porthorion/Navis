@@ -222,10 +222,6 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
@@ -917,6 +913,10 @@ const List<ChangelogVersion> changelogs = [
         'loading shimmer, the artist playlist cover rotation, sheet '
         'animations and the iOS page slide.',
         type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
+        type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
         'Themes is now Appearance, split into Colors, Layout and Shape, and '
