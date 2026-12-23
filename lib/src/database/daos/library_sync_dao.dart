@@ -1665,6 +1665,46 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     required String? owner,
   }) async => (await userChosenIds(entityType, [id], owner: owner)).isNotEmpty;
 
+  /// Lists what a library check hid without listing it: an album
+  /// reconciliation (of this run, or of an older build) keeps a chosen song as
+  /// unavailable and writes no review row, and a promotion skips such a row.
+  /// Also drops pending missing-song entries whose song is live, or relinked,
+  /// again. Run it after every album of a run was read, never per album: a
+  /// song that moves with the same id leaves one album before it enters the
+  /// other.
+  Future<void> listHiddenChosenSongs({
+    required int serverId,
+    required String? owner,
+  }) => transaction(() async {
+    await customUpdate(
+      'DELETE FROM library_recovery_review WHERE server_id = ? '
+      "AND entity_type = 'song' AND reason = 'missingFromCatalog' "
+      "AND disposition = 'pending' AND old_id NOT IN "
+      '(SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
+      'OR is_provisional = 1)',
+      variables: [Variable<int>(serverId)],
+      updates: {libraryRecoveryReviewTable},
+      updateKind: UpdateKind.delete,
+    );
+    final unlisted = await customSelect(
+      'SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
+      "AND catalog_availability = 'confirmedMissing' "
+      'AND id NOT IN (SELECT song_id FROM cached_tracks '
+      "WHERE cache_type = 'permanent' AND download_status = 'complete') "
+      'AND id NOT IN (SELECT old_id FROM library_recovery_review '
+      "WHERE server_id = ? AND entity_type = 'song')",
+      variables: [Variable<int>(serverId)],
+    ).map((row) => row.read<String>('id')).get();
+    final chosen = await userChosenSongIds(unlisted, owner: owner);
+    for (final ids in chunked(chosen.toList(growable: false), 500)) {
+      await recordRecoveryReviewBatch(
+        serverId: serverId,
+        retainedSongs: await attachedDatabase.libraryDao.getSongsByIds(ids),
+        evidenceGeneration: null,
+      );
+    }
+  });
+
   /// Deletes pending review rows that no longer need a decision: the old id
   /// is live again (`missingFromCatalog` songs, in [generation]; albums and
   /// artists of any reason, in any generation since an unchanged row keeps its

@@ -9961,7 +9961,8 @@ collaborators does not read locale settings or open the database for localizatio
    row is then retained silently (no Unavailable Items entry) rather than
    deleted if the server later removes it. A kept song stays an ordinary row
    under its old id until a full sync or album hydration relinks or retires
-   it. Album hydration rejects an album answer whose `songCount` differs from
+   it. A liked song retired by hydration is listed at the end of the run. Album
+   hydration rejects an album answer whose `songCount` differs from
    the songs it lists; a full sync uses a shorter one once it is confirmed
    (see the snapshot rules above).
    Known limits:
@@ -10489,6 +10490,20 @@ contract.
   transport retry, order shuffled) and a lost connection ends the checks; what
   does not fit, or cannot be asked, waits. Starred sync asks for the old id
   itself before it clears a like, whatever the evidence says.
+- **Hidden songs are listed (#1481).** Album hydration and album deletion keep
+  such a song without writing a review row, and a promotion skips rows that are
+  already unavailable. So every catalog run, incremental or full, ends (after
+  all its albums and before the provisional garbage collection) with
+  `listHiddenChosenSongs`: it drops pending missing-song entries whose song is
+  live again or gone (a row a library reset kept, not yet reconfirmed, keeps
+  its entry), then lists every unavailable song the user chose
+  (`userChosenSongIds`) that has no review row and no complete permanent
+  download, including ones an older build hid. A closed or kept-for-later
+  entry keeps its disposition. It runs once per run, never per album, so a song
+  that moves with the same id is not listed; if the run reads its new album
+  only later, the entry goes then. Known limit: a library reset deletes a song
+  that was hidden and not yet listed, unless a queue, local playlist, history,
+  pending submission or download still refers to it.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed

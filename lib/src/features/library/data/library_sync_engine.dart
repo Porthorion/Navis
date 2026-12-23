@@ -1765,6 +1765,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         await _relinkMovedParents(serverConfig.id!, metrics);
       }
 
+      // Before the garbage collection below, which drops a rated provisional
+      // song that has no entry.
+      await _database.librarySyncDao.listHiddenChosenSongs(
+        serverId: serverConfig.id!,
+        owner: serverConfig.username,
+      );
+
       // Songs were written or promoted: rebuild the derived genre index now
       // so the first Genres page read does not pay for it. Readers repair it
       // on demand too, and a failure is logged, not thrown.
