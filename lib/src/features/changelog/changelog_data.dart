@@ -218,35 +218,7 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'Tap a song in Search and similar songs follow it, picked by your Same Vibes source. You can turn this off in Settings > Integrations.',
-        type: ChangelogEntryType.newFeature,
-      ),
-      ChangelogEntry(
-        'Liked songs that get a new ID on the server now keep their like until Navis finds the new copy.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Liked and rated songs that disappear from their album are now listed in Unavailable Items after the next full library check.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'A library check no longer fails when a new or changed album belongs to an artist that was still waiting to be checked.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'When a library check finds that a rated album is gone from the server, its rating moves to the album that replaced it, or the album waits in Unavailable Items.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like or rating waits in Unavailable Items.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'With ReplayGain on, changing the volume while the next song is still loading no longer makes the playing song jump to the next song\'s level.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -767,10 +739,6 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'Songs that were moved or removed from an album usually no longer stay behind when the server still reports the old song count. In some libraries this takes until after the next server scan, or up to two Repair Library runs.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'On phones, Now Playing has one row of five actions (Queue, Like, '
         'Lyrics, Cast and Settings) that sits on the bottom edge in every '
         'layout.',
@@ -941,14 +909,6 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Liked and rated items waiting in Unavailable Items are no longer lost when an app update or a library reset rebuilds your library.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'Themes is now Appearance, split into Colors, Layout and Shape, and '
         'Home & Library lists Language last.',
         type: ChangelogEntryType.improvement,
@@ -1035,6 +995,61 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
     ],
+  ),
+  ChangelogVersion(
+    version: '1.5.5',
+    summary:
+        'Navis 1.5.5 takes better care of your likes and ratings when music '
+        'changes on the server, and lists liked or rated songs that disappear '
+        'in Unavailable Items. Tap a song in Search and similar songs follow '
+        'it, unless you turn that off.',
+    entries: [
+      ChangelogEntry(
+        'Tap a song in Search and similar songs follow it, using your Instant Mix choice. Turn this off with Same Vibes From Search in Settings > Integrations.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Searching the initials of an artist, such as "ratm", now ranks that artist higher. If your server also offers music outside your library, Deezer search can find artists you do not have yet this way, such as "nin" for Nine Inch Nails.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Liked and rated songs that disappear from their album are now listed in Unavailable Items after the next full library check.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs that were moved or removed from an album usually no longer stay behind when the server still reports the old song count. In some libraries this takes until after the next server scan, or up to two Repair Library runs.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked and rated items waiting in Unavailable Items are no longer lost when an app update or a library reset rebuilds your library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked songs that get a new ID on the server now keep their like until Navis finds the new copy.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A library check no longer fails when a new or changed album belongs to an artist that was still waiting to be checked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When a library check finds that a rated album is gone from the server, its rating moves to the album that replaced it, or the album waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like or rating waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
   ChangelogVersion(
     version: '1.5.4',
