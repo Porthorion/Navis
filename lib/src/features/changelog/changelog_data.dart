@@ -201,6 +201,10 @@ const List<ChangelogVersion> changelogs = [
     version: '1.5.5',
     entries: [
       ChangelogEntry(
+        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Liked songs that get a new ID on the server now keep their like until Navis finds the new copy.',
         type: ChangelogEntryType.fix,
       ),
