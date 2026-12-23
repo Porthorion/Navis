@@ -896,6 +896,9 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   bool resetBufferedOnAdvance = false;
   Completer<void>? loadGate;
   Completer<void>? loadEntered;
+
+  /// Holds the next load after it succeeded, before it returns.
+  Completer<void>? loadedGate;
   StateError? blockedLoadError;
   Completer<void>? appendGate;
   Completer<void>? appendEntered;
@@ -1590,6 +1593,11 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
         playbackEvents.add(playbackEvent);
       }
       throw error;
+    }
+    if (loadedGate case final held?) {
+      loadedGate = null;
+      loadEntered?.complete();
+      await held.future;
     }
     return const Duration(minutes: 3);
   });

@@ -46,6 +46,12 @@ extension _NavisNavigation on NavisAudioHandler {
     return generation;
   }
 
+  /// Ends the "play" of a load that failed: it was not wanted before. The
+  /// caller checks that the load is still the current one.
+  void _dropFailedLoadPlay() {
+    if (_wantedBeforeLoad == false) _latestExplicitTransportPlaying = false;
+  }
+
   bool _isCurrentTransportIntent(int generation) =>
       generation == _transportGeneration;
 
@@ -210,9 +216,8 @@ extension _NavisNavigation on NavisAudioHandler {
         // The live field, not the transport generation: a seek bumps that
         // without saying play or pause, while Play and Pause set the field.
         // Only for the latest navigation: the field is the newest one's.
-        if (_navigationIntent.isCurrent(decision.revision) &&
-            _wantedBeforeLoad == false) {
-          _latestExplicitTransportPlaying = false;
+        if (_navigationIntent.isCurrent(decision.revision)) {
+          _dropFailedLoadPlay();
         }
         final restore = farJumpRestore;
         if (restore != null) await _restoreQueueAfterFailedJump(restore, token);

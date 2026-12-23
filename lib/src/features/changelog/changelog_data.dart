@@ -958,6 +958,22 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Pausing while a radio station is still starting now keeps it paused instead of playing as soon as it connects.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'After a song or station that could not start, a paused player now stays paused.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Switching radio stations while the previous one is dropping or stopping no longer leaves the app stuck loading or silent.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pausing a tapped song before it has started no longer leaves it showing as loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Home is calmer: sections group with more space between them, empty '
         'sections hide, and Instant Radio is quieter.',
         type: ChangelogEntryType.improvement,
