@@ -11442,6 +11442,17 @@ void main() {
         work.then((_) => null, onError: (Object error) => error);
     Future<void> wait([int ms = 600]) =>
         Future<void>.delayed(Duration(milliseconds: ms));
+
+    /// Waits for the queue lane to stay idle, instead of a fixed time. Saves
+    /// are debounced: flush with `onTaskRemoved` before reading the disk.
+    Future<void> quiet() async {
+      var idle = 0;
+      for (var i = 0; i < 2000 && idle < 10; i++) {
+        await wait(5);
+        idle = h.debugQueueLaneIdle && !h.snapshot.isLoading ? idle + 1 : 0;
+      }
+    }
+
     List<String> songs(int count) => List.generate(count, (i) => 'song-$i');
 
     /// Starts with `old` listed on row 3.
@@ -13044,7 +13055,7 @@ void main() {
           expect(await diskIds(), ['song-3']);
           if (fault == 'returns') held.complete();
           await keep;
-          await wait(1200);
+          await quiet();
 
           await expectOnly(['song-3']);
           expect(active().audibleSongId, 'song-3');
@@ -13059,7 +13070,7 @@ void main() {
         await start();
         await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
         await settleQueue(h);
-        await wait(400);
+        await quiet();
         active().simulatedPosition = const Duration(seconds: 30);
         final held = active().removeGate = Completer<void>();
         final entered = active().removeEntered = Completer<void>();
@@ -13073,7 +13084,7 @@ void main() {
             ? held.complete()
             : held.completeError(StateError('cut failed'));
         await keep;
-        await wait(1200);
+        await quiet();
 
         await expectOnly(['song-5']);
         expect(h.snapshot.currentSongId, 'song-5');
@@ -13092,7 +13103,7 @@ void main() {
       await start(deck: _LateIndexPlayer.new);
       await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
       await settleQueue(h);
-      await wait(400);
+      await quiet();
       (active() as _LateIndexPlayer).dropIndexEvents = true;
       await h.reorderQueue(0, 8);
       active().simulatedPosition = const Duration(seconds: 30);
@@ -13137,14 +13148,14 @@ void main() {
           await tap;
           await keep;
           await command;
-          await wait(1200);
+          await quiet();
 
           expect(h.snapshot.playing, then != 'Pause');
           expect(h.snapshot.isLoading, isFalse);
           if (then == 'Pause') {
             expect(active().isPlaying, isFalse);
             await h.play();
-            await wait(1200);
+            await quiet();
           }
           await expectOnly(['song-2']);
           expect(active().isPlaying, isTrue);
@@ -13187,7 +13198,7 @@ void main() {
         await play;
         await tap;
         await keep;
-        await wait(1200);
+        await quiet();
 
         await expectOnly([id]);
         // The restored song's Play was overtaken with its load: paused, at
@@ -13195,7 +13206,7 @@ void main() {
         if (!tapped) {
           expect(h.snapshot.position.inSeconds, inInclusiveRange(75, 78));
           await h.play();
-          await wait();
+          await quiet();
         }
         expect(active().audibleSongId, id);
         expect(
@@ -13252,7 +13263,7 @@ void main() {
             final all = songs(count);
             await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
             await settleQueue(h);
-            await wait(400);
+            await quiet();
             await h.setShuffleMode(AudioServiceShuffleMode.all);
             // A song with songs before it in the old order.
             await h.playFromIndex(
@@ -13261,7 +13272,7 @@ void main() {
                 4,
               ),
             );
-            await wait(400);
+            await quiet();
             final want = h.snapshot.currentSongId!;
             final deck = active();
             var held = Completer<void>();
@@ -13327,7 +13338,7 @@ void main() {
             await off;
             await command;
             rows.failSong = false;
-            await wait(900);
+            await (fault == 'Clear' ? wait(900) : quiet());
 
             if (fault == 'Clear') {
               expect(h.snapshot.queueSongIds, isEmpty);
@@ -13371,9 +13382,10 @@ void main() {
       await h.replaceQueue(ids, expandMatchFlows: false);
       await settleQueue(h);
       await h.playFromIndex(3);
-      await wait(300);
+      await quiet();
       await h.playFromIndex(8);
-      await wait(600);
+      await until(() => headLength() >= 3);
+      await quiet();
       expect(headLength(), greaterThanOrEqualTo(3));
     }
 
@@ -13401,7 +13413,7 @@ void main() {
           } else {
             await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
             await settleQueue(h);
-            await wait(400);
+            await quiet();
             await h.setShuffleMode(AudioServiceShuffleMode.all);
             await h.playFromIndex(
               h.snapshot.queueSongIds.indexWhere(
@@ -13409,7 +13421,7 @@ void main() {
                 4,
               ),
             );
-            await wait(400);
+            await quiet();
           }
           final head = headLength();
           final held = Completer<void>();
@@ -13445,7 +13457,7 @@ void main() {
           if (fault == 'a task removal') held.complete();
           await command;
           await next;
-          await wait(900);
+          await quiet();
 
           final listed = h.snapshot.queueSongIds;
           if (fault == 'throws') {
@@ -13512,11 +13524,11 @@ void main() {
         await start(crossfade: true);
         await h.replaceQueue(songs(9), startIndex: 1, expandMatchFlows: false);
         await settleQueue(h);
-        await wait(400);
+        await quiet();
         if (cut == 'shuffle off') {
           await h.setShuffleMode(AudioServiceShuffleMode.all);
           await h.playFromIndex(1);
-          await wait(400);
+          await quiet();
         }
         final want = h.snapshot.currentSongId!;
         final other = h.debugInactiveDeck! as ControllableAudioPlayer;
@@ -13555,7 +13567,7 @@ void main() {
               expandMatchFlows: false,
             );
             await settleQueue(h);
-            await wait(400);
+            await quiet();
             if (cut == 'shuffle off') {
               await h.setShuffleMode(AudioServiceShuffleMode.all);
               await h.playFromIndex(
@@ -13564,7 +13576,7 @@ void main() {
                   4,
                 ),
               );
-              await wait(400);
+              await quiet();
             }
             final want = h.snapshot.currentSongId!;
             // The second deck as an earlier fade leaves it: on the same list.
@@ -13605,7 +13617,7 @@ void main() {
                   ? h.retainCurrentSongAsQueue(want)
                   : h.setShuffleMode(AudioServiceShuffleMode.none),
             );
-            await wait(1500);
+            await quiet();
             expect(entered.isCompleted, isTrue, reason: 'the hang was reached');
 
             await expectWhole(cut == 'Keep Current' ? [want] : songs(9));
@@ -13632,7 +13644,7 @@ void main() {
         await start(crossfade: true);
         await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
         await settleQueue(h);
-        await wait(400);
+        await quiet();
         active().simulatedPosition = const Duration(seconds: 30);
         final other = h.debugInactiveDeck! as ControllableAudioPlayer;
         other
@@ -13657,7 +13669,7 @@ void main() {
         await keep;
         await command;
         rows.failSong = false;
-        await wait(1500);
+        await quiet();
 
         await expectOnly(['song-3']);
         expect(active().isPlaying, then != 'Pause');
@@ -13674,7 +13686,7 @@ void main() {
       await start(crossfade: true);
       await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
       await settleQueue(h);
-      await wait(400);
+      await quiet();
       await h.setShuffleMode(AudioServiceShuffleMode.all);
       await h.playFromIndex(
         h.snapshot.queueSongIds.indexWhere(
@@ -13682,7 +13694,7 @@ void main() {
           4,
         ),
       );
-      await wait(400);
+      await quiet();
       final want = h.snapshot.currentSongId!;
       final other = h.debugInactiveDeck! as ControllableAudioPlayer;
       other
@@ -13704,7 +13716,7 @@ void main() {
       await off;
       await command;
       rows.failSong = false;
-      await wait(1500);
+      await quiet();
 
       await expectWhole(songs(9));
       expect(h.snapshot.currentSongId, want);
@@ -13728,12 +13740,12 @@ void main() {
               final pass = turn == 'the next shuffle pass';
               await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
               await settleQueue(h);
-              await wait(400);
+              await quiet();
               if (pass) {
                 await h.setRepeatMode(AudioServiceRepeatMode.all);
                 await h.setShuffleMode(AudioServiceShuffleMode.all);
                 await h.playFromIndex(69);
-                await wait(600);
+                await quiet();
               }
               final deck = active();
               final held = Completer<void>();
@@ -13775,7 +13787,7 @@ void main() {
                   : Future<Object?>.value();
               await change;
               await next;
-              await wait(900);
+              await quiet();
               await expectWhole(all);
             },
           );
@@ -13790,7 +13802,7 @@ void main() {
         final all = songs(9);
         await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
         await settleQueue(h);
-        await wait(400);
+        await quiet();
         await h.setShuffleMode(AudioServiceShuffleMode.all);
         await h.playFromIndex(
           h.snapshot.queueSongIds.indexWhere(
@@ -13798,7 +13810,7 @@ void main() {
             4,
           ),
         );
-        await wait(400);
+        await quiet();
         final want = h.snapshot.currentSongId!;
         gate
           ..blockedSongId = 'song-2'
@@ -13808,7 +13820,7 @@ void main() {
               const PlaybackSourceTemporarilyUnavailableException('offline'),
             ));
         await h.setShuffleMode(AudioServiceShuffleMode.none);
-        await wait(600);
+        await quiet();
 
         await expectWhole(all);
         expect(h.snapshot.queueSongIds, all);
@@ -13817,7 +13829,7 @@ void main() {
         // Online again, Previous reaches it.
         gate.blockedSongId = null;
         await h.playFromIndex(2);
-        await wait(600);
+        await quiet();
         expect(active().audibleSongId, 'song-2');
         await expectWhole(all);
       },
@@ -14121,7 +14133,7 @@ void main() {
         expandMatchFlows: false,
       );
       await settleQueue(h);
-      await wait(400);
+      await quiet();
       active().simulatedPosition = const Duration(seconds: 30);
       gate
         ..blockedSongId = newer
@@ -14143,7 +14155,7 @@ void main() {
       held.complete();
       await jump;
       await newQueue;
-      await wait(900);
+      await quiet();
     }
 
     for (final count in [9, 70]) {
@@ -14173,7 +14185,7 @@ void main() {
               if (!offline) gate.blockedSongId = null;
 
               await outcome(h.play());
-              await wait(900);
+              await quiet();
               await h.onTaskRemoved();
 
               expect(h.snapshot.queueSongIds, all);
