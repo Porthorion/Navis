@@ -25,11 +25,15 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       IcyPropertySource? icyPropertySource,
       Player? player,
       Duration? Function(Player)? positionReader,
+      Duration? Function(Player)? durationReader,
+      int? Function(Player, [int? row])? entryIdReader,
       bool Function(String)? commandSync,
       bool Function(String, String)? setPropertySync,
       bool? replayGainFilter,
       bool? limiterSupported})
       : _positionReader = positionReader ?? nativePosition,
+        _durationReader = durationReader ?? nativeDuration,
+        _entryIdReader = entryIdReader ?? nativeEntryId,
         _replayGainFilter = replayGainFilter ?? true,
         _limiterOverride = limiterSupported {
     _commandSync = commandSync ?? ((line) => nativeCommandSync(_player, line));
@@ -102,9 +106,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     _nativeSeekingReady = configureNativeSeeking(_player, (seeking) {
       _nativeSeeking = seeking;
       // mpv reports `seeking` only once a file's playback is initialized;
-      // before that it rejects seeks.
-      final initialized = !_playbackInitialized;
-      _playbackInitialized = true;
+      // before that it rejects seeks. The song a jump leaves can still finish
+      // a seek of its own.
+      final initialized = !_playbackInitialized && !_stillLeaving;
+      if (initialized) _playbackInitialized = true;
       if (!_mediaOpened) return;
       if (initialized && _deferredSeek.isPending) _flushDeferredSeekLater();
       if (_processingState == ProcessingStateMessage.loading) {
@@ -143,6 +148,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         }
       }),
       _player.stream.duration.listen((duration) {
+        if (_stillLeaving) return;
         if (duration > Duration.zero) _playbackInitialized = true;
         if (_currentMedia?.extras?['overrideDuration'] == null) {
           _updateDuration(duration);
@@ -151,7 +157,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _updatePlaybackEvent();
       }),
       _player.stream.position.listen((position) {
-        if (!_mediaOpened) return;
+        if (!_mediaOpened || _stillLeaving) return;
         _position = _withinMedia(position);
         _updatePlaybackEvent();
       }),
@@ -170,15 +176,16 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           _processingState = isBuffering
               ? ProcessingStateMessage.buffering
               : ProcessingStateMessage.ready;
-          if (_duration == null) {
-            _updateDuration(_player.state.duration);
-          }
+          // media_kit does not repeat a duration equal to the last song's, and
+          // its own state keeps the last one until mpv has opened the next.
+          if (_duration == null && !_stillLeaving) _readDuration();
         }
         _errorCode = null;
         _errorMessage = null;
         _updatePlaybackEvent();
       }),
       _player.stream.buffer.listen((buffer) {
+        if (_stillLeaving) return;
         _bufferedPosition = buffer;
         // Detect ready for clipping audio source
         final start = _currentMedia?.start;
@@ -230,19 +237,24 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _logger.severe('ERROR OCCURRED: $error');
       }),
       _player.stream.playlist.listen((playlist) {
-        if (_currentIndex != playlist.index) {
-          _currentIndex = playlist.index;
+        final moved = _currentIndex != playlist.index;
+        _currentIndex = playlist.index;
+        // Until mpv plays the song that [_leaveFile] announced, the values are
+        // that song's already.
+        if (moved && !_stillLeaving) {
           // Shuffle, inserts and moves shift the playing file to another row.
-          // mpv plays on and, paused, reports no further position, so ask it.
-          // Not once completed: removing the playing last row announces the new
-          // index while mpv still holds the removed file.
+          // mpv plays on and, paused, reports no further position or duration,
+          // so ask it. Not once completed: that file is over.
           final at = _mediaOpened && !_player.state.completed
               ? _positionReader(_player)
               : null;
+          _duration = null;
           if (at != null) {
             _position = _withinMedia(at);
+            _readDuration();
           } else {
-            _bufferedPosition = _position = Duration.zero;
+            _bufferedPosition = Duration.zero;
+            _position = _deferredSeek.position ?? Duration.zero;
           }
         }
         final uri = _currentMedia?.uri;
@@ -250,7 +262,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           _icyMetadata.setSource(uri);
           unawaited(_icyMetadata.refresh());
         }
-        _duration = _currentMedia?.extras?['overrideDuration'];
+        _duration = _currentMedia?.extras?['overrideDuration'] ?? _duration;
         if (!_bulkPlaylistMutation) _updatePlaybackEvent();
       }),
       _player.stream.playlistMode.listen((playlistMode) {
@@ -371,6 +383,39 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// Reads mpv's own playback position; injectable for tests.
   final Duration? Function(Player) _positionReader;
 
+  /// Reads mpv's length of the open file; injectable for tests.
+  final Duration? Function(Player) _durationReader;
+
+  /// Reads mpv's id of the playlist entry at a row, or of the one it plays;
+  /// injectable for tests.
+  final int? Function(Player, [int? row]) _entryIdReader;
+
+  /// mpv's id of the entry that a jump or a removal is leaving, or null. mpv
+  /// reports on it until the next song opens, which it never does after the
+  /// last one was removed.
+  int? _leftEntry;
+
+  /// Whether what mpv reports still belongs to the entry being left.
+  bool get _stillLeaving {
+    if (_leftEntry == null) return false;
+    final playing = _entryIdReader(_player);
+    if (playing == null || playing == _leftEntry) return true;
+    _leftEntry = null;
+    return false;
+  }
+
+  /// Called before mpv is told to leave the playing entry for a song that
+  /// starts at [start]: from here on the events describe that song.
+  void _leaveFile(Duration start) {
+    // The row, not what mpv plays: it can have moved on by itself already.
+    _leftEntry = _mediaOpened
+        ? _entryIdReader(_player, _player.state.playlist.index)
+        : null;
+    _position = start;
+    _bufferedPosition = Duration.zero;
+    _duration = null;
+  }
+
   /// True while [seek] moves a finished queue; see [seek].
   bool _leavingCompleted = false;
 
@@ -434,9 +479,11 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   }
 
   Media? get _currentMedia {
-    final medias = _player.state.playlist.medias;
-    if (medias.isEmpty) return null;
-    return medias[_player.state.playlist.index];
+    // The index can be past the end for a moment while rows before it go.
+    // It is -1 while nothing plays.
+    final playlist = _player.state.playlist;
+    if (playlist.index < 0) return null;
+    return playlist.medias.elementAtOrNull(playlist.index);
   }
 
   /// mpv's [position] in the file as a position in the current media, which may
@@ -484,6 +531,11 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     if (end != null) duration = end;
     if (start != null) duration -= start;
     _duration = duration;
+  }
+
+  void _readDuration() {
+    final duration = _durationReader(_player);
+    if (duration != null) _updateDuration(duration);
   }
 
   void _completeLoad(Duration? duration) {
@@ -550,6 +602,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     unawaited(
         load.future.then<void>((_) {}, onError: (Object _, StackTrace __) {}));
     _mediaOpened = false;
+    _leftEntry = null;
     _icyMetadata.setSource(null);
     _playbackInitialized = false;
     _loadCompleter = load;
@@ -898,6 +951,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           _nativeStartSupported && position != null && position > Duration.zero
               ? (index: request.index!, position: position)
               : null;
+      _leaveFile(position ?? Duration.zero);
       await _player.jump(request.index!);
       if (!_playing) await _player.pause();
     }
@@ -982,6 +1036,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   Future<ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
       ConcatenatingRemoveRangeRequest request) async {
     final playing = _player.state.playlist.index;
+    if (playing >= request.startIndex && playing < request.endIndex) {
+      _leaveFile(Duration.zero);
+    }
     // One playback event for the range, as for inserts, rather than one per
     // removed child.
     _bulkPlaylistMutation = true;
@@ -994,11 +1051,6 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }
     } finally {
       _bulkPlaylistMutation = false;
-    }
-    // The next song is a new one even where it takes over the removed row, and
-    // rows removed before it left the position read from the old file.
-    if (playing >= request.startIndex && playing < request.endIndex) {
-      _bufferedPosition = _position = Duration.zero;
     }
     _updatePlaybackEvent();
 
@@ -1034,6 +1086,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     _completeLoad(null);
     _loadCompleter = null;
     _mediaOpened = false;
+    _leftEntry = null;
     _nativeStart = null;
     await _icyMetadata.dispose();
     await _player.dispose();
