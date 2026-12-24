@@ -749,6 +749,65 @@ void main() {
     }, skip: !sqliteAvailable);
 
     testWidgets(
+      'a hidden song that a server search found again keeps its like',
+      (tester) async {
+        final (database, serverId) = await _seedServer();
+        final dao = database.libraryDao;
+        final song = SongsTableCompanion.insert(
+          id: 'back',
+          title: 'Back',
+          starred: Value(DateTime(2026)),
+        );
+        // A library reset leaves a provisional row, which the rebuild then hides.
+        await dao.upsertProvisionalSongs([song]);
+        await database.customStatement(
+          "UPDATE songs SET catalog_availability = 'pendingRebuild'",
+        );
+        await dao.retainOrRemoveServerSongs([(await dao.getSongById('back'))!]);
+        expect((await dao.getSongById('back'))!.serverDeletedAt, isNotNull);
+        await _review(database, serverId, 'back', 'Back');
+        await dao.upsertProvisionalSongs([song]);
+        final row = (await dao.getSongById('back'))!;
+        expect((row.serverDeletedAt, row.isProvisional), (null, true));
+
+        await _pumpScreen(tester, database, serverId);
+
+        expect(find.text('Back'), findsOneWidget);
+        expect(find.text('Remove from Liked'), findsNothing);
+        expect(find.text('Remove All from Liked'), findsNothing);
+        await _tearDown(tester);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets('a song waiting for its rebuild keeps its like', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(database, 'dead', 'Dead', liked: true, tombstoned: true);
+      await _song(database, 'waiting', 'Waiting', liked: true);
+      await database.customStatement(
+        'UPDATE songs SET is_provisional = 1, '
+        "catalog_availability = 'pendingRebuild' WHERE id = 'waiting'",
+      );
+      await _review(database, serverId, 'dead', 'Dead');
+      await _review(database, serverId, 'waiting', 'Waiting');
+
+      await _pumpScreen(tester, database, serverId);
+      // Only the song that is gone has the button.
+      expect(find.text('Remove from Liked'), findsOneWidget);
+      await tester.tap(find.text('Remove All from Liked'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+
+      expect(await database.libraryDao.getSongStarred('dead'), isNull);
+      expect(await database.libraryDao.getSongStarred('waiting'), isNotNull);
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets(
       'Remove from Liked on an album row unlikes it locally and resolves the row',
       (tester) async {
         final (database, serverId) = await _seedServer();

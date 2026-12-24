@@ -179,12 +179,14 @@ class UnavailableReviewScreen extends ConsumerStatefulWidget {
       _UnavailableReviewScreenState();
 }
 
-/// A live song, or one a library reset has yet to reconfirm.
+/// A live song, one a library reset has yet to reconfirm, or a hidden one that
+/// a server search stored again: that clears the deletion mark only.
 bool _mayBeThere(SongsTableData? song) =>
     song != null &&
     song.serverDeletedAt == null &&
     (!song.isProvisional ||
-        song.catalogAvailability == CatalogAvailability.pendingRebuild.name);
+        song.catalogAvailability == CatalogAvailability.pendingRebuild.name ||
+        song.catalogAvailability == CatalogAvailability.confirmedMissing.name);
 
 /// A song that cannot be un-liked from here: a remote catalog copy, or one the
 /// server may still have (an older build listed those, and the entry stays
@@ -481,7 +483,7 @@ class _ReviewCard extends ConsumerWidget {
   final LibraryRecoveryReviewTableData entry;
   final Future<void> Function() onKeep;
 
-  /// Null when the row is not a song or is a remote catalog copy.
+  /// Null when there is no like to remove here, see [_isRemovableLike].
   final Future<void> Function()? onRemoveFromLiked;
 
   @override
