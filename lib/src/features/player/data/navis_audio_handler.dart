@@ -2667,7 +2667,6 @@ class NavisAudioHandler extends BaseAudioHandler
           return;
         }
 
-        final wasPlayingBeforeMutation = _player.playing;
         final kept = _queueItems[currentIndex];
         // The reorder anchor stays: the cut reads the playing row through it.
         _queueReplacementMetadataAnchor = null;
@@ -2677,22 +2676,14 @@ class NavisAudioHandler extends BaseAudioHandler
         _tailReleaseFailures = 0;
         _tailReleaseRetryAt = null;
         queue.add(<MediaItem>[kept]);
-        try {
-          await _cutPlayerTo(
-            currentIndex,
-            currentIndex + 1,
-            head: const [],
-            tail: const [],
-            token: token,
-            context: 'retain current',
-          );
-        } finally {
-          if (wasPlayingBeforeMutation &&
-              _requestedPlaying &&
-              !_player.playing) {
-            unawaited(_playWithFocusRecovery());
-          }
-        }
+        await _cutPlayerTo(
+          currentIndex,
+          currentIndex + 1,
+          head: const [],
+          tail: const [],
+          token: token,
+          context: 'retain current',
+        );
       });
       // The queue was not reloaded, so the new mode reaches the player here.
       await _syncNativeLoopMode();

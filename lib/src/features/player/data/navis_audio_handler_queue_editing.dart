@@ -505,6 +505,11 @@ extension _NavisQueueEditing on NavisAudioHandler {
           operation: '$context remove before',
         );
       }
+      // The second deck swallows a removal that hung under a newer command,
+      // after both players were emptied.
+      if (_queueItems.isNotEmpty && _player.sequence.isEmpty) {
+        await _reloadQueueAfterTimeout(capture, token: token);
+      }
     } on Object catch (error, stackTrace) {
       // A timeout under a newer command leaves the player empty. Clear
       // empties the list, so nothing is loaded then.
@@ -516,6 +521,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
         rethrow;
       }
       AppLogger.warning('$context cut failed: $error\n$stackTrace');
+    } finally {
+      // A recovery under a newer command loads without starting; one that
+      // then does nothing must not leave the song stopped.
+      if (capture.playing && _requestedPlaying && !_player.playing) {
+        unawaited(_playWithFocusRecovery());
+      }
     }
   }
 

@@ -13588,6 +13588,7 @@ void main() {
                   : h.setShuffleMode(AudioServiceShuffleMode.none),
             );
             await wait(1500);
+            expect(entered.isCompleted, isTrue, reason: 'the hang was reached');
 
             await expectWhole(cut == 'Keep Current' ? [want] : songs(9));
             expect(h.snapshot.currentSongId, want);
@@ -13601,6 +13602,96 @@ void main() {
         }
       }
     }
+
+    for (final then in [
+      'Next',
+      'a tap',
+      'Pause',
+      'a queue that does not resolve',
+    ]) {
+      test('$then while the last removal of Keep Current hangs on the second '
+          'deck keeps the song in the player', () async {
+        await start(crossfade: true);
+        await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
+        await settleQueue(h);
+        await wait(400);
+        active().simulatedPosition = const Duration(seconds: 30);
+        final other = h.debugInactiveDeck! as ControllableAudioPlayer;
+        other
+          ..queuedSources.clear()
+          ..queuedSources.addAll(active().queuedSources)
+          ..index = active().index;
+        final first = other.removeGate = Completer<void>();
+        var entered = other.removeEntered = Completer<void>();
+        final keep = outcome(h.retainCurrentSongAsQueue('song-3'));
+        await entered.future;
+        other.removeGate = Completer<void>();
+        entered = other.removeEntered = Completer<void>();
+        first.complete();
+        await entered.future;
+        if (then == 'a queue that does not resolve') rows.failSong = true;
+        final command = outcome(switch (then) {
+          'Next' => h.skipToNext(),
+          'a tap' => h.playFromIndex(0),
+          'Pause' => h.pause(),
+          _ => h.replaceQueue(['song-8'], expandMatchFlows: false),
+        });
+        await keep;
+        await command;
+        rows.failSong = false;
+        await wait(1500);
+
+        await expectOnly(['song-3']);
+        expect(active().isPlaying, then != 'Pause');
+        // A tap on the kept song starts it again.
+        expect(
+          active().position.inSeconds,
+          then == 'a tap' ? inInclusiveRange(0, 3) : inInclusiveRange(30, 33),
+        );
+      });
+    }
+
+    test('a queue that does not resolve while the last removal of shuffle off '
+        'hangs on the second deck keeps the queue in the player', () async {
+      await start(crossfade: true);
+      await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
+      await settleQueue(h);
+      await wait(400);
+      await h.setShuffleMode(AudioServiceShuffleMode.all);
+      await h.playFromIndex(
+        h.snapshot.queueSongIds.indexWhere(
+          (id) => int.parse(id.substring(5)) >= 6,
+          4,
+        ),
+      );
+      await wait(400);
+      final want = h.snapshot.currentSongId!;
+      final other = h.debugInactiveDeck! as ControllableAudioPlayer;
+      other
+        ..queuedSources.clear()
+        ..queuedSources.addAll(active().queuedSources)
+        ..index = active().index;
+      final first = other.removeGate = Completer<void>();
+      var entered = other.removeEntered = Completer<void>();
+      final off = outcome(h.setShuffleMode(AudioServiceShuffleMode.none));
+      await entered.future;
+      other.removeGate = Completer<void>();
+      entered = other.removeEntered = Completer<void>();
+      first.complete();
+      await entered.future;
+      rows.failSong = true;
+      final command = outcome(
+        h.replaceQueue(['song-8'], expandMatchFlows: false),
+      );
+      await off;
+      await command;
+      rows.failSong = false;
+      await wait(1500);
+
+      await expectWhole(songs(9));
+      expect(h.snapshot.currentSongId, want);
+      expect(active().audibleSongId, want);
+    });
 
     for (final turn in ['turning shuffle on', 'the next shuffle pass']) {
       for (final at in ['a removal', 'the insert']) {
