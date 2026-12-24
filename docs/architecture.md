@@ -8703,10 +8703,15 @@ it back on that queue's own row and saved place, and a tap or Next rebuilds the
 player around the target even if a stopped load left the songs in it. A seek
 whose restored load fails leaves playback paused unless a newer Play or Pause
 came after it. A load that ends saves the row the player is on, and songs a
-stopped fill already added are published. Keep Current lists the one kept song
-before the player is cut, and neither it nor turning shuffle off drops a removal
-that landed because a newer command came in: once the cut has begun, a tap on a
-removed row does nothing. A removal that fails reloads the kept song.
+stopped fill already added are published. Keep Current, a shuffle change and the
+next shuffle pass publish the final queue and schedule its save before the player
+is cut (`_cutPlayerTo`), so a save, newer command, failure or close during a
+native call finds every song, and released songs leave the deferred head only in
+the step that lists them in the player. A removal that landed still counts after
+a newer command: once a cut has begun, a tap on a removed row does nothing. A
+player that then does not hold the listed rows is loaded with them again. Keep
+Current that cancels a load which had not landed its song loads the kept song
+when playback was asked for.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.

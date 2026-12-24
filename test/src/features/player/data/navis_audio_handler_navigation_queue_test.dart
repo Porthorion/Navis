@@ -13478,7 +13478,10 @@ void main() {
           await command;
           await wait(900);
 
-          if (then == 'a new queue') return expectOnly(['song-18']);
+          if (then == 'a new queue') {
+            await expectOnly(['song-18']);
+            return;
+          }
           await h.onTaskRemoved();
           expect(h.snapshot.queueSongIds, isEmpty);
           expect(await diskIds(), isEmpty);
