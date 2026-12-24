@@ -346,6 +346,10 @@ staging objects afterwards.
 1.4.x installs keep polling
 `https://git.porthorion.com/api/v1/repos/khalifa/Navis/releases` and download
 1.5.0 from there. That endpoint and the 1.5.0 asset downloads must stay
-readable without signing in until 1.4.x installs are gone. Before making the
+readable without signing in until 1.4.x installs are gone. The exception is
+`navis-v1.5.0-linux.tar.gz`: it must not be on that release, because the updater of
+1.4.x deletes everything else in the app folder when it applies it (see
+[release-linux.md](release-linux.md#updating-without-touching-the-users-files)).
+`release.sh --forgejo` leaves the Linux tarball out. Before making the
 repository private, move the releases to a public releases-only repository at
 the same path, or serve compatible JSON from a proxy.

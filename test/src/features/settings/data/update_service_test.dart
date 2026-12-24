@@ -316,21 +316,19 @@ void main() {
       final photo = await file('apps/photos.backup/a.jpg');
       // The old updater renamed the whole folder, user files included.
       final parked = await file('apps.backup/tax-2026.pdf');
-      await file('apps/.navis-update/done/navis');
+      await file('apps/.navis-update/old/navis');
+      final list = await file('apps/data/.navis-files');
+      await list.writeAsString('navis\u0000lib/libapp.so\u0000');
       await cleanupIn(apps);
       expect(own.existsSync(), isFalse);
       expect(photo.existsSync(), isTrue);
       expect(parked.existsSync(), isTrue);
     });
 
-    test('keeps a work folder that holds a library', () async {
-      final db = await file('apps/.navis-update/done/navis.sqlite.sqlite');
-      await cleanupIn(apps);
-      expect(db.existsSync(), isTrue);
-    });
-
     test('keeps the work folder of a half-finished update', () async {
       final old = await file('apps/.navis-update/old/navis');
+      final list = await file('apps/data/.navis-files');
+      await list.writeAsString('navis\u0000.navis-update/swap\u0000');
       await cleanupIn(apps);
       expect(old.existsSync(), isTrue);
     });

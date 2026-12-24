@@ -163,7 +163,11 @@ void main() {
       );
       printOnFailure('exit ${result.exitCode}: ${result.stderr}');
       // The relaunched app is detached; wait for its marker.
-      for (var i = 0; i < 100 && !launches.existsSync(); i++) {
+      for (
+        var i = 0;
+        result.exitCode >= 0 && i < 100 && !launches.existsSync();
+        i++
+      ) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       return result;
@@ -283,32 +287,255 @@ void main() {
       await expectUntouched(tree());
     });
 
-    // Renames 1-6 swap the three entries, 7 commits.
-    for (var step = 1; step <= 7; step++) {
-      for (final (label, action) in [
-        ('failing', 'exit 1'),
-        ('interrupted', r'kill -TERM $PPID'),
-      ]) {
-        test('rename $step $label puts the old app back', () async {
-          await addUserFiles();
-          final count = p.join(workDir.path, 'count');
-          await stub(
-            'mv',
-            'n=\$((\$(cat "$count" 2>/dev/null || echo 0) + 1)); '
-                'echo \$n > "$count"\n[ \$n != $step ] || $action',
-          );
-          if (step == 7 && label == 'interrupted') {
-            // The commit itself succeeded, so the new app stays.
-            final result = await update();
-            expect(tree()['lib/libapp.so'], 'new', reason: '$result');
-            expectFiles(const {'navis.sqlite.sqlite': 'library'});
-            expect(launches.readAsLinesSync(), ['new']);
-            return;
-          }
-          await expectUntouched(tree());
-        });
+    /// Makes the [step]th `mv` of the script run [action] instead. The returned
+    /// file tells how many there were.
+    Future<File> failMove(int step, String action) async {
+      final count = File(p.join(workDir.path, 'count'));
+      if (count.existsSync()) await count.delete();
+      await stub(
+        'mv',
+        'n=\$((\$(cat "${count.path}" 2>/dev/null || echo 0) + 1)); '
+            'echo \$n > "${count.path}"\n[ \$n != $step ] || $action',
+      );
+      return count;
+    }
+
+    int moves(File count) => int.parse(count.readAsStringSync().trim());
+
+    /// A new target and download, for a test that updates more than once.
+    Future<void> reset() async {
+      for (final dir in [target, staging]) {
+        if (dir.existsSync()) await dir.delete(recursive: true);
+      }
+      if (launches.existsSync()) await launches.delete();
+      await bundle(target.path, 'old', ['data/flutter_assets/dropped']);
+      await bundle(staging.path, 'new', ['data/flutter_assets/added']);
+    }
+
+    /// Runs [body] once for every rename of the updater, with [action] in it.
+    Future<void> atEveryMove(
+      String action,
+      Future<void> Function(int step, {required bool last}) body,
+    ) async {
+      var last = false;
+      for (var step = 1; !last; step++) {
+        await reset();
+        await addUserFiles();
+        // One undisturbed run tells the number of renames.
+        final total = await failMove(0, 'true');
+        await update();
+        final count = moves(total);
+        expect(count, greaterThanOrEqualTo(5));
+        last = step == count;
+        await reset();
+        await addUserFiles();
+        await failMove(step, action);
+        await body(step, last: last);
       }
     }
+
+    test('a failed rename puts the old app back', () async {
+      await atEveryMove(
+        'exit 1',
+        (_, {required last}) => expectUntouched(tree()),
+      );
+    });
+
+    test('a terminated update puts the old app back', () async {
+      await atEveryMove(r'kill -TERM $PPID', (_, {required last}) async {
+        if (!last) return await expectUntouched(tree());
+        // The last rename commits, and it did happen, so the new app stays.
+        final result = await update();
+        expect(tree()['lib/libapp.so'], 'new', reason: '$result');
+        expect(tree()['navis.sqlite.sqlite'], 'library');
+        expect(launches.readAsLinesSync(), ['new']);
+      });
+    });
+
+    /// Every program file is there and from [version].
+    void expectVersion(String version, {String? reason}) {
+      for (final file in ['lib/libapp.so', 'data/icudtl.dat']) {
+        expect(tree()[file], version, reason: '$file $reason');
+      }
+      expect(tree()['navis'], contains('echo $version '), reason: reason);
+    }
+
+    /// What the listener did after an update was killed.
+    Future<Map<String, String>> changeUserFiles() async {
+      const changed = {
+        'data/survey.csv': 'survey 2',
+        'data/mine/later.txt': 'later',
+        'lib/mine/later.txt': 'later',
+      };
+      for (final MapEntry(:key, :value) in changed.entries) {
+        await write(at(key), value);
+      }
+      return changed;
+    }
+
+    test('files changed after a killed update survive the next one', () async {
+      await atEveryMove(r'kill -KILL $PPID', (step, {required last}) async {
+        expect((await update()).exitCode, -9);
+        final mine = {...tree(), ...await changeUserFiles()}
+          ..removeWhere((path, _) => !path.contains(RegExp('mine|survey')));
+        await failMove(0, 'true');
+        expect((await update()).exitCode, 0, reason: 'after step $step');
+        expectVersion('new', reason: 'after step $step');
+        expectFiles(mine);
+        expect(tree()['navis.sqlite.sqlite'], 'library');
+        expect(Directory(at('.navis-update')).existsSync(), isFalse);
+      });
+    });
+
+    test('a tarball unpacked over a killed update is kept whole', () async {
+      await atEveryMove(r'kill -KILL $PPID', (step, {required last}) async {
+        expect((await update()).exitCode, -9);
+        final mine = await changeUserFiles();
+        final tarball = p.join(workDir.path, 'tarball');
+        await bundle(tarball, 'third', []);
+        await list(tarball, [
+          'lib/libapp.so',
+          'data/icudtl.dat',
+          'data/.navis-files',
+        ]);
+        final unpacked = await Process.run('bash', [
+          '-c',
+          r'tar -cC "$1" . | tar -xC "$2"',
+          '-',
+          tarball,
+          target.path,
+        ]);
+        expect(unpacked.exitCode, 0, reason: '${unpacked.stderr}');
+
+        // An update that fails must reopen that version, not a mix.
+        await launches.delete().catchError((_) => launches);
+        await failMove(2, 'exit 1');
+        expect((await update()).exitCode, 1);
+        expectVersion('third', reason: 'after step $step');
+        expect(launches.readAsLinesSync(), ['third']);
+        expectFiles(mine);
+
+        await bundle(staging.path, 'new', ['data/flutter_assets/added']);
+        await failMove(0, 'true');
+        expect((await update()).exitCode, 0, reason: 'after step $step');
+        expectVersion('new', reason: 'after step $step');
+        expectFiles(mine);
+      });
+    });
+
+    test('keeps files that appear or change while it runs', () async {
+      await addUserFiles();
+      final mine = Directory(at('data/mine'))..createSync();
+      final latest = File(p.join(workDir.path, 'latest'));
+      for (final command in ['cp', 'sync', 'mv', 'rm']) {
+        await stub(command, '''
+d='${mine.path.replaceAll("'", r"'\''")}'
+if [ -d "\$d" ]; then
+  echo \$\$ > "\$d/late-\$\$"; echo "\$d/late-\$\$" >> "${latest.path}"
+  echo \$\$ > "\$d/.tmp"; /bin/mv -f "\$d/.tmp" "\$d/saved"
+fi''');
+      }
+      expect((await update()).exitCode, 0);
+      final late = latest.readAsLinesSync();
+      expect(late.length, greaterThan(3));
+      for (final path in late) {
+        expect(File(path).existsSync(), isTrue, reason: path);
+      }
+      final saved = File(p.join(mine.path, 'saved')).readAsStringSync().trim();
+      expect(late, contains(endsWith('-$saved')));
+    });
+
+    test('the new app can be terminated', () async {
+      final exe = p.join(staging.path, 'navis');
+      await write(
+        exe,
+        '#!/bin/sh\ns=\$(grep SigIgn "/proc/\$\$/status")\n'
+        'echo "\$s" >> "${launches.path}"\n',
+      );
+      expect((await update()).exitCode, 0);
+      final mask = launches.readAsStringSync().trim().split(RegExp(r'\s'));
+      expect(int.parse(mask.last, radix: 16) & (1 << 14), 0, reason: '$mask');
+    });
+
+    test('works with a download folder mounted noexec', () async {
+      final script = await UpdateScripts.writeUnixScript(
+        workDir: workDir.path,
+        targetPath: target.path,
+        stagingPath: staging.path,
+        isMacos: false,
+        relaunchCommand: at('navis'),
+      );
+      const noexecMount =
+          r'cp -a "$1" "$1.x" && mount -t tmpfs -o noexec tmpfs "$1" && '
+          r'cp -a "$1.x/." "$1/"';
+      Future<ProcessResult> mounted(String command) => Process.run(
+        'unshare',
+        [
+          '-rm',
+          'sh',
+          '-c',
+          '$noexecMount && $command',
+          '-',
+          staging.path,
+          script,
+        ],
+        environment: {'PATH': '${stubs.path}:${Platform.environment['PATH']}'},
+      );
+      if ((await mounted('true').catchError((_) => ProcessResult(0, 1, '', '')))
+              .exitCode !=
+          0) {
+        markTestSkipped('no user namespaces here');
+        return;
+      }
+      await Directory('${staging.path}.x').delete(recursive: true);
+      final result = await mounted(r'[ ! -x "$1/navis" ] && bash "$2"');
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expectVersion('new');
+    });
+
+    test(
+      'recovers when the work folder of a killed update was deleted',
+      () async {
+        await failMove(3, r'kill -KILL $PPID');
+        expect((await update()).exitCode, -9);
+        await Directory(at('.navis-update')).delete(recursive: true);
+        await bundle(staging.path, 'new', ['data/flutter_assets/added']);
+        await failMove(0, 'true');
+        final before = tree();
+        await stub('cp', 'exit 1');
+        expect((await update()).exitCode, 1);
+        expect(tree(), before);
+        await File(p.join(stubs.path, 'cp')).delete();
+        await bundle(staging.path, 'new', ['data/flutter_assets/added']);
+        expect((await update()).exitCode, 0);
+        expectVersion('new');
+      },
+    );
+
+    test('leaves the work folder of an update that just started', () async {
+      // The other updater creates it between our check and our mkdir.
+      await stub(
+        'mkdir',
+        r'if [ ! -e "$0.done" ]; then touch "$0.done"; '
+            r'/bin/mkdir -p "$2" && echo theirs > "$2/pid"; fi',
+      );
+      expect((await update()).exitCode, 1);
+      expect(tree()['.navis-update/pid'], 'theirs\n');
+      expectVersion('old');
+      expect(launches.readAsLinesSync(), ['old']);
+    });
+
+    test('shares its swap with the install script', () {
+      String swap(String path) => RegExp(
+        '^# >>> swap.*^# <<< swap',
+        multiLine: true,
+        dotAll: true,
+      ).firstMatch(File(path).readAsStringSync())![0]!;
+      expect(
+        swap('lib/src/features/settings/data/update_scripts.dart'),
+        swap('linux/install.sh'),
+      );
+    });
 
     test("refuses to overwrite the user's file with a new asset", () async {
       await list(target.path, ['lib/libapp.so', 'data/icudtl.dat']);
@@ -325,31 +552,31 @@ void main() {
       expect(tree()['lib/libapp.so'], 'new');
     });
 
+    test(
+      'a file with the content of the new asset is not in the way',
+      () async {
+        // Left by a newer version that an older tarball was unpacked over.
+        await list(target.path, ['lib/libapp.so', 'data/icudtl.dat']);
+        await write(at('data/flutter_assets/added'), 'new');
+        expect((await update()).exitCode, 0);
+        expect(tree()['lib/libapp.so'], 'new');
+      },
+    );
+
+    test('refuses a linked folder below data', () async {
+      final elsewhere = p.join(workDir.path, 'elsewhere');
+      await Directory(at('data/flutter_assets')).rename(elsewhere);
+      await Link(at('data/flutter_assets')).create(elsewhere);
+      await expectUntouched(tree());
+      expect(File(p.join(elsewhere, 'dropped')).existsSync(), isTrue);
+    });
+
     test('refuses a linked lib folder', () async {
       final elsewhere = p.join(workDir.path, 'elsewhere');
       await Directory(at('lib')).rename(elsewhere);
       await Link(at('lib')).create(elsewhere);
       await expectUntouched(tree());
       expect(File(p.join(elsewhere, 'libapp.so')).readAsStringSync(), 'old');
-    });
-
-    test('finishes undoing a killed update before the next one', () async {
-      final mine = await addUserFiles();
-      // Killed after lib was swapped and data was moved out.
-      for (final (from, to) in [
-        ('lib', '.navis-update/old/lib'),
-        ('data', '.navis-update/old/data'),
-      ]) {
-        await Directory(p.dirname(at(to))).create(recursive: true);
-        await Directory(at(from)).rename(at(to));
-      }
-      await write(at('lib/libapp.so'), 'half');
-      await write(at('.navis-update/new/data/icudtl.dat'), 'half');
-      await write(at('.navis-update/new/navis'), 'half');
-      expect((await update()).exitCode, 0);
-      expectFiles(mine);
-      expect(tree()['lib/libapp.so'], 'new');
-      expect(Directory(at('.navis-update')).existsSync(), isFalse);
     });
 
     test('leaves a running update alone', () async {

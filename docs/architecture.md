@@ -4956,7 +4956,7 @@ unsigned derived fields.
     subdirectory of the downloaded artifact's private work directory, writes a
     self-deleting shell/batch script inside that same work directory, launches it
     detached, and exits. On Windows the script replaces the whole folder. On Linux it replaces only
-    the bundle's own `navis`, `lib` and `data`, because the folder can hold the listener's files and
+    the program's own files, by name, because the folder can hold the listener's files and
     even the library; any failure restores and reopens the old app. Rules:
     [release-linux.md](release/release-linux.md#updating-without-touching-the-users-files).
   - **macOS (`macosBundle`):** an app running from `/Volumes/...` or App
@@ -5078,7 +5078,7 @@ a doomed automatic update.
 
 `UpdateService.cleanupStaledUpdates()` is called on every desktop app launch. On Linux
 it removes the updater's own leftover `.navis-update` in the app folder (never one with an
-unfinished swap or a database in it, and never a `*.backup` folder); on macOS, the leftover
+unfinished swap, and never a `*.backup` folder); on macOS, the leftover
 `.app.backup`. It also removes leftover `navis_update_*` directories
 under the same `getTemporaryDirectory()` base, including legacy staging directories.
 POSIX cleanup checks the directory owner against the current UID; Windows uses its

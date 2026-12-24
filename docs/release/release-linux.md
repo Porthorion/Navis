@@ -14,7 +14,7 @@ musl runtime is not supported by these bundles.
 | AUR binary recipe | `packaging/aur/navis-bin/` | `/opt/navis` |
 
 Keep the portable filename: the AUR recipe and `linux/install.sh` use it. Never add a new
-Linux tarball to a Forgejo release: 1.4.x clients find it there by name and apply it with the
+Linux tarball to a Forgejo release (`release.sh --forgejo` skips it): 1.4.x clients find it there by name and apply it with the
 old updater, which deletes the user's files (see "Updating without touching the user's files").
 Package-manager
 installs also provide `/usr/bin/navis`, `/usr/share/applications/navis.desktop`
@@ -331,7 +331,7 @@ Update flow:
 
 The updater script waits 2 seconds for the app to exit, swaps the bundle as described
 below, relaunches the new binary and deletes itself. If anything fails, or it is
-terminated, it puts the old entries back and relaunches the old app.
+terminated, it puts the old files back and relaunches the old app.
 
 ### Updating without touching the user's files
 
@@ -345,21 +345,24 @@ The folder that holds the bundle is not disposable:
 
 The updater and `linux/install.sh` therefore share these rules:
 
-- Only the bundle's three top-level entries (`navis`, `lib`, `data`) are ever moved, and the
-  app folder itself never. `tool/linux/package_bundle.sh` refuses a bundle root with a fourth
-  entry: put new files under `data`.
-- `data/.navis-files` in the bundle lists its files (NUL-separated). Anything else in `lib`
-  and `data` is the user's: it is hard-linked into the staged folders before the swap. A file the old
-  bundle listed and the new one lacks is dropped. If the new bundle needs the name of a file
-  that is not Navis's, the update is refused. Without a list (a bundle up to 1.5.5) every extra file is
-  kept, except that the install script drops the known contents of those bundles.
-- Everything is staged in `<app folder>/.navis-update/new`, so the swap is six renames on one
-  filesystem and needs no write access to the parent folder. The old entries wait in
-  `.navis-update/old`; renaming that to `done` commits. A run killed between two renames is
-  undone by the next run of either updater. If Navis no longer starts, that is `install.sh`, or
-  unpacking the tarball again. `.navis-update/pid` keeps two updaters apart.
-- At startup Navis removes a leftover `.navis-update`, but not one with an `old` folder or a
-  database in it, and never a `*.backup` folder.
+- Only files of the program are replaced or removed, one by one and by name. The app folder and
+  its `lib` and `data` are never moved, copied or deleted as a whole, so whatever else is in them
+  stays where it is, also when it is created or changed during the update.
+- `data/.navis-files` in the bundle lists its files (NUL-separated). A file the old bundle listed and
+  the new one lacks is dropped. If the new bundle needs the name of an existing file that is not Navis's and
+  differs, the update is refused. Without a list (a bundle up to 1.5.5) files only the old bundle had are kept.
+  Files behind a linked folder are never touched: updates refuse, uninstall skips them.
+- `<app folder>/.navis-update` holds the new version (`new`) and a copy of every file about to be
+  replaced or dropped (`old`). It is on the same filesystem, so the swap is only renames (about 40 ms),
+  and the parent folder need not be writable. `pid` in it keeps two updaters apart.
+- While the swap runs, `data/.navis-files` is a marker that names both versions' files. The real list goes in
+  last, and that commits. The next run of either updater, or `--uninstall`, undoes a swap whose marker
+  is still there. If Navis no longer starts after such a kill, run `install.sh`, or unpack
+  a tarball of 1.5.6 or later over the folder: that replaces the marker, so nothing is undone afterwards.
+- At startup Navis removes a leftover `.navis-update`, but not while the marker is there, and never
+  a `*.backup` folder.
+- The swap is one block of bash, the same text in `update_scripts.dart` and `linux/install.sh`; a test
+  compares them. `tool/linux/package_bundle.sh` refuses a bundle root with anything but `navis`, `lib` and `data`.
 - The update dialog says "Navis cannot update itself from this location" before downloading when the
   app folder, `lib` or `data` is not writable, `lib` or `data` is a link, or the executable was renamed.
 
@@ -393,11 +396,14 @@ SHA-256, not on the host list. Requests use `--proto =https`, a connect timeout 
 Layout (dictated by the auto-updater, which works in the directory holding the resolved
 executable): the app directory `${XDG_DATA_HOME:-~/.local/share}/navis` holds the
 tarball root and possibly the user's library (below); `~/.local/bin/navis` is a symlink into it (never a wrapper script); the desktop
-entry and hicolor icons go under `${XDG_DATA_HOME}`. `navis.install-manifest` lists every path
-created; `--uninstall` removes those, and in the app directory only the program. `--purge` also deletes
+entry and hicolor icons go under `${XDG_DATA_HOME}`. `navis.installed` lists every path
+created; it is written before the first change, so a killed first install can be repeated or removed. The scripts
+of 1.5.2 to 1.5.5 called it `navis.install-manifest`, and delete the whole app folder, library included, when they
+find that. Never write that name again: this script reads it and renames it on upgrade, so a saved
+older copy refuses `--uninstall` and `--yes`. `--uninstall` removes the listed paths, and in the app directory only the program. `--purge` also deletes
 `com.navis.app.navis` data/config/cache, and Navis's own data in the app directory, after a typed
 confirmation read from `/dev/tty` (keyring entries stay). Every mode except `--help` refuses while Navis is running.
-Upgrades swap `navis`, `lib` and `data` as described below.
+Upgrades replace the program's files as described above.
 An existing desktop file, launcher or app dir the script did not create needs an interactive yes;
 `--yes` never answers those.
 

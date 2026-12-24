@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
@@ -49,7 +50,7 @@ const _updateElevator = String.fromEnvironment(
 );
 
 /// Whether the updater script can replace Navis's own `navis`, `lib` and `data`
-/// beside [exePath]. It moves them, so the folders must be writable themselves.
+/// beside [exePath]. It renames files into the folders, so they must be writable.
 bool canReplaceLinuxBundle(String exePath) {
   final dir = p.dirname(exePath);
   return p.basename(exePath) == 'navis' &&
@@ -578,15 +579,14 @@ class UpdateService {
           DateTime.now().difference(work.statSync().modified).inHours < 1) {
         return;
       }
-      await for (final entity in work.list(
-        recursive: true,
-        followLinks: false,
-      )) {
-        // `old` means the swap was not finished; the next update undoes it.
-        if (entity.path == p.join(work.path, 'old') ||
-            p.basename(entity.path).startsWith('navis.sqlite')) {
-          return;
-        }
+      // The updater's marker: a swap was killed half-way. The next update undoes
+      // it with the old files in there.
+      final list = File(p.join(work.parent.path, 'data', '.navis-files'));
+      if (list.existsSync() &&
+          latin1
+              .decode(list.readAsBytesSync())
+              .contains('\u0000.navis-update/swap\u0000')) {
+        return;
       }
       AppLogger.info('Removing leftover update folder: ${work.path}');
       await work.delete(recursive: true);
