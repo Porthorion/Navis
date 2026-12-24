@@ -790,10 +790,10 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
       default:
-        final candidates = await database.libraryDao.searchSongsLocal(
+        final candidates = (await database.libraryDao.searchSongsLocal(
           title,
           limit: 25,
-        );
+        )).where((song) => !song.isProvisional).toList(growable: false);
         if (candidates.isEmpty) {
           if (context.mounted) {
             showAppNotice(
@@ -877,11 +877,13 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
       default:
-        final candidates = (await database.libraryDao.getSongsByIds(
-          candidateIds,
-          // Removed songs only: a provisional one can still be a real copy.
-          includeLocalOnly: false,
-        )).where((song) => song.id != entry.oldId).toList(growable: false);
+        final candidates =
+            (await database.libraryDao.getSongsByIds(
+                  candidateIds,
+                  includeLocalOnly: false,
+                ))
+                .where((song) => song.id != entry.oldId && !song.isProvisional)
+                .toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<SongsTableData>(
           context,
@@ -899,6 +901,11 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
     }
+  }
+
+  Future<bool> _isLiveSong(NavisDatabase database, String id) async {
+    final song = await database.libraryDao.getSongById(id);
+    return song != null && !song.isProvisional && song.serverDeletedAt == null;
   }
 
   Future<T?> _pickFromCandidates<T>(
@@ -994,9 +1001,10 @@ class _ReviewCard extends ConsumerWidget {
       'artist' =>
         (await database.libraryDao.getArtistById(newId))?.isProvisional ==
             false,
-      _ => (await database.libraryDao.getSongsByIds([
-        newId,
-      ], includeLocalOnly: false)).isNotEmpty,
+      // A live song is never moved away: older builds listed some.
+      _ =>
+        await _isLiveSong(database, newId) &&
+            !await _isLiveSong(database, entry.oldId),
     };
     if (!replacementExists) {
       if (context.mounted) {

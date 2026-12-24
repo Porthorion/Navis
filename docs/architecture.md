@@ -10624,6 +10624,12 @@ contract.
   local-mutation journal is read only by the next sync's snapshot guard and
   sends nothing) and drop the pending star deliveries of the row, while a live song queues the unstar as before. Sync
   evidence never overwrites a user disposition.
+  A song entry is always for a song the server no longer has, and its
+  replacements are live library songs: an `ambiguousMatch` is recorded under
+  each chosen old copy (that this run's search did not list) with the songs it
+  could be, never under the live song (#1502, #1527), and every run drops song entries whose song is live
+  (older builds wrote such ones). The screen offers and applies only live
+  songs, and never moves a live song away.
   Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is
@@ -10639,9 +10645,9 @@ contract.
   `autoResolveRecoveryReview` runs on every promotion and deletes pending rows
   (never a disposition, so an item that disappears again is listed again)
   whose id is live again (`missingFromCatalog` songs, and album and artist
-  rows of any reason; ambiguous song rows are exempt), that have an identity alias
+  rows of any reason), that have an identity alias
   (an album or artist row only with nothing chosen left: a returned ID keeps
-  its old alias), whose row is gone, or (missing-from-catalog rows) that no longer have a
+  its old alias), whose row is gone, or (song and missing-from-catalog rows) that no longer have a
   user-chosen reference. Star-absence reconciliation skips songs retained with
   `server_deleted_at`, and clears their earlier absence records, so a liked unavailable song keeps
   its like and needs two fresh absences after it returns. The pass is chunked

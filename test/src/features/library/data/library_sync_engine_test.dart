@@ -3389,6 +3389,7 @@ void main() {
             albumId: const Value('album-1'),
             artistId: const Value('artist-1'),
             recordingMbid: const Value('shared-mbid'),
+            starred: Value(DateTime.utc(2026, 9, 5)),
           ),
         ]);
         api.artists.add(const Artist(id: 'artist-1', name: 'Artist'));
@@ -3402,7 +3403,7 @@ void main() {
         ];
         // Two server songs claim the same recording MBID: uniqueness across
         // the complete replacement set is impossible, so neither remap may
-        // apply silently and both canonical rows become review cases.
+        // apply silently and the old song is listed with both.
         api.albumDetails['album-1'] = const Album(
           id: 'album-1',
           name: 'Album',
@@ -3436,15 +3437,13 @@ void main() {
         final contested = review
             .where((entry) => entry.reason == 'ambiguousMatch')
             .toList();
-        expect(contested.map((entry) => entry.oldId).toSet(), <String>{
+        expect(contested.single.oldId, 'cached-remote-song');
+        final details =
+            jsonDecode(contested.single.candidateJson!) as Map<String, dynamic>;
+        expect(details['candidateIds'], <String>[
           'server-song-a',
           'server-song-b',
-        });
-        for (final entry in contested) {
-          final details =
-              jsonDecode(entry.candidateJson!) as Map<String, dynamic>;
-          expect(details['candidateIds'], <String>['cached-remote-song']);
-        }
+        ]);
       },
       skip: !sqliteAvailable,
     );
@@ -5295,15 +5294,13 @@ void main() {
           await publish([of('a', songs), other], fullRepair);
         }
 
-        /// Songs listed as missing. A full check also lists live rivals for an
-        /// old song as `ambiguousMatch`.
+        /// Every song listed in Unavailable Items.
         Future<Map<String, String>> entries() async => {
           for (final row
               in await database
                   .select(database.libraryRecoveryReviewTable)
                   .get())
-            if (row.entityType == 'song' && row.reason == 'missingFromCatalog')
-              row.oldId: row.disposition,
+            if (row.entityType == 'song') row.oldId: row.disposition,
         };
 
         Future<SongsTableData?> row(String id) =>
@@ -5325,6 +5322,190 @@ void main() {
               'FROM server_config',
               [id, disposition],
             );
+
+        /// Old song id to its offered replacements, for `ambiguousMatch`.
+        Future<Map<String, Set<String>>> ambiguous() async => {
+          for (final row
+              in await database
+                  .select(database.libraryRecoveryReviewTable)
+                  .get())
+            if (row.entityType == 'song' && row.reason == 'ambiguousMatch')
+              row.oldId: {
+                ...((jsonDecode(row.candidateJson!)
+                            as Map<String, dynamic>)['candidateIds']
+                        as List<dynamic>)
+                    .cast<String>(),
+              },
+        };
+
+        Song copy(String id, {bool liked = false, int? rating}) =>
+            song(id, 'a', liked: liked, rating: rating).copyWith(title: 'T');
+
+        test('two old copies of one song: each is listed, never the live song '
+            '(#1527)', () async {
+          await seedSongs([copy('o1', liked: true), copy('o2', rating: 4), s2]);
+          final catalog = [
+            of('a', [copy('n1'), s2]),
+            other,
+          ];
+          await publish(catalog, fullRepair);
+          expect(await ambiguous(), {
+            'o1': {'n1'},
+            'o2': {'n1'},
+          });
+          final first = await database
+              .select(database.libraryRecoveryReviewTable)
+              .get();
+          expect(first.map((r) => r.savedTitle), ['T', 'T']);
+          expect(first.map((r) => r.savedSubtitle), ['ar', 'ar']);
+          await check(fullRepair);
+          expect(await ambiguous(), {
+            'o1': {'n1'},
+            'o2': {'n1'},
+          });
+          expect(
+            await database.select(database.libraryRecoveryReviewTable).get(),
+            hasLength(2),
+          );
+        });
+
+        test('an old copy without a like or rating has no entry', () async {
+          await seedSongs([copy('o1', liked: true), copy('o2'), s2]);
+          // Downloaded, so it is kept, but neither liked nor rated.
+          await database.customStatement(
+            "UPDATE songs SET is_provisional = 1 WHERE id IN ('o1', 'o2')",
+          );
+          await database.customStatement(
+            'INSERT INTO cached_tracks (song_id, file_path, file_size, format, '
+            'cache_type, download_status, last_accessed_at) '
+            "VALUES ('o2', '/x', 1, 'mp3', 'permanent', 'complete', 0)",
+          );
+          await publish([
+            of('a', [copy('n1'), s2]),
+            other,
+          ], fullRepair);
+          expect(await row('o2'), isNotNull);
+          expect(await ambiguous(), {
+            'o1': {'n1'},
+          });
+        });
+
+        test(
+          'two songs contesting one old copy: one entry naming both',
+          () async {
+            await seedSongs([song('o1', 'a', liked: true, mbid: 'm'), s2]);
+            await publish([
+              of('a', [
+                song('n1', 'a', mbid: 'm'),
+                song('n2', 'a', mbid: 'm'),
+                s2,
+              ]),
+              other,
+            ], fullRepair);
+            expect(await ambiguous(), {
+              'o1': {'n1', 'n2'},
+            });
+          },
+        );
+
+        test('two old copies of one recording are each listed', () async {
+          await seedSongs([
+            song('o1', 'a', liked: true, mbid: 'm'),
+            song('o2', 'a', liked: true, mbid: 'm'),
+            s2,
+          ]);
+          await publish([
+            of('a', [song('n1', 'a', mbid: 'm'), s2]),
+            other,
+          ], fullRepair);
+          expect(await ambiguous(), {
+            'o1': {'n1'},
+            'o2': {'n1'},
+          });
+        });
+
+        test('a contested song the server still lists has no entry', () async {
+          await seedSongs([s2]);
+          final listed = song('x', 'zz', liked: true, mbid: 'm');
+          await database.libraryDao.upsertProvisionalSongs([
+            SongsTableCompanion.insert(
+              id: 'x',
+              title: 'm',
+              recordingMbid: const Value('m'),
+              starred: Value(likedAt),
+            ),
+          ]);
+          api.bulkSongPages[0] = [listed];
+          await publish([
+            of('a', [song('n1', 'a', mbid: 'm'), song('n2', 'a', mbid: 'm')]),
+            other,
+          ], fullRepair);
+          expect(api.calls, contains(startsWith('searchSongsPage')));
+          expect((await row('x'))!.isProvisional, isTrue);
+          expect(await ambiguous(), isEmpty);
+        });
+
+        test('a liked-list song sharing a recording with a library song gives '
+            'the library song no entry (#1502)', () async {
+          await seedSongs([song('l', 'a', mbid: 'm'), s2]);
+          await database.libraryDao.upsertProvisionalSongs([
+            SongsTableCompanion.insert(
+              id: 'x',
+              title: 'm',
+              recordingMbid: const Value('m'),
+              starred: Value(likedAt),
+            ),
+          ]);
+          await publish([
+            of('a', [song('l', 'a', mbid: 'm'), s2]),
+            of('c', [song('x', 'c', liked: true, mbid: 'm')]),
+            other,
+          ], fullRepair);
+          expect((await row('x'))!.isProvisional, isFalse);
+          expect(
+            await database.select(database.libraryRecoveryReviewTable).get(),
+            isEmpty,
+          );
+        });
+
+        for (final disposition in ['pending', 'keptForLater']) {
+          test('a $disposition entry an older build wrote for a live song is '
+              'removed', () async {
+            await seedSongs([s1, s2]);
+            await database.customStatement(
+              'INSERT INTO library_recovery_review (server_id, entity_type, '
+              'old_id, reason, disposition, created_at, updated_at) '
+              "SELECT id, 'song', 's1', 'ambiguousMatch', ?, 0, 0 "
+              'FROM server_config',
+              [disposition],
+            );
+            await check(fullRepair);
+            expect(await ambiguous(), isEmpty);
+          });
+        }
+
+        test('a held removal lists no replacements yet', () async {
+          await seedSongs([copy('o1', liked: true), copy('o2'), s2]);
+          final extra = [
+            for (var i = 0; i < 60; i++) of('m$i', [song('ms$i', 'm$i')]),
+          ];
+          await publish([
+            of('a', [copy('o1', liked: true), copy('o2'), s2]),
+            ...extra,
+          ], fullRepair);
+          await publish([
+            of('a', [copy('n1'), s2]),
+          ], fullRepair);
+          expect(
+            (await database.librarySyncDao.getOrCreateState(
+              (await database.select(database.serverConfigTable).getSingle())
+                  .id,
+            )).deletionCandidateCount,
+            greaterThan(0),
+          );
+          expect((await row('o1'))!.serverDeletedAt, isNull);
+          expect(await ambiguous(), isEmpty);
+        });
 
         test('a liked song its album no longer lists', () async {
           await seedSongs([s1, s2]);
@@ -6005,23 +6186,6 @@ void main() {
             other,
           ], fullRepair);
           expect(await entries(), {'s1': 'pending'});
-        });
-
-        test('an ambiguous entry of a live song stays', () async {
-          await seedSongs([s1, s2]);
-          await database.librarySyncDao.recordRecoveryReview(
-            serverId: (await database.select(database.serverConfigTable).get())
-                .single
-                .id,
-            entityType: 'song',
-            oldId: 's1',
-            reason: 'ambiguousMatch',
-          );
-          await check();
-          final rows = await database
-              .select(database.libraryRecoveryReviewTable)
-              .get();
-          expect(rows.single.reason, 'ambiguousMatch');
         });
 
         test('an unfinished download does not hide a lost song', () async {

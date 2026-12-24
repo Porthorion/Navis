@@ -223,6 +223,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
       ),
       ChangelogEntry(
+        'Unavailable Items no longer lists a song that is still in your '
+        'library, and choosing a replacement there can no longer remove it.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Renaming a liked album no longer leaves an entry in Unavailable Items when the new album is already liked.',
         type: ChangelogEntryType.fix,
       ),
