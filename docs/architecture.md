@@ -8698,7 +8698,15 @@ queue over an empty player once the queue lane is idle, waiting for a stopped
 load that is still unwinding; a queue whose start song never loaded is loaded
 even while the lane is busy again (the load queues behind the edits). A restored queue that
 has not been played stays at its saved row and position until a newer queue
-lists its songs over it, and Next and Previous go from its row.
+lists its songs over it, and Next and Previous go from its row. While a queue's start song has not landed, a failed far jump puts
+it back on that queue's own row and saved place, and a tap or Next rebuilds the
+player around the target even if a stopped load left the songs in it. A seek
+whose restored load fails leaves playback paused unless a newer Play or Pause
+came after it. A load that ends saves the row the player is on, and songs a
+stopped fill already added are published. Keep Current lists the one kept song
+before the player is cut, and neither it nor turning shuffle off drops a removal
+that landed because a newer command came in: once the cut has begun, a tap on a
+removed row does nothing. A removal that fails reloads the kept song.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.
