@@ -6,7 +6,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
@@ -103,20 +102,6 @@ void main() {
           syncPlanForTest(LibrarySyncPlanKind.fullRepair, confirms: confirms),
         );
 
-    /// A committed catalog whose album `old` the user liked and rated.
-    Future<void> likeOriginal([List<Album>? others]) async {
-      serve([original, ...others ?? fillers]);
-      expect((await run()).candidateStatus, isNull);
-      await (database.update(
-        database.albumsTable,
-      )..where((t) => t.id.equals('old'))).write(
-        AlbumsTableCompanion(
-          starred: Value(likedAt),
-          userRating: const Value(4),
-        ),
-      );
-    }
-
     Future<AlbumsTableData?> stored(String id) =>
         database.libraryDao.getAlbumById(id);
 
@@ -125,14 +110,6 @@ void main() {
           in await database.select(database.libraryRecoveryReviewTable).get())
         if (row.disposition == 'pending') row,
     ];
-
-    Future<void> expectCarried() async {
-      final moved = (await stored('new'))!;
-      expect(moved.starred, isNotNull);
-      expect(moved.userRating, 4);
-      expect(await stored('old'), isNull);
-      expect(await reviews(), isEmpty);
-    }
 
     Future<void> expectSuggested(List<String> ids) async {
       final entry = (await reviews()).singleWhere((r) => r.oldId == 'old');
@@ -175,32 +152,6 @@ void main() {
         '${action.itemId}:${action.operation}:${action.action}',
     ]..sort();
 
-    test('the like and rating follow it', () async {
-      await likeOriginal();
-      serve([renamed, ...fillers]);
-
-      expect((await run()).candidateStatus, isNull);
-      await expectCarried();
-    }, skip: !sqliteAvailable);
-
-    test('they follow it to a new artist id too', () async {
-      await likeOriginal();
-      serve([
-        album(
-          'new',
-          'Renamed',
-          recording: 'x',
-          mbid: 'rel',
-          artistId: 'artist2',
-        ),
-        ...fillers.map((a) => album(a.id, a.name, artistId: 'artist2')),
-      ]);
-
-      expect((await run()).candidateStatus, isNull);
-      await expectCarried();
-      expect((await stored('new'))!.artistId, 'artist2');
-    }, skip: !sqliteAvailable);
-
     test('an album the user never chose leaves no entry', () async {
       serve([original, ...fillers]);
       await run();
@@ -210,26 +161,6 @@ void main() {
       expect(await stored('old'), isNull);
       expect((await stored('new'))!.starred, isNull);
       expect(await reviews(), isEmpty);
-    }, skip: !sqliteAvailable);
-
-    test('they follow at the approval of a held removal', () async {
-      await likeOriginal(fillers.sublist(0, 1));
-      serve([renamed, fillers.first]);
-      expect((await run()).candidateStatus, 'awaitingDeletionConfirmation');
-      expect((await stored('old'))!.starred, isNotNull);
-      final held = await database.librarySyncDao.getOrCreateState(1);
-
-      final state = await run(
-        HeldDeletionConfirmation(
-          serverId: 1,
-          generation: held.candidateGeneration!,
-          count: held.deletionCandidateCount,
-          fingerprint: held.deletionCandidateFingerprint!,
-        ),
-      );
-
-      expect(state.candidateStatus, isNull);
-      await expectCarried();
     }, skip: !sqliteAvailable);
 
     for (final tagged in [true, false]) {
@@ -257,7 +188,8 @@ void main() {
           api.newestPages.clear();
 
           await run();
-          await (tagged ? expectCarried() : expectSuggested(['new']));
+          await expectSuggested(['new']);
+          expect(await queued(), isEmpty);
         },
         skip: !sqliteAvailable,
       );
@@ -273,77 +205,6 @@ void main() {
       // The old songs are gone by now; the suggestion stays.
       await run();
       await expectSuggested(['new', 'new2']);
-    }, skip: !sqliteAvailable);
-
-    test('a liked song on it does not stop the carry', () async {
-      await likeOriginal();
-      await (database.update(database.songsTable)
-            ..where((t) => t.id.equals('old-0')))
-          .write(SongsTableCompanion(starred: Value(likedAt)));
-      serve([renamed, ...fillers]);
-
-      await run();
-      await expectCarried();
-    }, skip: !sqliteAvailable);
-
-    test('a downloaded song does not stop the carry either', () async {
-      await likeOriginal();
-      await database
-          .into(database.cachedTracksTable)
-          .insert(
-            CachedTracksTableCompanion.insert(
-              songId: 'old-0',
-              filePath: '/nowhere/old-0.flac',
-              fileSize: 1,
-              format: 'flac',
-              cacheType: CacheType.permanent,
-              downloadStatus: DownloadStatus.complete,
-              lastAccessedAt: likedAt,
-            ),
-          );
-      serve([renamed, ...fillers]);
-
-      await run();
-      await expectCarried();
-    }, skip: !sqliteAvailable);
-
-    test('a fully tagged album follows its release id', () async {
-      await move([original], [renamed.copyWith(year: 2011)]);
-
-      await expectCarried();
-      expect(await queued(), ['new:rating:4', 'new:star:star']);
-    }, skip: !sqliteAvailable);
-
-    test('a tagged twin that left too changes nothing', () async {
-      await move(
-        [
-          original,
-          album('twin', 'Original (Remaster)', recording: 'x', mbid: 'rel'),
-        ],
-        [renamed],
-      );
-
-      await expectCarried();
-    }, skip: !sqliteAvailable);
-
-    test('one recording short of the release keeps the review', () async {
-      await move(
-        [original],
-        [
-          renamed.copyWith(
-            songs: [
-              ...renamed.songs.take(2),
-              renamed.songs.last.copyWith(musicBrainzId: 'other'),
-            ],
-          ),
-        ],
-      );
-
-      final entry = (await reviews()).singleWhere((r) => r.oldId == 'old');
-      expect(entry.reason, 'ambiguousMatch');
-      expect(entry.candidateJson, contains('"stableMbid"'));
-      expect((await stored('old'))!.starred, isNotNull);
-      expect(await queued(), isEmpty);
     }, skip: !sqliteAvailable);
 
     for (final (label, before, after) in [
@@ -438,52 +299,6 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    test('an album whose songs kept their ids follows them', () async {
-      await move(
-        [original],
-        [album('new', 'Renamed', recording: 'x', mbid: 'rel', songIds: 'old')],
-      );
-
-      await expectCarried();
-    }, skip: !sqliteAvailable);
-
-    test('a rating alone follows it', () async {
-      await move([original], [renamed], liked: false);
-
-      expect((await stored('new'))!.userRating, 4);
-      expect((await stored('new'))!.starred, isNull);
-      expect(await stored('old'), isNull);
-      expect(await queued(), ['new:rating:4']);
-    }, skip: !sqliteAvailable);
-
-    test('a like not yet sent follows it, once', () async {
-      await move(
-        [original],
-        [renamed],
-        then: () => database.starSyncDao.queueAction(
-          itemId: 'old',
-          itemType: 'album',
-          operation: 'star',
-          action: 'star',
-          queuedAt: likedAt,
-        ),
-      );
-
-      await expectCarried();
-      expect(await queued(), ['new:rating:4', 'new:star:star']);
-    }, skip: !sqliteAvailable);
-
-    test('the values the server already has on the new album win', () async {
-      await move(
-        [original],
-        [renamed.copyWith(starred: DateTime.utc(2026, 10), userRating: 2)],
-      );
-
-      expect((await stored('new'))!.userRating, 2);
-      expect(await stored('old'), isNull);
-      expect(await queued(), isEmpty);
-    }, skip: !sqliteAvailable);
-
     test('songs without recording ids are no evidence', () async {
       Album bare(Album full) => full.copyWith(
         songs: [
@@ -499,35 +314,109 @@ void main() {
       expect(await queued(), isEmpty);
     }, skip: !sqliteAvailable);
 
-    test(
-      'a failure during the carry keeps the like for the next run',
-      () async {
-        await likeOriginal();
-        final songs = (await database.select(database.songsTable).get()).length;
-        serve([renamed, ...fillers]);
-        await database.customStatement(
-          'CREATE TRIGGER boom BEFORE INSERT ON entity_identity_aliases '
-          "BEGIN SELECT RAISE(ABORT, 'boom'); END",
-        );
-        try {
-          await run();
-        } on Object {
-          // The run may report the failure either way.
-        }
+    test('applying the suggestion moves like and rating once', () async {
+      await move([untagged], [untaggedRenamed]);
+      await expectSuggested(['new']);
+      expect(await queued(), isEmpty);
 
-        expect((await stored('old'))!.starred, isNotNull);
-        expect(
-          (await database.select(database.songsTable).get()).length,
-          songs,
+      // What Unavailable Items does on Relink.
+      await database.songIdentityDao.remapAlbumIdentity(
+        oldAlbumId: 'old',
+        canonicalAlbumId: 'new',
+        matchReason: 'manualReview',
+      );
+      await run();
+
+      final moved = (await stored('new'))!;
+      expect(moved.starred, isNotNull);
+      expect(moved.userRating, 4);
+      expect(await stored('old'), isNull);
+      expect(await queued(), ['new:rating:4', 'new:star:star']);
+    }, skip: !sqliteAvailable);
+
+    test('a suggestion also follows the approval of a held removal', () async {
+      serve([untagged, fillers.first]);
+      expect((await run()).candidateStatus, isNull);
+      await (database.update(database.albumsTable)
+            ..where((t) => t.id.equals('old')))
+          .write(AlbumsTableCompanion(starred: Value(likedAt)));
+      serve([untaggedRenamed, fillers.first]);
+      expect((await run()).candidateStatus, 'awaitingDeletionConfirmation');
+      final held = await database.librarySyncDao.getOrCreateState(1);
+
+      final state = await run(
+        HeldDeletionConfirmation(
+          serverId: 1,
+          generation: held.candidateGeneration!,
+          count: held.deletionCandidateCount,
+          fingerprint: held.deletionCandidateFingerprint!,
+        ),
+      );
+
+      expect(state.candidateStatus, isNull);
+      await expectSuggested(['new']);
+      expect(await queued(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    // The release id an old row had may be a wrong tag another album shares.
+    final first = album('twin', 'Album', recording: 'x', mbid: 'rel');
+    for (final (label, recording, mbid, songIds) in [
+      ('corrected', 'x', 'relB', null),
+      ('corrected, song ids kept', 'x', 'relB', 'old'),
+      ('dropped, song ids kept', 'x', null, 'old'),
+      ('corrected with the recording ids, song ids kept', 'z', 'relB', 'old'),
+    ]) {
+      test('a wrong release id $label carries nothing', () async {
+        await move(
+          [album('old', 'Reissue', recording: 'x', mbid: 'rel'), first],
+          [
+            first,
+            album(
+              'new',
+              'Reissue',
+              recording: recording,
+              mbid: mbid,
+              songIds: songIds,
+            ),
+          ],
         );
+
+        await expectSuggested(['twin']);
         expect(await queued(), isEmpty);
+      }, skip: !sqliteAvailable);
+    }
 
-        await database.customStatement('DROP TRIGGER boom');
-        await run();
-        await expectCarried();
-        expect(await queued(), ['new:rating:4', 'new:star:star']);
-      },
-      skip: !sqliteAvailable,
+    final second = album('old2', 'Second Copy', recording: 'x', mbid: 'rel');
+    Future<void> moveBoth(Album target, {DateTime? secondLike}) => move(
+      [original, second],
+      [target],
+      then: () =>
+          (database.update(
+            database.albumsTable,
+          )..where((t) => t.id.equals('old2'))).write(
+            AlbumsTableCompanion(
+              starred: Value(secondLike),
+              userRating: const Value(2),
+            ),
+          ),
     );
+
+    test('two old albums of one release, one new name, lose nothing', () async {
+      await moveBoth(renamed, secondLike: likedAt);
+
+      await expectSuggested(['new']);
+      expect((await stored('old2'))!.userRating, 2);
+      expect((await stored('new'))!.userRating, isNull);
+      expect(await queued(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('the album that kept its name wins, the other stays', () async {
+      await moveBoth(album('new', 'Second Copy', recording: 'x', mbid: 'rel'));
+
+      expect((await stored('new'))!.userRating, 2);
+      expect((await stored('old'))!.userRating, 4);
+      expect((await reviews()).map((r) => r.oldId), ['old']);
+      expect(await queued(), ['new:rating:2']);
+    }, skip: !sqliteAvailable);
   });
 }

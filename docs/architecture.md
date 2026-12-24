@@ -8635,12 +8635,12 @@ contract.
   deletion, and maps albums/artists only from a unique stable MBID on both
   sides or an unambiguous song-membership mapping with compatible metadata.
   Names compare case- and accent-folded (`foldSearchLetters`, the fold behind
-  SQL `navis_fold`); an empty name never matches. Three album-only tiers add
+  SQL `navis_fold`); an empty name never matches. Two album-only tiers add
   automatic matches (#709), each logging one debug line per match:
   `membershipFullCoverage` applies a membership target whose name differs when
   the old album's stored song count is at least 2, every one of those songs
   relinked into the target, and the target's song count is within 2 of it;
-  `foldedName` matches an old album
+  `foldedName` (last tier, before `missingFromCatalog`) matches an old album
   that has no provisional songs left (it survives only through album-level
   user data) to a candidate that was not a live album before this promotion
   (the engine passes `newAlbumIds`) when folded name and folded artist are
@@ -8655,24 +8655,20 @@ contract.
   full syncs by the newest feed or incremental sync is deliberately not new,
   because a NULL `catalog_generation` does not prove it was never confirmed
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
-  `recordings` (last tier, #1500) covers an album renamed and moved, where the
-  album and every song got a new id. Before the promotion writes the new
+  `recordings` (#1500) only suggests, for an album renamed and moved, where
+  the album and every song got a new id. Before the promotion writes the new
   songs (one that keeps its id moves to its new album then), the engine reads
   the recording MBIDs (song `musicBrainzId`) of each stale album the user
-  liked, rated or has an action queued on. The tier needs that list whole (as
-  many songs as the stored song count), at least two songs, each with its own
-  MBID. An album fits when its songs are all staged, both its staged and
-  server song counts equal the old count and it holds every one of those
-  MBIDs. In this tier only the release MBID carries a like across a rename: a
-  `stableMbid`
-  review with one target is applied when that target fits, the old album is
-  not marked by a library reset and no song is retained under it; otherwise
-  the review stays as it was. This tier never carries on recordings alone (the
-  older `membershipFullCoverage` still can, when a download keeps the old songs
-  and they relink): an album with no other decision gets up to five fitting albums, new or not, as
-  Possible Replacements. A server that sends no song MBIDs behaves as before.
-  If the target's own songs cannot be read in the run that removes the old
-  ones, no later run can suggest it.
+  liked, rated or has an action queued on. It needs that list whole (as many
+  songs as the stored song count), at least two songs, each with its own MBID.
+  An album fits when its songs are all staged, both its staged and server song
+  counts equal the old count and it holds every one of those MBIDs. An old
+  album that would be `missingFromCatalog` gets up to five fitting albums, new
+  or not, as Possible Replacements; the user's relink is what moves the like
+  and rating. The older tiers are unchanged and can still match on their own.
+  A server that sends no song MBIDs behaves as before. If the target's own
+  songs cannot be read in the run that removes the old ones, no later run can
+  suggest it.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
   transfer star queue entries and local mutations, drop the old id's absence

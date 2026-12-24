@@ -39,9 +39,9 @@ class EntityIdentityReconciliationSummary {
 /// relinked songs cover the whole old album (`membershipFullCoverage`), and an
 /// old album kept only by user data matches a new-this-generation candidate
 /// by folded name, artist and year/song count (`foldedName`), provided the
-/// match is unique in both directions, and a renamed one follows its release id
-/// when the target holds exactly the recordings its songs had (`recordings`,
-/// #1500). Everything else is never silently remapped;
+/// match is unique in both directions. An album with no other evidence gets
+/// suggestions from the recording ids of its songs (`recordings`, #1500).
+/// Everything else is never silently remapped;
 /// unresolved rows keep their user state as provisional rows and are routed
 /// to recovery review with typed reasons.
 ///
@@ -146,24 +146,20 @@ class EntityIdentityReconciler {
         return (mappedAlbumSongs[oldId]?.length ?? 0) == count &&
             (target - count).abs() <= 2;
       },
-      refine: (decisions) async {
-        final sinceReset = await _albumsMarkedByReset(serverId);
-        return await _recordingsTier(
-          await _foldedNameTier(
-            decisions,
-            oldAlbums: provisionalAlbumsById,
-            candidates: candidateAlbumsById,
-            newAlbumIds: newAlbumIds,
-            sinceReset: sinceReset,
-          ),
+      refine: (decisions) async => await _suggestByRecordings(
+        await _foldedNameTier(
+          decisions,
           serverId: serverId,
-          generation: generation,
           oldAlbums: provisionalAlbumsById,
-          oldRecordings: oldRecordings,
           candidates: candidateAlbumsById,
-          sinceReset: sinceReset,
-        );
-      },
+          newAlbumIds: newAlbumIds,
+        ),
+        serverId: serverId,
+        generation: generation,
+        oldAlbums: provisionalAlbumsById,
+        oldRecordings: oldRecordings,
+        candidates: candidateAlbumsById,
+      ),
       needsReview: _albumNeedsReview,
       remap: (oldId, canonicalId, reason) async {
         final restoredLike = await _database.songIdentityDao.remapAlbumIdentity(
@@ -721,7 +717,7 @@ class EntityIdentityReconciler {
   String _fold(String? value) =>
       foldSearchLetters((value ?? '').trim().toLowerCase());
 
-  /// Album-only third tier: an old album kept only by user data (no provisional
+  /// Album-only last tier: an old album kept only by user data (no provisional
   /// songs left) matches a candidate that is new this generation by folded
   /// name and artist plus year (or song count when a year is missing). Both
   /// sides must be unique: one qualifying candidate, claimed by no other old
@@ -729,10 +725,10 @@ class EntityIdentityReconciler {
   /// marked by a library reset ([resetEvidenceGeneration]) is never matched.
   Future<Map<String, _EntityDecision>> _foldedNameTier(
     Map<String, _EntityDecision> decisions, {
+    required int serverId,
     required Map<String, AlbumsTableData> oldAlbums,
     required Map<String, LibrarySyncCandidateAlbumsTableData> candidates,
     required Set<String> newAlbumIds,
-    required Set<String> sinceReset,
   }) async {
     int? known(int? value) => value == null || value == 0 ? null : value;
     String? mbid(String? value) => normalizeMusicBrainzId(value);
@@ -745,6 +741,19 @@ class EntityIdentityReconciler {
               <String>[])
           .add(id);
     }
+    final reviews = _database.libraryRecoveryReviewTable;
+    final sinceReset = {
+      for (final row
+          in await (_database.select(reviews)..where(
+                (t) =>
+                    t.serverId.equals(serverId) &
+                    t.entityType.equals('album') &
+                    t.evidenceGeneration.equals(resetEvidenceGeneration) &
+                    t.disposition.isIn(const ['pending', 'keptForLater']),
+              ))
+              .get())
+        row.oldId,
+    };
     final qualifying = <String, List<String>>{};
     // Matches and review decisions both claim their candidates.
     final claimants = <String, Set<String>>{};
@@ -799,49 +808,24 @@ class EntityIdentityReconciler {
     };
   }
 
-  /// Albums a library reset marked, which no tier below the first two carries.
-  Future<Set<String>> _albumsMarkedByReset(int serverId) async {
-    final reviews = _database.libraryRecoveryReviewTable;
-    return {
-      for (final row
-          in await (_database.select(reviews)..where(
-                (t) =>
-                    t.serverId.equals(serverId) &
-                    t.entityType.equals('album') &
-                    t.evidenceGeneration.equals(resetEvidenceGeneration) &
-                    t.disposition.isIn(const ['pending', 'keptForLater']),
-              ))
-              .get())
-        row.oldId,
-    };
-  }
-
-  /// Album-only last tier (#1500), from the recording ids read before the
-  /// songs went ([recordingsOf]). The old list must be whole, at least two
-  /// songs, each with its own id. A candidate fits when it is read whole, has
-  /// exactly that many songs and holds all of them. The release id review of a
-  /// renamed album is applied when its one target fits; recordings alone carry
-  /// nothing in this tier. With no other evidence, up to five fitting albums are
-  /// suggested. Old songs still stored can relink and carry through
-  /// `membershipFullCoverage` before this tier is asked.
-  Future<Map<String, _EntityDecision>> _recordingsTier(
+  /// Suggestions only (#1500), from the recording ids read before the songs
+  /// went ([recordingsOf]): it never matches, so nothing the user chose moves
+  /// until they relink. The old list must be whole, at least two songs, each
+  /// with its own id. An album with no other decision is offered up to five
+  /// candidates that are read whole, have exactly that many songs and hold all
+  /// of them.
+  Future<Map<String, _EntityDecision>> _suggestByRecordings(
     Map<String, _EntityDecision> decisions, {
     required int serverId,
     required int generation,
     required Map<String, AlbumsTableData> oldAlbums,
     required Map<String, List<String?>> oldRecordings,
     required Map<String, LibrarySyncCandidateAlbumsTableData> candidates,
-    required Set<String> sinceReset,
   }) async {
-    bool releaseOnly(_EntityDecision decision) =>
-        decision.reviewReason == 'ambiguousMatch' &&
-        decision.matchReason == 'stableMbid';
-
     final wanted = <String, Set<String>>{};
     for (final entry in decisions.entries) {
       final songs = oldRecordings[entry.key];
-      if ((entry.value.reviewReason != 'missingFromCatalog' &&
-              !releaseOnly(entry.value)) ||
+      if (entry.value.reviewReason != 'missingFromCatalog' ||
           songs == null ||
           songs.length < 2 ||
           songs.length != oldAlbums[entry.key]?.songCount) {
@@ -908,18 +892,7 @@ class EntityIdentityReconciler {
               held[id]!.containsAll(ids))
             id,
       ]..sort();
-      final decision = decisions[oldId]!;
-      if (releaseOnly(decision)) {
-        final target = decision.candidateIds.single;
-        if (fitting.contains(target) &&
-            !sinceReset.contains(oldId) &&
-            !await _hasRetainedSongs(oldId)) {
-          result[oldId] = _EntityDecision(
-            targetId: target,
-            matchReason: 'recordings',
-          );
-        }
-      } else if (fitting.isNotEmpty) {
+      if (fitting.isNotEmpty) {
         result[oldId] = _EntityDecision.review(
           'ambiguousMatch',
           fitting.take(5).toList(),
@@ -994,7 +967,6 @@ class _EntityDecision {
     List<String> ids,
     String matchReason,
   ) => _EntityDecision(
-    matchReason: matchReason,
     reviewReason: reason,
     candidateJson: jsonEncode(<String, Object?>{
       'candidateIds': ids,

@@ -221,7 +221,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A liked or rated album that is renamed and moved on the server keeps its like and rating when its tags identify the release. Otherwise Unavailable Items may suggest the new album.',
+        'When a liked or rated album is renamed and moved on the server, Unavailable Items suggests the new album if its songs have the same recording tags.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
