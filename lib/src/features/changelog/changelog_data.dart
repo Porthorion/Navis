@@ -221,6 +221,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A liked or rated album that was renamed and moved to another folder is now recognised when its songs carry MusicBrainz recording IDs: it gets its like and rating back when the match is certain, and otherwise Unavailable Items suggests the album.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Renaming a liked album no longer leaves an entry in Unavailable Items when the new album is already liked.',
         type: ChangelogEntryType.fix,
       ),
