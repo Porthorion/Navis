@@ -2437,6 +2437,7 @@ final rollingCacheManagerProvider = Provider<RollingCacheManager>((ref) {
   return RollingCacheManager(
     cacheDao: database.cacheDao,
     songIdentityDao: database.songIdentityDao,
+    readSupportDirectory: _downloadSupportDirectoryOverride,
     entryExists: (entry) => storedAudioExists(
       locator: entry.filePath,
       storageKind: entry.storageKind,

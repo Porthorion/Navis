@@ -256,15 +256,20 @@ class PlaybackSourceResolver {
     // disappear while Navis is running (manual cleanup, storage pressure, or
     // filesystem damage). Repair that single stale record immediately before
     // choosing a source so it cannot keep presenting as downloaded/cached.
+    var keptMissingDownload = false;
     if (cachedTrack != null && !await _cachedLocatorExists(cachedTrack)) {
-      // A failed iOS path rebase leaves stored paths stale, not missing:
-      // keep the record, but still treat it as unusable for this launch.
-      if (!await _pathsUnverified()) {
+      // A failed iOS path rebase leaves stored paths stale, and a download in
+      // a user folder may only be away: keep the record, but treat it as
+      // unusable for now.
+      if (!await _pathsUnverified() &&
+          await _rollingCacheManager.mayForget(cachedTrack)) {
         await _cacheDao.removeCachedTrack(song.id);
         AppLogger.info(
           'Removed missing ${cachedTrack.cacheType.name} cache entry for '
           'song=${song.id} during source resolution.',
         );
+      } else {
+        keptMissingDownload = cachedTrack.cacheType == CacheType.permanent;
       }
       cachedTrack = null;
     }
@@ -317,6 +322,11 @@ class PlaybackSourceResolver {
     }
 
     if (cachePolicy == null) {
+      if (keptMissingDownload) {
+        throw const PlaybackSourceTemporarilyUnavailableException(
+          'Downloaded file cannot be reached right now.',
+        );
+      }
       if (!await _pathsUnverified()) {
         await _cacheDao.removeCachedTrack(song.id);
         await _libraryDao?.deleteLocalOnlySong(song.id);

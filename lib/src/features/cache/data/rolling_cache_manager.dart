@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/song_identity_dao.dart';
@@ -33,6 +34,8 @@ class RollingCacheManager {
     this._songIdentityDao,
     Future<bool> Function(CachedTracksTableData entry)? entryExists,
     DateTime Function()? now,
+    this._readSupportDirectory,
+    this._isIOS,
   }) : _entryExists = entryExists ?? _defaultEntryExists,
        _now = now ?? DateTime.now;
 
@@ -40,6 +43,18 @@ class RollingCacheManager {
   final SongIdentityDao? _songIdentityDao;
   final Future<bool> Function(CachedTracksTableData entry) _entryExists;
   final DateTime Function() _now;
+  final Future<Directory> Function()? _readSupportDirectory;
+  final bool? _isIOS;
+
+  /// Whether [entry], whose file cannot be found, may be forgotten: rolling
+  /// entries always, downloads only per [mayForgetMissingDownload].
+  Future<bool> mayForget(CachedTracksTableData entry) async =>
+      entry.cacheType == CacheType.rolling ||
+      await mayForgetMissingDownload(
+        entry.filePath,
+        readSupportDirectory: _readSupportDirectory,
+        isIOS: _isIOS,
+      );
 
   /// A failed iOS container path rebase leaves stored paths possibly stale, so
   /// nothing may be deleted because a path looks missing.
@@ -213,15 +228,16 @@ class RollingCacheManager {
     }
   }
 
-  /// Remove permanent cache DB entries whose backing files no longer exist on
-  /// disk (e.g. deleted by the OS, manual cleanup, or filesystem corruption).
+  /// Remove permanent cache DB entries whose files are missing from app
+  /// storage (e.g. deleted by the OS, manual cleanup, or filesystem
+  /// corruption). Entries in a user folder are left to `DownloadService`.
   Future<void> pruneMissingPermanentFiles() async {
     if (await _pathsUnverified('permanent prune')) return;
     final entries = await _cacheDao.getPermanentEntries();
     final staleIds = <String>[];
 
     for (final entry in entries) {
-      if (!await _entryExists(entry)) {
+      if (!await _entryExists(entry) && await mayForget(entry)) {
         staleIds.add(entry.songId);
         AppLogger.info(
           'Pruning stale permanent cache entry for ${entry.songId} — '

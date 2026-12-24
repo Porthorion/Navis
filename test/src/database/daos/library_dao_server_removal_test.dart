@@ -124,6 +124,18 @@ void main() {
     expect(audio.existsSync(), isTrue);
   }, skip: !sqliteAvailable);
 
+  test('a download whose drive is away survives server removal', () async {
+    await cache(CacheType.permanent);
+    await audio.delete();
+    final result = await database.libraryDao.retainOrRemoveServerSongs([
+      (await database.libraryDao.getSongById('song'))!,
+    ]);
+    expect(result.deferredCacheFiles, isEmpty);
+    expect(await database.libraryDao.getSongById('song'), isNotNull);
+    expect(await database.cacheDao.getCachedTrack('song'), isNotNull);
+    await audio.writeAsBytes([1, 2, 3]);
+  }, skip: !sqliteAvailable);
+
   for (final albumDeletion in [true, false]) {
     test(
       'rollback of ${albumDeletion ? 'album deletion' : 'song reconciliation'} keeps files',

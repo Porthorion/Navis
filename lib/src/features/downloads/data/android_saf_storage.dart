@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 /// Android Storage Access Framework operations used by permanent downloads.
 ///
@@ -294,6 +296,27 @@ Future<bool> storedAudioExists({
   try {
     return await const AndroidSafStorage().exists(locator);
   } on FileSystemException {
+    return false;
+  }
+}
+
+/// Whether a permanent download that cannot be found may be forgotten. Only app
+/// storage is always there: a user folder (drive, card, share, Android folder
+/// grant) may just be away, and `DownloadService` judges those once its folder
+/// check has passed. iOS has no user folder.
+Future<bool> mayForgetMissingDownload(
+  String locator, {
+  Future<Directory> Function()? readSupportDirectory,
+  bool? isIOS,
+}) async {
+  if (isIOS ?? Platform.isIOS) return true;
+  if (locator.startsWith('content://')) return false;
+  try {
+    final support =
+        await (readSupportDirectory ?? getApplicationSupportDirectory)();
+    return p.isWithin(p.join(support.path, 'audio'), locator);
+  } on Object {
+    // An unknown location is never a reason to forget a download.
     return false;
   }
 }

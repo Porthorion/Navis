@@ -59,7 +59,11 @@ void main() {
     }) => PlaybackSourceResolver(
       cacheDao: database.cacheDao,
       libraryDao: withLibrary ? database.libraryDao : null,
-      rollingCacheManager: RollingCacheManager(cacheDao: database.cacheDao),
+      rollingCacheManager: RollingCacheManager(
+        cacheDao: database.cacheDao,
+        // `<rollingDir>/audio` stands for app storage.
+        readSupportDirectory: () async => rollingDir,
+      ),
       readApiClient: () => offlineApi ? null : apiClient,
       readStreamingQuality:
           quality ?? () => const StreamingQuality(label: 'wifi'),
@@ -564,7 +568,7 @@ void main() {
         await database.cacheDao.upsertCachedTrack(
           CachedTracksTableCompanion.insert(
             songId: song.id,
-            filePath: p.join(rollingDir.path, 'missing.mp3'),
+            filePath: p.join(rollingDir.path, 'audio', 'missing.mp3'),
             fileSize: 3,
             format: 'mp3',
             cacheType: CacheType.permanent,
@@ -583,6 +587,53 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    for (final locator in ['unplugged/song.mp3', 'content://tree/song.mp3']) {
+      for (final onServer in [true, false]) {
+        test('a download in a user folder that is away keeps its record: '
+            '$locator, on server: $onServer', () async {
+          final song = await _insertSong(
+            database,
+            id: 'song-away',
+            title: 'Away',
+            serverDeletedAt: onServer ? null : DateTime.now(),
+          );
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: song.id,
+              filePath: locator.startsWith('content')
+                  ? locator
+                  : p.join(rollingDir.path, locator),
+              fileSize: 3,
+              format: 'mp3',
+              cacheType: CacheType.permanent,
+              downloadStatus: DownloadStatus.complete,
+              lastAccessedAt: DateTime.now(),
+            ),
+          );
+          const storage = MethodChannel(
+            'com.navis.app/permanent_download_playback',
+          );
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          messenger.setMockMethodCallHandler(storage, (_) async => false);
+          addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+          final resolver = resolverFor(withLibrary: true);
+
+          if (onServer) {
+            final resolved = await resolver.resolveForSong(song);
+            expect(resolved.kind, isNot(PlaybackSourceKind.file));
+          } else {
+            await expectLater(
+              resolver.resolveForSong(song),
+              throwsA(isA<PlaybackSourceTemporarilyUnavailableException>()),
+            );
+          }
+          expect(await database.cacheDao.getCachedTrack(song.id), isNotNull);
+          expect(await database.libraryDao.getSongById(song.id), isNotNull);
+        }, skip: !sqliteAvailable);
+      }
+    }
 
     test('failed iOS path rebase keeps a missing local-only record unavailable '
         'but unpruned', () async {

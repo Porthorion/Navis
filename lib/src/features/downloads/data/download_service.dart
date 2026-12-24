@@ -404,10 +404,15 @@ class DownloadService {
           );
         }
       } else {
-        await _permanentPathResolver.resolveRootFor(
+        final root = await _permanentPathResolver.resolveRootFor(
           customDownloadFolderEnabled: true,
           customDownloadFolderPath: path,
         );
+        if (await _isBareMountPoint(root)) {
+          throw const DownloadFolderUnavailableException(
+            DownloadFolderProblem.missing,
+          );
+        }
       }
       if (generation != _folderCheckGeneration || _disposed) {
         return _folderProblem == null;
@@ -435,6 +440,29 @@ class DownloadService {
       }
     }
     return false;
+  }
+
+  /// An unmounted drive or share can leave its mount point behind as an empty
+  /// folder. That is not the download folder: it has no index and none of the
+  /// downloads recorded in it, so nothing may be judged by it or written to it.
+  Future<bool> _isBareMountPoint(Directory root) async {
+    final manifest = File(p.join(root.path, permanentDownloadManifestFileName));
+    // Keep metadata access asynchronous so storage latency cannot stall UI.
+    // ignore: avoid_slow_async_io
+    if (_isIOS || await manifest.exists()) return false;
+    final identity = await DownloadRootIdentity.resolve(root.path);
+    var expectsFiles = false;
+    for (final entry in await _cacheDao.getPermanentEntries()) {
+      if (identity.keyFor(entry.filePath) == null) continue;
+      try {
+        if (await _filesystemDownloadExists(entry.filePath)) return false;
+      } on FileSystemException {
+        // Not missing but unreadable: reconciliation reports that itself.
+        return false;
+      }
+      expectsFiles = true;
+    }
+    return expectsFiles;
   }
 
   Future<bool> _holdForFolderFailure(
@@ -881,6 +909,11 @@ class DownloadService {
       // Reachable user files are forgotten before switching. Unreachable
       // records remain intact and app-storage startup leaves them alone.
       await _cacheDao.deleteCachedTracksBySongIds(forgottenSongIds);
+      // Choosing an emptied folder is the user saying it is the right one:
+      // give it an index, so it is not taken for a bare mount point.
+      if (enabled && await _isBareMountPoint(targetDirectory)) {
+        _permanentDownloadImportService.createIndex(targetDirectory);
+      }
       await _appSettingsDao.transaction(() async {
         await _appSettingsDao.updateCustomDownloadFolderPath(
           enabled ? normalizedPath : null,
@@ -2863,17 +2896,34 @@ class DownloadService {
     if (entries.isEmpty) return;
     // iOS has no user folder to disconnect, so every record is checked,
     // including old ones that point into the former app-support location.
-    final appAudio = _readCustomDownloadFolderEnabled() || _isIOS
+    final folder = _isIOS || !_readCustomDownloadFolderEnabled()
         ? null
-        : await _appAudioIdentity();
+        : _readCustomDownloadFolderPath()?.trim();
+    final folderIdentity = folder == null || _isSafRoot(folder)
+        ? null
+        : await DownloadRootIdentity.resolve(folder);
+    DownloadRootIdentity? appAudio;
+    // Only app storage and the active folder have been seen to be there.
+    // Retained references to another user folder are not evidence of a deleted
+    // file, and must not hold downloads or fetch them again.
+    Future<bool> storageSeen(String locator) async {
+      if (_isIOS) return true;
+      if (folder != null && _isSafRoot(folder) && _isSafRoot(locator)) {
+        return await _safStorage.isDescendant(
+          treeUri: folder,
+          documentUri: locator,
+        );
+      }
+      if (folderIdentity != null && await _isInside(folderIdentity, locator)) {
+        return true;
+      }
+      return await _isInside(appAudio ??= await _appAudioIdentity(), locator);
+    }
+
     for (final entry in entries) {
       _checkRecovery(generation);
-      // Retained references to a disconnected user folder are not evidence of
-      // missing app storage, and must not hold downloads into app storage.
-      if (appAudio != null && !await _isInside(appAudio, entry.filePath)) {
-        continue;
-      }
       try {
+        if (!await storageSeen(entry.filePath)) continue;
         final exists = _isSafRoot(entry.filePath)
             ? await _safStorage.exists(entry.filePath)
             : await _filesystemDownloadExists(entry.filePath);
@@ -2978,8 +3028,12 @@ class DownloadService {
     if (_isSafRoot(cached.filePath)
         ? !await _safStorage.exists(cached.filePath)
         : !await _filesystemDownloadExists(cached.filePath)) {
-      // Stale, not missing, when the iOS path rebase failed this launch.
-      if (!await _cacheDao.attachedDatabase.hasUnverifiedContainerPaths()) {
+      // Stale, not missing, when the iOS path rebase failed this launch, and
+      // a download in a user folder may only be away.
+      if (!await _cacheDao.attachedDatabase.hasUnverifiedContainerPaths() &&
+          (cached.cacheType == CacheType.rolling ||
+              _isIOS ||
+              await _isInside(await _appAudioIdentity(), cached.filePath))) {
         await _cacheDao.removeCachedTrack(songId);
       }
       return false;
@@ -3557,7 +3611,8 @@ class DownloadService {
         // A custom root is user-owned: files already inside it, including
         // adopted ones, keep their names and are never rewritten.
         keepEntriesInsideTarget: customDownloadFolderEnabled,
-        keepEntriesOutsideAppStorage: !customDownloadFolderEnabled,
+        // Nor are files in another user folder, kept from when it was away.
+        keepEntriesOutsideAppStorage: !_isIOS || !customDownloadFolderEnabled,
         keepServerDeleted: true,
       );
     } on _RecoveryCancelled {

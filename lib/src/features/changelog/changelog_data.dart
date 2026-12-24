@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Starting Navis while the download drive, SD card or network share is missing no longer forgets your downloads or downloads them again. They are back as soon as it is.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
         type: ChangelogEntryType.fix,
       ),

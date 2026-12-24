@@ -803,6 +803,9 @@ class PermanentDownloadImportService {
     return (manifestFile, _openManifestFile(manifestFile));
   }
 
+  /// Creates the folder index in [root], or leaves the one there.
+  void createIndex(Directory root) => _openManifest(root).close();
+
   /// Records a Navis-created permanent download. This intentionally does not
   /// touch the media bytes: format-specific tag writers are best-effort and
   /// must never make a completed download fail.

@@ -9498,6 +9498,17 @@ a download is requested (`downloadFolderNoticeProvider`, consumed by the shell);
 startup detection alone does not issue that notice. Holds are rederived at
 startup and require no database schema change.
 
+**Missing is only deleted where the storage was seen.** A file that cannot be
+found removes its permanent record only in app storage (on iOS, anywhere):
+the cache prune, the playback source resolver, the queue's cache check and
+server removal keep records that point into a user folder or an Android tree
+(`mayForgetMissingDownload`). `DownloadService` judges those at startup, after
+the folder check, and only for the active folder; records of another folder are
+left alone, and startup normalization never moves their files. A custom
+filesystem root without the folder index and with none of its recorded downloads
+is an unmounted mount point, held as `missing`; choosing that folder again
+writes the index and so accepts it as emptied.
+
 **Permanent artwork store.** `PermanentArtworkStore` keeps one 768 px copy of
 each downloaded song's cover in `<app support>/artwork/permanent/<key>.<ext>`
 (clone runs: inside the run root), named for its image signature, written

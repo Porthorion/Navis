@@ -2814,4 +2814,120 @@ void main() {
     expect(await store.fileFor('cover-0'), isNotNull);
     expect((await store.fileFor('cover-0'))!.existsSync(), isTrue);
   }, skip: sqliteAvailable ? null : 'sqlite3 not available');
+
+  group('a download folder that is away', () {
+    Future<Directory> folder(String name) =>
+        Directory(p.join(supportDir.path, name)).create();
+
+    Future<int> rows() async =>
+        (await database.cacheDao.getPermanentEntries()).length;
+
+    DownloadService serviceFor(Directory Function() active) => buildService(
+      customEnabled: () => true,
+      customPath: () => active().path,
+    );
+
+    Future<void> downloadThree(Directory drive) async {
+      server.releaseAll();
+      await addSongs(3);
+      final service = serviceFor(() => drive);
+      await service.start();
+      await service.enqueueSongs(['song-0', 'song-1', 'song-2']);
+      await service.processQueuedDownloads();
+      await service.stop();
+      expect(await rows(), 3);
+      server.requests.clear();
+    }
+
+    test('an empty mount point holds the folder until it is back', () async {
+      final drive = await folder('nas');
+      await downloadThree(drive);
+      await drive.rename('${drive.path}_away');
+      await drive.create();
+
+      final service = serviceFor(() => drive);
+      await service.start();
+      await service.processQueuedDownloads();
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      expect(server.requests, isEmpty);
+      expect(await rows(), 3);
+      expect(drive.listSync(), isEmpty);
+
+      await drive.delete();
+      await Directory('${drive.path}_away').rename(drive.path);
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(server.requests, isEmpty);
+      expect(await rows(), 3);
+    });
+
+    for (final all in [false, true]) {
+      test(
+        'files deleted by hand from a reachable folder are noticed: all=$all',
+        () async {
+          final drive = await folder('usb');
+          await downloadThree(drive);
+          final entries = await database.cacheDao.getPermanentEntries();
+          for (final entry in entries.take(all ? 3 : 1)) {
+            await File(entry.filePath).delete();
+          }
+
+          final service = serviceFor(() => drive);
+          await service.start();
+          await service.processQueuedDownloads();
+
+          expect(service.folderProblem, isNull);
+          expect(server.requests, hasLength(all ? 3 : 1));
+          expect(await rows(), 3);
+        },
+      );
+    }
+
+    test('downloads kept from another folder are left alone', () async {
+      final first = await folder('first');
+      await downloadThree(first);
+      await first.rename('${first.path}_away');
+      final second = await folder('second');
+
+      final service = serviceFor(() => second);
+      await service.start();
+      await service.processQueuedDownloads();
+
+      expect(server.requests, isEmpty);
+      expect(await rows(), 3);
+      expect(await queue(), isEmpty);
+
+      // The first folder comes back: its files stay where the user has them.
+      await service.stop();
+      await Directory('${first.path}_away').rename(first.path);
+      final again = serviceFor(() => second);
+      await again.start();
+      await again.processQueuedDownloads();
+      for (final entry in await database.cacheDao.getPermanentEntries()) {
+        expect(p.isWithin(first.path, entry.filePath), isTrue);
+        expect(File(entry.filePath).existsSync(), isTrue);
+      }
+    });
+
+    test('choosing an emptied folder again accepts it as it is', () async {
+      final drive = await folder('wiped');
+      await downloadThree(drive);
+      await drive.delete(recursive: true);
+      await drive.create();
+      final service = serviceFor(() => drive);
+      await service.start();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+
+      await service.configureCustomDownloadFolder(
+        enabled: true,
+        path: drive.path,
+      );
+      await service.processQueuedDownloads();
+
+      expect(service.folderProblem, isNull);
+      expect(server.requests, hasLength(3));
+      expect(await rows(), 3);
+    });
+  });
 }

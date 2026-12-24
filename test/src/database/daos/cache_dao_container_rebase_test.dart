@@ -91,7 +91,7 @@ void main() {
       );
       expect(await pathOf('plain'), '/not/a/container/x.mp3');
 
-      final manager = RollingCacheManager(cacheDao: db().cacheDao);
+      final manager = RollingCacheManager(cacheDao: db().cacheDao, isIOS: true);
       await manager.pruneMissingFiles();
       await manager.pruneMissingPermanentFiles();
       expect(await db().cacheDao.getCachedTrack('perm'), isNotNull);
@@ -283,8 +283,10 @@ void main() {
         addTearDown(healthy.close);
         await healthy.cacheDao.getPermanentEntries();
         expect(healthy.containerRebaseFailed, isFalse);
-        await RollingCacheManager(cacheDao: healthy.cacheDao)
-            .pruneMissingPermanentFiles();
+        await RollingCacheManager(
+          cacheDao: healthy.cacheDao,
+          isIOS: true,
+        ).pruneMissingPermanentFiles();
         expect(await healthy.cacheDao.getCachedTrack('perm'), isNull);
       },
     );
