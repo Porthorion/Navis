@@ -193,7 +193,9 @@ void main() {
       ('with unreadable stored lists', 'not json'),
       (
         'with stored lists of another hold',
-        '{"fingerprint":"old","artists":[],"albums":[],"songs":[]}',
+        // Covers every id still missing: only the fingerprint rules it out.
+        '{"fingerprint":"old","artists":["a1","a2","a3","a4"],'
+            '"albums":["b1","b2","b3","b4"],"songs":["s1","s2","s3","s4"]}',
       ),
     ]) {
       test('a hold $label needs the same set', () async {
@@ -248,6 +250,60 @@ void main() {
       serve(items(1, 4));
       expectHeld(await run(old));
       expect(await stored(), all);
+    }, skip: !sqliteAvailable);
+
+    test('a run that starts another generation drops the lists', () async {
+      await hold();
+      // Too old to resume without an approval.
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: const Value(1),
+          candidateStartedAt: Value(
+            DateTime.now().subtract(const Duration(days: 2)),
+          ),
+        ),
+      );
+      // It fails before it can hold again or promote.
+      api.getArtistsError = Exception('offline');
+      await run();
+
+      final state = await database.librarySyncDao.getOrCreateState(1);
+      expect(state.candidateStatus, 'collecting', reason: 'not promoted');
+      expect(await lists(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a deferred run that no longer needs the hold drops it', () async {
+      await hold();
+      serve();
+      api.scanStatusQueue.add(const ScanStatus(scanning: true, count: 1));
+      final state = await run();
+
+      expect(state.candidateStatus, 'collecting');
+      expect(
+        (await database.librarySyncDao.getOrCreateState(1))
+            .deletionCandidateCount,
+        0,
+      );
+      expect(await lists(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('diagnostics leave the stored lists out', () async {
+      await hold();
+      final rows = await database.select(database.librarySyncWorkTable).get();
+      expect(await lists(), hasLength(1));
+
+      expect(
+        await database.librarySyncDao.countReportedWork(),
+        rows.length - 1,
+      );
+      final summary = await database.librarySyncDao.getWorkSummary(
+        1,
+        DateTime.now(),
+      );
+      expect(
+        summary.fold<int>(0, (sum, row) => sum + (row['count']! as int)),
+        rows.length - 1,
+      );
     }, skip: !sqliteAvailable);
 
     test('a library reset drops the stored lists', () async {

@@ -9931,8 +9931,9 @@ collaborators does not read locale settings or open the database for localizatio
    restarts and the atomic apply boundary. After promotion, unavailable albums
    continue as targeted hydration instead of rerunning the broad snapshot. Large
    deletion candidates (over 10% of an entity type or over 500 songs) require
-   the same fingerprint twice, or a confirmed subset of it. The stale-song count is calculated only after
-   candidate song collection/carry-forward; tracks belonging to an unresolved
+   the same removal set twice, or a confirmed set that has since shrunk. The
+   stale-song count is calculated only after candidate song
+   collection/carry-forward; tracks belonging to an unresolved
    candidate album are retained until authoritative detail hydration succeeds.
    That fingerprint and its server-missing count are durable; Settings exposes
    the count and requires an explicit Apply library repair confirmation before
@@ -10312,14 +10313,18 @@ contract.
   build, or after a cache reset) only the identical set applies. The protection windows for local stars and ratings
   and the `songs_verified_at` stamp begin when the confirming run started, not
   at the hold. If a scan lands during the confirming run itself, the hold is
-  kept (and visible from the start of a confirming run, so a failed or
-  cancelled press keeps it too) and the run is reported as deferred, so the
-  repair row is not completed. Nothing retries a deferred confirmation by
-  itself: automatic runs refuse a full repair, so only the user's next Repair
-  Library press confirms it (the dialog shows again and carries a new
-  confirmation), and that press releases the row at once (its short backoff
-  never delays it). Discard removes the held candidate together with that
-  server's queued or failed repair row; it is refused while a run holds the
+  kept and the run is reported as deferred, so the repair row is not
+  completed. The hold is also visible from the start of a confirming run, so a
+  press that fails or is cancelled before the large-deletion check keeps it.
+  One that stops after the check, during promotion, leaves the candidate
+  `ready` or `applying`: the card and Discard are gone, nothing is removed, and
+  the next run that collects the catalog holds again and asks again. Nothing
+  retries a deferred confirmation by itself: automatic runs refuse a full
+  repair, so only the user's next Repair Library press confirms it (the dialog
+  shows again and carries a new confirmation), and that press releases the row
+  at once (its short backoff never delays it). Discard removes the held
+  candidate together with that server's queued or failed repair row; it is
+  refused while a run holds the
   execution lease (the screen says so), and a run that finds its candidate
   discarded stops without restoring it. If the removal no longer applies when
   a scan lands mid-run, no hold or prompt is restored. When the status read
