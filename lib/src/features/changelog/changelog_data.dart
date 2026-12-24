@@ -208,7 +208,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'On servers that do not say when they last scanned, Check for updates now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
+        'Renaming a liked album no longer leaves an entry in Unavailable Items when the new album is already liked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On servers that do not say when they last scanned, Sync Library Now also notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

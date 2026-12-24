@@ -647,9 +647,12 @@ class _ReviewCard extends ConsumerWidget {
     final database = ref.read(navisDatabaseProvider);
     switch (entry.entityType) {
       case 'album':
-        final candidates = (await database.libraryDao.getAlbumsByIds(
-          candidateIds,
-        )).where((album) => album.id != entry.oldId).toList(growable: false);
+        final candidates =
+            (await database.libraryDao.getAlbumsByIds(candidateIds))
+                .where(
+                  (album) => album.id != entry.oldId && !album.isProvisional,
+                )
+                .toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<AlbumsTableData>(
           context,
@@ -667,9 +670,12 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
       case 'artist':
-        final candidates = (await database.libraryDao.getArtistsByIds(
-          candidateIds,
-        )).where((artist) => artist.id != entry.oldId).toList(growable: false);
+        final candidates =
+            (await database.libraryDao.getArtistsByIds(candidateIds))
+                .where(
+                  (artist) => artist.id != entry.oldId && !artist.isProvisional,
+                )
+                .toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<ArtistsTableData>(
           context,
@@ -689,6 +695,8 @@ class _ReviewCard extends ConsumerWidget {
       default:
         final candidates = (await database.libraryDao.getSongsByIds(
           candidateIds,
+          // Removed songs only: a provisional one can still be a real copy.
+          includeLocalOnly: false,
         )).where((song) => song.id != entry.oldId).toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<SongsTableData>(
@@ -782,7 +790,7 @@ class _ReviewCard extends ConsumerWidget {
     }
 
     // Revalidation at apply time (plan E8): the entry must still be pending
-    // and the replacement must still exist in the current catalog.
+    // and the replacement must still be live in the current catalog.
     final stillPending = await (database.select(
       database.libraryRecoveryReviewTable,
     )..where((table) => table.id.equals(entry.id))).getSingleOrNull();
@@ -797,9 +805,14 @@ class _ReviewCard extends ConsumerWidget {
       return;
     }
     final replacementExists = switch (entry.entityType) {
-      'album' => await database.libraryDao.getAlbumById(newId) != null,
-      'artist' => await database.libraryDao.getArtistById(newId) != null,
-      _ => await database.libraryDao.getSongById(newId) != null,
+      'album' =>
+        (await database.libraryDao.getAlbumById(newId))?.isProvisional == false,
+      'artist' =>
+        (await database.libraryDao.getArtistById(newId))?.isProvisional ==
+            false,
+      _ => (await database.libraryDao.getSongsByIds([
+        newId,
+      ], includeLocalOnly: false)).isNotEmpty,
     };
     if (!replacementExists) {
       if (context.mounted) {
