@@ -1767,11 +1767,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
-      // A promotion reconciles parents from its own complete snapshot and
-      // leaves the evidence for a later incremental run.
-      if (state.mode != LibrarySyncMode.forceFull) {
-        await _relinkMovedParents(serverConfig.id!, metrics);
-      }
+      // After a promotion too: it has no evidence for songs that kept their
+      // id, so an album renamed under a new id would stay listed.
+      await _relinkMovedParents(serverConfig.id!, metrics);
 
       // Only a published catalog comparison shows what the server holds, so
       // only it may say a hidden song has no new copy.
@@ -2099,6 +2097,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               for (final song in album.songs)
                 if (song.starred != null) song.id,
             },
+            starred: album.starred != null,
           );
         }
         if (type == 'song') {
@@ -2113,6 +2112,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             hasContent: song.id == id && song.starred == null,
             songIds: const <String>{},
             starredSongIds: const <String>{},
+            starred: false,
           );
         }
         final artist = await _request(
@@ -2125,6 +2125,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           hasContent: artist.albums.isNotEmpty,
           songIds: const <String>{},
           starredSongIds: const <String>{},
+          starred: false,
         );
       } on SubsonicNotFoundException {
         return (
@@ -2132,6 +2133,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           hasContent: false,
           songIds: const <String>{},
           starredSongIds: const <String>{},
+          starred: false,
         );
       } on Object catch (error) {
         // A scope stop cancels the run's requests too; only a user cancel

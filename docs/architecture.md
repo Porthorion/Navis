@@ -495,7 +495,8 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   liked or not, so a like set after most songs left is still compared with the
   whole album. Every write of `song_count` calls `raiseMaxSongCounts`; a test
   fails when a new write to `albums` appears.
-  Incremental runs relink from it; see "Album/artist relinking" (#1454).
+  Every successful run relinks from it, a promotion included; see
+  "Album/artist relinking" (#1454, #1477).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
   inserted or changed rows once, streams unseen-song anti-joins, applies an
@@ -10517,7 +10518,9 @@ contract.
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
   `relinkMovedParents` works from `parent_moves` instead, after every
-  successful run that did not promote (a full sync leaves the evidence). It
+  successful run. A promotion runs it too: its reconciler has no evidence for
+  songs that kept their id, and on a server that says when it last scanned
+  every manual check is a promotion (#1477). It
   first drops evidence whose old row is no longer liked, rated or queued, then
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
@@ -10530,9 +10533,18 @@ contract.
   recorded song now elsewhere, a live target row and an equal folded name (for
   albums also more than half of the old size moved; rows left behind count as
   not moved). The old size is the larger of `max_song_count` and the number of
-  rows on record. A renamed album is never carried by an incremental run: the
+  rows on record. A renamed album is never carried from this evidence: the
   size rule that overrides a name (`membershipFullCoverage`) belongs to the
-  full sync alone. It then calls
+  full sync's reconciler alone. Its old row is only closed when nothing needs
+  carrying (#1477): besides the one target and more than half moved, the
+  server's answer for the target lists every recorded song and is starred, the
+  new row is liked here, the old album is not rated above 0 or the new row has
+  the same rating, and no like, unlike or rating is queued for the old id.
+  The remap then queues nothing. While only the local like is missing, nothing
+  is decided; the next starred sync brings it. A renamed artist is reviewed:
+  its star is not moved by the server. A later review of the same id that
+  names no candidate keeps the stored `candidate_json`, so a snapshot does not
+  erase a replacement an incremental run named. It then calls
   `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A
   split or unproven move instead
   lists a liked or rated old row with a `missingFromCatalog` review and drops

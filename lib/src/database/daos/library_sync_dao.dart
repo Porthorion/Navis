@@ -1493,7 +1493,8 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       savedSubtitle: Value(savedSubtitle),
       reason: reason,
       evidenceGeneration: Value(evidenceGeneration),
-      candidateJson: Value(candidateJson),
+      // A later loss with nothing to name keeps the replacement on record.
+      candidateJson: Value.absentIfNull(candidateJson),
       createdAt: existing?.createdAt ?? createdAt ?? now,
       updatedAt: now,
     );

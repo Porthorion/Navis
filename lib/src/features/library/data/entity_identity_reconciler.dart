@@ -255,7 +255,7 @@ class EntityIdentityReconciler {
           await identity.pruneParentMoves(only: parent);
           final now = await identity.getMovedParents(only: parent);
           if (now.isEmpty || _confirmId(now.single) != confirmId) return;
-          final verdict = await _judgeMove(now.single, next.songIds);
+          final verdict = await _judgeMove(now.single, next);
           if (verdict == null) return;
           final target = verdict.target;
           if (target == null) {
@@ -287,12 +287,13 @@ class EntityIdentityReconciler {
       parent.current.keys.firstOrNull ?? parent.recorded.firstOrNull;
 
   /// Null while there is nothing to decide yet. Otherwise the replacement,
-  /// null when the evidence names none. [listed] are the songs the server
-  /// just gave for the id asked about.
+  /// null when the evidence names none. [answer] is what the server just gave
+  /// for the id asked about.
   Future<({String? target})?> _judgeMove(
     MovedParent parent,
-    Set<String> listed,
+    MovedParentAnswer answer,
   ) async {
+    final listed = answer.songIds;
     // Songs the server no longer lists where Navis has them: our rows are out
     // of date, so wait for a sync to move them.
     if (parent.type == 'album' &&
@@ -324,10 +325,21 @@ class EntityIdentityReconciler {
           ? null
           : math.max(stored, parent.songs.length);
       // Rows left on the old id count as not moved.
-      proven =
-          _namesCompatible(old.name, next.name) &&
-          count != null &&
-          moved * 2 > count;
+      final mostMoved = count != null && moved * 2 > count;
+      if (_namesCompatible(old.name, next.name)) {
+        proven = mostMoved;
+      } else {
+        // Renamed: nothing may be carried, only an old row closed whose like
+        // and rating the replacement already has (#1477).
+        proven =
+            mostMoved &&
+            answer.starred &&
+            listed.containsAll(parent.songs) &&
+            ((old.userRating ?? 0) <= 0 || next.userRating == old.userRating) &&
+            !await _hasQueuedAction(parent.oldId);
+        // The next starred sync brings the like.
+        if (proven && next.starred == null) return null;
+      }
     } else {
       final old = await _database.libraryDao.getArtistById(parent.oldId);
       final next = await _database.libraryDao.getArtistById(target);
@@ -341,6 +353,13 @@ class EntityIdentityReconciler {
     }
     return (target: proven ? target : null);
   }
+
+  /// An action still queued for album [id] would be moved onto its replacement
+  /// and sent from there, a removal included.
+  Future<bool> _hasQueuedAction(String id) async =>
+      (await _database.starSyncDao.getPendingActions()).any(
+        (row) => row.itemType == 'album' && row.itemId == id,
+      );
 
   /// The old id is gone and no replacement is proven. A liked or rated row is
   /// listed in Unavailable Items and turns provisional, which keeps its like or

@@ -66,13 +66,15 @@ class ProvisionalGarbageCollectionResult {
 
 /// What the server said about an album or artist id. [hasContent]: it lists
 /// songs (an artist: albums). [songIds] are the songs an album lists,
-/// [starredSongIds] those of them that carry a star. For a song id,
+/// [starredSongIds] those of them that carry a star, [starred] whether the
+/// album itself does. For a song id,
 /// [hasContent]: it answers for this id and is not liked.
 typedef MovedParentAnswer = ({
   bool found,
   bool hasContent,
   Set<String> songIds,
   Set<String> starredSongIds,
+  bool starred,
 });
 
 /// A liked or rated parent that songs moved away from (`parent_moves`).

@@ -648,6 +648,7 @@ void main() {
               if (n != null) ...['mv${2 * n}', 'mv${2 * n + 1}'],
             },
             starredSongIds: const <String>{},
+            starred: false,
           );
         },
       );
