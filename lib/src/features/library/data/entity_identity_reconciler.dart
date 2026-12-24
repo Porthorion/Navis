@@ -38,9 +38,10 @@ class EntityIdentityReconciliationSummary {
 /// additions (#709): a name-mismatched membership target is applied when the
 /// relinked songs cover the whole old album (`membershipFullCoverage`), and an
 /// old album kept only by user data matches a new-this-generation candidate
-/// by folded name, artist and year/song count (`foldedName`), or else by having
-/// exactly the recordings its songs had (`recordings`, #1500), provided the
-/// match is unique in both directions. Everything else is never silently remapped;
+/// by folded name, artist and year/song count (`foldedName`), provided the
+/// match is unique in both directions, and a renamed one follows its release id
+/// when the target holds exactly the recordings its songs had (`recordings`,
+/// #1500). Everything else is never silently remapped;
 /// unresolved rows keep their user state as provisional rows and are routed
 /// to recovery review with typed reasons.
 ///
@@ -74,37 +75,6 @@ class EntityIdentityReconciler {
     return recordings;
   }
 
-  /// The albums among [albumIds] holding any of [recordings], with which ones.
-  /// Read before promotion moves or removes their songs.
-  Future<Map<String, Set<String>>> holdersOf(
-    Iterable<String> albumIds,
-    Map<String, List<String?>> recordings,
-  ) async {
-    final wanted = recordings.values.expand((ids) => ids).nonNulls.toSet();
-    final held = <String, Set<String>>{};
-    if (wanted.isEmpty) return held;
-    final rows = await _database
-        .customSelect(
-          'SELECT album_id, lower(trim(recording_mbid)) AS id FROM songs '
-          'WHERE album_id IN (SELECT value FROM json_each(?)) '
-          'AND server_deleted_at IS NULL '
-          'AND lower(trim(recording_mbid)) IN '
-          '(SELECT value FROM json_each(?))',
-          variables: [
-            Variable<String>(jsonEncode(albumIds.toList())),
-            Variable<String>(jsonEncode(wanted.toList())),
-          ],
-          readsFrom: {_database.songsTable},
-        )
-        .get();
-    for (final row in rows) {
-      (held[row.read<String>('album_id')] ??= <String>{}).add(
-        row.read<String>('id'),
-      );
-    }
-    return held;
-  }
-
   Future<EntityIdentityReconciliationSummary> reconcile({
     required int serverId,
     required int generation,
@@ -118,10 +88,6 @@ class EntityIdentityReconciler {
 
     /// [recordingsOf] the liked or rated albums that left the catalog.
     Map<String, List<String?>> oldRecordings = const <String, List<String?>>{},
-
-    /// [holdersOf] every album that left: one with all the recordings of a
-    /// liked or rated one claims its target too.
-    Map<String, Set<String>> leavingRecordings = const <String, Set<String>>{},
   }) async {
     final summary = EntityIdentityReconciliationSummary();
     final canonicalSongsById = await _loadCanonicalSongs(
@@ -182,8 +148,6 @@ class EntityIdentityReconciler {
       },
       refine: (decisions) async {
         final sinceReset = await _albumsMarkedByReset(serverId);
-        // Every candidate an old row matched or could match, by either tier.
-        final claimants = <String, Set<String>>{};
         return await _recordingsTier(
           await _foldedNameTier(
             decisions,
@@ -191,17 +155,13 @@ class EntityIdentityReconciler {
             candidates: candidateAlbumsById,
             newAlbumIds: newAlbumIds,
             sinceReset: sinceReset,
-            claimants: claimants,
           ),
           serverId: serverId,
           generation: generation,
           oldAlbums: provisionalAlbumsById,
           oldRecordings: oldRecordings,
-          leavingRecordings: leavingRecordings,
           candidates: candidateAlbumsById,
-          newAlbumIds: newAlbumIds,
           sinceReset: sinceReset,
-          claimants: claimants,
         );
       },
       needsReview: _albumNeedsReview,
@@ -773,7 +733,6 @@ class EntityIdentityReconciler {
     required Map<String, LibrarySyncCandidateAlbumsTableData> candidates,
     required Set<String> newAlbumIds,
     required Set<String> sinceReset,
-    required Map<String, Set<String>> claimants,
   }) async {
     int? known(int? value) => value == null || value == 0 ? null : value;
     String? mbid(String? value) => normalizeMusicBrainzId(value);
@@ -788,6 +747,7 @@ class EntityIdentityReconciler {
     }
     final qualifying = <String, List<String>>{};
     // Matches and review decisions both claim their candidates.
+    final claimants = <String, Set<String>>{};
     for (final entry in decisions.entries) {
       for (final id in [
         if (entry.value.targetId != null) entry.value.targetId!,
@@ -856,26 +816,22 @@ class EntityIdentityReconciler {
     };
   }
 
-  /// Album-only last tier (#1500): an old album with no other evidence, or
-  /// only its release id under another name, whose songs are gone, matches a
-  /// candidate by the recording ids read before ([recordingsOf]). The old list
-  /// must be whole, at least two songs, each with its own id. A candidate that
-  /// holds all of them and is at most two songs larger is suggested. It is
-  /// applied only when it is the sole one, new, claimed by no other old or
-  /// leaving album, no other new album of that size is still unread, and it is
-  /// the same edition: exactly those songs, the same album artist, and the same
-  /// release id or, where one side has none, no other year.
+  /// Album-only last tier (#1500), from the recording ids read before the
+  /// songs went ([recordingsOf]). The old list must be whole, at least two
+  /// songs, each with its own id. A candidate fits when it is read whole, has
+  /// exactly that many songs and holds all of them. The release id review of a
+  /// renamed album is applied when its one target fits; recordings alone carry
+  /// nothing in this tier. With no other evidence, up to five fitting albums are
+  /// suggested. Old songs still stored can relink and carry through
+  /// `membershipFullCoverage` before this tier is asked.
   Future<Map<String, _EntityDecision>> _recordingsTier(
     Map<String, _EntityDecision> decisions, {
     required int serverId,
     required int generation,
     required Map<String, AlbumsTableData> oldAlbums,
     required Map<String, List<String?>> oldRecordings,
-    required Map<String, Set<String>> leavingRecordings,
     required Map<String, LibrarySyncCandidateAlbumsTableData> candidates,
-    required Set<String> newAlbumIds,
     required Set<String> sinceReset,
-    required Map<String, Set<String>> claimants,
   }) async {
     bool releaseOnly(_EntityDecision decision) =>
         decision.reviewReason == 'ambiguousMatch' &&
@@ -942,91 +898,31 @@ class EntityIdentityReconciler {
             .get()) {
       staged[row.read<String>('album_id')] = row.read<int>('songs');
     }
-    // New albums not read whole, so one could be another full match unseen.
-    final unread = [
-      for (final id in newAlbumIds)
-        if (candidates[id] case final album?)
-          if (!album.songsHydrated ||
-              (held.containsKey(id) &&
-                  (staged[id] ?? 0) < (album.songCount ?? 0)))
-            album,
-    ];
-
-    final leavingByRecording = <String, List<String>>{};
-    for (final MapEntry(key: albumId, value: ids)
-        in leavingRecordings.entries) {
-      for (final id in ids) {
-        (leavingByRecording[id] ??= <String>[]).add(albumId);
-      }
-    }
-    final matches = <String, List<String>>{};
+    final result = {...decisions};
     for (final MapEntry(key: oldId, value: ids) in wanted.entries) {
-      bool sameSize(int? count) =>
-          count != null && (count - ids.length).abs() <= 2;
-      final found = [
+      final fitting = [
         for (final id in albumsByRecording[ids.first] ?? const <String>{})
-          if (held[id]!.containsAll(ids) &&
-              (candidates[id]?.songsHydrated ?? false) &&
-              sameSize(candidates[id]!.songCount) &&
-              sameSize(staged[id]))
+          if ((candidates[id]?.songsHydrated ?? false) &&
+              candidates[id]!.songCount == ids.length &&
+              staged[id] == ids.length &&
+              held[id]!.containsAll(ids))
             id,
       ]..sort();
-      if (found.isEmpty) continue;
-      matches[oldId] = found;
-      // An album that left with all of them could be what moved just as well.
-      final alsoLeft = [
-        for (final id in leavingByRecording[ids.first] ?? const <String>[])
-          if (leavingRecordings[id]!.containsAll(ids)) id,
-      ];
-      for (final id in found) {
-        (claimants[id] ??= <String>{})
-          ..add(oldId)
-          ..addAll(alsoLeft);
-      }
-    }
-
-    int? known(int? value) => value == 0 ? null : value;
-    final result = {...decisions};
-    for (final MapEntry(key: oldId, value: found) in matches.entries) {
-      final old = oldAlbums[oldId]!;
-      final target = found.first;
-      final next = candidates[target]!;
-      final size = wanted[oldId]!.length;
       final decision = decisions[oldId]!;
-      final oldMbid = normalizeMusicBrainzId(old.releaseMbid);
-      final newMbid = normalizeMusicBrainzId(next.releaseMbid);
-      final oldYear = known(old.year);
-      final newYear = known(next.year);
-      // Never another edition: a like on the wrong album is worse than asking.
-      final sameEdition =
-          next.songCount == size &&
-          staged[target] == size &&
-          _namesCompatible(next.artistName ?? '', old.artistName ?? '') &&
-          (oldMbid != null && newMbid != null
-              ? oldMbid == newMbid
-              : oldYear == null || newYear == null || oldYear == newYear);
-      final rival = unread.any(
-        (album) =>
-            album.songCount == null || (album.songCount! - size).abs() <= 2,
-      );
-      final carry =
-          sameEdition &&
-          found.length == 1 &&
-          (!releaseOnly(decision) || decision.candidateIds.single == target) &&
-          !rival &&
-          claimants[target]!.length == 1 &&
-          newAlbumIds.contains(target) &&
-          !sinceReset.contains(oldId) &&
-          !await _hasRetainedSongs(oldId);
-      if (carry) {
-        result[oldId] = _EntityDecision(
-          targetId: target,
-          matchReason: 'recordings',
-        );
-      } else if (!releaseOnly(decision)) {
+      if (releaseOnly(decision)) {
+        final target = decision.candidateIds.single;
+        if (fitting.contains(target) &&
+            !sinceReset.contains(oldId) &&
+            !await _hasRetainedSongs(oldId)) {
+          result[oldId] = _EntityDecision(
+            targetId: target,
+            matchReason: 'recordings',
+          );
+        }
+      } else if (fitting.isNotEmpty) {
         result[oldId] = _EntityDecision.review(
           'ambiguousMatch',
-          found,
+          fitting.take(5).toList(),
           'recordings',
         );
       }

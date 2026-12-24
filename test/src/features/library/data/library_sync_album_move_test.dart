@@ -96,7 +96,7 @@ void main() {
     }
 
     final fillers = [for (var i = 0; i < 30; i++) album('f$i', 'Filler $i')];
-    final original = album('old', 'Original', recording: 'x');
+    final original = album('old', 'Original', recording: 'x', mbid: 'rel');
 
     Future<LibrarySyncState> run([HeldDeletionConfirmation? confirms]) =>
         engine.executeSyncPlan(
@@ -143,7 +143,37 @@ void main() {
       expect((await stored('old'))!.starred, isNotNull);
     }
 
-    final renamed = album('new', 'Renamed', recording: 'x');
+    final renamed = album('new', 'Renamed', recording: 'x', mbid: 'rel');
+    final untagged = album('old', 'Original', recording: 'x');
+    final untaggedRenamed = album('new', 'Renamed', recording: 'x');
+
+    /// [before] is committed, `old` in it liked and rated, then the server
+    /// serves [after] and one full check runs.
+    Future<void> move(
+      List<Album> before,
+      List<Album> after, {
+      bool liked = true,
+      Future<void> Function()? then,
+    }) async {
+      serve([...before, ...fillers]);
+      expect((await run()).candidateStatus, isNull);
+      await (database.update(
+        database.albumsTable,
+      )..where((t) => t.id.equals('old'))).write(
+        AlbumsTableCompanion(
+          starred: Value(liked ? likedAt : null),
+          userRating: const Value(4),
+        ),
+      );
+      await then?.call();
+      serve([...after, ...fillers]);
+      expect((await run()).candidateStatus, isNull);
+    }
+
+    Future<List<String>> queued() async => [
+      for (final action in await database.starSyncDao.getPendingActions())
+        '${action.itemId}:${action.operation}:${action.action}',
+    ]..sort();
 
     test('the like and rating follow it', () async {
       await likeOriginal();
@@ -156,7 +186,13 @@ void main() {
     test('they follow it to a new artist id too', () async {
       await likeOriginal();
       serve([
-        album('new', 'Renamed', recording: 'x', artistId: 'artist2'),
+        album(
+          'new',
+          'Renamed',
+          recording: 'x',
+          mbid: 'rel',
+          artistId: 'artist2',
+        ),
         ...fillers.map((a) => album(a.id, a.name, artistId: 'artist2')),
       ]);
 
@@ -196,34 +232,42 @@ void main() {
       await expectCarried();
     }, skip: !sqliteAvailable);
 
-    test(
-      'one already added by an incremental check is only suggested',
-      () async {
-        await likeOriginal();
-        serve([original, renamed, ...fillers]);
-        api.newestPages[0] = [renamed];
-        await engine.executeSyncPlan(
-          syncPlanForTest(LibrarySyncPlanKind.deltaReconcile),
-        );
-        expect(await stored('new'), isNotNull);
-        serve([renamed, ...fillers]);
-        api.newestPages.clear();
+    for (final tagged in [true, false]) {
+      test(
+        'one already added by an incremental check, tagged $tagged',
+        () async {
+          final added = tagged ? renamed : untaggedRenamed;
+          serve([tagged ? original : untagged, ...fillers]);
+          await run();
+          await (database.update(
+            database.albumsTable,
+          )..where((t) => t.id.equals('old'))).write(
+            AlbumsTableCompanion(
+              starred: Value(likedAt),
+              userRating: const Value(4),
+            ),
+          );
+          serve([tagged ? original : untagged, added, ...fillers]);
+          api.newestPages[0] = [added];
+          await engine.executeSyncPlan(
+            syncPlanForTest(LibrarySyncPlanKind.deltaReconcile),
+          );
+          expect(await stored('new'), isNotNull);
+          serve([added, ...fillers]);
+          api.newestPages.clear();
 
-        await run();
-        await expectSuggested(['new']);
-      },
-      skip: !sqliteAvailable,
-    );
+          await run();
+          await (tagged ? expectCarried() : expectSuggested(['new']));
+        },
+        skip: !sqliteAvailable,
+      );
+    }
 
     test('two editions that both hold it are only suggested', () async {
-      await likeOriginal();
-      serve([
-        renamed,
-        album('new2', 'Renamed Too', recording: 'x'),
-        ...fillers,
-      ]);
-
-      await run();
+      await move(
+        [untagged],
+        [untaggedRenamed, album('new2', 'Renamed Too', recording: 'x')],
+      );
       await expectSuggested(['new', 'new2']);
 
       // The old songs are gone by now; the suggestion stays.
@@ -263,60 +307,55 @@ void main() {
       await expectCarried();
     }, skip: !sqliteAvailable);
 
-    /// [before] is committed, `old` in it liked and rated, then the server
-    /// serves [after] and one full check runs.
-    Future<void> move(
-      List<Album> before,
-      List<Album> after, {
-      bool liked = true,
-      Future<void> Function()? then,
-    }) async {
-      serve([...before, ...fillers]);
-      expect((await run()).candidateStatus, isNull);
-      await (database.update(
-        database.albumsTable,
-      )..where((t) => t.id.equals('old'))).write(
-        AlbumsTableCompanion(
-          starred: Value(liked ? likedAt : null),
-          userRating: const Value(4),
-        ),
-      );
-      await then?.call();
-      serve([...after, ...fillers]);
-      expect((await run()).candidateStatus, isNull);
-    }
-
-    Future<List<String>> queued() async => [
-      for (final action in await database.starSyncDao.getPendingActions())
-        '${action.itemId}:${action.operation}:${action.action}',
-    ]..sort();
-
     test('a fully tagged album follows its release id', () async {
-      await move(
-        [album('old', 'Original', recording: 'x', mbid: 'rel', year: 2001)],
-        [album('new', 'Renamed', recording: 'x', mbid: 'rel', year: 2011)],
-      );
+      await move([original], [renamed.copyWith(year: 2011)]);
 
       await expectCarried();
       expect(await queued(), ['new:rating:4', 'new:star:star']);
     }, skip: !sqliteAvailable);
 
+    test('a tagged twin that left too changes nothing', () async {
+      await move(
+        [
+          original,
+          album('twin', 'Original (Remaster)', recording: 'x', mbid: 'rel'),
+        ],
+        [renamed],
+      );
+
+      await expectCarried();
+    }, skip: !sqliteAvailable);
+
+    test('one recording short of the release keeps the review', () async {
+      await move(
+        [original],
+        [
+          renamed.copyWith(
+            songs: [
+              ...renamed.songs.take(2),
+              renamed.songs.last.copyWith(musicBrainzId: 'other'),
+            ],
+          ),
+        ],
+      );
+
+      final entry = (await reviews()).singleWhere((r) => r.oldId == 'old');
+      expect(entry.reason, 'ambiguousMatch');
+      expect(entry.candidateJson, contains('"stableMbid"'));
+      expect((await stored('old'))!.starred, isNotNull);
+      expect(await queued(), isEmpty);
+    }, skip: !sqliteAvailable);
+
     for (final (label, before, after) in [
       (
-        'a sampler two songs larger',
-        album('old', 'My Single', songs: 2, recording: 'x', mbid: 'rel'),
-        album(
-          'new',
-          'Summer Hits',
-          songs: 4,
-          recording: 'x',
-          artist: 'Various Artists',
-        ),
+        'a release id on the old side only',
+        original,
+        album('new', 'Remaster', recording: 'x'),
       ),
       (
-        'another edition with two more songs',
-        album('old', 'Album', songs: 10, recording: 'x', year: 2001),
-        album('new', 'Album (Deluxe)', songs: 12, recording: 'x', year: 2011),
+        'a release id on the new side only',
+        untagged,
+        album('new', 'Remaster', recording: 'x', mbid: 'rel'),
       ),
       (
         'the same songs from another year',
@@ -324,9 +363,9 @@ void main() {
         album('new', 'Renamed', recording: 'x', year: 2011),
       ),
       (
-        'the same songs under another album artist',
-        album('old', 'Original', recording: 'x'),
-        album('new', 'Renamed', recording: 'x', artist: 'Various Artists'),
+        'a compilation of the same size',
+        untagged,
+        album('new', 'Summer Hits', recording: 'x', artist: 'Various Artists'),
       ),
     ]) {
       test('$label is only suggested', () async {
@@ -337,34 +376,72 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
-    test('a twin edition that left unliked makes it a suggestion', () async {
+    test('a compilation of another size is nothing', () async {
       await move(
-        [original, album('twin', 'Original (Remaster)', recording: 'x')],
-        [album('new', 'Remaster', recording: 'x')],
+        [original],
+        [album('new', 'Summer Hits', songs: 5, recording: 'x')],
       );
 
-      await expectSuggested(['new']);
+      final entry = (await reviews()).singleWhere((r) => r.oldId == 'old');
+      expect(entry.candidateJson ?? '', isNot(contains('"new"')));
+      expect((await stored('new'))!.starred, isNull);
       expect(await queued(), isEmpty);
     }, skip: !sqliteAvailable);
 
-    test(
-      'a twin whose song ids moved to the new album claims it too',
-      () async {
+    // A twin that left unliked, however little is stored about it.
+    for (final (label, songIds, forget) in [
+      ('without recording ids', null, 'UPDATE songs SET recording_mbid = NULL'),
+      (
+        'without recording ids, its song ids kept',
+        'twin',
+        'UPDATE songs SET recording_mbid = NULL',
+      ),
+      ('without stored songs', null, 'DELETE FROM songs'),
+      ('one song short', null, "DELETE FROM songs WHERE id = 'twin-0'"),
+    ]) {
+      test('a twin $label is only suggested', () async {
         await move(
-          [original, album('twin', 'Original (Remaster)', recording: 'x')],
-          [album('new', 'Remaster', recording: 'x', songIds: 'twin')],
+          [untagged, album('twin', 'Original (Remaster)', recording: 'x')],
+          [album('new', 'Remaster', recording: 'x', songIds: songIds)],
+          then: () => database.customStatement(
+            forget.contains(' id = ')
+                ? forget
+                : "$forget WHERE album_id = 'twin'",
+          ),
         );
 
         await expectSuggested(['new']);
         expect(await queued(), isEmpty);
-      },
-      skip: !sqliteAvailable,
-    );
+      }, skip: !sqliteAvailable);
+    }
+
+    // Its own songs moved to an album that lost the recording ids.
+    for (final size in [3, 9]) {
+      test('another holder of $size own songs takes nothing', () async {
+        final own = album('new2', 'Renamed', songs: size, songIds: 'old');
+        await move(
+          [untagged],
+          [
+            own.copyWith(
+              songs: [
+                for (final song in own.songs)
+                  song.copyWith(musicBrainzId: null),
+              ],
+            ),
+            album('new', 'Copy', recording: 'x'),
+          ],
+        );
+
+        await expectSuggested(['new']);
+        expect((await stored('new2'))!.starred, isNull);
+        expect(await queued(), isEmpty);
+      }, skip: !sqliteAvailable);
+    }
 
     test('an album whose songs kept their ids follows them', () async {
       await move(
         [original],
-        [album('new', 'Renamed', recording: 'x', songIds: 'old')],
+        [album('new', 'Renamed', recording: 'x', mbid: 'rel', songIds: 'old')],
       );
 
       await expectCarried();
@@ -413,7 +490,7 @@ void main() {
           for (final song in full.songs) song.copyWith(musicBrainzId: null),
         ],
       );
-      await move([bare(original)], [bare(renamed)]);
+      await move([bare(untagged)], [bare(untaggedRenamed)]);
 
       final entry = (await reviews()).singleWhere((r) => r.oldId == 'old');
       expect(entry.candidateJson ?? '', isNot(contains('"new"')));

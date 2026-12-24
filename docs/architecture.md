@@ -8657,30 +8657,22 @@ contract.
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
   `recordings` (last tier, #1500) covers an album renamed and moved, where the
   album and every song got a new id. Before the promotion writes the new
-  songs (one that keeps its id moves to its new album then), the engine reads the recording MBIDs (song `musicBrainzId`) of each
-  stale album the user liked, rated or has an action queued on. The tier runs
-  only for an album with no other decision, and only when that list is whole
-  (as many songs as the stored song count), has at least two songs and gives
-  each its own MBID. A candidate is a full match when it holds all of them, its
-  songs are staged, and both its staged and server song counts are at most 2
-  above the old count. It is applied only when it is the same edition: exactly
-  that many songs by both counts, the same folded album artist, and either the
-  same release MBID on both or, where one side has none, no two different known
-  years. It must also be the only full match, new in this promotion, claimed by
-  no other old row, and by no other album leaving in this run that holds all of
-  those recordings, liked or not. And no other new album may be an unseen
-  second match (songs not staged, or only some of them with one of the
-  recordings, at a size within 2 or unknown). Otherwise every full match is
-  offered as a Possible Replacement and nothing is carried, also for an album
-  marked by a library reset or with songs still retained under it. A larger
-  album (a sampler or box set) is not suggested, and a server that sends no
-  song MBIDs behaves as before. A rename that keeps the release MBID is a
-  `stableMbid` review; the tier applies it when the same proof holds for that
-  one target (the year may differ there) and otherwise leaves it as it was. A
-  rename where only some songs relink to the new album stays a review. An album
-  the newest feed or an incremental check added before the full sync is not
-  new, so it is only suggested. If the target's own songs cannot be read in the
-  run that removes the old ones, no later run can suggest it.
+  songs (one that keeps its id moves to its new album then), the engine reads
+  the recording MBIDs (song `musicBrainzId`) of each stale album the user
+  liked, rated or has an action queued on. The tier needs that list whole (as
+  many songs as the stored song count), at least two songs, each with its own
+  MBID. An album fits when its songs are all staged, both its staged and
+  server song counts equal the old count and it holds every one of those
+  MBIDs. In this tier only the release MBID carries a like across a rename: a
+  `stableMbid`
+  review with one target is applied when that target fits, the old album is
+  not marked by a library reset and no song is retained under it; otherwise
+  the review stays as it was. This tier never carries on recordings alone (the
+  older `membershipFullCoverage` still can, when a download keeps the old songs
+  and they relink): an album with no other decision gets up to five fitting albums, new or not, as
+  Possible Replacements. A server that sends no song MBIDs behaves as before.
+  If the target's own songs cannot be read in the run that removes the old
+  ones, no later run can suggest it.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
   transfer star queue entries and local mutations, drop the old id's absence

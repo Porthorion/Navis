@@ -1243,19 +1243,13 @@ void main() {
     const three = ['r1', 'r2', 'r3'];
 
     /// Old id to the id it was carried to, or to the suggested ids.
-    Future<Map<String, Object>> match(
-      Map<String, List<String?>> old, {
-      Set<String> newIds = const {'new', 'new2'},
-      Map<String, Set<String>> leaving = const {},
-    }) async {
+    Future<Map<String, Object>> match(Map<String, List<String?>> old) async {
       await EntityIdentityReconciler(database).reconcile(
         serverId: 1,
         generation: 1,
         songAliases: const [],
         provisionalSongs: const [],
-        newAlbumIds: newIds,
         oldRecordings: old,
-        leavingRecordings: leaving,
       );
       final result = <String, Object>{
         for (final row
@@ -1272,30 +1266,60 @@ void main() {
       return result;
     }
 
-    for (final (label, songs, extra, expected) in [
-      ('the same songs', three, const <String?>[], 'new'),
-      ('two bonus songs', three, const ['b1', 'b2'], const ['new']),
-      ('a compilation holding them', three, const ['b1', 'b2', 'b3'], null),
-      ('a song without a recording id', ['r1', 'r2', null], const ['b'], null),
-      ('a recording twice', ['r1', 'r1', 'r2'], const <String?>[], null),
-      ('a single song', ['r1'], const <String?>[], null),
+    // Each case without a release id (recordings only suggest) and with one
+    // on both sides (the release id review, applied on a full match).
+    for (final (label, stored, staged, serverCount, hydrated, full) in [
+      ('the same songs', three, three, 3, true, true),
+      (
+        'the same ids spelled otherwise',
+        three,
+        [' R1', 'R2 ', 'r3'],
+        3,
+        true,
+        true,
+      ),
+      ('one recording missing', three, ['r1', 'r2', 'b'], 3, true, false),
+      ('two bonus songs', three, [...three, 'b1', 'b2'], 5, true, false),
+      ('a server count above the staged songs', three, three, 4, true, false),
+      (
+        'more songs staged than counted',
+        three,
+        [...three, 'b'],
+        3,
+        true,
+        false,
+      ),
+      ('an album still waiting for its songs', three, three, 3, false, false),
+      (
+        'an old song without a recording id',
+        ['r1', 'r2', null],
+        ['r1', 'r2', 'b'],
+        3,
+        true,
+        false,
+      ),
+      ('a recording twice', ['r1', 'r1', 'r2'], three, 3, true, false),
+      ('a single song', ['r1'], ['r1'], 1, true, false),
     ]) {
-      test(label, () async {
-        await saveServer();
-        await oldAlbum('old', songs);
-        await target('new', [...songs, ...extra]);
+      for (final mbid in [null, 'rel']) {
+        final expected = full
+            ? (mbid == null ? const ['new'] : 'new' as Object)
+            : (mbid == null ? null : const ['new']);
+        test('$label, release id $mbid', () async {
+          await saveServer();
+          await oldAlbum('old', stored, mbid: mbid);
+          await target(
+            'new',
+            staged,
+            serverCount: serverCount,
+            mbid: mbid,
+            hydrated: hydrated,
+          );
 
-        expect(await match({'old': songs}), {'old': ?expected});
-      }, skip: !sqliteAvailable);
+          expect(await match({'old': stored}), {'old': ?expected});
+        }, skip: !sqliteAvailable);
+      }
     }
-
-    test('spelling of the recording id does not matter', () async {
-      await saveServer();
-      await oldAlbum('old', three);
-      await target('new', [' R1', 'R2 ', 'r3']);
-
-      expect(await match({'old': three}), {'old': 'new'});
-    }, skip: !sqliteAvailable);
 
     test('a song list that was not read whole is no evidence', () async {
       await saveServer();
@@ -1311,95 +1335,60 @@ void main() {
       expect(await match({'old': three}), isEmpty);
     }, skip: !sqliteAvailable);
 
-    for (final (label, serverCount, hydrated) in [
-      ('a partly staged compilation', 9, true),
-      ('an album still waiting for its songs', null, false),
-    ]) {
-      test('$label is no evidence', () async {
-        await saveServer();
-        await oldAlbum('old', three);
-        await target(
-          'new',
-          three,
-          serverCount: serverCount,
-          hydrated: hydrated,
-        );
+    test('a release id review that fails the proof is kept as it is', () async {
+      await saveServer();
+      await oldAlbum('old', three, mbid: 'rel');
+      await target('new', ['r1', 'r2', 'b'], mbid: 'rel');
+      await target('other', three);
 
-        expect(await match({'old': three}), isEmpty);
+      await match({'old': three});
+      final row = await database
+          .select(database.libraryRecoveryReviewTable)
+          .getSingle();
+      expect(row.reason, 'ambiguousMatch');
+      expect(jsonDecode(row.candidateJson!), {
+        'candidateIds': ['new'],
+        'matchReason': 'stableMbid',
+      });
+    }, skip: !sqliteAvailable);
+
+    for (final mbid in [null, 'rel']) {
+      test('a song still retained under it, release id $mbid', () async {
+        await saveServer();
+        await oldAlbum('old', three, mbid: mbid);
+        await database.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(
+            id: 'left',
+            title: 'Left behind',
+            albumId: const Value('old'),
+            isProvisional: const Value(true),
+          ),
+        ]);
+        await target('new', three, mbid: mbid);
+
+        expect(await match({'old': three}), {
+          'old': ['new'],
+        });
       }, skip: !sqliteAvailable);
-    }
 
-    for (final (label, songs, serverCount) in [
-      ('a new album that was not read', <String>[], 3),
-      ('a new album of unknown size not read', <String>[], null),
-      ('a new edition read only in part', ['r1'], 3),
-    ]) {
-      test('$label makes the match a suggestion', () async {
-        await saveServer();
-        await oldAlbum('old', three);
-        await target('new', three);
-        await seedCandidateAlbum(
-          'new2',
-          artistName: 'Artist',
-          songCount: serverCount,
+      test('marked by a library reset, release id $mbid', () async {
+        final serverId = await saveServer();
+        await oldAlbum('old', three, mbid: mbid);
+        await database.librarySyncDao.recordRecoveryReview(
+          serverId: serverId,
+          entityType: 'album',
+          oldId: 'old',
+          savedTitle: 'Old',
+          reason: 'missingFromCatalog',
+          evidenceGeneration: resetEvidenceGeneration,
         );
-        if (songs.isNotEmpty) {
-          await target('new2', songs, serverCount: serverCount);
-        }
+        await target('new', three, mbid: mbid);
 
         expect(await match({'old': three}), {
           'old': ['new'],
         });
       }, skip: !sqliteAvailable);
     }
-
-    test('an unread album of another size is no rival', () async {
-      await saveServer();
-      await oldAlbum('old', three);
-      await target('new', three);
-      await seedCandidateAlbum('new2', artistName: 'Artist', songCount: 12);
-
-      expect(await match({'old': three}), {'old': 'new'});
-    }, skip: !sqliteAvailable);
-
-    test('a server count above the staged songs is only suggested', () async {
-      await saveServer();
-      await oldAlbum('old', three);
-      await target('new', three, serverCount: 4);
-
-      expect(await match({'old': three}), {
-        'old': ['new'],
-      });
-    }, skip: !sqliteAvailable);
-
-    test('many more staged songs than counted is no evidence', () async {
-      await saveServer();
-      await oldAlbum('old', three);
-      await target('new', [
-        ...three,
-        for (var i = 0; i < 6; i++) 'b$i',
-      ], serverCount: 3);
-
-      expect(await match({'old': three}), isEmpty);
-    }, skip: !sqliteAvailable);
-
-    test('a song still retained under it stops the carry', () async {
-      await saveServer();
-      await oldAlbum('old', three);
-      await database.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(
-          id: 'left',
-          title: 'Left behind',
-          albumId: const Value('old'),
-          isProvisional: const Value(true),
-        ),
-      ]);
-      await target('new', three);
-
-      expect(await match({'old': three}), {
-        'old': ['new'],
-      });
-    }, skip: !sqliteAvailable);
 
     Future<List<String>> aliases() async => [
       for (final row
@@ -1454,132 +1443,59 @@ void main() {
         generation: 1,
         songAliases: const [],
         provisionalSongs: [moved.copyWith(albumId: const Value('old'))],
-        newAlbumIds: const {'new'},
         oldRecordings: {'old': three},
       );
       expect(await aliases(), isEmpty);
     }, skip: !sqliteAvailable);
 
-    for (final (label, newMbid, newYear, expected) in [
-      ('the same release id', 'rel', 2011, 'new' as Object),
-      ('no release id and another year', null, 2011, const ['new']),
-      ('no release id and no year', null, null, 'new'),
+    for (final (label, oldMbid, newMbid) in [
+      ('only on the old side', 'rel', null),
+      ('only on the new side', null, 'rel'),
+      ('different on both', 'first', 'second'),
     ]) {
-      test('renamed with $label', () async {
+      test('a release id $label is only suggested', () async {
         await saveServer();
-        await seedProvisionalAlbum(
-          'old',
-          name: 'Old',
-          artistName: 'Artist',
-          songCount: 3,
-          year: 2001,
-          releaseMbid: 'rel',
-          starred: DateTime.utc(2026, 9, 5),
-        );
-        await target('new', three, mbid: newMbid, year: newYear);
+        await oldAlbum('old', three, mbid: oldMbid);
+        await target('new', three, mbid: newMbid);
 
-        expect(await match({'old': three}), {'old': expected});
-      }, skip: !sqliteAvailable);
-    }
-
-    for (final (label, held, expected) in [
-      ('all of them claims the target', {...three}, const ['new'] as Object),
-      ('only some is no claim', {'r1'}, 'new'),
-    ]) {
-      test('a leaving album holding $label', () async {
-        await saveServer();
-        await oldAlbum('old', three);
-        await target('new', three);
-
-        expect(await match({'old': three}, leaving: {'twin': held}), {
-          'old': expected,
+        expect(await match({'old': three}), {
+          'old': ['new'],
         });
       }, skip: !sqliteAvailable);
     }
 
-    test('two albums holding it are suggested', () async {
+    test('at most five albums are suggested, in a stable order', () async {
       await saveServer();
       await oldAlbum('old', three);
-      await target('new', three);
-      await target('new2', three);
+      for (final i in [6, 2, 7, 1, 5, 3, 4]) {
+        await target('new$i', three);
+      }
 
       expect(await match({'old': three}), {
-        'old': ['new', 'new2'],
+        'old': ['new1', 'new2', 'new3', 'new4', 'new5'],
       });
     }, skip: !sqliteAvailable);
 
-    test('an album that was already there is only suggested', () async {
+    test('two old albums of one release both move there, once', () async {
       await saveServer();
-      await oldAlbum('old', three);
-      await target('new', three);
-
-      expect(await match({'old': three}, newIds: const {}), {
-        'old': ['new'],
-      });
-    }, skip: !sqliteAvailable);
-
-    test('two old albums with one target are both only suggested', () async {
-      await saveServer();
-      await oldAlbum('old', three);
-      await oldAlbum('old2', three);
-      await target('new', three);
+      await oldAlbum('old', three, mbid: 'rel');
+      await oldAlbum('old2', three, mbid: 'rel');
+      await target('new', three, mbid: 'rel');
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(id: 'new', name: 'New new'),
+      ]);
 
       expect(await match({'old': three, 'old2': three}), {
-        'old': ['new'],
-        'old2': ['new'],
+        'old': 'new',
+        'old2': 'new',
       });
-    }, skip: !sqliteAvailable);
-
-    test('another release id is only suggested', () async {
-      await saveServer();
-      await oldAlbum('old', three, mbid: 'first');
-      await target('new', three, mbid: 'second');
-
-      expect(await match({'old': three}), {
-        'old': ['new'],
-      });
-    }, skip: !sqliteAvailable);
-
-    test('a target another old album claims by name is suggested', () async {
-      final serverId = await saveServer();
-      await oldAlbum('old', three);
-      // Marked by a library reset, so its name match carries nothing.
-      await seedProvisionalAlbum(
-        'named',
-        name: 'New new',
-        artistName: 'Artist',
-        songCount: 3,
-        starred: DateTime.utc(2026, 9, 5),
+      expect(
+        [
+          for (final action in await database.starSyncDao.getPendingActions())
+            '${action.itemId}:${action.operation}:${action.action}',
+        ],
+        ['new:star:star'],
       );
-      await database.librarySyncDao.recordRecoveryReview(
-        serverId: serverId,
-        entityType: 'album',
-        oldId: 'named',
-        savedTitle: 'New new',
-        reason: 'missingFromCatalog',
-        evidenceGeneration: resetEvidenceGeneration,
-      );
-      await target('new', three);
-
-      expect((await match({'old': three}))['old'], ['new']);
-    }, skip: !sqliteAvailable);
-
-    test('an album marked by a library reset is only suggested', () async {
-      final serverId = await saveServer();
-      await oldAlbum('old', three);
-      await database.librarySyncDao.recordRecoveryReview(
-        serverId: serverId,
-        entityType: 'album',
-        oldId: 'old',
-        savedTitle: 'Old',
-        reason: 'missingFromCatalog',
-        evidenceGeneration: resetEvidenceGeneration,
-      );
-      await target('new', three);
-
-      expect(await match({'old': three}), {
-        'old': ['new'],
-      });
     }, skip: !sqliteAvailable);
 
     test('20,000 songs take no query per album', () async {
@@ -1596,8 +1512,8 @@ void main() {
         final old = <String, List<String?>>{};
         for (var a = 0; a < albums; a++) {
           final songs = [for (var i = 0; i < 20; i++) '$albums-$a-$i'];
-          await oldAlbum('old$albums-$a', songs);
-          await target('new$albums-$a', songs);
+          await oldAlbum('old$albums-$a', songs, mbid: 'rel$albums-$a');
+          await target('new$albums-$a', songs, mbid: 'rel$albums-$a');
           old['old$albums-$a'] = songs;
           added.add('new$albums-$a');
         }
@@ -1607,7 +1523,6 @@ void main() {
           generation: 1,
           songAliases: const [],
           provisionalSongs: const [],
-          newAlbumIds: added,
           oldRecordings: old,
         );
         final read = counter.count;

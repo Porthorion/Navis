@@ -4303,12 +4303,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         owner: null,
         ownStateOnly: true,
       );
-      final albumEvidence = EntityIdentityReconciler(_database);
-      final oldRecordings = await albumEvidence.recordingsOf(chosenAlbumIds);
-      final leavingRecordings = await albumEvidence.holdersOf(
-        staleAlbumIds,
-        oldRecordings,
-      );
+      final oldRecordings = await EntityIdentityReconciler(_database)
+          .recordingsOf(chosenAlbumIds);
       final candidateNewestRanks = await _database.librarySyncCandidateDao
           .getRecentlyAddedRanks(serverId: serverId, generation: generation);
       await _database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
@@ -4666,7 +4662,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             ],
             newAlbumIds: newAlbumIds,
             oldRecordings: oldRecordings,
-            leavingRecordings: leavingRecordings,
           );
       // Every album that stood beside a held one is live again, so "new" is
       // reliable from here on: drop the marks of a library reset.
