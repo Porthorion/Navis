@@ -8,6 +8,7 @@ import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -609,6 +610,7 @@ class _ReviewCard extends ConsumerWidget {
         final candidates = await database.libraryDao.searchSongsLocal(
           title,
           limit: 25,
+          includeProvisional: false,
         );
         if (candidates.isEmpty) {
           if (context.mounted) {
@@ -693,11 +695,13 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
       default:
-        final candidates = (await database.libraryDao.getSongsByIds(
-          candidateIds,
-          // Removed songs only: a provisional one can still be a real copy.
-          includeLocalOnly: false,
-        )).where((song) => song.id != entry.oldId).toList(growable: false);
+        final candidates =
+            (await database.libraryDao.getSongsByIds(
+                  candidateIds,
+                  includeLocalOnly: false,
+                ))
+                .where((song) => song.id != entry.oldId && !song.isProvisional)
+                .toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<SongsTableData>(
           context,
@@ -715,6 +719,21 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
     }
+  }
+
+  Future<bool> _isLiveSong(NavisDatabase database, String id) async {
+    final song = await database.libraryDao.getSongById(id);
+    return song != null && !song.isProvisional && song.serverDeletedAt == null;
+  }
+
+  /// A live song, or one a library reset has yet to reconfirm, stays put.
+  Future<bool> _mayBeThere(NavisDatabase database, String id) async {
+    final song = await database.libraryDao.getSongById(id);
+    return song != null &&
+        song.serverDeletedAt == null &&
+        (!song.isProvisional ||
+            song.catalogAvailability ==
+                CatalogAvailability.pendingRebuild.name);
   }
 
   Future<T?> _pickFromCandidates<T>(
@@ -810,9 +829,11 @@ class _ReviewCard extends ConsumerWidget {
       'artist' =>
         (await database.libraryDao.getArtistById(newId))?.isProvisional ==
             false,
-      _ => (await database.libraryDao.getSongsByIds([
-        newId,
-      ], includeLocalOnly: false)).isNotEmpty,
+      // A song the server may have is never moved away: older builds listed
+      // some.
+      _ =>
+        await _isLiveSong(database, newId) &&
+            !await _mayBeThere(database, entry.oldId),
     };
     if (!replacementExists) {
       if (context.mounted) {

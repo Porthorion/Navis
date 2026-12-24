@@ -1536,7 +1536,9 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   /// Creates or refreshes a review entry for an item recovery could not relink
   /// automatically. Existing pending entries are refreshed in place; a user
   /// disposition is never overwritten by later sync evidence.
-  Future<void> recordRecoveryReview({
+  ///
+  /// False when the user already closed or kept the entry, which stays as is.
+  Future<bool> recordRecoveryReview({
     required int serverId,
     required String entityType,
     required String oldId,
@@ -1557,7 +1559,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
             ))
             .getSingleOrNull();
     if (existing != null && existing.disposition != 'pending') {
-      return;
+      return false;
     }
     final companion = LibraryRecoveryReviewTableCompanion.insert(
       serverId: serverId,
@@ -1574,7 +1576,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     );
     if (existing == null) {
       await into(libraryRecoveryReviewTable).insert(companion);
-      return;
+      return true;
     }
     await (update(
       libraryRecoveryReviewTable,
@@ -1586,6 +1588,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         createdAt: const Value.absent(),
       ),
     );
+    return true;
   }
 
   /// A closed album review (removed from liked, relinked) is about a loss that
@@ -1740,14 +1743,14 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     required String? owner,
   }) async => (await userChosenIds(entityType, [id], owner: owner)).isNotEmpty;
 
-  /// Drops missing-song entries, closed and kept ones included, whose song is
-  /// live, or relinked, again, so that a later loss is listed again. Every run
+  /// Drops song entries, closed and kept ones included, whose song is live,
+  /// or relinked, again, so that a later loss is listed again. Older builds
+  /// also wrote `ambiguousMatch` entries for live songs. Every run
   /// does this before it reads anything, as opening an album may have revived
   /// a song the run then hides, and again in [listHiddenChosenSongs].
   Future<void> dropRecoveredSongEntries(int serverId) => customUpdate(
     'DELETE FROM library_recovery_review WHERE server_id = ? '
-    "AND entity_type = 'song' AND reason = 'missingFromCatalog' "
-    'AND old_id NOT IN '
+    "AND entity_type = 'song' AND old_id NOT IN "
     '(SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
     'OR is_provisional = 1)',
     variables: [Variable<int>(serverId)],
@@ -1794,10 +1797,8 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   });
 
   /// Deletes pending review rows that no longer need a decision: the old id
-  /// is live again (`missingFromCatalog` songs, in [generation]; albums and
-  /// artists of any reason, in any generation since an unchanged row keeps its
-  /// own: their old id is the old entity itself; an ambiguous song row's old
-  /// id is the new canonical song, so it is exempt), an identity alias exists
+  /// is live again (songs, in [generation]; albums and artists in any
+  /// generation since an unchanged row keeps its own), an identity alias exists
   /// (for an album or artist only with nothing chosen left, as a returned id
   /// keeps its old alias), the row is gone, or nothing the user chose
   /// references it. Rows are deleted, never given a disposition, so an item
@@ -1860,12 +1861,10 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         );
         final chosen = await userChosenIds(type, ids, owner: owner);
         for (final row in chunk) {
-          final missing = row.reason == 'missingFromCatalog';
-          // Albums and artists: the old id is the old entity, so a live row
-          // under it resolves any reason. Songs: only a missing-song row.
-          final liveAgain =
-              (missing || type != 'song') && current.contains(row.oldId);
-          if (liveAgain ||
+          // A song entry of either reason is about a song the user chose and
+          // the server no longer has.
+          final missing = type == 'song' || row.reason == 'missingFromCatalog';
+          if (current.contains(row.oldId) ||
               (aliased.contains(row.oldId) &&
                   (type == 'song' || !chosen.contains(row.oldId))) ||
               !present.contains(row.oldId) ||

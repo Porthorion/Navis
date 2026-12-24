@@ -2660,7 +2660,7 @@
   "unavailableReviewLoadError": "Could not load the review list.",
   "unavailableReviewUnknownTitle": "Unknown Item",
   "unavailableReviewReasonMissing": "No longer on your server. It stays in your likes, ratings and playlists until you decide.",
-  "unavailableReviewReasonAmbiguous": "More than one replacement could fit. Pick the right one before anything is relinked.",
+  "unavailableReviewReasonAmbiguous": "More than one match was possible. Check the replacement before anything is relinked.",
   "unavailableReviewReasonConflicting": "The library shows conflicting details for this item. Check before anything is relinked.",
   "unavailableReviewSectionAlbums": "Albums",
   "unavailableReviewSectionArtists": "Artists",
