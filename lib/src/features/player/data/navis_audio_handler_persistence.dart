@@ -378,7 +378,11 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   void _scheduleTransportPersistence({required String context}) {
-    _transportPersistTimer?.cancel();
+    // Keep a pending save instead of re-arming it: the engine re-emits the
+    // current index with every playback event, so re-arming would postpone the
+    // save for as long as events keep arriving. The save reads the playback
+    // state when it runs, so it still writes the latest index and position.
+    if (_transportPersistTimer != null) return;
     _transportPersistTimer = Timer(const Duration(milliseconds: 250), () {
       _transportPersistTimer = null;
       unawaited(_persistSafely(_persistPosition, context: context));

@@ -249,6 +249,10 @@ const List<ChangelogVersion> changelogs = [
         'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'After Next or an automatic advance, Navis saves the song it moved to within a fraction of a second, so it reopens on that song after a restart instead of the previous one.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
