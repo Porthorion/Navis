@@ -3143,15 +3143,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // A held large-deletion candidate always collects fresh pages below, and
     // its confirmation needs the same generation and start time (they pin the
     // fingerprint), so neither the scan-token rule nor the 24 hour resume
-    // window applies to it; a changed removal set still holds again.
+    // window applies to it; a removal set with anything new still holds again.
     final held =
         persistentState.candidateStatus == 'awaitingDeletionConfirmation';
     final runStartedAt = DateTime.now();
     // Only the dialog's explicit, one-shot confirmation applies a held
     // deletion, and only on a full repair for the server, generation and
-    // removal set it showed. A matching removal set alone (an automatic pass,
-    // a queued scan snapshot, Force rescan) never confirms: those runs hold
-    // again.
+    // removal set it showed, or less of it. A matching removal set alone (an
+    // automatic pass, a queued scan snapshot, Force rescan) never confirms:
+    // those runs hold again.
     final offered = _activeExecutionPlan?.kind == LibrarySyncPlanKind.fullRepair
         ? _activeExecutionPlan?.request.confirmsHeldDeletion
         : null;
@@ -3236,6 +3236,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // start, so a press that fails or is cancelled can be retried even after
     // a new scan. A run that starts another generation drops it.
     final keepHold = held && resumableGeneration == catalogGeneration;
+    if (!keepHold) {
+      await _database.librarySyncDao.clearHeldDeletionIds(serverId);
+    }
     await _database.librarySyncDao.writeState(
       LibrarySyncStateTableCompanion(
         serverId: Value(serverId),
@@ -3531,9 +3534,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       staleSongIds: staleSongIds,
       generation: catalogGeneration,
       candidateStartedAt: candidateStartedAt,
-      confirmedCount: confirmation != null && keepHold
-          ? confirmation.count
-          : null,
+      confirmation: keepHold ? confirmation : null,
       artistCount: existingArtists.length,
       albumCount: existingAlbums.length,
     );
@@ -3952,6 +3953,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             : const Value.absent(),
       ),
     );
+    if (droppedHold) {
+      await _database.librarySyncDao.clearHeldDeletionIds(serverId);
+    }
     await _database.librarySyncDao.recordOperationLedgerEntry(
       serverId: serverId,
       operation: 'catalogPromotion',
@@ -4661,6 +4665,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           ),
         ),
       );
+      await _database.librarySyncDao.clearHeldDeletionIds(serverId);
       // Promotion is the durable completion boundary for broad catalog work.
       // Auxiliary and unavailable-target hydration continue as independent
       // tasks, so a process exit after this transaction must not re-run the
@@ -4785,7 +4790,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required List<String> staleSongIds,
     required int generation,
     required DateTime candidateStartedAt,
-    required int? confirmedCount,
+    required HeldDeletionConfirmation? confirmation,
     required int artistCount,
     required int albumCount,
   }) async {
@@ -4822,19 +4827,69 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         .toString();
     final candidateCount =
         staleArtistIds.length + staleAlbumIds.length + staleSongCount;
-    if (confirmedCount == candidateCount &&
-        persistentState.deletionCandidateFingerprint == fingerprint &&
-        persistentState.deletionCandidateCount == candidateCount) {
-      return true;
+    if (confirmation != null &&
+        confirmation.count == persistentState.deletionCandidateCount) {
+      if (persistentState.deletionCandidateFingerprint == fingerprint &&
+          persistentState.deletionCandidateCount == candidateCount) {
+        return true;
+      }
+      // Items found again since the hold leave less than was approved.
+      if (_approvalCovers(
+        await _database.librarySyncDao.getHeldDeletionIds(
+          serverId: serverId,
+          generation: generation,
+        ),
+        confirmation.fingerprint,
+        artistIds: staleArtistIds,
+        albumIds: staleAlbumIds,
+        songIds: staleSongIds,
+      )) {
+        return true;
+      }
     }
-    await _database.librarySyncDao.writeState(
-      LibrarySyncStateTableCompanion(
-        serverId: Value(serverId),
-        deletionCandidateFingerprint: Value(fingerprint),
-        deletionCandidateCount: Value(candidateCount),
-      ),
+    await _database.librarySyncDao.holdDeletion(
+      serverId: serverId,
+      generation: generation,
+      fingerprint: fingerprint,
+      count: candidateCount,
+      idsJson: jsonEncode({
+        'fingerprint': fingerprint,
+        'artists': artistIds,
+        'albums': albumIds,
+        'songs': staleSongIds,
+      }),
     );
     return false;
+  }
+
+  /// Whether every id is in the lists stored for the approved [fingerprint].
+  /// Missing or unreadable lists cover nothing.
+  bool _approvalCovers(
+    String? idsJson,
+    String fingerprint, {
+    required List<String> artistIds,
+    required List<String> albumIds,
+    required List<String> songIds,
+  }) {
+    Object? stored;
+    try {
+      stored = jsonDecode(idsJson ?? 'null');
+    } on FormatException {
+      return false;
+    }
+    return switch (stored) {
+      {
+        'fingerprint': final String approved,
+        'artists': final List<dynamic> artists,
+        'albums': final List<dynamic> albums,
+        'songs': final List<dynamic> songs,
+      }
+          when approved == fingerprint =>
+        artists.toSet().containsAll(artistIds) &&
+            albums.toSet().containsAll(albumIds) &&
+            songs.toSet().containsAll(songIds),
+      _ => false,
+    };
   }
 
   Future<LibrarySyncState> _runIncrementalSync({

@@ -208,6 +208,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Approving a large library removal no longer asks a second time when some of the items were found again in the meantime.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Renaming a liked album no longer leaves an entry in Unavailable Items when the new album is already liked.',
         type: ChangelogEntryType.fix,
       ),

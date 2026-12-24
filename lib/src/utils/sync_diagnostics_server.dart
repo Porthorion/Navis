@@ -4394,9 +4394,7 @@ class SyncDiagnosticsServer {
     final rollingCache = _container.read(rollingCacheActivityProvider);
     final persistedQueue = await database.playQueueDao.watchQueueItems().first;
     final downloadQueue = await database.downloadQueueDao.watchQueue().first;
-    final pendingWork = await database
-        .select(database.librarySyncWorkTable)
-        .get();
+    final syncWork = await database.librarySyncDao.countReportedWork();
     final sync = _reportedSyncState();
     final phase = _container.read(sessionRoutePhaseProvider);
     final setup = requiredLibraryRebuildControllerProvider(
@@ -4417,7 +4415,7 @@ class SyncDiagnosticsServer {
         'memoryPlayback': playback.queueSongIds.length,
         'persistedPlayback': persistedQueue.length,
         'downloads': downloadQueue.length,
-        'syncWork': pendingWork.length,
+        'syncWork': syncWork,
       },
       'activity': <String, bool>{
         'playing': playback.playing,

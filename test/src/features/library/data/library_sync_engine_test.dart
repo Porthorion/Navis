@@ -6640,6 +6640,23 @@ void main() {
           expect(await albumLiked('new'), isTrue);
         });
 
+        test('one approval applies a removal the relink shrank', () async {
+          await seed();
+          await interrupt([renamed()]);
+          server(
+            [renamed()],
+            gone: {'old'},
+            likedAlbums: [renamed().copyWith(songs: const [])],
+            withFillers: false,
+          );
+          final held = await run(fullRepair);
+          expect(held.candidateStatus, 'awaitingDeletionConfirmation');
+          final applied = await engine.executeSyncPlan(
+            await repairPlanAfterDialog(database),
+          );
+          expect(applied.candidateStatus, isNull);
+        });
+
         test(
           'a full check out of requests leaves the relink for later',
           () async {
