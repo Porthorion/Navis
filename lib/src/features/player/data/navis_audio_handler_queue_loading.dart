@@ -420,6 +420,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _lastFailedSongId = loadingSongId;
     }
     _emitSnapshot();
+    // A superseded tap may have moved the player without saving its row.
+    if (!_disposeHandlerStarted) {
+      _scheduleTransportPersistence(context: 'queue load ended');
+    }
     _settleOwedClear();
     _continueIntoDeferredTail();
     // The native player can report a source failure after its load returned
@@ -2190,6 +2194,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Observe before the supersession check: the batch is already in the
     // player, so the registry must hold what it holds even if this fill is stale.
     _observeLockCacheForPrepared(prepared);
+    // Stop ended this load while the player already held these songs: what was
+    // published meanwhile named the wrong row.
+    if (!_isLoading) _afterQueueEdit(context: 'fill after stop');
     _checkQueueWorkCurrent(token, generation);
     return prepared.length;
   }

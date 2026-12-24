@@ -12764,24 +12764,34 @@ void main() {
               jump == 'Next' ? h.skipToNext() : h.playFromIndex(8),
             );
             await wait(30);
-            if (how == 'Stop') await h.stop();
-            Future<void>? close;
-            if (how == 'close') {
-              close = h.disposeHandler();
-              closed = true;
-            }
             held.complete();
-            await Future.any([entered.future, wait(300)]);
-            final failed = entered.isCompleted;
-            if (failed) {
-              failing.completeError(StateError('404'));
-            } else {
-              active().loadGate = null;
+            // The jump's own load is held: it is the one that fails.
+            await entered.future.timeout(const Duration(seconds: 2));
+            final reload = Completer<void>();
+            final reloading = Completer<void>();
+            if (how != 'nothing') {
+              active().loadGate = reload;
+              active().loadEntered = reloading;
+            }
+            failing.completeError(StateError('404'));
+            // Stop or close lands while the old queue is loaded again.
+            Future<void>? close;
+            if (how != 'nothing') {
+              await reloading.future.timeout(const Duration(seconds: 2));
+              if (how == 'Stop') {
+                await h.stop();
+              } else {
+                close = h.disposeHandler();
+                closed = true;
+              }
+              await wait(30);
+              reload.complete();
             }
             await play;
             await work;
             await close;
             await wait();
+            print('PROBE $jump $how song=${await diskSong()} ms=${await savedMs()} cur=${h.snapshot.currentSongId}');
             expect(await savedMs(), 90000);
             if (how == 'close') return;
             if (how == 'Stop') await outcome(h.play());
