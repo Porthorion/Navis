@@ -1183,15 +1183,14 @@ class _DownloadedTrackTile extends ConsumerWidget {
           format: currentChoice.format ?? preference.format,
         );
         if (choice == null) return;
-        final service = ref.read(downloadServiceProvider);
-        await service.removeDownloadedTrack(track.songId);
-        await service.enqueueSong(
-          track.songId,
-          forceRedownload: true,
-          quality: choice.quality,
-          format: choice.format,
-        );
-        if (context.mounted) {
+        final queued = await ref
+            .read(downloadServiceProvider)
+            .changeDownloadQuality(
+              track.songId,
+              from: currentChoice,
+              to: choice,
+            );
+        if (queued && context.mounted) {
           showAppNotice(
             context,
             message: l10n.downloadsRedownloadQueued,

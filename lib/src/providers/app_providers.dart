@@ -3094,6 +3094,7 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
               snapshot.processingState == AudioProcessingState.buffering),
       songId: snapshot.currentSongId,
     );
+    service.retainForPlayback(snapshot.queueSongIds);
   }, fireImmediately: true);
   ref.listen<bool>(networkReconcilingProvider, (previous, next) {
     if (previous == true && !next) {

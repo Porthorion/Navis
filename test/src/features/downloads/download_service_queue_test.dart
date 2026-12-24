@@ -18,6 +18,7 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
+import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:path/path.dart' as p;
@@ -2956,4 +2957,206 @@ void main() {
     final cached = await database.cacheDao.getCachedTrack('song-0');
     expect(cached!.format, 'flac');
   });
+
+  group('changing the quality of a download', () {
+    const original = DownloadQualityChoice();
+    const low = DownloadQualityChoice(quality: '128', format: 'mp3');
+
+    Future<CachedTracksTableData> cached() async =>
+        (await database.cacheDao.getCachedTrack('song-0'))!;
+
+    Future<DownloadService> downloaded() async {
+      server.releaseAll();
+      await addSongs(1);
+      final service = buildService();
+      await service.start();
+      await service.enqueueSong('song-0');
+      await service.processQueuedDownloads();
+      server.requests.clear();
+      return service;
+    }
+
+    test('keeps the old file until the new one is recorded', () async {
+      final service = await downloaded();
+      final old = await cached();
+      online = false;
+
+      expect(
+        await service.changeDownloadQuality('song-0', from: original, to: low),
+        isTrue,
+      );
+      await service.processQueuedDownloads();
+
+      expect(File(old.filePath).existsSync(), isTrue);
+      expect((await cached()).filePath, old.filePath);
+
+      online = true;
+      await service.processQueuedDownloads();
+
+      // mp3 1411 satisfies a 128 request, and is still fetched again.
+      expect(server.requests, hasLength(1));
+      final replaced = await cached();
+      expect(replaced.bitRate, 128);
+      expect(File(replaced.filePath).existsSync(), isTrue);
+      expect(File(old.filePath).existsSync(), isFalse);
+      expect(await queue(), isEmpty);
+    });
+
+    test(
+      'a file the player queue may hold goes once the song leaves it',
+      () async {
+        final service = await downloaded();
+        final old = await cached();
+        service.retainForPlayback(['song-0']);
+
+        await service.changeDownloadQuality('song-0', from: original, to: low);
+        await service.processQueuedDownloads();
+
+        expect((await cached()).bitRate, 128);
+        expect(File(old.filePath).existsSync(), isTrue);
+
+        service.retainForPlayback(const []);
+        await waitUntil(() => !File(old.filePath).existsSync());
+        expect(File((await cached()).filePath).existsSync(), isTrue);
+      },
+    );
+
+    test('a failed or cancelled change loses nothing', () async {
+      final service = await downloaded();
+      final old = await cached();
+      server.failStatus = 404;
+      await service.changeDownloadQuality('song-0', from: original, to: low);
+      await service.processQueuedDownloads();
+
+      expect((await queue()).single.status, DownloadStatus.failed);
+      expect(File(old.filePath).existsSync(), isTrue);
+      await service.cancelQueueItem((await queue()).single.id);
+      expect((await cached()).filePath, old.filePath);
+    });
+
+    test('picking the stored quality again drops a waiting change', () async {
+      final service = await downloaded();
+      online = false;
+      await service.changeDownloadQuality('song-0', from: original, to: low);
+
+      expect(
+        await service.changeDownloadQuality(
+          'song-0',
+          from: original,
+          to: original,
+        ),
+        isFalse,
+      );
+
+      expect(await queue(), isEmpty);
+      expect(File((await cached()).filePath).existsSync(), isTrue);
+    });
+
+    test('removing the download drops a waiting change', () async {
+      final service = await downloaded();
+      online = false;
+      await service.changeDownloadQuality('song-0', from: original, to: low);
+
+      await service.removeDownloadedTrack('song-0');
+
+      expect(await queue(), isEmpty);
+    });
+
+    test(
+      'an old file that cannot be deleted does not fail the new one',
+      () async {
+        final service = await downloaded();
+        final locked = await Directory(p.join(supportDir.path, 'locked'))
+            .create();
+        final held = await File(p.join(locked.path, 'old.mp3'))
+            .writeAsBytes([1]);
+        await (database.update(database.cachedTracksTable))
+            .write(CachedTracksTableCompanion(filePath: Value(held.path)));
+        await Process.run('chmod', ['500', locked.path]);
+        addTearDown(() => Process.run('chmod', ['700', locked.path]));
+
+        await service.changeDownloadQuality('song-0', from: original, to: low);
+        await service.processQueuedDownloads();
+
+        expect(held.existsSync(), isTrue);
+        expect((await cached()).bitRate, 128);
+        expect(File((await cached()).filePath).existsSync(), isTrue);
+        expect(await queue(), isEmpty);
+      },
+      skip: Platform.isWindows,
+    );
+
+    test(
+      'an Android folder keeps the old document and takes a second name',
+      () async {
+        const tree = 'content://fixture/tree/root';
+        const channel = MethodChannel(
+          'com.navis.app/permanent_download_storage',
+        );
+        final documents = <String>{};
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          final arguments = call.arguments as Map?;
+          final path = arguments?['relativePath'] as String?;
+          final uri = 'content://fixture/document/$path';
+          switch (call.method) {
+            case 'validateWritableTree':
+              return {
+                'uri': tree,
+                'canRead': true,
+                'canWrite': true,
+                'canReplace': true,
+              };
+            case 'findDocument':
+              return documents.contains(uri) ? uri : null;
+            case 'writeFromFile':
+              documents.add(uri);
+              return uri;
+            case 'exists':
+              return documents.contains(arguments!['uri']);
+            case 'delete':
+              documents.remove(arguments!['uri']);
+              return null;
+            default:
+              return null;
+          }
+        });
+        const playback = MethodChannel(
+          'com.navis.app/permanent_download_playback',
+        );
+        messenger.setMockMethodCallHandler(
+          playback,
+          (call) async =>
+              documents.contains((call.arguments as Map)['uri'] as String),
+        );
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(channel, null);
+          messenger.setMockMethodCallHandler(playback, null);
+        });
+        server.releaseAll();
+        await addSongs(1);
+        final service = buildService(
+          isAndroid: true,
+          customEnabled: () => true,
+          customPath: () => tree,
+          readFreeBytes: (_) async => 1024 * 1024 * 1024,
+        );
+        await service.start();
+        await service.enqueueSong('song-0');
+        await service.processQueuedDownloads();
+        final old = (await cached()).filePath;
+
+        await service.changeDownloadQuality('song-0', from: original, to: low);
+        await service.processQueuedDownloads();
+
+        final replaced = (await cached()).filePath;
+        expect(replaced, isNot(old));
+        expect(replaced, contains('-2].mp3'));
+        expect(documents, contains(replaced));
+        expect(documents, isNot(contains(old)));
+        expect(await queue(), isEmpty);
+      },
+    );
+  }, skip: !sqliteAvailable);
 }

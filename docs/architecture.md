@@ -9339,7 +9339,12 @@ one-time "Always download in …?" dialog. Either answer sets the flag; acceptin
 saves the mode. Schema 90 adds the columns with the flag false, so every
 existing install, with or without downloads, is asked once. Choosing a quality
 in Downloads settings also sets the flag. "Change quality" on a downloaded
-track always opens the picker. Auto-downloads of liked items use the saved
+track always opens the picker; the stored quality queues nothing, and any
+other keeps the old file until the new one is registered
+(`changeDownloadQuality`, a queue row with priority 1), so offline, a failure
+or a cancel loses nothing. The old file of a song in the player's queue stays
+until the song leaves it (`retainForPlayback`). In an Android folder a
+same-format replacement takes the `[hash-2]` name. Auto-downloads of liked items use the saved
 quality on Wi-Fi (original when the mode is `ask`) and the cellular streaming
 profile on mobile data, and only for songs that are not downloaded yet: they
 pass `skipDownloaded`, so no download is replaced for its quality. Full
