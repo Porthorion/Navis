@@ -228,6 +228,11 @@ const List<ChangelogVersion> changelogs = [
         'Pause pressed while a radio station is starting is now kept, instead of the station playing anyway. Pausing right after tapping a song no longer leaves it stuck on loading.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Turning shuffle on or off while a song is paused no longer jumps to 0:00.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),

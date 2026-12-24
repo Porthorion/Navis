@@ -62,3 +62,10 @@ chain mpv really runs (`MediaKitPlayer.limiterSupported`,
 `JustAudioMediaKit.replayGainLimiterSupported`).
 The hook callback of `configureReplayGainFilter` now does the write itself.
 
+A playlist index change does not by itself mean a new song: shuffle, inserts and
+moves shift the playing file to another row. The playlist listener takes the
+position from mpv's `time-pos` (`nativePosition`, now synchronous, so no zero
+goes out first) and keeps the buffered position. It resets both, as before,
+while the media is opening, when mpv has no `time-pos`, and once media_kit
+reports the queue completed (removing the playing last row announces the new
+index while mpv still holds the removed file).

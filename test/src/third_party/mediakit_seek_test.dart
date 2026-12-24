@@ -39,6 +39,9 @@ void main() {
   late StreamController<Duration> duration;
   late StreamController<bool> completed;
   late StreamController<bool> buffering;
+  late StreamController<Duration> position;
+  late StreamController<Duration> buffer;
+  late StreamController<Playlist> playlists;
   late PlayerState state;
   Duration? nativeAt;
 
@@ -49,6 +52,9 @@ void main() {
     duration = StreamController<Duration>.broadcast();
     completed = StreamController<bool>.broadcast();
     buffering = StreamController<bool>.broadcast();
+    position = StreamController<Duration>.broadcast();
+    buffer = StreamController<Duration>.broadcast();
+    playlists = StreamController<Playlist>.broadcast();
     final playlist = Playlist([
       Media('https://stream.example.invalid/a'),
       Media('https://stream.example.invalid/b'),
@@ -63,13 +69,13 @@ void main() {
     when(() => player.state).thenAnswer((_) => state);
     when(() => streams.audioParams).thenAnswer((_) => const Stream.empty());
     when(() => streams.duration).thenAnswer((_) => duration.stream);
-    when(() => streams.position).thenAnswer((_) => const Stream.empty());
+    when(() => streams.position).thenAnswer((_) => position.stream);
     when(() => streams.buffering).thenAnswer((_) => buffering.stream);
-    when(() => streams.buffer).thenAnswer((_) => const Stream.empty());
+    when(() => streams.buffer).thenAnswer((_) => buffer.stream);
     when(() => streams.volume).thenAnswer((_) => const Stream.empty());
     when(() => streams.completed).thenAnswer((_) => completed.stream);
     when(() => streams.error).thenAnswer((_) => const Stream.empty());
-    when(() => streams.playlist).thenAnswer((_) => const Stream.empty());
+    when(() => streams.playlist).thenAnswer((_) => playlists.stream);
     when(() => streams.playlistMode).thenAnswer((_) => const Stream.empty());
     when(() => streams.pitch).thenAnswer((_) => const Stream.empty());
     when(() => streams.rate).thenAnswer((_) => const Stream.empty());
@@ -93,7 +99,7 @@ void main() {
       'test',
       player: player,
       icyPropertySource: properties,
-      positionReader: (_) async => nativeAt,
+      positionReader: (_) => nativeAt,
     );
     await adapter.load(
       LoadRequest(
@@ -123,6 +129,122 @@ void main() {
     await duration.close();
     await completed.close();
     await buffering.close();
+    await position.close();
+    await buffer.close();
+    await playlists.close();
+  });
+
+  group('playlist index change', () {
+    const at = Duration(seconds: 90);
+    const buffered = Duration(seconds: 100);
+    late List<PlaybackEventMessage> events;
+
+    Future<void> emit(Playlist playlist) async {
+      state = state.copyWith(playlist: playlist);
+      playlists.add(playlist);
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    Future<void> playTo90() async {
+      position.add(at);
+      buffer.add(buffered);
+      await Future<void>.delayed(Duration.zero);
+      events = [];
+      final subscription = adapter.playbackEventMessageStream.listen(
+        events.add,
+      );
+      addTearDown(subscription.cancel);
+    }
+
+    // The playing file moves to the second row.
+    Playlist moved() =>
+        Playlist(state.playlist.medias.reversed.toList(), index: 1);
+
+    test('the same file on another row keeps its position', () async {
+      await playTo90();
+      nativeAt = at;
+      await emit(moved());
+      expect(events, isNotEmpty);
+      expect(
+        events.map((event) => event.updatePosition),
+        isNot(contains(Duration.zero)),
+      );
+      expect(events.last.updatePosition, at);
+      expect(events.last.bufferedPosition, buffered);
+      expect(events.last.currentIndex, 1);
+    });
+
+    test('without a native position the new row starts at zero', () async {
+      await playTo90();
+      await emit(moved());
+      expect(events.last.updatePosition, Duration.zero);
+      expect(events.last.bufferedPosition, Duration.zero);
+    });
+
+    test('a finished queue does not take the removed song position', () async {
+      // media_kit announces the new index when the playing last row is
+      // removed, while mpv still has the removed file open.
+      await playTo90();
+      nativeAt = at;
+      state = state.copyWith(completed: true);
+      await emit(moved());
+      expect(events.last.updatePosition, Duration.zero);
+      expect(events.last.bufferedPosition, Duration.zero);
+    });
+
+    test('the same index changes nothing', () async {
+      await playTo90();
+      nativeAt = const Duration(seconds: 10);
+      await emit(state.playlist);
+      expect(events.last.updatePosition, at);
+      expect(events.last.bufferedPosition, buffered);
+    });
+
+    for (final (name, native, expected) in [
+      ('past its start', at, const Duration(seconds: 60)),
+      ('before its start', const Duration(seconds: 10), Duration.zero),
+    ]) {
+      test('a clipped source $name reports the position in the clip', () async {
+        await playTo90();
+        nativeAt = native;
+        await emit(
+          Playlist([
+            Media('https://stream.example.invalid/other'),
+            Media(
+              'https://stream.example.invalid/clip',
+              start: const Duration(seconds: 30),
+            ),
+          ], index: 1),
+        );
+        expect(events.last.updatePosition, expected);
+      });
+    }
+
+    test('an index change while the media is still opening resets', () async {
+      nativeAt = at;
+      final seen = <PlaybackEventMessage>[];
+      final subscription = adapter.playbackEventMessageStream.listen(seen.add);
+      addTearDown(subscription.cancel);
+      // media_kit announces the playlist before it drops the old file.
+      when(() => player.open(any(), play: any(named: 'play'))).thenAnswer((_) {
+        return emit(moved());
+      });
+      await adapter.load(
+        LoadRequest(
+          audioSourceMessage: ProgressiveAudioSourceMessage(
+            id: 'next',
+            uri: 'https://stream.example.invalid/a',
+            headers: null,
+          ),
+          initialIndex: 0,
+          initialPosition: null,
+        ),
+      );
+      expect(seen.map((event) => event.currentIndex), contains(1));
+      expect(seen.map((event) => event.updatePosition).toSet(), {
+        Duration.zero,
+      });
+    });
   });
 
   test(
