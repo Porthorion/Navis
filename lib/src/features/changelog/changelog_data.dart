@@ -216,6 +216,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song that left the server during a library reset no longer gets stuck, neither playable nor listed in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Resetting the library cache while a library check was unfinished no longer leaves the library empty.',
         type: ChangelogEntryType.fix,
       ),

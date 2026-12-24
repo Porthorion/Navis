@@ -872,4 +872,84 @@ void resetKeepsTests() {
       expect(await entries(), ['song s1 missingFromCatalog pending']);
     });
   }
+
+  // #1534: a song the rebuild hid stays hidden until the server lists it.
+  // [legacy]: an older build stored it again as a provisional row.
+  for (final back in [false, true]) {
+    for (final legacy in [false, true]) {
+      test('a hidden song a search finds again (back: $back, '
+          'older build: $legacy)', () async {
+        server([
+          _album('a', [_song('s1', 'a', liked: true), _song('s0', 'a')]),
+        ]);
+        await run();
+        await starredSync();
+        await played('s1');
+        server([
+          _album('a', [_song('s0', 'a')]),
+        ]);
+        await reset();
+        await run();
+
+        await database.libraryDao.upsertProvisionalSongs([
+          SongsTableCompanion.insert(
+            id: 's1',
+            title: 's1',
+            albumId: const Value('a'),
+            artistId: const Value('ar'),
+          ),
+        ]);
+        if (legacy) {
+          await database.customStatement(
+            'UPDATE songs SET is_provisional = 1, server_deleted_at = NULL '
+            "WHERE id = 's1'",
+          );
+        } else {
+          expect((await song('s1'))!.serverDeletedAt, isNotNull);
+        }
+        server([
+          _album('a', [
+            if (back) _song('s1', 'a', liked: true),
+            _song('s0', 'a'),
+          ]),
+        ]);
+        await delta();
+        await run();
+
+        final row = (await song('s1'))!;
+        expect(row.isProvisional, isFalse);
+        expect(row.serverDeletedAt, back ? isNull : isNotNull);
+        expect(row.starred, isNotNull);
+        expect(await entries(), [
+          if (!back) 'song s1 missingFromCatalog pending',
+        ]);
+      });
+    }
+  }
+
+  test('rows an older build hid ask for no large-removal approval', () async {
+    server([
+      _album('a', [_song('s0', 'a')]),
+    ]);
+    await run();
+    await database.batch((batch) {
+      batch.insertAll(database.songsTable, [
+        for (var i = 0; i < 501; i++)
+          SongsTableCompanion.insert(
+            id: 'old-$i',
+            title: 'old',
+            starred: Value(_likedAt),
+            isProvisional: const Value(true),
+            catalogAvailability: const Value('confirmedMissing'),
+          ),
+      ]);
+    });
+
+    final state = await engine.executeSyncPlan(
+      syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+    );
+
+    expect(state.candidateStatus, isNull);
+    expect((await song('old-0'))!.serverDeletedAt, isNotNull);
+  });
 }

@@ -815,9 +815,10 @@ void main() {
         await dao.retainOrRemoveServerSongs([(await dao.getSongById('back'))!]);
         expect((await dao.getSongById('back'))!.serverDeletedAt, isNotNull);
         await _review(database, serverId, 'back', 'Back');
-        await dao.upsertProvisionalSongs([song]);
-        final row = (await dao.getSongById('back'))!;
-        expect((row.serverDeletedAt, row.isProvisional), (null, true));
+        // Older builds then let the search store it again (#1534).
+        await database.customStatement(
+          'UPDATE songs SET is_provisional = 1, server_deleted_at = NULL',
+        );
 
         await _pumpScreen(tester, database, serverId);
 

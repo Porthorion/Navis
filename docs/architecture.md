@@ -8504,7 +8504,8 @@ contract.
   the set, so one confirmation applies what is left. Its songs are those
   without a staged row that the index no longer lists, and every one under an
   album the server removed, listed or not, provisional ones included. Rows a
-  library reset kept (`pendingRebuild`) are not in it. For that check the hold
+  library reset kept (`pendingRebuild`) or already hidden (`confirmedMissing`)
+  are not in it. For that check the hold
   also stores its artist, album and song ids, with the fingerprint, in one
   `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
   generation; never run, counted as pending or pruned). A new hold replaces
@@ -8803,7 +8804,10 @@ contract.
   already unavailable. So every run starts with `dropRecoveredSongEntries` and
   ends (after all its albums and before the provisional garbage collection)
   with `listHiddenChosenSongs`, which drops again. A library reset drops them
-  too: it is the last point that tells a live song from a held one (#1508). A drop takes missing-song
+  too: it is the last point that tells a live song from a held one (#1508).
+  A hidden library song is never left provisional, so a search or the queue
+  cannot revive it; rows an older build stored again that way are compared
+  like rows waiting for a rebuild, outside the large-deletion count (#1534). A drop takes missing-song
   entries, closed and kept-for-later ones included, whose song is live again or
   gone, so that a later loss is listed again (a row a library reset kept, not
   yet reconfirmed, keeps its entry). A song that is revived and lost again with

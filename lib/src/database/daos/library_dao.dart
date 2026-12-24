@@ -3835,6 +3835,15 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
             ),
           ),
         );
+        // As after a reset: a hidden library song must not be provisional, or
+        // a search or the queue would revive it (#1534).
+        await customUpdate(
+          'UPDATE songs SET is_provisional = 0 WHERE is_external = 0 '
+          'AND id IN (SELECT value FROM json_each(?))',
+          variables: [Variable<String>(jsonEncode(keptIds.toList()))],
+          updates: {songsTable},
+          updateKind: UpdateKind.update,
+        );
       }
       final removableIds = chunk
           .where(

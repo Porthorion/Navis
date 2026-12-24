@@ -3520,8 +3520,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // A song the server still lists anywhere is not gone, unless its album
       // is: that goes with the album, so it counts too (a liked or rated album
       // kept for review makes the number a little high). Rows a library reset
-      // kept do not count in the large-deletion guard: promotion keeps what the
-      // user owns as unavailable.
+      // kept, or already hidden, do not count in the large-deletion guard:
+      // promotion keeps what the user owns as unavailable.
       staleSongIds.addAll(
         page
             .where(
@@ -3529,7 +3529,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                   (!metrics.listedSongIds.contains(row.id) ||
                       goneAlbumIds.contains(row.albumId)) &&
                   row.catalogAvailability !=
-                      CatalogAvailability.pendingRebuild.name,
+                      CatalogAvailability.pendingRebuild.name &&
+                  row.catalogAvailability !=
+                      CatalogAvailability.confirmedMissing.name,
             )
             .map((row) => row.id),
       );
