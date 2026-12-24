@@ -95,7 +95,7 @@ extension _NavisRecovery on NavisAudioHandler {
   bool get _visiblePlaying =>
       _pendingSeek == null && _prematureTranscodeDeparture == null
       ? navisVisiblePlaying(
-          playerPlaying: _player.playing,
+          playerPlaying: _player.playing && !_clearedEmpty,
           queueFinished: _queueFinished,
         )
       : _requestedPlaying;

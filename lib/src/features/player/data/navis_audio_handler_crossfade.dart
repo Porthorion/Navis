@@ -55,6 +55,9 @@ extension _NavisCrossfade on NavisAudioHandler {
   /// outgoing song stays at its end until the hand-over.
   Duration get _transportPosition => _outgoingAdvancedMidFade
       ? _effectivePlaybackDuration(_crossfadeOutgoing!.from.mediaItem)
+      : _unlandedRow != null
+      // A restored queue's saved place; zero for a new one.
+      ? _restoredQueuePosition
       : _player.position;
 
   /// Returns the effective queue index of the next track, accounting for

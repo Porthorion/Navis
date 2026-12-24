@@ -5929,6 +5929,36 @@ void main() {
       expect(condition(), isTrue);
     }
 
+    for (final call in ['addAudioSources', 'insertAudioSources']) {
+      test('a recovery fill that hangs in $call keeps the queue', () async {
+        final directory = await Directory.systemTemp.createTemp('navis-r-');
+        final (handler, player, db) = await createHandler(
+          directory,
+          5,
+          sidecarStreams: true,
+          rebuiltPlayers: <ControllableAudioPlayer>[],
+          timeouts: const NavisPlaybackTimeouts(load: Duration(seconds: 2)),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await db.close();
+          await directory.delete(recursive: true);
+        });
+        player
+          ..ignoreSeeks = true
+          ..simulateProgress = true;
+        await start(handler, 5);
+        player
+          ..hang.add(call)
+          ..state = ProcessingState.buffering;
+        await handler.debugRecoverCurrentSong();
+        await Future<void>.delayed(const Duration(seconds: 4));
+        await until(() => !handler.snapshot.isLoading);
+        expect(handler.snapshot.queueSongIds, ids(5));
+        expect(handler.snapshot.currentSongId, 'song-1');
+      });
+    }
+
     test('reloads paused and resumes only once landed on the target', () async {
       final (handler, player, _) = await recovering(5);
       await start(handler, 5);

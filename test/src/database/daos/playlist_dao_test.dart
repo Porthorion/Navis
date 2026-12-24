@@ -228,6 +228,22 @@ void main() {
     );
   }
 
+  test('playback cleanup keeps songs the saved queue holds', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    await database.customStatement(
+      "INSERT INTO songs (id, title, server_deleted_at) VALUES "
+      "('queued', 'Queued song', 1)",
+    );
+    await database.playQueueDao.saveQueue(songIds: ['queued']);
+
+    await database.libraryDao.deleteLocalOnlySong('queued');
+
+    expect((await database.playQueueDao.getQueueItems()).map((s) => s.id), [
+      'queued',
+    ]);
+  }, skip: !sqliteAvailable);
+
   test(
     'playback cleanup keeps songs that device playlists still hold',
     () async {

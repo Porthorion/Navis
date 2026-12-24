@@ -142,6 +142,8 @@ extension _NavisDiagnostics on NavisAudioHandler {
   /// Whether [player] holds exactly the materialised queue, by song id (an
   /// id remapped to its canonical song since it was loaded still matches).
   bool _sequenceMatchesQueue(NavisPlayer player) {
+    // Its first song has not loaded: the player is still on what it held.
+    if (_unlandedRow != null) return false;
     final sequence = player.sequence;
     if (sequence.length != _queueItems.length) return false;
     for (var i = 0; i < sequence.length; i++) {
