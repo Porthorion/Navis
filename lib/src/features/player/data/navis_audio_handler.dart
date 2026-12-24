@@ -2580,6 +2580,8 @@ class NavisAudioHandler extends BaseAudioHandler
                   ...?_pendingLogicalQueueSongs?.map((song) => song.id),
                 ], seed));
     final submit = loading ? _queueLane.enqueue : _queueLane.run;
+    // Behind its own load this work cancels nothing.
+    final interrupting = _isLoading && !loading;
     return submit((token) async {
       await _ready;
       await _prepareRestoredQueueForEdit(token);
@@ -2657,7 +2659,7 @@ class NavisAudioHandler extends BaseAudioHandler
             return 0;
           });
           // This work ended the load that would have landed the song.
-          if (_unlandedRow != null && _requestedPlaying) {
+          if (interrupting && _unlandedRow != null && _requestedPlaying) {
             await _reloadQueueAfterTimeout((
               index: 0,
               position: _restoredQueuePosition,

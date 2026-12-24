@@ -13994,6 +13994,31 @@ void main() {
         });
       }
     }
+
+    test('Keep Current after a failed load stays silent', () async {
+      await start();
+      active().failLoadSongId = 'song-6';
+      await outcome(
+        h.replaceQueue(
+          ['song-5', 'song-6', 'song-7'],
+          startIndex: 1,
+          expandMatchFlows: false,
+        ),
+      );
+      await wait(1200);
+      active().failLoadSongId = null;
+      expect(h.snapshot.playing, isFalse);
+
+      await outcome(h.retainCurrentSongAsQueue('song-6'));
+      await wait(1500);
+
+      expect(h.snapshot.queueSongIds, ['song-6']);
+      expect(active().audibleSongId, isNull);
+      expect(h.snapshot.playing, isFalse);
+      await h.play();
+      await wait();
+      expect(active().audibleSongId, 'song-6');
+    });
   });
 }
 
