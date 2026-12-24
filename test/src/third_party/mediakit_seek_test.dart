@@ -192,6 +192,98 @@ void main() {
       expect(events.last.bufferedPosition, Duration.zero);
     });
 
+    test('a different file without a native position resets both', () async {
+      await playTo90();
+      await emit(
+        Playlist([
+          Media('https://stream.example.invalid/other'),
+          Media('https://stream.example.invalid/next'),
+        ], index: 1),
+      );
+      expect(events.last.updatePosition, Duration.zero);
+      expect(events.last.bufferedPosition, Duration.zero);
+    });
+
+    // media_kit's `remove`: the new playlist is published before mpv acts, and
+    // removing the playing last row also reports the queue completed. mpv's own
+    // later position events (and their timing) are not modelled.
+    void fakeRemove() {
+      when(() => player.remove(any())).thenAnswer((invocation) async {
+        final removed = invocation.positionalArguments.single as int;
+        final medias = [...state.playlist.medias]..removeAt(removed);
+        var index = state.playlist.index;
+        if (index == removed && removed == medias.length) {
+          index--;
+          state = state.copyWith(completed: true);
+        } else if (index > removed) {
+          index--;
+        }
+        await emit(Playlist(medias, index: index));
+      });
+    }
+
+    for (final (name, playing, start, end) in [
+      ('the playing first row', 0, 0, 1),
+      ('the playing middle row', 1, 1, 2),
+      ('the playing last row', 3, 3, 4),
+      ('a range up to the playing row', 2, 0, 3),
+      ('a range around the playing row', 2, 1, 4),
+      ('a range from the playing row to the end', 2, 2, 4),
+    ]) {
+      for (final isPlaying in [false, true]) {
+        final mode = isPlaying ? 'playing' : 'paused';
+        test('removing $name ($mode) starts the next at zero', () async {
+          await emit(
+            Playlist([
+              for (final id in ['a', 'b', 'c', 'd'])
+                Media('https://stream.example.invalid/$id'),
+            ], index: playing),
+          );
+          state = state.copyWith(playing: isPlaying);
+          fakeRemove();
+          await playTo90();
+          // mpv still answers for the removed file.
+          nativeAt = at;
+          await adapter.concatenatingRemoveRange(
+            ConcatenatingRemoveRangeRequest(
+              id: 'queue',
+              startIndex: start,
+              endIndex: end,
+              shuffleOrder: [],
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(events.last.updatePosition, Duration.zero);
+          expect(events.last.bufferedPosition, Duration.zero);
+        });
+      }
+    }
+
+    test('removing other rows keeps the position', () async {
+      await emit(
+        Playlist([
+          for (final id in ['a', 'b', 'c'])
+            Media('https://stream.example.invalid/$id'),
+        ], index: 1),
+      );
+      fakeRemove();
+      await playTo90();
+      nativeAt = at;
+      for (final row in [2, 0]) {
+        await adapter.concatenatingRemoveRange(
+          ConcatenatingRemoveRangeRequest(
+            id: 'queue',
+            startIndex: row,
+            endIndex: row + 1,
+            shuffleOrder: [],
+          ),
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(events.last.updatePosition, at);
+      expect(events.last.bufferedPosition, buffered);
+    });
+
     test('the same index changes nothing', () async {
       await playTo90();
       nativeAt = const Duration(seconds: 10);

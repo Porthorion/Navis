@@ -981,6 +981,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   @override
   Future<ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
       ConcatenatingRemoveRangeRequest request) async {
+    final playing = _player.state.playlist.index;
     // One playback event for the range, as for inserts, rather than one per
     // removed child.
     _bulkPlaylistMutation = true;
@@ -993,6 +994,11 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }
     } finally {
       _bulkPlaylistMutation = false;
+    }
+    // The next song is a new one even where it takes over the removed row, and
+    // rows removed before it left the position read from the old file.
+    if (playing >= request.startIndex && playing < request.endIndex) {
+      _bufferedPosition = _position = Duration.zero;
     }
     _updatePlaybackEvent();
 
