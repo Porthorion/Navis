@@ -5182,8 +5182,9 @@ void main() {
         Set<String> gone = const {},
         List<Album> likedAlbums = const [],
         List<Artist> likedArtists = const [],
+        bool withFillers = true,
       }) {
-        final all = [...albums, ...fillers];
+        final all = [...albums, if (withFillers) ...fillers];
         final bare = [for (final a in all) a.copyWith(songs: const <Song>[])];
         final starred = {for (final a in likedArtists) a.id: a.starred};
         final artists = [
@@ -6360,12 +6361,15 @@ void main() {
           });
         }
 
-        Future<void> listEntry(String disposition) async {
+        Future<void> listEntry(String disposition, {String? candidate}) async {
           await database.librarySyncDao.recordRecoveryReview(
             serverId: (await database.serverDao.getActiveServer())!.id,
             entityType: 'album',
             oldId: 'old',
             reason: 'missingFromCatalog',
+            candidateJson: candidate == null
+                ? null
+                : '{"candidateIds":["$candidate"]}',
           );
           await database
               .update(database.libraryRecoveryReviewTable)
@@ -6544,6 +6548,187 @@ void main() {
               .getSingle();
           expect(row.disposition, 'pending');
           expect(row.candidateJson, contains('"new"'));
+        });
+
+        for (final (stored, kept) in [('gone', 'new'), ('fill-1', 'fill-1')]) {
+          test('an entry naming $stored then names $kept', () async {
+            await seed();
+            await interrupt([renamed(liked: false)]);
+            await listEntry('pending', candidate: stored);
+            offer([renamed(liked: false)]);
+            await run(incremental);
+            final row = await database
+                .select(database.libraryRecoveryReviewTable)
+                .getSingle();
+            expect(row.candidateJson, contains('"$kept"'));
+          });
+        }
+
+        for (final name in ['Name', 'Name (Deluxe)']) {
+          test('a relink to "$name" starts the absences over', () async {
+            await seed();
+            final next = album('new', name, ['s1', 's2'], liked: true);
+            await interrupt([next]);
+            // Only the old like is missed before the relink.
+            api.starredContent = StarredContent(
+              albums: [next.copyWith(songs: const [])],
+            );
+            await starredSyncs(1);
+            offer([next]);
+            await run(incremental);
+            expect(await relinks(), {'old>new'});
+            server(
+              [
+                album('new', name, ['s1', 's2']),
+              ],
+              gone: {'old'},
+            );
+            await starredSyncs(1);
+            expect(await albumLiked('new'), isTrue);
+            await starredSyncs(1);
+            expect(await albumLiked('new'), isFalse);
+          });
+        }
+
+        test('two old albums with one target both close', () async {
+          await saveSession();
+          final olds = [
+            album('old', 'Name', ['s1', 's2'], liked: true),
+            album('old2', 'Other', ['s3', 's4'], liked: true),
+          ];
+          server(
+            olds,
+            likedAlbums: [for (final a in olds) a.copyWith(songs: const [])],
+          );
+          await run(fullRepair);
+          final next = renamed(songs: ['s1', 's2', 's3', 's4']);
+          server(
+            [next],
+            gone: {'old', 'old2'},
+            likedAlbums: [next.copyWith(songs: const [])],
+          );
+          await run(incremental);
+          expect(await relinks(), {'old>new', 'old2>new'});
+          expect(await review(), isEmpty);
+          expect(await queued(), isEmpty);
+        });
+
+        test('a removal held during the relink still applies', () async {
+          await seed();
+          await interrupt([renamed()]);
+          server(
+            [renamed()],
+            gone: {'old'},
+            likedAlbums: [renamed().copyWith(songs: const [])],
+            withFillers: false,
+          );
+          final held = await run(fullRepair);
+          expect(held.candidateStatus, 'awaitingDeletionConfirmation');
+          expect(await relinks(), {'old>new'});
+          // The relink changed the held set, so the next run holds it again.
+          expect(
+            (await run(fullRepair)).candidateStatus,
+            'awaitingDeletionConfirmation',
+          );
+          expect(await review(), isEmpty);
+          final applied = await engine.executeSyncPlan(
+            await repairPlanAfterDialog(database),
+          );
+          expect(applied.candidateStatus, isNull);
+          expect(await review(), isEmpty);
+          expect(await queued(), isEmpty);
+          expect(await albumLiked('new'), isTrue);
+        });
+
+        test(
+          'a full check out of requests leaves the relink for later',
+          () async {
+            await seed();
+            await interrupt([renamed()]);
+            offer([renamed()]);
+            SyncRequestScope scope(int maxRequests) => SyncRequestScope(
+              allowedEndpoints: {
+                'getScanStatus',
+                'searchSongsPage',
+                'getIndexes',
+                'getArtists',
+                'getArtist',
+                'getAlbum',
+                'getAlbumListPage',
+                'getNewestAlbumList2',
+                'getStarred2',
+                'getStarred',
+                'getPlaylists',
+                'getPlaylist',
+                'getGenres',
+                'ping',
+              },
+              maxRequests: maxRequests,
+              maxNewestPages: 1000,
+              maxAlbumHydrations: 1000,
+              maxResponseBytes: null,
+              maxTotalBytes: null,
+              maxConcurrency: 1,
+              maxDuration: const Duration(seconds: 30),
+              canRequest: () => true,
+            );
+            // Count the check itself: the failing old-id request is the last.
+            api.albumErrors['old'] = const SubsonicConnectionException('down');
+            api.notFoundAlbumIds.remove('old');
+            final probe = scope(1000);
+            await probe.run(() => run(fullRepair));
+            expect(probe.stopped, isNull, reason: '${probe.logicalRequests}');
+            expect(checks(), ['getAlbum:old']);
+            final own =
+                probe.logicalRequests.values.fold(0, (a, b) => a + b) - 1;
+
+            offer([renamed()]);
+            final limited = scope(own);
+            final state = await limited.run(() => run(fullRepair));
+            expect(state.status, LibrarySyncStatus.succeeded);
+            expect(checks(), isEmpty);
+            expect(await evidence(), 2);
+            expect(await albumLiked('old'), isTrue);
+          },
+        );
+
+        test('a cancel during the relink after a full check keeps the check\'s '
+            'results', () async {
+          await seed();
+          await interrupt([renamed()]);
+          offer([renamed()]);
+          await database.libraryDao.upsertSongs([
+            SongsTableCompanion.insert(
+              id: 'hidden',
+              title: 'Hidden',
+              userRating: const Value(5),
+            ),
+          ]);
+          await database.customStatement(
+            'UPDATE songs SET server_deleted_at = 1, '
+            "catalog_availability = 'confirmedMissing' WHERE id = 'hidden'",
+          );
+          await database.customStatement(
+            'UPDATE server_config SET last_synced = 1',
+          );
+          final gate = api.albumGates['old'] = Completer<void>();
+          final running = run(fullRepair);
+          while (!api.calls.contains('getAlbum:old')) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+          engine.cancelSync();
+          gate.complete();
+          final state = await running;
+          expect(state.status, LibrarySyncStatus.cancelled);
+          expect(state.catalogPublishedThisRun, isTrue);
+          final config = await database.serverDao.getActiveServer();
+          expect(config!.lastSynced!.year, greaterThan(2000));
+          expect(
+            (await database.select(database.libraryRecoveryReviewTable).get())
+                .map((row) => row.oldId),
+            contains('hidden'),
+          );
+          expect(await evidence(), 2);
         });
 
         test('an artist rename still waits', () async {

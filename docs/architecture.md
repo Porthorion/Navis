@@ -10399,8 +10399,9 @@ contract.
   they are relinked by the promoting sync rather than the next one. `remapSongIdentity` merges user state
   with local precedence (a carried like keeps its original timestamp; a carried
   like or rating is queued for the server through `star_sync_queue`; see
-  "Album/artist relinking" for which write wins), transfers absence
-  evidence and local mutation journals. If the canonical song already has a
+  "Album/artist relinking" for which write wins), drops the old id's
+  absence evidence (the new id needs two absences of its own before a like
+  clears) and transfers local mutation journals. If the canonical song already has a
   download-queue entry, remapping discards the old identity’s queue entries and
   keeps the canonical entry intact; otherwise it moves the old entries. The
   cache rows are read and the winner chosen inside the remap transaction: a
@@ -10446,7 +10447,8 @@ contract.
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
-  transfer star queue entries, absence evidence, and local mutations, merge
+  transfer star queue entries and local mutations, drop the old id's absence
+  evidence, merge
   favorites and ratings with local precedence, and record typed aliases.
   A stored rating of 0 means unrated (Navidrome stores it for every unrated
   album): it reads as no rating on both sides of a remap, so it neither blocks
@@ -10551,7 +10553,8 @@ contract.
   the evidence; a liked or rated one also turns provisional, so the review holds
   the like or rating from then on. A closed review of the same id is replaced by a new
   pending one; a review already open learns the replacement candidates if it
-  names none. A queued action alone is just dropped. Requests stay
+  names no live one. "Possible replacements" offers and applies only a live
+  (not provisional) album or artist, and no removed song. A queued action alone is just dropped. Requests stay
   within the run's remaining budget (two per parent plus a free slot for a
   transport retry, order shuffled) and a lost connection ends the checks; what
   does not fit, or cannot be asked, waits. Starred sync asks for the old id

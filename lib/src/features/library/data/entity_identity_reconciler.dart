@@ -386,8 +386,8 @@ class EntityIdentityReconciler {
       keeps = row != null && row.starred != null && !row.isExternal;
       listable = row != null && await _artistNeedsReview(row);
     }
+    final table = parent.type == 'album' ? 'albums' : 'artists';
     if (keeps) {
-      final table = parent.type == 'album' ? 'albums' : 'artists';
       await _database.customUpdate(
         'UPDATE $table SET is_provisional = 1 WHERE id = ?',
         variables: [Variable<String>(parent.oldId)],
@@ -417,11 +417,14 @@ class EntityIdentityReconciler {
         'matchReason': 'songsMoved',
       });
       // A row a full sync or the user already listed stays as it is, but
-      // learns where the songs went if it names no replacement.
+      // learns where the songs went if it names no live replacement.
       await _database.customUpdate(
-        'UPDATE library_recovery_review '
-        'SET candidate_json = COALESCE(candidate_json, ?) '
-        'WHERE server_id = ? AND entity_type = ? AND old_id = ?',
+        'UPDATE library_recovery_review SET candidate_json = ? '
+        'WHERE server_id = ? AND entity_type = ? AND old_id = ? '
+        'AND NOT EXISTS (SELECT 1 '
+        "FROM json_each(candidate_json, '\$.candidateIds') j "
+        'JOIN $table c ON c.id = j.value '
+        'WHERE c.is_provisional = 0 AND c.id != old_id)',
         variables: [
           Variable<String>(candidates),
           Variable<int>(serverId),

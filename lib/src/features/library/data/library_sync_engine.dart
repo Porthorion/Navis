@@ -1767,9 +1767,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
-      // After a promotion too: it has no evidence for songs that kept their
-      // id, so an album renamed under a new id would stay listed.
-      await _relinkMovedParents(serverConfig.id!, metrics);
+      // After a promotion the relink runs at the end, so that a cancel during
+      // it keeps what the published check still has to write.
+      final catalogWasPromoted = state.mode == LibrarySyncMode.forceFull;
+      if (!catalogWasPromoted) {
+        await _relinkMovedParents(serverConfig.id!, metrics);
+      }
 
       // Only a published catalog comparison shows what the server holds, so
       // only it may say a hidden song has no new copy.
@@ -1786,7 +1789,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       await _database.libraryDao.refreshSongGenreIndex();
       metrics.addDbWriteBatch();
 
-      final catalogWasPromoted = state.mode == LibrarySyncMode.forceFull;
       if (!catalogWasPromoted) {
         final garbageCollected = await _database.songIdentityDao
             .garbageCollectUnreferencedProvisionalMetadata();
@@ -1832,6 +1834,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           lastFullSyncedAt: syncedAt,
         );
         metrics.addDbWriteBatch();
+      }
+
+      // After a promotion too: it has no evidence for songs that kept their
+      // id, so an album renamed under a new id would stay listed.
+      if (catalogWasPromoted) {
+        await _relinkMovedParents(serverConfig.id!, metrics);
       }
 
       final succeeded = _withMetrics(

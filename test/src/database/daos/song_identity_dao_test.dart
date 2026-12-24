@@ -959,67 +959,71 @@ void main() {
     expect(merged!.userRating, 4);
   }, skip: !sqliteAvailable);
 
-  test('transfers absence evidence and mutation journal to the replacement identity', () async {
-    final now = DateTime.now();
-    await database.serverDao.saveServer(
-      ServerConfigTableCompanion.insert(
-        url: 'https://example.test',
-        username: 'fixture',
-        apiVersion: '1.16.1',
-      ),
-    );
-    await database
-        .into(database.starredAbsenceCandidatesTable)
-        .insert(
-          StarredAbsenceCandidatesTableCompanion.insert(
-            serverId: 1,
-            entityType: 'song',
-            entityId: 'remote-song',
-            firstObservedAt: now,
-            lastObservedAt: now,
-          ),
-        );
-    await database
-        .into(database.librarySyncLocalMutationsTable)
-        .insert(
-          LibrarySyncLocalMutationsTableCompanion.insert(
-            entityType: 'song',
-            entityId: 'remote-song',
-            operation: 'rating',
-            createdAt: now,
-          ),
-        );
+  test(
+    'drops the old absence evidence and moves the mutation journal',
+    () async {
+      final now = DateTime.now();
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.test',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+        ),
+      );
+      await database
+          .into(database.starredAbsenceCandidatesTable)
+          .insert(
+            StarredAbsenceCandidatesTableCompanion.insert(
+              serverId: 1,
+              entityType: 'song',
+              entityId: 'remote-song',
+              firstObservedAt: now,
+              lastObservedAt: now,
+            ),
+          );
+      await database
+          .into(database.librarySyncLocalMutationsTable)
+          .insert(
+            LibrarySyncLocalMutationsTableCompanion.insert(
+              entityType: 'song',
+              entityId: 'remote-song',
+              operation: 'rating',
+              createdAt: now,
+            ),
+          );
 
-    await database.songIdentityDao.remapSongIdentity(
-      oldSongId: 'remote-song',
-      canonicalSongId: 'server-song',
-      matchReason: 'recordingMbid',
-    );
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'remote-song',
+        canonicalSongId: 'server-song',
+        matchReason: 'recordingMbid',
+      );
 
-    final absenceRows = await database
-        .customSelect(
-          'SELECT entity_id FROM starred_absence_candidates '
-          "WHERE entity_type = 'song';",
-        )
-        .get();
-    expect(absenceRows.single.read<String>('entity_id'), 'server-song');
-    final mutationRows = await database
-        .customSelect(
-          'SELECT entity_id FROM library_sync_local_mutations '
-          "WHERE entity_type = 'song';",
-        )
-        .get();
-    expect(mutationRows.single.read<String>('entity_id'), 'server-song');
-    final typedAliases = await database
-        .customSelect(
-          'SELECT old_id, new_id FROM entity_identity_aliases '
-          "WHERE entity_type = 'song';",
-        )
-        .get();
-    expect(typedAliases, hasLength(1));
-    expect(typedAliases.single.read<String>('old_id'), 'remote-song');
-    expect(typedAliases.single.read<String>('new_id'), 'server-song');
-  }, skip: !sqliteAvailable);
+      final absenceRows = await database
+          .customSelect(
+            'SELECT entity_id FROM starred_absence_candidates '
+            "WHERE entity_type = 'song';",
+          )
+          .get();
+      expect(absenceRows, isEmpty);
+      final mutationRows = await database
+          .customSelect(
+            'SELECT entity_id FROM library_sync_local_mutations '
+            "WHERE entity_type = 'song';",
+          )
+          .get();
+      expect(mutationRows.single.read<String>('entity_id'), 'server-song');
+      final typedAliases = await database
+          .customSelect(
+            'SELECT old_id, new_id FROM entity_identity_aliases '
+            "WHERE entity_type = 'song';",
+          )
+          .get();
+      expect(typedAliases, hasLength(1));
+      expect(typedAliases.single.read<String>('old_id'), 'remote-song');
+      expect(typedAliases.single.read<String>('new_id'), 'server-song');
+    },
+    skip: !sqliteAvailable,
+  );
 
   test(
     'a library rebuild never loses the lyrics of permanent downloads',
