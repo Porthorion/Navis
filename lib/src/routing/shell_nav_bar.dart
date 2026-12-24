@@ -62,16 +62,24 @@ class ShellNavBar extends StatelessWidget {
     final reduce = MotionPolicy.of(context).reduceMotion;
     // null keeps Flutter's default indicator motion.
     final motion = reduce ? Duration.zero : null;
+    // No tap flash: Material draws it in the indicator's shape, which touches
+    // the edge of the shorter bars. A transparent overlay colour is not enough,
+    // Android's sparkle ignores it. Focus and hover are highlights, not splashes.
+    final theme = Theme.of(context)
+        .copyWith(splashFactory: NoSplash.splashFactory);
     if (style == null) {
-      return NavigationBar(
-        animationDuration: motion,
-        // A native iPhone tab bar is 49 pt; the Material 80 pt default looks
-        // oversized there.
-        height: Theme.of(context).platform == TargetPlatform.iOS ? 64 : null,
-        selectedIndex: selectedIndex,
-        labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-        onDestinationSelected: onSelected,
-        destinations: destinations,
+      return Theme(
+        data: theme,
+        child: NavigationBar(
+          animationDuration: motion,
+          // A native iPhone tab bar is 49 pt; the Material 80 pt default looks
+          // oversized there.
+          height: theme.platform == TargetPlatform.iOS ? 64 : null,
+          selectedIndex: selectedIndex,
+          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+          onDestinationSelected: onSelected,
+          destinations: destinations,
+        ),
       );
     }
     final noLabels = labels == 'icons';
@@ -97,7 +105,7 @@ class ShellNavBar extends StatelessWidget {
             ]
           : destinations,
     );
-    if (style == NavBarStyle.docked) return bar;
+    if (style == NavBarStyle.docked) return Theme(data: theme, child: bar);
     final padding = MediaQuery.paddingOf(context);
     Widget capsule = MiniDockCard(
       radius: navCapsuleRadius(shape, geometry.barHeight),
@@ -108,7 +116,7 @@ class ShellNavBar extends StatelessWidget {
         removeLeft: true,
         removeRight: true,
         child: Theme(
-          data: Theme.of(context).copyWith(
+          data: theme.copyWith(
             navigationBarTheme: NavigationBarTheme.of(context).copyWith(
               backgroundColor: Colors.transparent,
               surfaceTintColor: Colors.transparent,

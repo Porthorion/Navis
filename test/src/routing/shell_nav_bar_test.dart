@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +12,19 @@ import 'package:navis/src/theme/navis_theme.dart';
 // names would wrap in an 84 dp slot; the height is what the fit tests pin.
 const _labels = <String>['Home', 'Mix', 'Find', 'More'];
 
+const _shot = ValueKey<String>('navShot');
+
+/// The bar's own pixels: ink is drawn on it, tooltips are not.
+Future<Uint8List> _pixels(WidgetTester tester) async =>
+    (await tester.runAsync(() async {
+      final image = await tester
+          .renderObject<RenderRepaintBoundary>(find.byKey(_shot))
+          .toImage();
+      final data = await image.toByteData();
+      image.dispose();
+      return data!.buffer.asUint8List();
+    }))!;
+
 Future<void> _pump(
   WidgetTester tester, {
   required NavBarStyle? style,
@@ -19,6 +35,7 @@ Future<void> _pump(
   TextDirection direction = TextDirection.ltr,
   Size size = const Size(360, 800),
   double bottomInset = 24,
+  ThemeData? theme,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -27,7 +44,7 @@ Future<void> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
-      theme: buildDarkTheme(defaultColorSchemeSeedColor),
+      theme: theme ?? buildDarkTheme(defaultColorSchemeSeedColor),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context)
             .copyWith(textScaler: TextScaler.linear(textScale)),
@@ -36,17 +53,20 @@ Future<void> _pump(
       home: Scaffold(
         extendBody: true,
         body: const SizedBox.expand(),
-        bottomNavigationBar: ShellNavBar(
-          style: style,
-          shape: shape,
-          labels: labels,
-          merged: merged,
-          selectedIndex: 1,
-          onSelected: (_) {},
-          destinations: <NavigationDestination>[
-            for (final l in _labels)
-              NavigationDestination(icon: const Icon(Icons.home), label: l),
-          ],
+        bottomNavigationBar: RepaintBoundary(
+          key: _shot,
+          child: ShellNavBar(
+            style: style,
+            shape: shape,
+            labels: labels,
+            merged: merged,
+            selectedIndex: 1,
+            onSelected: (_) {},
+            destinations: <NavigationDestination>[
+              for (final l in _labels)
+                NavigationDestination(icon: const Icon(Icons.home), label: l),
+            ],
+          ),
         ),
       ),
     ),
@@ -245,6 +265,106 @@ void main() {
         });
       }
     }
+  }
+
+  for (final (name, build) in <(String, ThemeData Function(Color))>[
+    ('light', buildLightTheme),
+    ('dark', buildDarkTheme),
+    ('OLED', buildOledTheme),
+  ]) {
+    // Android splashes with InkSparkle, everything else with InkRipple.
+    testWidgets(
+      '$name: pressing a destination draws nothing; hover and focus still do',
+      variant: const TargetPlatformVariant(<TargetPlatform>{
+        TargetPlatform.android,
+        TargetPlatform.linux,
+      }),
+      (tester) async {
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.automatic,
+        );
+        for (final (style, labels) in <(NavBarStyle?, String)>[
+          (NavBarStyle.floating, 'labels'),
+          (NavBarStyle.floating, 'icons'),
+          (NavBarStyle.docked, 'labels'),
+          (NavBarStyle.docked, 'classic'),
+          (NavBarStyle.docked, 'icons'),
+          (null, 'labels'), // tablets
+        ]) {
+          final reason = '${style?.name ?? 'tablet'} $labels';
+          await tester.pumpWidget(const SizedBox());
+          await _pump(
+            tester,
+            style: style,
+            labels: labels,
+            theme: build(defaultColorSchemeSeedColor),
+          );
+          final icon = find.byIcon(Icons.home).first;
+          final at = tester.getCenter(icon);
+          Future<Uint8List> held(TestGesture gesture) async {
+            await tester.pump(const Duration(milliseconds: 150));
+            await tester.pump(const Duration(milliseconds: 200));
+            final shot = await _pixels(tester);
+            await gesture.up();
+            await tester.pumpAndSettle();
+            return shot;
+          }
+
+          // The sparkle shader loads on the first press.
+          final warmUp = await tester.startGesture(at);
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 100)),
+          );
+          await warmUp.up();
+          await tester.pumpAndSettle();
+
+          final idle = await _pixels(tester);
+          final touched = await held(await tester.startGesture(at));
+          expect(listEquals(touched, idle), isTrue, reason: '$reason: touch');
+
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: Offset.zero);
+          await mouse.moveTo(at);
+          await tester.pumpAndSettle();
+          final hovered = await _pixels(tester);
+          expect(listEquals(hovered, idle), isFalse, reason: '$reason: hover');
+          await mouse.down(at);
+          final clicked = await held(mouse);
+          expect(
+            listEquals(clicked, hovered),
+            isTrue,
+            reason: '$reason: click while hovered',
+          );
+          await mouse.removePointer();
+          await tester.pumpAndSettle();
+
+          Focus.of(tester.element(icon)).requestFocus();
+          await tester.pumpAndSettle();
+          final focused = await _pixels(tester);
+          expect(listEquals(focused, idle), isFalse, reason: '$reason: focus');
+          final pressed = await held(await tester.startGesture(at));
+          expect(
+            listEquals(pressed, focused),
+            isTrue,
+            reason: '$reason: touch while focused',
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            listEquals(await _pixels(tester), focused),
+            isTrue,
+            reason: '$reason: Enter',
+          );
+          await tester.pumpAndSettle();
+        }
+      },
+    );
   }
 
   testWidgets('RTL mirrors the tab order', (tester) async {
