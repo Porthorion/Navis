@@ -13898,6 +13898,102 @@ void main() {
         },
       );
     }
+
+    // The native index follows an edit late, and the current song is queued
+    // twice: shuffle off leaves it on the row number it had.
+    const twicePlay = [
+      'song-0',
+      'song-2',
+      'song-1',
+      'song-0',
+      'song-3',
+      'song-4',
+    ];
+    const twiceOriginal = [
+      'song-0',
+      'song-1',
+      'song-2',
+      'song-0',
+      'song-3',
+      'song-4',
+    ];
+
+    /// List, save and player name the same row and song.
+    Future<void> expectRow(int row) async {
+      await h.onTaskRemoved();
+      expect(h.snapshot.currentIndex, row);
+      expect((await db.playQueueDao.getQueueState())?.currentIndex, row);
+      final song = h.snapshot.queueSongIds[row];
+      expect(h.snapshot.currentSongId, song);
+      expect(active().audibleSongId, song);
+      expect(active().index! + headLength(), row);
+    }
+
+    for (final lag in [0, 5, 25]) {
+      test('shuffle off of a song queued twice keeps its row '
+          '(index ${lag}ms late)', () async {
+        await start(deck: () => _LagIndexPlayer(lag));
+        await h.replaceQueue(
+          twicePlay,
+          startIndex: 3,
+          originalOrder: twiceOriginal,
+          expandMatchFlows: false,
+        );
+        await settleQueue(h);
+        await wait(400);
+        await h.setShuffleMode(AudioServiceShuffleMode.none);
+        await wait(900);
+        expect(h.snapshot.queueSongIds, twiceOriginal);
+        await expectRow(3);
+        await h.skipToNext();
+        await wait(400);
+        await expectRow(4);
+      });
+
+      test('the next shuffle pass with cross-fade keeps a song queued twice on '
+          'its row (index ${lag}ms late)', () async {
+        await start(crossfade: true, deck: () => _LagIndexPlayer(lag));
+        await h.replaceQueue(
+          twicePlay,
+          startIndex: 3,
+          originalOrder: twiceOriginal,
+          expandMatchFlows: false,
+        );
+        await settleQueue(h);
+        await h.setRepeatMode(AudioServiceRepeatMode.all);
+        await h.playFromIndex(5);
+        await wait(600);
+        await h.skipToNext();
+        await wait(900);
+        expect(h.snapshot.queueSongIds, unorderedEquals(twiceOriginal));
+        await expectRow(h.snapshot.currentIndex!);
+      });
+
+      // With the index late, the target row is the one the player last
+      // reported: a pin left there would keep naming the song before.
+      for (final by in ['Previous past the head', 'a near jump back']) {
+        test('$by moves on from the pinned row (index ${lag}ms late)', () async {
+          final all = songs(20);
+          await start(
+            count: 20,
+            deck: () => _LagIndexPlayer(lag),
+            window: releasing,
+          );
+          await releasePlayed(all);
+          final head = headLength();
+          final row = by == 'a near jump back' ? head - 1 : head;
+          if (by == 'a near jump back') {
+            await h.playFromIndex(row);
+          } else {
+            await h.playFromIndex(head);
+            await wait(400);
+            await h.skipToPrevious();
+          }
+          await wait(900);
+          await expectRow(by == 'a near jump back' ? row : row - 1);
+        });
+      }
+    }
   });
 }
 
@@ -13910,6 +14006,52 @@ class _ScriptedInsertPlayer extends ControllableAudioPlayer {
   Future<void> insertAudioSources(int at, List<AudioSource> sources) async {
     if (script.isNotEmpty) await script.removeAt(0)();
     await super.insertAudioSources(at, sources);
+  }
+}
+
+/// Reports its row late after a removal or an insert: the edit is done, the
+/// index event is not yet in. A seek brings it up to date.
+class _LagIndexPlayer extends ControllableAudioPlayer {
+  _LagIndexPlayer(this.lag);
+
+  final int lag;
+  int? _reported;
+  bool _lagging = false;
+  int _edits = 0;
+
+  @override
+  int? get currentIndex => _lagging ? _reported : index;
+
+  Future<void> _lagged(Future<void> Function() edit) async {
+    if (!_lagging) _reported = index;
+    _lagging = true;
+    await edit();
+    final mine = ++_edits;
+    unawaited(
+      Future<void>.delayed(Duration(milliseconds: lag), () {
+        if (mine != _edits) return;
+        _lagging = false;
+        indexEvents.add(index);
+        playbackEvents.add(playbackEvent);
+      }),
+    );
+  }
+
+  @override
+  Future<void> removeAudioSourceRange(int start, int end) =>
+      _lagged(() => super.removeAudioSourceRange(start, end));
+
+  @override
+  Future<void> insertAudioSources(int at, List<AudioSource> sources) =>
+      _lagged(() => super.insertAudioSources(at, sources));
+
+  @override
+  Future<void> seek(Duration? position, {int? index}) async {
+    if (index != null) {
+      _edits++;
+      _lagging = false;
+    }
+    await super.seek(position, index: index);
   }
 }
 

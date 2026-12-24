@@ -438,6 +438,8 @@ extension _NavisQueueWindow on NavisAudioHandler {
     } else {
       leaveHead(releaseFrom);
     }
+    // The songs in front moved the playing row: a pin from a cut moves along.
+    _anchorPlayingRow((row) => row);
     final insertedIds = <_PreparedQueueItem>{...inserted};
     _reportDroppedSongs(<String>[
       for (var i = releaseFrom; i < entries.length; i++)
