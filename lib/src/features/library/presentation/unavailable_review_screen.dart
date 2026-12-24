@@ -180,7 +180,8 @@ class UnavailableReviewScreen extends ConsumerStatefulWidget {
 }
 
 /// A live song, one a library reset has yet to reconfirm, or a hidden one that
-/// a server search stored again: that clears the deletion mark only.
+/// a server search or the queue stored again: that clears the deletion mark
+/// only (#1534).
 bool _mayBeThere(SongsTableData? song) =>
     song != null &&
     song.serverDeletedAt == null &&
@@ -189,8 +190,8 @@ bool _mayBeThere(SongsTableData? song) =>
         song.catalogAvailability == CatalogAvailability.confirmedMissing.name);
 
 /// A song that cannot be un-liked from here: a remote catalog copy, or one the
-/// server may still have (an older build listed those, and the entry stays
-/// until the next sync).
+/// server may still have (an older build listed those, or the song was
+/// stored again after it was listed).
 bool _keepsLike(LibraryRecoveryReviewTableData row, SongsTableData? song) =>
     isRemoteSong(id: row.oldId, isExternal: song?.isExternal) ||
     _mayBeThere(song);
