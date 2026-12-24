@@ -423,6 +423,17 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         );
   }
 
+  /// All servers' work rows for diagnostics. Like [getWorkSummary] it leaves
+  /// out the ids of a held removal, which are no work.
+  Future<int> countReportedWork() async {
+    final count = countAll();
+    final query = selectOnly(librarySyncWorkTable)
+      ..addColumns([count])
+      ..where(librarySyncWorkTable.kind.equals(_heldDeletionKind).not());
+    final row = await query.getSingle();
+    return row.read(count)!;
+  }
+
   /// Work rows are one backlog axis, not a count of albums or artists.
   Future<List<Map<String, Object?>>> getWorkSummary(
     int serverId,
@@ -443,11 +454,15 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         CASE WHEN status IN ('queued','failed') AND not_before > ?1 THEN 1 ELSE 0 END AS cooling_down,
         MIN(CASE WHEN status IN ('queued','failed') AND not_before > ?1 THEN not_before END) AS next_retry_at,
         COUNT(*) AS count
-      FROM library_sync_work WHERE server_id = ?2
+      FROM library_sync_work WHERE server_id = ?2 AND kind <> ?3
       GROUP BY target, safe_status, cooling_down
       ORDER BY target, safe_status, cooling_down
     ''',
-      variables: [Variable.withDateTime(now), Variable.withInt(serverId)],
+      variables: [
+        Variable.withDateTime(now),
+        Variable.withInt(serverId),
+        Variable.withString(_heldDeletionKind),
+      ],
       readsFrom: {librarySyncWorkTable},
     ).get();
     return [
@@ -850,6 +865,64 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// The work row that keeps the ids of a held removal. Its status is none
+  /// that is run, counted as pending or pruned.
+  static const _heldDeletionKind = 'heldDeletion';
+
+  /// Holds a large removal: its identity on the state row, and the ids it
+  /// covers in one work row, keyed by generation.
+  Future<void> holdDeletion({
+    required int serverId,
+    required int generation,
+    required String fingerprint,
+    required int count,
+    required String idsJson,
+  }) => transaction(() async {
+    await writeState(
+      LibrarySyncStateTableCompanion(
+        serverId: Value(serverId),
+        deletionCandidateFingerprint: Value(fingerprint),
+        deletionCandidateCount: Value(count),
+      ),
+    );
+    await clearHeldDeletionIds(serverId);
+    final server = await (select(
+      attachedDatabase.serverConfigTable,
+    )..where((table) => table.id.equals(serverId))).getSingleOrNull();
+    if (server == null) return;
+    final now = DateTime.now();
+    await into(librarySyncWorkTable).insert(
+      LibrarySyncWorkTableCompanion.insert(
+        serverId: serverId,
+        kind: _heldDeletionKind,
+        entityId: Value('$generation'),
+        status: const Value('held'),
+        checkpointJson: Value(idsJson),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+  });
+
+  Future<String?> getHeldDeletionIds({
+    required int serverId,
+    required int generation,
+  }) async => (await getWork(
+    serverId: serverId,
+    kind: _heldDeletionKind,
+    entityId: '$generation',
+  ))?.checkpointJson;
+
+  /// Every server's when [serverId] is null.
+  Future<void> clearHeldDeletionIds([int? serverId]) {
+    final query = delete(librarySyncWorkTable)
+      ..where((table) => table.kind.equals(_heldDeletionKind));
+    if (serverId != null) {
+      query.where((table) => table.serverId.equals(serverId));
+    }
+    return query.go();
+  }
+
   /// Discards only an uncommitted repair candidate after the user declines a
   /// large-deletion confirmation. The committed catalog is never touched.
   ///
@@ -888,6 +961,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
                 ]),
           ))
           .go();
+      await clearHeldDeletionIds(serverId);
       await (update(
         librarySyncStateTable,
       )..where((table) => table.serverId.equals(serverId))).write(
@@ -1462,7 +1536,9 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   /// Creates or refreshes a review entry for an item recovery could not relink
   /// automatically. Existing pending entries are refreshed in place; a user
   /// disposition is never overwritten by later sync evidence.
-  Future<void> recordRecoveryReview({
+  ///
+  /// False when the user already closed or kept the entry, which stays as is.
+  Future<bool> recordRecoveryReview({
     required int serverId,
     required String entityType,
     required String oldId,
@@ -1483,7 +1559,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
             ))
             .getSingleOrNull();
     if (existing != null && existing.disposition != 'pending') {
-      return;
+      return false;
     }
     final companion = LibraryRecoveryReviewTableCompanion.insert(
       serverId: serverId,
@@ -1493,13 +1569,14 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       savedSubtitle: Value(savedSubtitle),
       reason: reason,
       evidenceGeneration: Value(evidenceGeneration),
-      candidateJson: Value(candidateJson),
+      // A later loss with nothing to name keeps the replacement on record.
+      candidateJson: Value.absentIfNull(candidateJson),
       createdAt: existing?.createdAt ?? createdAt ?? now,
       updatedAt: now,
     );
     if (existing == null) {
       await into(libraryRecoveryReviewTable).insert(companion);
-      return;
+      return true;
     }
     await (update(
       libraryRecoveryReviewTable,
@@ -1511,6 +1588,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         createdAt: const Value.absent(),
       ),
     );
+    return true;
   }
 
   /// A closed album review (removed from liked, relinked) is about a loss that
@@ -1665,14 +1743,14 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     required String? owner,
   }) async => (await userChosenIds(entityType, [id], owner: owner)).isNotEmpty;
 
-  /// Drops missing-song entries, closed and kept ones included, whose song is
-  /// live, or relinked, again, so that a later loss is listed again. Every run
+  /// Drops song entries, closed and kept ones included, whose song is live,
+  /// or relinked, again, so that a later loss is listed again. Older builds
+  /// also wrote `ambiguousMatch` entries for live songs. Every run
   /// does this before it reads anything, as opening an album may have revived
   /// a song the run then hides, and again in [listHiddenChosenSongs].
   Future<void> dropRecoveredSongEntries(int serverId) => customUpdate(
     'DELETE FROM library_recovery_review WHERE server_id = ? '
-    "AND entity_type = 'song' AND reason = 'missingFromCatalog' "
-    'AND old_id NOT IN '
+    "AND entity_type = 'song' AND old_id NOT IN "
     '(SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
     'OR is_provisional = 1)',
     variables: [Variable<int>(serverId)],
@@ -1719,10 +1797,8 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   });
 
   /// Deletes pending review rows that no longer need a decision: the old id
-  /// is live again (`missingFromCatalog` songs, in [generation]; albums and
-  /// artists of any reason, in any generation since an unchanged row keeps its
-  /// own: their old id is the old entity itself; an ambiguous song row's old
-  /// id is the new canonical song, so it is exempt), an identity alias exists
+  /// is live again (songs, in [generation]; albums and artists in any
+  /// generation since an unchanged row keeps its own), an identity alias exists
   /// (for an album or artist only with nothing chosen left, as a returned id
   /// keeps its old alias), the row is gone, or nothing the user chose
   /// references it. Rows are deleted, never given a disposition, so an item
@@ -1785,12 +1861,10 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         );
         final chosen = await userChosenIds(type, ids, owner: owner);
         for (final row in chunk) {
-          final missing = row.reason == 'missingFromCatalog';
-          // Albums and artists: the old id is the old entity, so a live row
-          // under it resolves any reason. Songs: only a missing-song row.
-          final liveAgain =
-              (missing || type != 'song') && current.contains(row.oldId);
-          if (liveAgain ||
+          // A song entry of either reason is about a song the user chose and
+          // the server no longer has.
+          final missing = type == 'song' || row.reason == 'missingFromCatalog';
+          if (current.contains(row.oldId) ||
               (aliased.contains(row.oldId) &&
                   (type == 'song' || !chosen.contains(row.oldId))) ||
               !present.contains(row.oldId) ||

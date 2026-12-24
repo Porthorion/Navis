@@ -1767,9 +1767,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
-      // A promotion reconciles parents from its own complete snapshot and
-      // leaves the evidence for a later incremental run.
-      if (state.mode != LibrarySyncMode.forceFull) {
+      // After a promotion the relink runs at the end, so that a cancel during
+      // it keeps what the published check still has to write.
+      final catalogWasPromoted = state.mode == LibrarySyncMode.forceFull;
+      if (!catalogWasPromoted) {
         await _relinkMovedParents(serverConfig.id!, metrics);
       }
 
@@ -1788,7 +1789,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       await _database.libraryDao.refreshSongGenreIndex();
       metrics.addDbWriteBatch();
 
-      final catalogWasPromoted = state.mode == LibrarySyncMode.forceFull;
       if (!catalogWasPromoted) {
         final garbageCollected = await _database.songIdentityDao
             .garbageCollectUnreferencedProvisionalMetadata();
@@ -1834,6 +1834,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           lastFullSyncedAt: syncedAt,
         );
         metrics.addDbWriteBatch();
+      }
+
+      // After a promotion too: it has no evidence for songs that kept their
+      // id, so an album renamed under a new id would stay listed.
+      if (catalogWasPromoted) {
+        await _relinkMovedParents(serverConfig.id!, metrics);
       }
 
       final succeeded = _withMetrics(
@@ -2099,6 +2105,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               for (final song in album.songs)
                 if (song.starred != null) song.id,
             },
+            starred: album.starred != null,
           );
         }
         if (type == 'song') {
@@ -2113,6 +2120,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             hasContent: song.id == id && song.starred == null,
             songIds: const <String>{},
             starredSongIds: const <String>{},
+            starred: false,
           );
         }
         final artist = await _request(
@@ -2125,6 +2133,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           hasContent: artist.albums.isNotEmpty,
           songIds: const <String>{},
           starredSongIds: const <String>{},
+          starred: false,
         );
       } on SubsonicNotFoundException {
         return (
@@ -2132,6 +2141,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           hasContent: false,
           songIds: const <String>{},
           starredSongIds: const <String>{},
+          starred: false,
         );
       } on Object catch (error) {
         // A scope stop cancels the run's requests too; only a user cancel
@@ -3133,15 +3143,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // A held large-deletion candidate always collects fresh pages below, and
     // its confirmation needs the same generation and start time (they pin the
     // fingerprint), so neither the scan-token rule nor the 24 hour resume
-    // window applies to it; a changed removal set still holds again.
+    // window applies to it; a removal set with anything new still holds again.
     final held =
         persistentState.candidateStatus == 'awaitingDeletionConfirmation';
     final runStartedAt = DateTime.now();
     // Only the dialog's explicit, one-shot confirmation applies a held
     // deletion, and only on a full repair for the server, generation and
-    // removal set it showed. A matching removal set alone (an automatic pass,
-    // a queued scan snapshot, Force rescan) never confirms: those runs hold
-    // again.
+    // removal set it showed, or less of it. A matching removal set alone (an
+    // automatic pass, a queued scan snapshot, Force rescan) never confirms:
+    // those runs hold again.
     final offered = _activeExecutionPlan?.kind == LibrarySyncPlanKind.fullRepair
         ? _activeExecutionPlan?.request.confirmsHeldDeletion
         : null;
@@ -3226,6 +3236,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // start, so a press that fails or is cancelled can be retried even after
     // a new scan. A run that starts another generation drops it.
     final keepHold = held && resumableGeneration == catalogGeneration;
+    if (!keepHold) {
+      await _database.librarySyncDao.clearHeldDeletionIds(serverId);
+    }
     await _database.librarySyncDao.writeState(
       LibrarySyncStateTableCompanion(
         serverId: Value(serverId),
@@ -3521,9 +3534,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       staleSongIds: staleSongIds,
       generation: catalogGeneration,
       candidateStartedAt: candidateStartedAt,
-      confirmedCount: confirmation != null && keepHold
-          ? confirmation.count
-          : null,
+      confirmation: keepHold ? confirmation : null,
       artistCount: existingArtists.length,
       albumCount: existingAlbums.length,
     );
@@ -3860,11 +3871,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// Streams the candidate's canonical songs through [session], applies its
-  /// claims, and records ambiguous matches for review.
+  /// claims, and collects in [ambiguous] the live songs each old song matched,
+  /// for [_listAmbiguousSongs].
   Future<void> _reconcileSongIdentitySession(
     SongIdentityReconciliationSession session, {
     required int serverId,
     required int generation,
+    required Map<String, _AmbiguousSong> ambiguous,
     required _SyncRunMetrics metrics,
   }) async {
     await for (final page in _keysetPages(
@@ -3887,23 +3900,22 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     await session.finalize();
     final identitySummary = session.summary;
     metrics.canonicalizedSongCount += identitySummary.canonicalizedSongCount;
-    metrics.ambiguousMatchCount += identitySummary.ambiguousMatchCount;
-    for (final ambiguous in identitySummary.ambiguousCases) {
-      final canonicalId = ambiguous.canonicalSongId;
+    for (final found in identitySummary.ambiguousCases) {
+      final canonicalId = found.canonicalSongId;
       if (canonicalId == null) {
         continue;
       }
-      await _database.librarySyncDao.recordRecoveryReview(
-        serverId: serverId,
-        entityType: 'song',
-        oldId: canonicalId,
-        reason: 'ambiguousMatch',
-        evidenceGeneration: generation,
-        candidateJson: jsonEncode(<String, Object?>{
-          'candidateIds': ambiguous.candidateIds,
-          'matchReason': ambiguous.reason.name,
-        }),
-      );
+      // ponytail: many old and new copies of one recording id still cost
+      // old x new steps here; only what is kept is bounded.
+      for (final oldId in found.candidateIds) {
+        final entry = ambiguous[oldId] ??= (
+          matchReason: found.reason.name,
+          candidateIds: <String>{},
+        );
+        if (entry.candidateIds.length < _maxReviewCandidates) {
+          entry.candidateIds.add(canonicalId);
+        }
+      }
     }
     if (identitySummary.aliases.isNotEmpty ||
         identitySummary.ambiguousMatchCount > 0 ||
@@ -3916,6 +3928,58 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         '${identitySummary.retainedProvisionalCount}.',
       );
     }
+  }
+
+  /// Lists each chosen old song that is gone and stayed ambiguous, with the
+  /// live songs it could be; a live song never has an entry (#1502, #1527).
+  /// Returns how many entries now wait for the user.
+  Future<int> _listAmbiguousSongs(
+    Map<String, _AmbiguousSong> ambiguous, {
+    required int serverId,
+    required int generation,
+    required String? owner,
+    required Set<String> listedByServer,
+  }) async {
+    final chosen = await _database.librarySyncDao.userChosenSongIds(
+      ambiguous.keys,
+      owner: owner,
+    );
+    var listed = 0;
+    // The server may still have a song of an album that was not read.
+    final unread = (await _database.librarySyncCandidateDao.getPendingAlbumIds(
+      serverId: serverId,
+      generation: generation,
+    )).toSet();
+    for (final old in await _database.libraryDao.getSongsByIds(chosen)) {
+      // Nor is a row still waiting for its rebuild known to be gone.
+      final gone =
+          old.serverDeletedAt != null ||
+          (old.isProvisional &&
+              // Without an album, nothing was read that could show it is gone.
+              old.albumId != null &&
+              !unread.contains(old.albumId) &&
+              old.catalogAvailability !=
+                  CatalogAvailability.pendingRebuild.name);
+      if (!gone || listedByServer.contains(old.id)) {
+        continue;
+      }
+      final entry = ambiguous[old.id]!;
+      final waits = await _database.librarySyncDao.recordRecoveryReview(
+        serverId: serverId,
+        entityType: 'song',
+        oldId: old.id,
+        savedTitle: old.title,
+        savedSubtitle: old.artistName,
+        reason: 'ambiguousMatch',
+        evidenceGeneration: generation,
+        candidateJson: jsonEncode(<String, Object?>{
+          'candidateIds': entry.candidateIds.toList(growable: false),
+          'matchReason': entry.matchReason,
+        }),
+      );
+      if (waits) listed++;
+    }
+    return listed;
   }
 
   /// Leaves the candidate collecting (or held) and logs why promotion waits.
@@ -3942,6 +4006,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             : const Value.absent(),
       ),
     );
+    if (droppedHold) {
+      await _database.librarySyncDao.clearHeldDeletionIds(serverId);
+    }
     await _database.librarySyncDao.recordOperationLedgerEntry(
       serverId: serverId,
       operation: 'catalogPromotion',
@@ -4446,21 +4513,23 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         updates: {_database.albumsTable},
       );
 
-      if (identitySession != null) {
-        await _reconcileSongIdentitySession(
-          identitySession,
-          serverId: serverId,
-          generation: generation,
-          metrics: metrics,
-        );
-      }
-
       // The owner is the promoted server's user, not whichever is active now.
       final reviewOwner =
           await (_database.select(_database.serverConfigTable)
                 ..where((t) => t.id.equals(serverId)))
               .map((row) => row.username)
               .getSingleOrNull();
+      final ambiguousSongs = <String, _AmbiguousSong>{};
+      if (identitySession != null) {
+        await _reconcileSongIdentitySession(
+          identitySession,
+          serverId: serverId,
+          generation: generation,
+          ambiguous: ambiguousSongs,
+          metrics: metrics,
+        );
+      }
+
       await _database.librarySyncDao.expireClosedAlbumReviews(
         serverId: serverId,
         generation: generation,
@@ -4541,6 +4610,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             lateIdentitySession,
             serverId: serverId,
             generation: generation,
+            ambiguous: ambiguousSongs,
             metrics: metrics,
           );
         }
@@ -4617,6 +4687,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         generation: generation,
         owner: reviewOwner,
       );
+      // After retention, so a song that is gone is told from one still
+      // waiting, and after the prune, so every entry counted stays listed.
+      metrics.ambiguousMatchCount += await _listAmbiguousSongs(
+        ambiguousSongs,
+        serverId: serverId,
+        generation: generation,
+        owner: reviewOwner,
+        listedByServer: metrics.listedSongIds,
+      );
 
       final afterCatalog = await _database.libraryDao.getCatalogCounts();
       await _database.librarySyncDao.writeState(
@@ -4651,6 +4730,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           ),
         ),
       );
+      await _database.librarySyncDao.clearHeldDeletionIds(serverId);
       // Promotion is the durable completion boundary for broad catalog work.
       // Auxiliary and unavailable-target hydration continue as independent
       // tasks, so a process exit after this transaction must not re-run the
@@ -4775,7 +4855,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required List<String> staleSongIds,
     required int generation,
     required DateTime candidateStartedAt,
-    required int? confirmedCount,
+    required HeldDeletionConfirmation? confirmation,
     required int artistCount,
     required int albumCount,
   }) async {
@@ -4812,19 +4892,69 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         .toString();
     final candidateCount =
         staleArtistIds.length + staleAlbumIds.length + staleSongCount;
-    if (confirmedCount == candidateCount &&
-        persistentState.deletionCandidateFingerprint == fingerprint &&
-        persistentState.deletionCandidateCount == candidateCount) {
-      return true;
+    if (confirmation != null &&
+        confirmation.count == persistentState.deletionCandidateCount) {
+      if (persistentState.deletionCandidateFingerprint == fingerprint &&
+          persistentState.deletionCandidateCount == candidateCount) {
+        return true;
+      }
+      // Items found again since the hold leave less than was approved.
+      if (_approvalCovers(
+        await _database.librarySyncDao.getHeldDeletionIds(
+          serverId: serverId,
+          generation: generation,
+        ),
+        confirmation.fingerprint,
+        artistIds: staleArtistIds,
+        albumIds: staleAlbumIds,
+        songIds: staleSongIds,
+      )) {
+        return true;
+      }
     }
-    await _database.librarySyncDao.writeState(
-      LibrarySyncStateTableCompanion(
-        serverId: Value(serverId),
-        deletionCandidateFingerprint: Value(fingerprint),
-        deletionCandidateCount: Value(candidateCount),
-      ),
+    await _database.librarySyncDao.holdDeletion(
+      serverId: serverId,
+      generation: generation,
+      fingerprint: fingerprint,
+      count: candidateCount,
+      idsJson: jsonEncode({
+        'fingerprint': fingerprint,
+        'artists': artistIds,
+        'albums': albumIds,
+        'songs': staleSongIds,
+      }),
     );
     return false;
+  }
+
+  /// Whether every id is in the lists stored for the approved [fingerprint].
+  /// Missing or unreadable lists cover nothing.
+  bool _approvalCovers(
+    String? idsJson,
+    String fingerprint, {
+    required List<String> artistIds,
+    required List<String> albumIds,
+    required List<String> songIds,
+  }) {
+    Object? stored;
+    try {
+      stored = jsonDecode(idsJson ?? 'null');
+    } on FormatException {
+      return false;
+    }
+    return switch (stored) {
+      {
+        'fingerprint': final String approved,
+        'artists': final List<dynamic> artists,
+        'albums': final List<dynamic> albums,
+        'songs': final List<dynamic> songs,
+      }
+          when approved == fingerprint =>
+        artists.toSet().containsAll(artistIds) &&
+            albums.toSet().containsAll(albumIds) &&
+            songs.toSet().containsAll(songIds),
+      _ => false,
+    };
   }
 
   Future<LibrarySyncState> _runIncrementalSync({
@@ -7117,8 +7247,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         summary.canonicalizedSongCount -
         before.canonicalizedSongCount +
         ids.intersection(sameIdProvisionalSongs).length;
-    metrics.ambiguousMatchCount +=
-        summary.ambiguousMatchCount - before.ambiguousMatchCount;
     if (summary.aliases.isNotEmpty ||
         summary.ambiguousMatchCount > 0 ||
         summary.retainedProvisionalCount > 0) {
@@ -7474,6 +7602,12 @@ Future<List<R>> _mapConcurrent<T, R>(
 
   return result.cast<R>();
 }
+
+/// The live songs one old song matched, see `_listAmbiguousSongs`.
+typedef _AmbiguousSong = ({String matchReason, Set<String> candidateIds});
+
+/// As many as the other replacement pickers offer.
+const _maxReviewCandidates = 25;
 
 class _SyncRunMetrics {
   /// What [_libraryShortAlbumAnswersKey] will hold after this run, by album

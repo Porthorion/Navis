@@ -495,7 +495,8 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   liked or not, so a like set after most songs left is still compared with the
   whole album. Every write of `song_count` calls `raiseMaxSongCounts`; a test
   fails when a new write to `albums` appears.
-  Incremental runs relink from it; see "Album/artist relinking" (#1454).
+  Every successful run relinks from it, a promotion included; see
+  "Album/artist relinking" (#1454, #1477).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
   inserted or changed rows once, streams unseen-song anti-joins, applies an
@@ -10023,8 +10024,9 @@ collaborators does not read locale settings or open the database for localizatio
    restarts and the atomic apply boundary. After promotion, unavailable albums
    continue as targeted hydration instead of rerunning the broad snapshot. Large
    deletion candidates (over 10% of an entity type or over 500 songs) require
-   the same fingerprint twice. The stale-song count is calculated only after
-   candidate song collection/carry-forward; tracks belonging to an unresolved
+   the same removal set twice, or a confirmed set that has since shrunk. The
+   stale-song count is calculated only after candidate song
+   collection/carry-forward; tracks belonging to an unresolved
    candidate album are retained until authoritative detail hydration succeeds.
    That fingerprint and its server-missing count are durable; Settings exposes
    the count and requires an explicit Apply library repair confirmation before
@@ -10385,25 +10387,37 @@ contract.
   origin and `repairLibrary` intent. The engine applies it only on a full
   repair for the same server that resumes the held generation, when the
   confirmed generation, count and fingerprint equal the stored hold and the
-  recollected removal set still matches that fingerprint, after a check that
-  the candidate was not discarded since the run began. A matching removal set
-  alone confirms nothing: an automatic pass, a scan-triggered snapshot, a
+  recollected removal set has that fingerprint or contains only items the hold
+  listed, after a check that the candidate was not discarded since the run
+  began. A matching removal set alone confirms nothing: an automatic pass, a scan-triggered snapshot, a
   queued or failed snapshot row and Force rescan collect, find the hold and
   hold again. The coordinator therefore skips `catalogSnapshot` rows while a
-  hold waits and leaves them queued. If the removed set changed since the
-  dialog (even to another set of the same size at the same generation), or
-  another server, count or generation was confirmed, the run holds again and
-  the dialog asks again. The protection windows for local stars and ratings
+  hold waits and leaves them queued. If the recollected set has anything the
+  dialog's hold did not (even at the same size and generation), or another
+  server, count or generation was confirmed, the run holds again and the
+  dialog asks again. Items found again or relinked since the hold only shrink
+  the set, so one confirmation applies what is left. For that check the hold
+  also stores its artist, album and song ids, with the fingerprint, in one
+  `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
+  generation; never run, counted as pending or pruned). A new hold replaces
+  it; promotion, Discard, a run that drops the hold or starts another
+  generation, a library cache reset, a backend change and sign-out delete it.
+  Without a readable row of the confirmed fingerprint (a hold from an older
+  build, or after a cache reset) only the identical set applies. The protection windows for local stars and ratings
   and the `songs_verified_at` stamp begin when the confirming run started, not
   at the hold. If a scan lands during the confirming run itself, the hold is
-  kept (and visible from the start of a confirming run, so a failed or
-  cancelled press keeps it too) and the run is reported as deferred, so the
-  repair row is not completed. Nothing retries a deferred confirmation by
-  itself: automatic runs refuse a full repair, so only the user's next Repair
-  Library press confirms it (the dialog shows again and carries a new
-  confirmation), and that press releases the row at once (its short backoff
-  never delays it). Discard removes the held candidate together with that
-  server's queued or failed repair row; it is refused while a run holds the
+  kept and the run is reported as deferred, so the repair row is not
+  completed. The hold is also visible from the start of a confirming run, so a
+  press that fails or is cancelled before the large-deletion check keeps it.
+  One that stops after the check, during promotion, leaves the candidate
+  `ready` or `applying`: the card and Discard are gone, nothing is removed, and
+  the next run that collects the catalog holds again and asks again. Nothing
+  retries a deferred confirmation by itself: automatic runs refuse a full
+  repair, so only the user's next Repair Library press confirms it (the dialog
+  shows again and carries a new confirmation), and that press releases the row
+  at once (its short backoff never delays it). Discard removes the held
+  candidate together with that server's queued or failed repair row; it is
+  refused while a run holds the
   execution lease (the screen says so), and a run that finds its candidate
   discarded stops without restoring it. If the removal no longer applies when
   a scan lands mid-run, no hold or prompt is restored. When the status read
@@ -10491,8 +10505,9 @@ contract.
   they are relinked by the promoting sync rather than the next one. `remapSongIdentity` merges user state
   with local precedence (a carried like keeps its original timestamp; a carried
   like or rating is queued for the server through `star_sync_queue`; see
-  "Album/artist relinking" for which write wins), transfers absence
-  evidence and local mutation journals. If the canonical song already has a
+  "Album/artist relinking" for which write wins), drops the old id's
+  absence evidence (the new id needs two absences of its own before a like
+  clears) and transfers local mutation journals. If the canonical song already has a
   download-queue entry, remapping discards the old identity’s queue entries and
   keeps the canonical entry intact; otherwise it moves the old entries. The
   cache rows are read and the winner chosen inside the remap transaction: a
@@ -10538,7 +10553,8 @@ contract.
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
-  transfer star queue entries, absence evidence, and local mutations, merge
+  transfer star queue entries and local mutations, drop the old id's absence
+  evidence, merge
   favorites and ratings with local precedence, and record typed aliases.
   A stored rating of 0 means unrated (Navidrome stores it for every unrated
   album): it reads as no rating on both sides of a remap, so it neither blocks
@@ -10610,7 +10626,9 @@ contract.
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
   `relinkMovedParents` works from `parent_moves` instead, after every
-  successful run that did not promote (a full sync leaves the evidence). It
+  successful run. A promotion runs it too: its reconciler has no evidence for
+  songs that kept their id, and on a server that says when it last scanned
+  the first check after a scan is a promotion (#1477). It
   first drops evidence whose old row is no longer liked, rated or queued, then
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
@@ -10623,16 +10641,26 @@ contract.
   recorded song now elsewhere, a live target row and an equal folded name (for
   albums also more than half of the old size moved; rows left behind count as
   not moved). The old size is the larger of `max_song_count` and the number of
-  rows on record. A renamed album is never carried by an incremental run: the
+  rows on record. A renamed album is never carried from this evidence: the
   size rule that overrides a name (`membershipFullCoverage`) belongs to the
-  full sync alone. It then calls
+  full sync's reconciler alone. Its old row is only closed when nothing needs
+  carrying (#1477): besides the one target and more than half moved, the
+  server's answer for the target lists every recorded song and is starred, the
+  new row is liked here, the old album is not rated above 0 or the new row has
+  the same rating, and no like, unlike or rating is queued for the old id.
+  The remap then queues nothing. While only the local like is missing, nothing
+  is decided; the next starred sync brings it. A renamed artist is reviewed:
+  its star is not moved by the server. A later review of the same id that
+  names no candidate keeps the stored `candidate_json`, so a snapshot does not
+  erase a replacement an incremental run named. It then calls
   `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A
   split or unproven move instead
   lists a liked or rated old row with a `missingFromCatalog` review and drops
   the evidence; a liked or rated one also turns provisional, so the review holds
   the like or rating from then on. A closed review of the same id is replaced by a new
   pending one; a review already open learns the replacement candidates if it
-  names none. A queued action alone is just dropped. Requests stay
+  names no live one. "Possible replacements" offers and applies only a live
+  (not provisional) album or artist, and no removed song. A queued action alone is just dropped. Requests stay
   within the run's remaining budget (two per parent plus a free slot for a
   transport retry, order shuffled) and a lost connection ends the checks; what
   does not fit, or cannot be asked, waits. Starred sync asks for the old id
@@ -10700,8 +10728,24 @@ contract.
   has (`server_deleted_at`) clear the like locally only
   (`StarSyncDao.clearSongLikesLocally`, with `itemType` for parents: the
   local-mutation journal is read only by the next sync's snapshot guard and
-  sends nothing) and drop the pending star deliveries of the row, while a live song queues the unstar as before. Sync
+  sends nothing) and drop the pending star deliveries of the row, while a held
+  song with no deletion mark queues the unstar. A song that may still be on the
+  server (live, waiting for its rebuild, or a hidden one that a search or the
+  queue stored again, #1534) keeps its like and is offered no Remove from Liked;
+  the rows are read again after the confirmation. Each album group's Remove All
+  covers the same rows. Sync
   evidence never overwrites a user disposition.
+  A song entry is always for a song the server no longer has, and its
+  replacements are live library songs: an `ambiguousMatch` is recorded under
+  each chosen old copy with the songs it could be (at most 25), never under the
+  live song (#1502, #1527). It is recorded after stale retention, so a copy
+  still `pendingRebuild`, of an album this check did not read, or listed by
+  this run's search gets none; the screen also refuses to move a
+  `pendingRebuild` song. Sync settings counts the entries the check recorded this
+  way and left pending. Every run drops song entries whose song is live
+  (older builds wrote such ones). The screen offers and applies only live
+  songs (Find match excludes provisional rows before its limit), and never
+  moves a live song away.
   Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is
@@ -10717,9 +10761,9 @@ contract.
   `autoResolveRecoveryReview` runs on every promotion and deletes pending rows
   (never a disposition, so an item that disappears again is listed again)
   whose id is live again (`missingFromCatalog` songs, and album and artist
-  rows of any reason; ambiguous song rows are exempt), that have an identity alias
+  rows of any reason), that have an identity alias
   (an album or artist row only with nothing chosen left: a returned ID keeps
-  its old alias), whose row is gone, or (missing-from-catalog rows) that no longer have a
+  its old alias), whose row is gone, or (song and missing-from-catalog rows) that no longer have a
   user-chosen reference. Star-absence reconciliation skips songs retained with
   `server_deleted_at`, and clears their earlier absence records, so a liked unavailable song keeps
   its like and needs two fresh absences after it returns. The pass is chunked

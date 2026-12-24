@@ -86,9 +86,7 @@ void main() {
     },
   );
 
-  test('ambiguous survives the live rule; dispositions untouched', () async {
-    await song('amb', liked: true, generation: 5);
-    await review('amb', reason: 'ambiguousMatch');
+  test('the live rule leaves dispositions untouched', () async {
     for (final d in ['keptForLater', 'removedFromLiked', 'relinked']) {
       await song(d, generation: 5);
       await review(d);
@@ -101,7 +99,6 @@ void main() {
     }
     await pass();
     final r = await rows();
-    expect(r['1:amb'], 'pending');
     expect(r['1:keptForLater'], 'keptForLater');
     expect(r['1:removedFromLiked'], 'removedFromLiked');
     expect(r['1:relinked'], 'relinked');
@@ -270,7 +267,8 @@ void main() {
       await song('amb-song', liked: true, generation: 5);
       await review('amb-song', reason: 'ambiguousMatch');
       await pass();
-      expect(await rows(), {'1:amb-song': 'pending'});
+      // A song's old id is the old song too.
+      expect(await rows(), isEmpty);
     },
   );
 

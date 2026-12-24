@@ -6937,7 +6937,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unavailableReviewReasonAmbiguous =>
-      'More than one replacement could fit. Pick the right one before anything is relinked.';
+      'More than one match was possible. Check the replacement before anything is relinked.';
 
   @override
   String get unavailableReviewReasonConflicting =>

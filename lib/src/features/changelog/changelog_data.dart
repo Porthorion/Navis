@@ -223,10 +223,6 @@ const List<ChangelogVersion> changelogs = [
         platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
       ),
       ChangelogEntry(
-        'On servers that do not say when they last scanned, Check for updates now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'The Downloads screen no longer overflows at large text sizes while the download folder notice shows: the notice scrolls when space is short.',
         type: ChangelogEntryType.fix,
       ),
@@ -999,10 +995,29 @@ const List<ChangelogVersion> changelogs = [
   ),
   ChangelogVersion(
     version: '1.5.6',
-    summary: 'Steadier volume with ReplayGain, and Pause is kept while a radio station starts.',
+    summary:
+        'Steadier volume with ReplayGain, Pause is kept while a radio station '
+        'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Unavailable Items no longer lists a song that is still in your '
+        'library, and nothing chosen there can remove or unlike such a song.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Approving a large library removal no longer asks a second time when some of the items were found again in the meantime.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Renaming a liked album no longer leaves an entry in Unavailable Items when the new album is already liked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On servers that do not say when they last scanned, Sync Library Now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
