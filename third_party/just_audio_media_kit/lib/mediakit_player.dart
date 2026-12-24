@@ -24,7 +24,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       {EqualizerConfigurationMessage? equalizer,
       IcyPropertySource? icyPropertySource,
       Player? player,
-      Future<Duration?> Function(Player)? positionReader,
+      Duration? Function(Player)? positionReader,
       bool Function(String)? commandSync,
       bool Function(String, String)? setPropertySync,
       bool? replayGainFilter,
@@ -152,10 +152,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }),
       _player.stream.position.listen((position) {
         if (!_mediaOpened) return;
-        _position = position;
-        final start = _currentMedia?.start;
-        if (start != null) _position -= start;
-        if (_position < Duration.zero) _position = Duration.zero;
+        _position = _withinMedia(position);
         _updatePlaybackEvent();
       }),
       _player.stream.buffering.listen((isBuffering) {
@@ -234,8 +231,19 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }),
       _player.stream.playlist.listen((playlist) {
         if (_currentIndex != playlist.index) {
-          _bufferedPosition = _position = Duration.zero;
           _currentIndex = playlist.index;
+          // Shuffle, inserts and moves shift the playing file to another row.
+          // mpv plays on and, paused, reports no further position, so ask it.
+          // Not once completed: removing the playing last row announces the new
+          // index while mpv still holds the removed file.
+          final at = _mediaOpened && !_player.state.completed
+              ? _positionReader(_player)
+              : null;
+          if (at != null) {
+            _position = _withinMedia(at);
+          } else {
+            _bufferedPosition = _position = Duration.zero;
+          }
         }
         final uri = _currentMedia?.uri;
         if (_mediaOpened && uri != _icyMetadata.sourceUri) {
@@ -361,7 +369,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   int _currentIndex = 0;
 
   /// Reads mpv's own playback position; injectable for tests.
-  final Future<Duration?> Function(Player) _positionReader;
+  final Duration? Function(Player) _positionReader;
 
   /// True while [seek] moves a finished queue; see [seek].
   bool _leavingCompleted = false;
@@ -380,7 +388,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       // A load's start position is normally applied natively before playback
       // begins; seeking there again would only restart decoding.
       // Leaving completed always seeks: media_kit stays completed otherwise.
-      final current = _leavingCompleted ? null : await nativePosition(_player);
+      final current = _leavingCompleted ? null : nativePosition(_player);
       if (current != null &&
           (current - target).abs() < const Duration(milliseconds: 500)) {
         return;
@@ -429,6 +437,14 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     final medias = _player.state.playlist.medias;
     if (medias.isEmpty) return null;
     return medias[_player.state.playlist.index];
+  }
+
+  /// mpv's [position] in the file as a position in the current media, which may
+  /// be a clip of it.
+  Duration _withinMedia(Duration position) {
+    final start = _currentMedia?.start;
+    if (start != null) position -= start;
+    return position < Duration.zero ? Duration.zero : position;
   }
 
   /// Diagnostics only: the URI of the media mpv is playing.
@@ -869,7 +885,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
             target != null;
     if (leavingCompleted) {
       final end =
-          await _positionReader(_player) ?? _duration ?? _player.state.duration;
+          _positionReader(_player) ?? _duration ?? _player.state.duration;
       leavingCompleted = end > Duration.zero &&
           end - target > const Duration(milliseconds: 500);
     }

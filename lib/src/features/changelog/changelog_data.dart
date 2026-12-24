@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Turning shuffle on or off while a song is paused no longer jumps to 0:00.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'The waveform seek bar works on iPhone and iPad.',
         type: ChangelogEntryType.newFeature,
         platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
