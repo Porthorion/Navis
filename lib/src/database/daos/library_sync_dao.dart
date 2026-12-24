@@ -438,7 +438,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         WHEN entity_id LIKE 'playlist:%' THEN 'playlist'
         WHEN entity_id = '' THEN 'catalog'
         ELSE 'legacyTarget' END AS target,
-        CASE WHEN status IN ('queued','running','failed','cancelled','completed','awaitingConfirmation')
+        CASE WHEN status IN ('queued','running','failed','cancelled','completed','awaitingConfirmation','held')
           THEN status ELSE 'unknown' END AS safe_status,
         CASE WHEN status IN ('queued','failed') AND not_before > ?1 THEN 1 ELSE 0 END AS cooling_down,
         MIN(CASE WHEN status IN ('queued','failed') AND not_before > ?1 THEN not_before END) AS next_retry_at,
@@ -850,6 +850,64 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// The work row that keeps the ids of a held removal. Its status is none
+  /// that is run, counted as pending or pruned.
+  static const _heldDeletionKind = 'heldDeletion';
+
+  /// Holds a large removal: its identity on the state row, and the ids it
+  /// covers in one work row, keyed by generation.
+  Future<void> holdDeletion({
+    required int serverId,
+    required int generation,
+    required String fingerprint,
+    required int count,
+    required String idsJson,
+  }) => transaction(() async {
+    await writeState(
+      LibrarySyncStateTableCompanion(
+        serverId: Value(serverId),
+        deletionCandidateFingerprint: Value(fingerprint),
+        deletionCandidateCount: Value(count),
+      ),
+    );
+    await clearHeldDeletionIds(serverId);
+    final server = await (select(
+      attachedDatabase.serverConfigTable,
+    )..where((table) => table.id.equals(serverId))).getSingleOrNull();
+    if (server == null) return;
+    final now = DateTime.now();
+    await into(librarySyncWorkTable).insert(
+      LibrarySyncWorkTableCompanion.insert(
+        serverId: serverId,
+        kind: _heldDeletionKind,
+        entityId: Value('$generation'),
+        status: const Value('held'),
+        checkpointJson: Value(idsJson),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+  });
+
+  Future<String?> getHeldDeletionIds({
+    required int serverId,
+    required int generation,
+  }) async => (await getWork(
+    serverId: serverId,
+    kind: _heldDeletionKind,
+    entityId: '$generation',
+  ))?.checkpointJson;
+
+  /// Every server's when [serverId] is null.
+  Future<void> clearHeldDeletionIds([int? serverId]) {
+    final query = delete(librarySyncWorkTable)
+      ..where((table) => table.kind.equals(_heldDeletionKind));
+    if (serverId != null) {
+      query.where((table) => table.serverId.equals(serverId));
+    }
+    return query.go();
+  }
+
   /// Discards only an uncommitted repair candidate after the user declines a
   /// large-deletion confirmation. The committed catalog is never touched.
   ///
@@ -888,6 +946,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
                 ]),
           ))
           .go();
+      await clearHeldDeletionIds(serverId);
       await (update(
         librarySyncStateTable,
       )..where((table) => table.serverId.equals(serverId))).write(

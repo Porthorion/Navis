@@ -9931,7 +9931,7 @@ collaborators does not read locale settings or open the database for localizatio
    restarts and the atomic apply boundary. After promotion, unavailable albums
    continue as targeted hydration instead of rerunning the broad snapshot. Large
    deletion candidates (over 10% of an entity type or over 500 songs) require
-   the same fingerprint twice. The stale-song count is calculated only after
+   the same fingerprint twice, or a confirmed subset of it. The stale-song count is calculated only after
    candidate song collection/carry-forward; tracks belonging to an unresolved
    candidate album are retained until authoritative detail hydration succeeds.
    That fingerprint and its server-missing count are durable; Settings exposes
@@ -10293,15 +10293,23 @@ contract.
   origin and `repairLibrary` intent. The engine applies it only on a full
   repair for the same server that resumes the held generation, when the
   confirmed generation, count and fingerprint equal the stored hold and the
-  recollected removal set still matches that fingerprint, after a check that
-  the candidate was not discarded since the run began. A matching removal set
-  alone confirms nothing: an automatic pass, a scan-triggered snapshot, a
+  recollected removal set has that fingerprint or contains only items the hold
+  listed, after a check that the candidate was not discarded since the run
+  began. A matching removal set alone confirms nothing: an automatic pass, a scan-triggered snapshot, a
   queued or failed snapshot row and Force rescan collect, find the hold and
   hold again. The coordinator therefore skips `catalogSnapshot` rows while a
-  hold waits and leaves them queued. If the removed set changed since the
-  dialog (even to another set of the same size at the same generation), or
-  another server, count or generation was confirmed, the run holds again and
-  the dialog asks again. The protection windows for local stars and ratings
+  hold waits and leaves them queued. If the recollected set has anything the
+  dialog's hold did not (even at the same size and generation), or another
+  server, count or generation was confirmed, the run holds again and the
+  dialog asks again. Items found again or relinked since the hold only shrink
+  the set, so one confirmation applies what is left. For that check the hold
+  also stores its artist, album and song ids, with the fingerprint, in one
+  `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
+  generation; never run, counted as pending or pruned). A new hold replaces
+  it; promotion, Discard, a run that drops the hold or starts another
+  generation, a library cache reset, a backend change and sign-out delete it.
+  Without a readable row of the confirmed fingerprint (a hold from an older
+  build, or after a cache reset) only the identical set applies. The protection windows for local stars and ratings
   and the `songs_verified_at` stamp begin when the confirming run started, not
   at the hold. If a scan lands during the confirming run itself, the hold is
   kept (and visible from the start of a confirming run, so a failed or
