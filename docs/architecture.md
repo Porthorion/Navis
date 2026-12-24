@@ -8030,6 +8030,9 @@ collaborators does not read locale settings or open the database for localizatio
      pending album is complete before that page.
    - A song still held under an album that the server removed goes with that
      album, also when the run's index named it elsewhere without staging it.
+     The large-deletion guard and the dialog count it with that album. Under a
+     liked or rated album kept for review the song may stay, so the number can
+     be a little high.
    - A resumed run does not know what the interrupted one listed without
      staging it.
    Hydration progress advances only after an album has been written and marked
@@ -8183,6 +8186,8 @@ collaborators does not read locale settings or open the database for localizatio
    - A backlog of gone likes delays a real unlike, at 20 checks per run.
    - While a large deletion waits for confirmation, kept songs also stay on
      their old rows.
+   - A song the index still lists under an album the server removed counts in
+     that large deletion, although the server still names it.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
    match. Proven aliases are applied to playback before provisional cleanup, so
@@ -8491,7 +8496,9 @@ contract.
   dialog's hold did not (even at the same size and generation), or another
   server, count or generation was confirmed, the run holds again and the
   dialog asks again. Items found again or relinked since the hold only shrink
-  the set, so one confirmation applies what is left. For that check the hold
+  the set, so one confirmation applies what is left. The set holds every song
+  without a staged row that the index no longer lists, and every one under an
+  album the server removed, listed or not. For that check the hold
   also stores its artist, album and song ids, with the fingerprint, in one
   `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
   generation; never run, counted as pending or pruned). A new hold replaces

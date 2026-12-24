@@ -123,6 +123,136 @@ void main() {
       return all;
     }
 
+    /// The server's song index (search3): what [serve] serves, plus [extra].
+    void index([List<String> extra = const []]) {
+      api.bulkSongPages[0] = [
+        for (final album in api.albumDetails.values) ...album.songs,
+        for (final id in extra) Song(id: id, title: id, albumId: 'b${id[1]}'),
+      ];
+    }
+
+    Future<int> heldCount() async =>
+        (await database.librarySyncDao.getOrCreateState(1))
+            .deletionCandidateCount;
+
+    group('songs the index still lists under a removed album (#1529)', () {
+      const listed = ['s0', 's1', 's2'];
+      // b1 is also the id of a song that stays.
+      final removed = items(0, 2)..remove('b1');
+
+      /// A committed catalog, then the server drops items 0 to 2.
+      Future<Set<String>> drop({required bool stillListed}) async {
+        serve();
+        index();
+        expect((await run()).candidateStatus, isNull);
+        final all = await stored();
+        serve(items(0, 2));
+        index(stillListed ? listed : const []);
+        api.calls.clear();
+        expectHeld(await run());
+        expect(api.calls, contains(startsWith('searchSongsPage')));
+        return all;
+      }
+
+      test('are counted, and approval removes what was counted', () async {
+        final all = await drop(stillListed: true);
+        // Three artists, three albums, three songs.
+        expect(await heldCount(), 9);
+
+        expect((await run(await dialog())).candidateStatus, isNull);
+        expect(await stored(), all.difference(removed));
+      }, skip: !sqliteAvailable);
+
+      for (final atHold in [true, false]) {
+        test('listed only ${atHold ? 'at the hold' : 'at the approval'} '
+            'needs no second approval', () async {
+          final all = await drop(stillListed: atHold);
+          final approval = await dialog();
+          index(atHold ? const [] : listed);
+
+          expect((await run(approval)).candidateStatus, isNull);
+          expect(await stored(), all.difference(removed));
+        }, skip: !sqliteAvailable);
+      }
+
+      test('a new one the dialog did not show holds again', () async {
+        await drop(stillListed: true);
+        final approval = await dialog();
+        await database
+            .into(database.songsTable)
+            .insert(
+              SongsTableCompanion.insert(
+                id: 's0new',
+                title: 'New',
+                albumId: const Value('b0'),
+                artistId: const Value('a0'),
+              ),
+            );
+        index([...listed, 's0new']);
+
+        expectHeld(await run(approval));
+        expect(await stored(), contains('s0new'));
+        expect(await heldCount(), 10);
+      }, skip: !sqliteAvailable);
+
+      test('a song staged under a new album is not counted', () async {
+        serve();
+        index();
+        expect((await run()).candidateStatus, isNull);
+        serve(items(0, 2));
+        const moved = Album(
+          id: 'new',
+          name: 'New',
+          artistId: 'a9',
+          songs: [Song(id: 's0', title: 's0', albumId: 'new', artistId: 'a9')],
+        );
+        api.fastPathPages[0] = [...api.fastPathPages[0]!, moved];
+        api.albumDetails['new'] = moved;
+        index();
+
+        expectHeld(await run());
+        expect(await heldCount(), 8);
+        expect((await run(await dialog())).candidateStatus, isNull);
+        expect(await stored(), contains('s0'));
+      }, skip: !sqliteAvailable);
+
+      test('count towards the 500 song limit', () async {
+        final albums = [
+          Album(
+            id: 'big',
+            name: 'Big',
+            artistId: 'a',
+            songs: [
+              for (var i = 0; i < 501; i++)
+                Song(id: 'big-$i', title: '$i', albumId: 'big', artistId: 'a'),
+            ],
+          ),
+          for (var i = 0; i < 10; i++)
+            Album(
+              id: 'c$i',
+              name: 'C$i',
+              artistId: 'a',
+              songs: [
+                Song(id: 'c-$i', title: '$i', albumId: 'c$i', artistId: 'a'),
+              ],
+            ),
+        ];
+        api.artists.add(const Artist(id: 'a', name: 'A'));
+        api.fastPathPages[0] = albums;
+        api.albumDetails.addAll({for (final a in albums) a.id: a});
+        index();
+        expect((await run()).candidateStatus, isNull);
+        // One album in eleven is under the album limit.
+        api.fastPathPages[0] = albums.sublist(1);
+        api.albumDetails.remove('big');
+
+        expectHeld(await run());
+        expect(await heldCount(), 502);
+        expect((await run(await dialog())).candidateStatus, isNull);
+        expect(await database.select(database.songsTable).get(), hasLength(10));
+      }, skip: !sqliteAvailable);
+    });
+
     test(
       'items found again before the approval: one approval applies the rest',
       () async {

@@ -3496,6 +3496,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // earlier classifies every existing song as server-missing, which blocks a
     // legitimate repair behind a bogus large-deletion confirmation.
     final staleSongIds = <String>[];
+    final goneAlbumIds = staleAlbumIds.toSet();
     await for (final page in _keysetPages(
       fetch: (afterId) => _database.librarySyncCandidateDao.getStaleSongsPage(
         serverId: serverId,
@@ -3505,14 +3506,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       ),
       id: (row) => row.id,
     )) {
-      // A song the server still lists anywhere is not gone. Rows a library reset
+      // A song the server still lists anywhere is not gone, unless its album
+      // is: that goes with the album, so it counts too (a liked or rated album
+      // kept for review makes the number a little high). Rows a library reset
       // kept do not count in the large-deletion guard: promotion keeps what the
       // user owns as unavailable.
       staleSongIds.addAll(
         page
             .where(
               (row) =>
-                  !metrics.listedSongIds.contains(row.id) &&
+                  (!metrics.listedSongIds.contains(row.id) ||
+                      goneAlbumIds.contains(row.albumId)) &&
                   row.catalogAvailability !=
                       CatalogAvailability.pendingRebuild.name,
             )
