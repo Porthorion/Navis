@@ -267,7 +267,10 @@ extension _NavisNavigation on NavisAudioHandler {
           }
           // A player that no longer holds the queue (rebuilt empty after a
           // timeout) is rebuilt around the target, as for a far jump.
-          final playerHoldsQueue = _sequenceMatchesQueue(_player);
+          // A stopped load may still have filled it: the queue's own start row
+          // counts until a load lands it.
+          final playerHoldsQueue =
+              !_queueUnheld && _sequenceMatchesQueue(_player);
           if (playerHoldsQueue &&
               !interruptsFill &&
               index < _deferredHead.length &&
