@@ -14052,6 +14052,13 @@ void main() {
       await entered.future.timeout(const Duration(seconds: 2));
       final clear = outcome(h.clearQueue());
       await wait(30);
+      // Not for a moment do the cleared songs come back.
+      final listed = <String>{};
+      final snapshots = h.snapshotStream.listen(
+        (snapshot) => listed.addAll(snapshot.queueSongIds),
+      );
+      addTearDown(snapshots.cancel);
+      final inserts = active().batchMutationCount;
       held.complete();
       await previous;
       await clear;
@@ -14061,6 +14068,8 @@ void main() {
       expect(h.snapshot.queueSongIds, isEmpty);
       expect(await diskIds(), isEmpty);
       expect(active().sourceIds, isEmpty);
+      expect(listed, isEmpty);
+      expect(active().batchMutationCount, inserts);
     });
 
     test('shuffle off names the current song while the player still reports '
@@ -14159,10 +14168,7 @@ void main() {
                 (await db.playQueueDao.getQueueState())?.currentIndex,
                 row,
               );
-              expect(
-                (await db.playQueueDao.getQueueState())?.positionMs,
-                anyOf(0, 30000),
-              );
+              expect((await db.playQueueDao.getQueueState())?.positionMs, 0);
               // The newer song of the offline cases stays offline.
               if (!offline) gate.blockedSongId = null;
 
