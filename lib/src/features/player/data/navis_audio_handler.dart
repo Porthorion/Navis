@@ -2692,21 +2692,28 @@ class NavisAudioHandler extends BaseAudioHandler
               operation: 'retain current remove before',
             );
           }
-        } on PlaybackLoadTimeoutException {
-          // The timed removal already loaded the kept song again.
-          rethrow;
-        } on OperationCancelledException {
-          rethrow;
         } on Object catch (error, stackTrace) {
+          // However the cut ended, the player must hold the kept song: a
+          // timeout under a newer command leaves it empty. Clear empties the
+          // list, so nothing is loaded then.
+          if (_queueItems.isNotEmpty && !_sequenceMatchesQueue(_player)) {
+            await _reloadQueueAfterTimeout((
+              index: 0,
+              position: position,
+              playing: wasPlayingBeforeMutation,
+            ), token: token);
+          }
+          if (error is PlaybackLoadTimeoutException ||
+              error is OperationCancelledException) {
+            rethrow;
+          }
           AppLogger.warning('Keep current cut failed: $error\n$stackTrace');
-          await _reloadQueueAfterTimeout((
-            index: 0,
-            position: position,
-            playing: wasPlayingBeforeMutation,
-          ), token: token);
-        }
-        if (wasPlayingBeforeMutation && _requestedPlaying && !_player.playing) {
-          unawaited(_playWithFocusRecovery());
+        } finally {
+          if (wasPlayingBeforeMutation &&
+              _requestedPlaying &&
+              !_player.playing) {
+            unawaited(_playWithFocusRecovery());
+          }
         }
       });
       // The queue was not reloaded, so the new mode reaches the player here.

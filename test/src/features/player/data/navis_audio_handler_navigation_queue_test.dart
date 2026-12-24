@@ -12960,6 +12960,29 @@ void main() {
       }
     }
 
+    for (final cut in [1, 2]) {
+      for (final then in ['Next', 'a tap', 'a queue that does not resolve']) {
+        test('$then while cut $cut of Keep Current hangs keeps the song in the '
+            'player', () async {
+          final (_, keep) = await cutting(cut);
+          if (then == 'a queue that does not resolve') rows.failSong = true;
+          final command = outcome(switch (then) {
+            'Next' => h.skipToNext(),
+            'a tap' => h.playFromIndex(5),
+            _ => h.replaceQueue(['song-8'], expandMatchFlows: false),
+          });
+          await keep;
+          await command;
+          rows.failSong = false;
+          await wait(1200);
+
+          await expectOnly(['song-3']);
+          expect(active().audibleSongId, 'song-3');
+          expect(active().position.inSeconds, inInclusiveRange(30, 33));
+        });
+      }
+    }
+
     for (final then in ['Next', 'a tap']) {
       test('$then while shuffle off cuts the history loses nothing', () async {
         await start();
