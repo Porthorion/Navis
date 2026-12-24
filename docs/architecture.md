@@ -9341,7 +9341,9 @@ existing install, with or without downloads, is asked once. Choosing a quality
 in Downloads settings also sets the flag. "Change quality" on a downloaded
 track always opens the picker. Auto-downloads of liked items use the saved
 quality on Wi-Fi (original when the mode is `ask`) and the cellular streaming
-profile on mobile data. Full settings drafts never write these columns.
+profile on mobile data, and only for songs that are not downloaded yet: they
+pass `skipDownloaded`, so no download is replaced for its quality. Full
+settings drafts never write these columns.
 
 **Original detection.** An original download records the song's bitrate, so
 `isOriginalQualityDownload` treats a stored download as original when it has

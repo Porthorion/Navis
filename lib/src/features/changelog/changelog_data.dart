@@ -208,6 +208,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Auto-Download Liked no longer downloads songs again that you already have, for example after switching between Wi-Fi and mobile data.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
         type: ChangelogEntryType.fix,
       ),

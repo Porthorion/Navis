@@ -2930,4 +2930,30 @@ void main() {
       expect(await rows(), 3);
     });
   });
+
+  test('an automatic download never replaces a downloaded song', () async {
+    server.releaseAll();
+    await addSongs(2, suffix: 'flac');
+    server.contentType = 'audio/flac';
+    final service = buildService();
+    await service.start();
+    await service.enqueueSongs(['song-0']);
+    await service.processQueuedDownloads();
+    server.requests.clear();
+
+    final queued = await service.enqueueSongs(
+      ['song-0', 'song-1'],
+      quality: '192',
+      format: 'opus',
+      skipDownloaded: true,
+    );
+
+    expect(queued, 1);
+    expect(
+      (await queue()).map((item) => item.songId),
+      isNot(contains('song-0')),
+    );
+    final cached = await database.cacheDao.getCachedTrack('song-0');
+    expect(cached!.format, 'flac');
+  });
 }

@@ -1783,6 +1783,7 @@ class DownloadService {
     String albumId, {
     String? quality,
     String? format,
+    bool skipDownloaded = false,
   }) async {
     final songs = await _libraryDao.watchSongsByAlbum(albumId).first;
     if (songs.isEmpty) return 0;
@@ -1797,6 +1798,7 @@ class DownloadService {
       albumId: albumId,
       quality: quality,
       format: format,
+      skipDownloaded: skipDownloaded,
     );
   }
 
@@ -1820,16 +1822,21 @@ class DownloadService {
 
   /// Enqueue many songs (no album or playlist) in one batch, for example the
   /// liked songs. Same rules as [enqueueSong]. Returns the number newly queued.
+  ///
+  /// [skipDownloaded] (also on [enqueueAlbum]) leaves every downloaded song as
+  /// it is, whatever its quality: an automatic download must not replace one.
   Future<int> enqueueSongs(
     List<String> songIds, {
     String? quality,
     String? format,
+    bool skipDownloaded = false,
   }) async {
     if (songIds.isEmpty) return 0;
     return await _batchEnqueue(
       songIds: songIds,
       quality: quality,
       format: format,
+      skipDownloaded: skipDownloaded,
     );
   }
 
@@ -1847,6 +1854,7 @@ class DownloadService {
     String? playlistId,
     String? quality,
     String? format,
+    bool skipDownloaded = false,
   }) async {
     final folderUsable = await _checkRequestedFolder();
     // The same id twice would insert two queue rows.
@@ -1876,7 +1884,9 @@ class DownloadService {
       // Skip if already permanently cached.
       final cached = cachedTracks[songId];
       if (cached?.cacheType == CacheType.permanent &&
-          isCacheQualityCompatible(cached!, quality, format, song: song)) {
+          ((skipDownloaded &&
+                  cached!.downloadStatus == DownloadStatus.complete) ||
+              isCacheQualityCompatible(cached!, quality, format, song: song))) {
         continue;
       }
 
