@@ -2672,10 +2672,10 @@ class NavisAudioHandler extends BaseAudioHandler
         _clearPendingLogicalQueue();
         _setCurrentMediaItem(kept);
         queue.add(List<MediaItem>.unmodifiable(_queueItems));
-        // The first await: the tail is gone before it suspends.
-        await _clearDeferredTail();
         _scheduleQueueItemsPersistence(context: 'retain current queue item');
         try {
+          // The first await: the tail is gone before it suspends.
+          await _clearDeferredTail();
           if (currentIndex + 1 < originalLength) {
             await _removeQueueSourceRange(
               currentIndex + 1,
