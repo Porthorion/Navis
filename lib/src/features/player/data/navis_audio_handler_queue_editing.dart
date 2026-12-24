@@ -433,6 +433,77 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
   }
 
+  /// Leaves the player only its rows [from]..[to], with [head] and [tail]
+  /// listed around them. The final lists, the snapshot and the save come
+  /// first, in one step: whatever overtakes, fails, hangs or closes during a
+  /// removal finds the whole queue. A player that then does not hold the
+  /// listed rows is loaded with them again. Timeouts and cancellations are
+  /// rethrown.
+  Future<void> _cutPlayerTo(
+    int from,
+    int to, {
+    required List<_DeferredQueueEntry> head,
+    required List<_DeferredQueueEntry> tail,
+    required OperationToken token,
+    required String context,
+  }) async {
+    final generation = _activeLoadGeneration;
+    final length = _queueItems.length;
+    // The row the playing song has after the cut; null when it is cut away.
+    int? landing(int row) => row >= from && row < to ? row - from : null;
+    final playing = _playingRow();
+    final row = playing == null ? null : landing(playing);
+    final capture = (
+      index: row ?? 0,
+      position: row == null ? Duration.zero : _player.position,
+      playing: _player.playing,
+    );
+    _anchorPlayingRow(landing);
+    final kept = _queueItems.sublist(from, to);
+    _queueItems
+      ..clear()
+      ..addAll(kept);
+    _deferredHead
+      ..clear()
+      ..addAll(head);
+    _deferredTail
+      ..clear()
+      ..addAll(tail);
+    _scheduleQueueItemsPersistence(context: context);
+    _broadcastPlaybackState();
+    _emitSnapshot();
+    try {
+      await _syncNativeLoopMode();
+      if (to < length) {
+        await _removeQueueSourceRange(
+          to,
+          length,
+          generation: generation,
+          operation: '$context remove after',
+        );
+      }
+      if (from > 0) {
+        await _removeQueueSourceRange(
+          0,
+          from,
+          generation: generation,
+          operation: '$context remove before',
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      // A timeout under a newer command leaves the player empty. Clear
+      // empties the list, so nothing is loaded then.
+      if (_queueItems.isNotEmpty && !_sequenceMatchesQueue(_player)) {
+        await _reloadQueueAfterTimeout(capture, token: token);
+      }
+      if (error is PlaybackLoadTimeoutException ||
+          error is OperationCancelledException) {
+        rethrow;
+      }
+      AppLogger.warning('$context cut failed: $error\n$stackTrace');
+    }
+  }
+
   Future<void> _removeQueueSourceRange(
     int start,
     int end, {

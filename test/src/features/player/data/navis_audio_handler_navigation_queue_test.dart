@@ -11442,7 +11442,13 @@ void main() {
     List<String> songs(int count) => List.generate(count, (i) => 'song-$i');
 
     /// Starts with `old` listed on row 3.
-    Future<void> start({int count = 9, NavisPlayer Function()? deck}) async {
+    Future<void> start({
+      int count = 9,
+      NavisPlayer Function()? deck,
+      bool crossfade = false,
+      bool? ios,
+      NavisQueueWindow? window,
+    }) async {
       closed = false;
       final directory = await Directory.systemTemp.createTemp('navis-saves-');
       (h, _, db) = await createHandler(
@@ -11450,15 +11456,19 @@ void main() {
         count,
         timeouts: short,
         // A far jump reloads once the queue is larger than the window.
-        queueWindow: count < 200
-            ? const NavisQueueWindow()
-            : const NavisQueueWindow(
-                deferThreshold: 8,
-                ahead: 4,
-                page: 2,
-                lowWater: 2,
-                nearJump: 4,
-              ),
+        crossfade: crossfade,
+        iosRuntimeOverride: ios,
+        queueWindow:
+            window ??
+            (count < 200
+                ? const NavisQueueWindow()
+                : const NavisQueueWindow(
+                    deferThreshold: 8,
+                    ahead: 4,
+                    page: 2,
+                    lowWater: 2,
+                    nearJump: 4,
+                  )),
         rebuiltPlayers: deck == null ? <ControllableAudioPlayer>[] : null,
         deckFactory: deck,
         createPlayQueueDao: (database) => saves = _SaveDao(database),
@@ -13016,6 +13026,179 @@ void main() {
       });
     }
 
+    for (final cut in [1, 2]) {
+      for (final fault in ['returns', 'hangs']) {
+        test('only the kept song is shown during cut $cut of Keep Current, '
+            'which then $fault', () async {
+          final (held, keep) = await cutting(cut);
+          expect(h.snapshot.queueSongIds, ['song-3']);
+          expect(h.snapshot.currentIndex, 0);
+          expect(h.snapshot.currentSongId, 'song-3');
+          await h.onTaskRemoved();
+          expect(await diskIds(), ['song-3']);
+          if (fault == 'returns') held.complete();
+          await keep;
+          await wait(1200);
+
+          await expectOnly(['song-3']);
+          expect(active().audibleSongId, 'song-3');
+          expect(active().position.inSeconds, inInclusiveRange(30, 33));
+        });
+      }
+    }
+
+    for (final fault in ['returns', 'throws']) {
+      test('Keep Current of another song than the playing one, whose cut '
+          '$fault, shows and plays that song', () async {
+        await start();
+        await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
+        await settleQueue(h);
+        await wait(400);
+        active().simulatedPosition = const Duration(seconds: 30);
+        final held = active().removeGate = Completer<void>();
+        final entered = active().removeEntered = Completer<void>();
+        final keep = outcome(h.retainCurrentSongAsQueue('song-5'));
+        await entered.future;
+        expect(h.snapshot.queueSongIds, ['song-5']);
+        expect(h.snapshot.currentIndex, 0);
+        expect(h.snapshot.currentSongId, 'song-5');
+        expect(h.mediaItem.value?.id, 'song-5');
+        fault == 'returns'
+            ? held.complete()
+            : held.completeError(StateError('cut failed'));
+        await keep;
+        await wait(1200);
+
+        await expectOnly(['song-5']);
+        expect(h.snapshot.currentSongId, 'song-5');
+        // Reloaded at its own start, not at the place of the song that was
+        // playing. A cut that returns leaves the move to the player, which
+        // the fake does not model.
+        if (fault == 'throws') {
+          expect(active().audibleSongId, 'song-5');
+          expect(active().position.inSeconds, 0);
+        }
+      });
+    }
+
+    test('a hung Keep Current after a move whose index event is late keeps '
+        'the place', () async {
+      await start(deck: _LateIndexPlayer.new);
+      await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
+      await settleQueue(h);
+      await wait(400);
+      (active() as _LateIndexPlayer).dropIndexEvents = true;
+      await h.reorderQueue(0, 8);
+      active().simulatedPosition = const Duration(seconds: 30);
+      active().removeGate = Completer<void>();
+      await outcome(h.retainCurrentSongAsQueue('song-3'));
+      await wait(1200);
+
+      await expectOnly(['song-3']);
+      expect(active().audibleSongId, 'song-3');
+      expect(active().position.inSeconds, inInclusiveRange(30, 33));
+    });
+
+    // Keep Current cancels the tap's load, and the first one is overtaken.
+    for (final ios in [true, false]) {
+      for (final then in ['Play', 'nothing', 'Pause']) {
+        test('Keep Current that overtakes a load holds the kept song, then '
+            '$then (iOS $ios)', () async {
+          await start(ios: ios);
+          final held = active().loadGate = Completer<void>();
+          final entered = active().loadEntered = Completer<void>();
+          final load = outcome(
+            h.replaceQueue(
+              // Row 3 holds the start song again, as a queue with repeats.
+              [
+                for (final i in [3, 2, 1, 2, 3, 2, 7]) 'song-$i',
+              ],
+              startIndex: 1,
+              expandMatchFlows: false,
+            ),
+          );
+          await entered.future;
+          final tap = outcome(h.playFromIndex(3));
+          await wait(5);
+          final keep = outcome(h.retainCurrentSongAsQueue('song-2'));
+          await wait(5);
+          final command = then == 'nothing'
+              ? Future<void>.value()
+              : outcome(then == 'Play' ? h.play() : h.pause());
+          await wait(30);
+          held.complete();
+          await load;
+          await tap;
+          await keep;
+          await command;
+          await wait(1200);
+
+          expect(h.snapshot.playing, then != 'Pause');
+          expect(h.snapshot.isLoading, isFalse);
+          if (then == 'Pause') {
+            expect(active().isPlaying, isFalse);
+            await h.play();
+            await wait(1200);
+          }
+          await expectOnly(['song-2']);
+          expect(active().isPlaying, isTrue);
+          expect(active().audibleSongId, 'song-2');
+          // The shown and saved place follow the player.
+          active().simulatedPosition = const Duration(seconds: 40);
+          final loads = active().sourceLoads;
+          await h.pause();
+          await h.play();
+          await wait();
+          expect(active().sourceLoads, loads);
+          expect(active().position.inSeconds, inInclusiveRange(40, 43));
+          await h.onTaskRemoved();
+          expect(
+            (await db.playQueueDao.getQueueState())!.positionMs,
+            inInclusiveRange(40000, 43000),
+          );
+        });
+      }
+    }
+
+    for (final tapped in [false, true]) {
+      test('Keep Current while a queue restored at 1:15 loads '
+          '${tapped ? 'a tapped song plays it from the start' : 'keeps its place'}'
+          '', () async {
+        await restart();
+        await db.playQueueDao.savePlaybackState(
+          currentIndex: 3,
+          positionMs: 75000,
+        );
+        final held = active().loadGate = Completer<void>();
+        final entered = active().loadEntered = Completer<void>();
+        final play = outcome(h.play());
+        await entered.future;
+        final id = tapped ? 'song-5' : 'song-3';
+        final tap = tapped ? outcome(h.playFromIndex(5)) : Future<void>.value();
+        final keep = outcome(h.retainCurrentSongAsQueue(id));
+        await wait(30);
+        held.complete();
+        await play;
+        await tap;
+        await keep;
+        await wait(1200);
+
+        await expectOnly([id]);
+        // The restored song's Play was overtaken with its load: paused, at
+        // its place. A tapped song plays.
+        if (!tapped) {
+          expect(h.snapshot.position.inSeconds, inInclusiveRange(75, 78));
+          await h.play();
+          await wait();
+        }
+        expect(active().audibleSongId, id);
+        expect(
+          active().position.inSeconds,
+          tapped ? inInclusiveRange(0, 3) : inInclusiveRange(75, 78),
+        );
+      });
+    }
+
     for (final how in ['a failed save', 'a queue that does not resolve']) {
       test('the row moved by a tap overtaken by $how is saved', () async {
         await start();
@@ -13113,6 +13296,17 @@ void main() {
 }
 
 /// An insert that has landed natively while its call has not returned.
+/// Runs [script]'s next step before each insert reaches the playlist.
+class _ScriptedInsertPlayer extends ControllableAudioPlayer {
+  static final script = <Future<void> Function()>[];
+
+  @override
+  Future<void> insertAudioSources(int at, List<AudioSource> sources) async {
+    if (script.isNotEmpty) await script.removeAt(0)();
+    await super.insertAudioSources(at, sources);
+  }
+}
+
 class _LateInsertPlayer extends ControllableAudioPlayer {
   Completer<void>? late;
   Completer<void>? inserted;

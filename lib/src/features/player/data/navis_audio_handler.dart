@@ -2656,58 +2656,36 @@ class NavisAudioHandler extends BaseAudioHandler
               ..add(only);
             return 0;
           });
+          // This work ended the load that would have landed the song.
+          if (_unlandedRow != null && _requestedPlaying) {
+            await _reloadQueueAfterTimeout((
+              index: 0,
+              position: _restoredQueuePosition,
+              playing: true,
+            ), token: token);
+          }
           return;
         }
 
-        final generation = _activeLoadGeneration;
         final wasPlayingBeforeMutation = _player.playing;
-        final position = _player.position;
-        final originalLength = _queueItems.length;
-        // Dart first and in one step: a newer command never sees half a cut.
         final kept = _queueItems[currentIndex];
-        _queueItems
-          ..clear()
-          ..add(kept);
-        _clearQueueReplacementMetadataAnchor();
+        // The reorder anchor stays: the cut reads the playing row through it.
+        _queueReplacementMetadataAnchor = null;
         _clearPendingLogicalQueue();
         _setCurrentMediaItem(kept);
-        queue.add(List<MediaItem>.unmodifiable(_queueItems));
-        _scheduleQueueItemsPersistence(context: 'retain current queue item');
+        _smartNeighbours.clear();
+        _tailReleaseFailures = 0;
+        _tailReleaseRetryAt = null;
+        queue.add(<MediaItem>[kept]);
         try {
-          // The first await: the tail is gone before it suspends.
-          await _clearDeferredTail();
-          if (currentIndex + 1 < originalLength) {
-            await _removeQueueSourceRange(
-              currentIndex + 1,
-              originalLength,
-              generation: generation,
-              operation: 'retain current remove after',
-            );
-          }
-          if (currentIndex > 0) {
-            await _removeQueueSourceRange(
-              0,
-              currentIndex,
-              generation: generation,
-              operation: 'retain current remove before',
-            );
-          }
-        } on Object catch (error, stackTrace) {
-          // However the cut ended, the player must hold the kept song: a
-          // timeout under a newer command leaves it empty. Clear empties the
-          // list, so nothing is loaded then.
-          if (_queueItems.isNotEmpty && !_sequenceMatchesQueue(_player)) {
-            await _reloadQueueAfterTimeout((
-              index: 0,
-              position: position,
-              playing: wasPlayingBeforeMutation,
-            ), token: token);
-          }
-          if (error is PlaybackLoadTimeoutException ||
-              error is OperationCancelledException) {
-            rethrow;
-          }
-          AppLogger.warning('Keep current cut failed: $error\n$stackTrace');
+          await _cutPlayerTo(
+            currentIndex,
+            currentIndex + 1,
+            head: const [],
+            tail: const [],
+            token: token,
+            context: 'retain current',
+          );
         } finally {
           if (wasPlayingBeforeMutation &&
               _requestedPlaying &&
