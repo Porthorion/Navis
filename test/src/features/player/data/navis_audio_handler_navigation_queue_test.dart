@@ -13076,14 +13076,13 @@ void main() {
         () async {
           final (_, play) = await loadingAt90(count: count);
           final seek = outcome(h.seek(const Duration(seconds: 100)));
-          await wait(20);
-          final again = outcome(h.play());
           await play;
+          await outcome(h.play());
           await seek;
-          await again;
           await wait();
 
-          expect(h.playbackState.value.playing, active().audibleSongId != null);
+          expect(active().audibleSongId, 'song-3');
+          expect(h.playbackState.value.playing, isTrue);
         },
       );
     }

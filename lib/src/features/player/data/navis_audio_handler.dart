@@ -2705,9 +2705,7 @@ class NavisAudioHandler extends BaseAudioHandler
             playing: wasPlayingBeforeMutation,
           ), token: token);
         }
-        if (wasPlayingBeforeMutation &&
-            _requestedPlaying &&
-            !_player.playing) {
+        if (wasPlayingBeforeMutation && _requestedPlaying && !_player.playing) {
           unawaited(_playWithFocusRecovery());
         }
       });
@@ -3357,9 +3355,12 @@ class NavisAudioHandler extends BaseAudioHandler
         // A load that failed under this seek left its queue unheld: it stays
         // on its row, with nothing to fail over.
         if (identical(_pendingSeek, request) && _queueUnheld) {
-          _pendingSeek = null;
-        }
-        if (identical(_pendingSeek, request)) {
+          // The seek took over that load's transport generation, so ending
+          // its "play" falls to the seek. A later Play or Pause wins.
+          if (!_isLoading && _isCurrentTransportIntent(generation)) {
+            _supersedeTransportIntent(shouldPlay: false, preserveSeek: true);
+          }
+        } else if (identical(_pendingSeek, request)) {
           // A song that still advances is alive: it keeps playing quietly.
           // Desktop, or any platform whose failed reload left the player
           // empty (#203), fails over: nothing is left to keep playing.
