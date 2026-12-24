@@ -223,6 +223,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'The seek bar no longer jumps back to the time of the old song while the next one opens, and removing the last song in the queue no longer leaves its time behind.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Tapping a tab in the bottom navigation bar on a phone or tablet no longer flashes a shape behind its icon.',
         type: ChangelogEntryType.fix,
       ),

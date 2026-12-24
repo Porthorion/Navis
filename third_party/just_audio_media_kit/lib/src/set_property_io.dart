@@ -171,10 +171,25 @@ String? nativeAudioFilters(Player player) {
 }
 
 /// mpv's current playback position, or null while no file is initialized.
-Duration? nativePosition(Player player) {
+Duration? nativePosition(Player player) => _readSeconds(player, 'time-pos');
+
+/// The length of the file mpv has open, or null when it has none to tell.
+Duration? nativeDuration(Player player) => _readSeconds(player, 'duration');
+
+/// mpv's id of the playlist entry at [row], or of the entry it plays. An id
+/// belongs to one entry for good, through moves and next to a copy of its file.
+/// Null while mpv plays none, or once the entry it plays was removed.
+int? nativeEntryId(Player player, [int? row]) {
   final native = player.platform;
   if (native is! NativePlayer) return null;
-  final seconds = double.tryParse(_readString(native, 'time-pos') ?? '');
+  final at = row ?? _readString(native, 'playlist-playing-pos');
+  return int.tryParse(_readString(native, 'playlist/$at/id') ?? '');
+}
+
+Duration? _readSeconds(Player player, String property) {
+  final native = player.platform;
+  if (native is! NativePlayer) return null;
+  final seconds = double.tryParse(_readString(native, property) ?? '');
   return seconds == null
       ? null
       : Duration(
