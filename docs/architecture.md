@@ -8879,6 +8879,10 @@ contract.
   (older builds wrote such ones). The screen offers and applies only live
   songs (Find match excludes provisional rows before its limit), and never
   moves a live song away.
+  Albums and artists are checked the same way: one that is live again, or waits
+  for a rebuild, offers no Remove from Liked and is not moved to a replacement.
+  Both actions re-check inside the transaction that changes the rows, so no
+  sync slips in between (#1539).
   Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is
