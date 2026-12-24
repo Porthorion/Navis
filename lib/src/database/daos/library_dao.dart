@@ -8,7 +8,6 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/database/tables/library_recovery_review_table.dart';
 import 'package:navis/src/database/daos/library_sync_dao.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/snapshot_write_guard.dart';
@@ -3374,6 +3373,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       final server = await (select(
         attachedDatabase.serverConfigTable,
       )..limit(1)).getSingleOrNull();
+      // The last point that tells a live song from a held one: a closed entry
+      // of a live one would hide its next loss.
+      if (server != null) {
+        await attachedDatabase.librarySyncDao.dropRecoveredSongEntries(
+          server.id,
+        );
+      }
       // Song deletion cascades to listening history and pending submissions too.
       // Keep user-owned references while server metadata is re-fetched, and
       // what waits in Unavailable Items or is hidden but chosen (not listed
@@ -3388,9 +3394,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
         'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
         'AND id NOT IN (${_openReviewIdsSql('song')}) '
-        // A held album or artist may be listed for what a song carries.
+        // A held album or artist may be listed for what a song carries. A
+        // live song may be gone without Navis having noticed (#1501).
         'AND id NOT IN (SELECT s.id FROM songs s WHERE '
-        '(s.server_deleted_at IS NOT NULL '
+        '((s.is_external = 0 '
+        'AND (s.starred IS NOT NULL OR s.user_rating > 0)) '
+        'OR s.server_deleted_at IS NOT NULL '
         'OR s.album_id IN (${_openReviewIdsSql('album')}) '
         'OR s.artist_id IN (${_openReviewIdsSql('artist')})) '
         'AND ${LibrarySyncDao.userChosenSongSql('s')})',
@@ -3427,12 +3436,25 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
               ),
             ),
           );
+      // Marks what was live until now: an album that then turns out to be gone
+      // may have a twin that was there all along (#1496), and a second reset
+      // has to know it again. The rebuild clears the mark.
+      await customUpdate(
+        "UPDATE albums SET catalog_availability = 'pendingRebuild' "
+        'WHERE is_external = 0 AND (is_provisional = 0 '
+        'OR id IN (${_openReviewIdsSql('album')}))',
+        updates: {albumsTable},
+        updateKind: UpdateKind.update,
+      );
       // Keep parent metadata for exact detail and identity reconciliation,
       // but force server-observed parents through the normal metadata upsert.
       await customUpdate(
         'DELETE FROM albums WHERE id NOT IN '
         '(SELECT album_id FROM songs WHERE album_id IS NOT NULL) '
-        'AND NOT ${_heldForReviewSql('album', 'albums')}',
+        'AND NOT ${_heldForReviewSql('album', 'albums')} '
+        "AND NOT (COALESCE(catalog_availability, '') = 'pendingRebuild' "
+        // COALESCE: an unrated album (NULL) would make NOT (...) NULL.
+        'AND (starred IS NOT NULL OR COALESCE(user_rating, 0) > 0))',
         updates: {albumsTable},
         updateKind: UpdateKind.delete,
       );
@@ -3440,7 +3462,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'DELETE FROM artists WHERE id NOT IN ( '
         'SELECT artist_id FROM songs WHERE artist_id IS NOT NULL '
         'UNION SELECT artist_id FROM albums WHERE artist_id IS NOT NULL) '
-        'AND NOT ${_heldForReviewSql('artist', 'artists')}',
+        'AND NOT ${_heldForReviewSql('artist', 'artists')} '
+        'AND NOT (is_external = 0 AND starred IS NOT NULL)',
         updates: {artistsTable},
         updateKind: UpdateKind.delete,
       );
@@ -3457,14 +3480,6 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           .write(const AlbumsTableCompanion(isProvisional: Value(true)));
       await update(artistsTable)
           .write(const ArtistsTableCompanion(isProvisional: Value(true)));
-      await customUpdate(
-        'UPDATE library_recovery_review '
-        'SET evidence_generation = $resetEvidenceGeneration '
-        "WHERE entity_type = 'album' "
-        "AND disposition IN ('pending', 'keptForLater')",
-        updates: {attachedDatabase.libraryRecoveryReviewTable},
-        updateKind: UpdateKind.update,
-      );
       // An approval given before the reset covers only an identical set, and a
       // comparison begun before it was made against rows that are gone (#1503).
       await attachedDatabase.librarySyncDao.clearHeldDeletionIds();

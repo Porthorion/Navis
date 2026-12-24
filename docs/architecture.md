@@ -8730,8 +8730,8 @@ contract.
   songs with a pending or kept-for-later review, held (provisional) albums and
   artists with one, and the songs the user chose (like, rating, own or local
   playlist) whose album or artist has one, which also keeps that parent. A
-  canonical album or artist with no such song is dropped and fetched again. It
-  also keeps every hidden (server-deleted) song the user chose, with or without
+  canonical album or artist with no such song is dropped and fetched again,
+  unless it is liked or rated itself (below). It also keeps every hidden (server-deleted) song the user chose, with or without
   an entry, so the next full catalog comparison can list it.
   Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
   the library.
@@ -8741,14 +8741,20 @@ contract.
   its own transaction, and the required rebuild cancels and awaits a running
   check before it resets (#1503).
   Clean-up spares a kept-for-later song, and a rated song with a review of
-  its own or its album's or artist's. The reset also marks each open album
-  review (`evidence_generation = -1`), because the albums that stood beside
-  the held one look new afterwards: a marked album is never matched by
-  `foldedName` (it still claims its matches). The next full promotion, after
-  reconciling, writes its generation over the marks, since every coexisting
-  album is live again. Rows the reset kept (`pendingRebuild`) do not count in
-  the large-deletion guard: promotion keeps what the user owns as unavailable,
-  and a row that carries nothing of theirs is removed without asking.
+  its own or its album's or artist's.
+  A reset also keeps what was liked or rated and may be gone without Navis
+  having noticed (#1501): library songs and albums with a like or a rating,
+  and liked library artists. It marks the albums that were live, or wait in
+  Unavailable Items, `catalog_availability = 'pendingRebuild'`, because every
+  album that stood beside one looks new afterwards: a marked album is never
+  matched by `foldedName` (it still claims its matches), so a like cannot move
+  to a twin that was there all along (#1496), and clean-up spares a rated one.
+  A quick check leaves the mark; the next full promotion clears it after
+  reconciling, since every coexisting album is live again. So in that first
+  check a liked album with a new id and no song evidence waits in Unavailable
+  Items. Rows the reset kept (`pendingRebuild`) do not count in the
+  large-deletion guard: promotion keeps what the user owns as unavailable, and
+  a row that carries nothing of theirs is removed without asking.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
@@ -8796,7 +8802,8 @@ contract.
   such a song without writing a review row, and a promotion skips rows that are
   already unavailable. So every run starts with `dropRecoveredSongEntries` and
   ends (after all its albums and before the provisional garbage collection)
-  with `listHiddenChosenSongs`, which drops again. A drop takes missing-song
+  with `listHiddenChosenSongs`, which drops again. A library reset drops them
+  too: it is the last point that tells a live song from a held one (#1508). A drop takes missing-song
   entries, closed and kept-for-later ones included, whose song is live again or
   gone, so that a later loss is listed again (a row a library reset kept, not
   yet reconfirmed, keeps its entry). A song that is revived and lost again with

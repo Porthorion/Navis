@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:drift/drift.dart' show BooleanExpressionOperators, Variable;
+import 'package:drift/drift.dart' show Variable;
 import 'package:navis/src/database/daos/song_identity_dao.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/database/tables/library_recovery_review_table.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
@@ -149,7 +149,6 @@ class EntityIdentityReconciler {
       refine: (decisions) async => await _suggestByRecordings(
         await _foldedNameTier(
           decisions,
-          serverId: serverId,
           oldAlbums: provisionalAlbumsById,
           candidates: candidateAlbumsById,
           newAlbumIds: newAlbumIds,
@@ -722,10 +721,9 @@ class EntityIdentityReconciler {
   /// name and artist plus year (or song count when a year is missing). Both
   /// sides must be unique: one qualifying candidate, claimed by no other old
   /// row (including rows already matched by MBID or membership). An old album
-  /// marked by a library reset ([resetEvidenceGeneration]) is never matched.
+  /// marked by a library reset (`pendingRebuild`) is never matched.
   Future<Map<String, _EntityDecision>> _foldedNameTier(
     Map<String, _EntityDecision> decisions, {
-    required int serverId,
     required Map<String, AlbumsTableData> oldAlbums,
     required Map<String, LibrarySyncCandidateAlbumsTableData> candidates,
     required Set<String> newAlbumIds,
@@ -741,19 +739,6 @@ class EntityIdentityReconciler {
               <String>[])
           .add(id);
     }
-    final reviews = _database.libraryRecoveryReviewTable;
-    final sinceReset = {
-      for (final row
-          in await (_database.select(reviews)..where(
-                (t) =>
-                    t.serverId.equals(serverId) &
-                    t.entityType.equals('album') &
-                    t.evidenceGeneration.equals(resetEvidenceGeneration) &
-                    t.disposition.isIn(const ['pending', 'keptForLater']),
-              ))
-              .get())
-        row.oldId,
-    };
     final qualifying = <String, List<String>>{};
     // Matches and review decisions both claim their candidates.
     final claimants = <String, Set<String>>{};
@@ -785,7 +770,8 @@ class EntityIdentityReconciler {
       for (final id in matches) {
         (claimants[id] ??= <String>{}).add(entry.key);
       }
-      if (sinceReset.contains(old.id) || await _hasRetainedSongs(old.id)) {
+      if (old.catalogAvailability == CatalogAvailability.pendingRebuild.name ||
+          await _hasRetainedSongs(old.id)) {
         continue;
       }
       qualifying[entry.key] = matches..sort();

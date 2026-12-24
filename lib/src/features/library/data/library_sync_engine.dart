@@ -13,7 +13,6 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/database/tables/library_recovery_review_table.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
@@ -4682,11 +4681,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // Every album that stood beside a held one is live again, so "new" is
       // reliable from here on: drop the marks of a library reset.
       await _database.customUpdate(
-        'UPDATE library_recovery_review SET evidence_generation = ? '
-        "WHERE server_id = ? AND entity_type = 'album' "
-        'AND evidence_generation = $resetEvidenceGeneration',
-        variables: [Variable<int>(generation), Variable<int>(serverId)],
-        updates: {_database.libraryRecoveryReviewTable},
+        'UPDATE albums SET catalog_availability = NULL '
+        "WHERE catalog_availability = 'pendingRebuild'",
+        updates: {_database.albumsTable},
       );
       if (entityIdentitySummary.aliases > 0 ||
           entityIdentitySummary.reviewCount > 0) {

@@ -212,6 +212,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Resetting the library cache keeps the likes and ratings of music that has left the server and lists it in Unavailable Items, and a like no longer moves to another album with the same name.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Resetting the library cache while a library check was unfinished no longer leaves the library empty.',
         type: ChangelogEntryType.fix,
       ),

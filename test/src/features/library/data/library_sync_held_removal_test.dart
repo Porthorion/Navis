@@ -18,6 +18,8 @@ import '../../../../helpers/test_database.dart';
 
 /// An approved large removal covers exactly the items it showed (#1522).
 void main() {
+  group('a library reset keeps', resetKeepsTests);
+
   group('held removal approval', () {
     late NavisDatabase database;
     late ServerConfigRepository repository;
@@ -499,4 +501,375 @@ void main() {
       expect(await database.select(database.songsTable).get(), hasLength(20));
     }, skip: !sqliteAvailable);
   });
+}
+
+final _likedAt = DateTime.utc(2026, 9, 5);
+
+Song _song(
+  String id,
+  String albumId, {
+  bool liked = false,
+  int? rating,
+  String? mbid,
+}) => Song(
+  id: id,
+  title: id,
+  album: 'N $albumId',
+  albumId: albumId,
+  artistId: 'ar',
+  artist: 'ar',
+  duration: 100,
+  musicBrainzId: mbid,
+  genres: const [],
+  starred: liked ? _likedAt : null,
+  userRating: rating,
+);
+
+Album _album(
+  String id,
+  List<Song> songs, {
+  String? name,
+  bool liked = false,
+  int? rating,
+  String artist = 'ar',
+}) => Album(
+  id: id,
+  name: name ?? 'N $id',
+  artistId: artist,
+  artist: artist,
+  year: 2001,
+  songCount: songs.length,
+  duration: 100 * songs.length,
+  starred: liked ? _likedAt : null,
+  userRating: rating,
+  songs: songs,
+);
+
+/// #1501 #1496 #1508: what was liked or rated when the library cache was reset
+/// is still there, or listed in Unavailable Items.
+void resetKeepsTests() {
+  late NavisDatabase database;
+  late FakeLibrarySyncApi api;
+  late DriftLibrarySyncEngine engine;
+
+  setUp(() async {
+    database = createTestDatabase();
+    api = FakeLibrarySyncApi();
+    engine = serialDriftEngine(
+      api: api,
+      database: database,
+      repository: await seedSyncSession(database),
+    );
+  });
+  tearDown(() => database.close());
+
+  final fillers = [
+    for (var i = 1; i <= 30; i++)
+      _album('fill-$i', [_song('fs-$i', 'fill-$i')], artist: 'fa-$i'),
+  ];
+
+  /// [sayNothing]: no answer but `getStarred2` carries a like or a rating.
+  void server(
+    List<Album> albums, {
+    bool sayNothing = false,
+    List<Artist> likedArtists = const [],
+  }) {
+    final all = [...albums, ...fillers];
+    final bare = [
+      for (final a in all)
+        a.copyWith(
+          songs: const <Song>[],
+          userRating: sayNothing ? null : a.userRating,
+          starred: sayNothing ? null : a.starred,
+        ),
+    ];
+    final artists = [
+      for (final id in {for (final a in all) a.artistId!})
+        Artist(
+          id: id,
+          name: 'N $id',
+          albumCount: bare.where((a) => a.artistId == id).length,
+          starred: likedArtists.where((a) => a.id == id).firstOrNull?.starred,
+        ),
+    ];
+    api.fastPathPages[0] = bare;
+    api.albumDetails
+      ..clear()
+      ..addAll({
+        for (final a in all)
+          a.id: a.copyWith(
+            userRating: sayNothing ? null : a.userRating,
+            starred: sayNothing ? null : a.starred,
+            songs: [
+              for (final s in a.songs)
+                s.copyWith(
+                  userRating: sayNothing ? null : s.userRating,
+                  starred: sayNothing ? null : s.starred,
+                ),
+            ],
+          ),
+      });
+    api.artists
+      ..clear()
+      ..addAll(artists);
+    api.artistDetails
+      ..clear()
+      ..addAll({
+        for (final a in artists)
+          a.id: a.copyWith(
+            albums: bare.where((b) => b.artistId == a.id).toList(),
+          ),
+      });
+    api.indexes = Indexes(
+      lastModified: DateTime.now(),
+      indexes: [IndexesIndex(name: 'A', artists: artists)],
+    );
+    api.starredContent = StarredContent(
+      albums: [
+        for (final a in all)
+          if (a.starred != null) a,
+      ],
+      artists: likedArtists,
+      songs: [
+        for (final a in all)
+          for (final s in a.songs)
+            if (s.starred != null) s,
+      ],
+    );
+  }
+
+  Future<void> run([
+    LibrarySyncPlanKind kind = LibrarySyncPlanKind.fullRepair,
+    LibrarySyncTarget target = const LibrarySyncTarget.catalog(),
+  ]) async {
+    final state = await engine.executeSyncPlan(
+      syncPlanForTest(kind, target: target),
+    );
+    expect(
+      state.status,
+      LibrarySyncStatus.succeeded,
+      reason: state.errorMessage,
+    );
+  }
+
+  Future<void> delta() => run(LibrarySyncPlanKind.deltaReconcile);
+  Future<void> starredSync() => run(
+    LibrarySyncPlanKind.targetedHydration,
+    const LibrarySyncTarget.starred(),
+  );
+  Future<void> reset() => database.libraryDao.clearLibraryData();
+
+  Future<SongsTableData?> song(String id) =>
+      database.libraryDao.getSongById(id);
+  Future<AlbumsTableData?> album(String id) =>
+      database.libraryDao.getAlbumById(id);
+  Future<List<String>> entries() async => [
+    for (final r
+        in await database.select(database.libraryRecoveryReviewTable).get())
+      '${r.entityType} ${r.oldId} ${r.reason} ${r.disposition}',
+  ]..sort();
+  Future<void> review(String id, String disposition) =>
+      database.customStatement(
+        'INSERT INTO library_recovery_review (server_id, entity_type, old_id, '
+        'reason, disposition, created_at, updated_at) '
+        "VALUES (1, 'song', ?, 'ambiguousMatch', ?, 1, 1)",
+        [id, disposition],
+      );
+  Future<void> played(String id) => database.customStatement(
+    'INSERT INTO play_history (song_id, played_at) VALUES (?, 1)',
+    [id],
+  );
+
+  test('what the server dropped before a check is listed', () async {
+    server(
+      [
+        _album('a', [
+          _song('s1', 'a', liked: true),
+          _song('s2', 'a', rating: 4),
+          _song('s3', 'a', liked: true, mbid: 'm'),
+          _song('s0', 'a'),
+        ]),
+        _album('b', [_song('t1', 'b')], liked: true),
+        _album('c', [_song('u1', 'c')], rating: 3),
+      ],
+      likedArtists: [Artist(id: 'ar', name: 'N ar', starred: _likedAt)],
+    );
+    await run();
+    await starredSync();
+
+    server([
+      _album('a', [_song('n3', 'a', mbid: 'm'), _song('s0', 'a')]),
+    ]);
+    await reset();
+    await run();
+
+    expect(await entries(), [
+      'album b missingFromCatalog pending',
+      'album c missingFromCatalog pending',
+      'song s1 missingFromCatalog pending',
+      'song s2 missingFromCatalog pending',
+    ]);
+    expect((await song('s1'))!.starred, isNotNull);
+    expect((await song('s2'))!.userRating, 4);
+    expect((await song('n3'))!.starred, isNotNull);
+    expect((await album('b'))!.starred, isNotNull);
+    expect((await album('c'))!.userRating, 3);
+  });
+
+  test(
+    'rated and liked albums and a liked artist survive a quick check',
+    () async {
+      server(
+        [
+          _album('a', [_song('s1', 'a')]),
+          _album('c', [_song('u1', 'c')], rating: 3, artist: 'gone'),
+          _album('d', [_song('v1', 'd')], liked: true, artist: 'gone'),
+        ],
+        likedArtists: [Artist(id: 'gone', name: 'N gone', starred: _likedAt)],
+      );
+      await run();
+      await starredSync();
+      server([
+        _album('a', [_song('s1', 'a')]),
+      ]);
+      await reset();
+
+      Future<void> kept() async {
+        expect((await album('c'))?.userRating, 3);
+        expect((await album('d'))?.starred, isNotNull);
+        expect(
+          (await database.libraryDao.getArtistById('gone'))?.starred,
+          isNotNull,
+        );
+      }
+
+      await kept();
+      await delta();
+      await kept();
+      await run();
+      await kept();
+      expect(await entries(), [
+        'album c missingFromCatalog pending',
+        'album d missingFromCatalog pending',
+        'artist gone missingFromCatalog pending',
+      ]);
+    },
+  );
+
+  for (final twice in [false, true]) {
+    for (final starredFirst in [false, true]) {
+      test('nothing is lost on a server that leaves the fields out '
+          '(reset twice: $twice, starred first: $starredFirst)', () async {
+        final library = [
+          _album('a', [
+            _song('s1', 'a', liked: true),
+            _song('s2', 'a'),
+          ], liked: true),
+          _album('c', [_song('u1', 'c')]),
+        ];
+        server(library, sayNothing: true);
+        await run();
+        await starredSync();
+        // Rated in Navis and delivered.
+        await database.starSyncDao.setRating(
+          itemId: 's2',
+          itemType: 'song',
+          rating: 4,
+        );
+        await database.starSyncDao.setRating(
+          itemId: 'c',
+          itemType: 'album',
+          rating: 3,
+        );
+        for (final a in await database.starSyncDao.getPendingActions()) {
+          await database.starSyncDao.removeAction(a.id);
+        }
+        await database.delete(database.librarySyncLocalMutationsTable).go();
+
+        await reset();
+        if (twice) await reset();
+        if (starredFirst) await starredSync();
+        await delta();
+        await run();
+
+        expect((await song('s1'))!.starred, isNotNull);
+        expect((await song('s2'))!.userRating, 4);
+        expect((await album('a'))!.starred, isNotNull);
+        expect((await album('c'))!.userRating, 3);
+        expect(await entries(), isEmpty);
+      });
+    }
+  }
+
+  test('a rating removed elsewhere across a reset is removed', () async {
+    server([
+      _album('a', [
+        _song('s1', 'a', rating: 5),
+        _song('s2', 'a', rating: 2),
+      ], rating: 4),
+      _album('c', [_song('u1', 'c')], rating: 3),
+    ]);
+    await run();
+    server([
+      _album('a', [_song('s1', 'a'), _song('s2', 'a', rating: 2)]),
+      _album('c', [_song('u1', 'c')], rating: 3),
+    ]);
+    await reset();
+    await delta();
+    await run();
+
+    expect((await song('s1'))!.userRating ?? 0, 0);
+    expect((await song('s2'))!.userRating, 2);
+    expect((await album('a'))!.userRating ?? 0, 0);
+    expect((await album('c'))!.userRating, 3);
+    expect(await entries(), isEmpty);
+  });
+
+  // #1496: the twin was there all along, so it is not the album that left.
+  for (final quickCheck in [false, true]) {
+    test(
+      'a like stays off a twin after a reset (quick check: $quickCheck)',
+      () async {
+        final twin = _album('twin', [_song('w1', 'twin')], name: 'Same');
+        server([
+          _album('old', [_song('s1', 'old')], name: 'Same', liked: true),
+          twin,
+        ]);
+        await run();
+        await starredSync();
+        await played('s1');
+        server([twin]);
+        await reset();
+        if (quickCheck) await delta();
+
+        for (var i = 0; i < 2; i++) {
+          await run();
+          expect((await album('old'))?.starred, isNotNull);
+          expect((await album('twin'))!.starred, isNull);
+          expect(await entries(), ['album old missingFromCatalog pending']);
+        }
+      },
+    );
+  }
+
+  // #1508: an entry closed earlier must not hide the next loss.
+  for (final history in [false, true]) {
+    test('a closed entry does not hide a loss behind a reset '
+        '(play history: $history)', () async {
+      server([
+        _album('a', [_song('s1', 'a', liked: true), _song('s0', 'a')]),
+      ]);
+      await run();
+      await starredSync();
+      if (history) await played('s1');
+      await review('s1', 'relinked');
+      server([
+        _album('a', [_song('s0', 'a')]),
+      ]);
+      await reset();
+      await run();
+
+      expect(await entries(), ['song s1 missingFromCatalog pending']);
+    });
+  }
 }

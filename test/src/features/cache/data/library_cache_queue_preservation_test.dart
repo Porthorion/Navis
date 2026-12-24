@@ -122,7 +122,14 @@ void main() {
         (await database.select(database.albumsTable).get()).map(
           (row) => row.toJson(),
         ),
-        albums.map((row) => row.copyWith(isProvisional: true).toJson()),
+        albums.map(
+          (row) => row
+              .copyWith(
+                isProvisional: true,
+                catalogAvailability: const Value('pendingRebuild'),
+              )
+              .toJson(),
+        ),
       );
       expect(
         await database.select(database.artistsTable).get(),
