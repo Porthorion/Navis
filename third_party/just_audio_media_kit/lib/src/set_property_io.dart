@@ -171,7 +171,7 @@ String? nativeAudioFilters(Player player) {
 }
 
 /// mpv's current playback position, or null while no file is initialized.
-Future<Duration?> nativePosition(Player player) async {
+Duration? nativePosition(Player player) {
   final native = player.platform;
   if (native is! NativePlayer) return null;
   final seconds = double.tryParse(_readString(native, 'time-pos') ?? '');

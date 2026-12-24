@@ -30,4 +30,4 @@ bool nativeCommandSync(Player player, String line) => false;
 
 String? nativeAudioFilters(Player player) => null;
 
-Future<Duration?> nativePosition(Player player) async => null;
+Duration? nativePosition(Player player) => null;
