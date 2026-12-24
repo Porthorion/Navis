@@ -14237,7 +14237,7 @@ class _LagIndexPlayer extends ControllableAudioPlayer {
     final mine = ++_edits;
     unawaited(
       Future<void>.delayed(Duration(milliseconds: lag), () {
-        if (mine != _edits) return;
+        if (mine != _edits || indexEvents.isClosed) return;
         _lagging = false;
         indexEvents.add(index);
         playbackEvents.add(playbackEvent);
