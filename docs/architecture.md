@@ -8030,9 +8030,10 @@ collaborators does not read locale settings or open the database for localizatio
      pending album is complete before that page.
    - A song still held under an album that the server removed goes with that
      album, also when the run's index named it elsewhere without staging it.
-     The large-deletion guard and the dialog count it with that album. Under a
-     liked or rated album kept for review the song may stay, so the number can
-     be a little high.
+     The large-deletion guard and the dialog count it with that album, a
+     provisional song too. A song that is kept after all (a download, a like, or
+     any song of a liked or rated album kept for review) is still counted, so
+     the number can be a little high.
    - A resumed run does not know what the interrupted one listed without
      staging it.
    Hydration progress advances only after an album has been written and marked
@@ -8496,9 +8497,10 @@ contract.
   dialog's hold did not (even at the same size and generation), or another
   server, count or generation was confirmed, the run holds again and the
   dialog asks again. Items found again or relinked since the hold only shrink
-  the set, so one confirmation applies what is left. The set holds every song
+  the set, so one confirmation applies what is left. Its songs are those
   without a staged row that the index no longer lists, and every one under an
-  album the server removed, listed or not. For that check the hold
+  album the server removed, listed or not, provisional ones included. Rows a
+  library reset kept (`pendingRebuild`) are not in it. For that check the hold
   also stores its artist, album and song ids, with the fingerprint, in one
   `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
   generation; never run, counted as pending or pruned). A new hold replaces
@@ -8654,25 +8656,31 @@ contract.
   because a NULL `catalog_generation` does not prove it was never confirmed
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
   `recordings` (last tier, #1500) covers an album renamed and moved, where the
-  album and every song got a new id. Before the promotion removes the old
-  songs, the engine reads the recording MBIDs (song `musicBrainzId`) of each
+  album and every song got a new id. Before the promotion writes the new
+  songs (one that keeps its id moves to its new album then), the engine reads the recording MBIDs (song `musicBrainzId`) of each
   stale album the user liked, rated or has an action queued on. The tier runs
   only for an album with no other decision, and only when that list is whole
   (as many songs as the stored song count), has at least two songs and gives
   each its own MBID. A candidate is a full match when it holds all of them, its
-  songs are staged, and both its staged and server song counts are within 2 of
-  the old count. The match is applied when it is the only full match, the album
-  is new in this promotion, no other old row claims it, the two release
-  MBIDs do not differ and no other new album could be an unseen second match
-  (songs not staged, or only some of them with one of the recordings, at a
-  size within 2 or unknown). Otherwise every full match is offered as a Possible
-  Replacement and nothing is carried, also for an album marked by a library
-  reset or with songs still retained under it. A server that sends no song
-  MBIDs behaves as before. A rename with the same release MBID, and one where
-  only some songs relink to the new album, stay reviews with that target. An
-  album the newest feed or an incremental check added before the full sync is
-  not new, so it is only suggested. If the target's own songs cannot be read in
-  the run that removes the old ones, no later run can suggest it.
+  songs are staged, and both its staged and server song counts are at most 2
+  above the old count. It is applied only when it is the same edition: exactly
+  that many songs by both counts, the same folded album artist, and either the
+  same release MBID on both or, where one side has none, no two different known
+  years. It must also be the only full match, new in this promotion, claimed by
+  no other old row, and by no other album leaving in this run that holds all of
+  those recordings, liked or not. And no other new album may be an unseen
+  second match (songs not staged, or only some of them with one of the
+  recordings, at a size within 2 or unknown). Otherwise every full match is
+  offered as a Possible Replacement and nothing is carried, also for an album
+  marked by a library reset or with songs still retained under it. A larger
+  album (a sampler or box set) is not suggested, and a server that sends no
+  song MBIDs behaves as before. A rename that keeps the release MBID is a
+  `stableMbid` review; the tier applies it when the same proof holds for that
+  one target (the year may differ there) and otherwise leaves it as it was. A
+  rename where only some songs relink to the new album stays a review. An album
+  the newest feed or an incremental check added before the full sync is not
+  new, so it is only suggested. If the target's own songs cannot be read in the
+  run that removes the old ones, no later run can suggest it.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
   transfer star queue entries and local mutations, drop the old id's absence

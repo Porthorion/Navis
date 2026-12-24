@@ -1205,10 +1205,13 @@ void main() {
       int? serverCount,
       String? mbid,
       bool hydrated = true,
+      String? name,
+      int? year,
     }) async {
       await seedCandidateAlbum(
         id,
-        name: 'New $id',
+        year: year,
+        name: name ?? 'New $id',
         artistName: 'Artist',
         songCount: serverCount ?? songs.length,
         releaseMbid: mbid,
@@ -1243,6 +1246,7 @@ void main() {
     Future<Map<String, Object>> match(
       Map<String, List<String?>> old, {
       Set<String> newIds = const {'new', 'new2'},
+      Map<String, Set<String>> leaving = const {},
     }) async {
       await EntityIdentityReconciler(database).reconcile(
         serverId: 1,
@@ -1251,6 +1255,7 @@ void main() {
         provisionalSongs: const [],
         newAlbumIds: newIds,
         oldRecordings: old,
+        leavingRecordings: leaving,
       );
       final result = <String, Object>{
         for (final row
@@ -1269,7 +1274,7 @@ void main() {
 
     for (final (label, songs, extra, expected) in [
       ('the same songs', three, const <String?>[], 'new'),
-      ('two bonus songs', three, const ['b1', 'b2'], 'new'),
+      ('two bonus songs', three, const ['b1', 'b2'], const ['new']),
       ('a compilation holding them', three, const ['b1', 'b2', 'b3'], null),
       ('a song without a recording id', ['r1', 'r2', null], const ['b'], null),
       ('a recording twice', ['r1', 'r1', 'r2'], const <String?>[], null),
@@ -1356,6 +1361,141 @@ void main() {
 
       expect(await match({'old': three}), {'old': 'new'});
     }, skip: !sqliteAvailable);
+
+    test('a server count above the staged songs is only suggested', () async {
+      await saveServer();
+      await oldAlbum('old', three);
+      await target('new', three, serverCount: 4);
+
+      expect(await match({'old': three}), {
+        'old': ['new'],
+      });
+    }, skip: !sqliteAvailable);
+
+    test('many more staged songs than counted is no evidence', () async {
+      await saveServer();
+      await oldAlbum('old', three);
+      await target('new', [
+        ...three,
+        for (var i = 0; i < 6; i++) 'b$i',
+      ], serverCount: 3);
+
+      expect(await match({'old': three}), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a song still retained under it stops the carry', () async {
+      await saveServer();
+      await oldAlbum('old', three);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'left',
+          title: 'Left behind',
+          albumId: const Value('old'),
+          isProvisional: const Value(true),
+        ),
+      ]);
+      await target('new', three);
+
+      expect(await match({'old': three}), {
+        'old': ['new'],
+      });
+    }, skip: !sqliteAvailable);
+
+    Future<List<String>> aliases() async => [
+      for (final row
+          in await database.select(database.entityIdentityAliasTable).get())
+        '${row.newId} ${row.matchReason}',
+    ];
+
+    test('an earlier confident match stands', () async {
+      await saveServer();
+      await oldAlbum('old', three, mbid: 'rel');
+      await target('new', const [], mbid: 'rel', name: 'Old old');
+      await target('new2', three);
+
+      await match({'old': three});
+      expect(await aliases(), ['new stableMbid']);
+    }, skip: !sqliteAvailable);
+
+    for (final (label, named) in [
+      ('a release id on two albums', ['new3', 'new4']),
+      ('a release id naming an album without them', ['new3']),
+    ]) {
+      test('$label keeps its own review', () async {
+        await saveServer();
+        await oldAlbum('old', three, mbid: 'rel');
+        for (final id in named) {
+          await target(id, const [], mbid: 'rel');
+        }
+        await target('new', three);
+
+        expect((await match({'old': three}))['old'], unorderedEquals(named));
+        expect(await aliases(), isEmpty);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a partial song relink keeps its own review', () async {
+      await saveServer();
+      await oldAlbum('old', three);
+      await target('other', const []);
+      await target('new', three);
+      await seedProvisionalAlbum('other', name: 'Other');
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'left',
+          title: 'Moved',
+          albumId: const Value('other'),
+        ),
+      ]);
+      final moved = (await database.libraryDao.getSongById('left'))!;
+
+      await EntityIdentityReconciler(database).reconcile(
+        serverId: 1,
+        generation: 1,
+        songAliases: const [],
+        provisionalSongs: [moved.copyWith(albumId: const Value('old'))],
+        newAlbumIds: const {'new'},
+        oldRecordings: {'old': three},
+      );
+      expect(await aliases(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    for (final (label, newMbid, newYear, expected) in [
+      ('the same release id', 'rel', 2011, 'new' as Object),
+      ('no release id and another year', null, 2011, const ['new']),
+      ('no release id and no year', null, null, 'new'),
+    ]) {
+      test('renamed with $label', () async {
+        await saveServer();
+        await seedProvisionalAlbum(
+          'old',
+          name: 'Old',
+          artistName: 'Artist',
+          songCount: 3,
+          year: 2001,
+          releaseMbid: 'rel',
+          starred: DateTime.utc(2026, 9, 5),
+        );
+        await target('new', three, mbid: newMbid, year: newYear);
+
+        expect(await match({'old': three}), {'old': expected});
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final (label, held, expected) in [
+      ('all of them claims the target', {...three}, const ['new'] as Object),
+      ('only some is no claim', {'r1'}, 'new'),
+    ]) {
+      test('a leaving album holding $label', () async {
+        await saveServer();
+        await oldAlbum('old', three);
+        await target('new', three);
+
+        expect(await match({'old': three}, leaving: {'twin': held}), {
+          'old': expected,
+        });
+      }, skip: !sqliteAvailable);
+    }
 
     test('two albums holding it are suggested', () async {
       await saveServer();
@@ -1452,12 +1592,14 @@ void main() {
       await saveServer();
 
       Future<int> reads(int albums) async {
+        final added = <String>{};
         final old = <String, List<String?>>{};
         for (var a = 0; a < albums; a++) {
           final songs = [for (var i = 0; i < 20; i++) '$albums-$a-$i'];
           await oldAlbum('old$albums-$a', songs);
           await target('new$albums-$a', songs);
           old['old$albums-$a'] = songs;
+          added.add('new$albums-$a');
         }
         counter.count = 0;
         await EntityIdentityReconciler(database).reconcile(
@@ -1465,9 +1607,18 @@ void main() {
           generation: 1,
           songAliases: const [],
           provisionalSongs: const [],
+          newAlbumIds: added,
           oldRecordings: old,
         );
-        return counter.count;
+        final read = counter.count;
+        final aliases = await database
+            .select(database.entityIdentityAliasTable)
+            .get();
+        expect(
+          aliases.where((row) => added.contains(row.newId)),
+          hasLength(albums),
+        );
+        return read;
       }
 
       final one = await reads(1);

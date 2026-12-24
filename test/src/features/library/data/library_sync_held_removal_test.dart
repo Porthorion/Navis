@@ -175,6 +175,30 @@ void main() {
         }, skip: !sqliteAvailable);
       }
 
+      test(
+        'a provisional one is counted like the approval removes it',
+        () async {
+          await drop(stillListed: true);
+          await database
+              .into(database.songsTable)
+              .insert(
+                SongsTableCompanion.insert(
+                  id: 'p0',
+                  title: 'Unowned',
+                  albumId: const Value('b0'),
+                  artistId: const Value('a0'),
+                  isProvisional: const Value(true),
+                ),
+              );
+
+          expectHeld(await run(await dialog()));
+          expect(await heldCount(), 10);
+          expect((await run(await dialog())).candidateStatus, isNull);
+          expect(await stored(), isNot(contains('p0')));
+        },
+        skip: !sqliteAvailable,
+      );
+
       test('a new one the dialog did not show holds again', () async {
         await drop(stillListed: true);
         final approval = await dialog();

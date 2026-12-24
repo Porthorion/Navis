@@ -3503,6 +3503,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         generation: catalogGeneration,
         afterId: afterId,
         limit: 500,
+        goneAlbumIds: staleAlbumIds,
       ),
       id: (row) => row.id,
     )) {
@@ -4293,6 +4294,21 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }, metrics);
     await _database.transaction(() async {
       final beforeCatalog = await _database.libraryDao.getCatalogCounts();
+      // Where a liked or rated album that left went can show in its songs'
+      // recording ids. Read before the upserts below: a song that keeps its id
+      // moves to its new album there.
+      final chosenAlbumIds = await _database.librarySyncDao.userChosenIds(
+        'album',
+        staleAlbumIds,
+        owner: null,
+        ownStateOnly: true,
+      );
+      final albumEvidence = EntityIdentityReconciler(_database);
+      final oldRecordings = await albumEvidence.recordingsOf(chosenAlbumIds);
+      final leavingRecordings = await albumEvidence.holdersOf(
+        staleAlbumIds,
+        oldRecordings,
+      );
       final candidateNewestRanks = await _database.librarySyncCandidateDao
           .getRecentlyAddedRanks(serverId: serverId, generation: generation);
       await _database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
@@ -4545,12 +4561,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // action), so a re-tag can carry that to the new id instead of losing it
       // with the row. A liked song alone does not keep its album: the song is
       // retained and reviewed on its own.
-      final chosenAlbumIds = await _database.librarySyncDao.userChosenIds(
-        'album',
-        staleAlbumIds,
-        owner: reviewOwner,
-        ownStateOnly: true,
-      );
       final preserved = await _database.libraryDao
           .preserveCachedLegacyRowsAsProvisional(
             staleArtistIds: staleArtistIds,
@@ -4564,14 +4574,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               ownStateOnly: true,
             ),
           );
-
-      // Where a liked or rated album that left went can show in its songs'
-      // recording ids, which go with the stale songs below.
-      final entityReconciler = EntityIdentityReconciler(
-        _database,
-        owner: reviewOwner,
-      );
-      final oldRecordings = await entityReconciler.recordingsOf(chosenAlbumIds);
 
       // Ids only: rows are re-read in chunks after the late identity pass.
       final retainedForReview = <String>[];
@@ -4647,20 +4649,25 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // and the retained song set is final, but before removable stale rows
       // are deleted: unresolved entities must still be reviewable from their
       // recorded metadata, and remapped entities delete their own rows.
-      final entityIdentitySummary = await entityReconciler.reconcile(
-        serverId: serverId,
-        generation: generation,
-        songAliases: <SongIdentityAlias>[
-          ...?identitySession?.summary.aliases,
-          ...?lateIdentitySession?.summary.aliases,
-        ],
-        provisionalSongs: <SongsTableData>[
-          ...provisionalSongs,
-          ...lateProvisionalSongs,
-        ],
-        newAlbumIds: newAlbumIds,
-        oldRecordings: oldRecordings,
-      );
+      final entityIdentitySummary =
+          await EntityIdentityReconciler(
+            _database,
+            owner: reviewOwner,
+          ).reconcile(
+            serverId: serverId,
+            generation: generation,
+            songAliases: <SongIdentityAlias>[
+              ...?identitySession?.summary.aliases,
+              ...?lateIdentitySession?.summary.aliases,
+            ],
+            provisionalSongs: <SongsTableData>[
+              ...provisionalSongs,
+              ...lateProvisionalSongs,
+            ],
+            newAlbumIds: newAlbumIds,
+            oldRecordings: oldRecordings,
+            leavingRecordings: leavingRecordings,
+          );
       // Every album that stood beside a held one is live again, so "new" is
       // reliable from here on: drop the marks of a library reset.
       await _database.customUpdate(
