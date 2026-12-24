@@ -4304,6 +4304,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       _libraryShortAlbumAnswersKey: null,
     }, metrics);
     await _database.transaction(() async {
+      // A library reset since the classification above dropped the rows it
+      // compared with (#1503): "unchanged" ones would never be stored.
+      if (await _holdDiscarded(serverId: serverId, generation: generation)) {
+        throw const SyncCancelledException();
+      }
       final beforeCatalog = await _database.libraryDao.getCatalogCounts();
       // Where a liked or rated album that left went can show in its songs'
       // recording ids. Read before the upserts below: a song that keeps its id

@@ -8735,6 +8735,11 @@ contract.
   an entry, so the next full catalog comparison can list it.
   Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
   the library.
+  It also drops any unfinished catalog comparison (`dropCandidates`): that was
+  made against the rows the reset deletes, so a resumed one would store nothing
+  it had classed as unchanged. A promotion that a reset overtook stops inside
+  its own transaction, and the required rebuild cancels and awaits a running
+  check before it resets (#1503).
   Clean-up spares a kept-for-later song, and a rated song with a review of
   its own or its album's or artist's. The reset also marks each open album
   review (`evidence_generation = -1`), because the albums that stood beside

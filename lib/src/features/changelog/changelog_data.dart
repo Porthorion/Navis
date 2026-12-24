@@ -212,6 +212,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Resetting the library cache while a library check was unfinished no longer leaves the library empty.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Unavailable Items no longer lists a song that is still in your '
         'library, and nothing chosen there can remove or unlike such a song.',
         type: ChangelogEntryType.fix,

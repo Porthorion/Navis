@@ -854,16 +854,22 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   Future<void> discardAllPendingSessionWork() async {
     await transaction(() async {
       await delete(librarySyncWorkTable).go();
-      await update(librarySyncStateTable).write(
-        const LibrarySyncStateTableCompanion(
-          candidateGeneration: Value(null),
-          candidateStatus: Value(null),
-          candidateStartedAt: Value(null),
-          candidateCarriedForwardCount: Value(0),
-        ),
-      );
+      await dropCandidates();
     });
   }
+
+  /// Forgets every unfinished catalog comparison: the next full check collects
+  /// afresh and clears what this one had staged.
+  Future<void> dropCandidates() => update(librarySyncStateTable).write(
+    const LibrarySyncStateTableCompanion(
+      candidateGeneration: Value(null),
+      candidateStatus: Value(null),
+      candidateStartedAt: Value(null),
+      candidateCarriedForwardCount: Value(0),
+      deletionCandidateFingerprint: Value(null),
+      deletionCandidateCount: Value(0),
+    ),
+  );
 
   /// The work row that keeps the ids of a held removal. Its status is none
   /// that is run, counted as pending or pruned.

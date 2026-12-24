@@ -3465,8 +3465,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         updates: {attachedDatabase.libraryRecoveryReviewTable},
         updateKind: UpdateKind.update,
       );
-      // An approval given before the reset covers only an identical set.
+      // An approval given before the reset covers only an identical set, and a
+      // comparison begun before it was made against rows that are gone (#1503).
       await attachedDatabase.librarySyncDao.clearHeldDeletionIds();
+      await attachedDatabase.librarySyncDao.dropCandidates();
     });
   }
 

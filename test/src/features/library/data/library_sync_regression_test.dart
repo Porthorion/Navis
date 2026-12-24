@@ -2964,4 +2964,111 @@ void main() {
       timeout: const Timeout(Duration(seconds: 90)),
     );
   });
+
+  // #1503: a reset drops the rows a half-done check compared with.
+  Future<(DriftLibrarySyncEngine, Future<void> Function())> syncedLibrary(
+    Set<String> Function() readProtectedSongIds,
+  ) async {
+    await session();
+    final albums = [
+      for (var i = 0; i < 32; i++)
+        Album(id: 'r$i', name: 'R$i', artistId: 'ar', songCount: 1),
+    ];
+    const artist = Artist(id: 'ar', name: 'Artist', albumCount: 32);
+    api.fastPathPages[0] = albums;
+    api.newestPages[0] = albums;
+    for (final album in albums) {
+      api.albumDetails[album.id] = album.copyWith(
+        songs: [Song(id: '${album.id}-s', title: 'S', albumId: album.id)],
+      );
+    }
+    api.artists.add(artist);
+    api.artistDetails['ar'] = artist.copyWith(albums: albums);
+    api.indexes = const Indexes(
+      indexes: [
+        IndexesIndex(artists: [artist]),
+      ],
+    );
+    final checked = serialDriftEngine(
+      api: api,
+      database: db,
+      repository: repo,
+      readProtectedSongIds: readProtectedSongIds,
+    );
+    Future<void> repair() async {
+      final state = await checked.executeSyncPlan(
+        syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+      );
+      expect(state.status, LibrarySyncStatus.succeeded);
+    }
+
+    await repair();
+    return (checked, repair);
+  }
+
+  Future<void> expectWholeLibrary() async {
+    expect(await db.libraryDao.getAllAlbums(), hasLength(32));
+    expect(await db.libraryDao.getAllSongs(), hasLength(32));
+  }
+
+  for (final where in ['collecting', 'classified']) {
+    test(
+      'a reset after a check stopped while $where keeps no half of it',
+      () async {
+        void Function()? stop;
+        final (checked, repair) = await syncedLibrary(() {
+          stop?.call();
+          return const {};
+        });
+        final Future<LibrarySyncState> interrupted;
+        if (where == 'classified') {
+          stop = checked.cancelSync;
+          interrupted = checked.executeSyncPlan(
+            syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+          );
+        } else {
+          final gate = api.albumGates['r20'] = Completer<void>();
+          api.calls.clear();
+          interrupted = checked.executeSyncPlan(
+            syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+          );
+          while (!api.calls.contains('getAlbum:r20')) {
+            await Future<void>.delayed(const Duration(milliseconds: 1));
+          }
+          checked.cancelSync();
+          gate.complete();
+        }
+        expect((await interrupted).status, LibrarySyncStatus.cancelled);
+        stop = null;
+        api.albumGates.clear();
+
+        await db.libraryDao.clearLibraryData();
+        api.calls.clear();
+        await repair();
+
+        await expectWholeLibrary();
+        expect(api.calls.where((c) => c.startsWith('getAlbum:')), isNotEmpty);
+      },
+    );
+  }
+
+  test('a reset while a check is being applied stops that check', () async {
+    Future<void> Function()? reset;
+    Future<void>? running;
+    final (checked, repair) = await syncedLibrary(() {
+      running ??= reset?.call();
+      return const {};
+    });
+    reset = db.libraryDao.clearLibraryData;
+
+    final state = await checked.executeSyncPlan(
+      syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+    );
+    await running;
+    expect(state.errorMessage, 'Sync cancelled.');
+    reset = null;
+
+    await repair();
+    await expectWholeLibrary();
+  });
 }
