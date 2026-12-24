@@ -84,7 +84,10 @@ extension _NavisAndroidAuto on NavisAudioHandler {
       case AutoMediaRoot.resumeQueue:
         // A newer command than a queue still coming: that one is dropped, as
         // Stop drops it. A listed queue is the one to resume, loading or not.
-        if (autoPlay && _incoming != null && _queueItems.isNotEmpty) {
+        // Nothing listed (a station): dropped too, unless a Clear is owed.
+        if (autoPlay &&
+            _incoming != null &&
+            (_queueItems.isNotEmpty || !_clearOwed)) {
           _userPlaybackIntent++;
           _invalidatePendingStartupSelection();
           _completeQueueLoad(_supersedeQueueWork());

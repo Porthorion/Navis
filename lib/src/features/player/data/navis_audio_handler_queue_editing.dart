@@ -266,6 +266,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
         at--;
       }
     }
+    if (items.isEmpty) return;
     at = at.clamp(0, items.length - 1);
     if (_restoredQueueIndex != null) {
       _restoredQueueIndex = at;

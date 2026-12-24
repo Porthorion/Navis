@@ -101,9 +101,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
   }
 
-  /// The new queue's lane job is submitted, or the queue is given up.
-  void _endIncomingReads() {
-    _incomingReads?.complete();
+  /// The new queue's lane job is submitted or the queue is given up; with
+  /// [sameQueue] false, another selection takes its place.
+  void _endIncomingReads({bool sameQueue = true}) {
+    _incomingReads?.complete(sameQueue);
     _incomingReads = null;
   }
 
@@ -2885,7 +2886,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         when modes != null &&
             ids.isNotEmpty &&
             _savingSelection &&
-            ids[start] == _loadingSongId) {
+            ids[start] == _canonicalSongId(_loadingSongId!)) {
       modes = (
         shuffled: modes.shuffled,
         originalOrder: modes.originalOrder,
@@ -2893,6 +2894,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
       );
     }
     final incoming = _IncomingQueue(over: _listedPlace, modes: modes);
+    // Not the same selection read again (modes pressed stay with that one).
+    if (!inPlayOrder) _endIncomingReads(sameQueue: false);
     _cancelCrossfade();
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = suppliedRows;
@@ -2913,7 +2916,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       pendingLogicalQueueSongIds: ids.length > 1 ? ids : null,
       incoming: incoming,
     );
-    if (ids.isNotEmpty) _incomingReads = Completer<void>();
+    if (ids.isNotEmpty) _incomingReads = Completer<bool>();
     return generation;
   }
 

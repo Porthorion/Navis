@@ -560,7 +560,8 @@ class NavisAudioHandler extends BaseAudioHandler
   int _incomingModeListings = 0;
 
   /// Open while a new queue's rows are read, before its lane job.
-  Completer<void>? _incomingReads;
+  /// False once another selection takes over.
+  Completer<bool>? _incomingReads;
 
   /// The start row of a listed new queue whose first song has not loaded: the
   /// queue is there, at 0:00, whatever the player still reports.
@@ -947,6 +948,7 @@ class NavisAudioHandler extends BaseAudioHandler
       // The song is not queued yet: edits and saves made meanwhile act on the
       // queue as it is, at the song it is on.
       final place = _listedPlace;
+      _endIncomingReads(sameQueue: false);
       _supersedeQueueWork(
         isLoading: true,
         loadingSongId: songId,
@@ -3624,7 +3626,8 @@ class NavisAudioHandler extends BaseAudioHandler
     await _ready;
     // An edit in the lane before that queue's job would find nothing listed.
     while (forIncoming && _incomingReads != null) {
-      await _incomingReads!.future;
+      // Pressed for a queue another one replaced: dropped with it.
+      if (!await _incomingReads!.future) return;
     }
     final enabled = shuffleMode == AudioServiceShuffleMode.all;
     _transportTrace.record(
@@ -3637,7 +3640,7 @@ class NavisAudioHandler extends BaseAudioHandler
       if (enabled == _shuffleEnabled) return;
       _cancelCrossfade();
       final entries = _logicalQueueEntries();
-      final current = _logicalCurrentIndex;
+      final current = _queueUnheld ? _listedIndex : _logicalCurrentIndex;
       if (entries.isEmpty || current == null) {
         // Nothing to reorder yet; a new queue sets its own mode.
         _shuffleEnabled = enabled;

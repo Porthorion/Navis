@@ -10980,6 +10980,29 @@ void main() {
               ids: ['song-6', 'song-7', 'song-8', 'song-0'],
               row: 1,
             ),
+            'removeQueueItemAt': (
+              start: 1,
+              edit: () => handler.removeQueueItemAt(0),
+              ids: ['song-6', 'song-8'],
+              row: 1,
+            ),
+            'insertQueueItem': (
+              start: 1,
+              edit: () => handler.insertQueueItem(
+                0,
+                const MediaItem(id: 'song-0', title: 'song-0'),
+              ),
+              ids: ['song-6', 'song-0', 'song-7', 'song-8'],
+              row: 2,
+            ),
+            'addQueueItem': (
+              start: 1,
+              edit: () => handler.addQueueItem(
+                const MediaItem(id: 'song-0', title: 'song-0'),
+              ),
+              ids: ['song-6', 'song-7', 'song-8', 'song-0'],
+              row: 1,
+            ),
             'keep current': (
               start: 1,
               edit: () => handler.retainCurrentSongAsQueue('song-7'),
@@ -10993,6 +11016,7 @@ void main() {
         int startIndex = 1,
         List<String> ids = three,
         bool remote = false,
+        bool keeps = false,
       }) async {
         final hung = <String>{};
         if (hang) {
@@ -11016,7 +11040,7 @@ void main() {
           // Every song: no failover lands, the queue stays unloaded.
           hung.addAll([for (var i = 0; i < 9; i++) 'song-$i']);
         } else {
-          await start(count: 9, remote: remote);
+          await start(count: 9, remote: remote, keeps: keeps);
           active().failLoadSongId = ids[startIndex];
         }
         await outcome(
@@ -11135,6 +11159,40 @@ void main() {
         await handler.removeAt(1);
         await expectEdited(hung, 1, ['song-6', 'song-8']);
       });
+
+      test('B1 Play after an edit, the player keeping the failed load\'s '
+          'songs', () async {
+        final hung = await failedListing(hang: false, keeps: true);
+        await handler.removeAt(0);
+        await expectEdited(hung, 0, ['song-7', 'song-8']);
+      });
+
+      test(
+        'B4 Resume Queue while a new queue resolves over a station',
+        () async {
+          await start(count: 9);
+          await handler.playRadioStream(
+            stationId: 'fixture',
+            stationName: 'Fixture',
+            streamUrl: 'https://radio.example.invalid/live',
+          );
+          await settle();
+          final release = gate.hold('song-6');
+          final work = outcome(
+            handler.replaceQueue(incoming, expandMatchFlows: false),
+          );
+          await gate.entries['song-6']!.future;
+          final resumed = handler.playFromMediaId(AutoMediaRoot.resumeQueue);
+          await pumpEventQueue();
+          release.complete();
+          await work;
+          await resumed;
+          await settle();
+          expect(handler.snapshot.queueSongIds, six);
+          expect(await saved(), six);
+          expect(active().audibleSongId, 'song-0');
+        },
+      );
 
       // B3: repeat pressed while the tapped song is being saved.
       for (final fails in [false, true]) {
@@ -11753,6 +11811,27 @@ void main() {
         });
       }
     }
+
+    test('B7 a shuffle press does not move to a newer queue', () async {
+      await start();
+      final library = await db.libraryDao.getSongsByIds(fresh);
+      final held = rows.gate = Completer<void>();
+      final entered = rows.entered = Completer<void>();
+      final first = outcome(h.replaceQueueWithData(library));
+      await entered.future;
+      final pressed = h.setShuffleMode(AudioServiceShuffleMode.all);
+      await pumpEventQueue();
+      final second = outcome(
+        h.replaceQueue(['song-1', 'song-2'], expandMatchFlows: false),
+      );
+      held.complete();
+      await first;
+      await second;
+      await pressed;
+      await wait();
+      expect(h.snapshot.queueSongIds, ['song-1', 'song-2']);
+      expect(h.playbackState.value.shuffleMode, AudioServiceShuffleMode.none);
+    });
 
     test('Play after stopping a hung far jump loads its row', () async {
       await start(count: 200);
