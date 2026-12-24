@@ -388,12 +388,13 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// Previous past the first song the player holds, or a near jump back).
   /// Permanently unavailable songs are dropped. Temporarily unavailable
   /// songs stay deferred with earlier history; only the suffix after them is
-  /// released. A failed insert puts the songs back in the head.
+  /// released. A song leaves the head only in the step that lists it.
   Future<void> _releaseHead({required int count, OperationToken? token}) async {
     if (_deferredHead.isEmpty || count <= 0) return;
     final take = count < _deferredHead.length ? count : _deferredHead.length;
     final start = _deferredHead.length - take;
     final entries = _deferredHead.sublist(start);
+    final headRevision = _deferredHead.structureRevision;
     final rows = await _rowsForDeferredEntries(entries);
     var retryThrough = -1;
     final (:prepared, :offsets) = await _prepareRowsConcurrently(
@@ -402,31 +403,40 @@ extension _NavisQueueWindow on NavisAudioHandler {
       onRetryLater: (index) => retryThrough = math.max(retryThrough, index),
     );
     token?.checkCancelled();
+    // Clear queue, or a restore outside the lane: nothing of these returns.
+    if (_deferredHead.structureRevision != headRevision) {
+      throw OperationCancelledException();
+    }
     final releaseFrom = retryThrough + 1;
     if (releaseFrom == entries.length) {
       throw const PlaybackSourceTemporarilyUnavailableException(
         'Played songs are not playable right now.',
       );
     }
-    final released = <_PreparedQueueItem>[
+    // The entry of each released song.
+    final releasedAt = <int>[
       for (var i = releaseFrom; i < entries.length; i++)
-        if (offsets[i] case final offset?) prepared[offset],
+        if (offsets[i] != null) i,
     ];
-    // Out of the head first: a timed-out insert reloads the materialised
-    // queue, which must not list these songs twice.
-    _deferredHead.removeRange(start + releaseFrom, _deferredHead.length);
+    final released = <_PreparedQueueItem>[
+      for (final i in releasedAt) prepared[offsets[i]!],
+    ];
+    // Out of the head in the step that lists them: saves made during the
+    // insert, and a timed-out one, find the whole queue.
+    void leaveHead(int from) =>
+        _deferredHead.removeRange(start + from, _deferredHead.length);
+
     var inserted = const <_PreparedQueueItem>[];
     if (released.isNotEmpty) {
-      try {
-        inserted = await _applyMaterialisedInsert(
-          released,
-          at: 0,
-          operation: 'release played songs',
-        );
-      } on Object {
-        _deferredHead.addAll(entries.skip(releaseFrom));
-        rethrow;
-      }
+      inserted = await _applyMaterialisedInsert(
+        released,
+        at: 0,
+        operation: 'release played songs',
+        // The first one takes the unavailable songs before it along.
+        onListed: (i) => leaveHead(i == 0 ? releaseFrom : releasedAt[i]),
+      );
+    } else {
+      leaveHead(releaseFrom);
     }
     final insertedIds = <_PreparedQueueItem>{...inserted};
     _reportDroppedSongs(<String>[

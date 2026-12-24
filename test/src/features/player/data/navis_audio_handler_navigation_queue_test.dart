@@ -13199,6 +13199,294 @@ void main() {
       });
     }
 
+    int headLength() =>
+        h.collectPlaybackDiagnostics()['deferredHeadLength']! as int;
+
+    /// List, disk and player hold the same [ids] (in any order, as a rolled
+    /// back shuffle leaves them) around one current song.
+    Future<void> expectWhole(List<String> ids) async {
+      await h.onTaskRemoved();
+      final listed = h.snapshot.queueSongIds;
+      expect(listed, unorderedEquals(ids));
+      expect(await diskIds(), listed);
+      final head = headLength();
+      final native = active().sourceIds;
+      expect(native, listed.skip(head).take(native.length).toList());
+      expect(listed[h.snapshot.currentIndex!], h.snapshot.currentSongId);
+      expect(active().index! + head, h.snapshot.currentIndex);
+      expect(await diskSong(), h.snapshot.currentSongId);
+    }
+
+    for (final count in [9, 70]) {
+      for (final at in ['removal 1', 'removal 2', 'the insert']) {
+        for (final fault in [
+          'a task removal',
+          'close',
+          'throws',
+          'hangs',
+          'hangs, then Next',
+          'hangs, then a tap',
+          'Next',
+          'Pause',
+          'Clear',
+          'a queue that does not resolve',
+          'a new queue',
+        ]) {
+          test('shuffle off of $count songs keeps them through $fault during '
+              '$at', () async {
+            await start(count: count);
+            final all = songs(count);
+            await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
+            await settleQueue(h);
+            await wait(400);
+            await h.setShuffleMode(AudioServiceShuffleMode.all);
+            // A song with songs before it in the old order.
+            await h.playFromIndex(
+              h.snapshot.queueSongIds.indexWhere(
+                (id) => int.parse(id.substring(5)) >= 6,
+                4,
+              ),
+            );
+            await wait(400);
+            final want = h.snapshot.currentSongId!;
+            final deck = active();
+            var held = Completer<void>();
+            var entered = Completer<void>();
+            void arm({required bool insert}) {
+              held = Completer<void>();
+              entered = Completer<void>();
+              if (insert) {
+                deck
+                  ..insertGate = held
+                  ..insertEntered = entered;
+              } else {
+                deck
+                  ..removeGate = held
+                  ..removeEntered = entered;
+              }
+            }
+
+            arm(insert: at == 'the insert');
+            final off = outcome(h.setShuffleMode(AudioServiceShuffleMode.none));
+            await entered.future.timeout(const Duration(seconds: 2));
+            if (at == 'removal 2') {
+              final first = held;
+              arm(insert: false);
+              first.complete();
+              await entered.future.timeout(const Duration(seconds: 2));
+            }
+
+            Future<void> expectSaved() async {
+              expect(await diskIds(), unorderedEquals(all));
+              expect(await diskSong(), want);
+            }
+
+            if (fault == 'close') {
+              final close = h.disposeHandler();
+              closed = true;
+              await wait(40);
+              held.complete();
+              await close;
+              await expectSaved();
+              return;
+            }
+            if (fault == 'a task removal') {
+              await h.onTaskRemoved();
+              await expectSaved();
+            }
+            if (fault == 'a queue that does not resolve') rows.failSong = true;
+            final command = outcome(switch (fault) {
+              'Next' || 'hangs, then Next' => h.skipToNext(),
+              'hangs, then a tap' => h.playFromIndex(0),
+              'Pause' => h.pause(),
+              'Clear' => h.clearQueue(),
+              'a queue that does not resolve' || 'a new queue' =>
+                h.replaceQueue(['song-8'], expandMatchFlows: false),
+              _ => Future<void>.value(),
+            });
+            if (fault == 'throws') {
+              held.completeError(StateError('native'));
+            } else if (!fault.startsWith('hangs')) {
+              await wait(30);
+              held.complete();
+            }
+            await off;
+            await command;
+            rows.failSong = false;
+            await wait(900);
+
+            if (fault == 'Clear') {
+              expect(h.snapshot.queueSongIds, isEmpty);
+              expect(await diskIds(), isEmpty);
+              expect(active().sourceIds, isEmpty);
+              return;
+            }
+            if (fault == 'a new queue') {
+              await expectOnly(['song-8']);
+              return;
+            }
+            await expectWhole(all);
+            final moved = fault.contains('Next') || fault.contains('tap');
+            if (!moved) expect(h.snapshot.currentSongId, want);
+            expect(h.snapshot.isLoading, isFalse);
+            expect(active().isPlaying, fault != 'Pause');
+            expect(
+              active().audibleSongId,
+              fault == 'Pause' ? null : h.snapshot.currentSongId,
+            );
+            if (fault == 'Next' || fault == 'Pause' || fault == 'throws') {
+              expect(h.snapshot.queueSongIds, all);
+            }
+          });
+        }
+      }
+    }
+
+    const releasing = NavisQueueWindow(
+      deferThreshold: 8,
+      ahead: 4,
+      page: 2,
+      lowWater: 2,
+      nearJump: 4,
+      behind: 2,
+      trimSlack: 0,
+    );
+
+    /// [ids] playing on row 8, the songs long played released from the player.
+    Future<void> releasePlayed(List<String> ids) async {
+      await h.replaceQueue(ids, expandMatchFlows: false);
+      await settleQueue(h);
+      await h.playFromIndex(3);
+      await wait(300);
+      await h.playFromIndex(8);
+      await wait(600);
+      expect(headLength(), greaterThanOrEqualTo(3));
+    }
+
+    // The batch insert fails and the songs go in one by one.
+    for (final by in ['shuffle off', 'Previous past the head']) {
+      for (final fault in [
+        'a task removal',
+        'close',
+        'throws',
+        'hangs',
+        'hangs, then Next',
+      ]) {
+        test('released songs inserted one by one by $by stay whole when the '
+            'second $fault', () async {
+          final previous = by != 'shuffle off';
+          final all = songs(previous ? 20 : 9);
+          await start(
+            count: all.length,
+            deck: _ScriptedInsertPlayer.new,
+            window: previous ? releasing : null,
+          );
+          addTearDown(_ScriptedInsertPlayer.script.clear);
+          if (previous) {
+            await releasePlayed(all);
+          } else {
+            await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
+            await settleQueue(h);
+            await wait(400);
+            await h.setShuffleMode(AudioServiceShuffleMode.all);
+            await h.playFromIndex(
+              h.snapshot.queueSongIds.indexWhere(
+                (id) => int.parse(id.substring(5)) >= 6,
+                4,
+              ),
+            );
+            await wait(400);
+          }
+          final head = headLength();
+          final held = Completer<void>();
+          final entered = Completer<void>();
+          _ScriptedInsertPlayer.script.addAll([
+            () async => throw StateError('batch'),
+            () async {},
+            () {
+              entered.complete();
+              return held.future;
+            },
+          ]);
+          final command = outcome(
+            previous
+                ? h.playFromIndex(head - 1)
+                : h.setShuffleMode(AudioServiceShuffleMode.none),
+          );
+          await entered.future.timeout(const Duration(seconds: 2));
+          await h.onTaskRemoved();
+          expect(await diskIds(), all, reason: 'during the second single');
+          if (fault == 'close') {
+            final close = h.disposeHandler();
+            closed = true;
+            await wait(40);
+            held.complete();
+            await close;
+            expect(await diskIds(), all);
+            return;
+          }
+          var next = Future<Object?>.value();
+          if (fault == 'hangs, then Next') next = outcome(h.skipToNext());
+          if (fault == 'throws') held.completeError(StateError('single'));
+          if (fault == 'a task removal') held.complete();
+          await command;
+          await next;
+          await wait(900);
+
+          final listed = h.snapshot.queueSongIds;
+          if (fault == 'throws') {
+            // That one song is skipped; the others keep their order.
+            expect(listed, hasLength(all.length - 1));
+            await expectWhole(listed);
+            if (previous) expect(listed, [...all]..remove('song-${head - 2}'));
+          } else {
+            await expectWhole(all);
+            if (fault == 'a task removal') expect(listed, all);
+          }
+        });
+      }
+    }
+
+    for (final then in ['Clear', 'a new queue']) {
+      for (final ends in ['returns', 'fails']) {
+        test('$then while a release of played songs $ends stays', () async {
+          await start(
+            count: 20,
+            deck: _ScriptedInsertPlayer.new,
+            window: releasing,
+          );
+          addTearDown(_ScriptedInsertPlayer.script.clear);
+          await releasePlayed(songs(20));
+          final held = Completer<void>();
+          final entered = Completer<void>();
+          _ScriptedInsertPlayer.script.add(() {
+            entered.complete();
+            return held.future;
+          });
+          final previous = outcome(h.playFromIndex(headLength() - 1));
+          await entered.future.timeout(const Duration(seconds: 2));
+          final command = outcome(
+            then == 'Clear'
+                ? h.clearQueue()
+                : h.replaceQueue(['song-18'], expandMatchFlows: false),
+          );
+          await wait(30);
+          ends == 'returns'
+              ? held.complete()
+              : held.completeError(StateError('batch'));
+          await previous;
+          await command;
+          await wait(900);
+
+          if (then == 'a new queue') return expectOnly(['song-18']);
+          await h.onTaskRemoved();
+          expect(h.snapshot.queueSongIds, isEmpty);
+          expect(await diskIds(), isEmpty);
+          expect(active().sourceIds, isEmpty);
+        });
+      }
+    }
+
     for (final how in ['a failed save', 'a queue that does not resolve']) {
       test('the row moved by a tap overtaken by $how is saved', () async {
         await start();

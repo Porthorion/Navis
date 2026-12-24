@@ -78,6 +78,10 @@ extension _NavisQueueEditing on NavisAudioHandler {
     required String operation,
     // The repair mirrors its twin itself, after the Dart queue is final.
     bool mirrorDeck = true,
+    // Runs in the same step as prepared[from] and every song after it are
+    // listed, or skipped as failed. With it the one-by-one fallback goes last
+    // song first, so what is listed stays in order behind what is not yet.
+    void Function(int from)? onListed,
   }) async {
     final inactiveDeck = _crossfadePlayer;
     final deckInSync =
@@ -114,6 +118,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final inserted = <_PreparedQueueItem>[];
     try {
       await apply(at, prepared);
+      onListed?.call(0);
       _queueItems.insertAll(at, prepared.map((item) => item.mediaItem));
       inserted.addAll(prepared);
     } on PlaybackLoadTimeoutException {
@@ -125,19 +130,27 @@ extension _NavisQueueEditing on NavisAudioHandler {
         '$operation failed for ${prepared.length} songs; inserting them one '
         'by one. $error',
       );
+      final backwards = onListed != null;
       var index = at;
-      for (final item in prepared) {
+      for (var n = 0; n < prepared.length; n++) {
+        final i = backwards ? prepared.length - 1 - n : n;
+        final item = prepared[i];
+        var failed = false;
         try {
           await apply(index, <_PreparedQueueItem>[item]);
         } on PlaybackLoadTimeoutException {
           rethrow;
-        } on Object {
+        } on Object catch (error) {
+          // Cancelled is not a failed song: it must not leave its caller.
+          if (backwards && error is OperationCancelledException) rethrow;
           _lastFailedSongId = item.song.id;
-          continue;
+          failed = true;
         }
+        onListed?.call(i);
+        if (failed) continue;
         _queueItems.insert(index, item.mediaItem);
-        inserted.add(item);
-        index++;
+        inserted.insert(backwards ? 0 : inserted.length, item);
+        if (!backwards) index++;
       }
     }
     // Register before the (bounded) deck mirror: the native insert is final.

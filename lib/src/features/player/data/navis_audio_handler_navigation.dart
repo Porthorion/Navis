@@ -744,8 +744,8 @@ extension _NavisNavigation on NavisAudioHandler {
 
   /// Puts the logical queue into [order] (every queued song, the current one
   /// at logical index [newCurrent]) without interrupting the current song,
-  /// now at logical index [current]. The Dart queue changes first and each
-  /// native call follows, so a timed-out call reloads the new order. The
+  /// now at logical index [current]. The Dart queue holds every song at each
+  /// step, and each native call follows it. The
   /// usual window is materialised around the current song; for a long queue
   /// older songs wait in the deferred head and later ones in the tail.
   Future<bool> _rearrangeQueue(
@@ -773,7 +773,6 @@ extension _NavisNavigation on NavisAudioHandler {
       missing: const <String>[],
     );
     try {
-      final generation = _activeLoadGeneration;
       final materialisedCurrent = current - _deferredHead.length;
       final before = order.sublist(0, newCurrent);
       final logicalIds = _logicalQueueIds;
@@ -781,52 +780,26 @@ extension _NavisNavigation on NavisAudioHandler {
           newCurrent == current &&
           Iterable<int>.generate(current)
               .every((i) => logicalIds[i] == before[i].id);
-      // Everything after the current song leaves the player and waits in the
-      // tail in its new order.
-      final end = _queueItems.length;
-      _queueItems.removeRange(materialisedCurrent + 1, end);
-      _deferredTail
-        ..clear()
-        ..addAll(order.sublist(newCurrent + 1));
-      if (materialisedCurrent + 1 < end) {
-        await _removeQueueSourceRange(
-          materialisedCurrent + 1,
-          end,
-          generation: generation,
-          operation: 'shuffle order upcoming',
-        );
-      }
+      // All but the current song (and a history that stays) leaves the player
+      // and waits in the deferred head and tail in its new order.
+      await _cutPlayerTo(
+        keepHistory ? 0 : materialisedCurrent,
+        materialisedCurrent + 1,
+        head: keepHistory ? List.of(_deferredHead) : before,
+        tail: order.sublist(newCurrent + 1),
+        token: token,
+        context: 'shuffle order',
+      );
       if (!keepHistory) {
-        final keep = _shouldDeferTail(order.length)
-            ? math.min(before.length, _queueWindow.behind)
-            : before.length;
-        _queueItems.removeRange(0, materialisedCurrent);
-        _deferredHead
-          ..clear()
-          ..addAll(before.sublist(0, before.length - keep));
-        if (materialisedCurrent > 0) {
-          await _removeQueueSourceRange(
-            0,
-            materialisedCurrent,
-            generation: generation,
-            operation: 'shuffle order history',
+        try {
+          await _releaseHead(
+            count: _shouldDeferTail(order.length)
+                ? _queueWindow.behind
+                : before.length,
+            token: token,
           );
-        }
-        final materialise = before.sublist(before.length - keep);
-        if (materialise.isNotEmpty) {
-          final rows = await _rowsForDeferredEntries(materialise);
-          final (:prepared, :offsets) = await _prepareRowsConcurrently(rows);
-          _reportDroppedSongs(<String>[
-            for (var i = 0; i < materialise.length; i++)
-              if (offsets[i] == null) materialise[i].id,
-          ], QueueDropReason.rebuild);
-          if (prepared.isNotEmpty) {
-            await _applyMaterialisedInsert(
-              prepared,
-              at: 0,
-              operation: 'shuffle order history insert',
-            );
-          }
+        } on PlaybackSourceTemporarilyUnavailableException {
+          // Unplayable-for-now songs stay deferred; Previous retries later.
         }
       }
       final total =
