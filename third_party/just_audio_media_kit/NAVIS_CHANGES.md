@@ -69,3 +69,6 @@ goes out first) and keeps the buffered position. It resets both, as before,
 while the media is opening, when mpv has no `time-pos`, and once media_kit
 reports the queue completed (removing the playing last row announces the new
 index while mpv still holds the removed file).
+Removing a range that holds the playing row resets both before the range's
+event: media_kit keeps the row index, or moves it while mpv still answers for
+the removed file.
