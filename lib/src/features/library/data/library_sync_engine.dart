@@ -3944,11 +3944,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       owner: owner,
     );
     var listed = 0;
+    // The server may still have a song of an album that was not read.
+    final unread = (await _database.librarySyncCandidateDao.getPendingAlbumIds(
+      serverId: serverId,
+      generation: generation,
+    )).toSet();
     for (final old in await _database.libraryDao.getSongsByIds(chosen)) {
-      // A row still waiting for its rebuild is not known to be gone.
+      // Nor is a row still waiting for its rebuild known to be gone.
       final gone =
           old.serverDeletedAt != null ||
           (old.isProvisional &&
+              !unread.contains(old.albumId) &&
               old.catalogAvailability !=
                   CatalogAvailability.pendingRebuild.name);
       if (!gone || listedByServer.contains(old.id)) {
@@ -4617,15 +4623,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           evidenceGeneration: generation,
         );
       }
-      // After retention, so a song that is gone is told from one still
-      // waiting, and after the batch above, whose plain entry this replaces.
-      metrics.ambiguousMatchCount += await _listAmbiguousSongs(
-        ambiguousSongs,
-        serverId: serverId,
-        generation: generation,
-        owner: reviewOwner,
-        listedByServer: metrics.listedSongIds,
-      );
 
       // Album/artist relinking runs after rows are preserved as provisional
       // and the retained song set is final, but before removable stale rows
@@ -4683,6 +4680,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         serverId: serverId,
         generation: generation,
         owner: reviewOwner,
+      );
+      // After retention, so a song that is gone is told from one still
+      // waiting, and after the prune, so every entry counted stays listed.
+      metrics.ambiguousMatchCount += await _listAmbiguousSongs(
+        ambiguousSongs,
+        serverId: serverId,
+        generation: generation,
+        owner: reviewOwner,
+        listedByServer: metrics.listedSongIds,
       );
 
       final afterCatalog = await _database.libraryDao.getCatalogCounts();

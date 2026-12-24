@@ -10628,8 +10628,9 @@ contract.
   replacements are live library songs: an `ambiguousMatch` is recorded under
   each chosen old copy with the songs it could be (at most 25), never under the
   live song (#1502, #1527). It is recorded after stale retention, so a copy
-  still `pendingRebuild` (its album was not read) or listed by this run's
-  search gets none. Sync settings counts the entries the check recorded this
+  still `pendingRebuild`, of an album this check did not read, or listed by
+  this run's search gets none; the screen also refuses to move a
+  `pendingRebuild` song. Sync settings counts the entries the check recorded this
   way and left pending. Every run drops song entries whose song is live
   (older builds wrote such ones). The screen offers and applies only live
   songs (Find match excludes provisional rows before its limit), and never

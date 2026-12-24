@@ -12,6 +12,7 @@ import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -909,6 +910,16 @@ class _ReviewCard extends ConsumerWidget {
     return song != null && !song.isProvisional && song.serverDeletedAt == null;
   }
 
+  /// A live song, or one a library reset has yet to reconfirm, stays put.
+  Future<bool> _mayBeThere(NavisDatabase database, String id) async {
+    final song = await database.libraryDao.getSongById(id);
+    return song != null &&
+        song.serverDeletedAt == null &&
+        (!song.isProvisional ||
+            song.catalogAvailability ==
+                CatalogAvailability.pendingRebuild.name);
+  }
+
   Future<T?> _pickFromCandidates<T>(
     BuildContext context,
     List<T> candidates,
@@ -1002,10 +1013,11 @@ class _ReviewCard extends ConsumerWidget {
       'artist' =>
         (await database.libraryDao.getArtistById(newId))?.isProvisional ==
             false,
-      // A live song is never moved away: older builds listed some.
+      // A song the server may have is never moved away: older builds listed
+      // some.
       _ =>
         await _isLiveSong(database, newId) &&
-            !await _isLiveSong(database, entry.oldId),
+            !await _mayBeThere(database, entry.oldId),
     };
     if (!replacementExists) {
       if (context.mounted) {

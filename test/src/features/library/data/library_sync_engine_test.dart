@@ -5560,6 +5560,22 @@ void main() {
           expect(await ambiguous(), isEmpty);
         });
 
+        test('a liked song in an unread album has no entry', () async {
+          await seedSongs([s2]);
+          offer([
+            of('a', [song('n1', 'a', mbid: 'm'), song('n2', 'a', mbid: 'm')]),
+            of('z', [song('x', 'z', liked: true, mbid: 'm')]),
+            other,
+          ]);
+          api.albumErrors['z'] = const SubsonicConnectionException('down');
+          await engine.syncStarredContent();
+          expect((await row('x'))!.isProvisional, isTrue);
+          final state = await run(fullRepair);
+          expect(state.catalogPublishedThisRun, isTrue);
+          expect((await row('x'))!.isProvisional, isTrue);
+          expect(await ambiguous(), isEmpty);
+        });
+
         test('a liked-list song sharing a recording with a library song gives '
             'the library song no entry (#1502)', () async {
           await seedSongs([song('l', 'a', mbid: 'm'), s2]);

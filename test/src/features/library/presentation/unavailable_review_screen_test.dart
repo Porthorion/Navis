@@ -350,6 +350,40 @@ void main() {
     await _tearDown(tester);
   }, skip: !sqliteAvailable);
 
+  testWidgets('a song waiting for its rebuild is not moved', (tester) async {
+    final (database, serverId) = await _seedServer();
+    await _song(database, 'other', 'Other');
+    await database.libraryDao.upsertProvisionalSongs([
+      SongsTableCompanion.insert(id: 'waiting', title: 'Waiting'),
+    ]);
+    await database.customStatement(
+      "UPDATE songs SET catalog_availability = 'pendingRebuild' "
+      "WHERE id = 'waiting'",
+    );
+    await database.librarySyncDao.recordRecoveryReview(
+      serverId: serverId,
+      entityType: 'song',
+      oldId: 'waiting',
+      savedTitle: 'Other',
+      reason: 'missingFromCatalog',
+    );
+    final notices = AppNoticeController();
+    await _pumpScreen(tester, database, serverId, notices: notices);
+    await tester.tap(find.text('Find Match'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ListTile).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Relink'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(notices.notice?.message, contains('no longer current'));
+    expect(await database.libraryDao.getSongById('waiting'), isNotNull);
+    expect(await pendingRecoveryReviews(database, serverId), hasLength(1));
+    await tester.pump(const Duration(seconds: 5));
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
+
   testWidgets('a stale replacement is rejected at apply time', (tester) async {
     final database = createTestDatabase();
     addTearDown(database.close);
