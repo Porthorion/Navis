@@ -11432,6 +11432,8 @@ void main() {
     late _FailingRowsDao rows;
     late GatedSourceResolver gate;
     late bool closed;
+    // Up to this many songs the player holds the whole queue.
+    late int loadedWhole;
 
     ControllableAudioPlayer active() =>
         h.debugActivePlayer as ControllableAudioPlayer;
@@ -11450,6 +11452,8 @@ void main() {
       NavisQueueWindow? window,
     }) async {
       closed = false;
+      // A recovery loads the current song and [NavisQueueWindow.ahead] more.
+      loadedWhole = (window?.ahead ?? (count < 200 ? 32 : 4)) + 1;
       final directory = await Directory.systemTemp.createTemp('navis-saves-');
       (h, _, db) = await createHandler(
         directory,
@@ -11495,6 +11499,7 @@ void main() {
     /// The whole library restored from disk on [row] and not yet loaded.
     Future<void> restart({int count = 9, int row = 3}) async {
       closed = false;
+      loadedWhole = const NavisQueueWindow().ahead + 1;
       final directory = await Directory.systemTemp.createTemp('navis-saves-');
       (h, _, db) = await createHandler(
         directory,
@@ -13204,6 +13209,8 @@ void main() {
 
     /// List, disk and player hold the same [ids] (in any order, as a rolled
     /// back shuffle leaves them) around one current song.
+    /// Of a queue short enough to be loaded whole, the player holds everything
+    /// after the deferred head: the songs a cut took out came back.
     Future<void> expectWhole(List<String> ids) async {
       await h.onTaskRemoved();
       final listed = h.snapshot.queueSongIds;
@@ -13211,7 +13218,13 @@ void main() {
       expect(await diskIds(), listed);
       final head = headLength();
       final native = active().sourceIds;
-      expect(native, listed.skip(head).take(native.length).toList());
+      final held = listed.skip(head);
+      expect(
+        native,
+        listed.length <= loadedWhole
+            ? held.toList()
+            : held.take(native.length).toList(),
+      );
       expect(listed[h.snapshot.currentIndex!], h.snapshot.currentSongId);
       expect(active().index! + head, h.snapshot.currentIndex);
       expect(await diskSong(), h.snapshot.currentSongId);
@@ -13521,6 +13534,10 @@ void main() {
         await expectWhole(cut == 'Keep Current' ? [want] : songs(9));
         expect(h.snapshot.currentSongId, want);
         expect(active().audibleSongId, want);
+        // The recovery loaded the kept song once: no old row cut it again.
+        if (cut == 'Keep Current') {
+          expect(active().setAudioSourcesCounts, [1]);
+        }
       });
     }
 
@@ -14018,6 +14035,51 @@ void main() {
       await h.play();
       await wait();
       expect(active().audibleSongId, 'song-6');
+    });
+
+    test('Clear while played songs are prepared for release stays', () async {
+      await start(count: 20, window: releasing);
+      await releasePlayed(songs(20));
+      final row = headLength() - 1;
+      final held = gate.release = Completer<void>();
+      final entered = gate.entered = Completer<void>();
+      gate.blockedSongId = 'song-$row';
+      final previous = outcome(h.playFromIndex(row));
+      await entered.future.timeout(const Duration(seconds: 2));
+      final clear = outcome(h.clearQueue());
+      await wait(30);
+      held.complete();
+      await previous;
+      await clear;
+      await wait(900);
+
+      await h.onTaskRemoved();
+      expect(h.snapshot.queueSongIds, isEmpty);
+      expect(await diskIds(), isEmpty);
+      expect(active().sourceIds, isEmpty);
+    });
+
+    test('shuffle off names the current song while the player still reports '
+        'the old row', () async {
+      const lag = 1500;
+      await start(deck: () => _LagIndexPlayer(lag));
+      await h.replaceQueue(songs(9), startIndex: 3, expandMatchFlows: false);
+      await settleQueue(h);
+      await h.setShuffleMode(AudioServiceShuffleMode.all);
+      await h.playFromIndex(
+        h.snapshot.queueSongIds.indexWhere(
+          (id) => int.parse(id.substring(5)) >= 6,
+          4,
+        ),
+      );
+      await wait(lag + 200);
+      final want = h.snapshot.currentSongId!;
+
+      await h.setShuffleMode(AudioServiceShuffleMode.none);
+
+      expect(h.snapshot.queueSongIds, songs(9));
+      expect(h.snapshot.currentSongId, want);
+      expect(h.snapshot.queueSongIds[h.snapshot.currentIndex!], want);
     });
   });
 }

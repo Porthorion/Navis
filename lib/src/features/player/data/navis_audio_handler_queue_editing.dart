@@ -487,9 +487,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     _emitSnapshot();
     try {
       await _syncNativeLoopMode();
-      // A removal that hung on the second deck rebuilt both players on the
-      // final list: the old rows must not cut that one again.
-      if (to < length && !_sequenceMatchesQueue(_player)) {
+      if (to < length) {
         await _removeQueueSourceRange(
           to,
           length,
@@ -497,6 +495,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
           operation: '$context remove after',
         );
       }
+      // A removal that hung on the second deck rebuilt both players on the
+      // final list: the old rows must not cut that one again.
       if (from > 0 && !_sequenceMatchesQueue(_player)) {
         await _removeQueueSourceRange(
           0,
