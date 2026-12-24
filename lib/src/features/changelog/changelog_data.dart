@@ -199,10 +199,16 @@ enum ChangelogHighlightIcon {
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.6',
-    summary: 'Steadier volume with ReplayGain, and Pause is kept while a radio station starts.',
+    summary:
+        'Steadier volume with ReplayGain, Pause is kept while a radio station '
+        'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On servers that do not say when they last scanned, Check for updates now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

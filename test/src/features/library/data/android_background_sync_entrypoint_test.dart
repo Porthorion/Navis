@@ -25,6 +25,7 @@ import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
+import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/test_database.dart';
 
 class _WorkerCredentialStore implements SecureCredentialStore {
@@ -906,7 +907,11 @@ void main() {
               'albumList2': <String, Object?>{},
               'starred2': <String, Object?>{},
               'playlists': <String, Object?>{},
-              'scanStatus': {'scanning': false, 'count': 0},
+              'scanStatus': {
+                'scanning': false,
+                'count': 0,
+                'lastScan': '2026-01-02T00:00:00.000Z',
+              },
             },
           }),
         );
@@ -927,6 +932,7 @@ void main() {
         ),
       );
       final server = (await database.serverDao.getActiveServer())!;
+      await serveReconciledScan(database, server.id, const []);
       await database.librarySyncDao.writeState(
         LibrarySyncStateTableCompanion(
           serverId: Value(server.id),

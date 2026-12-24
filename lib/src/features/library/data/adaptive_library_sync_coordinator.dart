@@ -1865,7 +1865,28 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     if (!scanSnapshotWorkDue(work: existing, now: now, manual: manual)) {
       return;
     }
-    await _executor.observeServerScan(serverId);
+    final read = await _executor.observeServerScan(serverId);
+    // Servers without a scan time only.
+    if (read != TokenlessScan.none) {
+      // The user's retry of a failed walk stays incremental until the backoff
+      // ends: a walk that keeps failing would hide new albums.
+      if (existing?.status == 'failed' &&
+          existing!.notBefore?.isAfter(now) == true) {
+        return;
+      }
+      final repair = await _database.librarySyncDao.getWork(
+        serverId: serverId,
+        kind: LibrarySyncPlanKind.fullRepair.name,
+      );
+      // A Repair that a scan deferred also completes its row, but leaves its
+      // candidate collecting: nothing was published, so it does not count.
+      if (!manual &&
+          persisted.candidateStatus != 'collecting' &&
+          repair?.status == 'completed' &&
+          !scanSnapshotAttemptStale(repair!, now)) {
+        return;
+      }
+    }
     final observation = await _database.librarySyncDao.getScanObservation(
       serverId,
     );
@@ -1874,20 +1895,26 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       work: existing,
       now: now,
       manual: manual,
+      // Without a scan status a running scan cannot be seen, so that server
+      // gets the snapshot only when the user asks.
+      tokenless:
+          read == TokenlessScan.idle ||
+          (manual && read == TokenlessScan.unsupported),
     )) {
       return;
     }
     // Not _enqueueCatalogFollowUp: that clears the retry backoff, which an
-    // automatic pass must leave alone. The scan token is the evidence version.
-    // Evidence merging keeps the previous checkpoint, so an automatic pass
-    // overwrites a stale manual provenance instead of inheriting it.
+    // automatic pass must leave alone. The scan token is the evidence version;
+    // a server that stops sending it keeps the stored one, since a changed
+    // value releases the backoff. Evidence merging keeps the previous
+    // checkpoint, so an automatic pass overwrites a stale manual provenance instead of inheriting it.
     await _database.librarySyncDao.enqueueWork(
       serverId: serverId,
       kind: LibrarySyncPlanKind.catalogSnapshot.name,
       // Above a manual delta (60), which an older leftover row would win by
       // creation order; below repair (80) and interaction work (100).
       priority: 70,
-      evidenceVersion: observation!.observedToken,
+      evidenceVersion: observation?.observedToken ?? 'tokenless',
       reactivateTerminal: true,
       releaseCooldown: manual,
       checkpointJson: _workCheckpoint(request) ?? '{"intent":null}',
@@ -2149,8 +2176,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     );
   }
 
-  /// The server's consecutive scan-churn deferrals, which the engine records
-  /// next to its other verification evidence; it paces the retry backoff.
+  /// The server's consecutive scan-churn or waiting-for-idle deferrals (the
+  /// longer streak), which the engine records next to its other verification
+  /// evidence; it paces the retry backoff.
   Future<int> _scanDeferralStreak(int serverId) async {
     try {
       final config = await (_database.select(
@@ -2158,8 +2186,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       )..where((row) => row.id.equals(serverId))).getSingleOrNull();
       final root = jsonDecode(config?.capabilities ?? '');
       final navis = root is Map ? root['navis'] : null;
-      final value = navis is Map ? navis['libraryScanDeferralStreak'] : null;
-      return int.tryParse('${value ?? ''}') ?? 1;
+      int streak(String key) =>
+          int.tryParse('${(navis is Map ? navis[key] : null) ?? ''}') ?? 0;
+      final longest = max(
+        streak('libraryScanDeferralStreak'),
+        streak('libraryScanNotIdleStreak'),
+      );
+      return longest == 0 ? 1 : longest;
     } on FormatException {
       return 1;
     }
