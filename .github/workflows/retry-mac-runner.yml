@@ -30,7 +30,7 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
         run: |
           # `ci` only sums up the others, so its own failure does not count.
           verdict="$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
@@ -40,7 +40,7 @@ jobs:
             else "other" end')"
           echo "attempt $ATTEMPT: $verdict"
           [ "$verdict" = "no runner" ] || exit 0
-          # A rerun of an old commit would cancel the newer run on its branch.
-          head="$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)" || head=
-          if [ "$head" != "$SHA" ]; then echo "$BRANCH has moved on"; exit 0; fi
+          # Rerunning an older run would cancel the newer one on its branch.
+          newest="$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" -f branch="$BRANCH" -f event="$EVENT" -f per_page=1 --jq '.workflow_runs[0].id')"
+          if [ "$newest" != "$RUN" ]; then echo "$BRANCH has a newer run"; exit 0; fi
           gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
