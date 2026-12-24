@@ -13599,6 +13599,118 @@ void main() {
       }
     }
 
+    for (final turn in ['turning shuffle on', 'the next shuffle pass']) {
+      for (final at in ['a removal', 'the insert']) {
+        for (final fault in [
+          'a task removal',
+          'close',
+          'throws',
+          'hangs',
+          'hangs, then Next',
+        ]) {
+          test(
+            '$turn of 70 songs keeps them through $fault during $at',
+            () async {
+              await start(count: 70);
+              final all = songs(70);
+              final pass = turn == 'the next shuffle pass';
+              await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
+              await settleQueue(h);
+              await wait(400);
+              if (pass) {
+                await h.setRepeatMode(AudioServiceRepeatMode.all);
+                await h.setShuffleMode(AudioServiceShuffleMode.all);
+                await h.playFromIndex(69);
+                await wait(600);
+              }
+              final deck = active();
+              final held = Completer<void>();
+              final entered = Completer<void>();
+              if (at == 'the insert') {
+                deck
+                  ..insertGate = held
+                  ..insertEntered = entered
+                  ..appendGate = held
+                  ..appendEntered = entered;
+              } else {
+                deck
+                  ..removeGate = held
+                  ..removeEntered = entered;
+              }
+              final change = outcome(
+                pass
+                    ? h.skipToNext()
+                    : h.setShuffleMode(AudioServiceShuffleMode.all),
+              );
+              await entered.future.timeout(const Duration(seconds: 2));
+              if (fault == 'close') {
+                final close = h.disposeHandler();
+                closed = true;
+                await wait(40);
+                held.complete();
+                await close;
+                expect(await diskIds(), unorderedEquals(all));
+                return;
+              }
+              if (fault == 'a task removal') {
+                await h.onTaskRemoved();
+                expect(await diskIds(), unorderedEquals(all));
+                held.complete();
+              }
+              if (fault == 'throws') held.completeError(StateError('native'));
+              final next = fault == 'hangs, then Next'
+                  ? outcome(h.skipToNext())
+                  : Future<Object?>.value();
+              await change;
+              await next;
+              await wait(900);
+              await expectWhole(all);
+            },
+          );
+        }
+      }
+    }
+
+    test(
+      'shuffle off with an earlier song offline keeps it, in order',
+      () async {
+        await start();
+        final all = songs(9);
+        await h.replaceQueue(all, startIndex: 3, expandMatchFlows: false);
+        await settleQueue(h);
+        await wait(400);
+        await h.setShuffleMode(AudioServiceShuffleMode.all);
+        await h.playFromIndex(
+          h.snapshot.queueSongIds.indexWhere(
+            (id) => int.parse(id.substring(5)) >= 6,
+            4,
+          ),
+        );
+        await wait(400);
+        final want = h.snapshot.currentSongId!;
+        gate
+          ..blockedSongId = 'song-2'
+          ..release = (Completer<void>()
+            ..future.ignore()
+            ..completeError(
+              const PlaybackSourceTemporarilyUnavailableException('offline'),
+            ));
+        await h.setShuffleMode(AudioServiceShuffleMode.none);
+        await wait(600);
+
+        await expectWhole(all);
+        expect(h.snapshot.queueSongIds, all);
+        expect(h.snapshot.currentSongId, want);
+        expect(headLength(), greaterThanOrEqualTo(3));
+        // Online again, Previous reaches it.
+        gate.blockedSongId = null;
+        await h.playFromIndex(2);
+        await wait(600);
+        expect(active().audibleSongId, 'song-2');
+        await expectWhole(all);
+      },
+    );
+
     for (final how in ['a failed save', 'a queue that does not resolve']) {
       test('the row moved by a tap overtaken by $how is saved', () async {
         await start();
