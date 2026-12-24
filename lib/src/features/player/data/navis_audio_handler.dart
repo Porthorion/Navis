@@ -550,6 +550,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The queue was cleared, but the player and the saved queue may still hold
   /// it: a newer command overtook that work.
   bool _clearOwed = false;
+
+  /// Cleared with nothing listed since: what the player or the disk still
+  /// holds is not the queue.
+  bool get _clearedEmpty => _clearOwed && _queueItems.isEmpty;
   MediaItem? _currentMediaItem;
 
   /// A new queue that has not listed yet. It affects what is shown only;
@@ -1747,6 +1751,11 @@ class NavisAudioHandler extends BaseAudioHandler
     bool prepareSources = true,
   }) async {
     if (_standDownForDamage()) return;
+    // The saved queue may still be the one that was just cleared.
+    if (_clearedEmpty) {
+      _queueRestoreOutcome = 'empty';
+      return;
+    }
     // Taken before the reads: a queue command issued during them is newer.
     final owner = ownershipGeneration ?? _activeLoadGeneration;
     // Edits of a restored queue the player does not hold are read back.
@@ -2204,6 +2213,7 @@ class NavisAudioHandler extends BaseAudioHandler
       'userAction',
       () => <String, Object?>{'action': 'addToQueue', 'count': songIds.length},
     );
+    final asked = _transportGeneration;
     return _enqueueQueueEdit((token) async {
       onQueueEditStart?.call();
       songIds = (await _expandMatchFlowIds(
@@ -2224,6 +2234,7 @@ class NavisAudioHandler extends BaseAudioHandler
           autoPlay: true,
           persist: true,
           expandMatchFlows: false,
+          asked: asked,
         );
         return;
       }
@@ -2445,6 +2456,7 @@ class NavisAudioHandler extends BaseAudioHandler
       'userAction',
       () => <String, Object?>{'action': 'playNext', 'count': songIds.length},
     );
+    final asked = _transportGeneration;
     return _enqueueQueueEdit((token) async {
       final expanded = (await _expandMatchFlowIds(
         songIds,
@@ -2466,6 +2478,7 @@ class NavisAudioHandler extends BaseAudioHandler
           autoPlay: true,
           persist: true,
           expandMatchFlows: false,
+          asked: asked,
         );
         return;
       }
@@ -2531,6 +2544,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> retainCurrentSongAsQueue(String songId) {
+    final asked = _transportGeneration;
     // While this song's own one-song queue loads, wait behind the load:
     // superseding it would load the song a second time.
     final seed = <String>[songId.trim()];
@@ -2568,6 +2582,7 @@ class NavisAudioHandler extends BaseAudioHandler
           autoPlay: true,
           persist: true,
           expandMatchFlows: false,
+          asked: asked,
         );
         return;
       }
@@ -2591,6 +2606,7 @@ class NavisAudioHandler extends BaseAudioHandler
               autoPlay: true,
               persist: true,
               expandMatchFlows: false,
+              asked: asked,
             );
             return;
           }
@@ -2798,6 +2814,15 @@ class NavisAudioHandler extends BaseAudioHandler
     _queueItems.clear();
     _deferredHead.clear();
     _deferredTail.clear();
+    _unlandedRow = null;
+    _restoredQueueIndex = null;
+    _restoredQueuePosition = Duration.zero;
+    queue.add(const <MediaItem>[]);
+    _setCurrentMediaItem(null);
+    _broadcastPlaybackState();
+    _emitSnapshot();
+    // Not awaited: a locked database must not delay the stop.
+    unawaited(_persistSafely(_persistQueueState, context: 'clear queue'));
     return _queueLane.run((token) async {
       await _ready;
       _checkQueueWorkCurrent(token, generation);
@@ -2807,8 +2832,12 @@ class NavisAudioHandler extends BaseAudioHandler
       _rollingCacheActivities.clear();
       _cacheReceivedBytes.clear();
       _reportRollingCacheActivity?.call(const RollingCacheActivity.idle());
-      await _clearQueueInternal(persist: true, generation: generation);
-      _completeQueueLoad(generation);
+      try {
+        await _clearQueueInternal(persist: true, generation: generation);
+      } finally {
+        // Also when a native call hung: the rest of the clear is still owed.
+        _completeQueueLoad(generation);
+      }
     });
   }
 

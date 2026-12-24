@@ -71,6 +71,8 @@ extension _NavisQueueWindow on NavisAudioHandler {
 
   /// The media session's row in the published (materialised) queue.
   int? get _publishedQueueIndex {
+    // The player may still have to stop: its row is not in the empty queue.
+    if (_clearedEmpty) return null;
     if (_unlandedRow case final row?) {
       final at = row - _deferredHead.length;
       return at < 0 ? null : at;

@@ -8726,10 +8726,17 @@ page of 32 is released with a single `addAudioSources` append; once more than
 48 played songs (`behind` 32 + `trimSlack` 16) pile up in a long queue, the
 oldest beyond 32 move to the head with one range removal. Releases and trims
 run as idle queue lane work and never cancel a user command.
-Clear queue empties all three lists at once; a native edit that returns after it
-writes nothing, and if a newer load overtakes the rest of the clear and lists no
-songs, that load's completion finishes clearing the player and the saved queue.
-A timeout reload that Clear overtakes writes no list, current song or save.
+Clear queue empties all three lists at once, publishes the empty queue to the UI
+and media session and empties the saved queue without waiting for the player, so
+closing, a task removal or a hung native call cannot bring the cleared queue
+back; no restore reads the saved queue while that clear is still owed. A native
+edit that returns after it writes nothing. If a native call of the clear hangs,
+or a newer load overtakes it and lists no songs, that load's completion finishes
+clearing the player and the saved queue. A timeout reload that Clear overtakes
+writes no list, current song or save. An Add, Play Next or Keep Current that
+starts an empty queue plays, unless a Pause or Stop arrives after it: then the
+song is listed and silent. Known gap: a Stop while that song still resolves
+gives the load up, so it is silent but not listed.
 While a tapped song is still being saved, the queue stays the one before the
 tap: edits apply to it and seeks are ignored. Retaining the current song while
 its own one-song queue is still resolving or loading waits behind that load

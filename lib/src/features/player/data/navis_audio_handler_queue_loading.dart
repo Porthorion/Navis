@@ -1234,6 +1234,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     bool forcePreloadWhenPaused = false,
     int generation = 0,
     OperationToken? token,
+    int? asked,
   }) async {
     final wasLoading = _isLoading;
     final selectionGeneration = generation > 0
@@ -1291,6 +1292,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         forcePreloadWhenPaused: forcePreloadWhenPaused,
         generation: selectionGeneration,
         token: token,
+        asked: asked,
       );
       try {
         await apply();
@@ -2186,6 +2188,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     bool forcePreloadWhenPaused = false,
     int generation = 0,
     OperationToken? token,
+    int? asked,
   }) async {
     token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
@@ -2239,7 +2242,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // that only completes when playback finishes or is interrupted.  Awaiting
     // it inside a _runSerialized block would deadlock all subsequent serialized
     // operations (pause, seek, skip, queue mutations) until the track ends.
-    if (autoPlay) {
+    // A Pause or Stop newer than the edit that asked for this queue wins.
+    // Clear and Stop before it leave "not playing" too, so both are checked.
+    if (autoPlay &&
+        (asked == null ||
+            _isCurrentTransportIntent(asked) ||
+            _latestExplicitTransportPlaying != false)) {
       unawaited(_playWithFocusRecovery());
     } else {
       await _player.pause();
@@ -3331,6 +3339,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     required bool autoPlay,
     required bool persist,
     bool expandMatchFlows = true,
+    int? asked,
   }) async {
     final generation = _activeLoadGeneration;
     final expansion = await _expandMatchFlowIds(
@@ -3352,6 +3361,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       startIndex: startIndex,
       autoPlay: autoPlay,
       persist: persist,
+      asked: asked,
     );
   }
 

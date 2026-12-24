@@ -11429,6 +11429,7 @@ void main() {
     late NavisDatabase db;
     late _SaveDao saves;
     late _FailingRowsDao rows;
+    late GatedSourceResolver gate;
     late bool closed;
 
     ControllableAudioPlayer active() =>
@@ -11460,6 +11461,7 @@ void main() {
         rebuiltPlayers: <ControllableAudioPlayer>[],
         createPlayQueueDao: (database) => saves = _SaveDao(database),
         createLibraryDao: (database) => rows = _FailingRowsDao(database),
+        wrapResolver: (base) => gate = GatedSourceResolver(base),
       );
       addTearDown(() async {
         if (!closed) {
@@ -11490,9 +11492,15 @@ void main() {
         rebuiltPlayers: <ControllableAudioPlayer>[],
         createPlayQueueDao: (database) => saves = _SaveDao(database),
         createLibraryDao: (database) => rows = _FailingRowsDao(database),
+        wrapResolver: (base) => gate = GatedSourceResolver(base),
       );
       addTearDown(() async {
-        if (!closed) await h.disposeHandler();
+        if (!closed) {
+          await h.disposeHandler().timeout(
+            const Duration(seconds: 5),
+            onTimeout: () {},
+          );
+        }
         await db.close();
         await directory.delete(recursive: true);
       });
@@ -12011,6 +12019,290 @@ void main() {
         expect(await diskIds(), old);
       });
     }
+
+    // Clear (B5, F11): nothing of the cleared queue comes back.
+
+    Future<void> startAs({required bool restored}) =>
+        restored ? restart() : start();
+
+    Completer<void> holdStop() {
+      final stop = Completer<void>();
+      active()
+        ..stopGateFrom = 0
+        ..stopGate = stop;
+      return stop;
+    }
+
+    /// Shown, published and saved: [now], else nothing at all.
+    Future<void> expectListed([List<String> now = const []]) async {
+      expect(h.snapshot.queueSongIds, now, reason: 'shown');
+      expect(h.queue.value.map((item) => item.id), now, reason: 'published');
+      expect(await diskIds(), now, reason: 'saved');
+      if (now.isNotEmpty) return;
+      expect(h.mediaItem.value, isNull);
+      expect(h.playbackState.value.queueIndex, isNull);
+      expect(h.snapshot.currentIndex, isNull);
+      expect(h.snapshot.isLoading, isFalse);
+      expect(h.playbackState.value.playing, isFalse);
+      expect(
+        h.playbackState.value.processingState,
+        isNot(
+          anyOf(AudioProcessingState.loading, AudioProcessingState.buffering),
+        ),
+      );
+    }
+
+    for (final restored in [false, true]) {
+      final of = restored ? 'a restored' : 'a listed';
+
+      test('Clear of $of queue, then Play while the stop is slow, takes the '
+          'fallback', () async {
+        await startAs(restored: restored);
+        final stop = holdStop();
+        unawaited(outcome(h.clearQueue()));
+        unawaited(outcome(h.play()));
+        await wait(100);
+        stop.complete();
+        await wait();
+
+        await expectListed(['song-2']);
+        expect(active().isPlaying, isTrue);
+      });
+
+      for (final command in ['Pause', 'Stop']) {
+        for (final at in ['at once', 'while the fallback loads']) {
+          test('$command $at after Clear and Play of $of queue wins', () async {
+            await startAs(restored: restored);
+            gate
+              ..blockedSongId = 'song-2'
+              ..release = Completer<void>()
+              ..entered = Completer<void>();
+            unawaited(outcome(h.clearQueue()));
+            unawaited(outcome(h.play()));
+            if (at != 'at once') await gate.entered!.future;
+            unawaited(outcome(command == 'Pause' ? h.pause() : h.stop()));
+            gate.release!.complete();
+            await wait();
+
+            expect(active().isPlaying, isFalse);
+            expect(h.playbackState.value.playing, isFalse);
+            expect(h.snapshot.queueSongIds, isNot(contains('song-4')));
+          });
+        }
+      }
+
+      test('Resume Queue while Clear of $of queue stops finds none', () async {
+        await startAs(restored: restored);
+        final stop = holdStop();
+        unawaited(outcome(h.clearQueue()));
+        unawaited(outcome(h.playFromMediaId('recent/resume')));
+        await wait(100);
+        await expectListed();
+        stop.complete();
+        await wait();
+
+        await expectListed();
+        expect(active().isPlaying, isFalse);
+      });
+
+      for (final call in ['stop', 'empty load']) {
+        test('Clear of $of queue whose native $call hangs is empty', () async {
+          await startAs(restored: restored);
+          final player = active();
+          call == 'stop'
+              ? player.hangStopsFrom = 0
+              : player.hang.add('setAudioSources');
+          unawaited(outcome(h.clearQueue()));
+          await wait(50);
+          await expectListed();
+          await wait(1200);
+
+          await expectListed();
+        });
+      }
+
+      test('Clear of $of queue with a hung stop, then Play', () async {
+        await startAs(restored: restored);
+        active().hangStopsFrom = 0;
+        unawaited(outcome(h.clearQueue()));
+        await wait(50);
+        unawaited(outcome(h.play()));
+        await wait(1500);
+
+        await expectListed(['song-2']);
+      });
+
+      for (final end in ['close', 'task removed']) {
+        test('Clear of $of queue, then $end during the stop', () async {
+          await startAs(restored: restored);
+          final stop = holdStop();
+          unawaited(outcome(h.clearQueue()));
+          await wait(50);
+          if (end == 'close') {
+            closed = true;
+            unawaited(outcome(h.disposeHandler()));
+          } else {
+            unawaited(outcome(h.onTaskRemoved()));
+          }
+          await wait();
+          final saved = await diskIds();
+          stop.complete();
+          await wait(100);
+
+          expect(saved, isEmpty);
+        });
+      }
+
+      test('a station that fails after Clear of $of queue restores '
+          'nothing', () async {
+        await startAs(restored: restored);
+        final stop = holdStop();
+        unawaited(outcome(h.clearQueue()));
+        active().failLoadSongId = 'radio:one';
+        final station = outcome(
+          h.playRadioStream(
+            stationId: 'one',
+            stationName: 'One',
+            streamUrl: 'http://radio.test/one',
+          ),
+        );
+        stop.complete();
+        expect(await station, isNotNull);
+        await wait();
+
+        await expectListed();
+      });
+
+      test('a locked database does not delay the stop of Clear of $of '
+          'queue', () async {
+        await startAs(restored: restored);
+        final locked = saves.holdClear = Completer<void>();
+        final stops = active().stopCalls;
+        unawaited(outcome(h.clearQueue()));
+        await wait(100);
+        final stopped = active().stopCalls > stops;
+        locked.complete();
+        await wait();
+
+        expect(stopped, isTrue);
+        await expectListed();
+      });
+    }
+
+    test('a Clear whose rebuilt players hang too is not retried for '
+        'ever', () async {
+      await start();
+      final players = <ControllableAudioPlayer>{};
+      final hang = Timer.periodic(const Duration(milliseconds: 10), (_) {
+        players.add(active()..hangStopsFrom = 0);
+      });
+      addTearDown(hang.cancel);
+      unawaited(outcome(h.clearQueue()));
+      await wait(1500);
+      hang.cancel();
+
+      expect(players.length, lessThanOrEqualTo(3));
+      await expectListed();
+    });
+
+    test('Clear gives up a new queue still resolving too', () async {
+      await start();
+      gate
+        ..blockedSongId = 'song-5'
+        ..release = Completer<void>()
+        ..entered = Completer<void>();
+      unawaited(outcome(h.replaceQueue(fresh, expandMatchFlows: false)));
+      await gate.entered!.future;
+      unawaited(outcome(h.clearQueue()));
+      gate.release!.complete();
+      await wait();
+
+      await expectListed();
+    });
+
+    test('a new queue after Clear lands, also with Resume Queue', () async {
+      await start();
+      final stop = holdStop();
+      unawaited(outcome(h.clearQueue()));
+      gate
+        ..blockedSongId = 'song-5'
+        ..release = Completer<void>()
+        ..entered = Completer<void>();
+      unawaited(outcome(h.replaceQueue(fresh, expandMatchFlows: false)));
+      unawaited(outcome(h.playFromMediaId('recent/resume')));
+      stop.complete();
+      await wait(100);
+      gate.release!.complete();
+      await wait();
+
+      await expectListed(fresh);
+    });
+
+    // Pause and Stop after an edit that starts an empty queue (G2a).
+
+    final starters = <String, Future<void> Function()>{
+      'Add': () => h.addToQueue(['song-8'], expandMatchFlows: false),
+      'Play Next': () => h.playNext(['song-8'], expandMatchFlows: false),
+      'Keep Current': () => h.retainCurrentSongAsQueue('song-8'),
+    };
+    for (final MapEntry(key: edit, value: run) in starters.entries) {
+      for (final command in ['Pause', 'Stop']) {
+        // Stop while the song resolves is not covered: stop() gives a load up,
+        // so the song is not listed (known gap).
+        for (final at in [
+          'at once',
+          if (command == 'Pause') 'while it resolves',
+        ]) {
+          test('$command $at after $edit to an empty queue leaves the song '
+              'listed and silent', () async {
+            await start();
+            await h.clearQueue();
+            gate
+              ..blockedSongId = 'song-8'
+              ..release = Completer<void>()
+              ..entered = Completer<void>();
+            unawaited(outcome(run()));
+            if (at != 'at once') await gate.entered!.future;
+            unawaited(outcome(command == 'Pause' ? h.pause() : h.stop()));
+            gate.release!.complete();
+            await wait();
+
+            expect(h.snapshot.queueSongIds, ['song-8']);
+            expect(active().isPlaying, isFalse);
+            expect(h.playbackState.value.playing, isFalse);
+          });
+        }
+      }
+
+      test('a seek while Clear still stops does not silence $edit', () async {
+        await start();
+        final stop = holdStop();
+        unawaited(outcome(h.clearQueue()));
+        final done = outcome(run());
+        unawaited(outcome(h.seek(const Duration(seconds: 5))));
+        await wait(100);
+        stop.complete();
+        await done;
+        await wait();
+
+        expect(h.snapshot.queueSongIds, ['song-8']);
+        expect(active().isPlaying, isTrue);
+      });
+
+      for (final before in ['Clear', 'Stop', 'a seek']) {
+        test('$edit to an empty queue plays after $before', () async {
+          await start();
+          await h.clearQueue();
+          if (before == 'Stop') await h.stop();
+          if (before == 'a seek') await h.seek(const Duration(seconds: 5));
+          await outcome(run());
+          await wait();
+
+          expect(h.snapshot.queueSongIds, ['song-8']);
+          expect(active().isPlaying, isTrue);
+        });
+      }
+    }
   });
 }
 
@@ -12240,6 +12532,15 @@ class _SaveDao extends PlayQueueDao {
   /// Song saves made, and how many of the next ones fail.
   int calls = 0;
   int failures = 0;
+
+  /// Holds the clears of the saved queue, as a locked database would.
+  Completer<void>? holdClear;
+
+  @override
+  Future<void> clearQueue() async {
+    await holdClear?.future;
+    await super.clearQueue();
+  }
 
   @override
   Future<void> saveQueue({

@@ -394,6 +394,11 @@ extension _NavisPersistence on NavisAudioHandler {
       return;
     }
     if (_queueItems.isEmpty) {
+      // The queue was cleared, though the player may still have to stop.
+      if (_clearOwed) {
+        await _playQueueDao.clearQueue();
+        _savedQueueIds = null;
+      }
       return;
     }
 
