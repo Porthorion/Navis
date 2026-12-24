@@ -435,13 +435,17 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   Explicit relinks from recovery review run outside a promotion and delete
   immediately. Unchanged catalogs therefore avoid metadata rewrites and
   large in-memory ID collections.
-  A song or album rating the server sends marks its row changed when it
-  differs from the stored one (0 and no rating both mean unrated), so ratings
-  made in another client arrive with the next snapshot or repair; a rating
-  alone does not start one. An answer without a rating proves nothing and
-  marks nothing, so a removal arrives on its own only if the server sends 0.
-  A row that changes for another reason is written as received, so an omitted
-  rating then clears the stored one. Queued and newer local ratings still win.
+  An answer that leaves a like or a rating out says nothing about it, because
+  Subsonic omits both `starred` and `userRating` in more than one case.
+  `SnapshotWriteGuard` keeps the stored value, after the local journal and any
+  queued action. Likes are removed only through `getStarred2`. There is no list
+  of ratings, so a removal needs evidence: once an answer kind
+  (`getAlbum/song`, `getAlbumListPage/album`, ...) has carried a rating above 0
+  on this server (`libraryRatedAnswers` capability), a missing one there is
+  read as 0. Without that evidence it stays "not said".
+  A song or album rating marks its row changed when it differs from the stored
+  one (0 and no rating both mean unrated), so ratings made in another client
+  arrive with the next snapshot or repair; a rating alone does not start one.
   Albums reused from the local catalog instead of being listed again keep their
   local song ratings.
 - Native Drift access uses WAL plus two pooled readers. Candidate collection

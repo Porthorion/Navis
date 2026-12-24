@@ -295,6 +295,8 @@ void main() {
       expect(await database.playQueueDao.getQueueState(), isNull);
     });
 
+    // A missing rating means "unrated" only where the server sends ratings, so
+    // another rated album and song stand beside the retained ones (#1487).
     for (final rating in [4, null]) {
       test('rebuild refreshes retained ratings to $rating', () async {
         final repository = await seedSyncSession(database);
@@ -349,11 +351,31 @@ void main() {
             ),
           ],
         );
+        const rated = Album(
+          id: 'a-rated',
+          name: 'Rated',
+          artistId: 'artist',
+          artist: 'Artist',
+          songCount: 1,
+          userRating: 5,
+          songs: [
+            Song(
+              id: 'a-rated-song',
+              title: 'Rated song',
+              albumId: 'a-rated',
+              artistId: 'artist',
+              artist: 'Artist',
+              album: 'Rated',
+              userRating: 5,
+            ),
+          ],
+        );
         final api = FakeLibrarySyncApi()
           ..artists.add(
-            const Artist(id: 'artist', name: 'Artist', albumCount: 1),
+            const Artist(id: 'artist', name: 'Artist', albumCount: 2),
           )
-          ..fastPathPages[0] = [album]
+          ..fastPathPages[0] = [rated, album]
+          ..albumDetails['a-rated'] = rated
           ..albumDetails['album'] = album;
         final result = await serialDriftEngine(
           api: api,
@@ -365,8 +387,8 @@ void main() {
         final refreshedAlbum = (await database.libraryDao.getAlbumById(
           'album',
         ))!;
-        expect(song.userRating, rating);
-        expect(refreshedAlbum.userRating, rating);
+        expect(song.userRating, rating ?? 0);
+        expect(refreshedAlbum.userRating, rating ?? 0);
         expect(song.isProvisional, isFalse);
         expect(song.catalogAvailability, isNull);
         expect(refreshedAlbum.isProvisional, isFalse);

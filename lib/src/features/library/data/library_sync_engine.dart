@@ -401,6 +401,10 @@ const _maxShortAlbumAnswers = 2000;
 String _songIdsHash(Set<String> ids) =>
     sha1.convert(utf8.encode(jsonEncode(ids.toList()..sort()))).toString();
 
+/// The answers (`getAlbum/song`) this server has put a rating in. Only there
+/// does a missing one mean "unrated" (#1487).
+const _libraryRatedAnswersKey = 'libraryRatedAnswers';
+
 const _librarySyncFailureDiagnosticsCapabilityKey =
     'librarySyncFailureDiagnostics';
 const _librarySyncFailureRecordedAtCapabilityKey =
@@ -1370,6 +1374,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       Object? failure;
       try {
         state = await operation(state, metrics);
+        await _updateVerificationCapabilities(const {}, metrics);
       } on Object catch (error) {
         failure = error;
         if (pendingOnIncomplete &&
@@ -1810,6 +1815,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         await _database.libraryDao.getPendingHydrationAlbumIds(),
         metrics,
       );
+      await _updateVerificationCapabilities(const {}, metrics);
       await _persistFailureDiagnosticsBestEffort(
         metrics,
         clearWhenEmpty:
@@ -2632,9 +2638,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   ) async {
     final serverConfig = await _serverConfigRepository.getActiveServer();
     final currentCapabilitiesJson = serverConfig?.capabilitiesJson;
+    final rated = await metrics.ratedAnswers ?? const <String>{};
     final nextCapabilitiesJson = _mergeNavisCapabilities(
       currentCapabilitiesJson,
-      changes,
+      {
+        ...changes,
+        if (rated.isNotEmpty)
+          _libraryRatedAnswersKey: (rated.toList()..sort()).join(','),
+      },
     );
     if (nextCapabilitiesJson == currentCapabilitiesJson) {
       return;
@@ -6957,13 +6968,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // later attempt so nested loops cannot multiply requests.
     _checkCancelled();
     final stopwatch = Stopwatch()..start();
+    final T result;
     try {
       final scope = SyncRequestScope.current;
-      final result = scope == null
+      result = scope == null
           ? await action()
           : await scope.request(endpoint ?? 'unknown', action);
       metrics.recordApiAttempt(elapsed: stopwatch.elapsed, endpoint: endpoint);
-      return result;
     } on SyncCancelledException {
       rethrow;
     } on SyncNetworkDeferredException {
@@ -6975,6 +6986,60 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       metrics.recordApiFailure();
       rethrow;
     }
+    // Evidence belongs to one kind of answer, so an unnamed one has none.
+    if (endpoint == null) return result;
+    final rated = await (metrics.ratedAnswers ??= _readRatedAnswers());
+    final answer = _sayUnrated(result, endpoint, rated);
+    return answer;
+  }
+
+  Future<Set<String>> _readRatedAnswers() async {
+    final config = await _serverConfigRepository.getActiveServer();
+    return {
+      ...?_readNavisStringCapability(
+        config?.capabilitiesJson,
+        _libraryRatedAnswersKey,
+      )?.split(','),
+    };
+  }
+
+  /// Turns "no rating" into 0 where this server is known to send ratings, so
+  /// that everywhere else null can mean "not said" and keep what is stored.
+  ///
+  /// ponytail: a server that once sent ratings in an answer and then stops
+  /// reads as "all unrated"; forget the evidence on a new server version if
+  /// that turns up.
+  T _sayUnrated<T>(T answer, String endpoint, Set<String> rated) {
+    List<Album> albums(List<Album> list) {
+      final key = '$endpoint/album';
+      if (list.any((a) => (a.userRating ?? 0) > 0)) rated.add(key);
+      if (!rated.contains(key)) return list;
+      return [for (final a in list) a.copyWith(userRating: a.userRating ?? 0)];
+    }
+
+    List<Song> songs(List<Song> list) {
+      final key = '$endpoint/song';
+      if (list.any((s) => (s.userRating ?? 0) > 0)) rated.add(key);
+      if (!rated.contains(key)) return list;
+      return [for (final s in list) s.copyWith(userRating: s.userRating ?? 0)];
+    }
+
+    final result = switch (answer) {
+      final List<Album> list => albums(list),
+      final Album album => albums([
+        album,
+      ]).single.copyWith(songs: songs(album.songs)),
+      final Artist artist => artist.copyWith(albums: albums(artist.albums)),
+      final SearchResult3 found => found.copyWith(songs: songs(found.songs)),
+      final StarredContent starred => StarredContent(
+        albums: albums(starred.albums),
+        artists: starred.artists,
+        songs: songs(starred.songs),
+      ),
+      final Playlist list => list.copyWith(entries: songs(list.entries)),
+      _ => answer,
+    };
+    return result as T;
   }
 
   bool _isTransient(Object error) {
@@ -7290,6 +7355,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         incoming.millisecondsSinceEpoch ~/ 1000;
   }
 
+  /// A missing star proves nothing: only the starred list removes likes.
+  bool _starAdded(DateTime? stored, DateTime? incoming) =>
+      incoming != null && !_sameStoredTimestamp(stored, incoming);
+
   bool _albumMetadataChanged(AlbumsTableData current, Album next) {
     return current.name != next.name ||
         current.artistId != next.artistId ||
@@ -7298,8 +7367,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         current.duration != next.duration ||
         current.year != next.year ||
         current.coverArt != next.coverArt ||
-        !_sameStoredTimestamp(current.starred, next.starred) ||
-        current.userRating != next.userRating ||
+        _starAdded(current.starred, next.starred) ||
+        LibraryCatalogDiffAnalyzer.ratingDiffers(
+          current.userRating,
+          next.userRating,
+        ) ||
         current.playCount != next.playCount ||
         // An omitted `created` value has no authority to clear a date we
         // already know, but a supplied value can repair a date lost by an
@@ -7313,7 +7385,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     return current.name != next.name ||
         current.albumCount != next.albumCount ||
         current.coverArt != next.coverArt ||
-        !_sameStoredTimestamp(current.starred, next.starred) ||
+        _starAdded(current.starred, next.starred) ||
         current.isProvisional;
   }
 
@@ -7627,6 +7699,10 @@ class _SyncRunMetrics {
   /// its count, or contradicted by the index); its staged songs still keep the
   /// album out of the final carry-forward.
   final shortAlbumAnswers = <String, String?>{};
+
+  /// What [_libraryRatedAnswersKey] holds, plus what this run learned; written
+  /// with the run's capabilities. One read, shared by parallel requests.
+  Future<Set<String>>? ratedAnswers;
 
   /// Albums whose short answer this run believes.
   final believedShortAlbumIds = <String>{};

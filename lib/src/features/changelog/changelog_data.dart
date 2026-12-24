@@ -208,6 +208,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Likes and ratings are no longer lost on servers that leave them out of some of their answers.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Unavailable Items no longer lists a song that is still in your '
         'library, and nothing chosen there can remove or unlike such a song.',
         type: ChangelogEntryType.fix,
