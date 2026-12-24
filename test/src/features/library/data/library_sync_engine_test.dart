@@ -5424,6 +5424,121 @@ void main() {
           });
         });
 
+        /// Two rated copies in album z (a like would be revived by the
+        /// starred list), then a library reset. The server now also has a
+        /// compilation copy of the same recording.
+        Future<void> resetTwins(List<Song> z) async {
+          final o1 = song('o1', 'z', rating: 4, mbid: 'm');
+          final o2 = song('o2', 'z', rating: 4, mbid: 'm');
+          await saveSession();
+          await publish([
+            of('z', [o1, o2]),
+            of('a', [s2]),
+            other,
+          ], fullRepair);
+          // History is what a reset keeps a row for.
+          await database.customStatement(
+            'INSERT INTO play_history (song_id, played_at) '
+            "VALUES ('o1', 1), ('o2', 2)",
+          );
+          await database.libraryDao.clearLibraryData();
+          offer([
+            of('z', z.isEmpty ? [o1, o2] : z),
+            of('a', [s2, song('comp', 'a', mbid: 'm')]),
+            other,
+          ]);
+        }
+
+        test('a song waiting for its rebuild has no entry', () async {
+          await resetTwins(const []);
+          api.albumErrors['z'] = const SubsonicConnectionException('down');
+          final state = await run(fullRepair);
+          expect(state.catalogPublishedThisRun, isTrue);
+          expect((await row('o1'))!.isProvisional, isTrue);
+          expect((await row('o1'))!.serverDeletedAt, isNull);
+          expect(await ambiguous(), isEmpty);
+          expect(state.ambiguousMatchCount, 0);
+          api.albumErrors.clear();
+          await check(fullRepair);
+          expect(await ambiguous(), isEmpty);
+          expect((await row('o1'))!.isProvisional, isFalse);
+        });
+
+        test('a rebuilt song that is gone has an entry with candidates, '
+            'and Sync settings counts each one', () async {
+          await resetTwins([song('z9', 'z')]);
+          final state = await run(fullRepair);
+          expect((await row('o1'))!.serverDeletedAt, isNotNull);
+          expect(await ambiguous(), {
+            'o1': {'comp'},
+            'o2': {'comp'},
+          });
+          expect(state.ambiguousMatchCount, 2);
+        });
+
+        test('an ambiguous match of an unchosen copy is not counted', () async {
+          await seedSongs([copy('o1'), s2]);
+          // Downloaded, so it is kept and matched, but not chosen.
+          await database.customStatement(
+            "UPDATE songs SET is_provisional = 1 WHERE id = 'o1'",
+          );
+          await database.customStatement(
+            'INSERT INTO cached_tracks (song_id, file_path, file_size, format, '
+            'cache_type, download_status, last_accessed_at) '
+            "VALUES ('o1', '/x', 1, 'mp3', 'permanent', 'complete', 0)",
+          );
+          offer([
+            of('a', [copy('n1'), copy('n2'), s2]),
+            other,
+          ]);
+          final state = await run(fullRepair);
+          expect(await ambiguous(), isEmpty);
+          expect(state.ambiguousMatchCount, 0);
+        });
+
+        test('a playlist-only old copy keeps its candidates', () async {
+          await seedSongs([song('o1', 'a', mbid: 'm'), s2]);
+          final owner =
+              (await database.select(database.serverConfigTable).getSingle())
+                  .username;
+          await database
+              .into(database.playlistsTable)
+              .insert(
+                PlaylistsTableCompanion.insert(
+                  id: 'p',
+                  name: 'P',
+                  owner: Value(owner),
+                ),
+              );
+          await database.customStatement(
+            'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+            "VALUES ('p', 'o1', 0)",
+          );
+          await publish([
+            of('a', [
+              song('n1', 'a', mbid: 'm'),
+              song('n2', 'a', mbid: 'm'),
+              s2,
+            ]),
+            other,
+          ], fullRepair);
+          expect(await ambiguous(), {
+            'o1': {'n1', 'n2'},
+          });
+        });
+
+        test('the stored candidates of one entry are capped', () async {
+          await seedSongs([song('o1', 'a', liked: true, mbid: 'm'), s2]);
+          await publish([
+            of('a', [
+              for (var i = 0; i < 30; i++) song('n$i', 'a', mbid: 'm'),
+              s2,
+            ]),
+            other,
+          ], fullRepair);
+          expect((await ambiguous())['o1'], hasLength(25));
+        });
+
         test('a contested song the server still lists has no entry', () async {
           await seedSongs([s2]);
           final listed = song('x', 'zz', liked: true, mbid: 'm');

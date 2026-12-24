@@ -223,6 +223,38 @@ void main() {
     await _tearDown(tester);
   }, skip: !sqliteAvailable);
 
+  testWidgets('old copies do not push the live song out of Find Match', (
+    tester,
+  ) async {
+    final (database, serverId) = await _seedServer();
+    await _song(database, 'z-live', 'Intro');
+    for (var i = 0; i < 25; i++) {
+      // Downloaded, so search would offer it.
+      await database.libraryDao.upsertProvisionalSongs([
+        SongsTableCompanion.insert(id: 'a$i', title: 'Intro'),
+      ]);
+      await database.customStatement(
+        'INSERT INTO cached_tracks (song_id, file_path, file_size, format, '
+        'cache_type, download_status, last_accessed_at) '
+        "VALUES ('a$i', '/x$i', 1, 'mp3', 'permanent', 'complete', 0)",
+      );
+    }
+    await database.librarySyncDao.recordRecoveryReview(
+      serverId: serverId,
+      entityType: 'song',
+      oldId: 'a0',
+      savedTitle: 'Intro',
+      reason: 'missingFromCatalog',
+    );
+    await _pumpScreen(tester, database, serverId);
+
+    await tester.tap(find.text('Find Match'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListTile), findsOneWidget);
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
+
   for (final button in ['Possible Replacements', 'Find Match']) {
     testWidgets('$button moves each old copy onto the live song (#1527)', (
       tester,

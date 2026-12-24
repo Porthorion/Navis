@@ -1462,7 +1462,9 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   /// Creates or refreshes a review entry for an item recovery could not relink
   /// automatically. Existing pending entries are refreshed in place; a user
   /// disposition is never overwritten by later sync evidence.
-  Future<void> recordRecoveryReview({
+  ///
+  /// False when the user already closed or kept the entry, which stays as is.
+  Future<bool> recordRecoveryReview({
     required int serverId,
     required String entityType,
     required String oldId,
@@ -1483,7 +1485,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
             ))
             .getSingleOrNull();
     if (existing != null && existing.disposition != 'pending') {
-      return;
+      return false;
     }
     final companion = LibraryRecoveryReviewTableCompanion.insert(
       serverId: serverId,
@@ -1500,7 +1502,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     );
     if (existing == null) {
       await into(libraryRecoveryReviewTable).insert(companion);
-      return;
+      return true;
     }
     await (update(
       libraryRecoveryReviewTable,
@@ -1512,6 +1514,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         createdAt: const Value.absent(),
       ),
     );
+    return true;
   }
 
   /// A closed album review (removed from liked, relinked) is about a loss that

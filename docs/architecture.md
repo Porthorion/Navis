@@ -10626,10 +10626,14 @@ contract.
   evidence never overwrites a user disposition.
   A song entry is always for a song the server no longer has, and its
   replacements are live library songs: an `ambiguousMatch` is recorded under
-  each chosen old copy (that this run's search did not list) with the songs it
-  could be, never under the live song (#1502, #1527), and every run drops song entries whose song is live
+  each chosen old copy with the songs it could be (at most 25), never under the
+  live song (#1502, #1527). It is recorded after stale retention, so a copy
+  still `pendingRebuild` (its album was not read) or listed by this run's
+  search gets none. Sync settings counts the entries the check recorded this
+  way and left pending. Every run drops song entries whose song is live
   (older builds wrote such ones). The screen offers and applies only live
-  songs, and never moves a live song away.
+  songs (Find match excludes provisional rows before its limit), and never
+  moves a live song away.
   Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is

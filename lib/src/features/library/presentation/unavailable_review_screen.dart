@@ -790,10 +790,11 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
       default:
-        final candidates = (await database.libraryDao.searchSongsLocal(
+        final candidates = await database.libraryDao.searchSongsLocal(
           title,
           limit: 25,
-        )).where((song) => !song.isProvisional).toList(growable: false);
+          includeProvisional: false,
+        );
         if (candidates.isEmpty) {
           if (context.mounted) {
             showAppNotice(

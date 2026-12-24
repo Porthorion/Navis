@@ -3870,12 +3870,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// Streams the candidate's canonical songs through [session], applies its
-  /// claims, and lists each chosen old song that stayed ambiguous.
+  /// claims, and collects in [ambiguous] the live songs each old song matched,
+  /// for [_listAmbiguousSongs].
   Future<void> _reconcileSongIdentitySession(
     SongIdentityReconciliationSession session, {
     required int serverId,
     required int generation,
-    required String? owner,
+    required Map<String, _AmbiguousSong> ambiguous,
     required _SyncRunMetrics metrics,
   }) async {
     await for (final page in _keysetPages(
@@ -3898,43 +3899,22 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     await session.finalize();
     final identitySummary = session.summary;
     metrics.canonicalizedSongCount += identitySummary.canonicalizedSongCount;
-    metrics.ambiguousMatchCount += identitySummary.ambiguousMatchCount;
-    // An entry is for the old song and offers the live songs it could be; the
-    // live song never has one (#1502, #1527).
-    final casesByOldId = <String, List<SongIdentityAmbiguous>>{};
-    for (final ambiguous in identitySummary.ambiguousCases) {
-      if (ambiguous.canonicalSongId == null) {
+    for (final found in identitySummary.ambiguousCases) {
+      final canonicalId = found.canonicalSongId;
+      if (canonicalId == null) {
         continue;
       }
-      for (final oldId in ambiguous.candidateIds) {
-        (casesByOldId[oldId] ??= []).add(ambiguous);
+      // ponytail: many old and new copies of one recording id still cost
+      // old x new steps here; only what is kept is bounded.
+      for (final oldId in found.candidateIds) {
+        final entry = ambiguous[oldId] ??= (
+          matchReason: found.reason.name,
+          candidateIds: <String>{},
+        );
+        if (entry.candidateIds.length < _maxReviewCandidates) {
+          entry.candidateIds.add(canonicalId);
+        }
       }
-    }
-    final chosen = await _database.librarySyncDao.userChosenSongIds(
-      casesByOldId.keys,
-      owner: owner,
-    );
-    for (final old in await _database.libraryDao.getSongsByIds(chosen)) {
-      // Relinked in this session after all (its own id is in the catalog), or
-      // still listed by the server, so not gone.
-      if ((!old.isProvisional && old.serverDeletedAt == null) ||
-          metrics.listedSongIds.contains(old.id)) {
-        continue;
-      }
-      final cases = casesByOldId[old.id]!;
-      await _database.librarySyncDao.recordRecoveryReview(
-        serverId: serverId,
-        entityType: 'song',
-        oldId: old.id,
-        savedTitle: old.title,
-        savedSubtitle: old.artistName,
-        reason: 'ambiguousMatch',
-        evidenceGeneration: generation,
-        candidateJson: jsonEncode(<String, Object?>{
-          'candidateIds': [for (final c in cases) c.canonicalSongId],
-          'matchReason': cases.first.reason.name,
-        }),
-      );
     }
     if (identitySummary.aliases.isNotEmpty ||
         identitySummary.ambiguousMatchCount > 0 ||
@@ -3947,6 +3927,50 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         '${identitySummary.retainedProvisionalCount}.',
       );
     }
+  }
+
+  /// Lists each chosen old song that is gone and stayed ambiguous, with the
+  /// live songs it could be; a live song never has an entry (#1502, #1527).
+  /// Returns how many entries now wait for the user.
+  Future<int> _listAmbiguousSongs(
+    Map<String, _AmbiguousSong> ambiguous, {
+    required int serverId,
+    required int generation,
+    required String? owner,
+    required Set<String> listedByServer,
+  }) async {
+    final chosen = await _database.librarySyncDao.userChosenSongIds(
+      ambiguous.keys,
+      owner: owner,
+    );
+    var listed = 0;
+    for (final old in await _database.libraryDao.getSongsByIds(chosen)) {
+      // A row still waiting for its rebuild is not known to be gone.
+      final gone =
+          old.serverDeletedAt != null ||
+          (old.isProvisional &&
+              old.catalogAvailability !=
+                  CatalogAvailability.pendingRebuild.name);
+      if (!gone || listedByServer.contains(old.id)) {
+        continue;
+      }
+      final entry = ambiguous[old.id]!;
+      final waits = await _database.librarySyncDao.recordRecoveryReview(
+        serverId: serverId,
+        entityType: 'song',
+        oldId: old.id,
+        savedTitle: old.title,
+        savedSubtitle: old.artistName,
+        reason: 'ambiguousMatch',
+        evidenceGeneration: generation,
+        candidateJson: jsonEncode(<String, Object?>{
+          'candidateIds': entry.candidateIds.toList(growable: false),
+          'matchReason': entry.matchReason,
+        }),
+      );
+      if (waits) listed++;
+    }
+    return listed;
   }
 
   /// Leaves the candidate collecting (or held) and logs why promotion waits.
@@ -4483,12 +4507,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 ..where((t) => t.id.equals(serverId)))
               .map((row) => row.username)
               .getSingleOrNull();
+      final ambiguousSongs = <String, _AmbiguousSong>{};
       if (identitySession != null) {
         await _reconcileSongIdentitySession(
           identitySession,
           serverId: serverId,
           generation: generation,
-          owner: reviewOwner,
+          ambiguous: ambiguousSongs,
           metrics: metrics,
         );
       }
@@ -4573,7 +4598,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             lateIdentitySession,
             serverId: serverId,
             generation: generation,
-            owner: reviewOwner,
+            ambiguous: ambiguousSongs,
             metrics: metrics,
           );
         }
@@ -4592,6 +4617,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           evidenceGeneration: generation,
         );
       }
+      // After retention, so a song that is gone is told from one still
+      // waiting, and after the batch above, whose plain entry this replaces.
+      metrics.ambiguousMatchCount += await _listAmbiguousSongs(
+        ambiguousSongs,
+        serverId: serverId,
+        generation: generation,
+        owner: reviewOwner,
+        listedByServer: metrics.listedSongIds,
+      );
 
       // Album/artist relinking runs after rows are preserved as provisional
       // and the retained song set is final, but before removable stale rows
@@ -7150,8 +7184,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         summary.canonicalizedSongCount -
         before.canonicalizedSongCount +
         ids.intersection(sameIdProvisionalSongs).length;
-    metrics.ambiguousMatchCount +=
-        summary.ambiguousMatchCount - before.ambiguousMatchCount;
     if (summary.aliases.isNotEmpty ||
         summary.ambiguousMatchCount > 0 ||
         summary.retainedProvisionalCount > 0) {
@@ -7507,6 +7539,12 @@ Future<List<R>> _mapConcurrent<T, R>(
 
   return result.cast<R>();
 }
+
+/// The live songs one old song matched, see `_listAmbiguousSongs`.
+typedef _AmbiguousSong = ({String matchReason, Set<String> candidateIds});
+
+/// As many as the other replacement pickers offer.
+const _maxReviewCandidates = 25;
 
 class _SyncRunMetrics {
   /// What [_libraryShortAlbumAnswersKey] will hold after this run, by album
