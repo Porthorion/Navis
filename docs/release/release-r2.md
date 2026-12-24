@@ -57,11 +57,14 @@ The decoded payload:
 Asset keys are based on the `UpdateInstallMode` names: `androidApk`,
 `androidApk-arm64-v8a`, `androidApk-armeabi-v7a`, `androidApk-x86_64`,
 `windowsInstaller`, `windowsPortable`, `macosBundle`, `iosSideload`, `linuxDeb-amd64`,
-`linuxDeb-arm64`, `linuxRpm-x86_64` and `linuxPortable`. Starting with 1.5.1,
+`linuxDeb-arm64`, `linuxRpm-x86_64` and `linuxBundle`. Starting with 1.5.1,
 `linuxRpm` selects the matching RPM architecture key for in-app installation
 through dnf. A missing package architecture is never replaced with a Debian
-asset. AUR/unknown owners use `linuxPortable` for notes and update through
-their package manager. See [release-linux.md](release-linux.md). The stable
+asset. Portable installs and AUR/unknown owners use `linuxBundle`; the latter only for
+notes, and update through their package manager. Releases up to 1.5.5 published the tarball as
+`linuxPortable`. That key must not come back on any channel, because the updater of those versions
+deletes the user's files; `r2_publish.sh` never writes it and renames it when it
+completes an older manifest of the same tag. See [release-linux.md](release-linux.md#updating-without-touching-the-users-files). The stable
 unsigned sideload IPA (`navis-<tag>-ios-sideload.ipa`) is published under
 `iosSideload`. The iOS sideload build selects only that key, verifies its URL,
 size and digest like any asset, and then links to the GitHub release page: iOS

@@ -48,6 +48,20 @@ const _updateElevator = String.fromEnvironment(
   defaultValue: 'pkexec',
 );
 
+/// Whether the updater script can replace Navis's own `navis`, `lib` and `data`
+/// beside [exePath]. It moves them, so the folders must be writable themselves.
+bool canReplaceLinuxBundle(String exePath) {
+  final dir = p.dirname(exePath);
+  return p.basename(exePath) == 'navis' &&
+      ArchiveUtils.isDirectoryWritable(dir) &&
+      [p.join(dir, 'lib'), p.join(dir, 'data')].every(
+        (path) =>
+            FileSystemEntity.isDirectorySync(path) &&
+            !FileSystemEntity.isLinkSync(path) &&
+            ArchiveUtils.isDirectoryWritable(path),
+      );
+}
+
 /// Handles downloading a verified release artifact and applying it.
 class UpdateService {
   new({
@@ -292,6 +306,10 @@ class UpdateService {
       }
     }
 
+    if (mode == UpdateInstallMode.linuxPortable) {
+      return canReplaceLinuxBundle(Platform.resolvedExecutable);
+    }
+
     try {
       final targetDir = _resolveTargetDir(mode);
       return ArchiveUtils.isDirectoryWritable(targetDir);
@@ -530,8 +548,9 @@ class UpdateService {
   // Startup cleanup
   // ---------------------------------------------------------------------------
 
-  /// Deletes leftover `.backup` directories and this user's private update
-  /// work directories. Safe to call on every desktop app launch.
+  /// Deletes what an interrupted update left behind: the work folder in the app
+  /// folder and this user's private update work directories. Safe to call on
+  /// every desktop app launch.
   ///
   /// [skipBundleBackup] is set by a sync-diagnostics clone, which shares the
   /// real app's bundle and must never delete its backup.
@@ -544,15 +563,33 @@ class UpdateService {
 
   static Future<void> _cleanupNextToBundle() async {
     if (Platform.isMacOS) return _cleanupMacosBackup();
+    if (!Platform.isLinux) return;
+    // Only the updater's own folder, by its exact name. `<app folder>.backup`,
+    // left by updaters up to 1.5.5, stays: that was the whole folder and can hold
+    // the only copy of the listener's library or files.
     try {
-      final exeDir = File(Platform.resolvedExecutable).parent;
-      await for (final entity in exeDir.list(followLinks: false)) {
-        if (entity is Directory &&
-            p.basename(entity.path).endsWith('.backup')) {
-          AppLogger.info('Removing leftover backup dir: ${entity.path}');
-          await entity.delete(recursive: true);
+      final work = Directory(
+        p.join(File(Platform.resolvedExecutable).parent.path, '.navis-update'),
+      );
+      if (FileSystemEntity.isLinkSync(work.path) || !work.existsSync()) return;
+      final owner = File(p.join(work.path, 'pid'));
+      if (owner.existsSync() &&
+          Directory('/proc/${owner.readAsStringSync().trim()}').existsSync() &&
+          DateTime.now().difference(work.statSync().modified).inHours < 1) {
+        return;
+      }
+      await for (final entity in work.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        // `old` means the swap was not finished; the next update undoes it.
+        if (entity.path == p.join(work.path, 'old') ||
+            p.basename(entity.path).startsWith('navis.sqlite')) {
+          return;
         }
       }
+      AppLogger.info('Removing leftover update folder: ${work.path}');
+      await work.delete(recursive: true);
     } on Object catch (_) {}
   }
 

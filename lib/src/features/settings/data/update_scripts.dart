@@ -66,14 +66,16 @@ del "%~f0"
     return scriptPath;
   }
 
-  /// Creates a macOS/Linux shell script that:
-  /// 1. Waits 2 s for the app to exit
-  /// 2. Renames the old bundle/dir to `.backup`
-  /// 3. Moves new content into place
-  /// 4. Relaunches the app (macOS: `open`, Linux: direct exec)
-  /// 5. Removes `.backup`, staging dir, and the script itself
+  /// Creates the updater shell script and returns its absolute path.
   ///
-  /// Returns the absolute path to the written `.sh` file.
+  /// On Linux [targetPath] is a folder that can hold the listener's own files,
+  /// the library included, so only Navis's own entries in it are replaced; see
+  /// [_linuxScript]. On macOS it is the `.app`, which is swapped as a whole:
+  /// 1. Waits 2 s for the app to exit
+  /// 2. Renames the old bundle to `.backup`
+  /// 3. Moves the new one into place
+  /// 4. Relaunches the app with `open`
+  /// 5. Removes `.backup`, staging dir, and the script itself
   static Future<String> writeUnixScript({
     required String workDir,
     required String targetPath,
@@ -89,17 +91,12 @@ del "%~f0"
     final bEsc = _shEsc(backupPath);
     final rEsc = _shEsc(relaunchCommand);
 
-    final relaunchLine = isMacos
-        ? 'open $rEsc'
-        // cd to the bundle directory first so the app runs with the correct
-        // working directory, then detach it fully from this script's session.
-        : '(cd -- "\$(dirname $rEsc)" && nohup $rEsc </dev/null >/dev/null 2>&1 &)';
-
     // The script backs up the current installation before touching anything.
     // If moving the new version into place fails, it rolls back automatically
     // so the app remains functional.
-    final script =
-        '''
+    final script = !isMacos
+        ? _linuxScript(target: tEsc, staging: sEsc, relaunch: rEsc)
+        : '''
 #!/usr/bin/env bash
 sleep 2
 # Remove stale backup from a previous aborted update.
@@ -117,7 +114,7 @@ if ! mv $sEsc $tEsc; then
   exit 1
 fi
 # Launch the updated app.
-$relaunchLine
+open $rEsc
 # Cleanup.
 rm -rf $bEsc 2>/dev/null || true
 rm -- "\$0" 2>/dev/null || true
@@ -138,6 +135,116 @@ rm -- "\$0" 2>/dev/null || true
     }
     return scriptPath;
   }
+
+  /// The Linux updater. The app folder is not disposable: a tarball may have been
+  /// unpacked into a shared folder, and without `~/.local/share/<app id>` Navis
+  /// keeps its database and downloads in the app folder of `linux/install.sh`.
+  ///
+  /// 1. Stages the new `navis`, `lib` and `data` in `<target>/.navis-update/new`,
+  ///    inside the target so that every later step is a rename on one filesystem
+  ///    and the parent folder need not be writable
+  /// 2. Adds the listener's own files in the old `lib` and `data` as hard links;
+  ///    a file is Navis's when the old bundle's `data/.navis-files` lists it
+  /// 3. Moves each old entry to `.navis-update/old` and the new one into place;
+  ///    renaming `old` to `done` commits
+  /// 4. Relaunches and removes the work folder
+  ///
+  /// Any failure or signal before the commit puts the old entries back and
+  /// reopens the old app. `linux/install.sh` uses the same work folder and can
+  /// undo a swap that was killed half-way.
+  static String _linuxScript({
+    required String target,
+    required String staging,
+    required String relaunch,
+  }) =>
+      '''
+#!/usr/bin/env bash
+T=$target
+S=$staging
+R=$relaunch
+'''
+      r'''
+W="$T/.navis-update"
+here() { [ -e "$1" ] || [ -L "$1" ]; }
+sorted() { LC_ALL=C sort -z -- "$1"; }
+# cd to the app folder first so the app runs with the correct working
+# directory, then detach it fully from this script's session.
+relaunch() { (cd -- "$(dirname -- "$R")" && nohup "$R" </dev/null >/dev/null 2>&1 &); }
+finish() {
+  rm -rf -- "$S"
+  rm -- "$0" 2>/dev/null
+  exit "$1"
+}
+drop_work() {
+  # Folders only: files of the user in there are hard links to the ones in place.
+  find "$W" -type d ! -perm -u+w -exec chmod u+w {} + 2>/dev/null
+  rm -rf --one-file-system -- "$W"
+}
+# Put the old entries back; does nothing unless a swap was under way.
+undo() {
+  local e
+  here "$W/old" || return 0
+  for e in navis data lib; do
+    if here "$T/$e" && ! here "$W/new/$e"; then mv -T -- "$T/$e" "$W/new/$e" || return 1; fi
+    if here "$W/old/$e"; then mv -T -- "$W/old/$e" "$T/$e" || return 1; fi
+  done
+  rmdir -- "$W/old"
+}
+fail() {
+  trap '' HUP INT TERM
+  echo "navis-updater: $1; keeping the installed version" >&2
+  # If undoing fails, the work folder holds the only copy of the old files.
+  if undo; then drop_work; fi
+  relaunch
+  finish 1
+}
+sleep 2
+if here "$W"; then
+  owner="$(cat "$W/pid" 2>/dev/null)"
+  if [ -n "$owner" ] && [ -d "/proc/$owner" ] && [ -z "$(find "$W" -maxdepth 0 -mmin +60)" ]; then
+    echo "navis-updater: another update is running" >&2
+    relaunch
+    finish 1
+  fi
+  undo && drop_work || fail "could not clear an interrupted update"
+fi
+trap 'fail interrupted' HUP INT TERM
+[ -f "$S/navis" ] && [ -x "$S/navis" ] && [ -d "$S/lib" ] && [ -d "$S/data" ] || fail "incomplete download"
+mkdir -- "$W" "$W/new" && echo "$$" > "$W/pid" || fail "cannot write to the app folder"
+[ -s "$S/data/.navis-files" ] || (cd -- "$S" && find navis lib data ! -type d -print0 > data/.navis-files) || fail "cannot list the new files"
+if [ -s "$T/data/.navis-files" ]; then
+  while IFS= read -r -d '' f; do
+    if here "$T/$f"; then fail "$f is not part of Navis but is in the way"; fi
+  done < <(LC_ALL=C comm -z -13 <(sorted "$T/data/.navis-files") <(sorted "$S/data/.navis-files"))
+fi
+cp -a -- "$S/navis" "$W/new/navis" || fail "cannot stage navis"
+for e in lib data; do
+  [ -d "$T/$e" ] && [ ! -L "$T/$e" ] || fail "$e is not a plain folder"
+  if ! cp -al -- "$T/$e" "$W/new/$e" 2>/dev/null; then
+    rm -rf -- "$W/new/$e"
+    cp -a -- "$T/$e" "$W/new/$e" || fail "cannot stage $e"
+  fi
+  # Unlinks first, so the old file behind a hard link is never written to.
+  cp -a --remove-destination -- "$S/$e/." "$W/new/$e/" || fail "cannot stage $e"
+done
+if [ -s "$T/data/.navis-files" ]; then
+  # Drop what only the old bundle shipped.
+  LC_ALL=C comm -z -23 <(sorted "$T/data/.navis-files") <(sorted "$S/data/.navis-files") |
+    LC_ALL=C grep -azE '^(lib|data)/' | LC_ALL=C grep -azvE '(^|/)\.\.(/|$)' |
+    (cd -- "$W/new" && xargs -0 -r rm -f --)
+fi
+# A power cut after the swap must not find empty files.
+sync -f "$W" 2>/dev/null
+mkdir -- "$W/old" || fail "cannot start the swap"
+for e in lib data navis; do
+  mv -T -- "$T/$e" "$W/old/$e" && mv -T -- "$W/new/$e" "$T/$e" || fail "cannot replace $e"
+done
+mv -T -- "$W/old" "$W/done" || fail "cannot commit"
+trap '' HUP INT TERM
+relaunch
+drop_work
+finish 0
+''';
 
   /// Creates the macOS updater script. Unlike [writeUnixScript] it never leaves
   /// the user without a working app:

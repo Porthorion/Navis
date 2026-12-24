@@ -278,6 +278,104 @@ void main() {
     },
   );
 
+  /// Runs the startup cleanup as if Navis were installed in [appDir].
+  Future<void> cleanupIn(Directory appDir) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    return IOOverrides.runZoned(
+      UpdateService.cleanupStaledUpdates,
+      createDirectory: (path) => IOOverrides.runWithIOOverrides(
+        () => Directory(path.replaceFirst(exeDir, appDir.path)),
+        _RealIO(),
+      ),
+      createFile: (path) => IOOverrides.runWithIOOverrides(
+        () => File(path.replaceFirst(exeDir, appDir.path)),
+        _RealIO(),
+      ),
+    );
+  }
+
+  group('cleanup beside the executable', () {
+    late Directory root;
+    late Directory apps;
+    late Directory own;
+
+    Future<File> file(String path) async {
+      final file = File(p.join(root.path, path));
+      await file.create(recursive: true);
+      return file;
+    }
+
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('navis_beside_');
+      addTearDown(() => root.delete(recursive: true));
+      apps = await Directory(p.join(root.path, 'apps')).create();
+      own = Directory(p.join(apps.path, '.navis-update'));
+    });
+
+    test('removes only the finished work folder of an update', () async {
+      final photo = await file('apps/photos.backup/a.jpg');
+      // The old updater renamed the whole folder, user files included.
+      final parked = await file('apps.backup/tax-2026.pdf');
+      await file('apps/.navis-update/done/navis');
+      await cleanupIn(apps);
+      expect(own.existsSync(), isFalse);
+      expect(photo.existsSync(), isTrue);
+      expect(parked.existsSync(), isTrue);
+    });
+
+    test('keeps a work folder that holds a library', () async {
+      final db = await file('apps/.navis-update/done/navis.sqlite.sqlite');
+      await cleanupIn(apps);
+      expect(db.existsSync(), isTrue);
+    });
+
+    test('keeps the work folder of a half-finished update', () async {
+      final old = await file('apps/.navis-update/old/navis');
+      await cleanupIn(apps);
+      expect(old.existsSync(), isTrue);
+    });
+
+    test('keeps the work folder of a running update', () async {
+      final lock = await file('apps/.navis-update/pid');
+      await lock.writeAsString('$pid\n');
+      await cleanupIn(apps);
+      expect(lock.existsSync(), isTrue);
+    });
+  }, skip: !Platform.isLinux);
+
+  group('Linux folder check', () {
+    late String exe;
+
+    setUp(() async {
+      final root = await Directory.systemTemp.createTemp('navis_folder_');
+      addTearDown(() async {
+        await Process.run('chmod', ['-R', 'u+w', root.path]);
+        await root.delete(recursive: true);
+      });
+      exe = p.join(root.path, 'navis');
+      for (final name in ['lib', 'data']) {
+        await Directory(p.join(root.path, name)).create();
+      }
+    });
+
+    test('accepts a normal unpacked folder', () {
+      expect(canReplaceLinuxBundle(exe), isTrue);
+    });
+
+    test('refuses a renamed executable', () {
+      expect(canReplaceLinuxBundle('$exe-1.5'), isFalse);
+    });
+
+    test('refuses a read-only or linked lib folder', () async {
+      final lib = p.join(p.dirname(exe), 'lib');
+      await Process.run('chmod', ['555', lib]);
+      expect(canReplaceLinuxBundle(exe), isFalse);
+      await Directory(lib).delete();
+      await Link(lib).create(p.join(p.dirname(exe), 'data'));
+      expect(canReplaceLinuxBundle(exe), isFalse);
+    });
+  }, skip: !Platform.isLinux);
+
   test('cleanup does not follow top-level or nested symlinks', () async {
     final outside = await Directory.systemTemp.createTemp(
       'navis_cleanup_target_',
@@ -598,3 +696,5 @@ void main() {
     );
   }
 }
+
+final class _RealIO extends IOOverrides;

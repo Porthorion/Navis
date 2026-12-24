@@ -86,29 +86,280 @@ void main() {
     },
   );
 
-  for (final isMacos in [false, true]) {
-    test(
-      'Unix script and staging paths stay in private work dir (macOS: $isMacos)',
-      () async {
-        final staging = p.join(workDir.path, 'staging');
-        final scriptPath = await UpdateScripts.writeUnixScript(
-          workDir: workDir.path,
-          targetPath: '/opt/Navis',
-          stagingPath: staging,
-          isMacos: isMacos,
-          relaunchCommand: '/opt/Navis/navis',
-        );
-        final script = File(scriptPath);
-        expect(p.dirname(scriptPath), workDir.path);
-        expect(
-          await script.readAsString(),
-          contains("mv '$staging' '/opt/Navis'"),
-        );
-        expect(script.statSync().mode & 0x1ff, 0x1c0);
-      },
-      skip: Platform.isWindows,
+  test('macOS script and staging paths stay in the private work dir', () async {
+    final staging = p.join(workDir.path, 'staging');
+    final scriptPath = await UpdateScripts.writeUnixScript(
+      workDir: workDir.path,
+      targetPath: '/opt/Navis',
+      stagingPath: staging,
+      isMacos: true,
+      relaunchCommand: '/opt/Navis/navis',
     );
-  }
+    final script = File(scriptPath);
+    expect(p.dirname(scriptPath), workDir.path);
+    expect(await script.readAsString(), contains("mv '$staging' '/opt/Navis'"));
+    expect(script.statSync().mode & 0x1ff, 0x1c0);
+  }, skip: Platform.isWindows);
+
+  group('Linux bundle swap', () {
+    late Directory target;
+    late Directory staging;
+    late Directory stubs;
+    late File launches;
+
+    String at(String path) => p.join(target.path, path);
+
+    Future<void> write(String path, String content) async {
+      await File(path).create(recursive: true);
+      await File(path).writeAsString(content);
+    }
+
+    Future<void> bundle(String dir, String version, List<String> files) async {
+      for (final file in ['lib/libapp.so', 'data/icudtl.dat', ...files]) {
+        await write(p.join(dir, file), version);
+      }
+      final exe = p.join(dir, 'navis');
+      await write(exe, '#!/bin/sh\necho $version >> "${launches.path}"\n');
+      await Process.run('chmod', ['755', exe]);
+    }
+
+    Future<void> list(String dir, List<String> files) => write(
+      p.join(dir, 'data/.navis-files'),
+      ['navis', ...files].map((file) => '$file\u0000').join(),
+    );
+
+    /// Puts a shell stub before the real [command] on the script's PATH.
+    Future<void> stub(String command, String body) async {
+      final real = (await Process.run('which', [command])).stdout as String;
+      final file = File(p.join(stubs.path, command));
+      await file.writeAsString('#!/bin/sh\n$body\nexec ${real.trim()} "\$@"\n');
+      await Process.run('chmod', ['755', file.path]);
+    }
+
+    /// Every file and link in the folder with its content.
+    Map<String, String> tree() => {
+      for (final entity in target.listSync(recursive: true, followLinks: false))
+        if (entity is! Directory)
+          p.relative(entity.path, from: target.path): entity is Link
+              ? entity.targetSync()
+              : File(entity.path).readAsStringSync(),
+    };
+
+    Future<ProcessResult> update() async {
+      final script = await UpdateScripts.writeUnixScript(
+        workDir: workDir.path,
+        targetPath: target.path,
+        stagingPath: staging.path,
+        isMacos: false,
+        relaunchCommand: at('navis'),
+      );
+      expect(p.dirname(script), workDir.path);
+      expect(File(script).statSync().mode & 0x1ff, 0x1c0);
+      final path = '${stubs.path}:${Platform.environment['PATH']}';
+      final result = await Process.run(
+        'bash',
+        [script],
+        environment: {'PATH': path},
+      );
+      printOnFailure('exit ${result.exitCode}: ${result.stderr}');
+      // The relaunched app is detached; wait for its marker.
+      for (var i = 0; i < 100 && !launches.existsSync(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      return result;
+    }
+
+    setUp(() async {
+      // A quote and a space, as in a real folder name.
+      target = await Directory(p.join(workDir.path, "My App's"))
+          .create(recursive: true);
+      staging = Directory(p.join(workDir.path, 'staging'));
+      stubs = await Directory(p.join(workDir.path, 'stubs')).create();
+      launches = File(p.join(workDir.path, 'launches'));
+      await stub('sleep', 'exit 0');
+      await bundle(target.path, 'old', ['data/flutter_assets/dropped']);
+      await bundle(staging.path, 'new', ['data/flutter_assets/added']);
+    });
+
+    /// The library inside the app folder and the files of a shared folder.
+    Future<Map<String, String>> addUserFiles() async {
+      const files = {
+        'navis.sqlite.sqlite': 'library',
+        'audio/permanent/song.flac': 'song',
+        'tax-2026.pdf': 'tax',
+        'photos.backup/a.jpg': 'photo',
+        '.hidden': 'hidden',
+        'lib/mine/notes.txt': 'notes',
+        'data/survey.csv': 'survey',
+      };
+      for (final MapEntry(:key, :value) in files.entries) {
+        await write(at(key), value);
+      }
+      return files;
+    }
+
+    void expectFiles(Map<String, String> files) {
+      final now = tree();
+      for (final MapEntry(:key, :value) in files.entries) {
+        expect(now[key], value, reason: key);
+      }
+    }
+
+    test('replaces the program and keeps every other file', () async {
+      final mine = await addUserFiles();
+      expect((await update()).exitCode, 0);
+      expectFiles(mine);
+      expect(File(at('lib/libapp.so')).readAsStringSync(), 'new');
+      expect(File(at('data/icudtl.dat')).readAsStringSync(), 'new');
+      expect(File(at('data/flutter_assets/added')).existsSync(), isTrue);
+      expect(launches.readAsLinesSync(), ['new']);
+      expect(Directory(at('.navis-update')).existsSync(), isFalse);
+      expect(staging.existsSync(), isFalse);
+    });
+
+    test('drops files only the old bundle listed as its own', () async {
+      final mine = await addUserFiles();
+      await list(target.path, [
+        'lib/libapp.so',
+        'data/icudtl.dat',
+        'data/flutter_assets/dropped',
+        'data/.navis-files',
+        '../outside',
+      ]);
+      await write(p.join(workDir.path, 'outside'), 'outside');
+      expect((await update()).exitCode, 0);
+      expectFiles(mine);
+      expect(File(at('data/flutter_assets/dropped')).existsSync(), isFalse);
+      expect(File(p.join(workDir.path, 'outside')).existsSync(), isTrue);
+      // The next update can tell the new bundle's files from the user's.
+      final own = File(at('data/.navis-files'))
+          .readAsStringSync()
+          .split('\x00');
+      expect(own, containsAll(['navis', 'lib/libapp.so', 'data/icudtl.dat']));
+      expect(own, isNot(contains('data/survey.csv')));
+    });
+
+    test('works in a folder whose parent is read-only', () async {
+      final parent = await Directory(p.join(workDir.path, 'opt')).create();
+      target = await target.rename(p.join(parent.path, 'navis-1.5'));
+      await Process.run('chmod', ['555', parent.path]);
+      addTearDown(() => Process.run('chmod', ['755', parent.path]));
+      expect((await update()).exitCode, 0);
+      expect(launches.readAsLinesSync(), ['new']);
+    });
+
+    Future<void> expectUntouched(Map<String, String> before) async {
+      expect((await update()).exitCode, 1);
+      expect(tree(), before);
+      expect(launches.readAsLinesSync(), ['old'], reason: 'app not reopened');
+      expect(Directory(at('.navis-update')).existsSync(), isFalse);
+    }
+
+    test(
+      'a read-only folder of the user does not block later updates',
+      () async {
+        await write(at('data/mine/notes.txt'), 'notes');
+        final mine = at('data/mine');
+        await Process.run('chmod', ['555', mine]);
+        addTearDown(() => Process.run('chmod', ['-R', 'u+w', workDir.path]));
+
+        expect((await update()).exitCode, 0);
+
+        expect(Directory(at('.navis-update')).existsSync(), isFalse);
+        expect(File(p.join(mine, 'notes.txt')).readAsStringSync(), 'notes');
+        expect(Directory(mine).statSync().mode & 0x1ff, 0x16d);
+      },
+    );
+
+    test('failed staging leaves the old app running', () async {
+      await addUserFiles();
+      await stub('cp', 'exit 1');
+      await expectUntouched(tree());
+    });
+
+    test('an incomplete download leaves the old app running', () async {
+      await addUserFiles();
+      await Directory(p.join(staging.path, 'lib')).delete(recursive: true);
+      await expectUntouched(tree());
+    });
+
+    // Renames 1-6 swap the three entries, 7 commits.
+    for (var step = 1; step <= 7; step++) {
+      for (final (label, action) in [
+        ('failing', 'exit 1'),
+        ('interrupted', r'kill -TERM $PPID'),
+      ]) {
+        test('rename $step $label puts the old app back', () async {
+          await addUserFiles();
+          final count = p.join(workDir.path, 'count');
+          await stub(
+            'mv',
+            'n=\$((\$(cat "$count" 2>/dev/null || echo 0) + 1)); '
+                'echo \$n > "$count"\n[ \$n != $step ] || $action',
+          );
+          if (step == 7 && label == 'interrupted') {
+            // The commit itself succeeded, so the new app stays.
+            final result = await update();
+            expect(tree()['lib/libapp.so'], 'new', reason: '$result');
+            expectFiles(const {'navis.sqlite.sqlite': 'library'});
+            expect(launches.readAsLinesSync(), ['new']);
+            return;
+          }
+          await expectUntouched(tree());
+        });
+      }
+    }
+
+    test("refuses to overwrite the user's file with a new asset", () async {
+      await list(target.path, ['lib/libapp.so', 'data/icudtl.dat']);
+      await write(at('data/flutter_assets/added'), 'mine');
+      await expectUntouched(tree());
+    });
+
+    test('an emptied file list does not block updates', () async {
+      final mine = await addUserFiles();
+      await list(target.path, []);
+      await File(at('data/.navis-files')).writeAsString('');
+      expect((await update()).exitCode, 0);
+      expectFiles(mine);
+      expect(tree()['lib/libapp.so'], 'new');
+    });
+
+    test('refuses a linked lib folder', () async {
+      final elsewhere = p.join(workDir.path, 'elsewhere');
+      await Directory(at('lib')).rename(elsewhere);
+      await Link(at('lib')).create(elsewhere);
+      await expectUntouched(tree());
+      expect(File(p.join(elsewhere, 'libapp.so')).readAsStringSync(), 'old');
+    });
+
+    test('finishes undoing a killed update before the next one', () async {
+      final mine = await addUserFiles();
+      // Killed after lib was swapped and data was moved out.
+      for (final (from, to) in [
+        ('lib', '.navis-update/old/lib'),
+        ('data', '.navis-update/old/data'),
+      ]) {
+        await Directory(p.dirname(at(to))).create(recursive: true);
+        await Directory(at(from)).rename(at(to));
+      }
+      await write(at('lib/libapp.so'), 'half');
+      await write(at('.navis-update/new/data/icudtl.dat'), 'half');
+      await write(at('.navis-update/new/navis'), 'half');
+      expect((await update()).exitCode, 0);
+      expectFiles(mine);
+      expect(tree()['lib/libapp.so'], 'new');
+      expect(Directory(at('.navis-update')).existsSync(), isFalse);
+    });
+
+    test('leaves a running update alone', () async {
+      await write(at('.navis-update/pid'), '$pid');
+      await write(at('.navis-update/new/navis'), 'staged');
+      final before = tree();
+      expect((await update()).exitCode, 1);
+      expect(tree(), before);
+    });
+  }, skip: !Platform.isLinux);
 
   group('Linux package installer', () {
     late Directory bin;
