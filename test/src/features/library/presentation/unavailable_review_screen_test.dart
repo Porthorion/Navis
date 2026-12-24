@@ -255,6 +255,55 @@ void main() {
     await _tearDown(tester);
   }, skip: !sqliteAvailable);
 
+  // A recordings suggestion reads 'missing' again after the next full check.
+  for (final reason in ['ambiguousMatch', 'missingFromCatalog']) {
+    testWidgets('an album suggestion moves like and rating once, $reason', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(id: 'new', name: 'Renamed'),
+      ]);
+      await database.libraryDao.upsertProvisionalAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'old',
+          name: 'Original',
+          starred: Value(DateTime(2026)),
+          userRating: const Value(4),
+        ),
+      ]);
+      await database.librarySyncDao.recordRecoveryReview(
+        serverId: serverId,
+        entityType: 'album',
+        oldId: 'old',
+        savedTitle: 'Original',
+        reason: reason,
+        candidateJson: '{"candidateIds":["new"],"matchReason":"recordings"}',
+      );
+      await _pumpScreen(tester, database, serverId);
+
+      await tester.tap(find.text('Possible Replacements'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ListTile).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Relink'));
+      await tester.pumpAndSettle();
+
+      final moved = (await database.libraryDao.getAlbumById('new'))!;
+      expect(moved.starred, isNotNull);
+      expect(moved.userRating, 4);
+      expect(
+        [
+          for (final action in await database.starSyncDao.getPendingActions())
+            '${action.itemId}:${action.operation}',
+        ]..sort(),
+        ['new:rating', 'new:star'],
+      );
+      expect(await pendingRecoveryReviews(database, serverId), isEmpty);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+  }
+
   for (final button in ['Possible Replacements', 'Find Match']) {
     testWidgets('$button moves each old copy onto the live song (#1527)', (
       tester,
