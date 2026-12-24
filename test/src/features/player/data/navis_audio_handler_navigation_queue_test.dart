@@ -13487,6 +13487,118 @@ void main() {
       }
     }
 
+    // The hang rebuilds the player on the kept song: a second removal by the
+    // old rows would take exactly it when it was on row 1.
+    for (final cut in ['Keep Current', 'shuffle off']) {
+      test('$cut of the song on row 1 keeps it when a removal hangs on the '
+          'second deck', () async {
+        await start(crossfade: true);
+        await h.replaceQueue(songs(9), startIndex: 1, expandMatchFlows: false);
+        await settleQueue(h);
+        await wait(400);
+        if (cut == 'shuffle off') {
+          await h.setShuffleMode(AudioServiceShuffleMode.all);
+          await h.playFromIndex(1);
+          await wait(400);
+        }
+        final want = h.snapshot.currentSongId!;
+        final other = h.debugInactiveDeck! as ControllableAudioPlayer;
+        other
+          ..queuedSources.clear()
+          ..queuedSources.addAll(active().queuedSources)
+          ..index = active().index
+          ..removeGate = Completer<void>();
+        await outcome(
+          cut == 'Keep Current'
+              ? h.retainCurrentSongAsQueue(want)
+              : h.setShuffleMode(AudioServiceShuffleMode.none),
+        );
+        await wait(1500);
+
+        await expectWhole(cut == 'Keep Current' ? [want] : songs(9));
+        expect(h.snapshot.currentSongId, want);
+        expect(active().audibleSongId, want);
+      });
+    }
+
+    for (final cut in ['Keep Current', 'shuffle off']) {
+      for (final at in ['removal 1', 'removal 2', 'the insert']) {
+        for (final second in [false, true]) {
+          if (cut == 'Keep Current' && at == 'the insert') continue;
+          test('$cut with cross-fade on keeps both decks on the list when $at '
+              'hangs on deck ${second ? 2 : 1}', () async {
+            await start(crossfade: true);
+            await h.replaceQueue(
+              songs(9),
+              startIndex: 3,
+              expandMatchFlows: false,
+            );
+            await settleQueue(h);
+            await wait(400);
+            if (cut == 'shuffle off') {
+              await h.setShuffleMode(AudioServiceShuffleMode.all);
+              await h.playFromIndex(
+                h.snapshot.queueSongIds.indexWhere(
+                  (id) => int.parse(id.substring(5)) >= 6,
+                  4,
+                ),
+              );
+              await wait(400);
+            }
+            final want = h.snapshot.currentSongId!;
+            // The second deck as an earlier fade leaves it: on the same list.
+            final other = h.debugInactiveDeck! as ControllableAudioPlayer;
+            other
+              ..queuedSources.clear()
+              ..queuedSources.addAll(active().queuedSources)
+              ..index = active().index;
+            final deck = second ? other : active();
+            var entered = Completer<void>();
+            void arm() {
+              entered = Completer<void>();
+              if (at == 'the insert') {
+                deck
+                  ..insertGate = Completer<void>()
+                  ..insertEntered = entered;
+              } else {
+                deck
+                  ..removeGate = Completer<void>()
+                  ..removeEntered = entered;
+              }
+            }
+
+            if (at == 'removal 2') {
+              final first = deck.removeGate = Completer<void>();
+              entered = deck.removeEntered = Completer<void>();
+              unawaited(
+                entered.future.then((_) {
+                  arm();
+                  first.complete();
+                }),
+              );
+            } else {
+              arm();
+            }
+            await outcome(
+              cut == 'Keep Current'
+                  ? h.retainCurrentSongAsQueue(want)
+                  : h.setShuffleMode(AudioServiceShuffleMode.none),
+            );
+            await wait(1500);
+
+            await expectWhole(cut == 'Keep Current' ? [want] : songs(9));
+            expect(h.snapshot.currentSongId, want);
+            expect(active().audibleSongId, want);
+            final inactive = h.debugInactiveDeck as ControllableAudioPlayer?;
+            expect(
+              inactive?.sourceIds ?? const <String>[],
+              anyOf(isEmpty, active().sourceIds),
+            );
+          });
+        }
+      }
+    }
+
     for (final how in ['a failed save', 'a queue that does not resolve']) {
       test('the row moved by a tap overtaken by $how is saved', () async {
         await start();
