@@ -693,6 +693,15 @@ class NavisAudioHandler extends BaseAudioHandler
   bool _sentNowPlayingScrobble = false;
   bool _sentSubmissionScrobble = false;
 
+  /// Set while the current listen is a repeat of a submitted one (a loop, a
+  /// restart, a seek to the start): the sum of its seek jumps, so that only
+  /// time really heard makes it count again.
+  Duration? _scrobbleReplaySkipped;
+
+  /// Where the last run left its song. Past the threshold, that listen was
+  /// submitted before the restart. Forgotten once a song plays from its start.
+  ({String songId, Duration position})? _restoredListen;
+
   // ── Cross-fade state ──────────────────────────────────────────────────────
   bool _crossfadeEnabled = false;
   bool _crossfadeLocalOnlyDeck = false;
@@ -1537,6 +1546,10 @@ class NavisAudioHandler extends BaseAudioHandler
     }
     final restorePosition = Duration(
       milliseconds: math.max(0, queueState?.positionMs ?? 0),
+    );
+    _restoredListen = (
+      songId: queuedSongs[startIndex].id,
+      position: restorePosition,
     );
 
     if (!prepareSources) {
@@ -2918,6 +2931,9 @@ class NavisAudioHandler extends BaseAudioHandler
       } finally {
         if (request.outcome != 'completed') request.previewRequest?.cancel();
         request.previewRequest = null;
+        if (_scrobbleReplaySkipped case final skipped?) {
+          _scrobbleReplaySkipped = skipped + _player.position - beforePosition;
+        }
         _anomalies.event('seekDone', {'outcome': request.outcome});
         _recordSeekDiagnosticsEvent(<String, Object?>{
           'at': DateTime.now().toUtc().toIso8601String(),

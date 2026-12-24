@@ -124,6 +124,12 @@ resolved track metadata so ListenBrainz events can flush after reconnect even
 if the library row changes. A rejected ListenBrainz token disables it until the
 user validates a new one.
 
+A listen is submitted once the position passes half of the song or four
+minutes. The player checks this on position ticks, because mobile players send
+no event between a buffered song's start and the next song. A loop, a restart or
+a seek to the start opens a new listen, which counts again only after that much
+has really been heard. A song restored past its threshold is not sent again.
+
 Scrobble delivery timing: queued submissions go out while the app runs, and on
 Android also from the background sync worker after a successful sync when the
 app engine is not running (never now-playing rows). Android only; iOS is
