@@ -5560,6 +5560,27 @@ void main() {
           expect(await ambiguous(), isEmpty);
         });
 
+        test('a liked song without an album has no entry', () async {
+          await seedSongs([s2]);
+          offer([
+            of('a', [song('n1', 'a', mbid: 'm'), song('n2', 'a', mbid: 'm')]),
+            of('z', [song('x', 'z', liked: true, mbid: 'm')]),
+            other,
+          ]);
+          await engine.syncStarredContent();
+          await database.customStatement(
+            "UPDATE songs SET album_id = NULL WHERE id = 'x'",
+          );
+          offer([
+            of('a', [song('n1', 'a', mbid: 'm'), song('n2', 'a', mbid: 'm')]),
+            other,
+          ]);
+          final state = await run(fullRepair);
+          expect(state.catalogPublishedThisRun, isTrue);
+          expect((await row('x'))!.serverDeletedAt, isNull);
+          expect(await ambiguous(), isEmpty);
+        });
+
         test('a liked song in an unread album has no entry', () async {
           await seedSongs([s2]);
           offer([
@@ -6933,6 +6954,23 @@ void main() {
           expect(await review(), isEmpty);
           expect(await queued(), isEmpty);
           expect(await albumLiked('new'), isTrue);
+        });
+
+        test('one approval applies a removal the relink shrank', () async {
+          await seed();
+          await interrupt([renamed()]);
+          server(
+            [renamed()],
+            gone: {'old'},
+            likedAlbums: [renamed().copyWith(songs: const [])],
+            withFillers: false,
+          );
+          final held = await run(fullRepair);
+          expect(held.candidateStatus, 'awaitingDeletionConfirmation');
+          final applied = await engine.executeSyncPlan(
+            await repairPlanAfterDialog(database),
+          );
+          expect(applied.candidateStatus, isNull);
         });
 
         test(
