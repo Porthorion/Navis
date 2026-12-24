@@ -13990,26 +13990,29 @@ void main() {
       // With the index late, the target row is the one the player last
       // reported: a pin left there would keep naming the song before.
       for (final by in ['Previous past the head', 'a near jump back']) {
-        test('$by moves on from the pinned row (index ${lag}ms late)', () async {
-          final all = songs(20);
-          await start(
-            count: 20,
-            deck: () => _LagIndexPlayer(lag),
-            window: releasing,
-          );
-          await releasePlayed(all);
-          final head = headLength();
-          final row = by == 'a near jump back' ? head - 1 : head;
-          if (by == 'a near jump back') {
-            await h.playFromIndex(row);
-          } else {
-            await h.playFromIndex(head);
-            await wait(400);
-            await h.skipToPrevious();
-          }
-          await wait(900);
-          await expectRow(by == 'a near jump back' ? row : row - 1);
-        });
+        test(
+          '$by moves on from the pinned row (index ${lag}ms late)',
+          () async {
+            final all = songs(20);
+            await start(
+              count: 20,
+              deck: () => _LagIndexPlayer(lag),
+              window: releasing,
+            );
+            await releasePlayed(all);
+            final head = headLength();
+            final row = by == 'a near jump back' ? head - 1 : head;
+            if (by == 'a near jump back') {
+              await h.playFromIndex(row);
+            } else {
+              await h.playFromIndex(head);
+              await wait(400);
+              await h.skipToPrevious();
+            }
+            await wait(900);
+            await expectRow(by == 'a near jump back' ? row : row - 1);
+          },
+        );
       }
     }
 
@@ -14082,6 +14085,7 @@ void main() {
       expect(h.snapshot.currentSongId, want);
       expect(h.snapshot.queueSongIds[h.snapshot.currentIndex!], want);
     });
+
     /// A far jump to song 1 fails under a newer queue of [newer], which then
     /// fails too: the old queue of [count] is listed again, on [row].
     Future<void> failFarJumpAndNewer({
@@ -14136,37 +14140,43 @@ void main() {
     for (final count in [9, 70]) {
       for (final offline in [true, false]) {
         for (final paused in [false, true]) {
-          test('Play loads the old queue of $count after a far jump and a new '
-              'queue failed (offline song: $offline, paused: $paused)', () async {
-            final all = songs(count);
-            final row = count - 3;
-            await failFarJumpAndNewer(
-              count: count,
-              row: row,
-              newer: offline ? 'song-3' : 'song-8',
-              paused: paused,
-            );
-            await h.onTaskRemoved();
-            expect(h.snapshot.queueSongIds, all);
-            expect(await diskIds(), all);
-            expect((await db.playQueueDao.getQueueState())?.currentIndex, row);
-            expect(
-              (await db.playQueueDao.getQueueState())?.positionMs,
-              anyOf(0, 30000),
-            );
-            // The newer song of the offline cases stays offline.
-            if (!offline) gate.blockedSongId = null;
+          test(
+            'Play loads the old queue of $count after a far jump and a new '
+            'queue failed (offline song: $offline, paused: $paused)',
+            () async {
+              final all = songs(count);
+              final row = count - 3;
+              await failFarJumpAndNewer(
+                count: count,
+                row: row,
+                newer: offline ? 'song-3' : 'song-8',
+                paused: paused,
+              );
+              await h.onTaskRemoved();
+              expect(h.snapshot.queueSongIds, all);
+              expect(await diskIds(), all);
+              expect(
+                (await db.playQueueDao.getQueueState())?.currentIndex,
+                row,
+              );
+              expect(
+                (await db.playQueueDao.getQueueState())?.positionMs,
+                anyOf(0, 30000),
+              );
+              // The newer song of the offline cases stays offline.
+              if (!offline) gate.blockedSongId = null;
 
-            await outcome(h.play());
-            await wait(900);
-            await h.onTaskRemoved();
+              await outcome(h.play());
+              await wait(900);
+              await h.onTaskRemoved();
 
-            expect(h.snapshot.queueSongIds, all);
-            expect(await diskIds(), all);
-            expect(h.snapshot.currentSongId, 'song-$row');
-            expect(active().audibleSongId, 'song-$row');
-            expect(active().position.inSeconds, inInclusiveRange(0, 3));
-          });
+              expect(h.snapshot.queueSongIds, all);
+              expect(await diskIds(), all);
+              expect(h.snapshot.currentSongId, 'song-$row');
+              expect(active().audibleSongId, 'song-$row');
+              expect(active().position.inSeconds, inInclusiveRange(0, 3));
+            },
+          );
         }
       }
 
@@ -14210,7 +14220,7 @@ class _ScriptedInsertPlayer extends ControllableAudioPlayer {
 /// Reports its row late after a removal or an insert: the edit is done, the
 /// index event is not yet in. A seek brings it up to date.
 class _LagIndexPlayer extends ControllableAudioPlayer {
-  _LagIndexPlayer(this.lag);
+  new(this.lag);
 
   final int lag;
   int? _reported;
