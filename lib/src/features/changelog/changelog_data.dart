@@ -204,6 +204,11 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Navis reopens on the song that was playing, even if you close it right after the song changed.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
         type: ChangelogEntryType.fix,
       ),

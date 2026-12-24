@@ -113,6 +113,7 @@ extension _NavisPersistence on NavisAudioHandler {
   Future<void> _clearPersistedQueueBestEffort() async {
     try {
       await _playQueueDao.clearQueue();
+      _savedQueueIds = null;
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
         'Persisted queue clear failed during startup fallback: '
@@ -322,6 +323,8 @@ extension _NavisPersistence on NavisAudioHandler {
     final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields();
     return _persistSafely(() async {
       if (!_isActiveLoadGeneration(generation)) return;
+      _savedQueueIds = null;
+      _writtenPlace = (row: index, songIds: immutableIds);
       await _playQueueDao.saveQueue(
         currentIndex: index,
         songIds: immutableIds,
@@ -330,6 +333,7 @@ extension _NavisPersistence on NavisAudioHandler {
         positionMs: positionMs,
         originalOrder: _originalRanksFor(immutableIds),
       );
+      _savedQueueIds = immutableIds;
     }, context: 'logical queue selection');
   }
 
@@ -346,6 +350,7 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   void _scheduleQueueItemsPersistence({required String context}) {
+    _savedQueueIds = null;
     _queueItemsPersistTimer?.cancel();
     _queueItemsPersistContext = context;
     // Coalesce bursts, but never postpone a save by more than two seconds.
@@ -379,11 +384,54 @@ extension _NavisPersistence on NavisAudioHandler {
 
   void _scheduleTransportPersistence({required String context}) {
     _transportPersistTimer?.cancel();
-    _transportPersistTimer = Timer(const Duration(milliseconds: 250), () {
-      _transportPersistTimer = null;
-      unawaited(_persistSafely(_persistPosition, context: context));
-    });
+    late final Timer timer;
+    timer = _transportPersistTimer = Timer(
+      const Duration(milliseconds: 250),
+      () => unawaited(
+        _persistSafely(() {
+          // Pending until it runs: behind a stuck save one waits, not many.
+          if (identical(_transportPersistTimer, timer)) {
+            _transportPersistTimer = null;
+          }
+          return _persistPosition();
+        }, context: context),
+      ),
+    );
   }
+
+  /// Schedules a save when the current place is not the one last written.
+  /// Desktop engines repeat the index with every position report, so this
+  /// neither restarts a pending save, which reads the place when it runs, nor
+  /// asks again after a failed one (#1556).
+  void _saveRowIfChanged() {
+    if (_radioStation != null ||
+        _queueItems.isEmpty ||
+        _transportPersistTimer != null ||
+        _queueItemsPersistTimer != null ||
+        _placeWaitsForSongs) {
+      return;
+    }
+    final row = _logicalCurrentIndex;
+    final written = _writtenPlace;
+    if (row == null ||
+        (written != null &&
+            written.row == row &&
+            listEquals(written.songIds, _logicalQueueIds))) {
+      return;
+    }
+    _scheduleTransportPersistence(context: 'current index update');
+  }
+
+  /// Whether the listed songs are not the ones on disk and a place save must
+  /// not write them: the queue is still loading or its fill failed, so the
+  /// list may be only its first song, and its own save or edit follows. A row
+  /// saved alone would point into the other songs. Only a list that had to be
+  /// written and was not (null) is written with the place, once loaded.
+  bool get _placeWaitsForSongs =>
+      (_savedQueueIds != null ||
+          _isLoading ||
+          _pendingLogicalQueueSongIds != null) &&
+      !listEquals(_logicalQueueIds, _savedQueueIds);
 
   Future<void> _persistQueueState({
     bool includePosition = true,
@@ -396,6 +444,7 @@ extension _NavisPersistence on NavisAudioHandler {
     if (_queueItems.isEmpty) {
       return;
     }
+    if (!includeQueueItems && _placeWaitsForSongs) return;
 
     final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields(
       includePosition: includePosition,
@@ -404,8 +453,10 @@ extension _NavisPersistence on NavisAudioHandler {
         ? _logicalCurrentIndex
         : null;
 
-    if (includeQueueItems) {
-      final songIds = _logicalQueueIds;
+    final songIds = _logicalQueueIds;
+    _writtenPlace = (row: resolvedCurrentIndex, songIds: songIds);
+    if (includeQueueItems || !listEquals(songIds, _savedQueueIds)) {
+      _savedQueueIds = null;
       await _playQueueDao.saveQueue(
         currentIndex: resolvedCurrentIndex,
         songIds: songIds,
@@ -414,6 +465,7 @@ extension _NavisPersistence on NavisAudioHandler {
         positionMs: positionMs,
         originalOrder: _originalRanksFor(songIds),
       );
+      _savedQueueIds = songIds;
       return;
     }
 

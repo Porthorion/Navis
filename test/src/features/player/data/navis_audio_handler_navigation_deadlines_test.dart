@@ -3262,7 +3262,7 @@ void main() {
           greaterThan(const Duration(minutes: 2)),
           reason: 'song-0 must not be shown at the next song\'s ~0',
         );
-        await handler.debugFlushQueuePersistence();
+        await handler.savePlaybackNow();
         final saved = (await database.playQueueDao.getQueueState())!;
         expect(saved.currentIndex, 0);
         expect(saved.positionMs, greaterThan(120000));

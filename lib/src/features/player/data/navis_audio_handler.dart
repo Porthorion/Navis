@@ -560,6 +560,14 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void>? _cacheMaintenance;
   int? _restoredQueueIndex;
   Duration _restoredQueuePosition = Duration.zero;
+
+  /// The song ids last written to the saved queue, null while the listed
+  /// songs have to be written: a place is never saved without its songs.
+  List<String>? _savedQueueIds;
+
+  /// The row and songs last handed to the database, also when that write
+  /// failed: the periodic save tries again, not every playback event.
+  ({int? row, List<String> songIds})? _writtenPlace;
   Future<bool>? _prepareQueueForUserPlayInFlight;
   Future<void>? _deferredQueueRestoreRetry;
   final NavisSupersedingLane _queueLane = NavisSupersedingLane();
@@ -1513,6 +1521,13 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
+    // Shuffled queues saved without ranks must be written again.
+    _savedQueueIds =
+        queueState?.shuffleMode == schema.ShuffleMode.all &&
+            entries.any((entry) => entry.originalOrder == null)
+        ? null
+        : [for (final song in queuedSongs) song.id];
+
     final startIndex = (queueState?.currentIndex ?? 0)
         .clamp(0, math.max(0, queuedSongs.length - 1))
         .toInt();
@@ -1564,6 +1579,11 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
+    // Until this load lands the player does not hold the saved place: nothing
+    // may be saved over it.
+    final idsOnDisk = _savedQueueIds;
+    _savedQueueIds = null;
+
     // A large saved queue is restored like a queue replacement: the current
     // item first, so startup and media-session Play are not blocked by
     // resolving every song, then the rest in the queue lane.
@@ -1612,6 +1632,7 @@ class NavisAudioHandler extends BaseAudioHandler
     } on OperationCancelledException {
       // A newer queue command owns the player, the pending logical queue and
       // the saved queue; leave all of them intact.
+      _savedQueueIds ??= idsOnDisk;
       if (_queueRestoreOutcome != 'timeout') {
         _queueRestoreOutcome = 'superseded';
       }
@@ -1632,6 +1653,7 @@ class NavisAudioHandler extends BaseAudioHandler
       );
       _clearPendingLogicalQueue();
       await _playQueueDao.clearQueue();
+      _savedQueueIds = null;
       await _clearQueueInternal(persist: false);
       return;
     }
@@ -1656,6 +1678,8 @@ class NavisAudioHandler extends BaseAudioHandler
     final generation = fillGeneration;
     final startItem = restoredStartItem;
     if (generation == null) return;
+    // The saved place is in the player: it can be saved while the rest loads.
+    _savedQueueIds = idsOnDisk;
     if (startItem == null) {
       _clearPendingLogicalQueue();
       return;
@@ -1674,6 +1698,8 @@ class NavisAudioHandler extends BaseAudioHandler
             deferTail: _shouldDeferTail(queuedSongs.length),
           );
           _completeQueueLoad(generation);
+          // Songs that could not be resolved left the list.
+          if (!listEquals(_logicalQueueIds, idsOnDisk)) _savedQueueIds = null;
         } on OperationCancelledException {
           AppLogger.debug('Queue restore fill superseded by a newer command.');
         } on Object catch (error, stackTrace) {
@@ -3590,6 +3616,37 @@ class NavisAudioHandler extends BaseAudioHandler
       );
     }
     await _persistTail;
+  }
+
+  /// Saves the queue, row and position now, for an app that is about to quit
+  /// or hide; playback goes on. Never throws, and gives up waiting after two
+  /// seconds: while a save is stuck, later calls do not wait for it again.
+  Future<void> savePlaybackNow() {
+    // Closing makes its own save.
+    if (_disposeHandlerStarted) return _boundedSave(disposeHandler());
+    final running = _playbackSaveNow;
+    if (running != null) return running;
+    final save = () async {
+      await _flushQueueItemsPersistence();
+      await _persistSafely(_persistPosition, context: 'app closing');
+    }();
+    final bounded = _playbackSaveNow = _boundedSave(save);
+    unawaited(
+      save
+          .whenComplete(() => _playbackSaveNow = null)
+          .catchError((Object _) {}),
+    );
+    return bounded;
+  }
+
+  Future<void>? _playbackSaveNow;
+
+  static Future<void> _boundedSave(Future<void> save) async {
+    try {
+      await save.timeout(const Duration(seconds: 2));
+    } on Object catch (error) {
+      AppLogger.warning('Saving playback before closing failed: $error');
+    }
   }
 
   /// At most one refresh waits at a time (the Android worker hook can fire

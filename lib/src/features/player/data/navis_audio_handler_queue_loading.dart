@@ -2936,6 +2936,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _setCurrentMediaItem(null);
     if (persist) {
       await _playQueueDao.clearQueue();
+      _savedQueueIds = null;
       checkCurrent();
     }
     _broadcastPlaybackState();

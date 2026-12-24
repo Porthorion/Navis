@@ -345,6 +345,11 @@ class DesktopWindowController extends ChangeNotifier
   String _restorationSource = 'fallback';
   bool _lastPersistenceCompleted = false;
 
+  /// Saves the queue, row and position before the window closes or hides. Set
+  /// once the providers exist; it is bounded and never throws, see
+  /// `savePlaybackNowProvider`.
+  Future<void> Function()? savePlayback;
+
   bool get desktopRuntime => _desktopRuntime;
 
   /// Whether closing the window hides it and keeps the app (and playback)
@@ -656,6 +661,8 @@ class DesktopWindowController extends ChangeNotifier
     // A second close while this one runs is the same close.
     if (adapter == null || _hideInProgress) return;
     _hideInProgress = true;
+    // Not awaited: the app keeps running, so the hide need not wait for it.
+    unawaited(savePlayback?.call());
     try {
       await _leaveFullScreen(adapter);
       await _persistCurrentState(reason: 'close');
@@ -698,6 +705,7 @@ class DesktopWindowController extends ChangeNotifier
   Future<void> _persistThenClose() async {
     final adapter = _adapter;
     if (adapter == null) return;
+    await savePlayback?.call();
     await _persistCurrentState(reason: 'close');
     await adapter.setPreventClose(false);
     await adapter.close();
