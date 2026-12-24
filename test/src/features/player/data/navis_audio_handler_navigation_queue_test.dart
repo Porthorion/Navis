@@ -12791,7 +12791,6 @@ void main() {
             await work;
             await close;
             await wait();
-            print('PROBE $jump $how song=${await diskSong()} ms=${await savedMs()} cur=${h.snapshot.currentSongId}');
             expect(await savedMs(), 90000);
             if (how == 'close') return;
             if (how == 'Stop') await outcome(h.play());
