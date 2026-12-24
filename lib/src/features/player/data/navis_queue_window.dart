@@ -54,6 +54,7 @@ class _QueueRestorePoint {
     required this.capture,
     required this.missing,
     this.restored,
+    this.restoredAt,
   });
 
   final List<_DeferredQueueEntry> head;
@@ -66,6 +67,9 @@ class _QueueRestorePoint {
 
   /// Songs the jump could not prepare, reported once it succeeds.
   final List<String> missing;
+
+  /// The saved place of a restored queue captured while it was loading.
+  final Duration? restoredAt;
 }
 
 /// A logical row and the position in its song.

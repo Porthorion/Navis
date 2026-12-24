@@ -639,7 +639,8 @@ extension _NavisNavigation on NavisAudioHandler {
         );
     // A restored queue is not in the player until it is played.
     if (unchanged &&
-        (_restoredQueueIndex != null || _sequenceMatchesQueue(_player))) {
+        (_restoredQueueIndex != null ||
+            !_queueUnheld && _sequenceMatchesQueue(_player))) {
       return;
     }
     _restoreQueueLists(restore);
@@ -663,7 +664,8 @@ extension _NavisNavigation on NavisAudioHandler {
   Future<void> _restoreBehindIncomingQueue(_QueueRestorePoint restore) async {
     if (_disposeHandlerStarted) return;
     // It loaded after all: the player holds the jumped queue.
-    if (_sequenceMatchesQueue(_player) &&
+    if (!_queueUnheld &&
+        _sequenceMatchesQueue(_player) &&
         _player.processingState != ProcessingState.idle) {
       return;
     }
@@ -678,12 +680,23 @@ extension _NavisNavigation on NavisAudioHandler {
 
   /// The queue lists and the player's place in them. A player that does not
   /// hold them (a load superseded before its song landed, or one that failed
-  /// and left it empty) is at the current song's row, else at their first
-  /// item, from the start.
+  /// and left it empty) is at the queue's own start row and saved place while
+  /// that is loading, else at the current song's row or their first item, from
+  /// the start.
   _QueueRestorePoint _currentQueueRestorePoint({
     List<String> missing = const <String>[],
   }) {
-    final held = _sequenceMatchesQueue(_player);
+    final held = !_queueUnheld && _sequenceMatchesQueue(_player);
+    // Still being loaded: the row is the queue's, not a failed target's, and a
+    // restored queue keeps its saved place.
+    final unlanded = _unlandedRow;
+    final loadingRow = unlanded == null
+        ? null
+        : unlanded - _deferredHead.length;
+    final loadingAt =
+        unlanded == null || _restoredQueuePosition == Duration.zero
+        ? null
+        : _restoredQueuePosition;
     final restored = _restoredQueueIndex == null
         ? null
         : (index: _restoredQueueIndex!, position: _restoredQueuePosition);
@@ -696,12 +709,17 @@ extension _NavisNavigation on NavisAudioHandler {
       items: List<MediaItem>.of(_queueItems),
       tail: List<_DeferredQueueEntry>.of(_deferredTail),
       capture: (
-        index: held ? _player.currentIndex : restored?.index ?? currentRow,
-        position: held ? _player.position : restored?.position ?? Duration.zero,
+        index: held
+            ? _player.currentIndex
+            : restored?.index ?? loadingRow ?? currentRow,
+        position: held
+            ? _player.position
+            : restored?.position ?? loadingAt ?? Duration.zero,
         playing: _player.playing,
       ),
       missing: missing,
       restored: restored,
+      restoredAt: loadingAt,
     );
   }
 
@@ -715,6 +733,7 @@ extension _NavisNavigation on NavisAudioHandler {
       head: restore.head,
       tail: restore.tail,
       start: restore.capture.index ?? 0,
+      restoredAt: restore.restoredAt,
     );
     if (restore.restored case final place?) {
       _unlandedRow = null;

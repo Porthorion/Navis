@@ -12782,8 +12782,6 @@ void main() {
             await work;
             await close;
             await wait();
-            // Without a second load the jump did not fail.
-            if (!failed) return;
             expect(await savedMs(), 90000);
             if (how == 'close') return;
             if (how == 'Stop') await outcome(h.play());
