@@ -665,6 +665,8 @@ extension _NavisNavigation on NavisAudioHandler {
       return;
     }
     _restoreQueueLists(restore);
+    // One start row: the restored one.
+    _unlandedRow = null;
     _restoredQueueIndex = restore.restored?.index ?? restore.capture.index ?? 0;
     _restoredQueuePosition =
         restore.restored?.position ?? restore.capture.position;
@@ -712,6 +714,7 @@ extension _NavisNavigation on NavisAudioHandler {
       start: restore.capture.index ?? 0,
     );
     if (restore.restored case final place?) {
+      _unlandedRow = null;
       _restoredQueueIndex = place.index;
       _restoredQueuePosition = place.position;
     }

@@ -1809,17 +1809,23 @@ class NavisAudioHandler extends BaseAudioHandler
       milliseconds: math.max(0, queueState?.positionMs ?? 0),
     );
 
+    // Before any load: a repeat press during it stays.
+    if (queueState != null &&
+        (ownershipGeneration == null ||
+            _isActiveLoadGeneration(ownershipGeneration))) {
+      _desiredLoopMode = switch (queueState.repeatMode) {
+        schema.RepeatMode.one => LoopMode.one,
+        schema.RepeatMode.all => LoopMode.all,
+        schema.RepeatMode.off => LoopMode.off,
+      };
+    }
+
     if (!prepareSources) {
       token?.checkCancelled();
       if (ownershipGeneration != null &&
           !_isActiveLoadGeneration(ownershipGeneration)) {
         return;
       }
-      _desiredLoopMode = switch (queueState?.repeatMode) {
-        schema.RepeatMode.one => LoopMode.one,
-        schema.RepeatMode.all => LoopMode.all,
-        _ => LoopMode.off,
-      };
       _queueItems
         ..clear()
         ..addAll(queuedSongs.map(_mediaItemForSong));
@@ -1860,6 +1866,7 @@ class NavisAudioHandler extends BaseAudioHandler
           generation: generation,
           token: token ?? OperationToken(),
           initialPosition: restorePosition,
+          restoring: true,
         );
       } else {
         await _setQueueFromSongs(
@@ -1871,11 +1878,14 @@ class NavisAudioHandler extends BaseAudioHandler
           preloadWhenPaused: false,
           forcePreloadWhenPaused: true,
           token: token,
+          restoring: true,
         );
       }
     } on PlaybackSourceUnavailableException catch (error) {
       token?.checkCancelled();
-      _clearPendingLogicalQueue();
+      if (_isActiveLoadGeneration(fillGeneration ?? owner)) {
+        _clearPendingLogicalQueue();
+      }
       _queueRestoreOutcome = 'deferred_auth';
       _queueRestoreDeferredReason = error.message;
       AppLogger.warning(
@@ -1893,7 +1903,7 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     } on TimeoutException {
       token?.checkCancelled();
-      await _relistSavedQueue(token, fillGeneration);
+      await _relistSavedQueue(token, owner, fillGeneration);
       _queueRestoreOutcome = 'timeout';
       return;
     } on Object catch (error, stackTrace) {
@@ -1909,20 +1919,18 @@ class NavisAudioHandler extends BaseAudioHandler
       AppLogger.warning(
         'Queue restore failed; keeping the saved queue. $error\n$stackTrace',
       );
-      await _relistSavedQueue(token, fillGeneration);
+      await _relistSavedQueue(token, owner, fillGeneration);
       _queueRestoreOutcome = 'failed';
       return;
     }
 
     token?.checkCancelled();
-    if (queueState != null) {
-      _desiredLoopMode = switch (queueState.repeatMode) {
-        schema.RepeatMode.one => LoopMode.one,
-        schema.RepeatMode.all => LoopMode.all,
-        schema.RepeatMode.off => LoopMode.off,
-      };
-      await _syncNativeLoopMode();
+    // A newer queue owns the player now: nothing more of this restore.
+    if (!_isActiveLoadGeneration(fillGeneration ?? owner)) {
+      _queueRestoreOutcome = 'superseded';
+      return;
     }
+    if (queueState != null) await _syncNativeLoopMode();
 
     token?.checkCancelled();
     await _player.pause();
@@ -1970,10 +1978,20 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Lists the saved queue unloaded again after its load failed, for the
   /// next Play, and ends that load.
-  Future<void> _relistSavedQueue(OperationToken? token, int? generation) async {
-    _clearPendingLogicalQueue();
+  Future<void> _relistSavedQueue(
+    OperationToken? token,
+    int owner,
+    int? generation,
+  ) async {
+    // A queue listed since this load began is newer: leave it.
+    final own = generation ?? owner;
+    if (_isActiveLoadGeneration(own)) _clearPendingLogicalQueue();
     try {
-      await _restoreQueueFromDisk(token: token, prepareSources: false);
+      await _restoreQueueFromDisk(
+        token: token,
+        ownershipGeneration: own,
+        prepareSources: false,
+      );
     } finally {
       if (generation != null) _completeQueueLoad(generation, failed: true);
     }
@@ -2714,6 +2732,10 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> removeAt(int index) {
     cancelSeekPreview();
+    // Removing the only song of a queue the player does not hold is Clear.
+    if (_queueUnheld && index == 0 && _logicalQueueIds.length == 1) {
+      return clearQueue();
+    }
     return _enqueueQueueEdit((_) async {
       final head = _deferredHead.length;
       if (_queueUnheld) {
@@ -2972,8 +2994,11 @@ class NavisAudioHandler extends BaseAudioHandler
     if (_radioStation == null &&
         _restoredRow == null &&
         !_isLoading &&
-        (_loadedSourceFailed || _queueLane.isIdle) &&
-        (_player.audioSources.isEmpty || _unlandedRow != null) &&
+        // An unlanded queue has nothing coming for it: its load queues behind
+        // whatever keeps the lane busy.
+        (_unlandedRow != null ||
+            _player.audioSources.isEmpty &&
+                (_loadedSourceFailed || _queueLane.isIdle)) &&
         _queueItems.isNotEmpty) {
       await playFromIndex(_logicalCurrentIndex ?? _deferredHead.length);
       return;
@@ -3211,6 +3236,11 @@ class NavisAudioHandler extends BaseAudioHandler
     // A tapped song still being saved has no source to seek, and its load
     // would drop the seek anyway.
     if (_savingSelection) return Future<void>.value();
+    // A listed queue whose load failed has nothing to seek: no skip, no play.
+    if (!_isLoading &&
+        (_unlandedRow != null || _restoredRow != null && _restoreLoadFailed)) {
+      return Future<void>.value();
+    }
     final songId =
         _loadingSongId ?? _resolveCurrentQueueMetadata().mediaItem?.id;
     if (songId == null) return Future<void>.value();
@@ -3301,6 +3331,11 @@ class NavisAudioHandler extends BaseAudioHandler
         request.outcome = 'failed';
         request.stage = 'done';
         if (identical(_lastSeek, request)) _dropPlayerRangeStart();
+        // A load that failed under this seek left its queue unheld: it stays
+        // on its row, with nothing to fail over.
+        if (identical(_pendingSeek, request) && _queueUnheld) {
+          _pendingSeek = null;
+        }
         if (identical(_pendingSeek, request)) {
           // A song that still advances is alive: it keeps playing quietly.
           // Desktop, or any platform whose failed reload left the player

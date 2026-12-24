@@ -268,9 +268,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
     if (items.isEmpty) return;
     at = at.clamp(0, items.length - 1);
+    if (entries[start].id != startId) _restoredQueuePosition = Duration.zero;
     if (_restoredQueueIndex != null) {
       _restoredQueueIndex = at;
-      if (entries[start].id != startId) _restoredQueuePosition = Duration.zero;
     } else {
       _unlandedRow = head + at;
     }

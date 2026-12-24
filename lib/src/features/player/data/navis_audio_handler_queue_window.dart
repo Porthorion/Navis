@@ -94,7 +94,11 @@ extension _NavisQueueWindow on NavisAudioHandler {
   }
 
   Duration get _listedPosition {
-    if (_restoredQueueIndex != null) return _restoredQueuePosition;
+    // A restored queue's saved place stands until its source is applied.
+    if (_restoredQueueIndex != null ||
+        (_unlandedRow != null && _restoredQueuePosition > Duration.zero)) {
+      return _restoredQueuePosition;
+    }
     final incoming = _incoming;
     if (incoming != null && !_sequenceMatchesQueue(_player)) {
       return incoming.over.position;
@@ -144,20 +148,23 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// The one place a whole queue replaces the listed one. The incoming queue
   /// becomes the listed one here, with its modes, and is saved from here on.
   /// Without [takesIncoming] these are not its songs (the listed queue put
-  /// back, or an overtaken load): it stays coming.
+  /// back, or an overtaken load): it stays coming. [restoredAt] is the saved
+  /// place of a restored queue that is being loaded.
   void _listQueue({
     bool takesIncoming = true,
     required List<MediaItem> items,
     int start = 0,
     List<_DeferredQueueEntry> head = const [],
     List<_DeferredQueueEntry> tail = const [],
+    Duration? restoredAt,
   }) {
     final incoming = takesIncoming ? _incoming : null;
     if (takesIncoming) _incoming = null;
     _restoredQueueIndex = null;
-    if (incoming != null || _unlandedRow != null) {
+    if (incoming != null || _unlandedRow != null || restoredAt != null) {
       _unlandedRow = head.length + start;
     }
+    _restoredQueuePosition = restoredAt ?? Duration.zero;
     if (incoming?.modes case final modes?) {
       _setQueueModes(modes);
       _incomingModeListings++;

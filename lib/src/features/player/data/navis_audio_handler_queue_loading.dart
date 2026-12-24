@@ -371,6 +371,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _incoming = null;
       _navigationIntent.reset();
     }
+    // A restored queue whose load ended early is unloaded again, at its place.
+    if (_unlandedRow case final row?
+        when _restoredQueuePosition > Duration.zero) {
+      _unlandedRow = null;
+      _restoredQueueIndex = row - _deferredHead.length;
+    }
     _clearPendingLogicalQueue();
     _pendingLogicalQueueSongs = null;
     if (_radioStation == null) {
@@ -1235,6 +1241,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     int generation = 0,
     OperationToken? token,
     int? asked,
+    bool restoring = false,
   }) async {
     final wasLoading = _isLoading;
     final selectionGeneration = generation > 0
@@ -1293,6 +1300,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         generation: selectionGeneration,
         token: token,
         asked: asked,
+        restoring: restoring,
       );
       try {
         await apply();
@@ -1724,6 +1732,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _PreparedQueueItem? preparedStart,
     // Leave the song paused; the caller resumes it once it has landed.
     bool holdPlayback = false,
+    bool restoring = false,
   }) async {
     _transportTrace.record(
       'queueFill',
@@ -1929,6 +1938,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         tail: songs.skip(clampedIndex + listed).map(_deferredEntryFor).toList(),
         // Overtaken, it still lists whole, but takes nothing that is coming.
         takesIncoming: _isActiveLoadGeneration(generation),
+        restoredAt: restoring ? initialPosition : null,
       );
       if (_incoming == null) _pendingLogicalQueueSongs = songs;
     }
@@ -1964,8 +1974,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
       if (!_player.audioSources.contains(nextItem?.audioSource)) {
         nextItem = null;
       }
-      // Clear queue may have emptied the lists during the load.
-      if (_queueItems.isNotEmpty) commitQueue();
+      // Clear queue may have emptied the lists during the load. An overtaken
+      // restore lists nothing again: what is listed now is newer, or is itself
+      // back to unloaded.
+      if (_queueItems.isNotEmpty &&
+          (!restoring || _isActiveLoadGeneration(generation))) {
+        commitQueue();
+      }
       _checkQueueWorkCurrent(token, generation);
       final seek = _pendingSeek;
       final retryColdSeek =
@@ -2189,6 +2204,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     int generation = 0,
     OperationToken? token,
     int? asked,
+    bool restoring = false,
   }) async {
     token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
@@ -2197,6 +2213,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _listQueue(
       items: [for (final entry in prepared) entry.mediaItem],
       start: startIndex,
+      restoredAt: restoring ? initialPosition : null,
     );
     await _clearDeferredTail();
     token?.checkCancelled();
@@ -2363,7 +2380,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // Dispose began during the apply: its snapshot of writers predates these.
       _abortLoadIfDisposing(audioSources);
       _loadedSourceApplied = true;
-      _unlandedRow = null;
+      // An overtaken load lands nothing of the queue listed now.
+      if (generation == 0 || _isActiveLoadGeneration(generation)) {
+        _unlandedRow = null;
+      }
       final restore = _restoreActivePlayerVolume();
       await (unlevelled ? restore.timeout(_playerResetTimeout) : restore);
     } on OperationCancelledException {

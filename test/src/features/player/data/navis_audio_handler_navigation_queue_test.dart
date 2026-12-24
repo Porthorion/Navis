@@ -12303,6 +12303,367 @@ void main() {
         });
       }
     }
+
+    // A saved place survives until the restored queue's source is applied.
+
+    Future<int> savedMs() async =>
+        (await db.playQueueDao.getQueueState())!.positionMs;
+
+    /// Restored on [row] at 1:30, Play pressed, the load held.
+    Future<(Completer<void>, Future<Object?>)> loadingAt90({
+      int count = 9,
+      int row = 3,
+    }) async {
+      await restart(count: count, row: row);
+      await db.playQueueDao.savePlaybackState(
+        currentIndex: row,
+        positionMs: 90000,
+      );
+      final held = active().loadGate = Completer<void>();
+      final entered = active().loadEntered = Completer<void>();
+      final play = outcome(h.play());
+      await entered.future;
+      return (held, play);
+    }
+
+    for (final count in [9, 70]) {
+      for (final how in ['a save', 'a failure', 'Stop', 'close']) {
+        test('a restored queue of $count keeps its place through $how during '
+            'the load, and Play resumes there', () async {
+          final (held, play) = await loadingAt90(count: count);
+
+          await h.onTaskRemoved();
+          expect(await savedMs(), 90000, reason: 'saved while loading');
+          if (how == 'close') {
+            final close = h.disposeHandler();
+            closed = true;
+            await wait(50);
+            held.completeError(StateError('closed'));
+            await play;
+            await close;
+            expect(await savedMs(), 90000);
+            return;
+          }
+          if (how == 'Stop') await h.stop();
+          if (how != 'a save') held.completeError(StateError('404'));
+          if (how == 'a save') held.complete();
+          await play;
+          await wait();
+          await h.onTaskRemoved();
+          if (how != 'a save') {
+            expect(await savedMs(), 90000);
+            await outcome(h.play());
+            await wait();
+          }
+
+          expect(active().audibleSongId, 'song-3');
+          expect(active().position.inSeconds, inInclusiveRange(90, 92));
+        });
+      }
+    }
+
+    for (final cmd in ['stop', 'pause']) {
+      test('$cmd while the restored queue loads and then times out keeps its '
+          'place', () async {
+        final (_, play) = await loadingAt90();
+
+        await (cmd == 'stop' ? h.stop() : h.pause());
+        await play;
+        await wait(700);
+        await h.onTaskRemoved();
+        expect(await savedMs(), 90000);
+        await outcome(h.play());
+        await wait(700);
+
+        expect(active().audibleSongId, 'song-3');
+        expect(active().position.inSeconds, inInclusiveRange(90, 92));
+      });
+    }
+
+    test('after a skip from a restored queue that failed to load, the new row '
+        'is saved at its start', () async {
+      final (held, play) = await loadingAt90();
+      held.completeError(StateError('404'));
+      await play;
+      await wait();
+
+      await outcome(h.skipToNext());
+      await wait();
+      await h.onTaskRemoved();
+
+      expect(await diskSong(), 'song-4');
+      expect(await savedMs(), lessThan(5000));
+    });
+
+    test(
+      'a second Play while a restored queue loads does not load it again',
+      () async {
+        final (held, play) = await loadingAt90();
+        final again = outcome(h.play());
+        await wait(30);
+        held.complete();
+        await play;
+        await again;
+        await wait();
+
+        expect(h.snapshot.currentSongId, 'song-3');
+        expect(h.snapshot.position.inSeconds, inInclusiveRange(90, 92));
+        expect(active().setAudioSourcesCounts, hasLength(1));
+      },
+    );
+
+    // D3: an overtaken restore leaves the newer queue alone.
+
+    for (final count in [9, 70]) {
+      for (final ends in ['fails', 'finishes']) {
+        test('a new queue over a Resume Queue of $count that $ends stays '
+            'listed', () async {
+          await start(count: count);
+          if (count > 64) {
+            await h.replaceQueue(songs(count), expandMatchFlows: false);
+            await settleQueue(h);
+          }
+          await h.playRadioStream(
+            stationId: 's',
+            stationName: 's',
+            streamUrl: 'https://radio.example/s',
+          );
+          await wait(100);
+          final held = active().loadGate = Completer<void>();
+          final entered = active().loadEntered = Completer<void>();
+          final resume = outcome(h.playFromMediaId('recent/resume'));
+          await entered.future;
+          final second = active().loadGate = Completer<void>();
+          final work = outcome(h.replaceQueue(fresh, expandMatchFlows: false));
+          await wait(60);
+          ends == 'fails'
+              ? held.completeError(StateError('Loading interrupted'))
+              : held.complete();
+          await resume;
+          await wait(20);
+          second.complete();
+          await work;
+          await wait(1500);
+
+          expect(h.snapshot.queueSongIds, fresh);
+          expect(active().audibleSongId, 'song-5');
+          expect(await diskIds(), fresh);
+        });
+      }
+    }
+
+    // D4: Stop, Play, then an edit while the stopped load unwinds.
+
+    for (final ends in ['fails', 'finishes']) {
+      for (final edit in ['add', 'add and remove']) {
+        test('Stop, Play, $edit while a stopped load that $ends unwinds: Play '
+            'loads the edited queue', () async {
+          await start();
+          final held = active().loadGate = Completer<void>();
+          final entered = active().loadEntered = Completer<void>();
+          final coming = edit == 'add' ? ['song-6'] : ['song-5', 'song-6'];
+          final work = outcome(
+            h.replaceQueue(
+              coming,
+              startIndex: coming.length - 1,
+              expandMatchFlows: false,
+            ),
+          );
+          await entered.future;
+          await h.stop();
+          final play = outcome(h.play());
+          await pumpEventQueue();
+          final slow = rows.gate = Completer<void>();
+          final edits = [
+            outcome(h.addToQueue(['song-0'])),
+            if (edit != 'add') outcome(h.removeAt(0)),
+          ];
+          await pumpEventQueue();
+          ends == 'fails'
+              ? held.completeError(StateError('interrupted'))
+              : held.complete();
+          await wait(30);
+          await wait(30);
+          slow.complete();
+          await play;
+          await Future.wait(edits);
+          await work;
+          await wait(1500);
+          active().simulatedPosition = const Duration(seconds: 30);
+          await h.onTaskRemoved();
+
+          const now = ['song-6', 'song-0'];
+          expect(h.snapshot.queueSongIds, now);
+          expect(active().sourceIds, now);
+          expect(active().audibleSongId, 'song-6');
+          expect(active().isPlaying, isTrue);
+          expect(await savedMs(), 30000);
+        });
+      }
+    }
+
+    // D1: a seek on a queue the player does not hold.
+
+    for (final to in [Duration.zero, const Duration(seconds: 30)]) {
+      test('a seek to ${to.inSeconds}s on a new queue that failed to load '
+          'stays silent on its row', () async {
+        await start();
+        active().failLoadSongId = 'song-6';
+        await outcome(
+          h.replaceQueue(fresh, startIndex: 1, expandMatchFlows: false),
+        );
+        await wait();
+        active().failLoadSongId = null;
+
+        final watch = Stopwatch()..start();
+        await h.seek(to);
+        expect(watch.elapsedMilliseconds, lessThan(150));
+        await wait();
+
+        expect(h.snapshot.currentSongId, 'song-6');
+        expect(h.snapshot.position, Duration.zero);
+        expect(active().isPlaying, isFalse);
+        expect(await diskSong(), 'song-6');
+      });
+    }
+
+    test('a seek on a restored queue whose load failed keeps its row and saved '
+        'place, silent', () async {
+      final (held, play) = await loadingAt90();
+      held.completeError(StateError('404'));
+      await play;
+      await wait();
+
+      final watch = Stopwatch()..start();
+      await h.seek(const Duration(seconds: 30));
+      expect(watch.elapsedMilliseconds, lessThan(150));
+      await wait();
+
+      expect(h.snapshot.currentSongId, 'song-3');
+      expect(active().isPlaying, isFalse);
+      expect(await savedMs(), 90000);
+    });
+
+    test('a seek during a load that then fails does not skip on', () async {
+      await start();
+      final held = active().loadGate = Completer<void>();
+      final entered = active().loadEntered = Completer<void>();
+      final work = outcome(
+        h.replaceQueue(fresh, startIndex: 1, expandMatchFlows: false),
+      );
+      await entered.future;
+      final seek = outcome(h.seek(const Duration(seconds: 30)));
+      await wait(30);
+      held.completeError(StateError('404'));
+      await work;
+      await seek;
+      await wait(700);
+
+      expect(h.snapshot.currentSongId, 'song-6');
+      expect(active().isPlaying, isFalse);
+    });
+
+    // D5: removing the only song of an unheld queue is Clear.
+
+    for (final stop in ['slow', 'hung']) {
+      for (final then in ['close', 'Play']) {
+        test('removing the only unheld song with a $stop stop, then $then: it '
+            'stays gone', () async {
+          await start();
+          active().failLoadSongId = 'song-7';
+          await outcome(h.replaceQueue(['song-7'], expandMatchFlows: false));
+          await wait();
+          active().failLoadSongId = null;
+          final held = holdStop();
+          final removed = outcome(h.removeAt(0));
+          await wait(50);
+          expect(await diskIds(), isEmpty);
+          if (then == 'close') {
+            final close = h.disposeHandler();
+            closed = true;
+            await wait(50);
+            if (stop == 'slow') held.complete();
+            await removed;
+            await close;
+          } else {
+            final play = outcome(h.play());
+            await wait(stop == 'slow' ? 50 : 500);
+            if (stop == 'slow') held.complete();
+            await removed;
+            await play;
+            await wait();
+            expect(h.snapshot.queueSongIds, isNot(contains('song-7')));
+            expect(active().audibleSongId, 'song-2');
+          }
+
+          expect(await diskIds(), isNot(contains('song-7')));
+        });
+      }
+    }
+
+    // D6, D7, D9.
+
+    test('a queue put back over a failed restore has one start row', () async {
+      await restart(count: 200);
+      active().failLoadSongId = 'song-3';
+      await outcome(h.play());
+      await wait();
+      active().failLoadSongId = 'song-100';
+      await outcome(
+        h.replaceQueue(songs(200), startIndex: 100, expandMatchFlows: false),
+      );
+      await wait();
+      final held = active().loadGate = Completer<void>();
+      final entered = active().loadEntered = Completer<void>();
+      active().failLoadSongId = null;
+      final jump = outcome(h.playFromIndex(150));
+      await entered.future;
+      final read = rows.gate = Completer<void>();
+      final next = outcome(h.replaceQueue(fresh, expandMatchFlows: false));
+      await wait(30);
+      held.completeError(StateError('interrupted'));
+      await wait(50);
+      read.completeError(StateError('read failed'));
+      await jump;
+      await next;
+      await wait();
+      for (var i = 0; i < 3; i++) {
+        await outcome(h.removeAt(0));
+      }
+      await wait();
+
+      expect(h.snapshot.currentSongId, 'song-100');
+      expect(await diskSong(), 'song-100');
+    });
+
+    test('repeat pressed while a restored queue loads stays', () async {
+      final (held, play) = await loadingAt90();
+      await h.setRepeatMode(AudioServiceRepeatMode.all);
+      held.complete();
+      await play;
+      await wait();
+
+      expect(h.playbackState.value.repeatMode, AudioServiceRepeatMode.all);
+    });
+
+    test('Play Next on an unloaded shuffled queue keeps the song next in the '
+        'original order', () async {
+      await start();
+      active().failLoadSongId = 'song-5';
+      await outcome(h.replaceQueue(fresh, expandMatchFlows: false));
+      await wait();
+      await h.setShuffleMode(AudioServiceShuffleMode.all);
+      await wait();
+      // The start song last in play order: what Play Next adds is at the end.
+      await h.reorderQueue(0, fresh.length);
+      await wait();
+      await h.playNext(['song-0']);
+      await h.setShuffleMode(AudioServiceShuffleMode.none);
+      await wait();
+
+      final ids = h.snapshot.queueSongIds;
+      expect(ids.indexOf('song-0'), ids.indexOf('song-5') + 1);
+    });
   });
 }
 

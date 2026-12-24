@@ -8664,8 +8664,9 @@ stays silent, and Play or a tap loads it. While the player does not hold a liste
 failure, or a restore whose load failed), a queue edit changes the lists only,
 with no native call or load: the start row follows its song (removing it takes
 the next row, or the previous one at the end), the result is saved, the media
-session publishes that row, and Play loads it. Removing the only song clears.
-A load timeout keeps the listed queue too, and its recovery may
+session publishes that row, and Play loads it. Removing the only song is Clear
+(the same call). A seek on such a queue is ignored: it never plays, skips or
+changes the row or the saved place. A load timeout keeps the listed queue too, and its recovery may
 advance to the next song.
 While a replacement is still coming, Next, Previous and a row tap select within
 it (while a one-song replacement resolves they act on the old queue and give the
@@ -8679,7 +8680,12 @@ station on) is the saved queue read. Clear empties both; a
 station start gives the incoming one up and writes a pending save of the listed
 one first. A replacement whose songs are all unknown, or whose song rows cannot be
 read, is given up and the old queue stays; an empty one still clears. A start-up
-or prepare restore that a newer queue command overtakes lists nothing. A restore
+or prepare restore that a newer queue command overtakes lists nothing. A restored
+queue keeps its saved place while its source loads: until the load is applied,
+every save writes that place, and a load ended early (Stop, failure) leaves the
+queue unloaded at it, so Play resumes there; only a skip to another row starts
+that row at 0:00. The saved repeat mode applies before the load, so a press
+during it stays. A restore
 whose load fails or times out lists the saved queue unloaded again and keeps it
 on disk, so the next Play tries again and no other queue takes its place (a
 queue with no playable source still falls back to another). A save always
@@ -8689,7 +8695,8 @@ ids differ from the last ones written; anything that clears the saved queue
 forgets those ids. Nothing schedules a save once closing began, and only the
 closing save then brings the saved songs up to date. Play also loads any listed
 queue over an empty player once the queue lane is idle, waiting for a stopped
-load that is still unwinding. A restored queue that
+load that is still unwinding; a queue whose start song never loaded is loaded
+even while the lane is busy again (the load queues behind the edits). A restored queue that
 has not been played stays at its saved row and position until a newer queue
 lists its songs over it, and Next and Previous go from its row.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
