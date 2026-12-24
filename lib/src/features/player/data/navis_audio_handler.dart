@@ -2661,37 +2661,53 @@ class NavisAudioHandler extends BaseAudioHandler
 
         final generation = _activeLoadGeneration;
         final wasPlayingBeforeMutation = _player.playing;
+        final position = _player.position;
         final originalLength = _queueItems.length;
-        final removeAfterStart = currentIndex + 1;
-        if (removeAfterStart < originalLength) {
-          await _removeQueueSourceRange(
-            removeAfterStart,
-            originalLength,
-            generation: generation,
-            operation: 'retain current remove after',
-          );
-          _queueItems.removeRange(removeAfterStart, originalLength);
-          token.checkCancelled();
-        }
-
-        if (currentIndex > 0) {
-          await _removeQueueSourceRange(
-            0,
-            currentIndex,
-            generation: generation,
-            operation: 'retain current remove before',
-          );
-          _queueItems.removeRange(0, currentIndex);
-          token.checkCancelled();
-        }
-
-        await _clearDeferredTail();
+        // Dart first and in one step: a newer command never sees half a cut.
+        final kept = _queueItems[currentIndex];
+        _queueItems
+          ..clear()
+          ..add(kept);
         _clearQueueReplacementMetadataAnchor();
         _clearPendingLogicalQueue();
-        if (_queueItems.isNotEmpty) {
-          _setCurrentMediaItem(_queueItems.first);
+        _setCurrentMediaItem(kept);
+        queue.add(List<MediaItem>.unmodifiable(_queueItems));
+        // The first await: the tail is gone before it suspends.
+        await _clearDeferredTail();
+        _scheduleQueueItemsPersistence(context: 'retain current queue item');
+        try {
+          if (currentIndex + 1 < originalLength) {
+            await _removeQueueSourceRange(
+              currentIndex + 1,
+              originalLength,
+              generation: generation,
+              operation: 'retain current remove after',
+            );
+          }
+          if (currentIndex > 0) {
+            await _removeQueueSourceRange(
+              0,
+              currentIndex,
+              generation: generation,
+              operation: 'retain current remove before',
+            );
+          }
+        } on PlaybackLoadTimeoutException {
+          // The timed removal already loaded the kept song again.
+          rethrow;
+        } on OperationCancelledException {
+          rethrow;
+        } on Object catch (error, stackTrace) {
+          AppLogger.warning('Keep current cut failed: $error\n$stackTrace');
+          await _reloadQueueAfterTimeout((
+            index: 0,
+            position: position,
+            playing: wasPlayingBeforeMutation,
+          ), token: token);
         }
-        if (wasPlayingBeforeMutation && !_player.playing) {
+        if (wasPlayingBeforeMutation &&
+            _requestedPlaying &&
+            !_player.playing) {
           unawaited(_playWithFocusRecovery());
         }
       });

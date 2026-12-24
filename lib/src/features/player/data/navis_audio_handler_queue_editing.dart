@@ -445,6 +445,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
       action: () => _player.removeAudioSourceRange(start, end),
       songId: '$start-$end',
       timeout: _playerResetTimeout,
+      // Callers edit the lists first: a removal that landed must count.
+      cancelAfterSuccess: false,
       reloadQueueOnTimeout: true,
     );
     final inactiveDeck = _crossfadePlayer;
@@ -455,6 +457,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       await _runTimedPlayerOperation(
         generation: generation,
         operation: '$operation inactive',
+        cancelAfterSuccess: false,
         action: () => inactiveDeck.removeAudioSourceRange(start, end),
         songId: '$start-$end',
         timeout: _playerResetTimeout,
