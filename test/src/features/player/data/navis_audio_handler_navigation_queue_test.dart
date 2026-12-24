@@ -10438,11 +10438,12 @@ void main() {
             );
             return;
           }
-          await expectOld(old);
+          // The old queue was in the player: Play loads it anew from 0:00.
+          await expectOld(old, ms: 0);
           await handler.play();
           await settle();
           expect(active().sourceIds[active().index!], old.ids[old.row]);
-          expect(active().position.inSeconds, 75);
+          expect(active().position.inSeconds, 0);
         });
 
         test('A1 the restore of the old queue fails while a new queue is '
@@ -14081,11 +14082,121 @@ void main() {
       expect(h.snapshot.currentSongId, want);
       expect(h.snapshot.queueSongIds[h.snapshot.currentIndex!], want);
     });
+    /// A far jump to song 1 fails under a newer queue of [newer], which then
+    /// fails too: the old queue of [count] is listed again, on [row].
+    Future<void> failFarJumpAndNewer({
+      required int count,
+      required int row,
+      required String newer,
+      bool paused = false,
+    }) async {
+      // Any jump of two songs or more loads the queue anew.
+      await start(
+        count: count,
+        window: const NavisQueueWindow(
+          deferThreshold: 3,
+          ahead: 1,
+          lowWater: 1,
+          page: 1,
+          nearJump: 1,
+          behind: 1,
+        ),
+      );
+      await h.replaceQueue(
+        songs(count),
+        startIndex: row,
+        expandMatchFlows: false,
+      );
+      await settleQueue(h);
+      await wait(400);
+      active().simulatedPosition = const Duration(seconds: 30);
+      gate
+        ..blockedSongId = newer
+        ..release = (Completer<void>()
+          ..future.ignore()
+          ..completeError(
+            const PlaybackSourceTemporarilyUnavailableException('offline'),
+          ));
+      final player = active()..blockedLoadError = StateError('load failed');
+      final held = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final jump = outcome(h.playFromIndex(1));
+      await entered.future.timeout(const Duration(seconds: 2));
+      if (paused) await h.pause();
+      final newQueue = outcome(
+        h.replaceQueue([newer], expandMatchFlows: false, autoPlay: !paused),
+      );
+      await wait(30);
+      held.complete();
+      await jump;
+      await newQueue;
+      await wait(900);
+    }
+
+    for (final count in [9, 70]) {
+      for (final offline in [true, false]) {
+        for (final paused in [false, true]) {
+          test('Play loads the old queue of $count after a far jump and a new '
+              'queue failed (offline song: $offline, paused: $paused)', () async {
+            final all = songs(count);
+            final row = count - 3;
+            await failFarJumpAndNewer(
+              count: count,
+              row: row,
+              newer: offline ? 'song-3' : 'song-8',
+              paused: paused,
+            );
+            await h.onTaskRemoved();
+            expect(h.snapshot.queueSongIds, all);
+            expect(await diskIds(), all);
+            expect((await db.playQueueDao.getQueueState())?.currentIndex, row);
+            expect(
+              (await db.playQueueDao.getQueueState())?.positionMs,
+              anyOf(0, 30000),
+            );
+            // The newer song of the offline cases stays offline.
+            if (!offline) gate.blockedSongId = null;
+
+            await outcome(h.play());
+            await wait(900);
+            await h.onTaskRemoved();
+
+            expect(h.snapshot.queueSongIds, all);
+            expect(await diskIds(), all);
+            expect(h.snapshot.currentSongId, 'song-$row');
+            expect(active().audibleSongId, 'song-$row');
+            expect(active().position.inSeconds, inInclusiveRange(0, 3));
+          });
+        }
+      }
+
+      test('a restart after a far jump and a new queue failed keeps the old '
+          'queue of $count', () async {
+        final row = count - 3;
+        await failFarJumpAndNewer(count: count, row: row, newer: 'song-3');
+        await h.onTaskRemoved();
+        await h.disposeHandler();
+        closed = true;
+
+        final directory = await Directory.systemTemp.createTemp('navis-again-');
+        addTearDown(() => directory.delete(recursive: true));
+        final (again, _, _) = await createHandler(
+          directory,
+          count,
+          sharedDatabase: db,
+          rebuiltPlayers: <ControllableAudioPlayer>[],
+        );
+        addTearDown(again.disposeHandler);
+        h = again;
+        await wait(900);
+
+        expect(h.snapshot.queueSongIds, songs(count));
+        expect(h.snapshot.currentSongId, 'song-$row');
+      });
+    }
   });
 }
 
-/// An insert that has landed natively while its call has not returned.
-/// Runs [script]'s next step before each insert reaches the playlist.
 class _ScriptedInsertPlayer extends ControllableAudioPlayer {
   static final script = <Future<void> Function()>[];
 

@@ -659,8 +659,8 @@ extension _NavisNavigation on NavisAudioHandler {
   }
 
   /// A far jump that failed under a queue now coming over the old one: the old
-  /// one is listed whole at its old place again, unplayed, so Play loads it
-  /// from disk. The player is left to what is coming.
+  /// one is listed whole at its old row again, unplayed. The player is left to
+  /// what is coming.
   Future<void> _restoreBehindIncomingQueue(_QueueRestorePoint restore) async {
     if (_disposeHandlerStarted) return;
     // It loaded after all: the player holds the jumped queue.
@@ -670,11 +670,16 @@ extension _NavisNavigation on NavisAudioHandler {
       return;
     }
     _restoreQueueLists(restore);
-    // One start row: the restored one.
-    _unlandedRow = null;
-    _restoredQueueIndex = restore.restored?.index ?? restore.capture.index ?? 0;
-    _restoredQueuePosition =
-        restore.restored?.position ?? restore.capture.position;
+    if (restore.restored case final place?) {
+      // One start row: the restored one.
+      _unlandedRow = null;
+      _restoredQueueIndex = place.index;
+      _restoredQueuePosition = place.position;
+    } else {
+      // It was in the player: Play loads it anew at its row, from 0:00, and
+      // passes over offline songs, where a restore from disk refuses them all.
+      _unlandedRow = restore.head.length + (restore.capture.index ?? 0);
+    }
     await _saveListedQueue();
   }
 
