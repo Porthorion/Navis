@@ -8703,7 +8703,7 @@ it back on that queue's own row and saved place, and a tap or Next rebuilds the
 player around the target even if a stopped load left the songs in it. A far
 jump that fails under a newer queue which then fails too leaves the old queue
 listed on its row, and Play loads it anew from the start of that song, passing
-over offline songs. A seek
+over offline songs, which leave the queue. A seek
 whose restored load fails leaves playback paused unless a newer Play or Pause
 came after it. A load that ends saves the row the player is on, and songs a
 stopped fill already added are published. Keep Current, a shuffle change and the
