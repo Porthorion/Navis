@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Turning shuffle on or off while a song is paused no longer jumps to 0:00.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Tapping a tab in the bottom navigation bar on a phone or tablet no longer flashes a shape behind its icon.',
         type: ChangelogEntryType.fix,
       ),
