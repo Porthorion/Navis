@@ -11190,7 +11190,7 @@ void main() {
       });
     }
 
-    for (final count in [9, 70]) {
+    for (final count in [9, 70, 5000]) {
       test('a position save after restoring $count writes no songs', () async {
         await restart(count: count);
         await h.onTaskRemoved();
@@ -11426,6 +11426,87 @@ void main() {
         expect(await diskIds(), old);
       });
     }
+
+    test('unknown songs over a station stop it and keep the saved', () async {
+      await start();
+      await h.playRadioStream(
+        stationId: 'station',
+        stationName: 'Station',
+        streamUrl: 'https://radio.test/stream',
+      );
+      await wait();
+      await outcome(h.replaceQueue(['missing'], expandMatchFlows: false));
+      await wait();
+
+      expect(active().audibleSongId, isNull);
+      expect(active().sourceIds, isEmpty);
+      expect(await diskIds(), old);
+    });
+
+    test(
+      'a Pause during the row reads leaves the new queue its modes',
+      () async {
+        await start();
+        await h.setRepeatMode(AudioServiceRepeatMode.one);
+        final data = await db.libraryDao.getSongsByIds(fresh);
+        final gate = rows.gate = Completer<void>();
+        final entered = rows.entered = Completer<void>();
+        final work = outcome(h.replaceQueueWithData(data));
+        await entered.future;
+        await h.pause();
+        gate.complete();
+        await work;
+        await settleQueue(h);
+
+        expect(h.snapshot.queueSongIds, fresh);
+        expect(h.playbackState.value.repeatMode, AudioServiceRepeatMode.none);
+      },
+    );
+
+    test('closing during a load saves the new queue and no more', () async {
+      await start();
+      final load = active().loadGate = Completer<void>();
+      final entered = active().loadEntered = Completer<void>();
+      final work = outcome(
+        h.replaceQueue(fresh, startIndex: 2, expandMatchFlows: false),
+      );
+      await entered.future;
+      final close = h.disposeHandler();
+      closed = true;
+      await close.timeout(const Duration(seconds: 5), onTimeout: () {});
+      final written = saves.calls;
+      load.complete();
+      await work;
+      await wait();
+
+      expect(saves.calls, written);
+      expect(await diskIds(), fresh);
+      expect(await diskSong(), 'song-7');
+    });
+
+    test('Play while a timed-out seek reloads the queue loads once', () async {
+      await start();
+      final first = active();
+      first.seekGate = Completer<void>();
+      final seek = outcome(h.seek(const Duration(seconds: 20)));
+      while (identical(active(), first)) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final load = active().loadGate = Completer<void>();
+      final entered = active().loadEntered = Completer<void>();
+      await entered.future;
+      expect(h.debugQueueLaneIdle, isFalse);
+      final play = h.play();
+      await pumpEventQueue();
+      load.complete();
+      await play;
+      await seek;
+      await settleQueue(h);
+      await wait();
+
+      expect(active().audibleSongId, 'song-3');
+      expect(h.snapshot.queueSongIds, old);
+    });
 
     for (final read in ['row', 'rows']) {
       test('a new queue whose $read read throws keeps the old', () async {

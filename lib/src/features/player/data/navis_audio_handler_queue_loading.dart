@@ -1340,10 +1340,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _observeLockCacheForPrepared(prepared);
 
       if (persist) {
-        await _persistSafely(
-          () => _persistQueueState(includeQueueItems: true),
-          context: 'queue replacement',
-        );
+        await _saveQueueSongs('queue replacement');
       }
 
       _broadcastPlaybackState();
@@ -3048,7 +3045,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
         autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: expandMatchFlows,
         // The same selection: modes pressed during the reads stay with it.
-        inPlayOrder: true,
+        inPlayOrder: inPlayOrder || _incoming?.modes != null,
+        originalOrder: originalOrder
+            ?.map(_canonicalSongId)
+            .toList(growable: false),
       );
       return;
     }
@@ -3081,7 +3081,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
         autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: false,
-        inPlayOrder: true,
+        inPlayOrder: inPlayOrder || _incoming?.modes != null,
+        originalOrder: originalOrder,
       );
       return;
     }
@@ -3165,12 +3166,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
             : selectedOccurrence.clamp(0, songs.length - 1);
         if (songs.isEmpty) {
           // Songs were asked for and none is known: keep the old queue.
-          if (songIds.isNotEmpty) {
+          // With nothing listed (a station) the player is still stopped, and
+          // the saved queue kept.
+          if (songIds.isNotEmpty && _queueItems.isNotEmpty) {
             _abandonQueueReplacement(generation);
             return;
           }
           _clearPendingLogicalQueue();
-          await _clearQueueInternal(persist: true, generation: generation);
+          await _clearQueueInternal(
+            persist: songIds.isEmpty,
+            generation: generation,
+          );
           _completeQueueLoad(generation);
           return;
         }
@@ -3316,10 +3322,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
-    if (songs.isEmpty) {
-      await _clearQueueInternal(persist: persist);
-      return;
-    }
+    // None is known: what is listed, or playing, stays.
+    if (songs.isEmpty) return;
     _incoming = _IncomingQueue(over: _listedPlace, modes: _newQueueModes(null));
     await _setQueueFromSongs(
       songs,

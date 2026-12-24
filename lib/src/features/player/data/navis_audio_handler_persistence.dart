@@ -327,8 +327,19 @@ extension _NavisPersistence on NavisAudioHandler {
 
   /// Saves the listed queue now, songs included.
   Future<void> _saveListedQueue() {
+    // Closing makes its own save.
+    if (_disposeHandlerStarted) return Future<void>.value();
     _queueItemsPersistContext = 'queue selection';
     return _flushQueueItemsPersistence();
+  }
+
+  /// Saves the songs now; once closing began its own save does that.
+  Future<void> _saveQueueSongs(String context) {
+    if (_disposeHandlerStarted) return Future<void>.value();
+    return _persistSafely(
+      () => _persistQueueState(includeQueueItems: true),
+      context: context,
+    );
   }
 
   /// Each song's unshuffled position while shuffle is on, for saving.

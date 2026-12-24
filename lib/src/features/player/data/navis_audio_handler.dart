@@ -2122,7 +2122,7 @@ class NavisAudioHandler extends BaseAudioHandler
       'skippedIds=${skippedSongIds.join(',')}',
     );
 
-    if (persist) {
+    if (persist && !_disposeHandlerStarted) {
       await _persistSafely(() {
         fillTimings['persistStartMs'] = fillWatch.elapsedMilliseconds;
         return _persistQueueState(includeQueueItems: true);
@@ -2609,10 +2609,7 @@ class NavisAudioHandler extends BaseAudioHandler
       // The queue was not reloaded, so the new mode reaches the player here.
       await _syncNativeLoopMode();
       queue.add(List<MediaItem>.unmodifiable(_queueItems));
-      await _persistSafely(
-        () => _persistQueueState(includeQueueItems: true),
-        context: 'retain current queue item',
-      );
+      await _saveQueueSongs('retain current queue item');
       // This work cancelled any load in progress, so it ends that load.
       if (_isLoading && !token.isCancelled) {
         _completeQueueLoad(_activeLoadGeneration);
