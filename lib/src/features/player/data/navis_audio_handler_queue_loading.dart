@@ -2381,7 +2381,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _abortLoadIfDisposing(audioSources);
       _loadedSourceApplied = true;
       // An overtaken load lands nothing of the queue listed now.
-      if (generation == 0 || _isActiveLoadGeneration(generation)) {
+      if (_isActiveLoadGeneration(generation)) {
         _unlandedRow = null;
       }
       final restore = _restoreActivePlayerVolume();

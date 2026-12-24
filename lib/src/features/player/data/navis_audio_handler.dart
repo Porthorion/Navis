@@ -1933,6 +1933,10 @@ class NavisAudioHandler extends BaseAudioHandler
     if (queueState != null) await _syncNativeLoopMode();
 
     token?.checkCancelled();
+    if (!_isActiveLoadGeneration(fillGeneration ?? owner)) {
+      _queueRestoreOutcome = 'superseded';
+      return;
+    }
     await _player.pause();
     token?.checkCancelled();
     _queueRestoreOutcome = 'restored';
@@ -2732,10 +2736,6 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> removeAt(int index) {
     cancelSeekPreview();
-    // Removing the only song of a queue the player does not hold is Clear.
-    if (_queueUnheld && index == 0 && _logicalQueueIds.length == 1) {
-      return clearQueue();
-    }
     return _enqueueQueueEdit((_) async {
       final head = _deferredHead.length;
       if (_queueUnheld) {
@@ -2814,21 +2814,9 @@ class NavisAudioHandler extends BaseAudioHandler
     });
   }
 
-  @override
-  Future<void> clearQueue() {
-    _userPlaybackIntent++;
-    _restoredQueueIndex = null;
-    _restoredQueuePosition = Duration.zero;
-    _unlandedRow = null;
-    _invalidatePendingStartupSelection();
-    _navigationIntent.reset();
-    _pendingLogicalQueueSongs = null;
-    _supersedeTransportIntent(shouldPlay: false);
-    _cancelCrossfade();
-    _cancelRemotePlaybackStallWatchdog();
-    _radioMetadataService.stop();
-    _radioStation = null;
-    final generation = _supersedeQueueWork();
+  /// What Clear does at once: nothing of the listed queue stays, in memory or
+  /// on disk. The caller then stops the player.
+  void _emptyListedQueue() {
     // Now, not in the lane: a newer command can cancel the work below, and the
     // cleared songs must not come back when that command fails.
     _queueClears++;
@@ -2845,6 +2833,24 @@ class NavisAudioHandler extends BaseAudioHandler
     _emitSnapshot();
     // Not awaited: a locked database must not delay the stop.
     unawaited(_persistSafely(_persistQueueState, context: 'clear queue'));
+  }
+
+  @override
+  Future<void> clearQueue() {
+    _userPlaybackIntent++;
+    _restoredQueueIndex = null;
+    _restoredQueuePosition = Duration.zero;
+    _unlandedRow = null;
+    _invalidatePendingStartupSelection();
+    _navigationIntent.reset();
+    _pendingLogicalQueueSongs = null;
+    _supersedeTransportIntent(shouldPlay: false);
+    _cancelCrossfade();
+    _cancelRemotePlaybackStallWatchdog();
+    _radioMetadataService.stop();
+    _radioStation = null;
+    final generation = _supersedeQueueWork();
+    _emptyListedQueue();
     return _queueLane.run((token) async {
       await _ready;
       _checkQueueWorkCurrent(token, generation);
@@ -3239,6 +3245,7 @@ class NavisAudioHandler extends BaseAudioHandler
     // A listed queue whose load failed has nothing to seek: no skip, no play.
     if (!_isLoading &&
         (_unlandedRow != null || _restoredRow != null && _restoreLoadFailed)) {
+      cancelSeekPreview();
       return Future<void>.value();
     }
     final songId =

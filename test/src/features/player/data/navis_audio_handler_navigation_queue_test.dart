@@ -12601,6 +12601,84 @@ void main() {
       }
     }
 
+    /// Lists [ids] without the player holding them, on their first row.
+    Future<void> unheld(List<String> ids) async {
+      await start();
+      active().failLoadSongId = ids.first;
+      await outcome(h.replaceQueue(ids, expandMatchFlows: false));
+      await wait();
+      active().failLoadSongId = null;
+    }
+
+    test(
+      'removing the only unheld song keeps an Add queued before it',
+      () async {
+        await unheld(['song-7']);
+        final slow = rows.gate = Completer<void>();
+        final added = outcome(h.addToQueue(['song-0']));
+        await pumpEventQueue();
+        final removed = outcome(h.removeAt(0));
+        await wait(30);
+        slow.complete();
+        await added;
+        await removed;
+        await wait();
+
+        expect(h.snapshot.queueSongIds, ['song-0']);
+        expect(await diskIds(), ['song-0']);
+      },
+    );
+
+    test('two queued removals that empty an unheld queue are Clear', () async {
+      await unheld(['song-6', 'song-7']);
+      final held = holdStop();
+      final first = outcome(h.removeAt(0));
+      final second = outcome(h.removeAt(0));
+      await wait(100);
+      expect(await diskIds(), isEmpty);
+      final close = h.disposeHandler();
+      closed = true;
+      await wait(50);
+      held.complete();
+      await first;
+      await second;
+      await close;
+
+      expect(await diskIds(), isEmpty);
+    });
+
+    test('Previous while a restored queue loads restarts its song', () async {
+      final (held, play) = await loadingAt90();
+
+      await h.skipToPrevious();
+      held.complete();
+      await play;
+      await wait();
+
+      // Past three seconds, Previous restarts the song.
+      expect(h.snapshot.currentSongId, 'song-3');
+    });
+
+    for (final ends in ['finishes', 'fails']) {
+      test('Next while a restored load that $ends is held goes to the next '
+          'song at its start', () async {
+        final (held, play) = await loadingAt90();
+        final next = outcome(h.skipToNext());
+        await wait(30);
+        ends == 'fails'
+            ? held.completeError(StateError('404'))
+            : held.complete();
+        await play;
+        await next;
+        await wait();
+        await h.onTaskRemoved();
+
+        expect(h.snapshot.currentSongId, 'song-4');
+        expect(await diskSong(), 'song-4');
+        expect(await savedMs(), lessThan(5000));
+      });
+    }
+
     // D6, D7, D9.
 
     test('a queue put back over a failed restore has one start row', () async {

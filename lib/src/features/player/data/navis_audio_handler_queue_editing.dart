@@ -229,7 +229,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final startId = entries[row].id;
     final start = change(entries, row);
     if (entries.isEmpty) {
-      await _clearQueueInternal(persist: true);
+      // Removing the only song is Clear.
+      _emptyListedQueue();
+      await _clearQueueInternal(
+        persist: true,
+        generation: _activeLoadGeneration,
+      );
       return;
     }
     final head = math.min(_deferredHead.length, start);

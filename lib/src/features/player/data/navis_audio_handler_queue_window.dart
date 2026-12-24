@@ -94,11 +94,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
   }
 
   Duration get _listedPosition {
-    // A restored queue's saved place stands until its source is applied.
-    if (_restoredQueueIndex != null ||
-        (_unlandedRow != null && _restoredQueuePosition > Duration.zero)) {
-      return _restoredQueuePosition;
-    }
+    if (_restoredQueueIndex != null) return _restoredQueuePosition;
     final incoming = _incoming;
     if (incoming != null && !_sequenceMatchesQueue(_player)) {
       return incoming.over.position;
