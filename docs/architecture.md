@@ -10535,7 +10535,7 @@ contract.
   `relinkMovedParents` works from `parent_moves` instead, after every
   successful run. A promotion runs it too: its reconciler has no evidence for
   songs that kept their id, and on a server that says when it last scanned
-  every manual check is a promotion (#1477). It
+  the first check after a scan is a promotion (#1477). It
   first drops evidence whose old row is no longer liked, rated or queued, then
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
@@ -10635,7 +10635,12 @@ contract.
   has (`server_deleted_at`) clear the like locally only
   (`StarSyncDao.clearSongLikesLocally`, with `itemType` for parents: the
   local-mutation journal is read only by the next sync's snapshot guard and
-  sends nothing) and drop the pending star deliveries of the row, while a live song queues the unstar as before. Sync
+  sends nothing) and drop the pending star deliveries of the row, while a held
+  song with no deletion mark queues the unstar. A song that may still be on the
+  server (live, waiting for its rebuild, or a hidden one that a search or the
+  queue stored again, #1534) keeps its like and is offered no Remove from Liked;
+  the rows are read again after the confirmation. Each album group's Remove All
+  covers the same rows. Sync
   evidence never overwrites a user disposition.
   A song entry is always for a song the server no longer has, and its
   replacements are live library songs: an `ambiguousMatch` is recorded under

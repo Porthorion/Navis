@@ -185,15 +185,18 @@ void main() {
 
   test('disposal while waiting for the home check reports cancelled, not '
       'idle', () async {
+    final homeCheck = Completer<void>();
     final container = await build_(
-      onRecheck: () => Completer<void>().future,
-      cap: const Duration(milliseconds: 100),
+      onRecheck: () => homeCheck.future,
+      // Long, so it cannot run out before the disposal on a busy PC.
+      cap: const Duration(seconds: 30),
     );
     final pending = container
         .read(librarySyncControllerProvider.notifier)
         .syncNow();
     await pumpEventQueue();
     container.dispose();
+    homeCheck.complete();
     expect((await pending).status, LibrarySyncStatus.cancelled);
   });
 
