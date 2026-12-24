@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Tapping a tab in the bottom navigation bar on a phone or tablet no longer flashes a shape behind its icon.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The waveform seek bar works on iPhone and iPad.',
         type: ChangelogEntryType.newFeature,
         platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
