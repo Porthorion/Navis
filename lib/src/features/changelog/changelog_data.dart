@@ -218,11 +218,6 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'Turning shuffle on or off while a song is paused no longer jumps to 0:00.',
-        type: ChangelogEntryType.fix,
-        platforms: ChangelogPlatform.desktop,
-      ),
-      ChangelogEntry(
         'The seek bar no longer jumps back to the time of the old song while the next one opens, and removing the last song in the queue no longer leaves its time behind.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
@@ -906,6 +901,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Fixed songs disappearing from the queue when playback was interrupted, stopped or could not load while Navis was still adding the rest of the queue.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Haptics settings open with a status card and group their switches '
         'under Feedback For and Alerts, and Home & Library folds the Home '
         'sections into one list with the song title preview beside its switch',
@@ -1023,6 +1022,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'The number shown before a large library removal now counts every song it takes away, including songs the server still names under a removed album.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When a liked or rated album is renamed and moved on the server, Unavailable Items suggests the new album if its songs have the same recording tags.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Renaming a liked album no longer leaves an entry in Unavailable Items when the new album is already liked.',
         type: ChangelogEntryType.fix,
       ),
@@ -1033,6 +1040,11 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Pause pressed while a radio station is starting is now kept, instead of the station playing anyway. Pausing right after tapping a song no longer leaves it stuck on loading.',
         type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Turning shuffle on or off while a song is paused no longer jumps to 0:00.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
       ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],

@@ -83,4 +83,5 @@ move, and for a song as long as the last one (media_kit does not repeat the
 value), it is read from mpv (`nativeDuration`), never from media_kit's state,
 which keeps the last song's.
 `_currentMedia` accepts an index past the end of the list, which media_kit
-shows for a moment during a bulk removal.
+shows for a moment during a bulk removal, and -1.
+Property reads return null while the player has no mpv handle yet.

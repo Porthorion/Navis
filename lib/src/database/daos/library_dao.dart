@@ -3747,9 +3747,11 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       return;
     }
     // A device playlist holds the only copy of its entries: keep their songs,
-    // or the playlist_songs cascade would silently edit the playlist.
+    // or the playlist_songs cascade would silently edit the playlist. So
+    // does the saved queue: a removed row would shift the current one.
     await customUpdate(
       'DELETE FROM songs WHERE id = ? AND server_deleted_at IS NOT NULL '
+      'AND id NOT IN (SELECT song_id FROM play_queue_items) '
       'AND id NOT IN (SELECT ps.song_id FROM playlist_songs ps '
       'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1)',
       variables: [Variable.withString(id)],

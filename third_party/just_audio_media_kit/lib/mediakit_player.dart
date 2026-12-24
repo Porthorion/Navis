@@ -480,7 +480,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
 
   Media? get _currentMedia {
     // The index can be past the end for a moment while rows before it go.
+    // It is -1 while nothing plays.
     final playlist = _player.state.playlist;
+    if (playlist.index < 0) return null;
     return playlist.medias.elementAtOrNull(playlist.index);
   }
 

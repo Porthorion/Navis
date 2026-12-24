@@ -197,6 +197,8 @@ Duration? _readSeconds(Player player, String property) {
 }
 
 String? _readString(NativePlayer native, String property) {
+  // A player is registered before mpv has created its handle (#1557).
+  if (native.ctx == nullptr) return null;
   final name = property.toNativeUtf8();
   final value = native.mpv.mpv_get_property_string(native.ctx, name.cast());
   calloc.free(name);

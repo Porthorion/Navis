@@ -520,7 +520,8 @@ void main() {
             expect(refreshed.isProvisional, isFalse);
           }
           // Startup restore uses this resolver. An absent song without a
-          // permanent download is pruned through the existing cascade.
+          // permanent download is pruned, but not while the saved queue holds
+          // it: the cascade would shift the queue's current row.
           final resolver = PlaybackSourceResolver(
             cacheDao: database.cacheDao,
             libraryDao: database.libraryDao,
@@ -535,13 +536,19 @@ void main() {
             resolver.resolveForSong(missing),
             throwsA(isA<PlaybackSourceUnavailableException>()),
           );
-          expect(await database.libraryDao.getSongById('b'), isNull);
+          expect(await database.libraryDao.getSongById('b'), isNotNull);
           expect(
-            (await database.playQueueDao.getQueueItems()).map(
-              (song) => song.id,
+            (await database.playQueueDao.getQueueEntries()).map(
+              (entry) => entry.song.id,
             ),
-            isNot(contains('b')),
+            ['a', 'b', 'a', 'c', 'loose'],
           );
+          await database.playQueueDao.clearQueue();
+          await expectLater(
+            resolver.resolveForSong(missing),
+            throwsA(isA<PlaybackSourceUnavailableException>()),
+          );
+          expect(await database.libraryDao.getSongById('b'), isNull);
         },
       );
     }

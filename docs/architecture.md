@@ -1471,7 +1471,7 @@ target-selection rules.
     `readRuntimeSettings`). It picks the repeat mode a NEW queue starts with:
     Start again from the top = Repeat All (the default, also for existing
     profiles), Stop = Repeat Off. The single hook is
-    `_applyNewQueueMode` (every replace, Android Auto load and in-place mix
+    `_newQueueModes` (every replace, Android Auto load and in-place mix
     start); the Repeat button, MPRIS, SMTC and Android Auto keep showing the
     real mode, and a per-queue Repeat One or Off does not carry to the next
     queue. Restores (app start, Android Auto resume), `inPlayOrder` reloads and
@@ -8620,9 +8620,9 @@ reports loading while the selected source is unready and retains native queue
 coordinates. Android notifications/lock screen/AVRCP and the existing MPRIS and
 SMTC media-item subscriptions receive the same publication as Now Playing,
 mini players and the desktop bar. A hung stop retires the deck and continues
-loading the selected song on the rebuilt player. Failed phase-1 loads realign
-the materialised queue and current item with an empty rebuilt player before
-recovery. Abandoned players receive independent fire-and-forget mute and pause
+loading the selected song on the rebuilt player. A failed phase-1 load clears
+the current item of an empty rebuilt player before recovery; the queue lists
+stay whole. Abandoned players receive independent fire-and-forget mute and pause
 requests before stop/dispose, so a hung cleanup cannot leave them playing.
 Stall watching, remote failure recovery and ReplayGain lookup wait while a
 selection is loading or a logical queue replacement is pending. Snapshot and
@@ -8640,10 +8640,86 @@ preserving duplicate occurrences when rows are missing during resolution.
 Eager queue loading and saved-queue restoration keep their separate contracts.
 If library rows are missing during ID resolution, Match Flow expansion, or a canonical
 reread, the selected occurrence is remapped past those missing rows; duplicate
-song occurrences keep their relative position. While phase 2 is loading, `PlaybackSnapshot.queueSongIds` can represent the pending logical
-queue rather than the prepared transport queue, with
-`hasPendingLogicalQueue == true`. Queue UIs should display those IDs but avoid
-remove, reorder, or play-index actions until the transport queue catches up.
+song occurrences keep their relative position. Until phase 1
+lists a replacement, `PlaybackSnapshot.queueSongIds` is the requested (pending)
+order. From then on, and before the player is given any source, the queue lists
+themselves hold that whole order: the start song (and an iOS preloaded next
+song) materialised, every other song deferred. Phase 2 moves each batch from the
+deferred head or tail into the materialised queue in the same step as its native
+call succeeds, songs before the start nearest first. Whatever stops a fill (a
+failed or newer command, Stop, a timeout) therefore leaves an ordinary partly
+released queue, and nothing has to be put back. Nothing cancellable runs between
+the listing and the first load (the loop mode is written once the load succeeded,
+and again when a cancelled load ends; only an empty player takes a volume write
+first). A batch that fails after a newer command drops none of its songs. After a
+failed first load the lists keep what the player still holds, so a kept iOS next
+song is not released twice. Exactly one queue is listed at any time: its songs,
+shuffle, unshuffled order, repeat, row and position. A replacement is held aside
+(its modes are only shown) until `_listQueue` lists it, so until then the old
+queue stays as it was, playing on. A replacement that fails before that, or is
+given up (Stop, app close), leaves the old queue with nothing to put back. The
+listing is final: from then on only the new queue exists and it is what gets
+saved. If its start song then fails to load natively, the whole new queue stays
+listed and saved on that row at 0:00 with its own modes, not playing; the player
+stays silent, and Play or a tap loads it. While the player does not hold a listed queue (that
+failure, or a restore whose load failed), a queue edit changes the lists only,
+with no native call or load: the start row follows its song (removing it takes
+the next row, or the previous one at the end), the result is saved, the media
+session publishes that row, and Play loads it. Removing the only song is Clear:
+the lists and the saved queue are emptied at once, before the player stops. A seek on such a queue is ignored: it never plays, skips or
+changes the row or the saved place. A load timeout keeps the listed queue too, and its recovery may
+advance to the next song.
+While a replacement is still coming, Next, Previous and a row tap select within
+it (while a one-song replacement resolves they act on the old queue and give the
+new one up), a shuffle press belongs to it and is dropped if it fails before
+listing, and a repeat press applies to both queues (also while a tapped song is
+being saved). Such a shuffle press waits while the new queue's rows are still
+being read. Android Auto's Resume Queue is a newer command too: it drops a
+replacement that is not listed yet and resumes the listed queue, and once a
+replacement is listed it is the one resumed; only with nothing listed (or a
+station on) is the saved queue read. Clear empties both; a
+station start gives the incoming one up and writes a pending save of the listed
+one first. A replacement whose songs are all unknown, or whose song rows cannot be
+read, is given up and the old queue stays; an empty one still clears. A start-up
+or prepare restore that a newer queue command overtakes lists nothing. A restored
+queue keeps its saved place while its source loads: until the load is applied,
+every save writes that place, and a load ended early (Stop, failure) leaves the
+queue unloaded at it, so Play resumes there; only a skip to another row starts
+that row at 0:00. The saved repeat mode applies before the load, so a press
+during it stays. A restore
+whose load fails or times out lists the saved queue unloaded again and keeps it
+on disk, so the next Play tries again and no other queue takes its place (a
+queue with no playable source still falls back to another). A save always
+describes the listed queue, never an incoming one. It writes the songs, not just
+the place, while a song save is pending, after a failed one, or when the listed
+ids differ from the last ones written; anything that clears the saved queue
+forgets those ids. Nothing schedules a save once closing began, and only the
+closing save then brings the saved songs up to date. Play also loads any listed
+queue over an empty player once the queue lane is idle, waiting for a stopped
+load that is still unwinding; a queue whose start song never loaded is loaded
+even while the lane is busy again (the load queues behind the edits). A restored queue that
+has not been played stays at its saved row and position until a newer queue
+lists its songs over it, and Next and Previous go from its row. While a queue's start song has not landed, a failed far jump puts
+it back on that queue's own row and saved place, and a tap or Next rebuilds the
+player around the target even if a stopped load left the songs in it. A far
+jump that fails under a newer queue which then fails too leaves the old queue
+listed on its row, and Play loads it anew from the start of that song, passing
+over offline songs, which leave the queue. A seek
+whose restored load fails leaves playback paused unless a newer Play or Pause
+came after it. A load that ends saves the row the player is on, and songs a
+stopped fill already added are published. Keep Current, a shuffle change and the
+next shuffle pass publish the final queue and schedule its save before the player
+is cut (`_cutPlayerTo`), so a save, newer command, failure or close during a
+native call finds every song, and released songs leave the deferred head only in
+the step that lists them in the player. A removal that landed still counts after
+a newer command: once a cut has begun, a tap on a removed row does nothing. A
+player that then does not hold the listed rows is loaded with them again. Keep
+Current that cancels a load which had not landed its start song loads the kept
+song when playback was asked for; a restored queue whose Play it cancels stays
+paused at its saved place.
+`hasPendingLogicalQueue` is true while the order is pending or a multi-song
+replacement loads; queue UIs should display the IDs but avoid remove, reorder,
+or play-index actions until the transport queue catches up.
 Player transport controls distinguish that background queue fill from an
 unready selected remote source. They also show remote buffering after the
 queue operation ends and show the pending target's metadata immediately. A ready
@@ -8675,6 +8751,23 @@ page of 32 is released with a single `addAudioSources` append; once more than
 48 played songs (`behind` 32 + `trimSlack` 16) pile up in a long queue, the
 oldest beyond 32 move to the head with one range removal. Releases and trims
 run as idle queue lane work and never cancel a user command.
+Clear queue empties all three lists at once, publishes the empty queue to the UI
+and media session and empties the saved queue without waiting for the player, so
+closing, a task removal or a hung native call cannot bring the cleared queue
+back; no restore reads the saved queue while that clear is still owed. A native
+edit that returns after it writes nothing. If a native call of the clear hangs,
+or a newer load overtakes it and lists no songs, that load's completion finishes
+clearing the player and the saved queue. A timeout reload that Clear overtakes
+writes no list, current song or save. An Add, Play Next or Keep Current that
+starts an empty queue plays, unless a Pause or Stop arrives after it: then the
+song is listed and silent. Known gap: a Stop while that song still resolves
+gives the load up, so it is silent but not listed.
+While a tapped song is still being saved, the queue stays the one before the
+tap: edits apply to it and seeks are ignored. Retaining the current song while
+its own one-song queue is still resolving or loading waits behind that load
+instead of superseding it, so the song is not loaded twice; if the load fails and
+the old queue returns, the retain fails. While the queue is still resolving, this
+wait applies only when the replacement supplied song rows, not ids alone.
 `PlaybackSnapshot.queueSongIds` always lists the whole logical queue, so the
 Queue UI shows and edits every song. Tapping a deferred song within 64 of the
 window (either side) releases through it, and a page more for Previous, then
@@ -8717,9 +8810,9 @@ without restarting it or resetting its playback position, then shuffles every
 other occurrence, including played songs and deferred head/tail entries, with
 `shuffledFromStart`. `_rearrangeQueue` retains the current native source and
 materialises only the usual window; the remaining shuffled entries stay
-deferred. Shuffle belongs to a queue, not to the app: `_applyNewQueueMode`,
+deferred. Shuffle belongs to a queue, not to the app: `_newQueueModes`,
 the single decision point for every new queue, takes the mode from the action
-that started it. Entity Shuffle (and Android Auto’s Shuffle liked) supplies its
+that started it, and `_listQueue` applies it. Entity Shuffle (and Android Auto’s Shuffle liked) supplies its
 play order with the optional `originalOrder` of the unshuffled IDs and turns
 shuffle on, including its persisted toggle state; the handler preserves the
 supplied order and never shuffles it twice. Every other start (Play, a song
@@ -9842,6 +9935,10 @@ collaborators does not read locale settings or open the database for localizatio
      pending album is complete before that page.
    - A song still held under an album that the server removed goes with that
      album, also when the run's index named it elsewhere without staging it.
+     The large-deletion guard and the dialog count it with that album, a
+     provisional song too. A song that is kept after all (a download, a like, or
+     any song of a liked or rated album kept for review) is still counted, so
+     the number can be a little high.
    - A resumed run does not know what the interrupted one listed without
      staging it.
    Hydration progress advances only after an album has been written and marked
@@ -9995,6 +10092,8 @@ collaborators does not read locale settings or open the database for localizatio
    - A backlog of gone likes delays a real unlike, at 20 checks per run.
    - While a large deletion waits for confirmation, kept songs also stay on
      their old rows.
+   - A song the index still lists under an album the server removed counts in
+     that large deletion, although the server still names it.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
    match. Proven aliases are applied to playback before provisional cleanup, so
@@ -10303,7 +10402,10 @@ contract.
   dialog's hold did not (even at the same size and generation), or another
   server, count or generation was confirmed, the run holds again and the
   dialog asks again. Items found again or relinked since the hold only shrink
-  the set, so one confirmation applies what is left. For that check the hold
+  the set, so one confirmation applies what is left. Its songs are those
+  without a staged row that the index no longer lists, and every one under an
+  album the server removed, listed or not, provisional ones included. Rows a
+  library reset kept (`pendingRebuild`) are not in it. For that check the hold
   also stores its artist, album and song ids, with the fingerprint, in one
   `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
   generation; never run, counted as pending or pruned). A new hold replaces
@@ -10458,6 +10560,20 @@ contract.
   full syncs by the newest feed or incremental sync is deliberately not new,
   because a NULL `catalog_generation` does not prove it was never confirmed
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
+  `recordings` (#1500) only suggests, for an album renamed and moved, where
+  the album and every song got a new id. Before the promotion writes the new
+  songs (one that keeps its id moves to its new album then), the engine reads
+  the recording MBIDs (song `musicBrainzId`) of each stale album the user
+  liked, rated or has an action queued on. It needs that list whole (as many
+  songs as the stored song count), at least two songs, each with its own MBID.
+  An album fits when its songs are all staged, both its staged and server song
+  counts equal the old count and it holds every one of those MBIDs. An old
+  album that would be `missingFromCatalog` gets up to five fitting albums, new
+  or not, as Possible Replacements; the user's relink is what moves the like
+  and rating. The older tiers are unchanged and can still match on their own.
+  A server that sends no song MBIDs behaves as before. If the target's own
+  songs cannot be read in the run that removes the old ones, no later run can
+  suggest it.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
   transfer star queue entries and local mutations, drop the old id's absence

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:drift/drift.dart' show BooleanExpressionOperators, Variable;
 import 'package:navis/src/database/daos/song_identity_dao.dart';
+import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/library_recovery_review_table.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
@@ -38,7 +39,9 @@ class EntityIdentityReconciliationSummary {
 /// relinked songs cover the whole old album (`membershipFullCoverage`), and an
 /// old album kept only by user data matches a new-this-generation candidate
 /// by folded name, artist and year/song count (`foldedName`), provided the
-/// match is unique in both directions. Everything else is never silently remapped;
+/// match is unique in both directions. An album with no other evidence gets
+/// suggestions from the recording ids of its songs (`recordings`, #1500).
+/// Everything else is never silently remapped;
 /// unresolved rows keep their user state as provisional rows and are routed
 /// to recovery review with typed reasons.
 ///
@@ -52,6 +55,26 @@ class EntityIdentityReconciler {
   /// Username owning the playlists that count as user-chosen references.
   final String? owner;
 
+  /// The recording id of every song under [albumIds] (null where a song has
+  /// none), by album. Read before promotion moves or removes those songs.
+  Future<Map<String, List<String?>>> recordingsOf(
+    Iterable<String> albumIds,
+  ) async {
+    final recordings = <String, List<String?>>{};
+    final songs = _database.songsTable;
+    for (final chunk in chunked(albumIds.toList(), 500)) {
+      final query = _database.selectOnly(songs)
+        ..addColumns([songs.albumId, songs.recordingMbid])
+        ..where(songs.albumId.isIn(chunk));
+      for (final row in await query.get()) {
+        (recordings[row.read<String>(songs.albumId)!] ??= <String?>[]).add(
+          normalizeMusicBrainzId(row.read(songs.recordingMbid)),
+        );
+      }
+    }
+    return recordings;
+  }
+
   Future<EntityIdentityReconciliationSummary> reconcile({
     required int serverId,
     required int generation,
@@ -62,6 +85,9 @@ class EntityIdentityReconciler {
     /// Only these may match by `foldedName`: a candidate that coexisted with
     /// the old row cannot be its re-id.
     Set<String> newAlbumIds = const <String>{},
+
+    /// [recordingsOf] the liked or rated albums that left the catalog.
+    Map<String, List<String?>> oldRecordings = const <String, List<String?>>{},
   }) async {
     final summary = EntityIdentityReconciliationSummary();
     final canonicalSongsById = await _loadCanonicalSongs(
@@ -120,12 +146,19 @@ class EntityIdentityReconciler {
         return (mappedAlbumSongs[oldId]?.length ?? 0) == count &&
             (target - count).abs() <= 2;
       },
-      refine: (decisions) => _foldedNameTier(
-        decisions,
+      refine: (decisions) async => await _suggestByRecordings(
+        await _foldedNameTier(
+          decisions,
+          serverId: serverId,
+          oldAlbums: provisionalAlbumsById,
+          candidates: candidateAlbumsById,
+          newAlbumIds: newAlbumIds,
+        ),
         serverId: serverId,
+        generation: generation,
         oldAlbums: provisionalAlbumsById,
+        oldRecordings: oldRecordings,
         candidates: candidateAlbumsById,
-        newAlbumIds: newAlbumIds,
       ),
       needsReview: _albumNeedsReview,
       remap: (oldId, canonicalId, reason) async {
@@ -773,6 +806,101 @@ class EntityIdentityReconciler {
                 'foldedName',
               ),
     };
+  }
+
+  /// Suggestions only (#1500), from the recording ids read before the songs
+  /// went ([recordingsOf]): it never matches, so nothing the user chose moves
+  /// until they relink. The old list must be whole, at least two songs, each
+  /// with its own id. An album with no other decision is offered up to five
+  /// candidates that are read whole, have exactly that many songs and hold all
+  /// of them.
+  Future<Map<String, _EntityDecision>> _suggestByRecordings(
+    Map<String, _EntityDecision> decisions, {
+    required int serverId,
+    required int generation,
+    required Map<String, AlbumsTableData> oldAlbums,
+    required Map<String, List<String?>> oldRecordings,
+    required Map<String, LibrarySyncCandidateAlbumsTableData> candidates,
+  }) async {
+    final wanted = <String, Set<String>>{};
+    for (final entry in decisions.entries) {
+      final songs = oldRecordings[entry.key];
+      if (entry.value.reviewReason != 'missingFromCatalog' ||
+          songs == null ||
+          songs.length < 2 ||
+          songs.length != oldAlbums[entry.key]?.songCount) {
+        continue;
+      }
+      final ids = songs.nonNulls.toSet();
+      if (ids.length == songs.length) wanted[entry.key] = ids;
+    }
+    if (wanted.isEmpty) return decisions;
+
+    // One query over the candidate songs, not one per album: no index covers
+    // recording ids, and stored ids are not normalized.
+    final allWanted = wanted.values.expand((ids) => ids).toSet();
+    final held = <String, Set<String>>{};
+    final albumsByRecording = <String, Set<String>>{};
+    final staged = <String, int>{};
+    final songs = _database.librarySyncCandidateSongsTable;
+    for (final row
+        in await _database
+            .customSelect(
+              'SELECT album_id, lower(trim(recording_mbid)) AS id '
+              'FROM library_sync_candidate_songs '
+              'WHERE server_id = ? AND generation = ? AND album_id IS NOT NULL '
+              'AND lower(trim(recording_mbid)) IN '
+              '(SELECT value FROM json_each(?))',
+              variables: [
+                Variable<int>(serverId),
+                Variable<int>(generation),
+                Variable<String>(jsonEncode(allWanted.toList())),
+              ],
+              readsFrom: {songs},
+            )
+            .get()) {
+      final albumId = row.read<String>('album_id');
+      final id = row.read<String>('id');
+      (held[albumId] ??= <String>{}).add(id);
+      (albumsByRecording[id] ??= <String>{}).add(albumId);
+    }
+    for (final row
+        in await _database
+            .customSelect(
+              'SELECT album_id, COUNT(*) AS songs '
+              'FROM library_sync_candidate_songs '
+              'WHERE server_id = ? AND generation = ? '
+              'AND album_id IN (SELECT value FROM json_each(?)) '
+              'GROUP BY album_id',
+              variables: [
+                Variable<int>(serverId),
+                Variable<int>(generation),
+                Variable<String>(jsonEncode(held.keys.toList())),
+              ],
+              readsFrom: {songs},
+            )
+            .get()) {
+      staged[row.read<String>('album_id')] = row.read<int>('songs');
+    }
+    final result = {...decisions};
+    for (final MapEntry(key: oldId, value: ids) in wanted.entries) {
+      final fitting = [
+        for (final id in albumsByRecording[ids.first] ?? const <String>{})
+          if ((candidates[id]?.songsHydrated ?? false) &&
+              candidates[id]!.songCount == ids.length &&
+              staged[id] == ids.length &&
+              held[id]!.containsAll(ids))
+            id,
+      ]..sort();
+      if (fitting.isNotEmpty) {
+        result[oldId] = _EntityDecision.review(
+          'ambiguousMatch',
+          fitting.take(5).toList(),
+          'recordings',
+        );
+      }
+    }
+    return result;
   }
 
   /// Name and artist already matched via the fold index; checks MBID veto
