@@ -8669,10 +8669,19 @@ it (while a one-song replacement resolves they act on the old queue and give the
 new one up), a shuffle press belongs to it and is dropped if it fails before
 listing, and a repeat press applies to both queues. Clear empties both; a
 station start gives the incoming one up and writes a pending save of the listed
-one first. A start-up or prepare restore that a newer queue command overtakes
-lists nothing. A save always describes the listed queue, never an incoming one,
-and nothing schedules a save once closing began. Play also loads any listed
-queue over an empty player once the queue lane is idle. A restored queue that
+one first. A replacement whose songs are all unknown, or whose song rows cannot be
+read, is given up and the old queue stays; an empty one still clears. A start-up
+or prepare restore that a newer queue command overtakes lists nothing. A restore
+whose load fails or times out lists the saved queue unloaded again and keeps it
+on disk, so the next Play tries again and no other queue takes its place (a
+queue with no playable source still falls back to another). A save always
+describes the listed queue, never an incoming one. It writes the songs, not just
+the place, while a song save is pending, after a failed one, or when the listed
+ids differ from the last ones written; anything that clears the saved queue
+forgets those ids. Nothing schedules a save once closing began, and only the
+closing save then brings the saved songs up to date. Play also loads any listed
+queue over an empty player once the queue lane is idle, waiting for a stopped
+load that is still unwinding. A restored queue that
 has not been played stays at its saved row and position until a newer queue
 lists its songs over it, and Next and Previous go from its row.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song

@@ -2901,6 +2901,23 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
   }
 
+  /// Ends a replacement that has nothing to list: the old queue stays.
+  void _abandonQueueReplacement(int generation) {
+    if (_isActiveLoadGeneration(generation) && !_player.playing) {
+      _dropFailedLoadPlay();
+    }
+    _completeQueueLoad(generation, failed: true);
+  }
+
+  Future<T> _admittedRead<T>(int generation, Future<T> Function() read) async {
+    try {
+      return await read();
+    } on Object {
+      _abandonQueueReplacement(generation);
+      rethrow;
+    }
+  }
+
   /// [inPlayOrder] is for reloading the current queue (failure recovery):
   /// the songs are already in play order and are never shuffled again.
   Future<void> _replaceQueueIds(
@@ -2923,7 +2940,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (canonicalIds.isNotEmpty) {
       final selected =
           canonicalIds[startIndex.clamp(0, canonicalIds.length - 1)];
-      final song = await _libraryDao.getSongById(selected);
+      final song = await _admittedRead(
+        admittedGeneration,
+        () => _libraryDao.getSongById(selected),
+      );
       if (!_isActiveLoadGeneration(admittedGeneration)) {
         _queueDropReason = 'superseded';
         return;
@@ -2937,10 +2957,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _emitSnapshot();
       }
     }
-    final expansion = await _expandMatchFlowIds(
-      canonicalIds,
-      startIndex: startIndex,
-      expandMatchFlows: expandMatchFlows,
+    final expansion = await _admittedRead(
+      admittedGeneration,
+      () => _expandMatchFlowIds(
+        canonicalIds,
+        startIndex: startIndex,
+        expandMatchFlows: expandMatchFlows,
+      ),
     );
     if (!_isActiveLoadGeneration(admittedGeneration)) {
       _queueDropReason = 'superseded';
@@ -2985,25 +3008,34 @@ extension _NavisQueueLoading on NavisAudioHandler {
       songs,
       canonicalize: _canonicalSongId,
     );
+    final hasExternalSource = songs.any((song) => song.isExternal);
     final admittedGeneration = _admitQueueReplacement(
       canonicalIds,
       startIndex: startIndex,
       autoPlay: autoPlay,
       inPlayOrder: inPlayOrder,
-      originalOrder: originalOrder,
+      originalOrder: hasExternalSource
+          ? originalOrder
+          : originalOrder?.map(_canonicalSongId).toList(),
       suppliedRows: songs,
     );
     // Mixed-source queues keep every row, including a retired local identity;
     // ID-based expansion or rereading could replace the remote source.
-    final hasExternalSource = songs.any((song) => song.isExternal);
     final hasRetiredIdentity =
         !hasExternalSource &&
         Iterable<int>.generate(songs.length)
             .any((index) => canonicalIds[index] != songs[index].id);
     if (hasRetiredIdentity) {
-      final canonicalSongs = await _libraryDao.getSongsByIds(canonicalIds);
+      final canonicalSongs = await _admittedRead(
+        admittedGeneration,
+        () => _libraryDao.getSongsByIds(canonicalIds),
+      );
       if (!_isActiveLoadGeneration(admittedGeneration)) {
         _queueDropReason = 'superseded';
+        return;
+      }
+      if (canonicalSongs.isEmpty) {
+        _abandonQueueReplacement(admittedGeneration);
         return;
       }
       await _replaceQueueRows(
@@ -3015,22 +3047,29 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
         autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: expandMatchFlows,
-        inPlayOrder: inPlayOrder,
-        originalOrder: originalOrder
-            ?.map(_canonicalSongId)
-            .toList(growable: false),
+        // The same selection: modes pressed during the reads stay with it.
+        inPlayOrder: true,
       );
       return;
     }
     if (expandMatchFlows && songs.isNotEmpty && !hasExternalSource) {
-      final expansion = await _expandMatchFlowIds(
-        songs.map((song) => song.id).toList(growable: false),
-        startIndex: startIndex,
-        expandMatchFlows: true,
-      );
-      final expandedSongs = await _libraryDao.getSongsByIds(expansion.songIds);
+      final (
+        expansion,
+        expandedSongs,
+      ) = await _admittedRead(admittedGeneration, () async {
+        final expansion = await _expandMatchFlowIds(
+          songs.map((song) => song.id).toList(growable: false),
+          startIndex: startIndex,
+          expandMatchFlows: true,
+        );
+        return (expansion, await _libraryDao.getSongsByIds(expansion.songIds));
+      });
       if (!_isActiveLoadGeneration(admittedGeneration)) {
         _queueDropReason = 'superseded';
+        return;
+      }
+      if (expandedSongs.isEmpty) {
+        _abandonQueueReplacement(admittedGeneration);
         return;
       }
       await _replaceQueueRows(
@@ -3042,8 +3081,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
         autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: false,
-        inPlayOrder: inPlayOrder,
-        originalOrder: originalOrder,
+        inPlayOrder: true,
       );
       return;
     }
@@ -3126,6 +3164,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
             ? 0
             : selectedOccurrence.clamp(0, songs.length - 1);
         if (songs.isEmpty) {
+          // Songs were asked for and none is known: keep the old queue.
+          if (songIds.isNotEmpty) {
+            _abandonQueueReplacement(generation);
+            return;
+          }
           _clearPendingLogicalQueue();
           await _clearQueueInternal(persist: true, generation: generation);
           _completeQueueLoad(generation);
@@ -3367,6 +3410,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _setCurrentMediaItem(null);
     if (persist) {
       await _playQueueDao.clearQueue();
+      _savedQueueIds = null;
       checkCurrent();
     }
     _clearOwed = false;

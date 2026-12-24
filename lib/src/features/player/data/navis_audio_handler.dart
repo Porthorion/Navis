@@ -562,6 +562,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The start row of a listed new queue whose first song has not loaded: the
   /// queue is there, at 0:00, whatever the player still reports.
   int? _unlandedRow;
+
+  /// The song ids last written to the saved queue, null while its songs may
+  /// differ from the listed ones: a place is then never saved without them.
+  List<String>? _savedQueueIds;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 
   /// The song a queue reload is loading into the active player; it sets the
@@ -1756,6 +1760,12 @@ class NavisAudioHandler extends BaseAudioHandler
       _queueRestoreOutcome = 'empty';
       return;
     }
+    // Shuffled queues saved without ranks must be written again.
+    _savedQueueIds =
+        queueState?.shuffleMode == schema.ShuffleMode.all &&
+            entries.any((entry) => entry.originalOrder == null)
+        ? null
+        : [for (final song in queuedSongs) song.id];
 
     final startIndex = (queueState?.currentIndex ?? 0)
         .clamp(0, math.max(0, queuedSongs.length - 1))
@@ -1797,6 +1807,10 @@ class NavisAudioHandler extends BaseAudioHandler
       _queueItems
         ..clear()
         ..addAll(queuedSongs.map(_mediaItemForSong));
+      // A load that did not finish leaves its window behind.
+      _deferredHead.clear();
+      _deferredTail.clear();
+      _unlandedRow = null;
       _restoredQueueIndex = startIndex;
       _restoredQueuePosition = restorePosition;
       _queueRestoreOutcome = 'restored';
@@ -1863,7 +1877,7 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     } on TimeoutException {
       token?.checkCancelled();
-      await _restoreQueueFromDisk(token: token, prepareSources: false);
+      await _relistSavedQueue(token, fillGeneration);
       _queueRestoreOutcome = 'timeout';
       return;
     } on Object catch (error, stackTrace) {
@@ -1876,15 +1890,11 @@ class NavisAudioHandler extends BaseAudioHandler
         }
         return;
       }
-      _queueRestoreOutcome = 'failed';
       AppLogger.warning(
-        'Queue restore failed with an unrecoverable source/setup error. '
-        'Clearing persisted queue. '
-        '$error\n$stackTrace',
+        'Queue restore failed; keeping the saved queue. $error\n$stackTrace',
       );
-      _clearPendingLogicalQueue();
-      await _playQueueDao.clearQueue();
-      await _clearQueueInternal(persist: false);
+      await _relistSavedQueue(token, fillGeneration);
+      _queueRestoreOutcome = 'failed';
       return;
     }
 
@@ -1937,6 +1947,20 @@ class NavisAudioHandler extends BaseAudioHandler
         }
       }),
     );
+  }
+
+  bool get _restoreLoadFailed =>
+      _queueRestoreOutcome == 'timeout' || _queueRestoreOutcome == 'failed';
+
+  /// Lists the saved queue unloaded again after its load failed, for the
+  /// next Play, and ends that load.
+  Future<void> _relistSavedQueue(OperationToken? token, int? generation) async {
+    _clearPendingLogicalQueue();
+    try {
+      await _restoreQueueFromDisk(token: token, prepareSources: false);
+    } finally {
+      if (generation != null) _completeQueueLoad(generation, failed: true);
+    }
   }
 
   /// Saved queues up to this size are restored in one step; larger ones
@@ -2830,6 +2854,23 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
+    // A stopped load may still be unwinding in the lane: let it, so that this
+    // Play sees what it left in the player.
+    if (_radioStation == null &&
+        _restoredRow == null &&
+        !_isLoading &&
+        !_loadedSourceFailed &&
+        !_queueLane.isIdle &&
+        (_unlandedRow != null ||
+            _player.audioSources.isEmpty ||
+            _player.processingState == ProcessingState.idle ||
+            _player.processingState == ProcessingState.loading) &&
+        _queueItems.isNotEmpty) {
+      await _queueLane.enqueue((_) async {});
+      await Future<void>.delayed(Duration.zero);
+      if (!_isCurrentTransportIntent(transportGeneration)) return;
+    }
+
     // A failed or superseded load left the player empty: Play loads the listed
     // queue at its current row. A remote song was re-prepared above. A busy
     // lane may be about to fill the player (output switch, timeout reload).
@@ -2873,6 +2914,13 @@ class NavisAudioHandler extends BaseAudioHandler
         transportGeneration,
       );
       if (!_isCurrentTransportIntent(transportGeneration)) return;
+      // The saved queue did not load: it stays listed for the next Play.
+      if (prepared && _restoredRow != null && _restoreLoadFailed) {
+        _supersedeTransportIntent(shouldPlay: false);
+        _broadcastPlaybackState();
+        _emitSnapshot();
+        return;
+      }
       if (!prepared || (_radioStation == null && _queueItems.isEmpty)) {
         AppLogger.info('Android Auto resume: play ignored; queue is empty.');
         _broadcastAndroidAutoPlaybackError(
@@ -4206,7 +4254,10 @@ class NavisAudioHandler extends BaseAudioHandler
     _cacheReceivedBytes.clear();
     _reportRollingCacheActivity?.call(const RollingCacheActivity.idle());
     if (_playerDisposalFuture == null) {
-      await _persistSafely(_persistPosition, context: 'dispose handler');
+      await _persistSafely(
+        () => _persistQueueState(closing: true),
+        context: 'dispose handler',
+      );
     }
     await _ensurePlayerDisposalStarted();
     await projectionDisposal;
@@ -4290,6 +4341,7 @@ class NavisAudioHandler extends BaseAudioHandler
         // A station keeps the saved queue, but not one that was cleared.
         if (_clearOwed && _queueItems.isEmpty) {
           await _playQueueDao.clearQueue();
+          _savedQueueIds = null;
         }
         _clearOwed = false;
         _unlandedRow = null;

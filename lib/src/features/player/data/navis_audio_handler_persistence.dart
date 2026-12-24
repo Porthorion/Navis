@@ -133,6 +133,7 @@ extension _NavisPersistence on NavisAudioHandler {
   Future<void> _clearPersistedQueueBestEffort() async {
     try {
       await _playQueueDao.clearQueue();
+      _savedQueueIds = null;
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
         'Persisted queue clear failed during startup fallback: '
@@ -223,7 +224,12 @@ extension _NavisPersistence on NavisAudioHandler {
     if (_restoredRow != null) {
       await _prepareRestoredQueueForTransport();
       if (!isCurrent()) return true;
-      if (_restoredRow == null && _queueItems.isNotEmpty) return true;
+      // A load that failed or hung keeps the saved queue listed; only one
+      // with no playable source falls back to another queue.
+      if (_queueItems.isNotEmpty &&
+          (_restoredRow == null || _restoreLoadFailed)) {
+        return true;
+      }
     }
 
     // Restore can advance load ownership itself (large queues). Capture that
@@ -338,6 +344,7 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   void _scheduleQueueItemsPersistence({required String context}) {
+    _savedQueueIds = null;
     // Closing has saved, or is saving, the queue.
     if (_disposeHandlerStarted) return;
     _queueItemsPersistTimer?.cancel();
@@ -379,7 +386,11 @@ extension _NavisPersistence on NavisAudioHandler {
     });
   }
 
-  Future<void> _persistQueueState({bool includeQueueItems = false}) async {
+  /// [closing] marks the save that closing makes.
+  Future<void> _persistQueueState({
+    bool includeQueueItems = false,
+    bool closing = false,
+  }) async {
     // Don't persist radio state into the song queue table.
     if (_radioStation != null) {
       return;
@@ -399,10 +410,14 @@ extension _NavisPersistence on NavisAudioHandler {
     final positionMs = _listedPosition.inMilliseconds;
     final resolvedCurrentIndex = _listedIndex;
     // While songs wait to be saved, a row alone would point into other songs.
-    final withSongs = includeQueueItems || _queueItemsPersistTimer != null;
+    final songIds = _listedQueueIds;
+    final stale =
+        _queueItemsPersistTimer != null || !listEquals(songIds, _savedQueueIds);
 
-    if (withSongs) {
-      final songIds = _listedQueueIds;
+    if (includeQueueItems || stale) {
+      // Once closing began only its own save brings the songs up to date.
+      if (!includeQueueItems && !closing && _disposeHandlerStarted) return;
+      _savedQueueIds = null;
       await _playQueueDao.saveQueue(
         currentIndex: resolvedCurrentIndex,
         songIds: songIds,
@@ -411,6 +426,7 @@ extension _NavisPersistence on NavisAudioHandler {
         positionMs: positionMs,
         originalOrder: _originalRanksFor(songIds),
       );
+      _savedQueueIds = songIds;
       return;
     }
 
