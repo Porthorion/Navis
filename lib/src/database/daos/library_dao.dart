@@ -3465,6 +3465,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         updates: {attachedDatabase.libraryRecoveryReviewTable},
         updateKind: UpdateKind.update,
       );
+      // An approval given before the reset covers only an identical set.
+      await attachedDatabase.librarySyncDao.clearHeldDeletionIds();
     });
   }
 
@@ -4109,8 +4111,13 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
   Future<List<SongsTableData>> searchSongsLocal(
     String query, {
     int limit = 20,
+    bool includeProvisional = true,
   }) {
-    return searchCachedSongs(query, limit: limit);
+    return searchCachedSongs(
+      query,
+      limit: limit,
+      includeProvisional: includeProvisional,
+    );
   }
 
   /// Search cached songs with ranked substring, token, and fuzzy matching.
@@ -4124,6 +4131,7 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
     String query, {
     int limit = 20,
     bool includeLocalOnly = false,
+    bool includeProvisional = true,
   }) async {
     if (limit < 1) return const <SongsTableData>[];
     final normalizedQuery = normalizeSearchText(query);
@@ -4136,6 +4144,11 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
               (t) => includeLocalOnly
                   ? _searchableSongPredicate()
                   : t.serverDeletedAt.isNull() & _searchableSongPredicate(),
+            )
+            ..where(
+              (t) => includeProvisional
+                  ? const Constant(true)
+                  : t.isProvisional.equals(false),
             )
             ..orderBy([
               (t) => OrderingTerm.asc(t.title),
@@ -4158,6 +4171,7 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
       FROM songs
       LEFT JOIN song_search_text t ON t.song_id = songs.id
       WHERE ${includeLocalOnly ? '' : 'songs.server_deleted_at IS NULL AND '}
+        ${includeProvisional ? '' : 'songs.is_provisional = 0 AND '}
         $_searchableSongSql
         AND (
           NOT $_songSearchTextCurrentSql

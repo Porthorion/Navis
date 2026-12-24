@@ -9090,7 +9090,7 @@ abstract class AppLocalizations {
   /// No description provided for @unavailableReviewReasonAmbiguous.
   ///
   /// In en, this message translates to:
-  /// **'More than one replacement could fit. Pick the right one before anything is relinked.'**
+  /// **'More than one match was possible. Check the replacement before anything is relinked.'**
   String get unavailableReviewReasonAmbiguous;
 
   /// No description provided for @unavailableReviewReasonConflicting.

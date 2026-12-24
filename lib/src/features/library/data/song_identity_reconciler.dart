@@ -447,6 +447,8 @@ class _ProvisionalIdentityIndex {
         return SongIdentityAmbiguous(
           candidateCount: matches.length,
           reason: SongIdentityMatchReason.recordingMbid,
+          canonicalSongId: canonicalSong.id,
+          candidateIds: matches.map((song) => song.id).toList(growable: false),
         );
       }
     }

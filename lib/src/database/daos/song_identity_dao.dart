@@ -66,13 +66,15 @@ class ProvisionalGarbageCollectionResult {
 
 /// What the server said about an album or artist id. [hasContent]: it lists
 /// songs (an artist: albums). [songIds] are the songs an album lists,
-/// [starredSongIds] those of them that carry a star. For a song id,
+/// [starredSongIds] those of them that carry a star, [starred] whether the
+/// album itself does. For a song id,
 /// [hasContent]: it answers for this id and is not liked.
 typedef MovedParentAnswer = ({
   bool found,
   bool hasContent,
   Set<String> songIds,
   Set<String> starredSongIds,
+  bool starred,
 });
 
 /// A liked or rated parent that songs moved away from (`parent_moves`).
@@ -583,8 +585,8 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   ///
   /// Songs still referencing the old album follow it so album detail stays
   /// coherent, album-level user state merges with local precedence, pending
-  /// star actions and absence evidence transfer, and the alias is recorded in
-  /// the typed identity table. Safe to call inside the promotion transaction;
+  /// star actions transfer (absence evidence is dropped), and the alias is
+  /// recorded in the typed identity table. Safe to call inside the promotion transaction;
   /// a missing old row (already resolved) is a no-op.
   Future<bool> remapAlbumIdentity({
     required String oldAlbumId,
@@ -622,8 +624,8 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   /// Moves an old artist identity onto its canonical replacement.
   ///
   /// Songs and albums still referencing the old artist follow it, artist-level
-  /// user state merges with local precedence, pending star actions and
-  /// absence evidence transfer, and the alias is recorded in the typed
+  /// user state merges with local precedence, pending star actions transfer
+  /// (absence evidence is dropped), and the alias is recorded in the typed
   /// identity table. Safe to call inside the promotion transaction.
   Future<bool> remapArtistIdentity({
     required String oldArtistId,
@@ -870,17 +872,8 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
             (t) => t.itemType.equals(kind.name) & t.itemId.equals(oldId),
           ))
           .go();
-      await customUpdate(
-        'UPDATE OR IGNORE starred_absence_candidates SET entity_id = ? '
-        'WHERE entity_type = ? AND entity_id = ?',
-        variables: [
-          Variable<String>(canonicalId),
-          Variable<String>(kind.name),
-          Variable<String>(oldId),
-        ],
-        updates: {attachedDatabase.starredAbsenceCandidatesTable},
-        updateKind: UpdateKind.update,
-      );
+      // Dropped, not moved: the old id is absent because it was replaced, and
+      // the new one has to be missed twice itself before its like is cleared.
       await customUpdate(
         'DELETE FROM starred_absence_candidates WHERE entity_type = ? AND entity_id = ?',
         variables: [Variable<String>(kind.name), Variable<String>(oldId)],

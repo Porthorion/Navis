@@ -155,6 +155,234 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   }, skip: !sqliteAvailable);
 
+  for (final type in ['album', 'artist']) {
+    testWidgets('a provisional $type is not offered as a replacement', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _parent(database, type, 'next', provisional: true);
+      await _named(database, serverId, type, ['next']);
+      final notices = AppNoticeController();
+      await _pumpScreen(tester, database, serverId, notices: notices);
+
+      await tester.tap(find.text('Possible Replacements'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Next'), findsNothing);
+      expect(notices.notice?.message, isNotNull);
+      // Lets the notice dismiss itself.
+      await tester.pump(const Duration(seconds: 5));
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an $type gone provisional in the preview is not applied', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _parent(database, type, 'next');
+      await _named(database, serverId, type, ['next']);
+      final notices = AppNoticeController();
+      await _pumpScreen(tester, database, serverId, notices: notices);
+
+      await tester.tap(find.text('Possible Replacements'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next').last);
+      await tester.pumpAndSettle();
+      await database.customStatement('UPDATE ${type}s SET is_provisional = 1');
+      await tester.tap(find.text('Relink'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(notices.notice?.message, contains('no longer current'));
+      expect(await pendingRecoveryReviews(database, serverId), hasLength(1));
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+  }
+
+  testWidgets('only live songs are offered as replacements', (tester) async {
+    final (database, serverId) = await _seedServer();
+    await _song(database, 'gone-copy', 'Removed Copy', tombstoned: true);
+    await _song(database, 'live-copy', 'Live Copy');
+    await database.libraryDao.upsertProvisionalSongs([
+      SongsTableCompanion.insert(id: 'kept-copy', title: 'Kept Copy'),
+    ]);
+    await _named(database, serverId, 'song', [
+      'gone-copy',
+      'kept-copy',
+      'live-copy',
+    ]);
+    await _pumpScreen(tester, database, serverId);
+
+    await tester.tap(find.text('Possible Replacements'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Removed Copy'), findsNothing);
+    expect(find.text('Kept Copy'), findsNothing);
+    expect(find.text('Live Copy'), findsOneWidget);
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('old copies do not push the live song out of Find Match', (
+    tester,
+  ) async {
+    final (database, serverId) = await _seedServer();
+    await _song(database, 'z-live', 'Intro');
+    for (var i = 0; i < 25; i++) {
+      // Downloaded, so search would offer it.
+      await database.libraryDao.upsertProvisionalSongs([
+        SongsTableCompanion.insert(id: 'a$i', title: 'Intro'),
+      ]);
+      await database.customStatement(
+        'INSERT INTO cached_tracks (song_id, file_path, file_size, format, '
+        'cache_type, download_status, last_accessed_at) '
+        "VALUES ('a$i', '/x$i', 1, 'mp3', 'permanent', 'complete', 0)",
+      );
+    }
+    await database.librarySyncDao.recordRecoveryReview(
+      serverId: serverId,
+      entityType: 'song',
+      oldId: 'a0',
+      savedTitle: 'Intro',
+      reason: 'missingFromCatalog',
+    );
+    await _pumpScreen(tester, database, serverId);
+
+    await tester.tap(find.text('Find Match'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListTile), findsOneWidget);
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
+
+  for (final button in ['Possible Replacements', 'Find Match']) {
+    testWidgets('$button moves each old copy onto the live song (#1527)', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(database, 'live', 'Same Title');
+      for (final (id, rating) in [('o1', 0), ('o2', 4)]) {
+        await database.libraryDao.upsertProvisionalSongs([
+          SongsTableCompanion.insert(
+            id: id,
+            title: 'Same Title',
+            starred: Value(id == 'o1' ? DateTime(2026) : null),
+            userRating: Value(rating),
+          ),
+        ]);
+        await database.customStatement(
+          "INSERT INTO play_history (song_id, played_at) VALUES ('$id', $rating)",
+        );
+        await database.librarySyncDao.recordRecoveryReview(
+          serverId: serverId,
+          entityType: 'song',
+          oldId: id,
+          savedTitle: 'Same Title',
+          reason: 'ambiguousMatch',
+          candidateJson: '{"candidateIds":["live"]}',
+        );
+      }
+      await _pumpScreen(tester, database, serverId);
+
+      for (var left = 1; left >= 0; left--) {
+        await tester.tap(find.text(button).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(ListTile).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Relink'));
+        await tester.pumpAndSettle();
+        expect(
+          await pendingRecoveryReviews(database, serverId),
+          hasLength(left),
+        );
+      }
+
+      final live = (await database.libraryDao.getSongById('live'))!;
+      expect(live.starred, isNotNull);
+      expect(live.userRating, 4);
+      final plays = await database
+          .customSelect('SELECT song_id FROM play_history')
+          .get();
+      expect(plays.map((r) => r.data['song_id']), ['live', 'live']);
+      await tester.pump(const Duration(seconds: 5));
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+  }
+
+  testWidgets('an older entry for a live song cannot be applied', (
+    tester,
+  ) async {
+    final (database, serverId) = await _seedServer();
+    // Written by an older build: the entry is for the live song.
+    await _song(database, 'was', 'Was', liked: true);
+    await database.libraryDao.upsertProvisionalSongs([
+      SongsTableCompanion.insert(id: 'old-copy', title: 'Old Copy'),
+    ]);
+    await _named(database, serverId, 'song', ['old-copy']);
+    final notices = AppNoticeController();
+    await _pumpScreen(tester, database, serverId, notices: notices);
+
+    await tester.tap(find.text('Possible Replacements'));
+    await tester.pumpAndSettle();
+    expect(find.text('Old Copy'), findsNothing);
+
+    // Even a live candidate is refused: the listed song is still there.
+    await _song(database, 'other', 'Other');
+    await database.customStatement(
+      "UPDATE library_recovery_review SET candidate_json = "
+      "'{\"candidateIds\":[\"other\"]}'",
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await _tearDown(tester);
+    await _pumpScreen(tester, database, serverId, notices: notices);
+    await tester.tap(find.text('Possible Replacements'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Other').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Relink'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(notices.notice?.message, contains('no longer current'));
+    expect(await database.libraryDao.getSongById('was'), isNotNull);
+    expect(await pendingRecoveryReviews(database, serverId), hasLength(1));
+    await tester.pump(const Duration(seconds: 5));
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a song waiting for its rebuild is not moved', (tester) async {
+    final (database, serverId) = await _seedServer();
+    await _song(database, 'other', 'Other');
+    await database.libraryDao.upsertProvisionalSongs([
+      SongsTableCompanion.insert(id: 'waiting', title: 'Waiting'),
+    ]);
+    await database.customStatement(
+      "UPDATE songs SET catalog_availability = 'pendingRebuild' "
+      "WHERE id = 'waiting'",
+    );
+    await database.librarySyncDao.recordRecoveryReview(
+      serverId: serverId,
+      entityType: 'song',
+      oldId: 'waiting',
+      savedTitle: 'Other',
+      reason: 'missingFromCatalog',
+    );
+    final notices = AppNoticeController();
+    await _pumpScreen(tester, database, serverId, notices: notices);
+    await tester.tap(find.text('Find Match'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ListTile).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Relink'));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(notices.notice?.message, contains('no longer current'));
+    expect(await database.libraryDao.getSongById('waiting'), isNotNull);
+    expect(await pendingRecoveryReviews(database, serverId), hasLength(1));
+    await tester.pump(const Duration(seconds: 5));
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
+
   testWidgets('a stale replacement is rejected at apply time', (tester) async {
     final database = createTestDatabase();
     addTearDown(database.close);
@@ -446,7 +674,33 @@ void main() {
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
-    testWidgets('confirm on a live song still queues the unstar', (
+    testWidgets('confirm on a held song still queues the unstar', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(database, 'held', 'Held', liked: true);
+      await database.customStatement('UPDATE songs SET is_provisional = 1');
+      await _review(
+        database,
+        serverId,
+        'held',
+        'Held',
+        reason: 'ambiguousMatch',
+      );
+
+      await _pumpScreen(tester, database, serverId);
+      await tester.tap(find.text('Remove from Liked'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+
+      expect(await database.libraryDao.getSongStarred('held'), isNull);
+      final queue = await database.starSyncDao.getPendingActions();
+      expect(queue.map((q) => (q.itemId, q.action)), [('held', 'unstar')]);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an older entry for a live song cannot take its like', (
       tester,
     ) async {
       final (database, serverId) = await _seedServer();
@@ -460,14 +714,96 @@ void main() {
       );
 
       await _pumpScreen(tester, database, serverId);
+
+      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Remove from Liked'), findsNothing);
+      expect(find.text('Remove All from Liked'), findsNothing);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a song that comes back before the confirm keeps its like', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(database, 'live', 'Live', liked: true, tombstoned: true);
+      await _review(
+        database,
+        serverId,
+        'live',
+        'Live',
+        reason: 'ambiguousMatch',
+      );
+
+      await _pumpScreen(tester, database, serverId);
       await tester.tap(find.text('Remove from Liked'));
+      await tester.pumpAndSettle();
+      await database.customStatement(
+        'UPDATE songs SET server_deleted_at = NULL',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+
+      expect(await database.libraryDao.getSongStarred('live'), isNotNull);
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets(
+      'a hidden song that a server search found again keeps its like',
+      (tester) async {
+        final (database, serverId) = await _seedServer();
+        final dao = database.libraryDao;
+        final song = SongsTableCompanion.insert(
+          id: 'back',
+          title: 'Back',
+          starred: Value(DateTime(2026)),
+        );
+        // A library reset leaves a provisional row, which the rebuild then hides.
+        await dao.upsertProvisionalSongs([song]);
+        await database.customStatement(
+          "UPDATE songs SET catalog_availability = 'pendingRebuild'",
+        );
+        await dao.retainOrRemoveServerSongs([(await dao.getSongById('back'))!]);
+        expect((await dao.getSongById('back'))!.serverDeletedAt, isNotNull);
+        await _review(database, serverId, 'back', 'Back');
+        await dao.upsertProvisionalSongs([song]);
+        final row = (await dao.getSongById('back'))!;
+        expect((row.serverDeletedAt, row.isProvisional), (null, true));
+
+        await _pumpScreen(tester, database, serverId);
+
+        expect(find.text('Back'), findsOneWidget);
+        expect(find.text('Remove from Liked'), findsNothing);
+        expect(find.text('Remove All from Liked'), findsNothing);
+        await _tearDown(tester);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets('a song waiting for its rebuild keeps its like', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(database, 'dead', 'Dead', liked: true, tombstoned: true);
+      await _song(database, 'waiting', 'Waiting', liked: true);
+      await database.customStatement(
+        'UPDATE songs SET is_provisional = 1, '
+        "catalog_availability = 'pendingRebuild' WHERE id = 'waiting'",
+      );
+      await _review(database, serverId, 'dead', 'Dead');
+      await _review(database, serverId, 'waiting', 'Waiting');
+
+      await _pumpScreen(tester, database, serverId);
+      // Only the song that is gone has the button.
+      expect(find.text('Remove from Liked'), findsOneWidget);
+      await tester.tap(find.text('Remove All from Liked'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
 
-      expect(await database.libraryDao.getSongStarred('live'), isNull);
-      final queue = await database.starSyncDao.getPendingActions();
-      expect(queue.map((q) => (q.itemId, q.action)), [('live', 'unstar')]);
+      expect(await database.libraryDao.getSongStarred('dead'), isNull);
+      expect(await database.libraryDao.getSongStarred('waiting'), isNotNull);
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
@@ -621,45 +957,46 @@ void main() {
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
-    testWidgets('bulk remove covers only starred song rows, one confirmation', (
-      tester,
-    ) async {
-      final (database, serverId) = await _seedServer();
-      await _song(database, 'dead', 'Dead', liked: true, tombstoned: true);
-      await _song(database, 'live', 'Live', liked: true);
-      await _song(database, 'plain', 'Plain', tombstoned: true);
-      await _song(database, 'ext-9', 'Remote', liked: true);
-      for (final id in ['dead', 'live', 'plain', 'ext-9']) {
-        await _review(database, serverId, id, id);
-      }
-      await _review(database, serverId, 'alb', 'Album', type: 'album');
+    testWidgets(
+      'bulk remove covers only gone starred song rows, one confirmation',
+      (tester) async {
+        final (database, serverId) = await _seedServer();
+        await _song(database, 'dead', 'Dead', liked: true, tombstoned: true);
+        await _song(database, 'live', 'Live', liked: true);
+        await _song(database, 'plain', 'Plain', tombstoned: true);
+        await _song(database, 'ext-9', 'Remote', liked: true);
+        for (final id in ['dead', 'live', 'plain', 'ext-9']) {
+          await _review(database, serverId, id, id);
+        }
+        await _review(database, serverId, 'alb', 'Album', type: 'album');
 
-      await _pumpScreen(tester, database, serverId);
-      await tester.tap(find.text('Remove All from Liked'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
-      await tester.pumpAndSettle();
+        await _pumpScreen(tester, database, serverId);
+        await tester.tap(find.text('Remove All from Liked'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+        await tester.pumpAndSettle();
 
-      expect(await database.libraryDao.getSongStarred('dead'), isNull);
-      expect(await database.libraryDao.getSongStarred('live'), isNull);
-      expect(await database.libraryDao.getSongStarred('ext-9'), isNotNull);
-      final queue = await database.starSyncDao.getPendingActions();
-      expect(queue.map((q) => (q.itemId, q.action)), [('live', 'unstar')]);
-      final all = await database
-          .select(database.libraryRecoveryReviewTable)
-          .get();
-      expect(
-        {for (final r in all) r.oldId: r.disposition},
-        {
-          'dead': 'removedFromLiked',
-          'live': 'removedFromLiked',
-          'plain': 'pending',
-          'ext-9': 'pending',
-          'alb': 'pending',
-        },
-      );
-      await _tearDown(tester);
-    }, skip: !sqliteAvailable);
+        expect(await database.libraryDao.getSongStarred('dead'), isNull);
+        expect(await database.libraryDao.getSongStarred('live'), isNotNull);
+        expect(await database.libraryDao.getSongStarred('ext-9'), isNotNull);
+        expect(await database.starSyncDao.getPendingActions(), isEmpty);
+        final all = await database
+            .select(database.libraryRecoveryReviewTable)
+            .get();
+        expect(
+          {for (final r in all) r.oldId: r.disposition},
+          {
+            'dead': 'removedFromLiked',
+            'live': 'pending',
+            'plain': 'pending',
+            'ext-9': 'pending',
+            'alb': 'pending',
+          },
+        );
+        await _tearDown(tester);
+      },
+      skip: !sqliteAvailable,
+    );
   });
 }
 
@@ -723,6 +1060,40 @@ Future<void> _song(
     );
   }
 }
+
+Future<void> _parent(
+  NavisDatabase database,
+  String type,
+  String id, {
+  bool provisional = false,
+}) async {
+  if (type == 'album') {
+    await database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(id: id, name: 'Next'),
+    ]);
+  } else {
+    await database.libraryDao.upsertArtists([
+      ArtistsTableCompanion.insert(id: id, name: 'Next'),
+    ]);
+  }
+  if (provisional) {
+    await database.customStatement('UPDATE ${type}s SET is_provisional = 1');
+  }
+}
+
+Future<void> _named(
+  NavisDatabase database,
+  int serverId,
+  String type,
+  List<String> candidates,
+) => database.librarySyncDao.recordRecoveryReview(
+  serverId: serverId,
+  entityType: type,
+  oldId: 'was',
+  savedTitle: 'Was',
+  reason: 'missingFromCatalog',
+  candidateJson: '{"candidateIds":["${candidates.join('","')}"]}',
+);
 
 Future<void> _tearDown(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());

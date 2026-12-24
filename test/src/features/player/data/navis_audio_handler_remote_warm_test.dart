@@ -3456,7 +3456,12 @@ void main() {
         reason: 'the insert timed out',
       );
       // The player rebuilt by the timeout is reloaded on the old song; the
-      // navigation's own seek, not a reload, moves it to the target.
+      // navigation's own seek, not a reload, moves it to the target. The
+      // timeout is traced before the recovery's awaits, so wait for the swap.
+      await until(
+        () => !identical(handler.debugActivePlayer, player),
+        reason: 'the player was rebuilt',
+      );
       final active = handler.debugActivePlayer as ControllableAudioPlayer;
       await until(() => active.sourceLoads == 1, reason: 'queue reload');
       expect(active.index, 0);

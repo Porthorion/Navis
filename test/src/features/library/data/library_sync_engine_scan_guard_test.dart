@@ -2,6 +2,7 @@ import 'package:navis/src/features/library/domain/library_sync_request.dart';
 
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -543,7 +544,7 @@ void main() {
 
     Future<void> expectCommittedCatalogKept(
       int serverId, {
-      String status = 'collecting',
+      String? status = 'collecting',
     }) async {
       expect(await database.select(database.albumsTable).get(), hasLength(10));
       expect(
@@ -640,6 +641,336 @@ void main() {
           .map((song) => song.id)
           .toSet();
       expect(songIds, contains('song-5b'));
+    }, skip: !sqliteAvailable);
+
+    ScanStatus untimed(int count) => ScanStatus(scanning: false, count: count);
+
+    /// The queued snapshot an automatic pass runs.
+    SyncExecutionPlan automaticSnapshot() => syncPlanForTest(
+      LibrarySyncPlanKind.catalogSnapshot,
+      scanTriggered: true,
+    );
+
+    /// The queued snapshot a manual check runs.
+    SyncExecutionPlan manualSnapshot() => syncPlanForTest(
+      LibrarySyncPlanKind.catalogSnapshot,
+      intent: SyncRunIntent.manualCatalogCheck,
+      scanTriggered: true,
+    );
+
+    test('tokenless reads with different counts defer', () async {
+      final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+      listAlbums(9);
+      scanScript(<Object?>[untimed(9), untimed(10)]);
+      await runPlan();
+      await expectCommittedCatalogKept(serverId);
+      expect(
+        await ledgerReasons(serverId),
+        contains('scanChangedDuringCollection'),
+      );
+    }, skip: !sqliteAvailable);
+
+    test('a changed count never holds back a first setup', () async {
+      scanScript(<Object?>[untimed(9), untimed(10)]);
+      listAlbums(10);
+      await saveSession();
+      await runPlan(automaticSnapshot());
+      expect(await database.select(database.albumsTable).get(), hasLength(10));
+    }, skip: !sqliteAvailable);
+
+    test('an automatic snapshot needs two idle reads', () async {
+      final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+      listAlbums(9);
+      scanScript(<Object?>[null]);
+      await runPlan(automaticSnapshot());
+      await expectCommittedCatalogKept(serverId, status: null);
+      // A manual repair still promotes on a server with no scan status.
+      await runPlan();
+      expect(await database.select(database.albumsTable).get(), hasLength(9));
+    }, skip: !sqliteAvailable);
+
+    for (final (label, read) in <(String, Object?)>[
+      ('no status', null),
+      ('an unreadable status', const SubsonicConnectionException('down')),
+      ('a running scan', busy),
+    ]) {
+      test(
+        'an automatic snapshot that reads $label collects nothing',
+        () async {
+          final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+          scanScript(<Object?>[read]);
+          api.calls.clear();
+          final state = await runPlan(automaticSnapshot());
+          expect(api.calls, ['getScanStatus']);
+          expect(state.status, LibrarySyncStatus.deferred);
+          expect(await ledgerReasons(serverId), contains('scanStatusNotIdle'));
+          // No candidate either.
+          await expectCommittedCatalogKept(serverId, status: null);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+
+    // #1479: the run that read idle without a token needs the same at the end,
+    // whatever the server sent once.
+    for (final (label, end) in <(String, Object?)>[
+      ('unreadable', const SubsonicConnectionException('down')),
+      ('missing', null),
+      ('a running scan', busy),
+    ]) {
+      test('a once-timed server that now names no scan: an end read that is '
+          '$label never promotes an automatic snapshot', () async {
+        final serverId = await commitRunOne(reads: <Object?>[idle(8)]);
+        listAlbums(9);
+        for (var run = 0; run < 4; run++) {
+          // A scan that ends at once, so only the guard can hold it back.
+          scanScript(<Object?>[untimed(10), end, if (end == busy) untimed(10)]);
+          await runPlan(automaticSnapshot());
+        }
+        await expectCommittedCatalogKept(serverId);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('waiting for an idle status is not scan churn: a changed count '
+        'still defers', () async {
+      final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+      listAlbums(9);
+      for (var run = 0; run < 3; run++) {
+        scanScript(<Object?>[untimed(10), null]);
+        await runPlan(automaticSnapshot());
+      }
+      expect((await navisCaps())['libraryScanDeferralStreak'], isNull);
+      expect((await navisCaps())['libraryScanNotIdleStreak'], '3');
+
+      scanScript(<Object?>[untimed(9), untimed(10)]);
+      await runPlan(manualSnapshot());
+
+      expect(
+        await ledgerReasons(serverId),
+        isNot(contains('scanChurnCapRelease')),
+      );
+      await expectCommittedCatalogKept(serverId);
+
+      // A promotion clears both.
+      scanScript(<Object?>[untimed(9)]);
+      await runPlan(manualSnapshot());
+      expect((await navisCaps())['libraryScanNotIdleStreak'], isNull);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a manual snapshot on a server with no scan status promotes',
+      () async {
+        await commitRunOne(reads: <Object?>[null]);
+        listAlbums(9);
+        await runPlan(manualSnapshot());
+        expect(await database.select(database.albumsTable).get(), hasLength(9));
+      },
+      skip: !sqliteAvailable,
+    );
+
+    for (final (label, before, after) in [
+      (
+        'the same scan time and another count',
+        idle(8),
+        ScanStatus(scanning: false, count: 9, lastScan: idle(8).lastScan),
+      ),
+      (
+        'a count only at the end',
+        const ScanStatus(scanning: false),
+        const ScanStatus(scanning: false, count: 9),
+      ),
+    ]) {
+      test('two idle reads with $label promote', () async {
+        await commitRunOne(reads: <Object?>[before]);
+        listAlbums(9);
+        scanScript(<Object?>[before, after]);
+        await runPlan(manualSnapshot());
+        expect(await database.select(database.albumsTable).get(), hasLength(9));
+      }, skip: !sqliteAvailable);
+    }
+
+    test('an unreadable status never releases an automatic snapshot', () async {
+      final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+      listAlbums(9);
+      scanScript(<Object?>[const SubsonicConnectionException('down')]);
+      for (var run = 0; run < 4; run++) {
+        await runPlan(automaticSnapshot());
+      }
+      await expectCommittedCatalogKept(serverId, status: null);
+      // Past the cap the coordinator retries once a day.
+      expect((await navisCaps())['libraryScanNotIdleStreak'], '4');
+    }, skip: !sqliteAvailable);
+
+    /// A run that dies at its promotion read, leaving a resumable candidate.
+    Future<void> interrupted({
+      SyncExecutionPlan? plan,
+      ScanStatus? status = const ScanStatus(scanning: false, count: 10),
+    }) async {
+      var reads = 0;
+      api.onGetScanStatus = () async {
+        if (reads++ == 1) engine.cancelSync();
+        return status;
+      };
+      expect((await runPlan(plan)).status, LibrarySyncStatus.cancelled);
+      scanScript(<Object?>[status]);
+      api.calls.clear();
+    }
+
+    Future<void> ageCandidate(int serverId, int minutes) =>
+        database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(serverId),
+            candidateStartedAt: Value(
+              DateTime.now().subtract(Duration(minutes: minutes)),
+            ),
+          ),
+        );
+
+    void renameSong5({String? musicBrainzId}) =>
+        api.albumDetails['album-5'] = Album(
+          id: 'album-5',
+          name: 'Album 5',
+          songs: <Song>[
+            Song(
+              id: 'song-5-renamed',
+              title: 'Song 5',
+              albumId: 'album-5',
+              musicBrainzId: musicBrainzId,
+            ),
+          ],
+        );
+
+    test('an interrupted tokenless Repair resumes', () async {
+      final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+      await interrupted();
+      await ageCandidate(serverId, 120);
+      await runPlan();
+      expect(api.calls, isNot(contains('getAlbum:album-5')));
+    }, skip: !sqliteAvailable);
+
+    for (final (label, status) in [
+      ('tokenless idle', const ScanStatus(scanning: false, count: 10)),
+      ('unsupported', null),
+      (
+        'timed',
+        ScanStatus(scanning: false, count: 10, lastScan: DateTime.utc(2026)),
+      ),
+    ]) {
+      for (final (minutes, resumes) in [(61, true), (24 * 60 + 1, false)]) {
+        test('a $label snapshot '
+            '${resumes ? 'resumes' : 'restarts'} at $minutes min', () async {
+          final serverId = await commitRunOne(reads: <Object?>[status]);
+          await interrupted(plan: manualSnapshot(), status: status);
+          await ageCandidate(serverId, minutes);
+          await runPlan(manualSnapshot());
+          expect(
+            api.calls,
+            resumes
+                ? isNot(contains('getAlbum:album-5'))
+                : contains('getAlbum:album-5'),
+          );
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    for (final (label, mbid) in [
+      ('moved', '55555555-5555-4555-8555-555555555555'),
+      ('listed', null),
+    ]) {
+      test('the next snapshot repairs a stale resume: like and rating '
+          '$label', () async {
+        final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+        final liked = DateTime.utc(2026, 9, 5);
+        await database.customStatement(
+          'UPDATE songs SET starred = ?, user_rating = 4, recording_mbid = ? '
+          "WHERE id = 'song-5'",
+          [liked.millisecondsSinceEpoch ~/ 1000, mbid],
+        );
+        // Collected with the old id, then the file is renamed.
+        api.albumDetails['album-5'] = Album(
+          id: 'album-5',
+          name: 'Album 5',
+          songs: <Song>[
+            Song(
+              id: 'song-5',
+              title: 'Song 5',
+              albumId: 'album-5',
+              starred: liked,
+              userRating: 4,
+              musicBrainzId: mbid,
+            ),
+          ],
+        );
+        await interrupted(plan: manualSnapshot());
+        renameSong5(musicBrainzId: mbid);
+        await ageCandidate(serverId, 23 * 60);
+        // The stale resume promotes the old id.
+        await runPlan(manualSnapshot());
+        expect(api.calls, isNot(contains('getAlbum:album-5')));
+
+        await runPlan(manualSnapshot());
+
+        final song = await database.libraryDao.getSongById(
+          mbid == null ? 'song-5' : 'song-5-renamed',
+        );
+        expect(song!.starred, isNotNull);
+        expect(song.userRating, 4);
+        expect(
+          await database.libraryDao.getSongsByIds(['song-5-renamed']),
+          hasLength(1),
+        );
+        expect([
+          for (final row
+              in await database
+                  .select(database.libraryRecoveryReviewTable)
+                  .get())
+            row.oldId,
+        ], mbid == null ? ['song-5'] : isEmpty);
+        expect(
+          (await database.librarySyncDao.getOrCreateState(serverId))
+              .candidateStatus,
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a walk over one run budget finishes across passes over an hour '
+        'apart', () async {
+      final limited = _LimitedApi();
+      api = limited;
+      engine = serialDriftEngine(
+        api: api,
+        database: database,
+        repository: serverConfigRepository,
+        writeChunkSize: 1,
+      );
+      final serverId = await commitRunOne(reads: <Object?>[untimed(10)]);
+      limited.limit = 3;
+      var status = LibrarySyncStatus.partial;
+      for (var pass = 0; pass < 6; pass++) {
+        limited.used = 0;
+        status = (await runPlan(automaticSnapshot())).status;
+        if (status == LibrarySyncStatus.succeeded) break;
+        final state = await database.librarySyncDao.getOrCreateState(serverId);
+        await database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(serverId),
+            candidateStartedAt: Value(
+              state.candidateStartedAt!.subtract(const Duration(minutes: 61)),
+            ),
+          ),
+        );
+      }
+      expect(status, LibrarySyncStatus.succeeded);
+    }, skip: !sqliteAvailable);
+
+    test('an interrupted tokenless first setup still resumes', () async {
+      listAlbums(10);
+      await saveSession();
+      await interrupted();
+      await runPlan();
+      expect(api.calls, isNot(contains('getAlbum:album-5')));
+      expect(await database.select(database.albumsTable).get(), hasLength(10));
     }, skip: !sqliteAvailable);
 
     test('D1 held: a confirming run that defers keeps the hold', () async {
@@ -1061,5 +1392,96 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    // ---- #1479: a server without a scan time cannot tell stale pages apart --
+
+    const quiet = ScanStatus(scanning: false, count: 10);
+    const grown = ScanStatus(scanning: false, count: 11);
+    const rescanning = ScanStatus(scanning: true, count: 11);
+    for (final (label, atEnd, automatic, repair) in const [
+      ('the item count changed', grown, false, false),
+      ('a manual check ends in a scan', rescanning, false, false),
+      ('an automatic pass ends in a scan', rescanning, true, false),
+      // Repair Library keeps resuming, as on servers with a scan time.
+      ('Repair ends in a scan', rescanning, false, true),
+    ]) {
+      test(
+        'pages deferred because $label are '
+        '${repair ? 'resumed' : 'collected again'} without a scan time',
+        () async {
+          engine = serialDriftEngine(
+            api: api,
+            database: database,
+            repository: serverConfigRepository,
+            fastPathPageSize: 2,
+            scanSettlePollInterval: const Duration(milliseconds: 1),
+            scanSettleMaxPolls: 2,
+          );
+          void serveAlbum(int page, int index, String id, String name) {
+            final album = Album(
+              id: id,
+              name: name,
+              artist: 'Artist 1',
+              artistId: 'artist-1',
+              songCount: 1,
+            );
+            (api.fastPathPages[page] ??= <Album>[album, album])[index] = album;
+            api.albumDetails[id] = album.copyWith(
+              songs: <Song>[Song(id: 'song-$id', title: name, albumId: id)],
+            );
+          }
+
+          api.artists.add(const Artist(id: 'artist-1', name: 'Artist 1'));
+          for (var i = 0; i < 6; i++) {
+            serveAlbum(i ~/ 2 * 2, i % 2, 'album-$i', 'Album $i');
+          }
+          api.scanStatus = quiet;
+          await saveSession();
+          await runPlan();
+          Future<LibrarySyncState> check() => runPlan(
+            repair
+                ? null
+                : syncPlanForTest(
+                    LibrarySyncPlanKind.catalogSnapshot,
+                    intent: automatic
+                        ? SyncRunIntent.automaticCatalogCheck
+                        : SyncRunIntent.manualCatalogCheck,
+                    scanTriggered: true,
+                  ),
+          );
+          api.scanStatusQueue.addAll(<ScanStatus?>[quiet, atEnd]);
+          await check();
+
+          // Renamed on the middle page, which a resume does not recheck.
+          serveAlbum(2, 0, 'album-2', 'Renamed');
+          api.scanStatus = grown;
+          api.calls.clear();
+          await check();
+
+          expect(
+            (await database.libraryDao.getAlbumById('album-2'))!.name,
+            repair ? 'Album 2' : 'Renamed',
+          );
+          expect(
+            api.calls.where((c) => c.startsWith('getAlbumListPage:2:')),
+            repair ? isEmpty : isNotEmpty,
+          );
+        },
+        skip: !sqliteAvailable,
+      );
+    }
   });
+}
+
+/// Stops a run on its budget after [limit] album requests.
+class _LimitedApi extends FakeLibrarySyncApi {
+  int limit = 1000;
+  int used = 0;
+
+  @override
+  Future<Album> getAlbum(String id, {int? maxResponseBytes}) {
+    if (used >= limit) throw const SubsonicSyncLimitException('timeBudget');
+    used++;
+    return super.getAlbum(id, maxResponseBytes: maxResponseBytes);
+  }
 }
