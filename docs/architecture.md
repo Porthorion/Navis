@@ -8723,7 +8723,7 @@ contract.
   `relinkMovedParents` works from `parent_moves` instead, after every
   successful run. A promotion runs it too: its reconciler has no evidence for
   songs that kept their id, and on a server that says when it last scanned
-  every manual check is a promotion (#1477). It
+  the first check after a scan is a promotion (#1477). It
   first drops evidence whose old row is no longer liked, rated or queued, then
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id

@@ -209,7 +209,7 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Unavailable Items no longer lists a song that is still in your '
-        'library, and choosing a replacement there can no longer remove it.',
+        'library, and nothing chosen there can remove or unlike such a song.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

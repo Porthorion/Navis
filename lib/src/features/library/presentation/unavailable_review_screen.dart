@@ -179,12 +179,22 @@ class UnavailableReviewScreen extends ConsumerStatefulWidget {
       _UnavailableReviewScreenState();
 }
 
-/// A song that cannot be un-liked from here: a remote catalog copy.
-bool _isRemoteRow(LibraryRecoveryReviewTableData row, SongsTableData? song) =>
-    isRemoteSong(id: row.oldId, isExternal: song?.isExternal);
+/// A live song, or one a library reset has yet to reconfirm.
+bool _mayBeThere(SongsTableData? song) =>
+    song != null &&
+    song.serverDeletedAt == null &&
+    (!song.isProvisional ||
+        song.catalogAvailability == CatalogAvailability.pendingRebuild.name);
 
-/// Rows Remove from Liked (single and bulk) covers: liked songs that are not
-/// remote copies, and liked albums and artists.
+/// A song that cannot be un-liked from here: a remote catalog copy, or one the
+/// server may still have (an older build listed those, and the entry stays
+/// until the next sync).
+bool _keepsLike(LibraryRecoveryReviewTableData row, SongsTableData? song) =>
+    isRemoteSong(id: row.oldId, isExternal: song?.isExternal) ||
+    _mayBeThere(song);
+
+/// Rows Remove from Liked (single and bulk) covers: liked songs that are gone
+/// and not remote copies, and liked albums and artists.
 bool _isRemovableLike(
   UnavailableReviewData data,
   LibraryRecoveryReviewTableData row,
@@ -193,7 +203,7 @@ bool _isRemovableLike(
     return data.likedParents.contains('${row.entityType}:${row.oldId}');
   }
   final song = data.songs[row.oldId];
-  return song?.starred != null && !_isRemoteRow(row, song);
+  return song?.starred != null && !_keepsLike(row, song);
 }
 
 class _AlbumGroup {
@@ -336,8 +346,9 @@ class _UnavailableReviewScreenState
   /// Asks first, then un-likes the rows in one transaction. A song the
   /// server no longer has, and every album or artist row (its old id is not
   /// in the catalog by construction), is cleared locally only (an unstar for
-  /// such an id could never be delivered and would retry forever); a live
-  /// song queues the unstar as before. Downloaded files are never deleted.
+  /// such an id could never be delivered and would retry forever); a held song
+  /// with no deletion mark queues the unstar, and a live song keeps its like.
+  /// Downloaded files are never deleted.
   Future<void> _removeFromLiked(
     List<LibraryRecoveryReviewTableData> entries,
   ) async {
@@ -367,7 +378,7 @@ class _UnavailableReviewScreenState
         final song = songs[entry.oldId];
         if (entry.entityType != 'song') {
           (goneParents[entry.entityType] ??= <String>[]).add(entry.oldId);
-        } else if (_isRemoteRow(entry, song)) {
+        } else if (_keepsLike(entry, song)) {
           continue;
         } else if (song != null && song.serverDeletedAt != null) {
           goneIds.add(entry.oldId);
@@ -726,16 +737,6 @@ class _ReviewCard extends ConsumerWidget {
     return song != null && !song.isProvisional && song.serverDeletedAt == null;
   }
 
-  /// A live song, or one a library reset has yet to reconfirm, stays put.
-  Future<bool> _mayBeThere(NavisDatabase database, String id) async {
-    final song = await database.libraryDao.getSongById(id);
-    return song != null &&
-        song.serverDeletedAt == null &&
-        (!song.isProvisional ||
-            song.catalogAvailability ==
-                CatalogAvailability.pendingRebuild.name);
-  }
-
   Future<T?> _pickFromCandidates<T>(
     BuildContext context,
     List<T> candidates,
@@ -833,7 +834,7 @@ class _ReviewCard extends ConsumerWidget {
       // some.
       _ =>
         await _isLiveSong(database, newId) &&
-            !await _mayBeThere(database, entry.oldId),
+            !_mayBeThere(await database.libraryDao.getSongById(entry.oldId)),
     };
     if (!replacementExists) {
       if (context.mounted) {

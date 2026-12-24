@@ -674,7 +674,33 @@ void main() {
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
-    testWidgets('confirm on a live song still queues the unstar', (
+    testWidgets('confirm on a held song still queues the unstar', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(database, 'held', 'Held', liked: true);
+      await database.customStatement('UPDATE songs SET is_provisional = 1');
+      await _review(
+        database,
+        serverId,
+        'held',
+        'Held',
+        reason: 'ambiguousMatch',
+      );
+
+      await _pumpScreen(tester, database, serverId);
+      await tester.tap(find.text('Remove from Liked'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+
+      expect(await database.libraryDao.getSongStarred('held'), isNull);
+      final queue = await database.starSyncDao.getPendingActions();
+      expect(queue.map((q) => (q.itemId, q.action)), [('held', 'unstar')]);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an older entry for a live song cannot take its like', (
       tester,
     ) async {
       final (database, serverId) = await _seedServer();
@@ -688,14 +714,37 @@ void main() {
       );
 
       await _pumpScreen(tester, database, serverId);
+
+      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Remove from Liked'), findsNothing);
+      expect(find.text('Remove All from Liked'), findsNothing);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a song that comes back before the confirm keeps its like', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _song(database, 'live', 'Live', liked: true, tombstoned: true);
+      await _review(
+        database,
+        serverId,
+        'live',
+        'Live',
+        reason: 'ambiguousMatch',
+      );
+
+      await _pumpScreen(tester, database, serverId);
       await tester.tap(find.text('Remove from Liked'));
       await tester.pumpAndSettle();
+      await database.customStatement(
+        'UPDATE songs SET server_deleted_at = NULL',
+      );
       await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
 
-      expect(await database.libraryDao.getSongStarred('live'), isNull);
-      final queue = await database.starSyncDao.getPendingActions();
-      expect(queue.map((q) => (q.itemId, q.action)), [('live', 'unstar')]);
+      expect(await database.libraryDao.getSongStarred('live'), isNotNull);
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
@@ -849,45 +898,46 @@ void main() {
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
-    testWidgets('bulk remove covers only starred song rows, one confirmation', (
-      tester,
-    ) async {
-      final (database, serverId) = await _seedServer();
-      await _song(database, 'dead', 'Dead', liked: true, tombstoned: true);
-      await _song(database, 'live', 'Live', liked: true);
-      await _song(database, 'plain', 'Plain', tombstoned: true);
-      await _song(database, 'ext-9', 'Remote', liked: true);
-      for (final id in ['dead', 'live', 'plain', 'ext-9']) {
-        await _review(database, serverId, id, id);
-      }
-      await _review(database, serverId, 'alb', 'Album', type: 'album');
+    testWidgets(
+      'bulk remove covers only gone starred song rows, one confirmation',
+      (tester) async {
+        final (database, serverId) = await _seedServer();
+        await _song(database, 'dead', 'Dead', liked: true, tombstoned: true);
+        await _song(database, 'live', 'Live', liked: true);
+        await _song(database, 'plain', 'Plain', tombstoned: true);
+        await _song(database, 'ext-9', 'Remote', liked: true);
+        for (final id in ['dead', 'live', 'plain', 'ext-9']) {
+          await _review(database, serverId, id, id);
+        }
+        await _review(database, serverId, 'alb', 'Album', type: 'album');
 
-      await _pumpScreen(tester, database, serverId);
-      await tester.tap(find.text('Remove All from Liked'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
-      await tester.pumpAndSettle();
+        await _pumpScreen(tester, database, serverId);
+        await tester.tap(find.text('Remove All from Liked'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+        await tester.pumpAndSettle();
 
-      expect(await database.libraryDao.getSongStarred('dead'), isNull);
-      expect(await database.libraryDao.getSongStarred('live'), isNull);
-      expect(await database.libraryDao.getSongStarred('ext-9'), isNotNull);
-      final queue = await database.starSyncDao.getPendingActions();
-      expect(queue.map((q) => (q.itemId, q.action)), [('live', 'unstar')]);
-      final all = await database
-          .select(database.libraryRecoveryReviewTable)
-          .get();
-      expect(
-        {for (final r in all) r.oldId: r.disposition},
-        {
-          'dead': 'removedFromLiked',
-          'live': 'removedFromLiked',
-          'plain': 'pending',
-          'ext-9': 'pending',
-          'alb': 'pending',
-        },
-      );
-      await _tearDown(tester);
-    }, skip: !sqliteAvailable);
+        expect(await database.libraryDao.getSongStarred('dead'), isNull);
+        expect(await database.libraryDao.getSongStarred('live'), isNotNull);
+        expect(await database.libraryDao.getSongStarred('ext-9'), isNotNull);
+        expect(await database.starSyncDao.getPendingActions(), isEmpty);
+        final all = await database
+            .select(database.libraryRecoveryReviewTable)
+            .get();
+        expect(
+          {for (final r in all) r.oldId: r.disposition},
+          {
+            'dead': 'removedFromLiked',
+            'live': 'pending',
+            'plain': 'pending',
+            'ext-9': 'pending',
+            'alb': 'pending',
+          },
+        );
+        await _tearDown(tester);
+      },
+      skip: !sqliteAvailable,
+    );
   });
 }
 
