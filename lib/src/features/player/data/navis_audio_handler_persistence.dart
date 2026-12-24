@@ -33,22 +33,9 @@ extension _NavisPersistence on NavisAudioHandler {
     await _restoreQueueFromDisk(token: token, prepareSources: true);
   }
 
-  /// A listed queue the player never held is loaded before it is edited, at
-  /// its start song, paused. A failed load keeps the queue and fails the edit.
-  Future<void> _loadUnlandedQueue(OperationToken token) async {
-    final row = _unlandedRow;
-    if (row == null || _isLoading || _incoming != null) return;
-    await _player.pause();
-    await _reloadQueueAfterTimeout(
-      (
-        index: row - _deferredHead.length,
-        position: Duration.zero,
-        playing: false,
-      ),
-      propagateFailure: true,
-      resume: false,
-      token: token,
-    );
+  /// An edit loads a restored queue first, unless that load already failed.
+  Future<void> _prepareRestoredQueueForEdit(OperationToken token) async {
+    if (!_restoreLoadFailed) await _prepareRestoredQueueInLane(token);
   }
 
   Future<void> _restoreSavedQueue({

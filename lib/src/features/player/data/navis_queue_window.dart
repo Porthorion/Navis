@@ -81,7 +81,7 @@ typedef _QueueModes = ({
 /// restored place stay those of the listed queue until `_listQueue`.
 @immutable
 class _IncomingQueue {
-  const new({required this.over, this.modes});
+  const new({required this.over, this.modes, this.pressedRepeat});
 
   /// The listed queue's place when this selection took over what is shown,
   /// for a player that does not hold the listed queue.
@@ -89,6 +89,9 @@ class _IncomingQueue {
 
   /// The modes it lists with; null keeps the listed ones.
   final _QueueModes? modes;
+
+  /// Repeat pressed while its tapped song was being saved, for its modes too.
+  final LoopMode? pressedRepeat;
 }
 
 /// A queued song that has not been handed to the native player yet.

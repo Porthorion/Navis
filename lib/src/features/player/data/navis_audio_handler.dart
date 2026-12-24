@@ -559,6 +559,9 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Counts the incoming queues that listed with their own modes.
   int _incomingModeListings = 0;
 
+  /// Open while a new queue's rows are read, before its lane job.
+  Completer<void>? _incomingReads;
+
   /// The start row of a listed new queue whose first song has not loaded: the
   /// queue is there, at 0:00, whatever the player still reports.
   int? _unlandedRow;
@@ -1744,6 +1747,8 @@ class NavisAudioHandler extends BaseAudioHandler
     if (_standDownForDamage()) return;
     // Taken before the reads: a queue command issued during them is newer.
     final owner = ownershipGeneration ?? _activeLoadGeneration;
+    // Edits of a restored queue the player does not hold are read back.
+    if (_restoredQueueIndex != null) await _flushQueueItemsPersistence();
     final queueState = await _playQueueDao.getQueueState();
     final entries = await _playQueueDao.getQueueEntries();
     var queuedSongs = <SongsTableData>[for (final entry in entries) entry.song];
@@ -2282,6 +2287,19 @@ class NavisAudioHandler extends BaseAudioHandler
     await _enqueueQueueEdit((token) async {
       if (_queueItems.isEmpty) return;
       final entries = songs.map(_deferredEntryFor).toList(growable: false);
+      if (_queueUnheld) {
+        await _editUnheld('merge upcoming', (queued, row) {
+          final from = math.min(math.max(notBefore, row + 3), queued.length);
+          final merged = _interleaveRandomly(
+            queued.sublist(from),
+            entries,
+            random ?? math.Random(),
+          );
+          queued.replaceRange(from, queued.length, merged);
+          return row;
+        });
+        return;
+      }
       // The current song and the next two stay in the player (gapless, and
       // a stable "up next"); everything after them is merged in Dart. Once
       // songs are deferred, the songs the player holds stay too, so a merge
@@ -2356,6 +2374,18 @@ class NavisAudioHandler extends BaseAudioHandler
       if (_queueItems.isEmpty) return;
       final ordered = List<QueueInsertRun>.of(runs)
         ..sort((a, b) => b.index.compareTo(a.index));
+      if (_queueUnheld) {
+        await _editUnheld('insert queue runs', (queued, row) {
+          var start = row;
+          for (final run in ordered) {
+            final at = run.index.clamp(0, queued.length);
+            queued.insertAll(at, run.songs.map(_deferredEntryFor));
+            if (at <= start) start += run.songs.length;
+          }
+          return start;
+        });
+        return;
+      }
       var changed = false;
       for (final run in ordered) {
         if (run.songs.isEmpty) continue;
@@ -2438,6 +2468,19 @@ class NavisAudioHandler extends BaseAudioHandler
         return;
       }
 
+      if (_queueUnheld) {
+        final originalRanks = _originalRanksFor(_logicalQueueIds);
+        await _editUnheld('play next', (queued, row) {
+          queued.insertAll(row + 1, incoming.map(_DeferredQueueEntry.new));
+          if (originalRanks != null) {
+            _originalOrder = List<String>.of(_originalOrder!)
+              ..insertAll(originalRanks[row] + 1, incoming);
+          }
+          return row;
+        });
+        return;
+      }
+
       // Resolve the new songs and insert them right after the current item
       // with one native call; this does not interrupt playback.
       final rows = await _rowsForDeferredEntries(
@@ -2501,7 +2544,7 @@ class NavisAudioHandler extends BaseAudioHandler
     final submit = loading ? _queueLane.enqueue : _queueLane.run;
     return submit((token) async {
       await _ready;
-      await _prepareRestoredQueueInLane(token);
+      await _prepareRestoredQueueForEdit(token);
       // The load failed before the song was listed, so the old queue stayed:
       // nothing of it may be cut, and the mix that asked must not add to it.
       // Songs added behind the seed while it loaded are cut below.
@@ -2562,11 +2605,17 @@ class NavisAudioHandler extends BaseAudioHandler
           return;
         }
 
-        if (_unlandedRow != null) {
+        if (_queueUnheld) {
           // The player does not hold this queue: nothing native to cut.
-          _listQueue(takesIncoming: false, items: [_queueItems[currentIndex]]);
           _clearQueueReplacementMetadataAnchor();
-          _setCurrentMediaItem(_queueItems.first);
+          final at = _deferredHead.length + currentIndex;
+          await _editUnheld('retain current queue item', (queued, _) {
+            final only = queued[at];
+            queued
+              ..clear()
+              ..add(only);
+            return 0;
+          });
           return;
         }
 
@@ -2649,6 +2698,17 @@ class NavisAudioHandler extends BaseAudioHandler
     cancelSeekPreview();
     return _enqueueQueueEdit((_) async {
       final head = _deferredHead.length;
+      if (_queueUnheld) {
+        if (index < 0 ||
+            index >= head + _queueItems.length + _deferredTail.length) {
+          return;
+        }
+        await _editUnheld('remove at', (queued, row) {
+          queued.removeAt(index);
+          return index < row ? row - 1 : math.min(row, queued.length - 1);
+        });
+        return;
+      }
       if (index >= 0 &&
           index < head &&
           head + _queueItems.length + _deferredTail.length > 1) {
@@ -2686,6 +2746,13 @@ class NavisAudioHandler extends BaseAudioHandler
           ? newIndex - 1
           : newIndex.clamp(0, total - 1);
       if (oldIndex == adjusted) return;
+      if (_queueUnheld) {
+        await _editUnheld('reorder queue', (queued, row) {
+          queued.insert(adjusted, queued.removeAt(oldIndex));
+          return _rowAfterMove(row, oldIndex, adjusted)!;
+        });
+        return;
+      }
       if (oldIndex < head && adjusted < head) {
         // Both ends among played songs the player no longer holds.
         _deferredHead.insert(adjusted, _deferredHead.removeAt(oldIndex));
@@ -3555,6 +3622,10 @@ class NavisAudioHandler extends BaseAudioHandler
     final forIncoming = _incoming?.modes != null;
     final listings = _incomingModeListings;
     await _ready;
+    // An edit in the lane before that queue's job would find nothing listed.
+    while (forIncoming && _incomingReads != null) {
+      await _incomingReads!.future;
+    }
     final enabled = shuffleMode == AudioServiceShuffleMode.all;
     _transportTrace.record(
       'userAction',
@@ -3628,14 +3699,17 @@ class NavisAudioHandler extends BaseAudioHandler
       _cancelCrossfade();
     }
     _desiredLoopMode = loopMode;
-    if (_incoming case _IncomingQueue(:final over, :final modes?)) {
+    if (_incoming case _IncomingQueue(:final over, :final modes)) {
       _incoming = _IncomingQueue(
         over: over,
-        modes: (
-          shuffled: modes.shuffled,
-          originalOrder: modes.originalOrder,
-          repeat: loopMode,
-        ),
+        modes: modes == null
+            ? null
+            : (
+                shuffled: modes.shuffled,
+                originalOrder: modes.originalOrder,
+                repeat: loopMode,
+              ),
+        pressedRepeat: modes == null ? loopMode : null,
       );
     }
     await _syncNativeLoopMode();

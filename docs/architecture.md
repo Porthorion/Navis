@@ -8660,14 +8660,22 @@ given up (Stop, app close), leaves the old queue with nothing to put back. The
 listing is final: from then on only the new queue exists and it is what gets
 saved. If its start song then fails to load natively, the whole new queue stays
 listed and saved on that row at 0:00 with its own modes, not playing; the player
-stays silent, and Play or a tap loads it. A queue edit loads it first, paused,
-and keeping only the current song (a mix start) cuts the lists without touching
-the player. A load timeout keeps the listed queue too, and its recovery may
+stays silent, and Play or a tap loads it. While the player does not hold a listed queue (that
+failure, or a restore whose load failed), a queue edit changes the lists only,
+with no native call or load: the start row follows its song (removing it takes
+the next row, or the previous one at the end), the result is saved, the media
+session publishes that row, and Play loads it. Removing the only song clears.
+A load timeout keeps the listed queue too, and its recovery may
 advance to the next song.
 While a replacement is still coming, Next, Previous and a row tap select within
 it (while a one-song replacement resolves they act on the old queue and give the
 new one up), a shuffle press belongs to it and is dropped if it fails before
-listing, and a repeat press applies to both queues. Clear empties both; a
+listing, and a repeat press applies to both queues (also while a tapped song is
+being saved). Such a shuffle press waits while the new queue's rows are still
+being read. Android Auto's Resume Queue is a newer command too: it drops a
+replacement that is not listed yet and resumes the listed queue, and once a
+replacement is listed it is the one resumed; only with nothing listed (or a
+station on) is the saved queue read. Clear empties both; a
 station start gives the incoming one up and writes a pending save of the listed
 one first. A replacement whose songs are all unknown, or whose song rows cannot be
 read, is given up and the old queue stays; an empty one still clears. A start-up

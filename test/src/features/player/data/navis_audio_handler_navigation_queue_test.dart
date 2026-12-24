@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:math';
 
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 
 import 'package:audio_service/audio_service.dart';
@@ -10908,6 +10909,310 @@ void main() {
           });
         }
       }
+
+      // B1: a listed queue whose start song never loaded is edited as listed.
+      const quick = NavisPlaybackTimeouts(
+        load: Duration(milliseconds: 500),
+        reset: Duration(milliseconds: 500),
+        control: Duration(milliseconds: 500),
+      );
+      final edits =
+          <
+            String,
+            ({
+              int start,
+              Future<void> Function() edit,
+              List<String> ids,
+              int row,
+            })
+          >{
+            'remove before': (
+              start: 1,
+              edit: () => handler.removeAt(0),
+              ids: ['song-7', 'song-8'],
+              row: 0,
+            ),
+            'remove the start song': (
+              start: 1,
+              edit: () => handler.removeAt(1),
+              ids: ['song-6', 'song-8'],
+              row: 1,
+            ),
+            'remove the last, start song': (
+              start: 2,
+              edit: () => handler.removeAt(2),
+              ids: ['song-6', 'song-7'],
+              row: 1,
+            ),
+            'move': (
+              start: 1,
+              edit: () => handler.reorderQueue(1, 3),
+              ids: ['song-6', 'song-8', 'song-7'],
+              row: 2,
+            ),
+            'add': (
+              start: 1,
+              edit: () => handler.addToQueue(['song-0']),
+              ids: ['song-6', 'song-7', 'song-8', 'song-0'],
+              row: 1,
+            ),
+            'play next': (
+              start: 1,
+              edit: () => handler.playNext(['song-0']),
+              ids: ['song-6', 'song-7', 'song-0', 'song-8'],
+              row: 1,
+            ),
+            'insert a run': (
+              start: 1,
+              edit: () async {
+                final songs = await db.libraryDao.getSongsByIds(['song-0']);
+                await handler.insertQueueRuns([QueueInsertRun(0, songs)]);
+              },
+              ids: ['song-0', 'song-6', 'song-7', 'song-8'],
+              row: 2,
+            ),
+            'merge upcoming': (
+              start: 1,
+              edit: () async {
+                final songs = await db.libraryDao.getSongsByIds(['song-0']);
+                await handler.mergeIntoUpcoming(songs, notBefore: 0);
+              },
+              ids: ['song-6', 'song-7', 'song-8', 'song-0'],
+              row: 1,
+            ),
+            'keep current': (
+              start: 1,
+              edit: () => handler.retainCurrentSongAsQueue('song-7'),
+              ids: ['song-7'],
+              row: 0,
+            ),
+          };
+
+      Future<Set<String>> failedListing({
+        required bool hang,
+        int startIndex = 1,
+        List<String> ids = three,
+        bool remote = false,
+      }) async {
+        final hung = <String>{};
+        if (hang) {
+          directory = await Directory.systemTemp.createTemp('navis-i1472-');
+          (handler, _, db) = await createHandler(
+            directory,
+            9,
+            queueWindow: smallWindow,
+            timeouts: quick,
+            hungLoadSongs: hung,
+            rebuiltPlayers: <ControllableAudioPlayer>[],
+            wrapResolver: (base) => gate = _HoldingGate(base),
+          );
+          addTearDown(() async {
+            await handler.disposeHandler();
+            await db.close();
+            await directory.delete(recursive: true);
+          });
+          await handler.replaceQueue(six, expandMatchFlows: false);
+          await settle();
+          // Every song: no failover lands, the queue stays unloaded.
+          hung.addAll([for (var i = 0; i < 9; i++) 'song-$i']);
+        } else {
+          await start(count: 9, remote: remote);
+          active().failLoadSongId = ids[startIndex];
+        }
+        await outcome(
+          handler.replaceQueue(
+            ids,
+            // A timeout lists the row after the one that hung.
+            startIndex: hang ? startIndex - 1 : startIndex,
+            autoPlay: !hang,
+            expandMatchFlows: false,
+          ),
+        );
+        if (hang) {
+          await Future<void>.delayed(const Duration(seconds: 3));
+        }
+        await settle();
+        await expectQueue(startIndex, ids);
+        return hung;
+      }
+
+      /// Listed, silent and unloaded; then Play loads the start row.
+      Future<void> expectEdited(
+        Set<String> hung,
+        int row,
+        List<String> ids, {
+        String modes = 'off off',
+        List<String>? original,
+      }) async {
+        await settle();
+        await expectQueue(row, ids, modes: modes, original: original);
+        expect(
+          handler.queue.value[handler.playbackState.value.queueIndex!].id,
+          ids[row],
+          reason: 'B2',
+        );
+        expect(handler.playbackState.value.playing, isFalse);
+        await expectRestarts(row, ids, modes: modes);
+        hung.clear();
+        active().failLoadSongId = null;
+        await handler.play();
+        await settle();
+        expect(await saved(), ids);
+        expect(handler.snapshot.currentIndex, row);
+        expect(active().audibleSongId, ids[row]);
+        // Loaded from the start: only playback since Play has passed.
+        expect(active().position, lessThan(const Duration(seconds: 1)));
+      }
+
+      for (final hang in [false, true]) {
+        final how = hang ? 'hung' : 'failed';
+        for (final MapEntry(key: name, value: it) in edits.entries) {
+          test('B1 $name on a queue whose start song $how', () async {
+            final hung = await failedListing(hang: hang, startIndex: it.start);
+            final native = active().sourceIds;
+            final clock = Stopwatch()..start();
+            await it.edit();
+            expect(clock.elapsed, lessThan(quick.load), reason: 'no wait');
+            expect(active().sourceIds, native, reason: 'no native edit');
+            await expectEdited(hung, it.row, it.ids);
+          });
+        }
+
+        test(
+          'B1 shuffle on and off on a queue whose start song $how',
+          () async {
+            final hung = await failedListing(hang: hang);
+            final native = active().sourceIds;
+            await handler.setShuffleMode(AudioServiceShuffleMode.all);
+            await settle();
+            final shuffled = handler.snapshot.queueSongIds;
+            expect(shuffled.first, 'song-7');
+            expect(shuffled, unorderedEquals(three));
+            await expectQueue(0, shuffled, modes: 'all off', original: three);
+            await handler.setShuffleMode(AudioServiceShuffleMode.none);
+            expect(active().sourceIds, native, reason: 'no native edit');
+            await expectEdited(hung, 1, three);
+          },
+        );
+      }
+
+      test('B1 removing the only song of a failed queue clears it', () async {
+        await failedListing(hang: false, startIndex: 0, ids: ['song-6']);
+        await handler.removeAt(0);
+        await settle();
+        expect(handler.snapshot.queueSongIds, isEmpty);
+        expect(await saved(), isEmpty);
+      });
+
+      test('B1 the start row of a long failed queue moves over unmaterialised '
+          'songs, then Next', () async {
+        final nine = [for (var i = 0; i < 9; i++) 'song-$i'];
+        final hung = await failedListing(hang: false, startIndex: 6, ids: nine);
+        await handler.removeAt(6);
+        await handler.removeAt(0);
+        await handler.reorderQueue(6, 0);
+        await settle();
+        final ids = ['song-8', ...nine.sublist(1, 6), 'song-7'];
+        await expectQueue(6, ids);
+        await expectEdited(hung, 6, ids);
+      });
+
+      test('B1 Next after removing a failed start song', () async {
+        await failedListing(hang: false, startIndex: 0);
+        await handler.removeAt(0);
+        active().failLoadSongId = null;
+        await handler.skipToNext();
+        await settle();
+        expect(handler.snapshot.currentSongId, 'song-8');
+        await handler.play();
+        await settle();
+        expect(active().audibleSongId, 'song-8');
+        expect(handler.snapshot.queueSongIds, ['song-7', 'song-8']);
+      });
+
+      test('B1 Play after removing a failed remote start song', () async {
+        final hung = await failedListing(hang: false, remote: true);
+        await handler.removeAt(1);
+        await expectEdited(hung, 1, ['song-6', 'song-8']);
+      });
+
+      // B3: repeat pressed while the tapped song is being saved.
+      for (final fails in [false, true]) {
+        test('B3 repeat pressed while a tapped song is saved applies to both '
+            'queues, fails=$fails', () async {
+          final old = await oldQueue(restored: false, shuffled: false);
+          final row = (await db.libraryDao.getSongsByIds(['song-8'])).single;
+          handler.beginPlaybackSelection(
+            'song-8',
+            isExternal: false,
+            song: row,
+          );
+          await handler.setRepeatMode(AudioServiceRepeatMode.all);
+          if (fails) gate.fails.add('song-8');
+          await outcome(
+            handler.replaceQueue(['song-8'], expandMatchFlows: false),
+          );
+          await settle();
+          if (fails) {
+            await expectOld((row: old.row, ids: old.ids, modes: 'off all'));
+          } else {
+            await expectQueue(0, ['song-8'], modes: 'off all');
+          }
+        });
+      }
+
+      // B4: Android Auto Resume Queue is the newest command.
+      for (final restored in [false, true]) {
+        final over = 'over a ${restored ? 'restored' : 'playing'} queue';
+
+        test(
+          'B4 Resume Queue while a new queue resolves drops it, $over',
+          () async {
+            final old = await oldQueue(restored: restored, shuffled: false);
+            final release = gate.hold('song-6');
+            final work = outcome(
+              handler.replaceQueue(incoming, expandMatchFlows: false),
+            );
+            await gate.entries['song-6']!.future;
+            // A restored queue loads behind the held job in the lane.
+            final resumed = handler.playFromMediaId(AutoMediaRoot.resumeQueue);
+            await pumpEventQueue();
+            release.complete();
+            await work;
+            await resumed;
+            await settle();
+            expect(handler.snapshot.queueSongIds, old.ids);
+            expect(handler.snapshot.currentIndex, old.row);
+            expect(await saved(), old.ids);
+            expect(active().audibleSongId, old.ids[old.row]);
+          },
+        );
+
+        test(
+          'B4 Resume Queue once a new queue is listed plays it, $over',
+          () async {
+            await oldQueue(restored: restored, shuffled: false);
+            final load = holdLoad();
+            final work = outcome(
+              handler.replaceQueue(
+                incoming,
+                autoPlay: false,
+                expandMatchFlows: false,
+              ),
+            );
+            await load.entered.future;
+            final resumed = handler.playFromMediaId(AutoMediaRoot.resumeQueue);
+            await pumpEventQueue();
+            load.release.complete();
+            await work;
+            await resumed;
+            await settle();
+            expect(handler.snapshot.queueSongIds, incoming);
+            expect(await saved(), incoming);
+            expect(active().audibleSongId, 'song-6');
+          },
+        );
+      }
     });
 
     group('pinned guards', () {
@@ -11351,6 +11656,103 @@ void main() {
       expect(h.playbackState.value.playing, isFalse);
       expect(h.snapshot.queueSongIds, fresh);
     });
+
+    test('B1 a restored queue whose load failed is edited as listed', () async {
+      await restart();
+      // The load of the restored queue fails (the fake checks its first song).
+      active().failLoadSongId = 'song-0';
+      await outcome(h.play());
+      await wait();
+      expect(active().audibleSongId, isNull);
+      final native = active().sourceIds;
+      await h.removeAt(0);
+      await h.removeAt(2); // The current song.
+      await wait();
+      final ids = [...songs(9)]
+        ..removeAt(0)
+        ..removeAt(2);
+      expect(active().sourceIds, native);
+      expect(h.snapshot.queueSongIds, ids);
+      expect(h.snapshot.currentIndex, 2);
+      expect([
+        for (final s in await db.playQueueDao.getQueueItems()) s.id,
+      ], ids);
+      active().failLoadSongId = null;
+      await h.play();
+      await wait();
+      expect(h.snapshot.queueSongIds, ids);
+      expect(active().audibleSongId, 'song-4');
+    });
+
+    test('B1 Clear while an edit of an unheld queue reads rows stays '
+        'cleared', () async {
+      await restart();
+      active().failLoadSongId = 'song-0';
+      await outcome(h.play());
+      await wait();
+      await h.removeAt(0); // Listed only; song-0 can be added again.
+      final held = rows.gate = Completer<void>();
+      final entered = rows.entered = Completer<void>();
+      final added = outcome(h.addToQueue(['song-0']));
+      await entered.future;
+      final cleared = h.clearQueue();
+      final published = <int>[];
+      final listener = h.queue.listen((items) => published.add(items.length));
+      addTearDown(listener.cancel);
+      held.complete();
+      await added;
+      await cleared;
+      await wait();
+      expect(published.skip(1).where((length) => length > 0), isEmpty);
+      expect(h.snapshot.queueSongIds, isEmpty);
+      expect(await db.playQueueDao.getQueueItems(), isEmpty);
+    });
+
+    // B7: the rows of a new queue are read before its lane job.
+    for (final data in [false, true]) {
+      for (final fails in [false, true]) {
+        test('B7 shuffle pressed while the ${data ? 'rows' : 'ids'} path reads '
+            'belongs to the new queue, fails=$fails', () async {
+          await start();
+          final library = await db.libraryDao.getSongsByIds(fresh);
+          final held = rows.gate = Completer<void>();
+          final entered = rows.entered = Completer<void>();
+          final work = outcome(
+            data
+                ? h.replaceQueueWithData(library)
+                : h.replaceQueue(fresh, expandMatchFlows: false),
+          );
+          await entered.future;
+          final pressed = h.setShuffleMode(AudioServiceShuffleMode.all);
+          await pumpEventQueue();
+          if (fails) {
+            held.completeError(StateError('read failed'));
+          } else {
+            held.complete();
+          }
+          await work;
+          await pressed;
+          await wait();
+          final ids = h.snapshot.queueSongIds;
+          if (fails) {
+            expect(ids, old);
+            expect(
+              h.playbackState.value.shuffleMode,
+              AudioServiceShuffleMode.none,
+            );
+          } else {
+            expect(ids, unorderedEquals(fresh));
+            expect(ids.first, 'song-5');
+            expect(
+              h.playbackState.value.shuffleMode,
+              AudioServiceShuffleMode.all,
+            );
+            await h.setShuffleMode(AudioServiceShuffleMode.none);
+            expect(h.snapshot.queueSongIds, fresh);
+          }
+        });
+      }
+    }
 
     test('Play after stopping a hung far jump loads its row', () async {
       await start(count: 200);

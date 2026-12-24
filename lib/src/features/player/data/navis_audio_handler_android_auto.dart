@@ -82,7 +82,16 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         }
         return await _loadAutoRows(allSongs, autoPlay: autoPlay);
       case AutoMediaRoot.resumeQueue:
-        await _restoreQueueFromDisk();
+        // A newer command than a queue still coming: that one is dropped, as
+        // Stop drops it. A listed queue is the one to resume, loading or not.
+        if (autoPlay && _incoming != null && _queueItems.isNotEmpty) {
+          _userPlaybackIntent++;
+          _invalidatePendingStartupSelection();
+          _completeQueueLoad(_supersedeQueueWork());
+        }
+        if (!autoPlay || _radioStation != null || _queueItems.isEmpty) {
+          await _restoreQueueFromDisk();
+        }
         if (_queueItems.isEmpty) return false;
         if (autoPlay) {
           await play();

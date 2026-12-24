@@ -69,13 +69,23 @@ extension _NavisQueueWindow on NavisAudioHandler {
   bool get _shownShuffle => _incoming?.modes?.shuffled ?? _shuffleEnabled;
   LoopMode get _shownRepeat => _incoming?.modes?.repeat ?? _desiredLoopMode;
 
+  /// The media session's row in the published (materialised) queue.
+  int? get _publishedQueueIndex {
+    if (_unlandedRow case final row?) {
+      final at = row - _deferredHead.length;
+      return at < 0 ? null : at;
+    }
+    return _restoredRow ?? _player.currentIndex;
+  }
+
   /// The listed queue's own current row, also while another is coming.
   int? get _listedIndex {
     if (_restoredQueueIndex != null) {
       return _logicalIndexOf(_restoredQueueIndex);
     }
+    if (_unlandedRow case final row?) return row;
     final incoming = _incoming;
-    if (incoming == null) return _unlandedRow ?? _logicalCurrentIndex;
+    if (incoming == null) return _logicalCurrentIndex;
     return _sequenceMatchesQueue(_player)
         ? _logicalIndexOf(_player.currentIndex)
         : incoming.over.row;
@@ -210,6 +220,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
   }
 
   bool _shouldReleaseTail() {
+    if (_queueUnheld) return false;
     if (_deferredTail.isEmpty ||
         _prematureTranscodeDeparture != null ||
         _radioStation != null ||

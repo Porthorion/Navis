@@ -1467,9 +1467,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           : _transportPosition,
       bufferedPosition: pending ? Duration.zero : _player.bufferedPosition,
       speed: _player.speed,
-      queueIndex: _radioStation == null
-          ? (_restoredRow ?? _player.currentIndex)
-          : null,
+      queueIndex: _radioStation == null ? _publishedQueueIndex : null,
       repeatMode: _mapRepeatMode(_shownRepeat),
       shuffleMode: _shownShuffle
           ? AudioServiceShuffleMode.all

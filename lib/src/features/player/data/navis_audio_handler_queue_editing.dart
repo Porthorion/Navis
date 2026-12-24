@@ -11,6 +11,13 @@ extension _NavisQueueEditing on NavisAudioHandler {
     required String context,
   }) async {
     if (entries.isEmpty) return const <String>[];
+    if (_queueUnheld) {
+      await _editUnheld(context, (queued, row) {
+        queued.addAll(entries);
+        return row;
+      });
+      return const <String>[];
+    }
     if (_deferredTail.isNotEmpty) {
       _deferredTail.addAll(entries);
       _afterQueueEdit(context: context);
@@ -205,6 +212,81 @@ extension _NavisQueueEditing on NavisAudioHandler {
     _emitSnapshot();
   }
 
+  /// The player does not hold the listed queue (its start song never loaded,
+  /// or a restored one failed to): an edit changes the lists only, no native
+  /// call, and Play loads the result.
+  bool get _queueUnheld => _unlandedRow != null || _restoredQueueIndex != null;
+
+  /// Applies an edit to an unheld queue. [change] edits [entries], the queue
+  /// in logical order, and returns where the start row [row] went. The start
+  /// row stays materialised for the load.
+  Future<void> _editUnheld(
+    String context,
+    int Function(List<_DeferredQueueEntry> entries, int row) change,
+  ) async {
+    final entries = _logicalQueueEntries();
+    final row = _unlandedRow ?? _logicalIndexOf(_restoredQueueIndex)!;
+    final startId = entries[row].id;
+    final start = change(entries, row);
+    if (entries.isEmpty) {
+      await _clearQueueInternal(persist: true);
+      return;
+    }
+    final head = math.min(_deferredHead.length, start);
+    final end = math.min(
+      entries.length,
+      math.max(
+        start + 1,
+        head +
+            _queueItems.length +
+            (_deferredTail.isEmpty ? _queueWindow.page : 0),
+      ),
+    );
+    final known = <String, MediaItem>{
+      for (final item in _queueItems) item.id: item,
+    };
+    final clears = _queueClears;
+    final rows = await _rowsForDeferredEntries([
+      for (final entry in entries.sublist(head, end))
+        if (!known.containsKey(entry.id)) entry,
+    ]);
+    // Clear empties the lists outside the lane: nothing of them comes back.
+    if (clears != _queueClears) return;
+    for (final row in rows.nonNulls) {
+      _rememberRemoteRow(row);
+      known[row.id] = _mediaItemForSong(row);
+    }
+    final items = <MediaItem>[];
+    var at = start - head;
+    for (var i = head; i < end; i++) {
+      final item = known[entries[i].id];
+      if (item != null) {
+        items.add(item);
+      } else if (i < start) {
+        at--;
+      }
+    }
+    at = at.clamp(0, items.length - 1);
+    if (_restoredQueueIndex != null) {
+      _restoredQueueIndex = at;
+      if (entries[start].id != startId) _restoredQueuePosition = Duration.zero;
+    } else {
+      _unlandedRow = head + at;
+    }
+    _queueItems
+      ..clear()
+      ..addAll(items);
+    _deferredHead
+      ..clear()
+      ..addAll(entries.sublist(0, head));
+    _deferredTail
+      ..clear()
+      ..addAll(entries.sublist(end));
+    // A tapped song that is being saved stays the shown one.
+    if (!_isLoading) _setCurrentMediaItem(_queueItems[at]);
+    _afterQueueEdit(context: context);
+  }
+
   /// Runs a queue edit in order behind other queue work. An edit that finds
   /// a replacement still loading (its owner was superseded by a navigation
   /// queued after this edit) waits for that once, so it applies to the
@@ -225,8 +307,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
         await _queueLane.enqueue((token) async {
           await _ready;
           if (prepareSources) {
-            await _prepareRestoredQueueInLane(token);
-            await _loadUnlandedQueue(token);
+            await _prepareRestoredQueueForEdit(token);
           }
           // A replacement cancelled this edit while it waited above; attempt()
           // already settled it, so requeueing would leak its sequence.

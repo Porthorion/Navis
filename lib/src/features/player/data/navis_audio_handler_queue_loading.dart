@@ -8,6 +8,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     bool navigation = false,
     _IncomingQueue? incoming,
   }) {
+    _endIncomingReads();
     _invalidateTranscodeEndOccurrence();
     final previousAnchor = _queueReplacementMetadataAnchor;
     _clearQueueReplacementMetadataAnchor();
@@ -98,6 +99,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
       );
     }
     return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
+  }
+
+  /// The new queue's lane job is submitted, or the queue is given up.
+  void _endIncomingReads() {
+    _incomingReads?.complete();
+    _incomingReads = null;
   }
 
   /// A tapped song is being saved; its load has not reached the handler.
@@ -347,6 +354,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (!_isActiveLoadGeneration(generation)) {
       return;
     }
+    _endIncomingReads();
     _activeStartupTrace?.mark(failed ? 'queueLoadFailed' : 'queueLoadComplete');
     _isLoading = false;
     _loadingSongId = null;
@@ -1061,7 +1069,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     ({int? index, Duration position, bool playing}) capture, {
     String? playingSongId,
     bool propagateFailure = false,
-    bool resume = true,
     OperationToken? token,
   }) async {
     if (_queueItems.isEmpty) return;
@@ -1157,7 +1164,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           'that could not be prepared: ${dropped.take(8).join(', ')}',
         );
       }
-      if (resume && _requestedPlaying && !superseded()) {
+      if (_requestedPlaying && !superseded()) {
         unawaited(_playWithFocusRecovery());
       }
     } on Object catch (error, stackTrace) {
@@ -2871,15 +2878,25 @@ extension _NavisQueueLoading on NavisAudioHandler {
     List<String>? originalOrder,
     List<SongsTableData>? suppliedRows,
   }) {
-    final incoming = _IncomingQueue(
-      over: _listedPlace,
-      modes: inPlayOrder ? _incoming?.modes : _newQueueModes(originalOrder),
-    );
+    final start = ids.isEmpty ? 0 : startIndex.clamp(0, ids.length - 1);
+    var modes = inPlayOrder ? _incoming?.modes : _newQueueModes(originalOrder);
+    // Repeat pressed while this tapped song was being saved.
+    if (_incoming?.pressedRepeat case final pressed?
+        when modes != null &&
+            ids.isNotEmpty &&
+            _savingSelection &&
+            ids[start] == _loadingSongId) {
+      modes = (
+        shuffled: modes.shuffled,
+        originalOrder: modes.originalOrder,
+        repeat: pressed,
+      );
+    }
+    final incoming = _IncomingQueue(over: _listedPlace, modes: modes);
     _cancelCrossfade();
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = suppliedRows;
     _admitLoadIntent(shouldPlay: autoPlay);
-    final start = ids.isEmpty ? 0 : startIndex.clamp(0, ids.length - 1);
     if (ids.isNotEmpty) {
       _navigationIntent.select(start);
       _acceptStartupSelection(
@@ -2890,12 +2907,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
       );
     }
-    return _supersedeQueueWork(
+    final generation = _supersedeQueueWork(
       isLoading: ids.isNotEmpty,
       loadingSongId: ids.isEmpty ? null : ids[start],
       pendingLogicalQueueSongIds: ids.length > 1 ? ids : null,
       incoming: incoming,
     );
+    if (ids.isNotEmpty) _incomingReads = Completer<void>();
+    return generation;
   }
 
   /// Ends a replacement that has nothing to list: the old queue stays.

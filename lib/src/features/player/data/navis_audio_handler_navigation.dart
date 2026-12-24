@@ -729,6 +729,13 @@ extension _NavisNavigation on NavisAudioHandler {
     required int newCurrent,
     required OperationToken token,
   }) async {
+    if (_queueUnheld) {
+      await _editUnheld('rearrange queue', (queued, _) {
+        queued.setAll(0, order);
+        return newCurrent;
+      });
+      return true;
+    }
     final restore = _QueueRestorePoint(
       head: List<_DeferredQueueEntry>.of(_deferredHead),
       items: List<MediaItem>.of(_queueItems),
@@ -851,7 +858,7 @@ extension _NavisNavigation on NavisAudioHandler {
     var rearranged = false;
     try {
       await _enqueueQueueEdit((token) async {
-        if (!stillWanted() || !_shuffleEnabled) return;
+        if (!stillWanted() || !_shuffleEnabled || _queueUnheld) return;
         final entries = _logicalQueueEntries();
         final current = _logicalCurrentIndex;
         if (current == null || current != entries.length - 1) return;
