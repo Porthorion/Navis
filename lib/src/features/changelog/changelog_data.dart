@@ -223,6 +223,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
       ),
       ChangelogEntry(
+        'Unavailable Items no longer lists a song that is still in your '
+        'library, and choosing a replacement there can no longer remove it.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Approving a large library removal no longer asks a second time when some of the items were found again in the meantime.',
         type: ChangelogEntryType.fix,
       ),
@@ -231,7 +236,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'On servers that do not say when they last scanned, Check for updates now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
+        'On servers that do not say when they last scanned, Sync Library Now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
