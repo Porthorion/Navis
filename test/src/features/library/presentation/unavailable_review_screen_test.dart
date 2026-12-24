@@ -156,6 +156,67 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   }, skip: !sqliteAvailable);
 
+  for (final type in ['album', 'artist']) {
+    testWidgets('a provisional $type is not offered as a replacement', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _parent(database, type, 'next', provisional: true);
+      await _named(database, serverId, type, ['next']);
+      final notices = AppNoticeController();
+      await _pumpScreen(tester, database, serverId, notices: notices);
+
+      await tester.tap(find.text('Possible Replacements'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Next'), findsNothing);
+      expect(notices.notice?.message, isNotNull);
+      // Lets the notice dismiss itself.
+      await tester.pump(const Duration(seconds: 5));
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an $type gone provisional in the preview is not applied', (
+      tester,
+    ) async {
+      final (database, serverId) = await _seedServer();
+      await _parent(database, type, 'next');
+      await _named(database, serverId, type, ['next']);
+      final notices = AppNoticeController();
+      await _pumpScreen(tester, database, serverId, notices: notices);
+
+      await tester.tap(find.text('Possible Replacements'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next').last);
+      await tester.pumpAndSettle();
+      await database.customStatement('UPDATE ${type}s SET is_provisional = 1');
+      await tester.tap(find.text('Relink'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(notices.notice?.message, contains('no longer current'));
+      expect(await pendingRecoveryReviews(database, serverId), hasLength(1));
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+  }
+
+  testWidgets('a removed song is not offered as a replacement', (tester) async {
+    final (database, serverId) = await _seedServer();
+    await _song(database, 'gone-copy', 'Removed Copy', tombstoned: true);
+    await database.libraryDao.upsertProvisionalSongs([
+      SongsTableCompanion.insert(id: 'kept-copy', title: 'Kept Copy'),
+    ]);
+    await _named(database, serverId, 'song', ['gone-copy', 'kept-copy']);
+    await _pumpScreen(tester, database, serverId);
+
+    await tester.tap(find.text('Possible Replacements'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Removed Copy'), findsNothing);
+    expect(find.text('Kept Copy'), findsOneWidget);
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
+
   testWidgets('a stale replacement is rejected at apply time', (tester) async {
     final database = createTestDatabase();
     addTearDown(database.close);
@@ -859,6 +920,40 @@ Future<void> _song(
     );
   }
 }
+
+Future<void> _parent(
+  NavisDatabase database,
+  String type,
+  String id, {
+  bool provisional = false,
+}) async {
+  if (type == 'album') {
+    await database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(id: id, name: 'Next'),
+    ]);
+  } else {
+    await database.libraryDao.upsertArtists([
+      ArtistsTableCompanion.insert(id: id, name: 'Next'),
+    ]);
+  }
+  if (provisional) {
+    await database.customStatement('UPDATE ${type}s SET is_provisional = 1');
+  }
+}
+
+Future<void> _named(
+  NavisDatabase database,
+  int serverId,
+  String type,
+  List<String> candidates,
+) => database.librarySyncDao.recordRecoveryReview(
+  serverId: serverId,
+  entityType: type,
+  oldId: 'was',
+  savedTitle: 'Was',
+  reason: 'missingFromCatalog',
+  candidateJson: '{"candidateIds":["${candidates.join('","')}"]}',
+);
 
 Future<void> _tearDown(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());

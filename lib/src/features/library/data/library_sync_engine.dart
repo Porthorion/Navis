@@ -1767,9 +1767,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
-      // A promotion reconciles parents from its own complete snapshot and
-      // leaves the evidence for a later incremental run.
-      if (state.mode != LibrarySyncMode.forceFull) {
+      // After a promotion the relink runs at the end, so that a cancel during
+      // it keeps what the published check still has to write.
+      final catalogWasPromoted = state.mode == LibrarySyncMode.forceFull;
+      if (!catalogWasPromoted) {
         await _relinkMovedParents(serverConfig.id!, metrics);
       }
 
@@ -1788,7 +1789,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       await _database.libraryDao.refreshSongGenreIndex();
       metrics.addDbWriteBatch();
 
-      final catalogWasPromoted = state.mode == LibrarySyncMode.forceFull;
       if (!catalogWasPromoted) {
         final garbageCollected = await _database.songIdentityDao
             .garbageCollectUnreferencedProvisionalMetadata();
@@ -1834,6 +1834,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           lastFullSyncedAt: syncedAt,
         );
         metrics.addDbWriteBatch();
+      }
+
+      // After a promotion too: it has no evidence for songs that kept their
+      // id, so an album renamed under a new id would stay listed.
+      if (catalogWasPromoted) {
+        await _relinkMovedParents(serverConfig.id!, metrics);
       }
 
       final succeeded = _withMetrics(
@@ -2099,6 +2105,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               for (final song in album.songs)
                 if (song.starred != null) song.id,
             },
+            starred: album.starred != null,
           );
         }
         if (type == 'song') {
@@ -2113,6 +2120,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             hasContent: song.id == id && song.starred == null,
             songIds: const <String>{},
             starredSongIds: const <String>{},
+            starred: false,
           );
         }
         final artist = await _request(
@@ -2125,6 +2133,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           hasContent: artist.albums.isNotEmpty,
           songIds: const <String>{},
           starredSongIds: const <String>{},
+          starred: false,
         );
       } on SubsonicNotFoundException {
         return (
@@ -2132,6 +2141,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           hasContent: false,
           songIds: const <String>{},
           starredSongIds: const <String>{},
+          starred: false,
         );
       } on Object catch (error) {
         // A scope stop cancels the run's requests too; only a user cancel
