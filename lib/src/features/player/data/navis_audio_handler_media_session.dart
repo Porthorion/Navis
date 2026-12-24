@@ -110,7 +110,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     for (var i = 0; i < _queueItems.length; i++) {
       if (_queueItems[i].id == trigger.id &&
           _needsArtFile(_queueItems[i], staleFile)) {
-        _queueItems.replaceAt(i, withArtCache(_queueItems[i]));
+        _replaceQueueItem(i, withArtCache(_queueItems[i]));
       }
     }
 
@@ -1513,13 +1513,20 @@ extension _NavisMediaSession on NavisAudioHandler {
     final endedUnmeasured =
         duration == Duration.zero &&
         _player.processingState == ProcessingState.completed;
-    // While a source loads, the player still reports the old song's position,
-    // and an outgoing deck that advanced mid-fade reports the next song's.
+    // An outgoing deck that advanced mid-fade reports the next song's position.
+    // One song on Repeat All fades into its own index, which is no advance.
+    final positionIsNextSongs =
+        _outgoingAdvancedMidFade &&
+        _crossfadeOutgoing?.from.currentIndex != _crossfadeTargetIndex;
+    final clockIsStale =
+        _scrobbleClockStaleUntil?.isAfter(DateTime.now()) ?? false;
+    // While a source loads, the player still reports the old song's position.
     final positionIsHeard =
         _sourceAppliesInFlight == 0 &&
         _player.processingState != ProcessingState.idle &&
         _player.processingState != ProcessingState.loading &&
-        !_outgoingAdvancedMidFade &&
+        !positionIsNextSongs &&
+        !clockIsStale &&
         !_warmMuted;
     if (positionIsHeard &&
         !endedUnmeasured &&
@@ -1592,6 +1599,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           duration: duration,
           position: restored.position,
         )) {
+      _restoredListen = null;
       return;
     }
     // The saved position is what tells a restart that this listen was sent.
@@ -1626,6 +1634,16 @@ extension _NavisMediaSession on NavisAudioHandler {
     }
   }
 
+  /// Swaps a queue entry for an updated copy of itself. The open listen
+  /// follows it, so a later index shift cannot pass for another song.
+  void _replaceQueueItem(int index, MediaItem item) {
+    if (identical(_queueItems[index], _activeScrobbleItem)) {
+      _activeScrobbleItem = item;
+      _activeScrobbleSongId = item.id;
+    }
+    _queueItems.replaceAt(index, item);
+  }
+
   void _updateScrobbleSession(MediaItem? currentItem, {int? currentIndex}) {
     final departure = _prematureTranscodeDeparture;
     if (departure != null) {
@@ -1637,6 +1655,8 @@ extension _NavisMediaSession on NavisAudioHandler {
       return;
     }
     final songId = currentItem?.id;
+    final clock = _player.playbackEvent.updateTime;
+    final sameClock = !clock.isAfter(_scrobbleClock ?? DateTime(0));
     // The same play continues when only the queue around it changed (songs
     // inserted, released or moved before it shift its index; the queue entry
     // is the same object) or when its metadata was refreshed in place (for
@@ -1649,10 +1669,18 @@ extension _NavisMediaSession on NavisAudioHandler {
             currentIndex == _activeScrobbleIndex)) {
       _activeScrobbleItem = currentItem;
       _activeScrobbleIndex = currentIndex;
+      if (!sameClock) {
+        _scrobbleClock = clock;
+        _scrobbleClockStaleUntil = null;
+      }
       return;
     }
 
     _scrobbleReplaySkipped = null;
+    _scrobbleClock = songId == null ? null : clock;
+    _scrobbleClockStaleUntil = songId != null && sameClock
+        ? DateTime.now().add(const Duration(seconds: 3))
+        : null;
     if (songId == null) {
       _activeScrobbleItem = null;
       _activeScrobbleIndex = null;
@@ -1762,7 +1790,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       if (item.id == songId) {
         final extras = <String, Object?>{...?item.extras};
         extras['liked'] = liked;
-        _queueItems.replaceAt(i, item.copyWith(extras: extras));
+        _replaceQueueItem(i, item.copyWith(extras: extras));
         updated = true;
       }
     }

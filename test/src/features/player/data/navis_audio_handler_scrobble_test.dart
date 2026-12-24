@@ -71,6 +71,26 @@ Future<void> _tickAt(ControllableAudioPlayer player, num seconds) async {
   await Future<void>.delayed(const Duration(milliseconds: 420));
 }
 
+ControllableAudioPlayer _activeDeck(_Setup setup) =>
+    setup.handler.debugActivePlayer as ControllableAudioPlayer;
+
+/// Fades into the next play. It takes over at 12 s, as after a long fade: past
+/// the window that recognises a restart.
+Future<void> _crossfadeOn(_Setup setup) async {
+  final outgoing = _activeDeck(setup);
+  final incoming = setup.handler.debugInactiveDeck! as ControllableAudioPlayer;
+  incoming.simulateProgress = true;
+  outgoing.simulatedPosition = const Duration(seconds: 175);
+  setup.handler.debugCheckCrossfadeTrigger(outgoing.position);
+  for (var i = 0; i < 200 && !incoming.playing; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+  incoming.simulatedPosition = const Duration(seconds: 12);
+  await setup.handler.debugCompleteCrossfade();
+  expect(setup.handler.debugActivePlayer, same(incoming));
+  await pumpEventQueue(times: 20);
+}
+
 Future<void> _saveAndClose(_Setup setup) async {
   await setup.handler.debugFlushQueuePersistence();
   await setup.handler.disposeHandler();
@@ -156,6 +176,89 @@ void main() {
         },
       );
     }
+
+    test(
+      'an advance carrying the old clock is not a listen (iPhone)',
+      () async {
+        final s = await _setup(songs: 4);
+        void stamp() => s.player
+          ..nativePositionFrozen = true
+          ..frozenStampPosition = s.player.simulatedPosition
+          ..frozenStampTime = DateTime.now()
+          ..emitPlayerEvent();
+        stamp();
+        for (var song = 0; song < 3; song++) {
+          await _tickAt(s.player, 95);
+          await _tickAt(s.player, 180);
+          // AVQueuePlayer: the new index with the old position and stamp, and a
+          // new stamp only a moment later.
+          s.player
+            ..moveTo(song + 1)
+            ..emitPlayerEvent();
+          await _tickAt(s.player, 180);
+          expect(s.scrobbles.submissions, _ids(song + 1));
+          s.player.simulatedPosition = const Duration(milliseconds: 500);
+          stamp();
+          await _tickAt(s.player, 1.2);
+        }
+        await _tickAt(s.player, 5);
+        expect(s.scrobbles.submissions, _ids(3));
+        expect(s.scrobbles.nowPlaying, _ids(4));
+      },
+    );
+
+    test('a queue edit above the song keeps its listen', () async {
+      final s = await _setup();
+      await s.handler.skipToNext();
+      await settleQueue(s.handler);
+      s.player
+        ..nativePositionFrozen = true
+        ..frozenStampPosition = Duration.zero
+        ..frozenStampTime = DateTime.now()
+        ..emitPlayerEvent();
+      await _tickAt(s.player, 60);
+      // The index shifts under an unchanged stamp, and nothing follows.
+      await s.handler.removeQueueItemAt(0);
+      await settleQueue(s.handler);
+      s.player.emitPlayerEvent();
+      await _tickAt(s.player, 95);
+      expect(s.scrobbles.submissions, ['song-1']);
+      expect(s.scrobbles.nowPlaying, ['song-0', 'song-1']);
+    });
+
+    test('a new song under an unchanged stamp still counts', () async {
+      final s = await _setup();
+      s.player
+        ..nativePositionFrozen = true
+        ..frozenStampPosition = Duration.zero
+        ..frozenStampTime = DateTime.now()
+        ..emitPlayerEvent();
+      await _tickAt(s.player, 30);
+      // The next song takes the place of the removed one, and no later event
+      // tells the stamp apart from an iPhone's stale one.
+      await s.handler.removeQueueItemAt(0);
+      await settleQueue(s.handler);
+      s.player.emitPlayerEvent();
+      await _tickAt(s.player, 95);
+      expect(s.scrobbles.submissions, isEmpty);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await _tickAt(s.player, 98);
+      expect(s.scrobbles.submissions, ['song-1']);
+    });
+
+    test('a song liked before a queue edit is still one listen', () async {
+      final s = await _setup();
+      await s.handler.skipToNext();
+      await settleQueue(s.handler);
+      await _tickAt(s.player, 95);
+      expect(s.scrobbles.submissions, ['song-1']);
+      await s.handler.syncSongLikedState('song-1', liked: true);
+      await s.handler.removeQueueItemAt(0);
+      await settleQueue(s.handler);
+      await _tickAt(s.player, 100);
+      expect(s.scrobbles.submissions, ['song-1']);
+      expect(s.scrobbles.nowPlaying, ['song-0', 'song-1']);
+    });
 
     test('radio is never submitted', () async {
       final s = await _setup();
@@ -334,27 +437,29 @@ void main() {
     () async {
       final s = await _setup(songs: 1, repeatAll: true, crossfade: true);
       for (var play = 1; play <= 2; play++) {
-        final outgoing = s.handler.debugActivePlayer as ControllableAudioPlayer;
-        final incoming =
-            s.handler.debugInactiveDeck! as ControllableAudioPlayer;
-        incoming.simulateProgress = true;
-        await _tickAt(outgoing, 95);
+        await _tickAt(_activeDeck(s), 95);
         expect(s.scrobbles.submissions, hasLength(play));
-        outgoing.simulatedPosition = const Duration(seconds: 175);
-        s.handler.debugCheckCrossfadeTrigger(outgoing.position);
-        for (var i = 0; i < 200 && !incoming.playing; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-        // Longer than the window that recognises a restart.
-        incoming.simulatedPosition = const Duration(seconds: 12);
-        await s.handler.debugCompleteCrossfade();
-        expect(s.handler.debugActivePlayer, same(incoming));
-        await pumpEventQueue(times: 20);
+        await _crossfadeOn(s);
       }
       expect(s.scrobbles.nowPlaying, hasLength(3));
       expect(s.scrobbles.submissionSessions.toSet(), hasLength(2));
     },
   );
+
+  test('a loop that reaches half while fading into itself counts', () async {
+    final s = await _setup(songs: 1, repeatAll: true, crossfade: true);
+    final outgoing = _activeDeck(s);
+    final incoming = s.handler.debugInactiveDeck! as ControllableAudioPlayer;
+    for (final deck in [outgoing, incoming]) {
+      deck.simulatedDuration = const Duration(seconds: 12);
+    }
+    incoming.simulateProgress = true;
+    await _tickAt(outgoing, 5.5);
+    s.handler.debugCheckCrossfadeTrigger(outgoing.position);
+    await _tickAt(outgoing, 7);
+    expect(fade(s.handler)['active'], isTrue);
+    expect(s.scrobbles.submissions, ['song-0']);
+  });
 
   group('restart', () {
     for (final songs in [3, 80]) {
@@ -385,6 +490,31 @@ void main() {
             await settleQueue(s.handler);
           }
           await _saveAndClose(s);
+        }
+      });
+    }
+
+    for (final songs in [1, 2]) {
+      test('later plays through long fades count ($songs songs)', () async {
+        final first = await _setup(songs: songs);
+        addTearDown(first.database.close);
+        await _tickAt(first.player, 100);
+        await _saveAndClose(first);
+        final s = await _setup(
+          songs: songs,
+          repeatAll: true,
+          crossfade: true,
+          shared: first.database,
+        );
+        await s.handler.setRepeatMode(AudioServiceRepeatMode.all);
+        await s.handler.play();
+        await settleQueue(s.handler);
+        final expected = <String>[];
+        for (var play = 0; play < 4; play++) {
+          await _tickAt(_activeDeck(s), 120);
+          if (play > 0) expected.add('song-${play % songs}');
+          expect(s.scrobbles.submissions, expected);
+          await _crossfadeOn(s);
         }
       });
     }

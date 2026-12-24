@@ -217,6 +217,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song that starts by itself and is skipped after a few seconds is no longer scrobbled.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Unavailable Items no longer lists a song that is still in your '
         'library, and nothing chosen there can remove or unlike such a song.',
         type: ChangelogEntryType.fix,

@@ -129,6 +129,13 @@ minutes. The player checks this on position ticks, because mobile players send
 no event between a buffered song's start and the next song. A loop, a restart or
 a seek to the start opens a new listen, which counts again only after that much
 has really been heard. A song restored past its threshold is not sent again.
+The saved position is the only record of that: a submitted song sought back
+below half before a restart is sent again, and a song left past half without
+being submitted (sought there while paused) is not sent after it.
+
+iOS announces the next song with the previous song's position and corrects it a
+moment later, so a new listen ignores the position until the player stamps it
+again (at most three seconds).
 
 Scrobble delivery timing: queued submissions go out while the app runs, and on
 Android also from the background sync worker after a successful sync when the

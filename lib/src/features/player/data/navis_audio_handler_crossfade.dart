@@ -626,6 +626,7 @@ extension _NavisCrossfade on NavisAudioHandler {
       // (Repeat One, or one song on Repeat All). Prewarming alone must never
       // start a second scrobble session.
       _updateScrobbleSession(null);
+      _restoredListen = null;
       _anomalies.expect('swap');
       _wirePlayerListeners();
       listenersNeedRebinding = false;

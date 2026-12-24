@@ -698,8 +698,17 @@ class NavisAudioHandler extends BaseAudioHandler
   /// time really heard makes it count again.
   Duration? _scrobbleReplaySkipped;
 
+  /// When the player last stamped its position during the current listen.
+  DateTime? _scrobbleClock;
+
+  /// Set while a new listen still runs on the previous song's stamp: an
+  /// iPhone names the next song first and corrects its position within a
+  /// second. The deadline is there because other players may never re-stamp.
+  DateTime? _scrobbleClockStaleUntil;
+
   /// Where the last run left its song. Past the threshold, that listen was
-  /// submitted before the restart. Forgotten once a song plays from its start.
+  /// submitted before the restart. Forgotten once used, or once another listen
+  /// starts.
   ({String songId, Duration position})? _restoredListen;
 
   // ── Cross-fade state ──────────────────────────────────────────────────────
