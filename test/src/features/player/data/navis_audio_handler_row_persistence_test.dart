@@ -447,11 +447,12 @@ void main() {
       int row = 40,
       bool offline = false,
       bool desktop = true,
+      List<String>? ids,
     }) async {
       await start(songs: songs);
       await database.playQueueDao.saveQueue(
         currentIndex: row,
-        songIds: [for (var i = 0; i < songs; i++) 'song-$i'],
+        songIds: ids ?? [for (var i = 0; i < songs; i++) 'song-$i'],
         positionMs: 61000,
       );
       await handler.disposeHandler();
@@ -622,16 +623,23 @@ void main() {
       await play;
     });
 
-    test('offline, ticks do not read or write the queue again', () async {
-      await restore(offline: true);
-      await handler.play();
-      await wait(1000);
-      dao.rows.clear();
-      dao.songReads = 0;
-      await wait(3000);
-      expect(dao.songReads, lessThanOrEqualTo(1));
-      expect(dao.rows, hasLength(lessThanOrEqualTo(1)));
-    });
+    test(
+      'offline, a song listed twice keeps the last known place, and ticks do '
+      'not read the queue again and again',
+      () async {
+        final ids = [for (var i = 0; i < 80; i++) 'song-$i']..[60] = 'song-40';
+        await restore(offline: true, ids: ids);
+        await handler.play();
+        await wait(1000);
+        expect(handler.queue.value, hasLength(lessThan(80)));
+        await expectPlace(40, equals(61000), songs: ids);
+        dao.rows.clear();
+        dao.songReads = 0;
+        await wait(3000);
+        expect(dao.songReads, lessThanOrEqualTo(1));
+        expect(dao.rows, hasLength(lessThanOrEqualTo(1)));
+      },
+    );
 
     test('is saved with its new place by a quit once loaded', () async {
       await restore();
@@ -737,23 +745,19 @@ void main() {
     await expectPlace(2, lessThan(2000), songs: ['song-0', 'song-3', 'song-2']);
   });
 
-  test('a row asked for while a load that then fails is saved later', () async {
+  test('a row whose save fell into a tap that failed is saved later', () async {
     await playing();
     advanceTo(1);
-    // The save of row 1 falls into this load, which fails.
-    final gate = player.loadGate = Completer<void>();
-    final entered = player.loadEntered = Completer<void>();
-    final replacing = handler.replaceQueue(['song-3', 'song-2']);
-    await entered.future;
+    await wait(50);
+    final gate = player.seekGate = Completer<void>();
+    final tap = handler.playFromIndex(3).catchError((Object _) {});
     await wait(500);
-    player.failLoadSongId = 'song-3';
-    await handler.pause();
-    gate.complete();
-    await replacing.catchError((Object _) {});
+    expect((await saved()).currentIndex, 0);
+    gate.completeError(StateError('native seek failed'));
+    await tap;
     await wait(1000);
-    final songs = await database.playQueueDao.getQueueItems();
-    final row = (await saved()).currentIndex!;
-    expect(songs[row].id, handler.mediaItem.value?.id);
+    expect(handler.mediaItem.value?.id, 'song-1');
+    expect((await saved()).currentIndex, 1);
   });
 }
 
