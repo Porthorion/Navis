@@ -1026,6 +1026,7 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
                 SELECT old_id FROM library_recovery_review
                 WHERE entity_type = 'song'
               ))
+              OR COALESCE(catalog_availability, '') = 'pendingRebuild'
               -- COALESCE: a NULL parent would make NOT (...) NULL.
               OR COALESCE(album_id, '') IN (
                 SELECT old_id FROM library_recovery_review
@@ -1108,6 +1109,9 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
               AND r.disposition IN ('pending', 'keptForLater')
               AND albums.user_rating > 0 AND albums.is_external = 0
           )
+          -- Nor does one a library reset kept lose it before the rebuild.
+          AND NOT (COALESCE(catalog_availability, '') = 'pendingRebuild'
+            AND COALESCE(user_rating, 0) > 0)
           -- A queued action waits here to follow the album to a new id.
           AND NOT (
             albums.is_external = 0 AND albums.id IN (
