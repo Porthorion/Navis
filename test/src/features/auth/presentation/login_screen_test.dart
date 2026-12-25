@@ -960,7 +960,7 @@ void main() {
         ),
         (
           AddressProbeStatus.insecureLegacy,
-          'This server requires legacy authentication. Use HTTPS to protect your password.',
+          'Check your password. If it is correct, this server needs an HTTPS address to sign in safely.',
         ),
         (
           AddressProbeStatus.differentServer,

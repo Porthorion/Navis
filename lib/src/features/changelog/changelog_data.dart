@@ -358,7 +358,7 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.android},
       ),
       ChangelogEntry(
-        'Signing in to Airsonic and Airsonic-Advanced works: they refused Navis as too new.',
+        'You can sign in to Airsonic and Airsonic-Advanced: they refused Navis as too new. Airsonic-Advanced may need an HTTPS address.',
         type: ChangelogEntryType.fix,
       ),
     ],
