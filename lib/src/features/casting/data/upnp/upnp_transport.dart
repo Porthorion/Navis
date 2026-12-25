@@ -217,6 +217,14 @@ class UpnpTransport implements RemoteTransport {
   /// The token [RemoteStarted] was last emitted for (once per load token).
   int? _startedToken;
 
+  /// A stop found right after the app slept says nothing about the song: it
+  /// may have played to its end unseen.
+  Duration? _resumedAt;
+  bool get _justResumed {
+    final at = _resumedAt;
+    return at != null && _now() - at < const Duration(seconds: 10);
+  }
+
   /// The token a refusal was last emitted for: no second refusal and no
   /// re-armed polling for it; cleared by the next `load`.
   int? _refusedToken;
@@ -532,9 +540,9 @@ class UpnpTransport implements RemoteTransport {
     _emit(const RemoteFailed());
   }
 
-  /// The renderer is playing the current entry: [RemoteStarted] once per token.
-  void _seen() {
-    _playingSeen = true;
+  /// The renderer really plays the current entry: [RemoteStarted] once per
+  /// token. PLAYING alone sets only [_playingSeen].
+  void _started() {
     final token = _cur?.entry.token;
     if (token == null || token == _startedToken) return;
     _startedToken = token;
@@ -542,14 +550,25 @@ class UpnpTransport implements RemoteTransport {
     _emit(RemoteStarted(token));
   }
 
-  /// A rendered entry the renderer did not take: non-terminal ([_failed] stays
-  /// false, the next `load` re-arms everything), the deck retries.
+  /// An entry the renderer did not play though it answers: non-terminal
+  /// ([_failed] stays false, the next `load` re-arms everything), the deck
+  /// retries a rendered one and skips any other.
   void _refuse(int token, RefusalKind kind) {
     if (token == _refusedToken) return;
     _refusedToken = token;
     _stopActivity();
     _emit(RemoteLoadRefused(token, kind));
   }
+
+  /// [e] is the renderer's answer to this one song, as a refusal: a rejection,
+  /// or a 501 ("action failed", never counted against rendered files). Null for
+  /// everything that says nothing about the song: no answer, a 701 (busy), a
+  /// missing action.
+  RefusalKind? _refusalOf(Object e) => switch (e) {
+    RendererException(kind: RendererErrorKind.rejected) => RefusalKind.refused,
+    RendererException(code: 501) => RefusalKind.neverStarted,
+    _ => null,
+  };
 
   void _stopActivity() {
     _active = false;
@@ -675,7 +694,7 @@ class UpnpTransport implements RemoteTransport {
         await _retry701(_client.play, stale: () => mine != _superseding);
         if (_disposed || mine != _superseding) return;
         if (await _waitPlaying()) {
-          _seen();
+          _playingSeen = true;
           _reducer.seek(start, now: _now());
           await _seekVerified(start);
           if (_disposed) return;
@@ -696,19 +715,18 @@ class UpnpTransport implements RemoteTransport {
       if (play) _maybePushNext();
       _schedulePoll();
     } on Object catch (e) {
-      final held = _cur;
-      if (e is RendererException &&
-          e.kind == RendererErrorKind.rejected &&
-          held != null &&
-          held.entry.token == current.token &&
-          held.entry.media.renderedFile != null) {
-        // The WAV was refused: the deck retries, nothing to rethrow.
-        return _refuse(current.token, RefusalKind.refused);
-      }
       if (mine != _superseding) {
         // A skip or stop overtook this load: its failure is no news.
         AppLogger.warning('UPnP superseded load ended: ${_why(e)}');
         return;
+      }
+      final refusal = _refusalOf(e);
+      if (refusal != null &&
+          !current.media.live &&
+          _cur?.entry.token == current.token) {
+        // The song was refused: the deck retries or skips, nothing to rethrow.
+        AppLogger.warning('UPnP load refused: ${_why(e)}');
+        return _refuse(current.token, refusal);
       }
       _fail('load ${_why(e)} after ${(_now() - startedAt).inMilliseconds} ms');
       rethrow;
@@ -782,6 +800,7 @@ class UpnpTransport implements RemoteTransport {
       _livePaused = true;
       _reducer.stop();
       _stopActivity();
+      _emit(const RemoteStateChanged(RemotePlayState.paused));
       return _sendStop();
     }
     return _sendPause();
@@ -812,6 +831,7 @@ class UpnpTransport implements RemoteTransport {
     if (!_active || _disposed) return;
     // The gap was the app's, not a stall of the renderer.
     _resetWatchdog();
+    _resumedAt = _now();
     _schedulePoll(Duration.zero);
     final gena = _gena;
     if (gena != null && _genaStarted) {
@@ -926,6 +946,12 @@ class UpnpTransport implements RemoteTransport {
         // retried as neverStarted.
         if (known) _playingSeen = true;
         return;
+      case RemoteExternalTakeover(stopped: true)
+          when !_reducer.paused &&
+              _cur!.entry.token != _startedToken &&
+              !_justResumed:
+        // The song never played: the renderer could not fetch or decode it.
+        return _refuse(_cur!.entry.token, RefusalKind.neverStarted);
       case RemotePositionChanged(:final position):
         _lastPos = position;
       case RemoteEnded() || RemoteExternalTakeover() || RemoteFailed():
@@ -996,13 +1022,12 @@ class UpnpTransport implements RemoteTransport {
         if (loads != _loads || !_active || mine != _superseding) return;
         _playingDueSince = _now();
       } on RendererException catch (e) {
-        if (next.entry.media.renderedFile == null ||
-            e.kind != RendererErrorKind.rejected) {
-          return _fail('manual advance $e');
-        }
+        final refusal = _refusalOf(e);
+        if (refusal == null) return _fail('manual advance $e');
         // A newer load or stop owns the renderer: this refusal is stale.
         if (loads == _loads && _active) {
-          _refuse(next.entry.token, RefusalKind.refused);
+          AppLogger.warning('UPnP manual advance refused: $e');
+          _refuse(next.entry.token, refusal);
         }
       }
     });
@@ -1151,6 +1176,7 @@ class UpnpTransport implements RemoteTransport {
       final polled = await _pollOnce();
       if (polled == null || !_active) return;
       final (position, info) = polled;
+      final (before, token) = (_lastPos, _cur?.entry.token);
       final now = _now();
       final state = info.currentTransportState;
       if (state == TransportState.playing ||
@@ -1198,7 +1224,12 @@ class UpnpTransport implements RemoteTransport {
         }
       }
       if (state == TransportState.playing && _namesCurrent(position.trackUri)) {
-        _seen();
+        _playingSeen = true;
+        if (station ||
+            position.position == null ||
+            _lastPos > (_cur?.entry.token == token ? before : Duration.zero)) {
+          _started();
+        }
         _maybePushNext();
       }
     } finally {
@@ -1330,12 +1361,14 @@ class UpnpTransport implements RemoteTransport {
         onStall?.call(paced: cur?.entry.media.tail != null);
       }
       if (_recoveries >= _maxRecoveries) {
-        // Never PLAYING for a rendered entry (the G9 shape): the deck retries.
+        // Never played (the G9 shape, a 404 wedge) though the renderer still
+        // answers: the song, not the renderer.
         return cur != null &&
-                cur.entry.media.renderedFile != null &&
+                !cur.entry.media.live &&
+                _failures == 0 &&
                 _startedToken != cur.entry.token
             ? _refuse(cur.entry.token, RefusalKind.neverStarted)
-            : _fail('never PLAYING after $_recoveries recoveries');
+            : _fail('stalled after $_recoveries recoveries');
       }
       _recoveries++;
       watchdogRecoveries++;
@@ -1371,7 +1404,7 @@ class UpnpTransport implements RemoteTransport {
       await _retry701(_client.play, stale: () => mine != _superseding);
       if (_disposed || mine != _superseding) return true;
       if (!await _waitPlaying()) return false;
-      _seen();
+      _playingSeen = true;
       if (at > Duration.zero && cur.entry.media.ranged) {
         _reducer.seek(at, now: _now());
         await _seekVerified(at);

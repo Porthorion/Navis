@@ -1788,6 +1788,7 @@ class UpnpCastController implements CastController {
         render: _renderStopped ? null : _render,
         renderDeadline: _renderDeadline,
         onPassthroughRetry: _onPassthroughRetry,
+        onUnplayable: () => _onTransportEvent(const RemoteFailed()),
         onBakedBoundary: _onBakedBoundary,
         gaplessNow: gaplessNow,
         readbackConfirmed: readbackConfirmed,

@@ -1598,6 +1598,9 @@ extension _NavisMediaSession on NavisAudioHandler {
       }
     }
 
+    // A song the renderer cannot play is skipped: it was never heard.
+    if (_player case RemoteNavisPlayer(currentStarted: false)) return;
+
     final songId = _activeScrobbleSongId;
     final sessionKey = _activeScrobbleSessionKey;
     if (songId == null || sessionKey == null) {

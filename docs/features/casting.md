@@ -356,7 +356,8 @@ pill (Flutter clips each segment to a rectangle).
   next 10 s or more before the end) stores `supports_set_next = false`, and the
   track after is then loaded by hand. A stall watchdog (10 s, 15 s after a load
   or advance; two recoveries, forgiven after 30 s of progress) re-sets the URI
-  and seeks back; the third stall is `RemoteFailed` and hands playback back.
+  and seeks back; the third stall of a song that did play (or of a station) is `RemoteFailed` and hands playback back,
+  of a song that never moved it is a refusal (see Unplayable songs).
   A station judged by nothing but PLAYING is also recovered when the relay
   served it no bytes for 15 s after PLAYING (the media server counts bytes per
   entry; no forgiveness until bytes move); a Stop is followed by a 1 s settle
@@ -375,6 +376,18 @@ pill (Flutter clips each segment to a rectangle).
   SID, stale and duplicate SEQs ignored, a NOTIFY that beats the SUBSCRIBE
   answer is held for 2 s. When GENA gives up, or the `poll_only` flag is set,
   polling alone drives the session (1 s while live, 5 s idle).
+- **Unplayable songs** (all transports): one song the renderer cannot fetch or decode is skipped like local playback
+  skips it (no notice, a log line `Remote cannot play ...: skip n/2`); the cast, the queue and the saved position stay.
+  The transport raises `RemoteLoadRefused(token, kind)` while the renderer still answers: Cast LOAD_FAILED or IDLE ERROR,
+  a UPnP rejection (or 501) of SetAVTransportURI or Play, an unrequested STOPPED, or a stall past the recoveries (about
+  50 s), each only for an entry that never raised `RemoteStarted`. On UPnP that event needs PLAYING **and** a position
+  that moved (PLAYING alone when the renderer reports no position): a renderer that got a 404 can say PLAYING at 0:00
+  forever. The deck (`RemoteNavisPlayer`) first plays a rendered entry again as passthrough, then goes to the next song.
+  Two songs in a row at most (`_maxSkips`, the local `_maxAutoFailovers`; a renderer that moves on by itself counts too);
+  the third, the last song of the queue and a station end the cast as `RemoteFailed` does. A start or a user's pick
+  resets the count, Repeat One tries the same song again up to the cap. A song that did start is never skipped; no answer,
+  701, a lost link, another sender, and a stop while paused or within 10 s of the app returning to the foreground (the song may have ended
+  unseen) keep the hand-back. Now playing, history and scrobbles wait for `RemoteStarted`, so a skipped song is never counted.
 - **Hand-back**: a failure, a lost media-server session or a takeover by
   another controller returns playback to the local deck at the last known
   position, paused, with one `HandedBackAfterFailure` notice. Sign-out stops the
@@ -550,7 +563,8 @@ the items and never hands back, and an item the receiver still cannot name is as
 - **Superseding:** after `loaded`, every status at or below the highest `mediaSessionId` seen before it belongs to the old
   media and is dropped; nothing (takeover, end, failure, state, position) counts until a status carrying this load's items
   is adopted (`loadAcknowledged`). A `LOAD_FAILED` fails the load by `requestId`, unless it names the queued next, which
-  reports IDLE ERROR once it is current.
+  reports IDLE ERROR once it is current. A failure of an entry that never played is `RemoteLoadRefused` (once per
+  token, not terminal), of one that did `RemoteFailed`.
 - **Advance:** a flip to the queued next, or to a next a newer `setNext` replaced (up to `replacedNextCap`), advances once;
   INTERRUPTED and LOAD_CANCELLED caused by our own load are ignored.
 - **FINISHED asks first:** a churning receiver reports IDLE FINISHED before it flips, so with a next (or a replaced next)
@@ -576,7 +590,8 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   FINISHED pending that would reload or hand back after a Wi-Fi blip): the rejoin's GET_STATUS asks again.
 - **Load:** `QUEUE_LOAD [current, next]` (`startIndex 0`, no top-level autoplay, per-item `autoplay`, `customData {navis,
   s}`, metadata type 3, contentType pinned by the served extension). `load` returns on the first BUFFERING of the new
-  items (usually before the reply); LOAD_FAILED fails it, and with no acknowledgement after 10 s one GET_STATUS decides
+  items (usually before the reply); LOAD_FAILED refuses it (`RemoteLoadRefused`; no
+  `setNext` is sent until the next `load`), and with no acknowledgement after 10 s one GET_STATUS decides
   between success and `RemoteFailed`. The first load asks GET_STATUS first so the old media's ids are stale.
 - **Deck:** a stop or skip reaches the transport at once, not after a slow load (see the UPnP tunables above).
 - **Latest wins:** `load` bumps a generation at call time; a lane op of an older generation sends nothing. A command

@@ -479,6 +479,122 @@ void rigTest(
 );
 
 void main() {
+  group('a song the renderer cannot play (casting-3)', () {
+    void refusedOnly(Rig rig, int token, RefusalKind kind) {
+      expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+        (token, kind),
+      ]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    }
+
+    rigTest('a 404 wedge (PLAYING at 0:00) is refused after the recoveries and '
+        'never counts as started', (rig) {
+      rig.r.stalled = true;
+      rig.load(1);
+      rig.seconds(60);
+      expect(rig.count('stop'), 2);
+      expect(rig.ev<RemoteStarted>(), isEmpty);
+      refusedOnly(rig, 1, RefusalKind.neverStarted);
+      rig.r.stalled = false;
+      rig.load(2, next: null);
+      rig.seconds(3);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [2]);
+    });
+
+    rigTest('a wedge that starts at 1:30 is refused too', (rig) {
+      rig.r.stalled = true;
+      rig.load(1, position: const Duration(seconds: 90));
+      rig.seconds(80);
+      expect(rig.ev<RemoteStarted>(), isEmpty);
+      refusedOnly(rig, 1, RefusalKind.neverStarted);
+    });
+
+    rigTest('a 501 on Play is a refusal that never counts against WAVs', (rig) {
+      rig.r.faults['play'] = [_fault('Play', RendererErrorKind.transient, 501)];
+      rig.load(1);
+      refusedOnly(rig, 1, RefusalKind.neverStarted);
+    });
+
+    rigTest('a gapless flip that stops without playing is refused after the '
+        'grace', (rig) {
+      rig.load(1);
+      rig.seconds(5);
+      rig.flip(2);
+      rig.r.state = TransportState.stopped;
+      rig.seconds(6);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      refusedOnly(rig, 2, RefusalKind.neverStarted);
+    });
+
+    rigTest('a flip that says PLAYING at 0:00 and then stops is refused', (
+      rig,
+    ) {
+      rig.load(1);
+      rig.seconds(5);
+      rig.flip(2);
+      rig.r.stalled = true;
+      rig.seconds(1);
+      rig.r.state = TransportState.stopped;
+      rig.seconds(6);
+      refusedOnly(rig, 2, RefusalKind.neverStarted);
+    });
+
+    rigTest('a flip that played and then stops is a takeover', (rig) {
+      rig.load(1);
+      rig.seconds(5);
+      rig.flip(2);
+      rig.seconds(4);
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+      rig.seconds(6);
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+    });
+
+    rigTest('a renderer that drops a pause before the song moved is a '
+        'takeover, never a skip', (rig) {
+      rig.r.stalled = true;
+      rig.load(1, position: const Duration(seconds: 90));
+      rig.seconds(2);
+      unawaited(rig.t.pause());
+      rig.seconds(30);
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+      rig.seconds(12);
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+    });
+
+    rigTest('a renderer that stops answering during the recovery fails', (rig) {
+      rig.r.playResults.addAll(List.filled(8, TransportState.stopped));
+      rig.load(1, next: null);
+      rig.seconds(16);
+      rig.r.faults['stop'] = rig.r.faults['setUri'] = [
+        for (var i = 0; i < 4; i++)
+          _fault('SetAVTransportURI', RendererErrorKind.timeout),
+      ];
+      rig.seconds(40);
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
+    rigTest('a renderer without positions starts at PLAYING', (rig) {
+      rig.r.nullPosition = true;
+      rig.load(1, next: null);
+      rig.seconds(3);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1]);
+    });
+
+    rigTest('a paused station reports paused', (rig) {
+      rig.loadLive(1);
+      rig.seconds(3);
+      unawaited(rig.t.pause());
+      rig.seconds(2);
+      expect(rig.ev<RemoteStateChanged>().last.state, RemotePlayState.paused);
+    });
+  });
+
   group('refusal and started events (B2)', () {
     rigTest(
       'a rejected SetURI on a rendered entry is a refusal, not a failure; '
@@ -542,7 +658,7 @@ void main() {
       expect(rig.ev<RemoteFailed>(), isEmpty);
     }, gapless: false);
 
-    rigTest('a rejected advance SetURI on a passthrough next still fails', (
+    rigTest('a rejected advance SetURI on a passthrough next refuses it', (
       rig,
     ) {
       rig.load(1);
@@ -552,8 +668,8 @@ void main() {
       ];
       rig.endTrack();
       rig.seconds(3);
-      expect(rig.ev<RemoteFailed>(), hasLength(1));
-      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().single.kind, RefusalKind.refused);
     }, gapless: false);
 
     rigTest('never PLAYING on a rendered entry: neverStarted, then a retry '
@@ -580,12 +696,12 @@ void main() {
       expect(rig.ev<RemoteFailed>(), hasLength(1));
     });
 
-    rigTest('never PLAYING on a passthrough entry still fails', (rig) {
+    rigTest('never PLAYING on a passthrough entry refuses it', (rig) {
       rig.r.playResults.addAll(List.filled(8, TransportState.stopped));
       rig.load(1, next: null);
       rig.seconds(54);
-      expect(rig.ev<RemoteFailed>(), hasLength(1));
-      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().single.kind, RefusalKind.neverStarted);
     });
 
     rigTest('a stall after PLAYING on a rendered entry is a failure', (rig) {
@@ -1247,7 +1363,7 @@ void main() {
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
     });
 
-    rigTest('a rejected SetURI throws and reports failed', (rig) {
+    rigTest('a rejected SetURI refuses the song and does not throw', (rig) {
       rig.r.faults['setUri'] = [
         _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
       ];
@@ -1258,8 +1374,9 @@ void main() {
         }),
       );
       rig.pump();
-      expect(error, isA<RendererException>());
-      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(error, isNull);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().single.kind, RefusalKind.refused);
     });
 
     rigTest('pause on a stopped renderer (501) is swallowed', (rig) {
@@ -1432,7 +1549,7 @@ void main() {
       (714, RendererErrorKind.rejected),
       (501, RendererErrorKind.transient),
     ]) {
-      rigTest('Play refused $code fails at once, no resend (BE-30)', (rig) {
+      rigTest('Play refused $code refuses at once, no resend (BE-30)', (rig) {
         rig.load(1, next: null);
         rig.seconds(3);
         final before = rig.count('play');
@@ -1444,7 +1561,9 @@ void main() {
           }),
         );
         rig.seconds(3);
-        expect(error, isA<RendererException>());
+        expect(error, isNull);
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+        expect(rig.ev<RemoteLoadRefused>().single.token, 2);
         expect(rig.count('play'), before + 1);
       });
     }
@@ -1592,7 +1711,7 @@ void main() {
   });
 
   group('watchdog', () {
-    rigTest('a 404 wedge: two recoveries, then failed', (rig) {
+    rigTest('a 404 wedge: two recoveries, then refused', (rig) {
       rig.r.stalled = true;
       rig.load(1, next: null);
       rig.seconds(14);
@@ -1600,10 +1719,11 @@ void main() {
       rig.seconds(40);
       expect(rig.count('stop'), 2);
       expect(rig.count('setUri'), 3);
-      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().single.kind, RefusalKind.neverStarted);
       final calls = rig.r.calls.length;
       rig.seconds(20);
-      expect(rig.r.calls.length, calls, reason: 'no polling after failed');
+      expect(rig.r.calls.length, calls, reason: 'no polling after a refusal');
     });
 
     rigTest('TRANSITIONING for 15 s: recovery', (rig) {
@@ -2350,7 +2470,7 @@ void main() {
       expect(rig.ev<RemoteFailed>(), isEmpty);
     });
 
-    rigTest('T8: a renderer that sits STOPPED recovers twice, then fails', (
+    rigTest('T8: a renderer that sits STOPPED recovers twice, then refuses', (
       rig,
     ) {
       rig.r.playResults.addAll(List.filled(8, TransportState.stopped));
@@ -2359,7 +2479,8 @@ void main() {
       expect(rig.count('stop'), 0);
       rig.seconds(40);
       expect(rig.count('stop'), 2);
-      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().single.kind, RefusalKind.neverStarted);
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
     });
 
@@ -3308,7 +3429,7 @@ void main() {
       expect(rig.r.setUriDidls.map(isRich), [true, false, false]);
     });
 
-    rigTest('a rejection that lean cannot cure fails once and latches the '
+    rigTest('a rejection that lean cannot cure refuses once and latches the '
         'retry off', (rig) {
       rig.rich = true;
       rig.r.rejectDidlWith = 'DIDL-Lite';
@@ -3319,10 +3440,9 @@ void main() {
         }),
       );
       rig.pump();
-      expect(error, isA<RendererException>());
-      expect((error! as RendererException).code, 714);
+      expect(error, isNull);
       expect(rig.r.setUriDidls, hasLength(2));
-      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteLoadRefused>(), hasLength(1));
       unawaited(rig.t.load(rig.entry(2), null).catchError((Object _) {}));
       rig.pump();
       expect(rig.r.setUriDidls, hasLength(3), reason: 'no second retry');
@@ -3445,7 +3565,7 @@ void main() {
       ];
       Object? error;
       unawaited(
-        rig.t.load(rig.entry(1), null).catchError((Object e) {
+        rig.t.load(rig.entry(1, live: true), null).catchError((Object e) {
           error = e;
         }),
       );

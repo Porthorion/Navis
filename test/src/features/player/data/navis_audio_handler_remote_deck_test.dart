@@ -12,6 +12,7 @@ import 'package:flutter/material.dart' show TargetPlatform;
 import 'package:audio_service/audio_service.dart'
     show
         AndroidPlaybackInfo,
+        AudioServiceRepeatMode,
         AndroidVolumeControlType,
         AndroidVolumeDirection,
         AudioProcessingState,
@@ -57,8 +58,15 @@ class _Deck extends RemoteNavisPlayer {
       volume: true,
     ),
     RenderCache? render,
+    void Function()? onUnplayable,
   }) : _calls = (transport as FakeRemoteTransport).calls,
-       super(transport, _map, capabilities: capabilities, render: render);
+       super(
+         transport,
+         _map,
+         capabilities: capabilities,
+         render: render,
+         onUnplayable: onUnplayable,
+       );
   final List<String> _calls;
   final volumes = <double>[];
   final speeds = <double>[];
@@ -216,6 +224,7 @@ void main() {
     BridgeSidecar? sidecar,
     bool? desktop,
     int songSeconds = 180,
+    int songs = 3,
     NavisPlayer Function()? build,
     NavisPlayer Function()? crossfadeBuild,
     ScrobbleService? scrobbles,
@@ -232,7 +241,7 @@ void main() {
     if (initial != null) decks.add(initial);
     final (created, _, database) = await createHandler(
       directory,
-      3,
+      songs,
       sidecarStreams: true,
       cacheSongs: false,
       nextSongPrefetchAllowed: false,
@@ -261,7 +270,7 @@ void main() {
                   return built;
                 },
       seed: (db) => db.libraryDao.upsertSongs([
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < songs; i++)
           SongsTableCompanion.insert(
             id: 'song-$i',
             title: 'Song $i',
@@ -717,6 +726,7 @@ void main() {
     setUp(() => localBuildFails = false);
 
     Future<void> makeLocal({
+      int songs = 3,
       bool crossfade = false,
       NavisPlayer Function()? crossfadeBuild,
       ScrobbleService? scrobbles,
@@ -725,6 +735,7 @@ void main() {
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
       PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
     }) => make(
+      songs: songs,
       wrapResolver: wrapResolver,
       deviceConnected: deviceConnected,
       timeouts: timeouts,
@@ -1040,6 +1051,9 @@ void main() {
       transport.emit(const RemoteStateChanged(RemotePlayState.playing));
       await pumpEventQueue(times: 30);
       expect(handler.playbackState.value.playing, isTrue);
+      expect(scrobbles.nowPlaying, isEmpty, reason: 'not heard yet');
+      transport.emit(RemoteStarted(transport.loads.last.current.token));
+      await pumpEventQueue(times: 30);
       expect(scrobbles.nowPlaying, ['song-1']);
       transport.emit(const RemotePositionChanged(Duration(seconds: 150)));
       await pumpEventQueue(times: 30);
@@ -1047,6 +1061,104 @@ void main() {
       transport.emit(const RemoteStateChanged(RemotePlayState.paused));
       await pumpEventQueue(times: 30);
       expect(handler.playbackState.value.playing, isFalse);
+    });
+
+    test('a song the renderer cannot play is skipped, never scrobbled '
+        '(casting-3)', () async {
+      final scrobbles = NoopScrobbleService();
+      await makeLocal(scrobbles: scrobbles);
+      await start();
+      await handler.switchOutput(remoteDeck);
+      await handler.skipToQueueItem(0);
+      await settle();
+      expect(handler.currentMediaItem?.id, 'song-0');
+      scrobbles.nowPlaying.clear();
+      scrobbles.submissions.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
+      transport.emit(const RemoteStateChanged(RemotePlayState.playing));
+      await pumpEventQueue(times: 30);
+      transport.emit(
+        RemoteLoadRefused(
+          transport.loads.last.current.token,
+          RefusalKind.neverStarted,
+        ),
+      );
+      await settle();
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+      expect(handler.currentMediaItem?.id, 'song-1');
+      expect(handler.queue.value, hasLength(3));
+      expect(handler.playbackState.value.playing, isTrue);
+      transport.emit(RemoteStarted(transport.loads.last.current.token));
+      await pumpEventQueue(times: 30);
+      expect(scrobbles.nowPlaying, ['song-1']);
+      expect(scrobbles.submissions, isEmpty);
+    });
+
+    test('a renderer that fails every song: two skips, one give-up, no race '
+        'through the queue (casting-3)', () async {
+      final scrobbles = NoopScrobbleService();
+      await makeLocal(scrobbles: scrobbles, songs: 6);
+      await handler.replaceQueue(
+        [for (var i = 0; i < 6; i++) 'song-$i'],
+        startIndex: 0,
+        expandMatchFlows: false,
+      );
+      await settle();
+      await handler.play();
+      await pumpEventQueue();
+      var givenUp = 0;
+      await handler.switchOutput(() {
+        final built = _Deck(transport, onUnplayable: () => givenUp++);
+        decks.add(built);
+        return built;
+      });
+      await settle();
+      scrobbles.nowPlaying.clear();
+      final loads = transport.loads.length;
+      for (var i = 0; i < 3; i++) {
+        transport.emit(
+          RemoteLoadRefused(
+            transport.loads.last.current.token,
+            RefusalKind.refused,
+          ),
+        );
+        await settle();
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await settle();
+      }
+      expect(handler.currentMediaItem?.id, 'song-2');
+      expect((givenUp, transport.loads.length), (1, loads + 2));
+      expect(handler.queue.value, hasLength(6));
+      expect(scrobbles.nowPlaying, isEmpty);
+      expect(scrobbles.submissions, isEmpty);
+    });
+
+    test('Repeat One on a cast: every listen counts', () async {
+      final scrobbles = NoopScrobbleService();
+      await makeLocal(scrobbles: scrobbles);
+      await start();
+      await handler.switchOutput(remoteDeck);
+      await handler.setRepeatMode(AudioServiceRepeatMode.one);
+      await settle();
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
+      scrobbles.nowPlaying.clear();
+      scrobbles.submissions.clear();
+      Future<void> emit(RemoteTransportEvent event) async {
+        transport.emit(event);
+        await pumpEventQueue(times: 30);
+      }
+
+      await emit(RemoteStarted(transport.loads.last.current.token));
+      await emit(const RemotePositionChanged(Duration(seconds: 150)));
+      expect(scrobbles.submissions, ['song-1']);
+      final looped = transport.next!.token;
+      await emit(RemoteAdvanced(looped));
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
+      await emit(const RemotePositionChanged(Duration(seconds: 12)));
+      await emit(RemoteStarted(looped));
+      await emit(const RemotePositionChanged(Duration(seconds: 150)));
+      expect(scrobbles.nowPlaying, ['song-1', 'song-1']);
+      expect(scrobbles.submissions, ['song-1', 'song-1']);
     });
 
     test(

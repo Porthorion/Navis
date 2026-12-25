@@ -49,6 +49,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     this._render,
     this._renderDeadline = const Duration(seconds: 8),
     this.onPassthroughRetry,
+    this.onUnplayable,
     this.onBakedBoundary,
     this._gaplessNow,
     this._readbackConfirmed,
@@ -88,6 +89,11 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// [RemoteStarted] to count renderers that reject WAVs.
   final void Function(int refused, RefusalKind kind, int retry)?
   onPassthroughRetry;
+
+  /// The current song never started and nothing is left to skip to: the end
+  /// of the queue, a station, or [_maxSkips] songs in a row. The controller
+  /// ends the cast as it does for a failed renderer.
+  final void Function()? onUnplayable;
   final DateTime Function() _now;
 
   /// A baked (mixed) boundary resolved: true when the renderer landed on T,
@@ -177,6 +183,16 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// hand-over of an older generation drops itself in the lane.
   int _gen = 0;
   int? _waitingGen;
+
+  /// Songs in a row the renderer never started; the cap is the local
+  /// player's automatic failover limit. A start or a user's pick resets it.
+  static const _maxSkips = 2;
+  int _skips = 0;
+
+  /// The renderer really played the current song (also under an earlier token
+  /// of it): it is never skipped, and only now it counts as heard.
+  bool _started = false;
+  bool get currentStarted => _started;
 
   /// The renderer holds [_current] (and [_next]); queue changes must reach it.
   bool _loaded = false;
@@ -838,18 +854,11 @@ class RemoteNavisPlayer implements NavisPlayer {
   }
 
   /// The renderer refused the Navis-rendered current: play the file as it is
-  /// (new token, rate 1) where the refused load started. Any kind retries;
-  /// a stale token, or a current that is not rendered, is ignored.
+  /// (new token, rate 1) where the refused load started. Any kind retries.
   void _retryPassthrough(int token, RefusalKind kind) {
     final current = _current;
     final r = _renders[token];
-    if (current == null ||
-        current.token != token ||
-        current.media.renderedFile == null ||
-        r == null) {
-      AppLogger.info('Remote load refusal for $token ignored');
-      return;
-    }
+    if (current == null || r == null) return;
     AppLogger.warning('Remote refused rendered $token (${kind.name}): retry');
     final retry = RemoteEntry(
       token: ++_tokens,
@@ -871,6 +880,46 @@ class RemoteNavisPlayer implements NavisPlayer {
     } on Object catch (error) {
       AppLogger.warning('Passthrough retry callback failed: $error');
     }
+  }
+
+  /// The renderer answers but cannot play the current song: go on to the next
+  /// one, silently like the local player, or give up.
+  void _skipUnplayable(int token, RefusalKind kind) {
+    final current = _current;
+    if (current == null || current.token != token) {
+      AppLogger.info('Remote load refusal for $token ignored');
+      return;
+    }
+    if (current.media.renderedFile != null) {
+      return _retryPassthrough(token, kind);
+    }
+    final next = _nextIndex();
+    final skips = _skips + 1;
+    if (current.media.live || _started || skips > _maxSkips || next == null) {
+      return _giveUp();
+    }
+    AppLogger.warning(
+      'Remote cannot play $token (${kind.name}): skip $skips/$_maxSkips',
+    );
+    try {
+      _setCurrent(next, Duration.zero, preload: false);
+    } on Object catch (error) {
+      AppLogger.warning('Remote skip failed: $error');
+      return _giveUp();
+    }
+    _skips = skips;
+    _emit(reason: PositionDiscontinuityReason.autoAdvance);
+  }
+
+  /// Hands the unplayable song to the controller. The clock ran on while the
+  /// renderer was silent: back to where the song was to start.
+  void _giveUp() {
+    AppLogger.warning('Remote playback given up after $_skips skips');
+    _starting = false;
+    _anchor(_anchorPosition);
+    if (_playing) _state = ProcessingState.buffering;
+    _emit();
+    onUnplayable?.call();
   }
 
   // -- Internals -----------------------------------------------------------
@@ -1566,6 +1615,8 @@ class RemoteNavisPlayer implements NavisPlayer {
     }
     _index = index;
     _current = entry;
+    _started = false;
+    _skips = 0;
     _next = null;
     _replaced.clear();
     _bakedReplaced.clear();
@@ -1903,9 +1954,12 @@ class RemoteNavisPlayer implements NavisPlayer {
       case RemoteFailed() || RemoteExternalTakeover():
         break; // the cast controller hands playback back
       case RemoteLoadRefused(:final token, :final kind):
-        _retryPassthrough(token, kind);
-      case RemoteStarted():
-        break;
+        _skipUnplayable(token, kind);
+      case RemoteStarted(:final token):
+        if (_current?.token != token) return;
+        _started = true;
+        _skips = 0;
+        _emit();
     }
   }
 
@@ -1931,6 +1985,9 @@ class RemoteNavisPlayer implements NavisPlayer {
       replaced = true;
     }
     if (entry == null || index == null) return;
+    // A renderer that moves past what it cannot play counts as skips too.
+    if (!_started) _skips++;
+    _started = false;
     _index = index;
     _current = entry;
     _next = null;
@@ -1958,6 +2015,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (following != null || replaced) {
       _run(() => _transport.setNext(following));
     }
+    if (_skips > _maxSkips) _giveUp();
   }
 }
 

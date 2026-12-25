@@ -177,19 +177,19 @@ class RemoteFailed extends RemoteTransportEvent {
   const new();
 }
 
-/// Why a renderer did not take a rendered entry (see [RemoteLoadRefused]).
+/// Why a renderer did not play an entry (see [RemoteLoadRefused]).
 enum RefusalKind {
   /// It rejected the load (SOAP fault, Cast LOAD_FAILED or IDLE ERROR).
   refused,
 
-  /// It accepted the load and never reached PLAYING.
+  /// It accepted the load (or flipped to the entry) and never played it.
   neverStarted,
 }
 
-/// The renderer did not take the Navis-rendered entry [token]. Non-terminal:
-/// only entries with a `renderedFile` raise it, the transport stays usable
-/// and the next `load` works (a passthrough entry still ends in [RemoteFailed]).
-/// The deck answers with a passthrough retry.
+/// The renderer still answers but never played the entry [token]: it could not
+/// fetch or decode it. Non-terminal: the transport stays usable and the next
+/// `load` works. The deck plays a Navis-rendered entry again as passthrough and
+/// skips any other. An entry that did start ends in [RemoteFailed] instead.
 class RemoteLoadRefused extends RemoteTransportEvent {
   const new(this.token, this.kind);
 
@@ -197,7 +197,9 @@ class RemoteLoadRefused extends RemoteTransportEvent {
   final RefusalKind kind;
 }
 
-/// The renderer reported PLAYING for entry [token]: once per load token.
+/// The renderer really plays entry [token] (UPnP: PLAYING and moving, a
+/// renderer that got a 404 can say PLAYING at 0:00 forever): once per load
+/// token.
 class RemoteStarted extends RemoteTransportEvent {
   const new(this.token);
 
@@ -206,11 +208,15 @@ class RemoteStarted extends RemoteTransportEvent {
 
 /// Something else took the renderer over (foreign URI, unrequested stop).
 class RemoteExternalTakeover extends RemoteTransportEvent {
-  const new({this.ownContent = false});
+  const new({this.ownContent = false, this.stopped = false});
 
   /// The renderer plays one of our own URIs (evicted or already played), not
   /// another sender's: it is still ours to stop.
   final bool ownContent;
+
+  /// Nobody else's content was seen: the renderer stopped on our entry, away
+  /// from its end, without being told to.
+  final bool stopped;
 }
 
 /// Optional: a renderer that can change its playback rate (Cast only; UPnP

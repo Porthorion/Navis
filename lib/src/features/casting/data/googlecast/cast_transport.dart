@@ -203,6 +203,9 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   bool _rateOff = false;
   int _rateFixes = 0;
   int _ratesQueued = 0;
+
+  /// The load generation whose current entry the receiver refused.
+  int? _refusedGen;
   static const _rateFixCap = 2;
 
   /// Diagnostics for the controller (C6b): advances reported, loads sent and
@@ -242,8 +245,9 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       case RemoteEnded() || RemoteExternalTakeover():
         _state = RemotePlayState.stopped;
       case RemoteLoadRefused():
-        // Non-terminal: no latch, the deck's retry `load` re-arms everything.
+        // Non-terminal: no latch, the deck's next `load` re-arms everything.
         _state = RemotePlayState.stopped;
+        _refusedGen = _gen;
         _cancelAck();
       case RemoteStarted(:final token):
         if (_bakedFrom != null && _cur?.token == token) _bakedStart = _now();
@@ -702,11 +706,8 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     others.take(max(0, others.length - replacedNextCap)).forEach(_drop);
   }
 
-  CastQueueEntry _queueEntry(RemoteEntry e) => CastQueueEntry(
-    token: e.token,
-    contentId: e.media.url.toString(),
-    rendered: e.media.renderedFile != null,
-  );
+  CastQueueEntry _queueEntry(RemoteEntry e) =>
+      CastQueueEntry(token: e.token, contentId: e.media.url.toString());
 
   Map<String, dynamic> _mediaInfo(RemoteEntry e) {
     final source = e.source;
@@ -934,12 +935,15 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   }
 
   Future<void> _setNext(RemoteEntry? next, int gen) async {
-    if (gen != _gen) return;
+    // After a refusal the receiver holds no session to insert into: two
+    // INVALID_REQUESTs would switch its queue off.
+    bool stale() => gen != _gen || gen == _refusedGen;
+    if (stale()) return;
     if (next == null && _nxt == null) return;
     final held = next == null ? null : await _hold(next);
-    if (_disposed || gen != _gen || (next != null && held == null)) return;
+    if (_disposed || stale() || (next != null && held == null)) return;
     await _loadSettled(); // the reply's items name the old next's itemId
-    if (_disposed || gen != _gen) return;
+    if (_disposed || stale()) return;
     final old = _nxt; // after the await: a flip during it cleared it
     // The old next's itemId (null when the QUEUE_LOAD or INSERT reply was
     // lost). Then the INSERT appends and the reply's surplus removal takes the

@@ -1627,6 +1627,41 @@ void main() {
     expect(r.controller.session.capabilities.seek, isTrue);
   });
 
+  test('songs the renderer cannot play: two are skipped and the cast stays, '
+      'the third hands back with one notice (casting-3)', () async {
+    final transport = _RecordingTransport();
+    final r = Rig(withTransport: transport);
+    r.preload = [
+      for (var i = 0; i < 5; i++)
+        AudioSource.uri(
+          Uri.parse('https://srv/$i'),
+          tag: MediaItem(id: '$i', title: '$i'),
+        ),
+    ];
+    r.preloadLoad = true;
+    await r.connect();
+    await pumpEventQueue();
+    final deck = r.decks.single;
+    for (var i = 1; i <= 2; i++) {
+      transport.eventsC.add(
+        RemoteLoadRefused(transport.loads.last.token, RefusalKind.refused),
+      );
+      await pumpEventQueue();
+      expect(deck.currentIndex, i);
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.notices, isEmpty);
+    }
+    transport.eventsC.add(
+      RemoteLoadRefused(transport.loads.last.token, RefusalKind.refused),
+    );
+    await pumpEventQueue();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices.single, isA<HandedBackAfterFailure>());
+    expect(r.switches.last.remote, isFalse);
+    expect(r.backPositions.single, Duration.zero);
+    r.controller.dispose();
+  });
+
   test('RemoteFailed from a station load: exactly one HandedBackAfterFailure, '
       'ends idle', () async {
     final r = await make();
