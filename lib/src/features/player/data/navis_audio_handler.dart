@@ -560,6 +560,10 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void>? _cacheMaintenance;
   int? _restoredQueueIndex;
   Duration _restoredQueuePosition = Duration.zero;
+
+  /// The row, and position while paused, that
+  /// [_NavisPersistence._savePlaceIfChanged] last asked to save.
+  (int, Duration?)? _requestedPlace;
   Future<bool>? _prepareQueueForUserPlayInFlight;
   Future<void>? _deferredQueueRestoreRetry;
   final NavisSupersedingLane _queueLane = NavisSupersedingLane();
@@ -3615,6 +3619,39 @@ class NavisAudioHandler extends BaseAudioHandler
       );
     }
     await _persistTail;
+  }
+
+  /// Saves the queue, row and position now, for an app that is about to quit
+  /// or hide; playback goes on. Never throws, and gives up waiting after two
+  /// seconds: while a save is stuck, later calls do not wait for it again.
+  Future<void> savePlaybackNow() {
+    // A phone has no such moment; its saves stay as they are.
+    if (!_isDesktopRuntime) return Future<void>.value();
+    // Closing makes its own save.
+    if (_disposeHandlerStarted) return _boundedSave(disposeHandler());
+    final running = _playbackSaveNow;
+    if (running != null) return running;
+    final save = () async {
+      await _flushQueueItemsPersistence();
+      await _persistSafely(_persistPosition, context: 'app closing');
+    }();
+    final bounded = _playbackSaveNow = _boundedSave(save);
+    unawaited(
+      save
+          .whenComplete(() => _playbackSaveNow = null)
+          .catchError((Object _) {}),
+    );
+    return bounded;
+  }
+
+  Future<void>? _playbackSaveNow;
+
+  static Future<void> _boundedSave(Future<void> save) async {
+    try {
+      await save.timeout(const Duration(seconds: 2));
+    } on Object catch (error) {
+      AppLogger.warning('Saving playback before closing failed: $error');
+    }
   }
 
   /// At most one refresh waits at a time (the Android worker hook can fire

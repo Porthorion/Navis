@@ -3557,8 +3557,9 @@ available area while retaining the 800×600 Desktop View minimum whenever the
 area permits it. Diagnostics expose only the state-record version, restoration
 source (`saved`, `fallback`, or `clamped`), and persistence completion—not file
 paths or monitor identifiers.
-Normal native close is intercepted until the controller has finished writing
-the current state record, then released through `window_manager`; a resize
+Normal native close is intercepted until the controller has saved playback
+(`savePlayback`, at most two seconds) and finished writing the current state
+record, then released through `window_manager`; a resize
 immediately followed by close must therefore retain the latest valid Desktop
 bounds rather than relying on an unawaited callback.
 On macOS, closing the window hides it instead (Apple Music and Spotify
@@ -7375,10 +7376,30 @@ attempts use separate HTTP clients and partial files; cancellation closes the
 old client before a new attempt can publish the same cache path.
 Transport persistence is coalesced in the background. Queue and position writes
 use one ordered persistence chain, so an older delayed position write cannot
-commit after a newer queue replacement. The accepted logical queue is saved
-after the selected source loads, before background playlist fill completes. On
-cold start, the retained server session and the first connectivity event
-(bounded by `audioBootstrapConnectivityWait`) are both awaited before the
+commit after a newer queue replacement. Desktop engines repeat the current
+index with every position and buffer report, so there an index event asks for a
+save only when the row, or the position of a paused song, differs from the one
+last asked for (`_requestedPlace`), and never restarts a pending one: a new row
+is saved about 250 ms after it changed, once (#1556). If that write fails, the
+15 s periodic save brings the row. On desktop every save without the songs goes through
+`_persistDesktopPlace`, which counts the row in the stored list: the player can
+hold another one (offline, songs are skipped), and then the playing song is
+looked up in the stored list. While a song or queue loads, after a load was
+stopped or failed, and when the stored list has the song twice or not at all,
+the stored row and position stay and only repeat and shuffle are written. A save
+with the songs during a load keeps the stored song and position too if that song
+is the one loading or is in the new list once; else it is the loading row at 0.
+Every
+normal way out of the app waits up to two seconds for
+`savePlaybackNowProvider` (`NavisAudioHandler.savePlaybackNow`) first: closing
+the window, a desktop update that quits, and
+`AppLifecycleListener.onExitRequested` (Cmd+Q, Dock > Quit); hiding the window
+on macOS starts it without waiting. A Windows sign-out or a kill gets no such
+save and keeps the last one.
+The accepted logical queue is saved after the selected source loads, before
+background playlist fill completes. On cold start, the retained server session
+and the first connectivity event (bounded by `audioBootstrapConnectivityWait`)
+are both awaited before the
 audio handler restores the queue; remote sources are not misclassified as
 unavailable while credentials load, nor as offline because the connectivity
 stream has not emitted yet. This matters on Android, where the media service

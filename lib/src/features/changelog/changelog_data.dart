@@ -204,6 +204,11 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Navis reopens on the song that was playing, even if you close it right after the song changed.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'While the download drive, SD card or network share is missing, Navis no longer forgets your downloads or downloads them again: not when it starts, when you rescan or when you choose another folder. They are back as soon as it is, and if you moved or copied the folder, choosing its new place uses the files there.',
         type: ChangelogEntryType.fix,
       ),

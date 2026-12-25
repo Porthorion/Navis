@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -161,6 +162,8 @@ Future<void> _runNavis() async {
     desktopBootstrap: desktopBootstrap,
     databaseOverride: diagnosticsDatabase,
   );
+  final savePlayback = rootContainer.read(savePlaybackNowProvider);
+  desktopBootstrap?.controller.savePlayback = savePlayback;
   final diagnosticsPresentation =
       await _createDiagnosticsPresentationController();
   rootContainer
@@ -247,6 +250,11 @@ Future<void> _runNavis() async {
     _appLifecycleListener?.dispose();
     _appLifecycleListener = AppLifecycleListener(
       onStateChange: _recordStartupLifecycle,
+      // Cmd+Q, Dock > Quit and logging out on macOS never close the window.
+      onExitRequested: () async {
+        await savePlayback();
+        return AppExitResponse.exit;
+      },
     );
     await startUi();
   }
@@ -475,6 +483,7 @@ Future<void> _startSyncDiagnostics({
       await container
           .read(librarySyncControllerProvider.notifier)
           .cancelAndWait();
+      await container.read(savePlaybackNowProvider)();
       runApp(const SizedBox.shrink());
       await WidgetsBinding.instance.endOfFrame;
       container.dispose();
