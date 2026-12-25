@@ -17,7 +17,8 @@ class SyncLeaseProcess {
   final Future<String> Function() _readDatabasePath;
   final bool _singleProcess;
 
-  /// This process, and its byte in the lock file.
+  /// This process (strictly: this isolate, and Android runs one app engine at
+  /// a time), and its byte in the lock file.
   static final int id = 1 + Random.secure().nextInt(0x7ffffffe);
 
   /// One open handle per database for the life of the process: closing any
@@ -49,11 +50,14 @@ class SyncLeaseProcess {
   Future<String> mark(String token) async =>
       _singleProcess || await _lockFile() != null ? '$id:$token' : token;
 
-  /// Whether the process that marked [token] has ended. An unmarked token
-  /// (an older version, no lock) and this process never count as gone.
+  /// Whether the process that holds the foreground lease [token] has ended.
+  /// Phones always mark theirs, so an unmarked token there is left over from
+  /// the older version an update replaced. On desktop it may be a window that
+  /// still runs (an older version, no lock).
   Future<bool> isGone(String token) async {
+    if (!token.contains(':')) return _singleProcess;
     final other = int.tryParse(token.split(':').first);
-    if (!token.contains(':') || other == null || other == id) return false;
+    if (other == null || other == id) return false;
     if (_singleProcess) return true;
     final file = await _lockFile();
     if (file == null) return false;

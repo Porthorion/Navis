@@ -57,13 +57,12 @@ void main() {
     expect(await process.isGone('77:t'), isTrue);
   });
 
-  test('this process and unmarked tokens never count as gone', () async {
+  test('this process and a sign-out never count as gone', () async {
     for (final process in [
       desktop(),
       SyncLeaseProcess(() async => database, singleProcess: true),
     ]) {
       expect(await process.isGone(await process.mark('t')), isFalse);
-      expect(await process.isGone('token-of-an-older-version'), isFalse);
       expect(await process.isGone('signout:12'), isFalse);
     }
   });
@@ -75,6 +74,12 @@ void main() {
     );
     expect(await process.mark('t'), '${SyncLeaseProcess.id}:t');
     expect(await process.isGone('1:t'), isTrue);
+  });
+
+  test('a lease of an older version is gone on phones only', () async {
+    final phone = SyncLeaseProcess(() async => database, singleProcess: true);
+    expect(await phone.isGone('token-of-an-older-version'), isTrue);
+    expect(await desktop().isGone('token-of-an-older-version'), isFalse);
   });
 
   test('without a lock file leases expire as before', () async {
