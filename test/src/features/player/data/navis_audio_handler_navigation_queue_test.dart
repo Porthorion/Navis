@@ -318,6 +318,77 @@ void main() {
       expect(player.playing, isTrue);
     });
 
+    // iOS reports every "began" as unknown, and an "ended" as pause with
+    // shouldResume or unknown without it.
+    for (final (end, resumes) in [
+      (AudioInterruptionType.pause, true),
+      (AudioInterruptionType.unknown, false),
+    ]) {
+      test('interruption ending as ${end.name} resumes: $resumes', () async {
+        final (handler, player, _) = await setup();
+        final session = TestAudioSession();
+        handler.debugWireAudioSession(session);
+        addTearDown(session.close);
+        await handler.replaceQueue(['song-0'], expandMatchFlows: false);
+        session.interruptions.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.unknown),
+        );
+        await pumpEventQueue();
+        expect(player.playing, isFalse);
+        session.interruptions.add(AudioInterruptionEvent(false, end));
+        await pumpEventQueue();
+        expect(player.playing, resumes);
+        expect(handler.playbackState.value.playing, resumes);
+        // A later resume signal must not revive the given-up playback.
+        session.interruptions.add(
+          AudioInterruptionEvent(false, AudioInterruptionType.pause),
+        );
+        await pumpEventQueue();
+        expect(player.playing, resumes);
+      });
+    }
+
+    test('Play during an interruption survives a no-resume end', () async {
+      final (handler, player, _) = await setup();
+      final session = TestAudioSession();
+      handler.debugWireAudioSession(session);
+      addTearDown(session.close);
+      await handler.replaceQueue(['song-0'], expandMatchFlows: false);
+      session.interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.unknown),
+      );
+      await pumpEventQueue();
+      await handler.play();
+      await pumpEventQueue();
+      session.interruptions.add(
+        AudioInterruptionEvent(false, AudioInterruptionType.unknown),
+      );
+      await pumpEventQueue();
+      expect(player.playing, isTrue);
+    });
+
+    test('a no-resume end cancels a pending denied Play', () async {
+      final (handler, player, _) = await setup();
+      final session = TestAudioSession();
+      handler.debugWireAudioSession(session);
+      addTearDown(session.close);
+      await handler.replaceQueue(
+        ['song-0'],
+        autoPlay: false,
+        expandMatchFlows: false,
+      );
+      player.focusDenials = 1;
+      await handler.play();
+      await pumpEventQueue();
+      session.interruptions.add(
+        AudioInterruptionEvent(false, AudioInterruptionType.unknown),
+      );
+      await pumpEventQueue();
+      await Future<void>.delayed(const Duration(milliseconds: 1150));
+      expect(player.focusRequests, 1);
+      expect(player.playing, isFalse);
+    });
+
     test('headphone removal cancels a pending denied Play', () async {
       final (handler, player, _) = await setup();
       final session = TestAudioSession();
