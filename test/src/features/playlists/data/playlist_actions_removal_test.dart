@@ -47,8 +47,24 @@ const _ghost = '\u0000ghost';
 /// is what `getPlaylist` returns. An id starting with `usb` is a song whose
 /// file is missing: hidden like a ghost, but `getPlaylists` still counts it.
 /// From 0.65 an index removal counts listed songs only (`listsOnly`).
+/// `serverVersion` is what the server answers now, `storedVersion` what
+/// sign-in saved.
 class _Fixture {
-  new(this.db, this.server, {String? serverVersion, bool listsOnly = false}) {
+  new(
+    this.db,
+    this.server, {
+    String? serverVersion,
+    String? storedVersion,
+    bool listsOnly = false,
+  }) {
+    when(api.serverFingerprint).thenAnswer(
+      (_) async => serverFingerprintFromEnvelope({
+        if (serverVersion != null) ...{
+          'type': 'navidrome',
+          'serverVersion': serverVersion,
+        },
+      }),
+    );
     when(api.getPlaylists).thenAnswer(
       (_) async => [
         Playlist(
@@ -138,12 +154,12 @@ class _Fixture {
         subsonicApiProvider.overrideWithValue(api),
         serverConfigStateProvider.overrideWithValue(
           AsyncData(
-            serverVersion == null
+            storedVersion == null
                 ? _server
                 : _server.copyWith(
                     capabilitiesJson: withStoredServerFingerprint(null, (
                       type: 'navidrome',
-                      serverVersion: serverVersion,
+                      serverVersion: storedVersion,
                       openSubsonic: true,
                       version: null,
                       error: null,
@@ -234,6 +250,7 @@ Future<_Fixture> _open(
   bool hydrating = true,
   int ghosts = 0,
   String? serverVersion,
+  String? storedVersion,
   bool listsOnly = false,
 }) async {
   final db = createTestDatabase();
@@ -246,6 +263,7 @@ Future<_Fixture> _open(
     db,
     [for (var i = 0; i < ghosts; i++) _ghost, ...ids],
     serverVersion: serverVersion,
+    storedVersion: storedVersion,
     listsOnly: listsOnly,
   );
   await pump();
@@ -288,21 +306,77 @@ void main() {
       test('removal asks first (${version ?? 'unknown server'})', () async {
         final f = await _open(rows, hydrating: false, serverVersion: version);
         await expectLater(
-          f.actions.removeAt(_pl, songId: 'C', occurrence: 0, copies: 1),
+          f.actions.removeAt(_pl, songId: 'A', occurrence: 0, copies: 1),
           asks,
         );
         expect(f.server, rows);
         expect(f.removeCalls, isEmpty);
+        expect(f.replaceCalls, isEmpty);
         await f.actions.removeAt(
           _pl,
-          songId: 'C',
+          songId: 'A',
           occurrence: 0,
           copies: 1,
           dropUnavailable: true,
         );
-        expect(f.visible, ['A', 'B']);
+        expect(f.server, ['B', 'C']);
+        // One agreement is enough.
+        await f.actions.removeAt(_pl, songId: 'B', occurrence: 0, copies: 1);
+        expect(f.server, ['C']);
       });
     }
+
+    for (final (label, held) in [
+      ('before', ['usb1', 'A']),
+      ('after', ['A', 'usb1']),
+    ]) {
+      test(
+        'the last listed song goes with an unavailable one $label it',
+        () async {
+          final f = await _open(held, hydrating: false);
+          await f.actions.removeAt(
+            _pl,
+            songId: 'A',
+            occurrence: 0,
+            copies: 1,
+            dropUnavailable: true,
+          );
+          expect(f.server, isEmpty);
+        },
+      );
+    }
+
+    for (final stored in [null, '0.64.2 (abc)']) {
+      test(
+        'a server now on 0.65 is not asked about (sign-in saved $stored)',
+        () async {
+          final f = await _open(
+            rows,
+            hydrating: false,
+            serverVersion: '0.65.0 (abc)',
+            storedVersion: stored,
+            listsOnly: true,
+          );
+          await f.actions.removeAt(_pl, songId: 'A', occurrence: 0, copies: 1);
+          expect(f.server, ['usb1', 'B', 'usb2', 'C']);
+        },
+      );
+    }
+
+    test('a server no longer on 0.65 is asked about', () async {
+      final f = await _open(
+        ['A', 'usb1', 'B'],
+        hydrating: false,
+        serverVersion: '0.64.2 (abc)',
+        storedVersion: '0.65.0 (abc)',
+      );
+      await expectLater(
+        f.actions.removeAt(_pl, songId: 'B', occurrence: 0, copies: 1),
+        throwsA(isA<PlaylistUnavailableSongsException>()),
+      );
+      expect(f.server, ['A', 'usb1', 'B']);
+      expect(f.removeCalls, isEmpty);
+    });
 
     test('Navidrome 0.65 removes by listed index without asking', () async {
       final f = await _open(

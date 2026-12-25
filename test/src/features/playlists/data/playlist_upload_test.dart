@@ -9,6 +9,7 @@ import 'package:navis/src/api/models/song.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
@@ -29,6 +30,8 @@ void main() {
 
   setUp(() async {
     api = _MockApi();
+    when(() => api.serverFingerprint())
+        .thenAnswer((_) async => serverFingerprintFromEnvelope(const {}));
     when(() => api.getPlaylists()).thenAnswer((_) async => []);
     when(() => api.getPlaylist(any())).thenAnswer(
       (call) async => Playlist(
@@ -277,6 +280,23 @@ void main() {
       });
     }
 
+    for (final error in <SubsonicException>[
+      const SubsonicNotFoundException(message: 'Gone'),
+      const SubsonicIncompleteResponseException('truncated'),
+    ]) {
+      test(
+        'a same-named one it cannot read (${error.runtimeType}) is no match',
+        () async {
+          await loseCreate();
+          server['web'] = playlist('web', ['a']);
+          when(() => api.getPlaylist('web')).thenThrow(error);
+          await actions.uploadToServer(localId);
+          expect(creates, 2);
+          expect(await songIds('srv'), ['b', 'a', 'b']);
+        },
+      );
+    }
+
     test('never adopts one that hides songs', () async {
       await loseCreate();
       server['hidden'] = playlist('hidden', ['a'], count: 3);
@@ -406,6 +426,8 @@ void main() {
               entries: [Song(id: 'a', title: 'A')],
             );
           });
+      when(() => api.replacePlaylistSongs(playlistId: 'srv1', songIds: ['b']))
+          .thenAnswer((_) async => writes++);
       when(() => api.updatePlaylist(id: 'srv1', songIndexesToRemove: [0]))
           .thenAnswer((_) async {
             writes++;
@@ -427,10 +449,60 @@ void main() {
       );
       expect(writes, 0);
       await actions.uploadToServer(localId, dropUnavailable: true);
-      expect(writes, 1);
+      expect(writes, emptied ? 2 : 1);
       expect(await row(localId), isNull);
     });
   }
+
+  test('clearing a kept copy removes every song once agreed', () async {
+    // Navidrome 0.64: the index counts the unlisted row, the listing omits it.
+    final rows = ['usb', 'a', 'b'];
+    Playlist listed() => Playlist(
+      id: 'srv1',
+      name: 'Mix',
+      entries: [
+        for (final id in rows)
+          if (id != 'usb') Song(id: id, title: id),
+      ],
+    );
+    when(() => api.createPlaylist(any(), songIds: any(named: 'songIds')))
+        .thenAnswer((_) async {
+          await database.playlistDao.setLocalPlaylistSongs(localId, []);
+          return listed();
+        });
+    when(() => api.getPlaylists()).thenAnswer(
+      (_) async => [Playlist(id: 'srv1', name: 'Mix', songCount: rows.length)],
+    );
+    when(() => api.getPlaylist('srv1')).thenAnswer((_) async => listed());
+    when(
+      () => api.replacePlaylistSongs(
+        playlistId: 'srv1',
+        songIds: any(named: 'songIds'),
+      ),
+    ).thenAnswer((call) async {
+      final ids = call.namedArguments[#songIds] as List<String>;
+      if (ids.isEmpty) return;
+      rows
+        ..clear()
+        ..addAll(ids);
+    });
+    when(
+      () => api.updatePlaylist(
+        id: 'srv1',
+        songIndexesToRemove: any(named: 'songIndexesToRemove'),
+      ),
+    ).thenAnswer((call) async {
+      rows.removeAt(
+        (call.namedArguments[#songIndexesToRemove] as List<int>).single,
+      );
+      return listed();
+    });
+    when(() => api.updatePlaylist(id: 'srv1', name: 'Mix'))
+        .thenAnswer((_) async => listed());
+    expect((await actions.uploadToServer(localId)).deviceCopyKept, isTrue);
+    await actions.uploadToServer(localId, dropUnavailable: true);
+    expect(rows, isEmpty);
+  });
 
   test('bodyless success resolves only a new matching id', () async {
     var reads = 0;

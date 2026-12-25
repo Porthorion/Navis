@@ -4600,12 +4600,14 @@ works like the weekly playlists. `homeTrendingProvider`
   with the listed count before writing; a higher one throws
   `PlaylistUnavailableSongsException`, and the screen asks before repeating the
   edit with `dropUnavailable`. No header row or count, or an equal one, edits as
-  before. Navidrome 0.65 and later (from the stored server fingerprint) counts
-  removal indexes among listed songs only, so removals there do not ask unless
-  the repair rewrite is needed; it then adds the wrongly removed song back (at
-  the end) before asking. Reorder sends
-  the list the screen showed; inside the chain it re-reads the playlist and, if
-  that differs (an add or remove landed meanwhile), throws
+  before. An agreed removal rewrites the list without the chosen song instead
+  of removing by index, so the unlisted songs are gone and it is not asked
+  again. Navidrome 0.65 and later (from the server's current `ping` answer, not
+  the fingerprint saved at sign-in) counts removal indexes among listed songs
+  only, so removals there do not ask unless the repair rewrite is needed; it
+  then adds the wrongly removed song back (at the end) before asking. Reorder
+  sends the list the screen showed; inside the chain it re-reads the playlist
+  and, if that differs (an add or remove landed meanwhile), throws
   `PlaylistChangedException` without writing, so a stale list can never
   resurrect a removed song or drop an added one. Device playlists make the same
   check against the stored list in one transaction.
@@ -4660,7 +4662,8 @@ works like the weekly playlists. `homeTrendingProvider`
   it resolves exactly one new id with the expected name that also passes the
   caller's check against what was sent: a playlist must hold only snapshot songs
   (fewer is a partial save; none only if the snapshot had none), list every song
-  its header counts and not belong to another user; a station must have the sent
+  its header counts and not belong to another user (one `getPlaylist` cannot
+  find or reads incompletely does not match); a station must have the sent
   stream URL. Existing same-name ids never count. An ambiguous result or failed
   lookup preserves the device copy and reports failure; retries in the same
   actions instance retain the original ids and snapshot and resolve again. A
