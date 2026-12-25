@@ -143,12 +143,11 @@ void main() {
     await album('none');
     await album('closed');
     await review('album', 'closed', 'relinked');
-    // Kept for later and since returned: a live album is not held by it.
-    await album('returned', provisional: false);
-    await review('album', 'returned', 'keptForLater');
     await artist('none');
     await artist('closed');
     await review('artist', 'closed', 'removedFromLiked');
+    // A liked library artist is always kept (#1501).
+    await database.customStatement('UPDATE artists SET starred = NULL');
     await database.libraryDao.upsertProvisionalAlbums([
       AlbumsTableCompanion.insert(
         id: 'ext-album',
@@ -163,6 +162,52 @@ void main() {
     expect(await database.select(database.songsTable).get(), isEmpty);
     expect(await database.select(database.albumsTable).get(), isEmpty);
     expect(await database.select(database.artistsTable).get(), isEmpty);
+  });
+
+  // As a catalog write leaves a live row; null [rating] means not rated.
+  Future<void> live(String id, {bool likedRow = false, int? rating}) async {
+    final starred = Value(likedRow ? liked : null);
+    await database.libraryDao.upsertArtists([
+      ArtistsTableCompanion.insert(id: id, name: id, starred: starred),
+    ]);
+    await database.libraryDao.upsertAlbums([
+      AlbumsTableCompanion.insert(
+        id: id,
+        name: id,
+        starred: starred,
+        userRating: Value(rating),
+      ),
+    ]);
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(
+        id: id,
+        title: id,
+        starred: starred,
+        userRating: Value(rating),
+      ),
+    ]);
+  }
+
+  test('live likes and ratings survive two resets and the clean-up', () async {
+    await live('liked', likedRow: true);
+    await live('rated', rating: 3);
+    await live('plain');
+    await live('zero', rating: 0);
+
+    for (var i = 0; i < 2; i++) {
+      await database.libraryDao.clearLibraryData();
+      await database.songIdentityDao
+          .garbageCollectUnreferencedProvisionalMetadata();
+    }
+
+    Future<List<String>> ids(String table) async => [
+      for (final row
+          in await database.customSelect('SELECT id FROM $table').get())
+        row.read<String>('id'),
+    ]..sort();
+    expect(await ids('songs'), ['liked', 'rated']);
+    expect(await ids('albums'), ['liked', 'rated']);
+    expect(await ids('artists'), ['liked']);
   });
 
   test('a second reset in a row loses nothing', () async {
@@ -261,25 +306,44 @@ void main() {
     await database.libraryDao.upsertSongs([
       SongsTableCompanion.insert(id: 'played', title: 'played'),
     ]);
-    await review('song', 'played');
+    await database.customStatement(
+      "INSERT INTO play_history (song_id, played_at) VALUES ('played', 0)",
+    );
     await database.libraryDao.clearLibraryData();
     expect(await database.libraryDao.hasLiveCatalogRows(), isTrue);
   });
 
-  test('a reset marks only the open album reviews', () async {
+  test('a reset marks what was live or waits in Unavailable Items', () async {
+    await album('live', provisional: false);
+    await album('open');
+    await album('kept');
+    await album('closed');
     await review('album', 'open');
     await review('album', 'kept', 'keptForLater');
     await review('album', 'closed', 'relinked');
-    await review('artist', 'open');
-    await review('song', 'open');
-    await database.libraryDao.clearLibraryData();
-    expect(
-      {
-        for (final row
-            in await database.select(database.libraryRecoveryReviewTable).get())
-          if (row.evidenceGeneration == -1) '${row.entityType} ${row.oldId}',
-      },
-      {'album open', 'album kept'},
+    for (final (id, disposition) in [
+      ('live', null),
+      ('open', 'pending'),
+      ('kept', 'keptForLater'),
+      ('closed', 'relinked'),
+    ]) {
+      await artist(id);
+      if (disposition != null) await review('artist', id, disposition);
+    }
+    await database.customStatement(
+      "UPDATE artists SET is_provisional = 0 WHERE id = 'live'",
     );
+
+    await database.libraryDao.clearLibraryData();
+
+    const marked = {'live', 'open', 'kept'};
+    expect({
+      for (final row in await database.select(database.albumsTable).get())
+        if (row.catalogAvailability == 'pendingRebuild') row.id,
+    }, marked);
+    expect({
+      for (final row in await database.select(database.artistsTable).get())
+        if (row.catalogAvailability == 'pendingRebuild') row.id,
+    }, marked);
   });
 }

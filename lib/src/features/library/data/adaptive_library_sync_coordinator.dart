@@ -422,15 +422,17 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 LibrarySyncStateTableCompanion(
                   serverId: Value(serverId),
                   providerFingerprint: Value(providerFingerprint),
+                  // Never written back as read: a library reset may have
+                  // dropped the candidate since (#1503).
                   candidateGeneration: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateGeneration),
+                      : const Value.absent(),
                   candidateStatus: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateStatus),
+                      : const Value.absent(),
                   candidateStartedAt: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateStartedAt),
+                      : const Value.absent(),
                 ),
               );
             }
