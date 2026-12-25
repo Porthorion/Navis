@@ -238,7 +238,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'When a liked or rated album is renamed and moved on the server, Unavailable Items suggests the new album if its songs have the same recording tags.',
+        'A liked or rated album that left the server no longer passes its like to an album with another name, such as a compilation. Unavailable Items suggests the new album instead, also for a renamed one whose songs have the same recording tags.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -246,7 +246,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'On servers that do not say when they last scanned, Sync Library Now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
+        'On servers that do not say when they last scanned, Sync Library Now notices music that was removed or renamed. A liked or rated album that was renamed waits in Unavailable Items, unless your server already moved its like and rating.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

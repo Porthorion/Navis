@@ -34,12 +34,12 @@ class EntityIdentityReconciliationSummary {
 /// Mapping relies on the evidence classes the plan allows (D4): a unique
 /// stable MusicBrainz identifier on both sides, or an unambiguous
 /// relationship mapping with compatible metadata derived from how the
-/// entity's songs relinked (names compare case/accent-folded). Two album-only
-/// additions (#709): a name-mismatched membership target is applied when the
-/// relinked songs cover the whole old album (`membershipFullCoverage`), and an
-/// old album kept only by user data matches a new-this-generation candidate
-/// by folded name, artist and year/song count (`foldedName`), provided the
-/// match is unique in both directions. An album with no other evidence gets
+/// entity's songs relinked (names compare case/accent-folded). A target with
+/// another name is only suggested, even when every song moved there: it may be
+/// a compilation (#1555). One album-only addition (#709): an old album kept
+/// only by user data matches a new-this-generation candidate by folded name,
+/// artist and year/song count (`foldedName`), provided the match is unique in
+/// both directions. An album with no other evidence gets
 /// suggestions from the recording ids of its songs (`recordings`, #1500).
 /// Everything else is never silently remapped;
 /// unresolved rows keep their user state as provisional rows and are routed
@@ -110,14 +110,12 @@ class EntityIdentityReconciler {
       for (final album in candidateAlbums) album.id: album,
     };
 
-    final mappedAlbumSongs = <String, Set<String>>{};
     final albumTargets = _relationshipEvidence(
       provisionalSongs: provisionalSongs,
       songAliases: songAliases,
       canonicalSongsById: canonicalSongsById,
       oldKey: (song) => song.albumId,
       newKey: (song) => song.albumId,
-      mappedSongs: mappedAlbumSongs,
     );
 
     final provisionalAlbumsById = <String, AlbumsTableData>{
@@ -137,15 +135,6 @@ class EntityIdentityReconciler {
         for (final row in candidateAlbums) row.id: (row.name, row.releaseMbid),
       },
       relationshipTargets: albumTargets,
-      fullCoverage: (oldId, targetId) {
-        // Every song of the old album relinked into the target and the sizes
-        // agree: strong enough to override a name difference.
-        final count = provisionalAlbumsById[oldId]?.songCount;
-        final target = candidateAlbumsById[targetId]?.songCount;
-        if (count == null || count < 2 || target == null) return false;
-        return (mappedAlbumSongs[oldId]?.length ?? 0) == count &&
-            (target - count).abs() <= 2;
-      },
       refine: (decisions) async => await _suggestByRecordings(
         await _foldedNameTier(
           decisions,
@@ -501,7 +490,6 @@ class EntityIdentityReconciler {
     required (String, String, String?, String?) Function(T) metadata,
     required Map<String, (String, String?)> candidates,
     required Map<String, Set<String>> relationshipTargets,
-    bool Function(String oldId, String targetId)? fullCoverage,
     Future<Map<String, _EntityDecision>> Function(
       Map<String, _EntityDecision> decisions,
     )?
@@ -532,9 +520,6 @@ class EntityIdentityReconciler {
           candidatesById: candidates,
           mbidIndex: mbidIndex,
           candidateName: (row) => row.$1,
-          fullCoverage: fullCoverage == null
-              ? null
-              : (targetId) => fullCoverage(metadata(old).$1, targetId),
         ),
     };
     if (refine != null) decisions = await refine(decisions);
@@ -593,20 +578,16 @@ class EntityIdentityReconciler {
     required Map<String, SongsTableData> canonicalSongsById,
     required String? Function(SongsTableData) oldKey,
     required String? Function(SongsTableData) newKey,
-
-    /// Receives, per old id, the old songs that contributed evidence.
-    Map<String, Set<String>>? mappedSongs,
   }) {
     final oldRowsById = <String, SongsTableData>{
       for (final song in provisionalSongs) song.id: song,
     };
     final targets = <String, Set<String>>{};
-    void addEvidence(String? oldId, String? newId, String oldSongId) {
+    void addEvidence(String? oldId, String? newId) {
       if (oldId == null || newId == null || oldId == newId) {
         return;
       }
       (targets[oldId] ??= <String>{}).add(newId);
-      mappedSongs?.putIfAbsent(oldId, () => <String>{}).add(oldSongId);
     }
 
     for (final alias in songAliases) {
@@ -615,14 +596,14 @@ class EntityIdentityReconciler {
       if (oldRow == null || canonicalRow == null) {
         continue;
       }
-      addEvidence(oldKey(oldRow), newKey(canonicalRow), oldRow.id);
+      addEvidence(oldKey(oldRow), newKey(canonicalRow));
     }
     for (final oldRow in provisionalSongs) {
       final canonicalRow = canonicalSongsById[oldRow.id];
       if (canonicalRow == null) {
         continue;
       }
-      addEvidence(oldKey(oldRow), newKey(canonicalRow), oldRow.id);
+      addEvidence(oldKey(oldRow), newKey(canonicalRow));
     }
     return targets;
   }
@@ -649,7 +630,6 @@ class EntityIdentityReconciler {
     required Map<String, C> candidatesById,
     required Map<String, Set<String>> mbidIndex,
     required String Function(C) candidateName,
-    bool Function(String targetId)? fullCoverage,
   }) {
     // 1. Unique stable MusicBrainz identifier on both sides.
     final normalizedMbid = normalizeMusicBrainzId(oldMbid);
@@ -683,12 +663,6 @@ class EntityIdentityReconciler {
       if (candidate != null &&
           _namesCompatible(candidateName(candidate), oldName)) {
         return _EntityDecision(targetId: targetId, matchReason: 'membership');
-      }
-      if (candidate != null && (fullCoverage?.call(targetId) ?? false)) {
-        return _EntityDecision(
-          targetId: targetId,
-          matchReason: 'membershipFullCoverage',
-        );
       }
       return _EntityDecision.review('ambiguousMatch', <String>[
         targetId,

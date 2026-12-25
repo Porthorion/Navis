@@ -8640,11 +8640,11 @@ contract.
   deletion, and maps albums/artists only from a unique stable MBID on both
   sides or an unambiguous song-membership mapping with compatible metadata.
   Names compare case- and accent-folded (`foldSearchLetters`, the fold behind
-  SQL `navis_fold`); an empty name never matches. Two album-only tiers add
-  automatic matches (#709), each logging one debug line per match:
-  `membershipFullCoverage` applies a membership target whose name differs when
-  the old album's stored song count is at least 2, every one of those songs
-  relinked into the target, and the target's song count is within 2 of it;
+  SQL `navis_fold`); an empty name never matches. A membership target with
+  another name is only suggested, even when every song of the old album moved
+  there, because a compilation can hold the same recordings (#1555). One
+  album-only tier adds automatic matches (#709), logging one debug line per
+  match:
   `foldedName` (last tier, before `missingFromCatalog`) matches an old album
   that has no provisional songs left (it survives only through album-level
   user data) to a candidate that was not a live album before this promotion
@@ -8775,9 +8775,8 @@ contract.
   recorded song now elsewhere, a live target row and an equal folded name (for
   albums also more than half of the old size moved; rows left behind count as
   not moved). The old size is the larger of `max_song_count` and the number of
-  rows on record. A renamed album is never carried from this evidence: the
-  size rule that overrides a name (`membershipFullCoverage`) belongs to the
-  full sync's reconciler alone. Its old row is only closed when nothing needs
+  rows on record. A renamed album is never carried from this evidence, as in
+  the full sync's reconciler. Its old row is only closed when nothing needs
   carrying (#1477): besides the one target and more than half moved, the
   server's answer for the target lists every recorded song and is starred, the
   new row is liked here, the old album is not rated above 0 or the new row has
