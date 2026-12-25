@@ -496,9 +496,8 @@ void main() {
       final held = <Socket>[];
       server.listen(held.add);
       final discovery = CastDiscovery(io: FakeMdns(), allowLoopback: true);
-      final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      final closedPort = closed.port;
-      await closed.close();
+      // Port 1 is never handed out, so no parallel test can be listening there.
+      const closedPort = 1;
       try {
         expect(
           await discovery.probe('127.0.0.1:${server.port}'),
