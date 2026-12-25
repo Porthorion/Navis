@@ -12628,6 +12628,64 @@ void main() {
       }
     }
 
+    // The second press rebuilds the queue the first is still loading, and the
+    // third starts from that one.
+    for (final count in [9, 70]) {
+      for (final (name, edit) in <(String, Future<void> Function())>[
+        ('a move', () => h.reorderQueue(6, 1)),
+        ('a removal', () => h.removeAt(1)),
+      ]) {
+        test('$name between three presses of Next on a restored queue of '
+            '$count stays', () async {
+          for (var ms = 0; ms <= 20; ms++) {
+            await restart(count: count, positionStreams: true);
+            final work = [outcome(h.skipToNext())];
+            await wait(ms ~/ 4);
+            work.add(outcome(edit()));
+            for (final pause in [ms ~/ 2, ms]) {
+              await wait(pause);
+              work.add(outcome(h.skipToNext()));
+            }
+            expect(
+              await Future.wait(work),
+              everyElement(isNull),
+              reason: '$ms',
+            );
+            await quiet();
+
+            final left = songs(count);
+            name == 'a move'
+                ? left.insert(1, left.removeAt(6))
+                : left.removeAt(1);
+            expect(h.snapshot.queueSongIds, left, reason: '$ms');
+            expect(h.snapshot.currentSongId, isNot('song-4'), reason: '$ms');
+            expectNativeMirrorsQueue(h, active());
+            await h.onTaskRemoved();
+            expect(await diskIds(), left, reason: '$ms');
+          }
+        });
+      }
+    }
+
+    test(
+      'two losses of the sound in a row still resume when they end',
+      () async {
+        await restart(positionStreams: true);
+        final session = TestAudioSession();
+        h.debugWireAudioSession(session);
+        addTearDown(session.close);
+        await h.play();
+        await quiet();
+        for (final begin in [true, true, false]) {
+          session.interruptions.add(
+            AudioInterruptionEvent(begin, AudioInterruptionType.pause),
+          );
+          await pumpEventQueue();
+          expect(active().playing, !begin);
+        }
+      },
+    );
+
     for (final turns in [3, 10, 30]) {
       test('a tap $turns turns after a seek and Play of a restored queue '
           'wins', () async {
@@ -12810,9 +12868,13 @@ void main() {
         expectNativeMirrorsQueue(h, active());
       });
 
-      for (final (name, type) in [
-        ('another app took the sound', AudioInterruptionType.unknown),
-        ('its time is over', null),
+      for (final (name, losses) in [
+        ('another app took the sound', [AudioInterruptionType.unknown]),
+        (
+          'another app took the sound during a call',
+          [AudioInterruptionType.pause, AudioInterruptionType.unknown],
+        ),
+        ('its time is over', <AudioInterruptionType>[]),
       ]) {
         test('a queue of $count that ended before its offline songs stays '
             'silent once $name', () async {
@@ -12824,7 +12886,7 @@ void main() {
               load: short.load,
               reset: short.reset,
               control: short.control,
-              radioRecovery: type == null
+              radioRecovery: losses.isEmpty
                   ? const Duration(milliseconds: 500)
                   : const Duration(minutes: 10),
             ),
@@ -12839,12 +12901,13 @@ void main() {
           await quiet();
           expect(h.playbackState.value.playing, isFalse);
 
-          if (type != null) {
-            session.interruptions.add(AudioInterruptionEvent(true, type));
+          for (final loss in losses) {
+            session.interruptions.add(AudioInterruptionEvent(true, loss));
+            await pumpEventQueue();
           }
-          if (type == null) await wait(600);
+          if (losses.isEmpty) await wait(600);
           unplayable().clear();
-          type == null ? await wait(4500) : await released('song-7');
+          losses.isEmpty ? await wait(4500) : await released('song-7');
           expect(active().state, ProcessingState.completed);
           expect(h.playbackState.value.playing, isFalse);
           expect(h.snapshot.currentSongId, 'song-6');

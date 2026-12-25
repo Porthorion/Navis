@@ -158,9 +158,10 @@ extension _NavisMediaSession on NavisAudioHandler {
           return;
         }
         _audioInterrupted = event.type == AudioInterruptionType.pause;
-        _interruptedTransportGeneration = _player.playing
-            ? _transportGeneration
-            : null;
+        // A second loss finds the player already paused: the first one counts.
+        if (_player.playing) {
+          _interruptedTransportGeneration = _transportGeneration;
+        }
         _cancelCrossfade();
         unawaited(_player.pause());
         return;

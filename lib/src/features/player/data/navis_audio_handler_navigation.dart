@@ -408,6 +408,7 @@ extension _NavisNavigation on NavisAudioHandler {
             _pendingLogicalQueueSongIds = List<String>.unmodifiable(
               songs.map((song) => song.id),
             );
+            _pendingLogicalQueueSongs = songs;
             _emitSnapshot();
           }
         }
