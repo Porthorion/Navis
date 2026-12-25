@@ -32,7 +32,7 @@ class SubsonicInsecureLegacyAuthException extends SubsonicApiException {
   const new()
     : super(
         code: 41,
-        message: 'This server requires legacy authentication. Use HTTPS to protect your password.',
+        message: 'Check your password. If it is correct, this server needs an HTTPS address to sign in safely.',
       );
 }
 
