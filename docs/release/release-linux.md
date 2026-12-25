@@ -339,21 +339,29 @@ The updater script:
 `linux/install.sh` installs the portable bundle without root. It reads the signed
 stable manifest (`channels/stable/manifest.json`, or `releases/download/vX.Y.Z/manifest.json`
 on GitHub when given a local tarball), verifies the Ed25519 signature against the pinned
-`updateSigningPublicKey`, then checks the signed SHA-256 of `linuxPortable`.
+`updateSigningPublicKey`, then checks the signed SHA-256 of `linuxBundle` (or of `linuxPortable` in the manifest of a
+release up to 1.5.5, which has no `linuxBundle`).
 Only the verified payload bytes are parsed. Start URLs must be on
 `downloads.porthorion.com/navis/` or `github.com/Porthorion/Navis/releases/download/`; after
 redirects the final URL must also be one of those or GitHub's release CDN. That final-URL check
 runs once curl has the response (curl cannot veto a hop), so integrity rests on the signature and
 SHA-256, not on the host list. Requests use `--proto =https`, a connect timeout and size caps.
 
-Layout (dictated by the auto-updater, which replaces the directory holding the resolved
-executable): the app directory `${XDG_DATA_HOME:-~/.local/share}/navis` holds exactly the
-tarball root; `~/.local/bin/navis` is a symlink into it (never a wrapper script); the desktop
-entry and hicolor icons go under `${XDG_DATA_HOME}`. `navis.install-manifest` lists every path
-created, and `--uninstall` removes exactly those. `--purge` also deletes
-`com.navis.app.navis` data/config/cache after a typed confirmation read from `/dev/tty`
-(keyring entries stay). Upgrades unpack into a unique `navis.new.XXXXXX` beside the app dir, park the old copy in
-`navis.old.XXXXXX` and restore it on failure (a user's own `navis.new`/`navis.old` are never touched).
+Layout (dictated by the auto-updater, which works in the directory holding the resolved
+executable): the app directory `${XDG_DATA_HOME:-~/.local/share}/navis` holds the
+tarball root and possibly the user's library; `~/.local/bin/navis` is a symlink into it (never a wrapper script); the desktop
+entry and hicolor icons go under `${XDG_DATA_HOME}`. `navis.installed` lists every path
+created; it is written before the first change, so a killed first install can be repeated or removed. The scripts
+of 1.5.2 to 1.5.5 called it `navis.install-manifest`, and delete the whole app folder, library included, when they
+find that. Never write that name again: this script reads it and renames it on upgrade, so a saved
+older copy refuses `--uninstall` and `--yes`. `--uninstall` removes the listed paths, and in the app directory only the program. `--purge` also deletes
+`com.navis.app.navis` data/config/cache, and Navis's own data in the app directory, after a typed
+confirmation read from `/dev/tty` (keyring entries stay). Every mode except `--help` refuses while Navis is running,
+and when it cannot list the running programs (no readable `/proc`).
+Upgrades replace or remove only files of the program, one by one and by name, because Navis keeps its library and
+downloads in the app directory when `${XDG_DATA_HOME}/com.navis.app.navis` does not exist. The new version and a copy of
+every replaced file wait in `<app directory>/.navis-update`; a failed or killed upgrade is undone from there. The in-app
+updater of 1.5.5 and older still replaces the whole app directory.
 An existing desktop file, launcher or app dir the script did not create needs an interactive yes;
 `--yes` never answers those.
 

@@ -128,7 +128,7 @@ less install.sh
 bash install.sh
 ```
 
-If you trust the repository, `curl -fsSL https://raw.githubusercontent.com/Porthorion/Navis/main/linux/install.sh | bash` does the same in one step. The script installs only after the release manifest's signature verifies against Navis's pinned update key and the tarball matches its signed SHA-256. Pass a downloaded `navis-vX.Y.Z-linux.tar.gz` to install that version, or `--uninstall` / `--purge` to remove it. Each stable GitHub release also carries `install.sh` with its line in `SHA256SUMS`.
+If you trust the repository, `curl -fsSL https://raw.githubusercontent.com/Porthorion/Navis/main/linux/install.sh | bash` does the same in one step. The script installs only after the release manifest's signature verifies against Navis's pinned update key and the tarball matches its signed SHA-256. Pass a downloaded `navis-vX.Y.Z-linux.tar.gz` to install that version, or `--uninstall` / `--purge` to remove it. To update, quit Navis and run the script again. It replaces only the program: if your library and downloads are in `~/.local/share/navis` too, they stay. Each stable GitHub release also carries `install.sh` with its line in `SHA256SUMS`.
 
 **Works with** [Navidrome](https://www.navidrome.org), the server Navis is developed and tested against, and other Subsonic / OpenSubsonic servers such as Gonic and Airsonic-Advanced. If your server misbehaves, please [tell us](https://github.com/Porthorion/Navis/issues/new?template=server_compatibility.yml).
 

@@ -9,6 +9,12 @@
 # Everything is checked before the first file is written: the release manifest
 # must carry a valid Ed25519 signature from the key pinned below (the same key
 # the app trusts for updates), and the tarball must match the signed SHA-256.
+#
+# The app folder is not disposable: when ${XDG_DATA_HOME}/com.navis.app.navis does
+# not exist, Navis keeps its library, settings and permanent downloads in
+# ${XDG_DATA_HOME}/navis, next to the program. So this script only ever replaces
+# or removes the files of the program, by name. Never move or delete the folder, or
+# its lib and data, as a whole.
 set -euo pipefail
 
 # The whole body is one brace group, so bash parses all of it before running
@@ -29,8 +35,8 @@ MAX_MANIFEST=1048576
 MAX_TARBALL=1073741824
 
 YES=0 MODE=install TARBALL=''
-DATA='' CONFIG='' CACHE='' LAUNCHER='' DESKTOP='' MANIFEST='' FILE='' PAYLOAD=''
-TMP='' NEW='' OLDDIR='' APP='' NEW_IN_PLACE=0 COMMITTED=0
+DATA='' CONFIG='' CACHE='' LAUNCHER='' DESKTOP='' MANIFEST='' OLD_MANIFEST='' RECORD='' FILE='' PAYLOAD=''
+TMP='' APP='' WORK='' SWAPPED=0 APP_CREATED=0 COMMITTED=0
 VERSION='' ASSET_URL='' ASSET_SHA=''
 # Minimum release this copy will install, so a replayed older signed manifest is refused.
 # tool/lib/github_release.sh fills it with the released version when it attaches this
@@ -49,38 +55,151 @@ Usage: install.sh [--yes] [TARBALL]
        install.sh --help
 
 Installs Navis into ~/.local/share/navis with a launcher in ~/.local/bin.
+Quit Navis first. Files in that folder that are not part of the program,
+your library and downloads included, are kept.
 TARBALL is a downloaded navis-vX.Y.Z-linux.tar.gz; without it the latest
 stable release is downloaded. --yes answers the install question (it never
 answers questions about replacing files this script did not create).
 EOF
 }
 
+# >>> swap: the same text in linux/install.sh and update_scripts.dart (a test compares them).
+# Works on ${APP} and ${WORK}=${APP}/.navis-update, and says in PROBLEM why it returned 1.
+# Only files of the program are moved or removed, one by one and by name; whatever else
+# is in the app folder, lib and data included, is never touched. In ${WORK}:
+#   pid   the updater at work          new  the new version (new.list: its files)
+#   had   names of the files it replaces or drops, and old: a copy of them
+# While files are being replaced, the file list in the app folder is a marker. The real
+# list goes in last and so commits, and a tarball unpacked over a killed swap ends it too.
+# Navis reads its version from STAMP: it goes in after everything else and comes back first,
+# so that a half-updated app still reports the old version and is offered the update again.
+LIST=data/.navis-files MARK=.navis-update/swap STAMP=data/flutter_assets/version.json PROBLEM='' OURS=0
+here() { [[ -e $1 || -L $1 ]]; }
+names() { # the files a NUL-separated list names, limited to where a bundle has files
+  { LC_ALL=C grep -azE '^(navis$|lib/|data/)' "$1" 2>/dev/null | LC_ALL=C grep -azvE '(^|/)\.\.(/|$)' || true; } | LC_ALL=C sort -zu
+}
+marked() { grep -qazxF -- "${MARK}" "${APP}/${LIST}" 2>/dev/null; }
+# The marker is there and belongs to the swap prepared in ${WORK}.
+swapping() { marked && here "${WORK}/ready" && ! here "${WORK}/marker"; }
+direct() { # no folder on the way to that file is a link, which would lead out of the app folder
+  local d="$1"
+  while [[ ${d} == */* ]]; do d="${d%/*}"; [[ ! -L ${APP}/${d} ]] || return 1; done
+}
+remove_files() { # the files named on stdin, then the folders that leaves empty
+  local f dirs=()
+  while IFS= read -r -d '' f; do
+    if ! direct "${f}" || [[ -d ${APP}/${f} && ! -L ${APP}/${f} ]]; then continue; fi
+    rm -f -- "${APP}/${f}" || return 1
+    [[ ${f} != */* ]] || dirs+=("${f%/*}")
+  done
+  if [[ ${#dirs[@]} -gt 0 ]]; then (cd -- "${APP}" && rmdir -p --ignore-fail-on-non-empty -- "${dirs[@]}") 2>/dev/null || true; fi
+}
+place() { # rename every file below that folder to its place, except LIST and STAMP; can be repeated
+  local d f files
+  [[ -d $1 ]] || return 1
+  while IFS= read -r -d '' d; do
+    [[ ! -L ${APP}/${d} ]] && mkdir -p -- "${APP}/${d}" || return 1
+    files=()
+    for f in "$1/${d}"/* "$1/${d}"/.[!.]*; do
+      if here "${f}" && [[ ( ! -d ${f} || -L ${f} ) && ${f} != "$1/${LIST}" && ${f} != "$1/${STAMP}" ]]; then files+=("${f}"); fi
+    done
+    [[ ${#files[@]} -eq 0 ]] || mv -f -t "${APP}/${d}" -- "${files[@]}" || return 1
+  done < <(cd -- "$1" && find data lib -type d -print0 2>/dev/null)
+  ! here "$1/navis" || mv -f -t "${APP}" -- "$1/navis"
+}
+stamp() { # rename STAMP below that folder to its place, if it is there
+  ! here "$1/${STAMP}" || { direct "${STAMP}" && mkdir -p -- "${APP}/${STAMP%/*}" && mv -fT -- "$1/${STAMP}" "${APP}/${STAMP}"; }
+}
+undo() { # put the old version back; can be repeated until it worked
+  local f
+  marked || mv -fT -- "${WORK}/marker.undo" "${APP}/${LIST}" || return 1
+  stamp "${WORK}/old" && place "${WORK}/old" || return 1
+  # Of the files only the new version has, those that were already in place.
+  remove_files < <(while IFS= read -r -d '' f; do
+    [[ ${f} == "${LIST}" ]] || here "${WORK}/new/${f}" || printf '%s\0' "${f}"
+  done < <(LC_ALL=C comm -z -13 "${WORK}/had" "${WORK}/new.list")) || return 1
+  if here "${WORK}/old/${LIST}"; then mv -fT -- "${WORK}/old/${LIST}" "${APP}/${LIST}"; else rm -f -- "${APP}/${LIST}"; fi || return 1
+  # Folders made for the new version; any that hold something stay.
+  (cd -- "${WORK}/new" && find data lib -depth -type d -print0) | (cd -- "${APP}" && xargs -0 -r rmdir --) 2>/dev/null || true
+}
+drop_work() { rm -rf -- "${WORK}"; }
+claim() { # take the work folder, first undoing a swap that was killed half-way
+  local pid=''
+  if here "${WORK}"; then
+    pid="$(cat "${WORK}/pid" 2>/dev/null || true)"
+    if [[ -n ${pid} && -d /proc/${pid} && -z $(find "${WORK}" -maxdepth 0 -mmin +60) ]]; then PROBLEM='another Navis update is running; try again when it is done'; return 1; fi
+    PROBLEM="could not undo an interrupted update; the previous version's files are in ${WORK}/old"
+    ! swapping || undo || return 1
+    PROBLEM="could not remove ${WORK}"
+    drop_work || return 1
+  fi
+  PROBLEM="cannot write to ${APP}"
+  mkdir -- "${WORK}" || return 1
+  OURS=1
+  echo "$$" > "${WORK}/pid"
+}
+stage() { # with the new version in ${WORK}/new: refuse, or prepare all that swap and undo need
+  local f d new="${WORK}/new"
+  PROBLEM='the new version is incomplete'
+  [[ -f ${new}/navis && -x ${new}/navis && ! -L ${new}/navis && -f ${new}/lib/libapp.so && -d ${new}/data ]] || return 1
+  PROBLEM="could not prepare the new version in ${WORK} (is the disk full?)"
+  (cd -- "${new}" && find navis lib data ! -type d -print0 > "${LIST}") || return 1
+  names "${new}/${LIST}" > "${WORK}/new.list" && names "${APP}/${LIST}" > "${WORK}/old.list" || return 1
+  LC_ALL=C sort -zu -- "${WORK}/old.list" "${WORK}/new.list" > "${WORK}/both.list" || return 1
+  while IFS= read -r -d '' f; do
+    d="${f}"
+    while [[ ${d} == */* ]]; do
+      d="${d%/*}"
+      if here "${APP}/${d}" && [[ ! -d ${APP}/${d} || -L ${APP}/${d} || ! -w ${APP}/${d} ]]; then PROBLEM="${APP}/${d} is a link, a file or read-only"; return 1; fi
+    done
+    if [[ -L ${APP}/${f} || ( -e ${APP}/${f} && ! -d ${APP}/${f} ) ]]; then printf '%s\0' "${f}" || return 1; fi
+  done < "${WORK}/both.list" > "${WORK}/had"
+  mkdir -- "${WORK}/old" && (cd -- "${APP}" && xargs -0 -r cp -a --parents -t "${WORK}/old" -- < "${WORK}/had") || return 1
+  { cat -- "${WORK}/both.list" && printf '%s\0' "${MARK}"; } > "${WORK}/marker" && cp -- "${WORK}/marker" "${WORK}/marker.undo" || return 1
+  # A power cut during the swap must not find empty files.
+  sync -f "${WORK}" 2>/dev/null || sync
+  # Without a list a program from before 1.5.6 is there, and names both have are its files.
+  if [[ -s ${WORK}/old.list ]] || ! here "${APP}/navis"; then
+    while IFS= read -r -d '' f; do
+      if [[ ${f} != "${LIST}" ]] && here "${APP}/${f}" && { [[ -L ${APP}/${f} || ! -f ${APP}/${f} ]] || [[ $(sha256sum < "${APP}/${f}") != "$(sha256sum < "${new}/${f}")" ]]; }; then
+        PROBLEM="${APP}/${f} is not part of Navis, but the new version needs that name. Move the file away and try again"
+        return 1
+      fi
+    done < <(LC_ALL=C comm -z -13 "${WORK}/old.list" "${WORK}/new.list")
+  fi
+  : > "${WORK}/ready"
+}
+swap() { # until this is through, `undo` brings the old version back
+  PROBLEM='could not put the new version in place'
+  mkdir -p -- "${APP}/data" && mv -fT -- "${WORK}/marker" "${APP}/${LIST}" && place "${WORK}/new" || return 1
+  remove_files < <(LC_ALL=C comm -z -23 "${WORK}/had" "${WORK}/new.list") || return 1
+  stamp "${WORK}/new" || return 1
+  mv -fT -- "${WORK}/new/${LIST}" "${APP}/${LIST}"
+}
+# <<< swap
+
 # shellcheck disable=SC2329  # runs via `trap cleanup EXIT` below
 cleanup() {
-  local rc=$? p keep_old=0
+  local rc=$? p keep=0
   trap '' INT TERM HUP   # a second signal must not interrupt the restore below
   # Before the commit point only: undo what this run did. Once COMMITTED the
   # new install is the truth and nothing here may roll it back.
   if [[ ${COMMITTED} != 1 ]]; then
-    if [[ -n ${OLDDIR} && ( -e ${OLDDIR}/app || -L ${OLDDIR}/app ) ]]; then
-      rm -rf "${APP}" || true
-      if mv "${OLDDIR}/app" "${APP}"; then
+    if [[ ${SWAPPED} == 1 ]]; then
+      if undo; then
         echo "install.sh: restored the previous Navis install" >&2
       else
-        keep_old=1
-        echo "install.sh: could not restore the previous install; it is kept at ${OLDDIR}/app" >&2
+        keep=1
+        echo "install.sh: could not restore the previous install; its files are kept in ${WORK}/old. Run this script again to retry" >&2
       fi
-    elif [[ ${NEW_IN_PLACE} == 1 ]]; then
-      rm -rf "${APP}" || true
     fi
     for p in ${FRESH[@]+"${FRESH[@]}"}; do rm -rf -- "${p}" || true; done
     if [[ -n ${MANIFEST} ]]; then rm -f -- "${MANIFEST}.tmp" || true; fi
   fi
-  if [[ -n ${OLDDIR} && ${keep_old} == 0 ]]; then
-    chmod -R u+w "${OLDDIR}" 2>/dev/null || true
-    rm -rf "${OLDDIR}" || echo "install.sh: could not remove ${OLDDIR}; it is safe to delete" >&2
+  if [[ ${OURS} == 1 && ${keep} == 0 ]]; then
+    drop_work || echo "install.sh: could not remove ${WORK}; it is safe to delete" >&2
   fi
-  if [[ -n ${NEW} ]]; then rm -rf "${NEW}" || true; fi
+  if [[ ${COMMITTED} != 1 && ${APP_CREATED} == 1 ]]; then rmdir -- "${APP}" 2>/dev/null || true; fi
   if [[ -n ${TMP} ]]; then rm -rf "${TMP}" || true; fi
   exit "${rc}"
 }
@@ -139,7 +258,7 @@ only() { # REGEX LABEL [TEXT] -> the single match, else die
   printf '%s' "${found}"
 }
 verify_manifest() { # ENVELOPE_FILE -> VERSION ASSET_URL ASSET_SHA
-  local envelope="$1" re payload_b64 sig_b64 pem="${TMP}/pinned.pem" obj
+  local envelope="$1" re payload_b64 sig_b64 pem="${TMP}/pinned.pem" obj key
   re='^\{"payload":"([A-Za-z0-9+/=]+)","signature":"([A-Za-z0-9+/=]+)"\}$'
   [[ $(wc -l <"${envelope}") -le 1 && $(<"${envelope}") =~ ${re} ]] || die "malformed release manifest"
   payload_b64="${BASH_REMATCH[1]}" sig_b64="${BASH_REMATCH[2]}"
@@ -156,9 +275,13 @@ verify_manifest() { # ENVELOPE_FILE -> VERSION ASSET_URL ASSET_SHA
   only '"schema":1[,}]' 'schema 1' >/dev/null
   only '"channel":"stable"[,}]' 'stable channel' >/dev/null
   VERSION="$(only '"version":"[0-9]+\.[0-9]+\.[0-9]+"' version)"; VERSION="${VERSION#*:\"}"; VERSION="${VERSION%\"}"
-  obj="$(only '"linuxPortable":\{[^{}]*\}' linuxPortable)"
-  ASSET_URL="$(only '"url":"[^"]+"' 'linuxPortable url' "${obj}")"; ASSET_URL="${ASSET_URL#*:\"}"; ASSET_URL="${ASSET_URL%\"}"
-  ASSET_SHA="$(only '"sha256":"[0-9a-f]{64}"' 'linuxPortable sha256' "${obj}")"; ASSET_SHA="${ASSET_SHA#*:\"}"; ASSET_SHA="${ASSET_SHA%\"}"
+  # Releases up to 1.5.5 name the tarball linuxPortable. Their in-app updaters delete
+  # the user's files, so later releases use a key those updaters do not read.
+  key=linuxBundle
+  grep -qF -- '"linuxBundle":{' <<<"${PAYLOAD}" || key=linuxPortable
+  obj="$(only "\"${key}\":\\{[^{}]*\\}" "${key}")"
+  ASSET_URL="$(only '"url":"[^"]+"' "${key} url" "${obj}")"; ASSET_URL="${ASSET_URL#*:\"}"; ASSET_URL="${ASSET_URL%\"}"
+  ASSET_SHA="$(only '"sha256":"[0-9a-f]{64}"' "${key} sha256" "${obj}")"; ASSET_SHA="${ASSET_SHA#*:\"}"; ASSET_SHA="${ASSET_SHA%\"}"
   # Like confirm_foreign, --yes never overrides this.
   [[ -z ${NAVIS_MIN_VERSION} ]] || version_ge "${VERSION}" "${NAVIS_MIN_VERSION}" \
     || die "the signed release is ${VERSION}, older than the minimum ${NAVIS_MIN_VERSION} this installer accepts (possible replay of an old release); nothing was installed"
@@ -168,7 +291,7 @@ verify_manifest() { # ENVELOPE_FILE -> VERSION ASSET_URL ASSET_SHA
 version_ge() { [[ $(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1) == "$2" ]]; }
 need_tools() {
   local t missing=()
-  for t in curl openssl sha256sum tar base64 ldd; do command -v "${t}" >/dev/null 2>&1 || missing+=("${t}"); done
+  for t in curl openssl sha256sum tar base64 ldd find xargs comm; do command -v "${t}" >/dev/null 2>&1 || missing+=("${t}"); done
   [[ ${#missing[@]} -eq 0 ]] || die "missing required tools: ${missing[*]}"
   [[ $(openssl version) =~ ^OpenSSL\ ([0-9]+) && ${BASH_REMATCH[1]} -ge 3 ]] || die "OpenSSL 3 or newer is required to verify signatures"
 }
@@ -204,7 +327,37 @@ paths() {
   APP="${DATA}/navis"
   DESKTOP="${DATA}/applications/${APP_ID}.desktop"
   LAUNCHER="${HOME}/.local/bin/navis"
-  MANIFEST="${DATA}/navis.install-manifest"
+  # The scripts of 1.5.2 to 1.5.5 delete the whole app folder, library included, when they
+  # find their manifest, and people keep a copy of them. So it has another name now, and
+  # theirs is only read; without it their --uninstall and --yes refuse.
+  MANIFEST="${DATA}/navis.installed"
+  OLD_MANIFEST="${DATA}/navis.install-manifest"
+  RECORD="${MANIFEST}"
+  [[ -f ${MANIFEST} || ! -f ${OLD_MANIFEST} ]] || RECORD="${OLD_MANIFEST}"
+  WORK="${APP}/.navis-update"
+}
+
+# A running Navis has its library open and looks its folders up again while it runs.
+refuse_running() { # WHAT-WAS-NOT-DONE
+  local exe real pid
+  real="$(readlink -m -- "${APP}")"
+  # Without this a /proc that cannot be read looks like nothing is running.
+  readlink -- "/proc/$$/exe" >/dev/null 2>&1 \
+    || die "cannot list the running programs (is /proc readable?), so Navis may be running. Nothing was $1"
+  # One readlink per process: the one in newer Ubuntu stops at the first process it may not read.
+  for pid in /proc/[0-9]*/exe; do
+    [[ -e ${pid} ]] || continue   # kernel threads and other users' processes, without a fork
+    exe="$(readlink -- "${pid}" 2>/dev/null)" || continue
+    if [[ ${exe} == "${real}/"* || ${exe} == "${real}".old.*/navis* || ${exe} == "${real}.backup/navis"* || ${exe} == "${SYSTEM_APP}"* ]]; then
+      pid="${pid#/proc/}"; pid="${pid%/exe}"
+      die "Navis is running (process ${pid}). Quit it first; if no window is open, run: kill ${pid}. Nothing was $1"
+    fi
+  done
+}
+has_library() { [[ -f $1/navis.sqlite.sqlite ]]; }
+is_bundle() { [[ -f $1/navis && -f $1/lib/libapp.so && -d $1/data ]]; }
+only_program() { # true when the app folder holds nothing but the program
+  [[ -z $(find "${APP}/" -mindepth 1 -maxdepth 1 ! -name navis ! -name lib ! -name data ! -name .navis-update -print -quit) ]]
 }
 
 # Only the paths this installer creates; a damaged or edited manifest cannot widen that.
@@ -221,14 +374,49 @@ refresh_caches() {
     gtk-update-icon-cache -f -t -q "${DATA}/icons/hicolor" >/dev/null 2>&1 || true
   fi
 }
+# Bundles up to 1.5.5 carry no list of their files; these are the ones of 1.5.2 to 1.5.5.
+unlisted_files() {
+  local f a=data/flutter_assets
+  for f in navis lib/{libapp,libflutter_linux_gtk,libsqlite3}.so lib/libmpv.so.2 \
+    lib/lib{flutter_secure_storage_linux,media_kit_libs_linux,screen_retriever_linux,url_launcher_linux,window_manager}_plugin.so \
+    data/icudtl.dat "data/${APP_ID}.desktop" data/icons/hicolor/*/apps/navis.png \
+    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE,LicenseRef-Navis}.txt \
+    ${a}/{AssetManifest.bin,AssetManifest.json,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
+    ${a}/assets/autoeq/{index.json,LICENSE} ${a}/assets/changelog/{chromatic.svg,navi.svg,README.md} \
+    ${a}/assets/fonts/{InterVariable.ttf,OFL.txt} ${a}/fonts/MaterialIcons-Regular.otf \
+    ${a}/assets/licenses/{color-names-MIT,LGPL-2.1,libmpv-ffmpeg-NOTICE,libmpv-macos-NOTICE,mimalloc-MIT,windows-smtc-crates}.txt \
+    ${a}/lib/src/icon/{Navis_App_Icon.png,Navis_Logo.svg} ${a}/shaders/{ink_sparkle,stretch_effect}.frag \
+    ${a}/packages/cupertino_icons/assets/CupertinoIcons.ttf ${a}/packages/material_ui/shaders/ink_sparkle.frag \
+    ${a}/packages/flutter_local_notifications_web/web/notifications_service_worker.js \
+    ${a}/packages/media_kit/assets/web/hls1.4.10.js; do printf '%s\0' "${f}"; done
+}
+# Remove the program from the app folder, and the folder only if that leaves it empty.
+remove_program() {
+  local e
+  [[ -d ${APP} ]] || return 0
+  for e in lib data; do
+    if [[ -L ${APP}/${e} ]]; then echo "left ${APP}/${e}: it is a link" >&2; fi
+  done
+  # The list goes last, so that a killed run can be repeated.
+  if [[ -s ${APP}/${LIST} ]]; then
+    remove_files < <(names "${APP}/${LIST}" | LC_ALL=C grep -azvxF "${LIST}") && remove_files < <(printf '%s\0' "${LIST}")
+  else
+    remove_files < <(cd -- "${APP}" && unlisted_files)
+  fi || echo "some program files in ${APP} could not be removed" >&2
+  rmdir -- "${APP}" 2>/dev/null || true
+}
+
 do_uninstall() {
   local line p
-  [[ -f ${MANIFEST} ]] || die "no install manifest at ${MANIFEST}; nothing to uninstall"
+  [[ -f ${RECORD} ]] || die "no install manifest at ${MANIFEST}; nothing to uninstall"
   # Validate every path before deleting any.
   while IFS= read -r line || [[ -n ${line} ]]; do
     [[ ${line} == "path "* ]] || continue
     allowed_path "${line#path }" || die "install manifest lists a path this installer never creates: ${line#path } (installed with a different XDG_DATA_HOME?); nothing was removed"
-  done < "${MANIFEST}"
+  done < "${RECORD}"
+  refuse_running removed
+  # Settle a half-done update before the first deletion.
+  if [[ -d ${APP} ]]; then claim || die "${PROBLEM}"; drop_work; OURS=0; fi
   while IFS= read -r line || [[ -n ${line} ]]; do
     [[ ${line} == "path "* ]] || continue
     p="${line#path }"
@@ -238,23 +426,43 @@ do_uninstall() {
     if [[ ${p} == "${DESKTOP}" && -f ${p} ]] && ! { sed -n 's/^Exec=//p' "${p}" | grep -qF -- "${APP}"; }; then
       echo "left ${p}: it no longer starts this install" >&2; continue
     fi
-    rm -rf -- "${p}"
-  done < "${MANIFEST}"
-  rm -f -- "${MANIFEST}"
+    if [[ ${p} == "${APP}" ]]; then remove_program; else rm -f -- "${p}" || true; fi
+  done < "${RECORD}"
+  rm -f -- "${MANIFEST}" "${OLD_MANIFEST}"
   refresh_caches
   say "Navis was uninstalled. Settings and data were left in place (use --purge to delete them)."
+  if here "${APP}"; then say "${APP} was kept: it holds files that are not part of the program, such as your Navis library and downloads."; fi
 }
 
+# What Navis itself stores in the app folder when it has no ${APP_ID} folder.
+library_paths() {
+  find "${APP}/" -mindepth 1 -maxdepth 1 \( -name 'navis.sqlite*' -o -name integration_cache \
+    -o -name libCachedImageData.json -o -name navis_art_key -o -name 'navis_cover_art_cache*' \
+    -o -name '.navis-cover-art-*' -o -name cover_colour_fields.bin -o -name changelog_seen_version.txt \
+    -o -name startup-timeline.jsonl -o -name startup-worker.jsonl -o -name update_check_state.json \
+    -o -name window_state.json -o -name autoeq-index.json -o -name shared_preferences.json \) -print0 2>/dev/null || true
+  find "${APP}/audio/permanent" "${APP}/artwork/permanent" -maxdepth 0 -print0 2>/dev/null || true
+}
 do_purge() {
-  local d dirs=()
+  local d dirs=() own=()
+  refuse_running removed   # first: without /proc the loops below fail with a message about /dev/fd
   for d in "${DATA}/${APP_ID}" "${CONFIG}/${APP_ID}" "${CACHE}/${APP_ID}"; do [[ -e ${d} ]] && dirs+=("${d}"); done
-  [[ -f ${MANIFEST} || ${#dirs[@]} -gt 0 ]] || die "nothing to purge"
-  prompt "This also permanently deletes Navis settings, cache and data: ${dirs[*]:-nothing}. That includes permanent downloads, which live in ${DATA}/${APP_ID}, a folder a .deb/.rpm install of Navis shares. Type 'purge' to continue:" \
+  while IFS= read -r -d '' d; do own+=("${d}"); done < <(library_paths)
+  [[ -f ${RECORD} || ${#dirs[@]} -gt 0 || ${#own[@]} -gt 0 ]] || die "nothing to purge"
+  if [[ ${#own[@]} -gt 0 ]]; then dirs+=("the Navis library in ${APP}"); fi
+  prompt "This also permanently deletes Navis settings, cache and data: ${dirs[*]:-nothing}. That includes permanent downloads, which live in ${DATA}/${APP_ID} (a folder a .deb/.rpm install of Navis shares) or in ${APP}. Type 'purge' to continue:" \
     || die "--purge needs an interactive terminal; nothing was removed"
   [[ ${REPLY} == purge ]] || die "aborted; nothing was removed"
-  if [[ -f ${MANIFEST} ]]; then do_uninstall; fi
-  for d in "${dirs[@]}"; do rm -rf -- "${d}"; done
+  refuse_running removed
+  if [[ -f ${RECORD} ]]; then do_uninstall; fi
+  for d in "${DATA}/${APP_ID}" "${CONFIG}/${APP_ID}" "${CACHE}/${APP_ID}" ${own[@]+"${own[@]}"}; do rm -rf -- "${d}"; done
+  rmdir -- "${APP}/audio" "${APP}/artwork" 2>/dev/null || true
+  rmdir -- "${APP}" 2>/dev/null || true
   say "Settings and data were deleted. Saved sign-ins live in your system keyring and were not touched."
+  if here "${APP}"; then say "${APP} was kept: it holds files that are not part of Navis."; fi
+  for d in "${APP}".old.*/app "${APP}.backup"; do
+    if has_library "${d}"; then say "An interrupted update left another Navis library in ${d}; delete it yourself if you do not need it."; fi
+  done
 }
 
 # --- install
@@ -285,14 +493,20 @@ fetch_release() {
   [[ ${got} == "${ASSET_SHA}" ]] || die "the tarball's SHA-256 does not match the signed manifest; nothing was installed"
 }
 
-listed() { [[ -f ${MANIFEST} ]] && grep -qxF -- "path $1" "${MANIFEST}"; }
+listed() { [[ -f ${RECORD} ]] && grep -qxF -- "path $1" "${RECORD}"; }
 
 check_existing() {
   local installed=''
-  if [[ -f ${MANIFEST} ]]; then
-    installed="$(sed -n 's/^version //p' "${MANIFEST}" | head -n1)"
-  elif [[ -e ${APP} || -L ${APP} ]]; then
-    confirm_foreign "${APP} exists but was not created by this installer. Replace it?"
+  if [[ -f ${RECORD} ]]; then
+    installed="$(sed -n 's/^version //p' "${RECORD}" | head -n1)"
+  elif here "${APP}"; then
+    [[ -d ${APP} ]] || die "${APP} is not a folder; nothing was changed"
+    if here "${APP}/navis"; then
+      is_bundle "${APP}" || die "${APP} holds something called navis that is not this app; move it away first. Nothing was changed"
+      confirm_foreign "${APP} holds a copy of Navis that was not created by this installer. Replace the program and keep the other files?"
+    elif ! has_library "${APP}" && ! only_program; then
+      confirm_foreign "${APP} exists but was not created by this installer. Install Navis into it and keep the files that are there?"
+    fi
   fi
   if [[ -e ${LAUNCHER} || -L ${LAUNCHER} ]] && [[ $(readlink "${LAUNCHER}" 2>/dev/null || true) != "${APP}/navis" ]]; then
     confirm_foreign "${LAUNCHER} exists and does not point at this install. Replace it?"
@@ -310,35 +524,66 @@ check_existing() {
   confirm "Install Navis ${VERSION} into ${APP}?" || die "aborted; nothing was changed"
 }
 
+# An interrupted run of an older installer (navis.old.*/app) or in-app updater
+# (navis.backup, or navis/navis.backup) can hold the only copy of the library.
+restore_parked_app() { # the app folder itself is missing: put the parked one back
+  local d
+  for d in "${APP}".old.*/app "${APP}.backup"; do
+    if ! here "${APP}" && [[ ! -L ${d} ]] && is_bundle "${d}"; then mv -T -- "${d}" "${APP}"; fi
+  done
+  for d in "${APP}".old.*; do rmdir -- "${d}" 2>/dev/null || true; done
+}
+restore_parked_library() { # move a parked library back, unless Navis has another one by now
+  local d f
+  for d in "${APP}".old.*/app "${APP}.backup" "${APP}/navis.backup"; do
+    if [[ -L ${d} ]] || ! has_library "${d}"; then continue; fi
+    if here "${DATA}/${APP_ID}" || has_library "${APP}" || clashes "${d}"; then
+      echo "note: an interrupted update left another Navis library in ${d}; it was not changed" >&2
+      continue
+    fi
+    # The database goes last: until it is in place, a rerun repeats this.
+    while IFS= read -r -d '' f; do
+      here "${APP}/${f##*/}" || mv -T -- "${f}" "${APP}/${f##*/}"
+    done < <(find "${d}" -mindepth 1 -maxdepth 1 ! -name navis ! -name lib ! -name data ! -name navis.sqlite.sqlite -print0)
+    mv -T -- "${d}/navis.sqlite.sqlite" "${APP}/navis.sqlite.sqlite"
+    say "Restored your library, which an interrupted update had left in ${d}"
+  done
+}
+clashes() { # database side files on both sides must never be mixed
+  local f
+  for f in "$1"/navis.sqlite*; do if here "${APP}/${f##*/}"; then return 0; fi; done
+  return 1
+}
+
+# Everything that can fail happens here, before the first file of the app folder is replaced.
 unpack() {
-  local listing missing d
+  local listing missing new="${WORK}/new"
   listing="$(tar -tzf "${FILE}")" || die "cannot read the tarball"
   if grep -Eq '(^|/)\.\.(/|$)|^/' <<<"${listing}"; then die "the tarball contains unsafe paths"; fi
+  refuse_running changed
   mkdir -p "${DATA}"
-  # An interrupted earlier run can leave the previous install parked beside the app dir.
-  for d in "${APP}".old.*; do
-    if [[ -e ${d}/app && ! -e ${APP} && ! -L ${APP} ]]; then mv "${d}/app" "${APP}"; fi
-    rmdir "${d}" 2>/dev/null || true
-  done
-  # Unique sibling names: a user's own navis.new / navis.old must never be touched.
-  NEW="$(mktemp -d "${APP}.new.XXXXXX")"
-  OLDDIR="$(mktemp -d "${APP}.old.XXXXXX")"
-  chmod 755 "${NEW}"
-  tar -xzf "${FILE}" -C "${NEW}" --no-same-owner
-  [[ -f ${NEW}/navis && -x ${NEW}/navis && ! -L ${NEW}/navis && -d ${NEW}/lib && -f ${NEW}/data/${APP_ID}.desktop ]] \
+  restore_parked_app
+  if ! here "${APP}"; then mkdir -- "${APP}"; APP_CREATED=1; fi
+  claim || die "${PROBLEM}"
+  mkdir -- "${new}"
+  tar -xzf "${FILE}" -C "${new}" --no-same-owner || die "could not unpack the tarball; nothing was changed"
+  [[ -f ${new}/navis && -x ${new}/navis && ! -L ${new}/navis && -d ${new}/lib && -f ${new}/data/${APP_ID}.desktop ]] \
     || die "the tarball does not look like a Navis bundle"
-  missing="$(LD_LIBRARY_PATH="${NEW}/lib" ldd "${NEW}/navis" 2>&1 | grep 'not found' || true)"
+  missing="$(LD_LIBRARY_PATH="${new}/lib" ldd "${new}/navis" 2>&1 | grep 'not found' || true)"
   if [[ -n ${missing} ]]; then
     printf '%s\n' "${missing}" >&2
     die "shared libraries are missing (listed above). Debian/Ubuntu: sudo apt install libgtk-3-0 libsecret-1-0 libpulse0 libasound2 (libasound2t64 on newer releases). Fedora: sudo dnf install gtk3 libsecret pulseaudio-libs alsa-lib"
   fi
+  stage || die "${PROBLEM}; nothing was changed"
 }
 
-# State flips only after each move succeeds, so cleanup() can tell what to undo.
 swap_in() {
-  if [[ -e ${APP} || -L ${APP} ]]; then mv "${APP}" "${OLDDIR}/app"; fi
-  mv "${NEW}" "${APP}"
-  NEW=''; NEW_IN_PLACE=1
+  refuse_running changed
+  # With a trap bash lets a running mv finish first, so cleanup() never races it.
+  trap 'exit 130' INT TERM HUP
+  plan
+  SWAPPED=1
+  swap || die "${PROBLEM}"
 }
 
 track() { # PATH: record for the manifest; remember it for cleanup if it is new
@@ -346,12 +591,32 @@ track() { # PATH: record for the manifest; remember it for cleanup if it is new
   if [[ ! -e $1 && ! -L $1 ]]; then FRESH+=("$1"); fi
 }
 
+icons() { names "${WORK}/new.list" | LC_ALL=C grep -az '^data/icons/hicolor/' || true; }
+write_manifest() {
+  {
+    echo "# Written by the Navis installer; --uninstall removes the paths below, and in the app folder only the program."
+    echo "version ${VERSION}"
+    printf 'path %s\n' "${CREATED[@]}"
+  } > "${MANIFEST}.tmp"
+  mv "${MANIFEST}.tmp" "${MANIFEST}"
+}
+# Note what integrate() will create. The manifest is there before the first change, so
+# that a killed run can be repeated or uninstalled.
+plan() {
+  local f
+  track "${LAUNCHER}"
+  track "${DESKTOP}"
+  while IFS= read -r -d '' f; do track "${DATA}/${f#data/}"; done < <(icons)
+  CREATED+=("${APP}")
+  if [[ ! -f ${RECORD} ]]; then FRESH+=("${MANIFEST}"); write_manifest; fi
+  if [[ ${RECORD} == "${OLD_MANIFEST}" ]]; then mv -T -- "${OLD_MANIFEST}" "${MANIFEST}"; fi
+}
+
 integrate() {
   local exec_quoted line f rel staged
   mkdir -p "$(dirname "${LAUNCHER}")" "${DATA}/applications"
-  # A symlink, not a wrapper: the in-app updater replaces the directory that
+  # A symlink, not a wrapper: the in-app updater works in the directory that
   # holds the resolved executable, which must be the app dir.
-  track "${LAUNCHER}"
   ln -sfn "${APP}/navis" "${LAUNCHER}"
   # GLib 2.88+ refuses a desktop file whose Exec is not an absolute path or found in PATH.
   exec_quoted="$(desktop_exec_quote "${APP}/navis")"
@@ -366,32 +631,27 @@ integrate() {
     esac
   done < "${APP}/data/${APP_ID}.desktop" > "${staged}"
   chmod 644 "${staged}"
-  track "${DESKTOP}"
   mv -f "${staged}" "${DESKTOP}"
   while IFS= read -r -d '' f; do
-    rel="${f#"${APP}/data/icons/hicolor/"}"
-    track "${DATA}/icons/hicolor/${rel}"
-    install -Dm644 "${f}" "${DATA}/icons/hicolor/${rel}"
-  done < <(find "${APP}/data/icons/hicolor" -type f -print0 2>/dev/null)
-  CREATED+=("${APP}")
-  {
-    echo "# Written by the Navis installer; --uninstall removes exactly the paths below."
-    echo "version ${VERSION}"
-    printf 'path %s\n' "${CREATED[@]}"
-  } > "${MANIFEST}.tmp"
-  mv "${MANIFEST}.tmp" "${MANIFEST}"
-  COMMITTED=1; NEW_IN_PLACE=0
-  # Past the commit point, removing the parked copy is best-effort: a read-only
-  # subdir or a signal here must never bring the old install back.
-  chmod -R u+w "${OLDDIR}" 2>/dev/null || true
-  rm -rf "${OLDDIR}" || echo "warning: could not remove the previous copy at ${OLDDIR}; it is safe to delete" >&2
-  OLDDIR=''
+    rel="${f#data/icons/hicolor/}"
+    install -Dm644 "${APP}/${f}" "${DATA}/icons/hicolor/${rel}"
+  done < <(icons)
+  write_manifest
+  COMMITTED=1
+  rm -f -- "${OLD_MANIFEST}"   # a saved older script may have been run in between
+  restore_parked_library
+  # Without this folder Navis would keep its library in the app folder. When the
+  # library already is there, creating it would make Navis open an empty one.
+  if ! here "${DATA}/${APP_ID}" && only_program; then mkdir -- "${DATA}/${APP_ID}"; fi
+  drop_work || echo "warning: could not remove the previous copy at ${WORK}; it is safe to delete" >&2
+  OURS=0
   refresh_caches
 }
 
 install_main() {
   need_tools
   check_platform
+  refuse_running changed
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/navis-install.XXXXXX")"
   fetch_release
   check_existing
@@ -399,6 +659,7 @@ install_main() {
   swap_in
   integrate
   say "Navis ${VERSION} is installed in ${APP}"
+  if [[ ! -e ${DATA}/${APP_ID} ]] && has_library "${APP}"; then echo "note: your Navis library and downloads are in ${APP} too; do not delete that folder by hand." >&2; fi
   case ":${PATH}:" in
     *":${HOME}/.local/bin:"*) ;;
     *) echo "note: ${HOME}/.local/bin is not on your PATH; start Navis from the app menu or add it to PATH." >&2 ;;
