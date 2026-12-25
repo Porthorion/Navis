@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/compact_collection_header.dart';
+import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
@@ -807,8 +808,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   Future<void> _removeTrack(
     String songId,
-    ({int occurrence, int copies}) at,
-  ) async {
+    ({int occurrence, int copies}) at, {
+    bool dropUnavailable = false,
+  }) async {
     final playlist = _editable;
     if (playlist == null) return;
     final l10n = AppLocalizations.of(context)!;
@@ -820,7 +822,15 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             songId: songId,
             occurrence: at.occurrence,
             copies: at.copies,
+            dropUnavailable: dropUnavailable,
           );
+    } on PlaylistUnavailableSongsException catch (error) {
+      if (!mounted ||
+          !await confirmRemoveUnavailableSongs(context, error.count) ||
+          !mounted) {
+        return;
+      }
+      await _removeTrack(songId, at, dropUnavailable: true);
     } on Object {
       if (!mounted) return;
       showAppNotice(
@@ -837,8 +847,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     PlaylistsTableData playlist,
     List<SongsTableData> songs,
     int oldIndex,
-    int newIndex,
-  ) async {
+    int newIndex, {
+    bool dropUnavailable = false,
+  }) async {
     try {
       await ref
           .read(playlistActionsProvider)
@@ -847,7 +858,21 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             songs.map((song) => song.id).toList(growable: false),
             oldIndex,
             newIndex,
+            dropUnavailable: dropUnavailable,
           );
+    } on PlaylistUnavailableSongsException catch (error) {
+      if (!mounted ||
+          !await confirmRemoveUnavailableSongs(context, error.count) ||
+          !mounted) {
+        return;
+      }
+      await _reorderTrack(
+        playlist,
+        songs,
+        oldIndex,
+        newIndex,
+        dropUnavailable: true,
+      );
     } on Object {
       if (!mounted) return;
       showAppNotice(

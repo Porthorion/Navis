@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_context_menu.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
@@ -208,7 +209,19 @@ Future<void> _editPlaylist(
     // The upload continues after the page is gone; every UI use is guarded.
     // ignore: use_build_context_synchronously
     await _runPlaylistAction(context, () async {
-      final result = await actions.uploadToServer(playlist.id);
+      PlaylistUploadResult result;
+      try {
+        result = await actions.uploadToServer(playlist.id);
+      } on PlaylistUnavailableSongsException catch (error) {
+        if (!context.mounted ||
+            !await confirmRemoveUnavailableSongs(context, error.count)) {
+          return;
+        }
+        result = await actions.uploadToServer(
+          playlist.id,
+          dropUnavailable: true,
+        );
+      }
       if (!context.mounted) return;
       final messages = [
         if (result.deviceCopyKept) l10n.playlistsChangedWhileSaving,

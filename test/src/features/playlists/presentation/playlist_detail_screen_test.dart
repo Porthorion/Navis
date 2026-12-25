@@ -884,6 +884,7 @@ void main() {
           songId: any(named: 'songId'),
           occurrence: any(named: 'occurrence'),
           copies: any(named: 'copies'),
+          dropUnavailable: any(named: 'dropUnavailable'),
         ),
       ).thenAnswer((_) async {});
       final notices = await _pumpEditableDetail(
@@ -904,6 +905,7 @@ void main() {
           songId: 'playlist-2',
           occurrence: 0,
           copies: 1,
+          dropUnavailable: any(named: 'dropUnavailable'),
         ),
       ).called(1);
       // The row disappearing is the confirmation: no toast.
@@ -915,6 +917,7 @@ void main() {
           songId: any(named: 'songId'),
           occurrence: any(named: 'occurrence'),
           copies: any(named: 'copies'),
+          dropUnavailable: any(named: 'dropUnavailable'),
         ),
       ).thenThrow(StateError('boom'));
       await tester.longPress(find.text('First song'));
@@ -924,12 +927,59 @@ void main() {
       expect(notices.notice?.message, 'Failed to remove track');
     });
 
+    testWidgets('removal asks before dropping unavailable songs', (
+      tester,
+    ) async {
+      final actions = _MockPlaylistActions();
+      final dropped = <bool>[];
+      when(
+        () => actions.removeAt(
+          any(),
+          songId: any(named: 'songId'),
+          occurrence: any(named: 'occurrence'),
+          copies: any(named: 'copies'),
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
+      ).thenAnswer((call) async {
+        final drop = call.namedArguments[#dropUnavailable] as bool;
+        dropped.add(drop);
+        if (!drop) throw const PlaylistUnavailableSongsException(2);
+      });
+      final notices = await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'navis',
+        actions: actions,
+      );
+
+      for (final answer in ['Cancel', 'Remove and Save']) {
+        await tester.longPress(find.text('Second song'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove from Playlist'));
+        await tester.pumpAndSettle();
+        expect(find.text('Songs Are Unavailable'), findsOneWidget);
+        expect(find.textContaining('2 songs in this playlist'), findsOneWidget);
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+      }
+
+      expect(dropped, [false, false, true]);
+      expect(notices.notice, isNull);
+    });
+
     testWidgets('a failed reorder shows the reorder failure notice', (
       tester,
     ) async {
       final actions = _MockPlaylistActions();
-      when(() => actions.reorder(any(), any(), any(), any()))
-          .thenThrow(StateError('boom'));
+      when(
+        () => actions.reorder(
+          any(),
+          any(),
+          any(),
+          any(),
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
+      ).thenThrow(StateError('boom'));
       final notices = await _pumpEditableDetail(
         tester,
         _playlist,
@@ -954,6 +1004,7 @@ void main() {
           <String>['playlist-1', 'playlist-2'],
           0,
           any(),
+          dropUnavailable: any(named: 'dropUnavailable'),
         ),
       ).called(1);
       expect(notices.notice?.message, 'Failed to reorder tracks');
@@ -965,8 +1016,15 @@ void main() {
       tester,
     ) async {
       final actions = _MockPlaylistActions();
-      when(() => actions.reorder(any(), any(), any(), any()))
-          .thenAnswer((_) async {});
+      when(
+        () => actions.reorder(
+          any(),
+          any(),
+          any(),
+          any(),
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
+      ).thenAnswer((_) async {});
       await _pumpEditableDetail(
         tester,
         _playlist,
@@ -990,9 +1048,59 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(
-        () =>
-            actions.reorder(any(), <String>['playlist-1', 'playlist-2'], 0, 1),
+        () => actions.reorder(
+          any(),
+          <String>['playlist-1', 'playlist-2'],
+          0,
+          1,
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
       ).called(1);
+    });
+
+    testWidgets('reorder asks before dropping unavailable songs', (
+      tester,
+    ) async {
+      final actions = _MockPlaylistActions();
+      final dropped = <bool>[];
+      when(
+        () => actions.reorder(
+          any(),
+          any(),
+          any(),
+          any(),
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
+      ).thenAnswer((call) async {
+        final drop = call.namedArguments[#dropUnavailable] as bool;
+        dropped.add(drop);
+        if (!drop) throw const PlaylistUnavailableSongsException(1);
+      });
+      await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'navis',
+        actions: actions,
+        desktop: true,
+      );
+
+      for (final answer in ['Cancel', 'Remove and Save']) {
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byIcon(Icons.drag_handle).first),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        for (var i = 0; i < 8; i++) {
+          await gesture.moveBy(const Offset(0, 20));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('1 song in this playlist'), findsOneWidget);
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+      }
+
+      expect(dropped, [false, false, true]);
     });
 
     testWidgets('read-only playlists show no handle', (tester) async {

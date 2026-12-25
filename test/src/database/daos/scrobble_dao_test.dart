@@ -129,10 +129,22 @@ void main() {
         lastError: 'timeout',
       );
 
+      // A play that was not sent yet never expires.
+      await database.scrobbleDao.enqueue(
+        songId: 'song-2',
+        provider: 'subsonic',
+        submission: true,
+        sessionKey: 'old-play',
+        createdAt: now.subtract(const Duration(days: 30)),
+        nextAttemptAt: now.add(const Duration(minutes: 5)),
+        expiresAt: now.subtract(const Duration(days: 23)),
+      );
+
       await database.scrobbleDao.pruneExpired(now);
 
       final after = await database.select(database.scrobbleQueueTable).get();
-      expect(after.length, 1);
+      expect(after.map((row) => row.sessionKey), ['retry-me', 'old-play']);
+      after.removeLast();
       expect(after.single.sessionKey, 'retry-me');
       expect(after.single.attempts, 3);
       expect(after.single.lastError, 'timeout');
