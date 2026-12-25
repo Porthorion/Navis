@@ -44,8 +44,16 @@ class SnapshotWriteGuard {
   Value<DateTime?> _star(String type, String id, Value<DateTime?> incoming) {
     final key = '$type:$id';
     if (_stars.contains(key)) return const Value.absent();
-    return _pending.containsKey(key) ? Value(_pending[key]) : incoming;
+    if (_pending.containsKey(key)) return Value(_pending[key]);
+    return _known(incoming);
   }
+
+  /// A field an answer leaves out says nothing (#1487): the starred list
+  /// removes likes, and a removed rating arrives as 0.
+  static Value<T?> _known<T>(Value<T?> incoming) =>
+      incoming.present && incoming.value == null
+      ? const Value.absent()
+      : incoming;
 
   ArtistsTableCompanion artist(ArtistsTableCompanion row) =>
       row.copyWith(starred: _star('artist', row.id.value, row.starred));
@@ -54,13 +62,13 @@ class SnapshotWriteGuard {
     starred: _star('album', row.id.value, row.starred),
     userRating: _ratings.contains('album:${row.id.value}')
         ? const Value.absent()
-        : row.userRating,
+        : _known(row.userRating),
   );
 
   SongsTableCompanion song(SongsTableCompanion row) => row.copyWith(
     starred: _star('song', row.id.value, row.starred),
     userRating: _ratings.contains('song:${row.id.value}')
         ? const Value.absent()
-        : row.userRating,
+        : _known(row.userRating),
   );
 }

@@ -45,6 +45,26 @@ Duration lyricsActiveLinePosition(LyricsList? lyrics, Duration position) {
   return Duration(milliseconds: lines[active].start ?? 0);
 }
 
+/// Whether [lyrics] have timed lines (the first structured set, as the
+/// display widget reads it).
+bool lyricsAreSynced(LyricsList? lyrics) =>
+    lyrics?.structuredLyrics.firstOrNull?.line.any(
+      (line) => line.start != null,
+    ) ??
+    false;
+
+/// The synced line active at [position], or null before the first line and
+/// for unsynced or missing lyrics. Built on [lyricsActiveLinePosition], so it
+/// picks the same line as the display widget.
+LyricLine? lyricsActiveLine(LyricsList? lyrics, Duration position) {
+  if (!lyricsAreSynced(lyrics)) return null;
+  final start = lyricsActiveLinePosition(lyrics, position);
+  if (start.isNegative) return null;
+  return lyrics!.structuredLyrics.first.line.firstWhere(
+    (line) => (line.start ?? 0) == start.inMilliseconds,
+  );
+}
+
 /// Contrast the active line and the other lines keep over the Artwork
 /// background (LY2): AA for text, and AA for large text for the faded rest.
 const double lyricsActiveMinContrast = kCaptionMinContrast;
@@ -121,6 +141,7 @@ class LyricsDisplayWidget extends StatefulWidget {
     this.instrumental = false,
     this.stageStyle,
     this.fadeEdges = false,
+    this.scrubbing = false,
     super.key,
   });
 
@@ -137,6 +158,10 @@ class LyricsDisplayWidget extends StatefulWidget {
   /// Fade the top and bottom [lyricsFadeShare] of the pane (the stage look
   /// always does), so a scrolling list does not cut its edge lines hard.
   final bool fadeEdges;
+
+  /// [currentPosition] is a seek drag's target: follow it over any manual
+  /// scroll, jumping so a fast drag never queues animations.
+  final bool scrubbing;
 
   @override
   State<LyricsDisplayWidget> createState() => _LyricsDisplayWidgetState();
@@ -179,9 +204,21 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
       _manualScrollActive = _panZoomActive = false;
       _currentLineIndex = null;
     }
-    if (widget.currentPosition != oldWidget.currentPosition ||
+    final scrubStarted = widget.scrubbing && !oldWidget.scrubbing;
+    if (widget.scrubbing != oldWidget.scrubbing) {
+      // A gesture that overlapped the drag must not leave the hold stuck on.
+      _manualScrollActive = _panZoomActive = false;
+    }
+    if (scrubStarted) {
+      _autoScrollReengageTimer?.cancel();
+      _autoScroll = true;
+      // No line matches this, so the current one is scrolled to again.
+      _currentLineIndex = -1;
+    }
+    if (scrubStarted ||
+        widget.currentPosition != oldWidget.currentPosition ||
         widget.lyrics != oldWidget.lyrics) {
-      _updateCurrentLine(animate: true);
+      _updateCurrentLine(animate: !widget.scrubbing);
     }
     if (widget.stageStyle?.followAlignment !=
         oldWidget.stageStyle?.followAlignment) {
@@ -231,8 +268,9 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
         _currentLineIndex = newIndex;
       });
       // Only scroll when the active line actually changes, not on every tick.
-      if (_autoScroll && newIndex != null) {
-        _scrollToLine(newIndex, animate: animate, from: from);
+      // Dragging back before the first line returns to the top.
+      if (_autoScroll && (newIndex != null || widget.scrubbing)) {
+        _scrollToLine(newIndex ?? 0, animate: animate, from: from);
       }
     }
   }
@@ -245,7 +283,7 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
         if (mounted &&
             _autoScroll &&
             revision == _scrollRevision &&
-            _currentLineIndex == index &&
+            (_currentLineIndex ?? 0) == index &&
             _itemScrollController.isAttached) {
           _scrollToLine(index, animate: false);
         }
@@ -283,6 +321,7 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
   }
 
   void _pauseFollowing({bool stopAnimation = true}) {
+    if (widget.scrubbing) return;
     _autoScrollReengageTimer?.cancel();
     _scrollRevision++;
     if (stopAnimation &&
@@ -320,9 +359,7 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
   }
 
   bool get _hasSyncedLyrics {
-    final structured = widget.lyrics.structuredLyrics;
-    if (structured.isEmpty) return false;
-    return structured.first.line.any((line) => line.start != null);
+    return lyricsAreSynced(widget.lyrics);
   }
 
   bool get _hasUnsyncedLyrics {

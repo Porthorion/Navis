@@ -59,7 +59,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
     super.didUpdateWidget(oldWidget);
     if (widget.playback.currentSongId != oldWidget.playback.currentSongId ||
         widget.playback.currentIndex != oldWidget.playback.currentIndex) {
-      _seekDrag.cancel();
+      _seekDrag.drop();
       _dragSliderValue = null;
     }
   }
@@ -499,6 +499,26 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                     positionMs)
                                 .clamp(0.0, sliderMax))
                           : 0.0;
+                      // The waveform paints inside the line's own height, and
+                      // only when the owner turned it on for this bar.
+                      final wave = ref.watch(
+                        waveformGateProvider.select((g) => g.showWaveform),
+                      );
+                      final waveSettings = ref.watch(
+                        appSettingsProvider.select(
+                          (s) => (
+                            on: s.asData?.value.waveformDesktopBar ?? false,
+                            style: s.asData?.value.waveformStyle ?? 'bars',
+                            handle: s.asData?.value.waveformShowHandle ?? false,
+                          ),
+                        ),
+                      );
+                      final showWave = wave && waveSettings.on;
+                      final peaks = showWave
+                          ? ref.watch(
+                              currentWaveformProvider.select((s) => s.peaks),
+                            )
+                          : null;
                       final bufferedValue = resolveBufferedSeekValue(
                         currentSongId: playback.currentSongId,
                         bufferState: bufferState,
@@ -530,57 +550,98 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                 data: SliderTheme.of(context).copyWith(
                                   padding: EdgeInsets.zero,
                                   trackHeight: sliderTrackHeight,
-                                  trackShape: resolveAheadTrackShape(
-                                    context,
-                                    currentSongId: playback.currentSongId,
-                                    bufferState: bufferState,
-                                    duration: duration,
-                                    max: sliderMax,
-                                  ),
-                                  thumbShape: RoundSliderThumbShape(
-                                    enabledThumbRadius: sliderThumbRadius,
-                                  ),
-                                  overlayShape: RoundSliderOverlayShape(
-                                    overlayRadius: sliderOverlayRadius,
-                                  ),
+                                  trackShape: showWave
+                                      ? WaveformTrackShape(
+                                          line:
+                                              resolveAheadTrackShape(
+                                                context,
+                                                currentSongId:
+                                                    playback.currentSongId,
+                                                bufferState: bufferState,
+                                                duration: duration,
+                                                max: sliderMax,
+                                              ) ??
+                                              const RoundedRectSliderTrackShape(),
+                                          peaks: peaks,
+                                          style: waveSettings.style,
+                                          bars: kWaveformBarsWide,
+                                          background: barColor,
+                                        )
+                                      : resolveAheadTrackShape(
+                                          context,
+                                          currentSongId: playback.currentSongId,
+                                          bufferState: bufferState,
+                                          duration: duration,
+                                          max: sliderMax,
+                                        ),
+                                  thumbShape: !showWave
+                                      ? RoundSliderThumbShape(
+                                          enabledThumbRadius: sliderThumbRadius,
+                                        )
+                                      : waveSettings.handle
+                                      ? PlayheadThumbShape(
+                                          height: sliderOverlayRadius * 2,
+                                          outline: colors.surface,
+                                        )
+                                      : SliderComponentShape.noThumb,
+                                  overlayShape: showWave
+                                      ? const RowHeightOverlayShape(
+                                          sliderOverlayRadius * 2,
+                                        )
+                                      : RoundSliderOverlayShape(
+                                          overlayRadius: sliderOverlayRadius,
+                                        ),
                                 ),
-                                child: NavisSlider(
-                                  sliderKey: const ValueKey(
-                                    'desktopPlayerSeekSlider',
-                                  ),
-                                  value: sliderValue,
-                                  secondaryTrackValue: bufferedValue,
-                                  secondaryActiveColor:
-                                      resolveBufferedSeekColor(context),
-                                  max: sliderMax,
-                                  onChangeStart: (value) {
-                                    setState(() {
-                                      _dragSliderValue = value;
-                                    });
-                                  },
-                                  onChanged: !castSeekOk
+                                child: ScrubBubbleAnchor(
+                                  songId: playback.currentSongId,
+                                  target: _dragSliderValue == null
                                       ? null
-                                      : (value) {
-                                          _seekDrag.changed(value);
-                                          setState(() {
-                                            _dragSliderValue = value;
-                                          });
-                                        },
-                                  onChangeEnd: (value) {
-                                    _seekDrag.finish();
-                                    setState(() {
-                                      _dragSliderValue = null;
-                                    });
-                                    unawaited(
-                                      ref
-                                          .read(audioHandlerProvider)
-                                          ?.seek(
-                                            Duration(
-                                              milliseconds: value.round(),
+                                      : Duration(
+                                          milliseconds: _dragSliderValue!
+                                              .round(),
+                                        ),
+                                  duration: duration,
+                                  child: NavisSlider(
+                                    sliderKey: const ValueKey(
+                                      'desktopPlayerSeekSlider',
+                                    ),
+                                    value: sliderValue,
+                                    secondaryTrackValue: bufferedValue,
+                                    secondaryActiveColor:
+                                        resolveBufferedSeekColor(context),
+                                    max: sliderMax,
+                                    onChangeStart: (value) {
+                                      _seekDrag.start();
+                                      setState(() {
+                                        _dragSliderValue = value;
+                                      });
+                                    },
+                                    onChanged: !castSeekOk
+                                        ? null
+                                        : (value) {
+                                            if (_seekDrag.dropped) return;
+                                            _seekDrag.changed(value);
+                                            setState(() {
+                                              _dragSliderValue = value;
+                                            });
+                                          },
+                                    onChangeEnd: (value) {
+                                      if (_seekDrag.dropped) return;
+                                      _seekDrag.finish();
+                                      setState(() {
+                                        _dragSliderValue = null;
+                                      });
+                                      unawaited(
+                                        ref
+                                            .read(audioHandlerProvider)
+                                            ?.seek(
+                                              Duration(
+                                                milliseconds: value.round(),
+                                              ),
                                             ),
-                                          ),
-                                    );
-                                  },
+                                      );
+                                    },
+                                  ),
                                 ),
                               )
                             : Align(

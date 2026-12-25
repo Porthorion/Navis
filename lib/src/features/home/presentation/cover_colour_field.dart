@@ -43,6 +43,9 @@ class CoverColourField {
   Color get bottomRowAverage =>
       _averageColors(colors.skip((kCoverColourGrid - 1) * kCoverColourGrid))!;
 
+  /// Average of the top row of the grid: the colour behind the status bar.
+  Color get topRowAverage => _averageColors(colors.take(kCoverColourGrid))!;
+
   /// Opaque average of usable cells, or null for an entirely transparent field.
   Color? get average => _averageColors(colors.where((color) => color.a > 0));
 

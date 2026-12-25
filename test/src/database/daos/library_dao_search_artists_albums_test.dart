@@ -103,4 +103,268 @@ void main() {
       expect(row.data['b'], isNull);
     },
   );
+
+  group('initials', () {
+    Future<List<String>> withInitials(String q, {int limit = 20}) async => [
+      for (final a in await database.libraryDao.searchArtistsLocal(
+        q,
+        limit: limit,
+        includeInitials: true,
+      ))
+        a.name,
+    ];
+
+    test('albums and songs of initials-matched artists come along', () async {
+      await artists(['Red Hot Chili Peppers', 'Other Band Name']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'al1',
+          name: 'Californication',
+          artistId: Value(rhcpId),
+          artistName: const Value('Red Hot Chili Peppers'),
+        ),
+        AlbumsTableCompanion.insert(
+          id: 'al2',
+          name: 'Elsewhere',
+          artistId: const Value('a1-Other Band Name'),
+          artistName: const Value('Other Band Name'),
+        ),
+      ]);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 's1',
+          title: 'Snow',
+          artistId: Value(rhcpId),
+          artistName: const Value('Red Hot Chili Peppers'),
+        ),
+        SongsTableCompanion.insert(
+          id: 's2',
+          title: 'Elsewhere Song',
+          artistId: const Value('a1-Other Band Name'),
+          artistName: const Value('Other Band Name'),
+        ),
+      ]);
+      final dao = database.libraryDao;
+      expect(
+        [
+          for (final a in await dao.searchAlbumsLocal(
+            'rhcp',
+            initialsArtistIds: [rhcpId],
+          ))
+            a.id,
+        ],
+        ['al1'],
+      );
+      expect(
+        [
+          for (final s in await dao.searchSongsLocal(
+            'rhcp',
+            initialsArtistIds: [rhcpId],
+          ))
+            s.id,
+        ],
+        ['s1'],
+      );
+      // Off without artist ids.
+      expect(await dao.searchAlbumsLocal('rhcp'), isEmpty);
+      // (Songs also match fuzzily on the artist name; no duplicates.)
+      expect(
+        [
+          for (final s in await dao.searchSongsLocal(
+            'rhcp',
+            initialsArtistIds: [rhcpId],
+          ))
+            s.id,
+        ].toSet().length,
+        1,
+      );
+    });
+
+    test('initials songs: most played first, total within the limit', () async {
+      await artists(['Red Hot Chili Peppers']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      await database.libraryDao.upsertSongs([
+        for (var i = 0; i < 12; i++)
+          SongsTableCompanion.insert(
+            id: 's$i',
+            title: 'Song ${String.fromCharCode(97 + i)}',
+            artistId: const Value(rhcpId),
+            artistName: const Value('Red Hot Chili Peppers'),
+            playCount: Value(i == 11 ? 500 : null),
+          ),
+      ]);
+      final rows = await database.libraryDao.searchSongsLocal(
+        'rhcp',
+        limit: 4,
+        initialsArtistIds: [rhcpId],
+      );
+      expect(rows.length, lessThanOrEqualTo(4));
+      expect([for (final r in rows) r.id], contains('s11'));
+    });
+
+    test('a cut name match that is a top initials song is kept', () async {
+      await artists(['Red Hot Chili Peppers', 'Other Band Name']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      await database.libraryDao.upsertSongs([
+        for (var i = 0; i < 6; i++)
+          SongsTableCompanion.insert(
+            id: 'n$i',
+            title: 'rhcp song $i',
+            artistId: const Value('a1-Other Band Name'),
+            artistName: const Value('Other Band Name'),
+          ),
+        for (var i = 0; i < 6; i++)
+          SongsTableCompanion.insert(
+            id: 'y$i',
+            title: 'Track $i',
+            artistId: const Value(rhcpId),
+            artistName: const Value('Red Hot Chili Peppers'),
+            playCount: Value(100 - i),
+          ),
+      ]);
+      final ids = [
+        for (final s in await database.libraryDao.searchSongsLocal(
+          'rhcp',
+          limit: 7,
+          initialsArtistIds: [rhcpId],
+        ))
+          s.id,
+      ];
+      expect(ids.length, 7);
+      expect(ids.toSet().length, 7);
+      expect(ids, contains('y0'));
+    });
+
+    test('initials songs skip unsearchable provisional rows', () async {
+      await artists(['Red Hot Chili Peppers']);
+      const rhcpId = 'a0-Red Hot Chili Peppers';
+      // upsertSongs stores server rows as non-provisional: insert directly.
+      await database
+          .into(database.songsTable)
+          .insert(
+            SongsTableCompanion.insert(
+              id: 'prov',
+              title: 'Ghost',
+              artistId: const Value(rhcpId),
+              artistName: const Value('Red Hot Chili Peppers'),
+              isProvisional: const Value(true),
+              catalogAvailability: const Value('pendingRebuild'),
+            ),
+          );
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'real',
+          title: 'Snow',
+          artistId: const Value(rhcpId),
+          artistName: const Value('Red Hot Chili Peppers'),
+        ),
+      ]);
+      final ids = [
+        for (final s in await database.libraryDao.searchSongsLocal(
+          'rhcp',
+          initialsArtistIds: [rhcpId],
+        ))
+          s.id,
+      ];
+      expect(ids, isNot(contains('prov')));
+      expect(ids, contains('real'));
+    });
+
+    test('finds an artist by its initials, below name matches', () async {
+      await artists([
+        'Cigarettes After Sex',
+        'Cascada',
+        'Cas',
+        'Other Band Name',
+        'Red Hot Chili Peppers',
+        "Guns N' Roses",
+      ]);
+      expect(await withInitials('cas'), [
+        'Cas',
+        'Cascada',
+        'Cigarettes After Sex',
+      ]);
+      expect(await withInitials('RHCP'), ['Red Hot Chili Peppers']);
+      expect(await withInitials('gnr'), ["Guns N' Roses"]);
+    });
+
+    test('off by default and under three characters', () async {
+      await artists(['Cigarettes After Sex', 'Alice Cooper']);
+      expect(await artistNames('cas'), isEmpty);
+      expect(await withInitials('ac'), isEmpty);
+    });
+
+    test('initials survive a full name-match limit', () async {
+      await artists([
+        for (var i = 0; i < 30; i++) 'Cas $i',
+        'Cigarettes After Sex',
+      ]);
+      expect(
+        await withInitials('cas', limit: 5),
+        contains('Cigarettes After Sex'),
+      );
+    });
+
+    test('no duplicate when the name also matches', () async {
+      await artists(['Cas Ann Sam']);
+      expect(await withInitials('cas'), ['Cas Ann Sam']);
+    });
+
+    test('non-Latin names do not crash or match', () async {
+      await artists(['أم كلثوم', '東京 事変 好き', 'Plain']);
+      expect(await withInitials('abc'), isEmpty);
+      expect(await withInitials('東京事'), isEmpty);
+    });
+
+    test('a common short word gives no false top result', () async {
+      await artists([
+        'The Who',
+        'Tom Hanks Orchestra',
+        'Alice Lee Lane',
+        'Nine Elf Workers',
+        'Yellow Orange Umbrella',
+        'Ann Nora Dee',
+      ]);
+      expect((await withInitials('the')).first, 'The Who');
+      expect(await withInitials('and'), isEmpty);
+      for (final q in ['all', 'new', 'you', 'the']) {
+        // Only real name matches; no initials guess ("Tom Hanks Orchestra").
+        expect(await withInitials(q), isNot(contains('Tom Hanks Orchestra')));
+      }
+      expect(await withInitials('all'), isNot(contains('Alice Lee Lane')));
+      expect(await withInitials('new'), isNot(contains('Nine Elf Workers')));
+      expect(
+        await withInitials('you'),
+        isNot(contains('Yellow Orange Umbrella')),
+      );
+    });
+
+    test('fan abbreviations with the, and, apostrophes, digits', () async {
+      await artists([
+        'Rage Against the Machine',
+        'Of Monsters and Men',
+        "Sam's Town Band",
+        '5 Seconds of Summer',
+        'Twenty One Pilots',
+      ]);
+      expect(await withInitials('ratm'), ['Rage Against the Machine']);
+      expect(await withInitials('omam'), ['Of Monsters and Men']);
+      expect(await withInitials('omm'), ['Of Monsters and Men']);
+      expect(await withInitials('stb'), ["Sam's Town Band"]);
+      expect(await withInitials('5sos'), ['5 Seconds of Summer']);
+      expect(await withInitials('top'), ['Twenty One Pilots']);
+    });
+
+    test('names starting with punctuation or an article match', () async {
+      await artists([
+        '(G)I-DLE Group',
+        'The Red Hot Chili Peppers',
+        'Jay-Z Big',
+      ]);
+      expect(await withInitials('gidg'), ['(G)I-DLE Group']);
+      expect(await withInitials('rhcp'), ['The Red Hot Chili Peppers']);
+      expect(await withInitials('jzb'), ['Jay-Z Big']);
+    });
+  });
 }

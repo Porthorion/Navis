@@ -107,8 +107,8 @@ class NetworkUsageMeter {
     unawaited(flush());
   }
 
-  Future<void> pruneOld() {
-    return _dao.pruneOlderThan(_now().subtract(retention));
+  Future<void> pruneOld() async {
+    await _dao.pruneOlderThan(_now().subtract(retention));
   }
 
   Future<void> clearAll() async {
@@ -141,6 +141,7 @@ NetworkUsageCategory networkUsageCategoryForSubsonicPath(String path) {
     case '/rest/getRandomSongs.view':
     case '/rest/getSimilarSongs.view':
     case '/rest/getSimilarSongs2.view':
+    case '/rest/getSonicSimilarTracks.view':
       return NetworkUsageCategory.recommendations;
     default:
       return NetworkUsageCategory.otherApi;

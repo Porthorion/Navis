@@ -126,8 +126,9 @@ class HeldDeletionConfirmation {
   final int generation;
   final int count;
 
-  /// Pins the exact removal set the dialog showed: a re-hold of another set
-  /// of the same size at the same generation does not match it.
+  /// Pins the removal set the dialog showed: a re-hold of another set of the
+  /// same size at the same generation does not match it. Applies that set, or
+  /// what is left of it once items are found again.
   final String fingerprint;
 }
 

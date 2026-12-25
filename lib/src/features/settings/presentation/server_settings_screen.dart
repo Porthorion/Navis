@@ -33,6 +33,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class ServerSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -67,6 +68,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(

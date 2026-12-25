@@ -8,10 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
+import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -23,10 +25,13 @@ import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../../helpers/queue_replace_spy.dart';
+import '../../../helpers/song_mix_overrides.dart';
 import '../../../helpers/dock_inset_probe.dart';
 import '../../../helpers/test_database.dart';
 import '../../../helpers/reachability_fakes.dart';
@@ -224,6 +229,8 @@ void main() {
       WidgetTester tester,
       List<SearchTopResult> topResults, {
       Size? size,
+      SearchResultType? filter,
+      List<Override> overrides = const <Override>[],
     }) async {
       if (size != null) {
         tester.view.physicalSize = size;
@@ -235,13 +242,19 @@ void main() {
         database,
         api: _FakeSearchApiClient((_) async => const SearchResult3()),
         overrides: <Override>[
+          ...overrides,
           debouncedSearchProvider.overrideWith(
             (ref) => Stream<SearchResultsState?>.value(
               SearchResultsState(
-                result: const SearchResult3(
-                  artists: <Artist>[Artist(id: 'ar', name: 'Adele')],
-                  albums: <Album>[Album(id: 'al', name: '25', artist: 'Adele')],
-                  songs: songs,
+                // A type filter leaves only that type, as the real search does.
+                result: SearchResult3(
+                  artists: const <Artist>[Artist(id: 'ar', name: 'Adele')],
+                  albums: filter != null
+                      ? const <Album>[]
+                      : const <Album>[
+                          Album(id: 'al', name: '25', artist: 'Adele'),
+                        ],
+                  songs: filter != null ? const <Song>[] : songs,
                 ),
                 isWaitingForApi: false,
                 isLocalOnly: false,
@@ -256,10 +269,72 @@ void main() {
         container.dispose();
         await database.close();
       });
+      if (filter != null) {
+        container.read(searchFilterProvider.notifier).select(filter);
+      }
       await _pumpSearchScreen(tester, container);
       await _enterSearchQuery(tester, 'adele');
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    Finder heading(String title) =>
+        find.widgetWithText(NavisSectionHeader, title);
+
+    testWidgets('a tapped song row starts a mix from itself (#1035)', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      final log = <String>[];
+      await pumpWith(
+        tester,
+        const <SearchTopResult>[],
+        size: const Size(390, 2400),
+        overrides: <Override>[
+          ...songMixOverrides(log, 's1'),
+          queueProvider.overrideWith(QueueReplaceSpy.new),
+        ],
+      );
+      await tester.tap(find.text('Hello'));
+      await tester.pumpAndSettle();
+      expect(log, <String>['sameVibes:s1:true']);
+    });
+
+    for (final (name, size) in <(String, Size)>[
+      ('phone', const Size(390, 2400)),
+      ('desktop', const Size(1400, 1200)),
+    ]) {
+      testWidgets('a type filter drops its section heading on $name', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pumpWith(
+          tester,
+          <SearchTopResult>[
+            const TopArtistResult(Artist(id: 'ar', name: 'Adele')),
+          ],
+          size: size,
+          filter: SearchResultType.artists,
+        );
+
+        expect(heading('Top Results'), findsOneWidget);
+        expect(heading('Artists'), findsNothing);
+        expect(find.text('Adele'), findsWidgets);
+      });
+
+      testWidgets('All keeps the type section headings on $name', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pumpWith(tester, <SearchTopResult>[
+          const TopArtistResult(Artist(id: 'ar', name: 'Adele')),
+        ], size: size);
+
+        expect(heading('Top Results'), findsOneWidget);
+        expect(heading('Artists'), findsOneWidget);
+        expect(heading('Albums'), findsOneWidget);
+        expect(heading('Songs'), findsOneWidget);
+      });
     }
 
     testWidgets('are hidden when nothing matched', (tester) async {
@@ -417,6 +492,54 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('song rows mark permanent downloads like the Library list', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+
+      final database = createTestDatabase();
+      final container = _createContainerWithDatabase(
+        database,
+        api: _FakeSearchApiClient(
+          (_) async => const SearchResult3(
+            songs: <Song>[
+              Song(id: 'dl-song', title: 'Downloaded Search Song'),
+              Song(id: 'plain-song', title: 'Plain Search Song'),
+              Song(id: 'cached-song', title: 'Cached Search Song'),
+            ],
+          ),
+        ),
+        overrides: <Override>[
+          songDownloadStateProvider.overrideWith(
+            (ref, songId) => switch (songId) {
+              'dl-song' => const SongDownloadState(
+                status: SongDownloadStatus.downloaded,
+              ),
+              'cached-song' => const SongDownloadState(
+                status: SongDownloadStatus.cached,
+              ),
+              _ => SongDownloadState.none,
+            },
+          ),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      await _pumpSearchScreen(tester, container);
+      await _enterSearchQuery(tester, 'Search');
+      await _pumpUntilFound(tester, find.text('Downloaded Search Song'));
+
+      // Only the permanent download is marked; a rolling-cached song is not.
+      expect(find.byType(SongDownloadStatusGlyph), findsNWidgets(3));
+      expect(find.byIcon(Icons.download_for_offline), findsOneWidget);
     });
 
     testWidgets('badges only external artist album and song results', (

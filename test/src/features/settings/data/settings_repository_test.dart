@@ -1,11 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/integrations/domain/update_source.dart';
@@ -28,6 +30,49 @@ void main() {
 
     tearDown(() async {
       await database.close();
+    });
+
+    test('muted notices default to Download Complete and round-trip', () async {
+      final initial = await repository.getSettings();
+      expect(initial.mutedNotices, {AppNoticeCategory.downloadComplete});
+      await repository.setNoticeMuted(
+        AppNoticeCategory.backOnline,
+        muted: true,
+      );
+      await repository.setNoticeMuted(
+        AppNoticeCategory.lookApplied,
+        muted: true,
+      );
+      await repository.setNoticeMuted(
+        AppNoticeCategory.downloadComplete,
+        muted: false,
+      );
+      expect((await repository.getSettings()).mutedNotices, {
+        AppNoticeCategory.backOnline,
+        AppNoticeCategory.lookApplied,
+      });
+      await Future.wait([
+        repository.setNoticeMuted(AppNoticeCategory.backOnline, muted: false),
+        repository.setNoticeMuted(AppNoticeCategory.lookApplied, muted: false),
+      ]);
+      expect((await repository.getSettings()).mutedNotices, isEmpty);
+      // Concurrent switches from the same starting state both survive.
+      await Future.wait([
+        repository.setNoticeMuted(AppNoticeCategory.backOnline, muted: true),
+        repository.setNoticeMuted(AppNoticeCategory.castingTips, muted: true),
+      ]);
+      expect((await repository.getSettings()).mutedNotices, {
+        AppNoticeCategory.backOnline,
+        AppNoticeCategory.castingTips,
+      });
+      // Names only a newer or older build knows are ignored.
+      await database.appSettingsDao.updateMutedNotices(
+        'backOnline,fromTheFuture,,castingTips',
+      );
+      expect((await repository.getSettings()).mutedNotices, {
+        AppNoticeCategory.backOnline,
+        AppNoticeCategory.castingTips,
+      });
     });
 
     test(
@@ -68,23 +113,109 @@ void main() {
         expect(AppSettingsModel.miniPlayerProgressStyles.first, 'ring');
         expect(AppSettingsModel.desktopSidePanelTabs.first, 'queue');
         final dao = database.appSettingsDao;
-        await dao.updateNowPlayingLayout('justTheMusic');
-        await dao.updateMiniPlayerStyle('docked');
+        await dao.updateNowPlayingLayout('classic');
+        await dao.updateMiniPlayerStyle('compact');
         await dao.updateMiniPlayerProgress('coverRing');
         await dao.updateMiniPlayerArtShape('circle');
         await dao.updateDesktopSidePanel(open: true, tab: 'info');
         final stored = await repository.getSettings();
-        expect(stored.nowPlayingLayout, 'justTheMusic');
-        expect(stored.miniPlayerStyle, 'docked');
+        expect(stored.nowPlayingLayout, 'classic');
+        expect(stored.miniPlayerStyle, 'compact');
         expect(stored.miniPlayerProgress, 'coverRing');
         expect(stored.miniPlayerArtShape, 'circle');
         expect(stored.desktopSidePanelOpen, isTrue);
         expect(stored.desktopSidePanelTab, 'info');
-        // Compact is a switch on either placement: both keys read back.
-        for (final key in ['dockedCompact', 'compact']) {
+        // Docked is a choice again; the retired Docked Compact reads as
+        // Compact; unknown keys as the default.
+        for (final (key, read) in [
+          ('docked', 'docked'),
+          ('dockedCompact', 'compact'),
+          ('compact', 'compact'),
+          ('floating', 'floating'),
+          ('somethingNew', 'floating'),
+        ]) {
+          expect(AppSettingsModel.miniPlayerStyleFromStored(key), read);
           await dao.updateMiniPlayerStyle(key);
-          expect((await repository.getSettings()).miniPlayerStyle, key);
+          expect((await repository.getSettings()).miniPlayerStyle, read);
         }
+        // Nav bar style: stored, read back, unknown reads as Floating.
+        expect(initial.navBarStyle, 'floating');
+        expect(initial.navHideOnScroll, isFalse);
+        expect(AppSettingsModel.navBarStyles.first, 'floating');
+        await dao.updateNavBarStyle('docked');
+        await dao.updateNavHideOnScroll(true);
+        final nav = await repository.getSettings();
+        expect(nav.navBarStyle, 'docked');
+        expect(nav.navHideOnScroll, isTrue);
+        await dao.updateNavBarStyle('hexagon');
+        expect((await repository.getSettings()).navBarStyle, 'floating');
+        // Player separation: stored, read back, unknown reads as None.
+        expect(initial.playerSeparation, 'none');
+        expect(AppSettingsModel.playerSeparations, [
+          'none',
+          'divider',
+          'plate',
+        ]);
+        await dao.updatePlayerSeparation('plate');
+        expect((await repository.getSettings()).playerSeparation, 'plate');
+        await dao.updatePlayerSeparation('glow');
+        expect((await repository.getSettings()).playerSeparation, 'none');
+        // Nav bar labels: stored, read back, unknown reads as labels.
+        expect(initial.floatingNavLabels, 'labels');
+        expect(AppSettingsModel.floatingNavLabelModes, [
+          'labels',
+          'icons',
+          'classic',
+        ]);
+        await dao.updateFloatingNavLabels('classic');
+        expect((await repository.getSettings()).floatingNavLabels, 'classic');
+        await dao.updateFloatingNavLabels('icons');
+        expect((await repository.getSettings()).floatingNavLabels, 'icons');
+        await dao.updateFloatingNavLabels('words');
+        expect((await repository.getSettings()).floatingNavLabels, 'labels');
+        // Lyric line while seeking (#1422): on by default, saved with the row.
+        expect(nav.lyricWhileSeeking, isTrue);
+        await repository.saveSettings(nav.copyWith(lyricWhileSeeking: false));
+        expect((await repository.getSettings()).lyricWhileSeeking, isFalse);
+        await repository.saveSettings(nav.copyWith(lyricWhileSeeking: true));
+        expect((await repository.getSettings()).lyricWhileSeeking, isTrue);
+        expect(nav.lyricFollowSeeking, isTrue);
+        await repository.saveSettings(nav.copyWith(lyricFollowSeeking: false));
+        expect((await repository.getSettings()).lyricFollowSeeking, isFalse);
+        await repository.saveSettings(nav.copyWith(lyricFollowSeeking: true));
+        expect((await repository.getSettings()).lyricFollowSeeking, isTrue);
+        expect(nav.largeSeekTime, isTrue);
+        await repository.saveSettings(nav.copyWith(largeSeekTime: false));
+        expect((await repository.getSettings()).largeSeekTime, isFalse);
+        expect(nav.androidAutoLayout, isNull);
+        // Waveform seek bar: defaults, stored, unknown keys read as defaults.
+        expect(nav.waveformSeekBar, 'always');
+        expect(nav.waveformStyle, 'bars');
+        expect(nav.waveformShowHandle, isFalse);
+        expect(nav.waveformDesktopBar, isFalse);
+        expect(AppSettingsModel.waveformSeekBarModes, ['always', 'off']);
+        expect(AppSettingsModel.waveformStyles, ['bars', 'mirrored', 'smooth']);
+        await dao.updateWaveformSeekBar('off');
+        await dao.updateWaveformStyle('smooth');
+        await dao.updateWaveformShowHandle(enabled: true);
+        await dao.updateWaveformDesktopBar(enabled: true);
+        final waveform = await repository.getSettings();
+        expect(waveform.waveformSeekBar, 'off');
+        expect(waveform.waveformStyle, 'smooth');
+        expect(waveform.waveformShowHandle, isTrue);
+        expect(waveform.waveformDesktopBar, isTrue);
+        await database.customStatement(
+          "UPDATE app_settings SET waveform_seek_bar = 'sometimes', "
+          "waveform_style = 'zigzag'",
+        );
+        final waveformUnknown = await repository.getSettings();
+        expect(waveformUnknown.waveformSeekBar, 'always');
+        // The retired Wi-Fi-only mode reads as on.
+        await database.customStatement(
+          "UPDATE app_settings SET waveform_seek_bar = 'wifi'",
+        );
+        expect((await repository.getSettings()).waveformSeekBar, 'always');
+        expect(waveformUnknown.waveformStyle, 'bars');
         // Values only a newer build writes read as the defaults.
         await database.customStatement(
           "UPDATE app_settings SET now_playing_layout = 'sideways', "
@@ -92,7 +223,8 @@ void main() {
           "desktop_side_panel_tab = 'lyrics', "
           "desktop_side_panel_style = 'sideways', "
           "lyrics_mode_style = 'sideways', "
-          "now_playing_title_align = 'left'",
+          "now_playing_title_align = 'left', "
+          "now_playing_card_effect = 'neon'",
         );
         final unknown = await repository.getSettings();
         expect(unknown.nowPlayingLayout, 'coverFirst');
@@ -103,6 +235,17 @@ void main() {
         expect(unknown.desktopSidePanelStyle, 'docked');
         expect(unknown.lyricsModeStyle, 'coverStays');
         expect(unknown.nowPlayingTitleAlign, 'center');
+        expect(unknown.nowPlayingCardEffect, NowPlayingCardEffect.shadow);
+        expect(unknown.nowPlayingFullCover, isFalse);
+        expect(unknown.nowPlayingPushStatusBar, isFalse);
+        await database.customStatement(
+          "UPDATE app_settings SET now_playing_card_effect = 'glow', "
+          'now_playing_full_cover = 1, now_playing_push_status_bar = 1',
+        );
+        final cover = await repository.getSettings();
+        expect(cover.nowPlayingCardEffect, NowPlayingCardEffect.glow);
+        expect(cover.nowPlayingFullCover, isTrue);
+        expect(cover.nowPlayingPushStatusBar, isTrue);
         await database.customStatement(
           "UPDATE app_settings SET now_playing_title_align = 'start'",
         );
@@ -122,29 +265,61 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test(
+      'the retired Just the Music layout reads as Modern, saving other '
+      'settings leaves the stored row alone, and Modern keeps its stored id',
+      () async {
+        expect(
+          AppSettingsModel.nowPlayingLayouts,
+          isNot(contains('justTheMusic')),
+        );
+        final dao = database.appSettingsDao;
+        await dao.updateNowPlayingLayout('justTheMusic');
+        final read = await repository.getSettings();
+        expect(read.nowPlayingLayout, 'coverFirst');
+        await repository.saveSettings(read.copyWith(fastSeekingEnabled: false));
+        expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
+        // Only a deliberate layout pick rewrites the raw row.
+        expect(
+          (await database.appSettingsDao.getSettings())?.nowPlayingLayout,
+          'justTheMusic',
+        );
+        // Modern is the renamed Cover First: its stored id is unchanged.
+        await dao.updateNowPlayingLayout('coverFirst');
+        expect((await repository.getSettings()).nowPlayingLayout, 'coverFirst');
+      },
+      skip: !sqliteAvailable,
+    );
+
     test('saveSettings leaves the redesign layout columns untouched', () async {
       final dao = database.appSettingsDao;
       final initial = await repository.getSettings();
-      await dao.updateNowPlayingLayout('justTheMusic');
-      await dao.updateMiniPlayerStyle('docked');
+      await dao.updateNowPlayingLayout('classic');
+      await dao.updateMiniPlayerStyle('compact');
+      await dao.updateNavBarStyle('docked');
       await dao.updateMiniPlayerProgress('coverRing');
       await dao.updateDesktopSidePanel(open: true, tab: 'info');
       await dao.updateDesktopSidePanelStyle('floating');
       await dao.updateLyricsModeStyle('immersive');
       await dao.updateNowPlayingTitleAlign('start');
+      await dao.updateAndroidAutoLayout((_) => '{}');
       await repository.saveSettings(
         initial.copyWith(fastSeekingEnabled: false),
       );
       final stored = await repository.getSettings();
       expect(stored.fastSeekingEnabled, isFalse);
-      expect(stored.nowPlayingLayout, 'justTheMusic');
-      expect(stored.miniPlayerStyle, 'docked');
+      expect(stored.nowPlayingLayout, 'classic');
+      expect(stored.miniPlayerStyle, 'compact');
+      expect(stored.navBarStyle, 'docked');
       expect(stored.miniPlayerProgress, 'coverRing');
       expect(stored.desktopSidePanelOpen, isTrue);
       expect(stored.desktopSidePanelTab, 'info');
       expect(stored.desktopSidePanelStyle, 'floating');
       expect(stored.lyricsModeStyle, 'immersive');
       expect(stored.nowPlayingTitleAlign, 'start');
+      expect(stored.androidAutoLayout, '{}');
+      await repository.resetPlaybackDefaults();
+      expect((await repository.getSettings()).androidAutoLayout, '{}');
     }, skip: !sqliteAvailable);
 
     test(
@@ -243,6 +418,31 @@ void main() {
         expect(after, contains('lastfm.sameVibes'));
       }, skip: !sqliteAvailable);
     });
+
+    test('similar songs after a Search tap default on, and switched off '
+        'stays off through the other writers (#1035)', () async {
+      Future<bool> enabled() async => sameVibesFromSearchEnabled(
+        (await repository.getSettings()).disabledIntegrations,
+      );
+      expect(await enabled(), isTrue);
+      await repository.setSameVibesFromSearch(enabled: false);
+      await repository.setIntegrationEnabled('deezer.topSongs', enabled: false);
+      await repository.setUpdateSource(UpdateSource.github);
+      await repository.setPreferredMixMode(PreferredMixMode.sameVibesLastFm);
+      expect(await enabled(), isFalse);
+      await repository.setSameVibesFromSearch(enabled: true);
+      expect(await enabled(), isTrue);
+      expect(
+        parseDisabledIntegrationKeys(
+          (await repository.getSettings()).disabledIntegrations,
+        ),
+        {
+          'deezer.topSongs',
+          UpdateSource.githubSettingsKey,
+          sameVibesLastFmSettingsKey,
+        },
+      );
+    }, skip: !sqliteAvailable);
 
     test('prefetch next on mobile data defaults on and roundtrips', () async {
       final initial = await repository.getSettings();
@@ -420,18 +620,18 @@ void main() {
         final initial = await repository.getSettings();
         final draft = initial.copyWith(
           surfaceTintLight: 3,
-          controlColor: 'white',
+          controlColor: 'accent',
         );
         await database.appSettingsDao.updateColorTuning(draft.colorTuning);
         expect(
           (await repository.watchSettings().first).colorTuning,
-          const ColorTuning(lightTint: 3, controls: NavisControlColor.white),
+          const ColorTuning(lightTint: 3, controls: NavisControlColor.accent),
         );
         await database.appSettingsDao.updateColorTuning(
           const ColorTuning(
             lightTint: 5,
             darkTint: 4,
-            controls: NavisControlColor.white,
+            controls: NavisControlColor.accent,
           ),
         );
         await repository.saveOnboardingChanges(
@@ -444,12 +644,12 @@ void main() {
             darkDepth: 2,
             lightTint: 5,
             darkTint: 4,
-            controls: NavisControlColor.white,
+            controls: NavisControlColor.accent,
           ),
         );
         await repository.saveOnboardingChanges(
           draft,
-          draft.copyWith(surfaceTintLight: 1, controlColor: 'accent'),
+          draft.copyWith(surfaceTintLight: 1, controlColor: 'white'),
         );
         expect(
           (await repository.getSettings()).colorTuning,
@@ -805,6 +1005,51 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test('a valid token without a user name forgets the old name', () async {
+      await repository.updateListenBrainzConnection(
+        tokenValid: true,
+        userName: 'fixture',
+      );
+      await repository.updateListenBrainzConnection(
+        tokenValid: false,
+        keepUserName: true,
+      );
+      expect((await repository.getSettings()).listenBrainzUserName, 'fixture');
+
+      await repository.updateListenBrainzConnection(tokenValid: true);
+      expect((await repository.getSettings()).listenBrainzUserName, isNull);
+    }, skip: !sqliteAvailable);
+
+    test('switching scrobbling off drops the waiting listens', () async {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 's1', title: 'Song'),
+      ]);
+      final now = DateTime.now();
+      for (final provider in ['subsonic', 'listenbrainz']) {
+        await database.scrobbleDao.enqueue(
+          songId: 's1',
+          provider: provider,
+          submission: true,
+          sessionKey: 'k',
+          createdAt: now,
+          nextAttemptAt: now,
+          expiresAt: now,
+        );
+      }
+      await repository.setIntegrationEnabled(
+        'listenbrainz.scrobbling',
+        enabled: true,
+      );
+      expect(await database.scrobbleDao.countEntries(), 2);
+
+      await repository.setIntegrationEnabled(
+        'listenbrainz.scrobbling',
+        enabled: false,
+      );
+      final left = await database.select(database.scrobbleQueueTable).get();
+      expect(left.map((row) => row.provider), ['subsonic']);
+    }, skip: !sqliteAvailable);
 
     test('stale saves cannot restore a cleared Last.fm key', () async {
       await repository.updateLastFmApiKey('fixture-key');

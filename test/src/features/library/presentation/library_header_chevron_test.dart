@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -18,6 +19,7 @@ import 'package:navis/src/routing/library_section_navigation_scope.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
+import '../../../../helpers/offline_glyph_harness.dart';
 
 /// Phone Library header: the page picker's chevron must travel with the
 /// title while the pager is swiped, never sit over the incoming title and
@@ -44,6 +46,7 @@ const Size _phone = Size(390, 844);
 Size _view = _phone;
 bool _rtl = false;
 double _scale = 1;
+bool _offlineHarness = false;
 
 Future<void> _pump(WidgetTester tester) async {
   setAdaptiveTestViewport(tester, _view);
@@ -56,9 +59,10 @@ Future<void> _pump(WidgetTester tester) async {
           showArtistsPageProvider.overrideWithValue(true),
           showPlaylistsPageProvider.overrideWithValue(true),
           artistViewModeProvider.overrideWithValue('list'),
-          serverConfigStateProvider.overrideWithValue(
-            const AsyncData<ServerConfigModel?>(null),
-          ),
+          if (!_offlineHarness)
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData<ServerConfigModel?>(null),
+            ),
           subsonicApiProvider.overrideWithValue(null),
           librarySyncControllerProvider.overrideWith(_IdleSync.new),
           artistsProvider.overrideWithValue(
@@ -75,6 +79,7 @@ Future<void> _pump(WidgetTester tester) async {
           playlistLibraryItemsProvider.overrideWithValue(
             const AsyncData<List<PlaylistLibraryItem>>(<PlaylistLibraryItem>[]),
           ),
+          if (_offlineHarness) ...offlineGlyphOverrides,
         ],
       ),
       child: MaterialApp(
@@ -83,7 +88,7 @@ Future<void> _pump(WidgetTester tester) async {
               .copyWith(textScaler: TextScaler.linear(_scale)),
           child: Directionality(
             textDirection: _rtl ? TextDirection.rtl : TextDirection.ltr,
-            child: child!,
+            child: OfflineGlyphScopeHost(child: child!),
           ),
         ),
         theme: testTheme(),
@@ -188,7 +193,22 @@ void main() {
     _view = _phone;
     _rtl = false;
     _scale = 1;
+    _offlineHarness = true;
   });
+
+  for (final (name, size, rtl) in <(String, Size, bool)>[
+    ('phone', _phone, false),
+    ('phone RTL', _phone, true),
+    ('tablet', const Size(820, 1180), false),
+  ])
+    testWidgets('offline glyph never moves the Library title ($name)', (
+      tester,
+    ) async {
+      _view = size;
+      _rtl = rtl;
+      await _pump(tester);
+      await expectOfflineGlyphMovesNothing(tester, title: _button);
+    });
 
   testWidgets('chevron follows a wider incoming title (Liked -> Artists)', (
     tester,
@@ -239,7 +259,7 @@ void main() {
   testWidgets(
     'a very narrow header ellipsizes and keeps the chevron on screen',
     (tester) async {
-      _view = const Size(150, 844);
+      _view = const Size(190, 844); // the old 150 plus the 40 dp glyph reserve
       _scale = 2;
       await _pump(tester);
       await tester.fling(find.byType(TabBarView), const Offset(-300, 0), 1500);

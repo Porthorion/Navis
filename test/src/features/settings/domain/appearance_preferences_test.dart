@@ -43,4 +43,25 @@ void main() {
       NowPlayingBackground.plain,
     );
   });
+
+  test('a Floating phone bar draws a stored Docked mini player Floating', () {
+    for (final (mini, nav, phone, shown) in [
+      ('docked', 'floating', true, 'floating'),
+      ('docked', 'docked', true, 'docked'),
+      // Tablets and desktop keep the default bar value and have no bar.
+      ('docked', 'floating', false, 'docked'),
+      ('compact', 'floating', true, 'compact'),
+      ('floating', 'docked', true, 'floating'),
+    ]) {
+      final settings = const AppSettingsModel.defaults().copyWith(
+        miniPlayerStyle: mini,
+        navBarStyle: nav,
+      );
+      expect(
+        settings.miniPlayerStyleFor(phoneNavBar: phone),
+        shown,
+        reason: '$mini, $nav, $phone',
+      );
+    }
+  });
 }

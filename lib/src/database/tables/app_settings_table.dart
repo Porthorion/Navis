@@ -29,6 +29,17 @@ class AppSettingsTable extends Table {
   BoolColumn get fastSeekingEnabled =>
       boolean().withDefault(const Constant(true))();
 
+  /// The synced lyric line shown while the seek bar is dragged (#1422).
+  BoolColumn get lyricWhileSeeking =>
+      boolean().withDefault(const Constant(true))();
+
+  /// The lyrics view moves with a seek drag.
+  BoolColumn get lyricFollowSeeking =>
+      boolean().withDefault(const Constant(true))();
+
+  /// The big scrub time takes the title block while lyrics are open.
+  BoolColumn get largeSeekTime => boolean().withDefault(const Constant(true))();
+
   BoolColumn get prefetchNextOnMobileData =>
       boolean().withDefault(const Constant(true))();
 
@@ -164,7 +175,7 @@ class AppSettingsTable extends Table {
   IntColumn get surfaceTintDark => integer().withDefault(const Constant(0))();
 
   /// Filled controls use the accent or white with accent glyphs.
-  TextColumn get controlColor => text().withDefault(const Constant('accent'))();
+  TextColumn get controlColor => text().withDefault(const Constant('white'))();
 
   TextColumn get appearanceLooks => text().withDefault(const Constant('[]'))();
   TextColumn get selectedAppearanceLookId => text().nullable()();
@@ -385,6 +396,9 @@ class AppSettingsTable extends Table {
   /// JSON-encoded ordered list of library page IDs. Null = default order.
   TextColumn get libraryPageOrder => text().nullable()();
 
+  /// JSON of the Android Auto tab order and hidden ids; null = default.
+  TextColumn get androidAutoLayout => text().nullable()();
+
   /// Desktop navigation style: 'compact' (shown as Default), 'comfortable'
   /// (shown as Large) or 'icons'. Default 'compact'.
   TextColumn get desktopNavbarStyle =>
@@ -500,18 +514,74 @@ class AppSettingsTable extends Table {
   BoolColumn get castKeyNoteShown =>
       boolean().withDefault(const Constant(false))();
 
-  /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
-  /// What's Next) or 'justTheMusic'. Default 'coverFirst' (1.6; before that
-  /// 'classic'). `from123To124` pins 'classic' for upgraders, then
+  /// Now Playing layout: 'classic', 'coverFirst' (Modern) or 'upNext' (Cover
+  /// with What's Next); a stored 'justTheMusic' (retired in 1.6) reads as
+  /// 'coverFirst'. Default 'coverFirst' (1.6; before that 'classic').
+  /// `from123To124` pins 'classic' for upgraders, then
   /// `applyNowPlayingDefaultsOnce` decides.
   TextColumn get nowPlayingLayout =>
       text().withDefault(const Constant('coverFirst'))();
 
-  /// Mini player style: 'floating', 'docked', 'compact' (Floating plus
-  /// Compact) or 'dockedCompact' (Docked plus Compact). Default
+  /// Mini player style: 'floating' or 'compact'. Docked and Docked Compact
+  /// left the choice in 1.6: `from129To130` rewrote them to 'floating' and
+  /// 'compact', and a stored legacy key still reads that way. Default
   /// 'floating', for upgraders too.
   TextColumn get miniPlayerStyle =>
       text().withDefault(const Constant('floating'))();
+
+  /// Phone nav bar style: 'floating' or 'docked'. `from136To137` rewrote the
+  /// older 'capsule', 'slim' and 'iconOnly'. Default 'floating' for everyone,
+  /// upgraders too.
+  TextColumn get navBarStyle =>
+      text().withDefault(const Constant('floating'))();
+
+  /// Separation of the merged nav bar and mini player rows: 'none',
+  /// 'divider' or 'plate'. Default 'none' for everyone, upgraders too.
+  TextColumn get playerSeparation =>
+      text().withDefault(const Constant('none'))();
+
+  /// Phone nav bar labels, both styles: 'labels' (default), 'icons' (Icon
+  /// Only) or 'classic' (the current page's label only).
+  TextColumn get floatingNavLabels =>
+      text().withDefault(const Constant('labels'))();
+
+  /// Hide the phone nav bar while scrolling down. Default off.
+  BoolColumn get navHideOnScroll =>
+      boolean().withDefault(const Constant(false))();
+
+  /// Search shows the server's remote-catalogue results (Octo-Fiesta style
+  /// `ext-` rows). Default on; only offered once the server has returned one.
+  BoolColumn get showRemoteSearchResults =>
+      boolean().withDefault(const Constant(true))();
+
+  /// Waveform seek bar: `always` (shown as On) or `off`. Rows saved as the
+  /// retired `wifi` read as `always` (the repository falls back to the first
+  /// mode), so the SQL default of older databases needs no migration.
+  TextColumn get waveformSeekBar =>
+      text().withDefault(const Constant('always'))();
+
+  /// `bars`, `mirrored` or `smooth`. Travels with a Look.
+  TextColumn get waveformStyle => text().withDefault(const Constant('bars'))();
+
+  /// Playhead on the waveform seek bar. Default off.
+  BoolColumn get waveformShowHandle =>
+      boolean().withDefault(const Constant(false))();
+
+  /// Retired (#1391): nothing reads or writes it. Kept so no migration is
+  /// needed to drop it.
+  BoolColumn get waveformStoredOffWifi =>
+      boolean().withDefault(const Constant(true))();
+
+  /// Show the waveform in the desktop bottom player bar. Default off.
+  BoolColumn get waveformDesktopBar =>
+      boolean().withDefault(const Constant(false))();
+
+  /// Notice categories that stay silent: comma-separated
+  /// `AppNoticeCategory` names, unknown names ignored. Default only
+  /// `downloadComplete` (the system notification already says it), for
+  /// upgraders too.
+  TextColumn get mutedNotices =>
+      text().withDefault(const Constant('downloadComplete'))();
 
   /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
   /// 'coverRing' or 'off'. Default 'ring'.
@@ -540,6 +610,20 @@ class AppSettingsTable extends Table {
   /// Phone Now Playing title alignment: 'center' or 'start' (Aligned).
   TextColumn get nowPlayingTitleAlign =>
       text().withDefault(const Constant('center'))();
+
+  /// Modern Now Playing: the cover as a full square card in the band
+  /// instead of the bleed artwork (#1380). Off by default.
+  BoolColumn get nowPlayingFullCover =>
+      boolean().withDefault(const Constant(false))();
+
+  /// What the Full Cover card casts: 'shadow' or 'glow' (#1380).
+  TextColumn get nowPlayingCardEffect =>
+      text().withDefault(const Constant('shadow'))();
+
+  /// Modern Now Playing: the band starts below the status bar, whose strip is
+  /// filled from the cover (#1380). Off by default.
+  BoolColumn get nowPlayingPushStatusBar =>
+      boolean().withDefault(const Constant(false))();
 
   DateTimeColumn get updatedAt => dateTime()();
 

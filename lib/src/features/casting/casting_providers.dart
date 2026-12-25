@@ -186,6 +186,8 @@ final castControllerProvider = Provider<CastController>((ref) {
         ref.read(subsonicApiProvider)?.streamUrl(id: item.id, format: 'mp3'),
     reacquireLocks: () =>
         ref.read(castSessionKeepAliveProvider).onSessionOpened(),
+    releaseLocks: () =>
+        ref.read(castSessionKeepAliveProvider).onSessionClosed(),
     isIOS: Platform.isIOS,
     direct: CastDirectAccess(
       serverId: () => ref.read(integrationAccountScopeProvider),

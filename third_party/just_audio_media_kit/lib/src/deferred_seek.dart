@@ -11,6 +11,9 @@ class DeferredSeek {
   int _revision = 0;
   Future<void>? _flight;
 
+  /// The position not applied yet, if any.
+  Duration? get position => _position;
+
   /// Whether an unapplied position remains.
   bool get isPending => _position != null;
 

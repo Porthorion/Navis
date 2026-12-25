@@ -365,6 +365,51 @@ void main() {
         );
       }
 
+      test('a lost radio create is made again, never adopting a '
+          'same-named station', () async {
+        final device = await addDevice();
+        final stations = <InternetRadioStation>[];
+        var creates = 0;
+        when(() => api.getInternetRadioStations())
+            .thenAnswer((_) async => [...stations]);
+        when(
+          () => api.createInternetRadioStation(
+            name: any(named: 'name'),
+            streamUrl: any(named: 'streamUrl'),
+            homepageUrl: any(named: 'homepageUrl'),
+          ),
+        ).thenAnswer((call) async {
+          if (creates++ == 0) {
+            throw const SubsonicConnectionException('offline');
+          }
+          stations.add(
+            InternetRadioStation(
+              id: 'mine',
+              name: 'Dev',
+              streamUrl: call.namedArguments[#streamUrl] as String,
+            ),
+          );
+        });
+        Future<void> save() => actions.save(
+          existing: device,
+          isLocal: true,
+          moveToServer: true,
+          name: 'Dev',
+          streamUrl: device.streamUrl,
+        );
+        await expectLater(save(), throwsStateError);
+        stations.add(
+          const InternetRadioStation(
+            id: 'web',
+            name: 'Dev',
+            streamUrl: 'https://other.example/live',
+          ),
+        );
+        await save();
+        expect(creates, 2);
+        expect(await database.localRadioStationDao.watchAll().first, isEmpty);
+      });
+
       test('ambiguous radio create keeps device copy on retry', () async {
         final device = await addDevice();
         var reads = 0;

@@ -318,105 +318,108 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                           left: false,
                           top: false,
                           right: false,
-                          child: ShellOfflineBannerFrame(
-                            child: NavigatorPopHandler<Object?>(
-                              enabled: true,
-                              onPopWithResult: (result) {
-                                if (widget.hasPlayerOverlay) {
-                                  widget.onSystemBack?.call();
-                                  return;
-                                }
-                                final router = GoRouter.of(context);
-                                if (!router.canPop()) {
-                                  return;
-                                }
-                                NavService.clearExitPrompt();
-                                router.pop(result);
-                              },
-                              child: Stack(
-                                children: <Widget>[
-                                  Positioned.fill(
-                                    child: DesktopNavigationPresentationScope(
-                                      iconsOnly: pagesIconsOnly,
-                                      child: widget.navigationShell,
-                                    ),
-                                  ),
-                                  Positioned.fill(
-                                    child: AnimatedSwitcher(
-                                      duration: MotionPolicy.of(context)
-                                          .surface,
-                                      // The outgoing stage fades inert.
-                                      transitionBuilder: (child, animation) =>
-                                          AnimatedBuilder(
-                                            animation: animation,
-                                            builder: (context, _) {
-                                              final out =
-                                                  animation.status ==
-                                                  AnimationStatus.reverse;
-                                              return IgnorePointer(
-                                                ignoring: out,
-                                                child: ExcludeFocus(
-                                                  excluding: out,
-                                                  child: FadeTransition(
-                                                    opacity: animation,
-                                                    child: child,
-                                                  ),
-                                                ),
-                                              );
-                                            },
+                          child: NavigatorPopHandler<Object?>(
+                            enabled: true,
+                            onPopWithResult: (result) {
+                              if (widget.hasPlayerOverlay) {
+                                widget.onSystemBack?.call();
+                                return;
+                              }
+                              final router = GoRouter.of(context);
+                              if (!router.canPop()) {
+                                return;
+                              }
+                              NavService.clearExitPrompt();
+                              router.pop(result);
+                            },
+                            child: Stack(
+                              children: <Widget>[
+                                Positioned.fill(
+                                  child: DesktopNavigationPresentationScope(
+                                    iconsOnly: pagesIconsOnly,
+                                    // The sidebar glyph is the only one on
+                                    // screen: page headers keep their empty
+                                    // reserve. Auto-hide's 72 px strip clips
+                                    // the Settings-tile glyph, so there the
+                                    // headers keep theirs.
+                                    child: peekStrip
+                                        ? widget.navigationShell
+                                        : OfflineGlyphScope(
+                                            offline: false,
+                                            child: widget.navigationShell,
                                           ),
-                                      child:
-                                          widget.stage ??
-                                          const SizedBox.shrink(),
-                                    ),
                                   ),
-                                  if (widget.showPlayer &&
-                                      widget.showQueueOverlay)
-                                    Positioned.fill(
-                                      child: FocusTraversalOrder(
-                                        order: const NumericFocusOrder(5),
-                                        // Below 1200 the panel is the one
-                                        // queue surface: a scrim that closes
-                                        // it and the same panel as docked.
-                                        child: FocusScope(
-                                          autofocus: true,
-                                          child: Stack(
-                                            children: <Widget>[
-                                              Positioned.fill(
-                                                child: GestureDetector(
-                                                  behavior:
-                                                      HitTestBehavior.opaque,
-                                                  onTap: widget.onDismissQueue,
-                                                  child: ColoredBox(
-                                                    color: Colors.black
-                                                        .withValues(
-                                                          alpha: 0.32,
-                                                        ),
-                                                  ),
+                                ),
+                                Positioned.fill(
+                                  child: AnimatedSwitcher(
+                                    duration: MotionPolicy.of(context).surface,
+                                    // The outgoing stage fades inert.
+                                    transitionBuilder: (child, animation) =>
+                                        AnimatedBuilder(
+                                          animation: animation,
+                                          builder: (context, _) {
+                                            final out =
+                                                animation.status ==
+                                                AnimationStatus.reverse;
+                                            return IgnorePointer(
+                                              ignoring: out,
+                                              child: ExcludeFocus(
+                                                excluding: out,
+                                                child: FadeTransition(
+                                                  opacity: animation,
+                                                  child: child,
                                                 ),
                                               ),
-                                              Align(
-                                                alignment: AlignmentDirectional
-                                                    .centerEnd,
-                                                child: SizedBox(
-                                                  width: kDesktopSidePanelWidth,
-                                                  child: _SidePanel(
-                                                    tab: widget.sidePanelTab,
-                                                    onTab:
-                                                        widget.onSidePanelTab,
-                                                    onClose:
-                                                        widget.onDismissQueue,
-                                                    elevation: 14,
-                                                  ),
+                                            );
+                                          },
+                                        ),
+                                    child:
+                                        widget.stage ?? const SizedBox.shrink(),
+                                  ),
+                                ),
+                                if (widget.showPlayer &&
+                                    widget.showQueueOverlay)
+                                  Positioned.fill(
+                                    child: FocusTraversalOrder(
+                                      order: const NumericFocusOrder(5),
+                                      // Below 1200 the panel is the one
+                                      // queue surface: a scrim that closes
+                                      // it and the same panel as docked.
+                                      child: FocusScope(
+                                        autofocus: true,
+                                        child: Stack(
+                                          children: <Widget>[
+                                            Positioned.fill(
+                                              child: GestureDetector(
+                                                behavior:
+                                                    HitTestBehavior.opaque,
+                                                onTap: widget.onDismissQueue,
+                                                child: ColoredBox(
+                                                  color: Colors.black
+                                                      .withValues(alpha: 0.32),
                                                 ),
                                               ),
-                                            ],
-                                          ),
+                                            ),
+                                            Align(
+                                              alignment: AlignmentDirectional
+                                                  .centerEnd,
+                                              child: SizedBox(
+                                                width: kDesktopSidePanelWidth,
+                                                child: _SidePanel(
+                                                  tab: widget.sidePanelTab,
+                                                  onTab: widget.onSidePanelTab,
+                                                  onClose:
+                                                      widget.onDismissQueue,
+                                                  elevation: 14,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),
-                                ],
-                              ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),

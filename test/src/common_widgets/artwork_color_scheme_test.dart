@@ -75,6 +75,25 @@ void main() {
     }
   }
 
+  // Pixels are the RGBA buffer read as little-endian ints, so ABGR.
+  for (final (name, abgr) in [
+    ('grey', 0xff808080),
+    ('black', 0xff000000),
+    ('white', 0xffffffff),
+    ('dark grey', 0xff202020),
+  ]) {
+    test('$name art has no seed instead of the Google Blue fallback', () async {
+      expect(await artworkSeedFromPixels(List.filled(64, abgr)), isNull);
+    });
+  }
+
+  test('colourful art still has a seed', () async {
+    // R=0xdc, G=0x3c, B=0x28 as ABGR.
+    final seed = await artworkSeedFromPixels(List.filled(64, 0xff283cdc));
+    expect(seed, isNotNull);
+    expect(seed, isNot(0xff4285f4));
+  });
+
   for (final (width, height) in [(1, 224), (224, 1)]) {
     testWidgets('rejects ${width}x$height before an edge rounds to zero', (
       tester,
@@ -91,6 +110,27 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('grey art yields no scheme', (tester) async {
+    await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(
+        const Rect.fromLTWH(0, 0, 32, 32),
+        Paint()..color = const Color(0xff808080),
+      );
+      final image = await recorder.endRecording().toImage(32, 32);
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      image.dispose();
+      expect(
+        await artworkColorScheme(
+          provider: MemoryImage(bytes.buffer.asUint8List()),
+          brightness: Brightness.dark,
+        ),
+        isNull,
+      );
+    });
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('times out loading and removes its image listener', (
     tester,

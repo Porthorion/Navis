@@ -93,6 +93,7 @@ Future<_Run> _start(_ProbeClient client, String stored) async {
           ),
         ),
       ),
+      noCacheRenewal,
       librarySyncEngineProvider.overrideWithValue(engine),
       subsonicApiProvider.overrideWithValue(client),
     ],

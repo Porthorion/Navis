@@ -11,6 +11,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:navis/src/utils/external_links.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class PrivacyScreen extends ConsumerWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -26,6 +27,7 @@ class PrivacyScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(

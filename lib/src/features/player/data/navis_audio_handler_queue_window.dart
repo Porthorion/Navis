@@ -2,11 +2,14 @@ part of 'navis_audio_handler.dart';
 
 extension _NavisQueueWindow on NavisAudioHandler {
   /// Every queued song id in play order: the materialised queue followed by
-  /// the deferred tail, or the requested order while a replacement loads.
+  /// the deferred tail, or the requested order until a replacement is listed.
   /// Cached per revision so playback events do not rebuild it.
   List<String> get _logicalQueueIds {
-    final pending = _pendingLogicalQueueSongIds;
-    if (pending != null) return pending;
+    return _pendingLogicalQueueSongIds ?? _listedQueueIds;
+  }
+
+  /// The listed queue's songs, whatever is pending: what is saved.
+  List<String> get _listedQueueIds {
     final cached = _logicalIdsCache;
     if (cached != null &&
         _logicalIdsQueueRevision == _queueItems.revision &&
@@ -60,6 +63,124 @@ extension _NavisQueueWindow on NavisAudioHandler {
   int? get _logicalCurrentIndex =>
       _logicalIndexOf(_resolveCurrentQueueMetadata().currentIndex);
 
+  /// The restored, unplayed queue's row while nothing is coming over it.
+  int? get _restoredRow => _incoming == null ? _restoredQueueIndex : null;
+
+  bool get _shownShuffle => _incoming?.modes?.shuffled ?? _shuffleEnabled;
+  LoopMode get _shownRepeat => _incoming?.modes?.repeat ?? _desiredLoopMode;
+
+  /// The media session's row in the published (materialised) queue.
+  int? get _publishedQueueIndex {
+    // The player may still have to stop: its row is not in the empty queue.
+    if (_clearedEmpty) return null;
+    if (_unlandedRow case final row?) {
+      final at = row - _deferredHead.length;
+      return at < 0 ? null : at;
+    }
+    return _restoredRow ?? _player.currentIndex;
+  }
+
+  /// The listed queue's own current row, also while another is coming.
+  int? get _listedIndex {
+    if (_restoredQueueIndex != null) {
+      return _logicalIndexOf(_restoredQueueIndex);
+    }
+    if (_unlandedRow case final row?) return row;
+    final incoming = _incoming;
+    if (incoming == null) return _logicalCurrentIndex;
+    return _sequenceMatchesQueue(_player)
+        ? _logicalIndexOf(_player.currentIndex)
+        : incoming.over.row;
+  }
+
+  Duration get _listedPosition {
+    if (_restoredQueueIndex != null) return _restoredQueuePosition;
+    final incoming = _incoming;
+    if (incoming != null && !_sequenceMatchesQueue(_player)) {
+      return incoming.over.position;
+    }
+    return _transportPosition;
+  }
+
+  /// The listed queue's place, as a selection takes over what is shown. A
+  /// player that does not hold the queue (an output switch is reloading it)
+  /// leaves only the position last shown.
+  _QueuePlace get _listedPlace => (
+    row: _listedIndex,
+    position:
+        _incoming != null ||
+            _restoredQueueIndex != null ||
+            _unlandedRow != null ||
+            _sequenceMatchesQueue(_player)
+        ? _listedPosition
+        // While something loads, what is shown may belong to another row.
+        : _isLoading
+        ? Duration.zero
+        : _snapshot.position,
+  );
+
+  /// A new queue takes its shuffle mode from the action that started it:
+  /// entity Shuffle supplies its play order with the pre-shuffle ranks
+  /// ([originalOrder], never shuffled twice) and turns shuffle on; every other
+  /// start (Play, a song tap, search, radio, mixes, links) plays in order with
+  /// shuffle off. `inPlayOrder` reloads of the current queue (failure
+  /// recovery) keep the mode and order they have. The shuffle toggle still
+  /// acts on the current queue afterwards. Repeat follows the same rule:
+  /// "When the queue ends" picks Repeat All (start again from the top) or
+  /// Repeat Off (stop) for every new queue, so a per-queue Repeat One or Off
+  /// never carries over.
+  _QueueModes _newQueueModes(List<String>? originalOrder) => (
+    shuffled: originalOrder != null,
+    originalOrder: originalOrder,
+    repeat: _newQueueLoopMode,
+  );
+
+  void _setQueueModes(_QueueModes modes) {
+    _shuffleEnabled = modes.shuffled;
+    _originalOrder = modes.originalOrder;
+    _desiredLoopMode = modes.repeat;
+  }
+
+  /// The one place a whole queue replaces the listed one. The incoming queue
+  /// becomes the listed one here, with its modes, and is saved from here on.
+  /// Without [takesIncoming] these are not its songs (the listed queue put
+  /// back, or an overtaken load): it stays coming. [restoredAt] is the saved
+  /// place of a restored queue that is being loaded.
+  void _listQueue({
+    bool takesIncoming = true,
+    required List<MediaItem> items,
+    int start = 0,
+    List<_DeferredQueueEntry> head = const [],
+    List<_DeferredQueueEntry> tail = const [],
+    Duration? restoredAt,
+  }) {
+    final incoming = takesIncoming ? _incoming : null;
+    if (takesIncoming) _incoming = null;
+    _restoredQueueIndex = null;
+    if (incoming != null || _unlandedRow != null || restoredAt != null) {
+      _unlandedRow = head.length + start;
+    }
+    _restoredQueuePosition = restoredAt ?? Duration.zero;
+    if (incoming?.modes case final modes?) {
+      _setQueueModes(modes);
+      _incomingModeListings++;
+    }
+    _queueItems
+      ..clear()
+      ..addAll(items);
+    _deferredHead
+      ..clear()
+      ..addAll(head);
+    _deferredTail
+      ..clear()
+      ..addAll(tail);
+    _clearPendingLogicalQueue();
+    queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    if (incoming != null) {
+      _scheduleQueueItemsPersistence(context: 'queue listed');
+    }
+  }
+
   void _rememberRemoteRow(SongsTableData song) {
     if (!song.isExternal) return;
     _remoteRows[song.id] = song;
@@ -73,6 +194,12 @@ extension _NavisQueueWindow on NavisAudioHandler {
 
   bool _shouldDeferTail(int queueLength) =>
       queueLength > _queueWindow.deferThreshold;
+
+  void _resyncLoopMode(String context) => unawaited(
+    _syncNativeLoopMode().catchError((Object error) {
+      AppLogger.debug('Repeat mode sync after "$context" failed: $error');
+    }),
+  );
 
   /// Native Repeat All requires a complete, unshuffled queue. Navis owns
   /// shuffled passes and wraps across deferred songs itself.
@@ -98,6 +225,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
   }
 
   bool _shouldReleaseTail() {
+    if (_queueUnheld) return false;
     if (_deferredTail.isEmpty ||
         _prematureTranscodeDeparture != null ||
         _radioStation != null ||
@@ -260,12 +388,13 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// Previous past the first song the player holds, or a near jump back).
   /// Permanently unavailable songs are dropped. Temporarily unavailable
   /// songs stay deferred with earlier history; only the suffix after them is
-  /// released. A failed insert puts the songs back in the head.
+  /// released. A song leaves the head only in the step that lists it.
   Future<void> _releaseHead({required int count, OperationToken? token}) async {
     if (_deferredHead.isEmpty || count <= 0) return;
     final take = count < _deferredHead.length ? count : _deferredHead.length;
     final start = _deferredHead.length - take;
     final entries = _deferredHead.sublist(start);
+    final headRevision = _deferredHead.structureRevision;
     final rows = await _rowsForDeferredEntries(entries);
     var retryThrough = -1;
     final (:prepared, :offsets) = await _prepareRowsConcurrently(
@@ -274,31 +403,41 @@ extension _NavisQueueWindow on NavisAudioHandler {
       onRetryLater: (index) => retryThrough = math.max(retryThrough, index),
     );
     token?.checkCancelled();
+    // Clear queue, or a restore outside the lane: nothing of these returns.
+    if (_deferredHead.structureRevision != headRevision) {
+      throw OperationCancelledException();
+    }
     final releaseFrom = retryThrough + 1;
     if (releaseFrom == entries.length) {
       throw const PlaybackSourceTemporarilyUnavailableException(
         'Played songs are not playable right now.',
       );
     }
-    final released = <_PreparedQueueItem>[
+    // The entry of each released song.
+    final releasedAt = <int>[
       for (var i = releaseFrom; i < entries.length; i++)
-        if (offsets[i] case final offset?) prepared[offset],
+        if (offsets[i] != null) i,
     ];
-    // Out of the head first: a timed-out insert reloads the materialised
-    // queue, which must not list these songs twice.
-    _deferredHead.removeRange(start + releaseFrom, _deferredHead.length);
+    final released = <_PreparedQueueItem>[
+      for (final i in releasedAt) prepared[offsets[i]!],
+    ];
+    // Out of the head in the step that lists them: saves made during the
+    // insert, and a timed-out one, find the whole queue.
+    void leaveHead(int from) =>
+        _deferredHead.removeRange(start + from, _deferredHead.length);
+
     var inserted = const <_PreparedQueueItem>[];
     if (released.isNotEmpty) {
-      try {
-        inserted = await _applyMaterialisedInsert(
-          released,
-          at: 0,
-          operation: 'release played songs',
-        );
-      } on Object {
-        _deferredHead.addAll(entries.skip(releaseFrom));
-        rethrow;
-      }
+      _anchorPlayingRow((row) => row + released.length, steps: true);
+      inserted = await _applyMaterialisedInsert(
+        released,
+        at: 0,
+        operation: 'release played songs',
+        // The first one takes the unavailable songs before it along.
+        onListed: (i) => leaveHead(i == 0 ? releaseFrom : releasedAt[i]),
+      );
+    } else {
+      leaveHead(releaseFrom);
     }
     final insertedIds = <_PreparedQueueItem>{...inserted};
     _reportDroppedSongs(<String>[
@@ -317,6 +456,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
     if (current == null || !_shouldTrimPlayedSongs()) return;
     final count = current - _queueWindow.behind;
     final moved = _queueItems.sublist(0, count);
+    _anchorPlayingRow((row) => row - count, steps: true);
     // Dart first, so a timed-out removal reloads the trimmed queue.
     _queueItems.removeRange(0, count);
     _deferredHead.addAll(moved.map(_deferredEntryForItem));
@@ -353,7 +493,9 @@ extension _NavisQueueWindow on NavisAudioHandler {
         _pendingLogicalQueueSongIds != null ||
         _isLoading ||
         _isCrossfading ||
-        _crossfadeHandoffInProgress) {
+        _crossfadeHandoffInProgress ||
+        // The player's index is still the one from before the last edit.
+        _reorderMetadataAnchor != null) {
       return false;
     }
     final current = _player.currentIndex;

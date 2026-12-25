@@ -65,10 +65,9 @@ class NowPlayingTransport extends StatelessWidget {
   /// quick buttons, so [showVolumeControl] is ignored.
   final bool spanColumn;
 
-  /// Just the Music: songs get only Previous, a big Play and Next (88, or 96
-  /// when [spanColumn]); a radio gets Play and Stop. Quick actions live in the
-  /// action row and the settings sheet, so [quickActionsShown] is not
-  /// reported.
+  /// The immersive lyrics strip: songs get only Previous, Play and Next at a
+  /// bar's size; a radio gets Play and Stop. Quick actions live in the
+  /// settings sheet, so [quickActionsShown] is not reported.
   final bool quiet;
 
   /// Receives the distance from the row's centre to its outermost buttons'
@@ -126,12 +125,11 @@ class NowPlayingTransport extends StatelessWidget {
         : child;
 
     if (quiet) {
-      // [compact] shrinks the quiet row to a bar's size (the stage's lyrics
-      // strip); stored Just the Music passes it false.
-      final playOuter = compact ? 48.0 : (spanColumn ? 96.0 : 88.0);
-      final playIcon = compact ? 26.0 : (spanColumn ? 44.0 : 34.0);
-      final skipIcon = compact ? 26.0 : (spanColumn ? 40.0 : 36.0);
-      final skipOuter = compact ? 48.0 : 64.0;
+      // A bar's size: the stage's lyrics strip.
+      const playOuter = 48.0;
+      const playIcon = 26.0;
+      const skipIcon = 26.0;
+      const skipOuter = 48.0;
       final play = MergeSemantics(
         child: Tooltip(
           message: isPlaying ? l10n.nowPlayingPause : l10n.nowPlayingPlay,
@@ -184,12 +182,7 @@ class NowPlayingTransport extends StatelessWidget {
       return LayoutBuilder(
         builder: (context, constraints) => Row(
           mainAxisAlignment: MainAxisAlignment.center,
-          spacing:
-              ((constraints.maxWidth -
-                          (compact ? 136 : (spanColumn ? 232 : 216))) /
-                      2)
-                  .clamp(0, compact ? 16 : 40)
-                  .toDouble(),
+          spacing: ((constraints.maxWidth - 136) / 2).clamp(0, 16).toDouble(),
           children: <Widget>[
             skip(Icons.skip_previous, l10n.nowPlayingPrevious, onPrevious),
             play,

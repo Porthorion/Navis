@@ -42,7 +42,11 @@ class AppearanceSnapshot {
     this.miniPlayerProgress,
     this.nowPlayingLayout,
     this.nowPlayingTitleAlign,
+    this.nowPlayingFullCover,
+    this.nowPlayingCardEffect,
+    this.nowPlayingPushStatusBar,
     this.lyricsModeStyle,
+    this.waveformStyle,
     this.clearColorSchemeSeed = false,
     this.clearAlbumGridDensity = false,
   });
@@ -80,7 +84,11 @@ class AppearanceSnapshot {
     miniPlayerProgress: s.miniPlayerProgress,
     nowPlayingLayout: s.nowPlayingLayout,
     nowPlayingTitleAlign: s.nowPlayingTitleAlign,
+    nowPlayingFullCover: s.nowPlayingFullCover,
+    nowPlayingCardEffect: s.nowPlayingCardEffect.storageKey,
+    nowPlayingPushStatusBar: s.nowPlayingPushStatusBar,
     lyricsModeStyle: s.lyricsModeStyle,
+    waveformStyle: s.waveformStyle,
     clearColorSchemeSeed: s.colorSchemeSeed == null,
     clearAlbumGridDensity: s.albumGridDensity == null,
   );
@@ -164,25 +172,38 @@ class AppearanceSnapshot {
         'artwork',
         'plain',
       ]),
-      miniPlayerStyle: _choice(
-        raw['miniPlayerStyle'],
-        AppSettingsModel.miniPlayerStyles,
-      ),
+      miniPlayerStyle: switch (raw['miniPlayerStyle']) {
+        'dockedCompact' => 'compact',
+        final Object? key => _choice(key, AppSettingsModel.miniPlayerStyles),
+      },
       miniPlayerProgress: _choice(
         raw['miniPlayerProgress'],
         AppSettingsModel.miniPlayerProgressStyles,
       ),
       nowPlayingLayout: _choice(
-        raw['nowPlayingLayout'],
+        // The retired Just the Music applies the default, Modern.
+        raw['nowPlayingLayout'] == 'justTheMusic'
+            ? 'coverFirst'
+            : raw['nowPlayingLayout'],
         AppSettingsModel.nowPlayingLayouts,
       ),
       nowPlayingTitleAlign: _choice(
         raw['nowPlayingTitleAlign'],
         AppSettingsModel.nowPlayingTitleAligns,
       ),
+      nowPlayingFullCover: _boolean(raw['nowPlayingFullCover']),
+      nowPlayingCardEffect: _choice(raw['nowPlayingCardEffect'], const [
+        'shadow',
+        'glow',
+      ]),
+      nowPlayingPushStatusBar: _boolean(raw['nowPlayingPushStatusBar']),
       lyricsModeStyle: _choice(
         raw['lyricsModeStyle'],
         AppSettingsModel.lyricsModeStyles,
+      ),
+      waveformStyle: _choice(
+        raw['waveformStyle'],
+        AppSettingsModel.waveformStyles,
       ),
       clearColorSchemeSeed:
           raw.containsKey('colorSchemeSeed') && raw['colorSchemeSeed'] == null,
@@ -224,7 +245,11 @@ class AppearanceSnapshot {
   final String? miniPlayerProgress;
   final String? nowPlayingLayout;
   final String? nowPlayingTitleAlign;
+  final bool? nowPlayingFullCover;
+  final String? nowPlayingCardEffect;
+  final bool? nowPlayingPushStatusBar;
   final String? lyricsModeStyle;
+  final String? waveformStyle;
   final bool clearColorSchemeSeed;
   final bool clearAlbumGridDensity;
 
@@ -270,7 +295,13 @@ class AppearanceSnapshot {
     if (nowPlayingLayout != null) 'nowPlayingLayout': nowPlayingLayout,
     if (nowPlayingTitleAlign != null)
       'nowPlayingTitleAlign': nowPlayingTitleAlign,
+    if (nowPlayingFullCover != null) 'nowPlayingFullCover': nowPlayingFullCover,
+    if (nowPlayingCardEffect != null)
+      'nowPlayingCardEffect': nowPlayingCardEffect,
+    if (nowPlayingPushStatusBar != null)
+      'nowPlayingPushStatusBar': nowPlayingPushStatusBar,
     if (lyricsModeStyle != null) 'lyricsModeStyle': lyricsModeStyle,
+    if (waveformStyle != null) 'waveformStyle': waveformStyle,
   };
 
   @override
@@ -516,12 +547,16 @@ AppearanceLookBaseline? activeAppearanceLookBaseline(
       : null;
 }
 
-/// Look keys added after baselines were first stored (NPL1): a baseline that
+/// Look keys added after baselines were first stored (NPL1, #1359): a baseline that
 /// predates them cannot see edits to these.
 const _nowPlayingLookKeys = <String>[
   'nowPlayingLayout',
   'nowPlayingTitleAlign',
   'lyricsModeStyle',
+  'waveformStyle',
+  'nowPlayingFullCover',
+  'nowPlayingCardEffect',
+  'nowPlayingPushStatusBar',
 ];
 
 /// The active baseline with the Now Playing keys it lacks filled in from the

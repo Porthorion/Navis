@@ -11,6 +11,7 @@ import 'package:navis/src/common_widgets/album_download_badge.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
@@ -34,6 +35,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Songs per page of the Songs tab; the tab loads the next page on scroll.
 const int _songPageSize = 100;
@@ -183,7 +185,10 @@ class _GenreDetailScreenState extends ConsumerState<GenreDetailScreen>
       },
     );
     return Scaffold(
-      appBar: AppBar(title: Text(genre?.name ?? '')),
+      appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
+        title: Text(genre?.name ?? ''),
+      ),
       // A sync republish re-reads the summary; keep the page (tab, search,
       // scroll) on screen meanwhile.
       body: resolveAdaptiveContextFor(context).useDesktopShell
@@ -556,7 +561,7 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
             )
           else ...<Widget>[
             SliverToBoxAdapter(
-              child: AdaptiveTrackHeader(actionExtent: desktopMode ? null : 48),
+              child: AdaptiveTrackHeader(actionExtent: desktopMode ? null : 96),
             ),
             SliverList(
               delegate: SliverChildBuilderDelegate((context, index) {
@@ -565,7 +570,10 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
                   builder: (rowContext) => TrackListTile(
                     key: ValueKey<String>('genre-song-${song.id}'),
                     song: song,
-                    actionExtent: desktopMode ? null : 48,
+                    actionExtent: desktopMode ? null : 96,
+                    downloadStatus: desktopMode
+                        ? null
+                        : SongDownloadStatusGlyph(songId: song.id),
                     trailing: desktopMode
                         ? DesktopSongActions(
                             song: song,

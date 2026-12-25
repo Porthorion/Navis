@@ -256,6 +256,18 @@ class _RailSidebar extends ConsumerWidget {
   /// auto-hide overlay can close.
   final VoidCallback? onPlaylistOpened;
 
+  /// The glyph overlaid on the Settings tile's trailing end (the tile is 40 dp
+  /// tall, the glyph 40): beside Settings, and no tile ever moves.
+  Widget _withSettingsGlyph({required bool enabled, required Widget tile}) =>
+      enabled
+      ? Stack(
+          children: <Widget>[
+            tile,
+            const PositionedDirectional(end: 0, top: 0, child: OfflineGlyph()),
+          ],
+        )
+      : tile;
+
   Widget _autohideButton(BuildContext context) {
     return SizedBox(
       width: 40,
@@ -334,173 +346,216 @@ class _RailSidebar extends ConsumerWidget {
             ),
           if (desktopForm) const SizedBox(height: 12),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Large text grows a tile by its label's extra line height
-                // (a nav tile's 24 px icon hides the label until it is taller
-                // than that); small text never shrinks a tile. Without this
-                // one more Library section overflows the rail.
-                final textScaler = MediaQuery.textScalerOf(context);
-                final textTheme = Theme.of(context).textTheme;
-                double lineHeight(TextStyle? style, {required bool scaled}) {
-                  final size = style?.fontSize ?? 14;
-                  return (scaled ? textScaler.scale(size) : size) *
-                      (style?.height ?? 1.2);
-                }
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Large text grows a tile by its label's extra line height
+                      // (a nav tile's 24 px icon hides the label until it is taller
+                      // than that); small text never shrinks a tile. Without this
+                      // one more Library section overflows the rail.
+                      final textScaler = MediaQuery.textScalerOf(context);
+                      final textTheme = Theme.of(context).textTheme;
+                      double lineHeight(
+                        TextStyle? style, {
+                        required bool scaled,
+                      }) {
+                        final size = style?.fontSize ?? 14;
+                        return (scaled ? textScaler.scale(size) : size) *
+                            (style?.height ?? 1.2);
+                      }
 
-                final navLabel = compact
-                    ? textTheme.labelLarge
-                    : textTheme.bodyLarge;
-                final navTextGrowth = iconsOnly
-                    ? 0.0
-                    : math.max<double>(
+                      final navLabel = compact
+                          ? textTheme.labelLarge
+                          : textTheme.bodyLarge;
+                      final navTextGrowth = iconsOnly
+                          ? 0.0
+                          : math.max<double>(
+                              0,
+                              lineHeight(navLabel, scaled: true) -
+                                  math.max<double>(
+                                    24,
+                                    lineHeight(navLabel, scaled: false),
+                                  ),
+                            );
+                      final subLabel = compact
+                          ? textTheme.labelLarge
+                          : textTheme.bodyMedium;
+                      final subTextGrowth = math.max<double>(
                         0,
-                        lineHeight(navLabel, scaled: true) -
-                            math.max<double>(
-                              24,
-                              lineHeight(navLabel, scaled: false),
-                            ),
+                        lineHeight(subLabel, scaled: true) -
+                            lineHeight(subLabel, scaled: false),
                       );
-                final subLabel = compact
-                    ? textTheme.labelLarge
-                    : textTheme.bodyMedium;
-                final subTextGrowth = math.max<double>(
-                  0,
-                  lineHeight(subLabel, scaled: true) -
-                      lineHeight(subLabel, scaled: false),
-                );
-                // Tile plus its gap: 48 + 12 on the phone rail, a 40 row + 2
-                // on the 240 sidebar, a 44 tile + 2 on the 72 rail.
-                final navTileEstimatedHeight =
-                    (iconsOnly
-                        ? 46.0
-                        : compact
-                        ? 42.0
-                        : 64.0) +
-                    navTextGrowth;
-                final subNavTileEstimatedHeight =
-                    (compact ? 42.0 : 44.0) + subTextGrowth;
-                final subNavTrailingGap = compact ? 0.0 : 6.0;
-                const railCutoffSlack = 4.0;
-                final librarySubSectionCount = visibleLibrarySections.length;
-                final navViewportHeight = constraints.maxHeight.clamp(
-                  0.0,
-                  double.infinity,
-                );
-                final baseNavHeight =
-                    destinations.length * navTileEstimatedHeight;
-                final inlineLibraryNavHeight =
-                    baseNavHeight +
-                    (librarySubSectionCount * subNavTileEstimatedHeight) +
-                    subNavTrailingGap;
-                final librarySectionsFitHeight =
-                    navViewportHeight >=
-                    (inlineLibraryNavHeight + railCutoffSlack);
-                final sectionsFit = librarySectionsFit;
-                if (sectionsFit != null &&
-                    sectionsFit.value != librarySectionsFitHeight) {
-                  // Reported after layout; the notifier drives the Library
-                  // page, which must not change while this sidebar lays out.
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    sectionsFit.value = librarySectionsFitHeight;
-                  });
-                }
-                final showLibrarySectionsInline =
-                    !iconsOnly &&
-                    showLibrarySubNavigation &&
-                    librarySectionsFitHeight;
-                final visibleNavContentHeight = showLibrarySectionsInline
-                    ? inlineLibraryNavHeight
-                    : baseNavHeight;
-                final useScrollableRail =
-                    allowScrollableRail &&
-                    navViewportHeight <
-                        (visibleNavContentHeight + (railCutoffSlack * 3));
+                      // Tile plus its gap: 48 + 12 on the phone rail, a 40 row + 2
+                      // on the 240 sidebar, a 44 tile + 2 on the 72 rail.
+                      final navTileEstimatedHeight =
+                          (iconsOnly
+                              ? 46.0
+                              : compact
+                              ? 42.0
+                              : 64.0) +
+                          navTextGrowth;
+                      // A half pixel over: seven pages (Downloaded) overflowed by a pixel at
+                      // 115 percent text when this was exactly 44.
+                      final subNavTileEstimatedHeight =
+                          (compact ? 42.0 : 44.5) + subTextGrowth;
+                      final subNavTrailingGap = compact ? 0.0 : 6.0;
+                      const railCutoffSlack = 4.0;
+                      final librarySubSectionCount =
+                          visibleLibrarySections.length;
+                      final navViewportHeight = constraints.maxHeight.clamp(
+                        0.0,
+                        double.infinity,
+                      );
+                      final baseNavHeight =
+                          destinations.length * navTileEstimatedHeight;
+                      final inlineLibraryNavHeight =
+                          baseNavHeight +
+                          (librarySubSectionCount * subNavTileEstimatedHeight) +
+                          subNavTrailingGap;
+                      final librarySectionsFitHeight =
+                          navViewportHeight >=
+                          (inlineLibraryNavHeight + railCutoffSlack);
+                      final sectionsFit = librarySectionsFit;
+                      if (sectionsFit != null &&
+                          sectionsFit.value != librarySectionsFitHeight) {
+                        // Reported after layout; the notifier drives the Library
+                        // page, which must not change while this sidebar lays out.
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          sectionsFit.value = librarySectionsFitHeight;
+                        });
+                      }
+                      final showLibrarySectionsInline =
+                          !iconsOnly &&
+                          showLibrarySubNavigation &&
+                          librarySectionsFitHeight;
+                      final visibleNavContentHeight = showLibrarySectionsInline
+                          ? inlineLibraryNavHeight
+                          : baseNavHeight;
+                      final useScrollableRail =
+                          allowScrollableRail &&
+                          navViewportHeight <
+                              (visibleNavContentHeight + (railCutoffSlack * 3));
 
-                final navTiles = <Widget>[
-                  for (var i = 0; i < destinations.length; i++) ...<Widget>[
-                    Padding(
-                      padding: EdgeInsets.only(bottom: desktopForm ? 2 : 12),
-                      child: _RailNavTile(
-                        key: ValueKey('railNavTile-$i'),
-                        destination: destinations[i],
-                        selected: i == selectedIndex,
-                        onTap: () => onDestinationSelected(i),
-                        iconsOnly: iconsOnly,
-                        compact: compact,
-                        peekStrip: peekStrip,
-                        showBadge: false,
-                      ),
-                    ),
-                    if (showLibrarySectionsInline && i == 1) ...<Widget>[
-                      for (final section in visibleLibrarySections)
-                        _RailSubNavTile(
-                          key: ValueKey<String>(
-                            'railLibrarySection-${section.name}',
-                          ),
-                          label: _librarySectionShellLabel(context, section),
-                          selected:
-                              selectedIndex == ShellBranch.library.index &&
-                              selectedLibrarySection == section,
-                          onTap: () => onLibrarySectionSelected(section),
-                          desktop: compact,
-                        ),
-                      if (!compact) const SizedBox(height: 6),
-                    ],
-                  ],
-                ];
-
-                // Playlists take what the destinations (and, inline, the
-                // Library sections) leave over; they never count towards
-                // `librarySectionsFit`. Too little room, or a scrolling rail,
-                // omits the block.
-                final playlistRowHeight = iconsOnly
-                    ? 42.0
-                    : math.max<double>(
-                            40,
-                            lineHeight(textTheme.labelLarge, scaled: true) + 16,
-                          ) +
-                          2;
-                final playlistBlockGap = iconsOnly ? 20.0 : 12.0;
-                final playlistHeaderHeight = iconsOnly ? 0.0 : 40.0;
-                final showPlaylistBlock =
-                    playlistsOn &&
-                    !useScrollableRail &&
-                    navViewportHeight - visibleNavContentHeight >=
-                        playlistBlockGap +
-                            playlistHeaderHeight +
-                            playlistRowHeight;
-
-                final navRegion = showPlaylistBlock
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          ...navTiles,
-                          SizedBox(height: playlistBlockGap),
-                          Expanded(
-                            child: _SidebarPlaylists(
-                              iconsOnly: iconsOnly,
-                              peekStrip: peekStrip,
-                              peekCollapsed: peekCollapsed,
-                              onOpened: onPlaylistOpened,
+                      final navTiles = <Widget>[
+                        for (
+                          var i = 0;
+                          i < destinations.length;
+                          i++
+                        ) ...<Widget>[
+                          Padding(
+                            padding: EdgeInsets.only(
+                              bottom: desktopForm ? 2 : 12,
+                            ),
+                            child: _withSettingsGlyph(
+                              enabled:
+                                  compact && i == ShellBranch.settings.index,
+                              tile: _RailNavTile(
+                                key: ValueKey('railNavTile-$i'),
+                                destination: destinations[i],
+                                selected: i == selectedIndex,
+                                onTap: () => onDestinationSelected(i),
+                                iconsOnly: iconsOnly,
+                                compact: compact,
+                                peekStrip: peekStrip,
+                                showBadge: false,
+                              ),
                             ),
                           ),
+                          if (showLibrarySectionsInline && i == 1) ...<Widget>[
+                            for (final section in visibleLibrarySections)
+                              _RailSubNavTile(
+                                key: ValueKey<String>(
+                                  'railLibrarySection-${section.name}',
+                                ),
+                                label: _librarySectionShellLabel(
+                                  context,
+                                  section,
+                                ),
+                                selected:
+                                    selectedIndex ==
+                                        ShellBranch.library.index &&
+                                    selectedLibrarySection == section,
+                                onTap: () => onLibrarySectionSelected(section),
+                                desktop: compact,
+                              ),
+                            if (!compact) const SizedBox(height: 6),
+                          ],
                         ],
-                      )
-                    : useScrollableRail
-                    ? SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: navTiles,
-                        ),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[...navTiles, const Spacer()],
-                      );
+                      ];
 
-                return navRegion;
-              },
+                      // Playlists take what the destinations (and, inline, the
+                      // Library sections) leave over; they never count towards
+                      // `librarySectionsFit`. Too little room, or a scrolling rail,
+                      // omits the block.
+                      final playlistRowHeight = iconsOnly
+                          ? 42.0
+                          : math.max<double>(
+                                  40,
+                                  lineHeight(
+                                        textTheme.labelLarge,
+                                        scaled: true,
+                                      ) +
+                                      16,
+                                ) +
+                                2;
+                      final playlistBlockGap = iconsOnly ? 20.0 : 12.0;
+                      final playlistHeaderHeight = iconsOnly ? 0.0 : 40.0;
+                      final showPlaylistBlock =
+                          playlistsOn &&
+                          !useScrollableRail &&
+                          navViewportHeight - visibleNavContentHeight >=
+                              playlistBlockGap +
+                                  playlistHeaderHeight +
+                                  playlistRowHeight;
+
+                      final navRegion = showPlaylistBlock
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                ...navTiles,
+                                SizedBox(height: playlistBlockGap),
+                                Expanded(
+                                  child: _SidebarPlaylists(
+                                    iconsOnly: iconsOnly,
+                                    peekStrip: peekStrip,
+                                    peekCollapsed: peekCollapsed,
+                                    onOpened: onPlaylistOpened,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : useScrollableRail
+                          ? SingleChildScrollView(
+                              padding: EdgeInsets.only(
+                                bottom: iconsOnly ? OfflineGlyph.reserve : 0,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: navTiles,
+                              ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[...navTiles, const Spacer()],
+                            );
+
+                      return navRegion;
+                    },
+                  ),
+                ),
+                // The 72 px rail has no room beside Settings: the glyph is
+                // overlaid in the nav region's bottom corner, centred under
+                // the icons (x 24); the lists keep it clear. The 240 sidebar
+                // overlays it on the Settings tile's trailing end instead.
+                if (iconsOnly)
+                  const PositionedDirectional(
+                    start: 4,
+                    bottom: 0,
+                    child: OfflineGlyph(labelTrailing: true),
+                  ),
+              ],
             ),
           ),
           if (desktopForm)
@@ -618,7 +673,7 @@ class _SidebarPlaylists extends ConsumerWidget {
             child: FocusTraversalGroup(
               child: ListView.builder(
                 key: const ValueKey<String>('desktopSidebarPlaylists'),
-                padding: EdgeInsets.zero,
+                padding: const EdgeInsets.only(bottom: OfflineGlyph.reserve),
                 itemCount: rows.length,
                 itemBuilder: (context, index) {
                   final item = rows[index] as PlaylistLibraryItem;
@@ -724,7 +779,9 @@ class _SidebarPlaylists extends ConsumerWidget {
                 : FocusTraversalGroup(
                     child: ListView.builder(
                       key: const ValueKey<String>('desktopSidebarPlaylists'),
-                      padding: EdgeInsets.zero,
+                      padding: EdgeInsets.only(
+                        bottom: iconsOnly ? OfflineGlyph.reserve : 0,
+                      ),
                       itemCount: rows.length,
                       itemBuilder: (context, index) {
                         final row = rows[index];
@@ -812,6 +869,7 @@ String _librarySectionShellLabel(BuildContext context, LibrarySection section) {
     LibrarySection.genres => l10n.libraryTabGenres,
     LibrarySection.playlists => l10n.navPlaylists,
     LibrarySection.radio => l10n.navRadio,
+    LibrarySection.downloaded => l10n.downloadsTabDownloaded,
   };
 }
 

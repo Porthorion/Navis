@@ -29,9 +29,18 @@ class _SeekBar extends ConsumerStatefulWidget {
     required this.vm,
     this.inlineTimes = false,
     this.remaining = false,
+    this.scrub,
+    this.lyricBubble = false,
   });
 
   final NowPlayingViewModel vm;
+
+  /// Published while the slider is dragged (the art's scrub overlay).
+  final ValueNotifier<NowPlayingScrub?>? scrub;
+
+  /// Shows the lyric bubble over the thumb while dragging (#1422): the lyrics
+  /// strip has no scrub veil.
+  final bool lyricBubble;
 
   /// The times flank the slider (the desktop lyrics strip).
   final bool inlineTimes;
@@ -85,11 +94,37 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     super.dispose();
   }
 
+  /// 36 dp on phones, 44 dp on tablets and desktop; null keeps the line.
+  NowPlayingWaveform? _waveform() {
+    if (!ref.watch(waveformGateProvider.select((g) => g.showWaveform))) {
+      return null;
+    }
+    final settings = ref.watch(
+      appSettingsProvider.select(
+        (s) => (
+          style: s.asData?.value.waveformStyle ?? 'bars',
+          handle: s.asData?.value.waveformShowHandle ?? false,
+        ),
+      ),
+    );
+    final phone = resolveAdaptiveContextFor(context).isPhoneFormFactor;
+    return NowPlayingWaveform(
+      height: phone ? 36 : 44,
+      bars: phone ? kWaveformBarsPhone : kWaveformBarsWide,
+      peaks: ref.watch(currentWaveformProvider.select((s) => s.peaks)),
+      style: settings.style,
+      showHandle: settings.handle,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => NowPlayingSeekBar(
     vm: widget.vm,
     inlineTimes: widget.inlineTimes,
     showRemaining: widget.remaining,
+    scrub: widget.scrub,
+    lyricBubble: widget.lyricBubble,
+    waveform: _waveform(),
     unavailableReason: !widget.vm.canSeek && !widget.vm.isRadio
         ? AppLocalizations.of(context)!.castSeekUnsupported
         : null,
@@ -176,9 +211,7 @@ class _ActionRow extends ConsumerWidget {
     this.onSlotGrid = false,
     this.includeCast = true,
     this.trailing,
-    this.trailingCompact,
     this.denseTrailing = false,
-    this.quiet = false,
     this.phoneGrid = false,
     this.phoneHalfSpan,
   });
@@ -188,7 +221,6 @@ class _ActionRow extends ConsumerWidget {
   final ValueListenable<double?>? phoneHalfSpan;
   final bool showLyrics;
   final Widget? trailing;
-  final Widget? trailingCompact;
   final bool denseTrailing;
   final VoidCallback? onLyricsToggle;
   final bool wideEmbeddedMode;
@@ -197,7 +229,6 @@ class _ActionRow extends ConsumerWidget {
   final ValueSetter<BuildContext>? onOpenSettingsSheet;
   final bool onSlotGrid;
   final bool includeCast;
-  final bool quiet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => NowPlayingActionRow(
@@ -205,11 +236,9 @@ class _ActionRow extends ConsumerWidget {
     showLyrics: showLyrics,
     onSlotGrid: onSlotGrid,
     includeCast: includeCast,
-    quiet: quiet,
     phoneGrid: phoneGrid,
     phoneHalfSpan: phoneHalfSpan,
     trailing: trailing,
-    trailingCompact: trailingCompact,
     denseTrailing: denseTrailing,
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () => _toggleLike(ref, vm),
@@ -232,15 +261,4 @@ void _toggleLike(WidgetRef ref, NowPlayingViewModel vm) {
     NavisHaptics.confirm(HapticCategory.likesAndAlerts);
   }
   unawaited(ref.read(audioHandlerProvider)?.toggleLike());
-}
-
-/// The Like beside the Just the Music title.
-class _LikeAction extends ConsumerWidget {
-  const new({required this.vm});
-
-  final NowPlayingViewModel vm;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      NowPlayingLikeButton(vm: vm, onLike: () => _toggleLike(ref, vm));
 }

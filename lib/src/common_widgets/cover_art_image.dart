@@ -991,6 +991,7 @@ Future<ColorScheme?> artworkColorScheme({
     if (bytes == null) return null;
     final pixels = bytes.buffer.asUint32List();
     final seed = await _artworkSeedInIsolate(pixels);
+    if (seed == null) return null;
     return ColorScheme.fromSeed(
       seedColor: Color(seed),
       brightness: brightness,
@@ -1006,11 +1007,17 @@ Future<ColorScheme?> artworkColorScheme({
   }
 }
 
-// A separate scope prevents the image listener's completer being captured too.
-Future<int> _artworkSeedInIsolate(List<int> pixels) =>
-    Isolate.run(() => _artworkSeedFromPixels(pixels));
+const _noSeed = 0x00000000;
 
-Future<int> _artworkSeedFromPixels(List<int> pixels) async {
+// A separate scope prevents the image listener's completer being captured too.
+Future<int?> _artworkSeedInIsolate(List<int> pixels) =>
+    Isolate.run(() => artworkSeedFromPixels(pixels));
+
+/// Returns the best ARGB seed, or `null` when no colour is vivid enough (grey,
+/// black or white art), so callers keep their own accent instead of Score's
+/// Google Blue fallback.
+@visibleForTesting
+Future<int?> artworkSeedFromPixels(List<int> pixels) async {
   final result = await QuantizerCelebi().quantize(
     pixels,
     128,
@@ -1023,5 +1030,11 @@ Future<int> _artworkSeedFromPixels(List<int> pixels) async {
       count,
     ),
   );
-  return Score.score(colorToCount, desired: 1).first;
+  // Quantized colours are always opaque, so a transparent fallback is unambiguous.
+  final seed = Score.score(
+    colorToCount,
+    desired: 1,
+    fallbackColorARGB: _noSeed,
+  ).first;
+  return seed == _noSeed ? null : seed;
 }

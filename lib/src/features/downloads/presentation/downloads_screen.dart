@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
@@ -47,6 +48,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Width from which Downloads uses the wide header and toolbar (touch ≥ 600).
 const double _kDownloadsWideMin = kAdaptiveMediumWidth;
@@ -123,6 +125,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       l10n.downloadsTabDownloaded,
     ];
     final tabs = <Widget>[for (final label in tabLabels) Tab(text: label)];
+    final problem = ref.watch(downloadFolderProblemProvider).asData?.value;
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = desktopMode || constraints.maxWidth >= _kDownloadsWideMin;
@@ -161,6 +165,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
           appBar: desktopMode
               ? null
               : AppBar(
+                  actions: const <Widget>[OfflineGlyph()],
                   title: Text(l10n.downloadsTitle),
                   // Wide touch pages put the tabs under the title, left-aligned.
                   bottom: wide
@@ -176,59 +181,85 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
             maxWidth: wide ? 1200 : null,
             child: Column(
               children: <Widget>[
-                if (wide)
-                  _DownloadsDesktopCommandStrip(
-                    controller: _tabController,
-                    tabs: tabs,
-                    gutter: gutter,
-                    showTitle: desktopMode,
-                    searchController: _searchController,
-                    searchHint: searchHint,
-                    query: _query,
-                    onSearchChanged: (value) => setState(() => _query = value),
-                    onClearSearch: _clearSearch,
-                  )
-                else if (!inDock)
-                  field,
-                ref
-                    .watch(downloadFolderProblemProvider)
-                    .when(
-                      data: (problem) => problem == null
-                          ? const SizedBox.shrink()
-                          : Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: wide ? gutter - 16 : 0,
-                              ),
-                              child: DownloadFolderHoldBanner(problem: problem),
-                            ),
-                      loading: () => const SizedBox.shrink(),
-                      error: (_, _) => const SizedBox.shrink(),
-                    ),
                 Expanded(
-                  // Stable key + one MediaQuery wrapper: `inDock` flipping on
-                  // rotate/resize must not remount the tab views (it reset
-                  // the Downloaded scroll offset).
-                  key: const ValueKey<String>('downloadsTabViews'),
-                  // In the dock the card takes the shell's slot: the lists
-                  // clear its halo (the flat Docked block has none) instead.
-                  // The Builder reads the Scaffold body's MediaQuery (AppBar
-                  // inset and keyboard already consumed), not the window's.
-                  child: Builder(
-                    builder: (bodyContext) => MediaQuery(
-                      data: inDock
-                          ? MediaQuery.of(bodyContext).copyWith(
-                              padding: MediaQuery.paddingOf(bodyContext)
-                                  .copyWith(
-                                    bottom:
-                                        (DockFrame.maybeOf(bodyContext)
-                                                ?.docked ??
-                                            false)
-                                        ? 0
-                                        : kDockHaloReach,
+                  child: LayoutBuilder(
+                    builder: (context, body) => Column(
+                      children: <Widget>[
+                        // At large text on a short screen the hold card would
+                        // push the tabs off: the header then scrolls on its
+                        // own and leaves them up to half.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight:
+                                body.maxHeight -
+                                (problem == null
+                                    ? 0
+                                    : math.min(
+                                        body.maxHeight / 2,
+                                        288 * math.max(0.0, textScale - 1),
+                                      )),
+                          ),
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: Column(
+                              children: <Widget>[
+                                if (wide)
+                                  _DownloadsDesktopCommandStrip(
+                                    controller: _tabController,
+                                    tabs: tabs,
+                                    gutter: gutter,
+                                    showTitle: desktopMode,
+                                    searchController: _searchController,
+                                    searchHint: searchHint,
+                                    query: _query,
+                                    onSearchChanged: (value) =>
+                                        setState(() => _query = value),
+                                    onClearSearch: _clearSearch,
+                                  )
+                                else if (!inDock)
+                                  field,
+                                if (problem != null)
+                                  Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: wide ? gutter - 16 : 0,
+                                    ),
+                                    child: DownloadFolderHoldBanner(
+                                      problem: problem,
+                                    ),
                                   ),
-                            )
-                          : MediaQuery.of(bodyContext),
-                      child: tabViews,
+                              ],
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          // Stable key + one MediaQuery wrapper: `inDock` flipping on
+                          // rotate/resize must not remount the tab views (it reset
+                          // the Downloaded scroll offset).
+                          key: const ValueKey<String>('downloadsTabViews'),
+                          // In the dock the card takes the shell's slot: the lists
+                          // clear its halo (the flat Docked block has none) instead.
+                          // The Builder reads the Scaffold body's MediaQuery (AppBar
+                          // inset and keyboard already consumed), not the window's.
+                          child: Builder(
+                            builder: (bodyContext) => MediaQuery(
+                              data: inDock
+                                  ? MediaQuery.of(bodyContext).copyWith(
+                                      padding: MediaQuery.paddingOf(bodyContext)
+                                          .copyWith(
+                                            bottom:
+                                                (DockFrame.maybeOf(bodyContext)
+                                                        ?.docked ??
+                                                    false)
+                                                ? 0
+                                                : kDockHaloReach,
+                                          ),
+                                    )
+                                  : MediaQuery.of(bodyContext),
+                              child: tabViews,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -721,7 +752,7 @@ class _QueueTab extends ConsumerWidget {
                       if (table && index == 0) {
                         return _QueueTableHeader(gutter: gutter);
                       }
-                      return _QueueItemTile(
+                      return DownloadQueueItemTile(
                         item: filtered[index - (table ? 1 : 0)],
                         table: table,
                         gutter: gutter,
@@ -823,8 +854,10 @@ class _QueueTableHeader extends StatelessWidget {
   }
 }
 
-class _QueueItemTile extends ConsumerWidget {
-  const new({required this.item, required this.table, required this.gutter});
+/// One queue row (cover, progress, cancel or retry); shared with the Library
+/// Downloaded page, which uses the narrow list row.
+class DownloadQueueItemTile extends ConsumerWidget {
+  const new({required this.item, this.table = false, this.gutter = 0});
 
   final DownloadQueueTableData item;
 
@@ -1253,6 +1286,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
     final songAsync = ref.watch(songByIdProvider(track.songId));
     final song = songAsync.asData?.value;
 
+    final notOnServer = song?.serverDeletedAt != null;
     final title = song?.title ?? track.songId;
     final artist = song?.artistName ?? '';
     final playbackState = ref.watch(
@@ -1268,7 +1302,13 @@ class _DownloadedTrackTile extends ConsumerWidget {
     final tile = Builder(
       builder: (rowContext) => AdaptiveTrackRow(
         title: title,
-        artist: artist,
+        // Wide rows have no badge line, so the note rides on the artist.
+        artist: notOnServer && columns
+            ? [
+                artist,
+                l10n.downloadsNotOnServerBadge,
+              ].where((part) => part.isNotEmpty).join(' · ')
+            : artist,
         album: song?.albumName,
         duration: song?.duration,
         selected: isSelected,
@@ -1282,6 +1322,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         badge: columns
             ? null
             : Text(
+                '${notOnServer ? '${l10n.downloadsNotOnServerBadge} · ' : ''}'
                 '${track.format.toUpperCase()} · ${formatBytes(track.fileSize)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1387,6 +1428,15 @@ class _DownloadedTrackTile extends ConsumerWidget {
     Offset? anchor,
     BuildContext? anchorContext,
   }) async {
+    // Change quality deletes the file and then cannot re-download a song the
+    // server no longer has, so it is not offered for those.
+    final canChangeQuality =
+        ref
+            .read(songByIdProvider(track.songId))
+            .asData
+            ?.value
+            ?.serverDeletedAt ==
+        null;
     if (anchor != null && secondaryClickMenusEnabled(context)) {
       final action = await showDesktopContextMenu<_DownloadedTrackAction>(
         context: context,
@@ -1396,10 +1446,11 @@ class _DownloadedTrackTile extends ConsumerWidget {
             value: _DownloadedTrackAction.playNow,
             child: Text(l10n.librarySongMenuPlayNow),
           ),
-          PopupMenuItem<_DownloadedTrackAction>(
-            value: _DownloadedTrackAction.changeQuality,
-            child: Text(l10n.downloadsChangeQuality),
-          ),
+          if (canChangeQuality)
+            PopupMenuItem<_DownloadedTrackAction>(
+              value: _DownloadedTrackAction.changeQuality,
+              child: Text(l10n.downloadsChangeQuality),
+            ),
           PopupMenuItem<_DownloadedTrackAction>(
             value: _DownloadedTrackAction.addQueue,
             child: Text(l10n.librarySongMenuAddToQueue),
@@ -1468,34 +1519,35 @@ class _DownloadedTrackTile extends ConsumerWidget {
                     );
                   },
                 ),
-                ListTile(
-                  leading: const Icon(Icons.swap_vert),
-                  title: Text(l10n.downloadsChangeQuality),
-                  subtitle: Text(
-                    l10n.downloadsChangeQualityCurrent(
-                      downloadQualityLabel(
-                        l10n,
-                        downloadedQualityChoice(
-                          track,
-                          ref
-                              .read(songByIdProvider(track.songId))
-                              .asData
-                              ?.value,
+                if (canChangeQuality)
+                  ListTile(
+                    leading: const Icon(Icons.swap_vert),
+                    title: Text(l10n.downloadsChangeQuality),
+                    subtitle: Text(
+                      l10n.downloadsChangeQualityCurrent(
+                        downloadQualityLabel(
+                          l10n,
+                          downloadedQualityChoice(
+                            track,
+                            ref
+                                .read(songByIdProvider(track.songId))
+                                .asData
+                                ?.value,
+                          ),
                         ),
                       ),
                     ),
+                    onTap: () async {
+                      Navigator.of(sheetContext).pop();
+                      await _handleTrackMenuAction(
+                        context,
+                        ref,
+                        track,
+                        l10n,
+                        _DownloadedTrackAction.changeQuality,
+                      );
+                    },
                   ),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    await _handleTrackMenuAction(
-                      context,
-                      ref,
-                      track,
-                      l10n,
-                      _DownloadedTrackAction.changeQuality,
-                    );
-                  },
-                ),
                 ListTile(
                   leading: const Icon(Icons.queue_music),
                   title: Text(l10n.librarySongMenuAddToQueue),
@@ -1618,6 +1670,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         if (context.mounted) {
           showAppNotice(
             context,
+            category: AppNoticeCategory.downloadQueued,
             message: l10n.downloadsRedownloadQueued,
             level: AppNoticeLevel.success,
           );
@@ -1629,6 +1682,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
         if (context.mounted) {
           showAppNotice(
             context,
+            category: AppNoticeCategory.addedToQueue,
             message: l10n.librarySongAddedToQueue(song?.title ?? track.songId),
             level: AppNoticeLevel.success,
           );

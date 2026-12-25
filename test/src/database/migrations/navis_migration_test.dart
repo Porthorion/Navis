@@ -1582,7 +1582,7 @@ void main() {
           expect(row.surfaceDepthDark, 0);
           expect(row.surfaceTintLight, partial ? 4 : 0);
           expect(row.surfaceTintDark, 0);
-          expect(row.controlColor, partial ? 'white' : 'accent');
+          expect(row.controlColor, 'white');
           expect(row.appearanceLooks, '[]');
           expect(row.selectedAppearanceLookId, isNull);
           expect(row.colorStyle, 'night');
@@ -1675,7 +1675,7 @@ void main() {
       expect(row.surfaceDepthDark, -1);
       expect(row.surfaceTintLight, 0);
       expect(row.surfaceTintDark, 0);
-      expect(row.controlColor, 'accent');
+      expect(row.controlColor, 'white');
       expect(row.appearanceLooks, '[{"id":"look-id"}]');
       expect(row.selectedAppearanceLookId, 'look-id');
       expect(
@@ -4577,6 +4577,801 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('136 to 137 Nav Bar Style and Labels (#1418)', () {
+    Future<File> fixture136(String style, String labels) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v137_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute(
+          "UPDATE app_settings SET nav_bar_style = '$style', "
+          "floating_nav_labels = '$labels'",
+        );
+        raw.execute('PRAGMA user_version = 136');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get Floating with Labels', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'floating');
+      expect(settings.floatingNavLabels, 'labels');
+    });
+
+    for (final (style, labels, expectedStyle, expectedLabels) in [
+      ('capsule', 'labels', 'floating', 'labels'),
+      ('capsule', 'icons', 'floating', 'icons'),
+      ('slim', 'icons', 'docked', 'labels'),
+      ('iconOnly', 'labels', 'docked', 'icons'),
+      ('somethingNew', 'labels', 'somethingNew', 'labels'),
+    ]) {
+      test('upgrading $style + $labels stores $expectedStyle + '
+          '$expectedLabels, keeps values', () async {
+        final db = createTestDatabase(file: await fixture136(style, labels));
+        addTearDown(db.close);
+        final settings = (await db.appSettingsDao.getSettings())!;
+        expect(settings.navBarStyle, expectedStyle);
+        expect(settings.floatingNavLabels, expectedLabels);
+        expect(settings.hapticsEnabled, isFalse);
+        expect(
+          (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+            'user_version',
+          ),
+          NavisDatabase.currentSchemaVersion,
+        );
+        expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(137));
+      });
+    }
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture136('slim', 'labels'));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateNavBarStyle('docked');
+      await db.appSettingsDao.updateFloatingNavLabels('classic');
+      await db.from136To137(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'docked');
+      expect(settings.floatingNavLabels, 'classic');
+    });
+  }, skip: !sqliteAvailable);
+
+  group('137 to 138 lyric line while seeking (#1422)', () {
+    Future<File> fixture137({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v138_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN lyric_while_seeking',
+          );
+        }
+        raw.execute('PRAGMA user_version = 137');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles have it on', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricWhileSeeking,
+        isTrue,
+      );
+    });
+
+    test('upgrading adds the column on, keeps values', () async {
+      final db = createTestDatabase(file: await fixture137());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.lyricWhileSeeking, isTrue);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(138));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture137(dropColumn: false));
+      addTearDown(db.close);
+      await db.customStatement(
+        'UPDATE app_settings SET lyric_while_seeking = 0',
+      );
+      await db.from137To138(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricWhileSeeking,
+        isFalse,
+      );
+    });
+  }, skip: !sqliteAvailable);
+
+  group('139 to 140 parent moves', () {
+    test('upgrading only adds the table and keeps likes', () async {
+      final directory = await Directory.systemTemp.createTemp('navis_v140_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement(
+        'INSERT INTO albums (id, name, starred, user_rating, song_count) '
+        "VALUES ('a', 'A', 1, 4, 7), ('n', 'N', NULL, NULL, NULL)",
+      );
+      await seed.customStatement(
+        'INSERT INTO star_sync_queue '
+        '(item_id, item_type, action, operation, queued_at) '
+        "VALUES ('a', 'album', 'star', 'star', 1)",
+      );
+      await seed.customStatement('DROP TABLE parent_moves');
+      await seed.customStatement(
+        'ALTER TABLE albums DROP COLUMN max_song_count',
+      );
+      await seed.customStatement('PRAGMA user_version = 139');
+      await seed.close();
+
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      expect(await db.select(db.parentMoveTable).get(), isEmpty);
+      final album = (await db.libraryDao.getAlbumById('a'))!;
+      expect(album.starred, isNotNull);
+      expect(album.userRating, 4);
+      expect(
+        [
+          for (final row
+              in await db
+                  .customSelect(
+                    'SELECT max_song_count AS n FROM albums ORDER BY id',
+                  )
+                  .get())
+            row.read<int?>('n'),
+        ],
+        [7, null],
+      );
+      expect(await db.starSyncDao.getPendingActions(), hasLength(1));
+      expect(
+        await db
+            .customSelect(
+              "SELECT 1 FROM sqlite_master WHERE name = 'idx_parent_moves_song'",
+            )
+            .get(),
+        hasLength(1),
+      );
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(140));
+      await db.customStatement(
+        'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+        "VALUES ('album', 'a', 's', 'b')",
+      );
+      expect(
+        (await db.customSelect('SELECT settled FROM parent_moves').getSingle())
+            .read<int>('settled'),
+        0,
+      );
+      // Re-running is harmless.
+      await db.from139To140(Migrator(db));
+    });
+  }, skip: !sqliteAvailable);
+
+  group('138 to 139 lyrics follow seeking', () {
+    Future<File> fixture138({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v139_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN lyric_follow_seeking',
+          );
+        }
+        raw.execute('PRAGMA user_version = 138');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles have it on', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricFollowSeeking,
+        isTrue,
+      );
+    });
+
+    test('upgrading adds the column on, keeps values', () async {
+      final db = createTestDatabase(file: await fixture138());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.lyricFollowSeeking, isTrue);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(139));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture138(dropColumn: false));
+      addTearDown(db.close);
+      await db.customStatement(
+        'UPDATE app_settings SET lyric_follow_seeking = 0',
+      );
+      await db.from138To139(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricFollowSeeking,
+        isFalse,
+      );
+    });
+  }, skip: !sqliteAvailable);
+
+  group('141 to 142 Android Auto layout', () {
+    Future<File> fixture141({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v142_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN android_auto_layout',
+          );
+        }
+        raw.execute('PRAGMA user_version = 141');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('upgrading adds the column as default, keeps values', () async {
+      final db = createTestDatabase(file: await fixture141());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.androidAutoLayout, isNull);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(142));
+    });
+
+    test('re-running keeps a stored layout', () async {
+      final db = createTestDatabase(file: await fixture141(dropColumn: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateAndroidAutoLayout((_) => '{}');
+      await db.from141To142(Migrator(db));
+      expect((await db.appSettingsDao.getSettings())!.androidAutoLayout, '{}');
+    });
+  });
+
+  group('140 to 141 large seek time', () {
+    Future<File> fixture140({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v141_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN large_seek_time');
+        }
+        raw.execute('PRAGMA user_version = 140');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles have it on', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.largeSeekTime, isTrue);
+    });
+
+    test('upgrading adds the column on, keeps values', () async {
+      final db = createTestDatabase(file: await fixture140());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.largeSeekTime, isTrue);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(141));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture140(dropColumn: false));
+      addTearDown(db.close);
+      await db.customStatement('UPDATE app_settings SET large_seek_time = 0');
+      await db.from140To141(Migrator(db));
+      expect((await db.appSettingsDao.getSettings())!.largeSeekTime, isFalse);
+    });
+  }, skip: !sqliteAvailable);
+
+  group('135 to 136 Full Cover settings (#1380)', () {
+    const columns = [
+      'now_playing_full_cover',
+      'now_playing_card_effect',
+      'now_playing_push_status_bar',
+    ];
+    Future<File> fixture135({bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v136_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          for (final column in columns) {
+            raw.execute('ALTER TABLE app_settings DROP COLUMN $column');
+          }
+        }
+        raw.execute('PRAGMA user_version = 135');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get Shadow, Full Cover off, no push-down', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.nowPlayingFullCover, isFalse);
+      expect(settings.nowPlayingCardEffect, 'shadow');
+      expect(settings.nowPlayingPushStatusBar, isFalse);
+    });
+
+    test('upgrading adds the columns with defaults, keeps values', () async {
+      final db = createTestDatabase(file: await fixture135());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.nowPlayingFullCover, isFalse);
+      expect(settings.nowPlayingCardEffect, 'shadow');
+      expect(settings.nowPlayingPushStatusBar, isFalse);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(136));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture135(dropColumns: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateNowPlayingFullCover(enabled: true);
+      await db.appSettingsDao.updateNowPlayingCardEffect('glow');
+      await db.appSettingsDao.updateNowPlayingPushStatusBar(enabled: true);
+      await db.from135To136(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.nowPlayingFullCover, isTrue);
+      expect(settings.nowPlayingCardEffect, 'glow');
+      expect(settings.nowPlayingPushStatusBar, isTrue);
+    });
+  }, skip: !sqliteAvailable);
+
+  group('134 to 135 white controls by default (#1374)', () {
+    Future<File> fixture134(String controlColor) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v135_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement(
+        "UPDATE app_settings SET control_color = '$controlColor'",
+      );
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute('PRAGMA user_version = 134');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get White', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'white');
+    });
+
+    test('a stored accent flips to white once', () async {
+      final db = createTestDatabase(file: await fixture134('accent'));
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'white');
+      await db.appSettingsDao.updateColorTuning(
+        const ColorTuning(controls: NavisControlColor.accent),
+      );
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'accent');
+    });
+
+    test('a stored white stays white', () async {
+      final db = createTestDatabase(file: await fixture134('white'));
+      addTearDown(db.close);
+      expect((await db.appSettingsDao.getSettings())!.controlColor, 'white');
+    });
+  }, skip: !sqliteAvailable);
+
+  group('133 to 134 player separation and nav labels', () {
+    Future<File> fixture133({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v134_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN player_separation');
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN floating_nav_labels',
+          );
+        }
+        raw.execute('PRAGMA user_version = 133');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get None and With Labels', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'none');
+      expect(settings.floatingNavLabels, 'labels');
+    });
+
+    test('upgrading adds the column as None, keeps values', () async {
+      final db = createTestDatabase(file: await fixture133());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'none');
+      expect(settings.floatingNavLabels, 'labels');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(135));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture133(dropColumn: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updatePlayerSeparation('plate');
+      await db.appSettingsDao.updateFloatingNavLabels('icons');
+      await db.from133To134(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.playerSeparation, 'plate');
+      expect(settings.floatingNavLabels, 'icons');
+    });
+  }, skip: !sqliteAvailable);
+
+  group('132 to 133 waveform seek bar settings', () {
+    const columns = [
+      'waveform_seek_bar',
+      'waveform_style',
+      'waveform_show_handle',
+      'waveform_stored_off_wifi',
+      'waveform_desktop_bar',
+    ];
+    Future<File> fixture132({bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v133_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          for (final column in columns) {
+            raw.execute('ALTER TABLE app_settings DROP COLUMN $column');
+          }
+        }
+        raw.execute('PRAGMA user_version = 132');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get the defaults', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.waveformSeekBar, 'always');
+      expect(settings.waveformStyle, 'bars');
+      expect(settings.waveformShowHandle, isFalse);
+      expect(settings.waveformDesktopBar, isFalse);
+    });
+
+    test(
+      'upgrading adds the five columns with defaults, keeps values',
+      () async {
+        final db = createTestDatabase(file: await fixture132());
+        addTearDown(db.close);
+        final settings = (await db.appSettingsDao.getSettings())!;
+        expect(settings.waveformSeekBar, 'always');
+        expect(settings.waveformStyle, 'bars');
+        expect(settings.waveformShowHandle, isFalse);
+        expect(settings.waveformDesktopBar, isFalse);
+        expect(settings.hapticsEnabled, isFalse);
+        expect(
+          (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+            'user_version',
+          ),
+          NavisDatabase.currentSchemaVersion,
+        );
+      },
+    );
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture132(dropColumns: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateWaveformSeekBar('always');
+      await db.appSettingsDao.updateWaveformStyle('smooth');
+      await db.appSettingsDao.updateWaveformShowHandle(enabled: true);
+      await db.appSettingsDao.updateWaveformDesktopBar(enabled: true);
+      await db.from132To133(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.waveformSeekBar, 'always');
+      expect(settings.waveformStyle, 'smooth');
+      expect(settings.waveformShowHandle, isTrue);
+      expect(settings.waveformDesktopBar, isTrue);
+    });
+  }, skip: !sqliteAvailable);
+
+  group('131 to 132 show remote search results', () {
+    Future<File> fixture131({bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v132_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.com',
+          username: 'alice',
+          apiVersion: '1.16.1',
+        ),
+      );
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN show_remote_search_results',
+          );
+          raw.execute(
+            'ALTER TABLE server_config DROP COLUMN remote_catalogue_seen',
+          );
+        }
+        raw.execute('PRAGMA user_version = 131');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles show remote results, none seen', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.showRemoteSearchResults,
+        isTrue,
+      );
+    });
+
+    test('upgrading adds both columns with defaults, keeps values', () async {
+      final db = createTestDatabase(file: await fixture131());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.showRemoteSearchResults, isTrue);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.serverDao.getActiveServer())!.remoteCatalogueSeen,
+        isFalse,
+      );
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(132));
+    });
+
+    test('re-running keeps a later choice and the seen flag', () async {
+      final db = createTestDatabase(file: await fixture131(dropColumns: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateShowRemoteSearchResults(enabled: false);
+      await db.serverDao.markRemoteCatalogueSeen();
+      await db.from131To132(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.showRemoteSearchResults,
+        isFalse,
+      );
+      expect(
+        (await db.serverDao.getActiveServer())!.remoteCatalogueSeen,
+        isTrue,
+      );
+    });
+  }, skip: !sqliteAvailable);
+
+  group('130 to 131 muted notices', () {
+    Future<File> fixture130({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v131_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN muted_notices');
+        }
+        raw.execute('PRAGMA user_version = 130');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles mute only Download Complete', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.mutedNotices,
+        'downloadComplete',
+      );
+    });
+
+    test('upgrading adds the column with the default, keeps values', () async {
+      final db = createTestDatabase(file: await fixture130());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.mutedNotices, 'downloadComplete');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(132));
+    });
+
+    test('re-running keeps a later choice', () async {
+      final db = createTestDatabase(file: await fixture130(dropColumn: false));
+      addTearDown(db.close);
+      await db.appSettingsDao.updateMutedNotices('backOnline,castingTips');
+      await db.from130To131(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.mutedNotices,
+        'backOnline,castingTips',
+      );
+    });
+  }, skip: !sqliteAvailable);
+
+  group('129 to 130 nav bar style and docked styles', () {
+    Future<File> fixture129(String miniStyle, {bool dropColumns = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v130_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumns) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN nav_bar_style');
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN nav_hide_on_scroll',
+          );
+        }
+        raw.execute("UPDATE app_settings SET mini_player_style = '$miniStyle'");
+        raw.execute('PRAGMA user_version = 129');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('fresh profiles get Floating, hide on scroll off', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'floating');
+      expect(settings.navHideOnScroll, isFalse);
+    });
+
+    for (final (old, expected) in [
+      ('docked', 'floating'),
+      ('dockedCompact', 'compact'),
+      ('floating', 'floating'),
+      ('compact', 'compact'),
+      ('somethingNew', 'somethingNew'),
+    ]) {
+      test(
+        'upgrading $old stores $expected, Floating nav, keeps values',
+        () async {
+          final db = createTestDatabase(file: await fixture129(old));
+          addTearDown(db.close);
+          final settings = (await db.appSettingsDao.getSettings())!;
+          expect(settings.miniPlayerStyle, expected);
+          expect(settings.navBarStyle, 'floating');
+          expect(settings.navHideOnScroll, isFalse);
+          expect(settings.hapticsEnabled, isFalse);
+          expect(
+            (await db.customSelect('PRAGMA user_version').getSingle())
+                .read<int>('user_version'),
+            NavisDatabase.currentSchemaVersion,
+          );
+        },
+      );
+    }
+
+    test('re-running keeps a later choice and existing columns', () async {
+      final db = createTestDatabase(
+        file: await fixture129('dockedCompact', dropColumns: false),
+      );
+      addTearDown(db.close);
+      await db.appSettingsDao.updateNavBarStyle('docked');
+      await db.appSettingsDao.updateNavHideOnScroll(true);
+      await db.from129To130(Migrator(db));
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.navBarStyle, 'docked');
+      expect(settings.navHideOnScroll, isTrue);
+      expect(settings.miniPlayerStyle, 'compact');
+    });
+  }, skip: !sqliteAvailable);
+
   group('128 to 129 mini player art shape', () {
     Future<File> fixture128({bool dropColumn = true, String? miniShape}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v129_');

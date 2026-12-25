@@ -151,6 +151,20 @@ class $ServerConfigTableTable extends ServerConfigTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _remoteCatalogueSeenMeta =
+      const VerificationMeta('remoteCatalogueSeen');
+  @override
+  late final GeneratedColumn<bool> remoteCatalogueSeen = GeneratedColumn<bool>(
+    'remote_catalogue_seen',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("remote_catalogue_seen" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -165,6 +179,7 @@ class $ServerConfigTableTable extends ServerConfigTable
     alternateUrl,
     alternateIsInternal,
     useLegacyAuth,
+    remoteCatalogueSeen,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -271,6 +286,15 @@ class $ServerConfigTableTable extends ServerConfigTable
         ),
       );
     }
+    if (data.containsKey('remote_catalogue_seen')) {
+      context.handle(
+        _remoteCatalogueSeenMeta,
+        remoteCatalogueSeen.isAcceptableOrUnknown(
+          data['remote_catalogue_seen']!,
+          _remoteCatalogueSeenMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -328,6 +352,10 @@ class $ServerConfigTableTable extends ServerConfigTable
         DriftSqlType.bool,
         data['${effectivePrefix}use_legacy_auth'],
       )!,
+      remoteCatalogueSeen: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}remote_catalogue_seen'],
+      )!,
     );
   }
 
@@ -365,6 +393,10 @@ class ServerConfigTableData extends DataClass
   /// True when the server only accepts legacy (`p=enc:`) authentication,
   /// found by the sign-in probe. Never true for remote plain http.
   final bool useLegacyAuth;
+
+  /// True once a search on this server returned a remote-catalogue item.
+  /// Never reset; it only decides whether Settings offers Show Remote Results.
+  final bool remoteCatalogueSeen;
   const ServerConfigTableData({
     required this.id,
     this.name,
@@ -378,6 +410,7 @@ class ServerConfigTableData extends DataClass
     this.alternateUrl,
     required this.alternateIsInternal,
     required this.useLegacyAuth,
+    required this.remoteCatalogueSeen,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -404,6 +437,7 @@ class ServerConfigTableData extends DataClass
     }
     map['alternate_is_internal'] = Variable<bool>(alternateIsInternal);
     map['use_legacy_auth'] = Variable<bool>(useLegacyAuth);
+    map['remote_catalogue_seen'] = Variable<bool>(remoteCatalogueSeen);
     return map;
   }
 
@@ -429,6 +463,7 @@ class ServerConfigTableData extends DataClass
           : Value(alternateUrl),
       alternateIsInternal: Value(alternateIsInternal),
       useLegacyAuth: Value(useLegacyAuth),
+      remoteCatalogueSeen: Value(remoteCatalogueSeen),
     );
   }
 
@@ -452,6 +487,9 @@ class ServerConfigTableData extends DataClass
         json['alternateIsInternal'],
       ),
       useLegacyAuth: serializer.fromJson<bool>(json['useLegacyAuth']),
+      remoteCatalogueSeen: serializer.fromJson<bool>(
+        json['remoteCatalogueSeen'],
+      ),
     );
   }
   @override
@@ -470,6 +508,7 @@ class ServerConfigTableData extends DataClass
       'alternateUrl': serializer.toJson<String?>(alternateUrl),
       'alternateIsInternal': serializer.toJson<bool>(alternateIsInternal),
       'useLegacyAuth': serializer.toJson<bool>(useLegacyAuth),
+      'remoteCatalogueSeen': serializer.toJson<bool>(remoteCatalogueSeen),
     };
   }
 
@@ -486,6 +525,7 @@ class ServerConfigTableData extends DataClass
     Value<String?> alternateUrl = const Value.absent(),
     bool? alternateIsInternal,
     bool? useLegacyAuth,
+    bool? remoteCatalogueSeen,
   }) => ServerConfigTableData(
     id: id ?? this.id,
     name: name.present ? name.value : this.name,
@@ -501,6 +541,7 @@ class ServerConfigTableData extends DataClass
     alternateUrl: alternateUrl.present ? alternateUrl.value : this.alternateUrl,
     alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
     useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
+    remoteCatalogueSeen: remoteCatalogueSeen ?? this.remoteCatalogueSeen,
   );
   ServerConfigTableData copyWithCompanion(ServerConfigTableCompanion data) {
     return ServerConfigTableData(
@@ -532,6 +573,9 @@ class ServerConfigTableData extends DataClass
       useLegacyAuth: data.useLegacyAuth.present
           ? data.useLegacyAuth.value
           : this.useLegacyAuth,
+      remoteCatalogueSeen: data.remoteCatalogueSeen.present
+          ? data.remoteCatalogueSeen.value
+          : this.remoteCatalogueSeen,
     );
   }
 
@@ -549,7 +593,8 @@ class ServerConfigTableData extends DataClass
           ..write('isAuthenticated: $isAuthenticated, ')
           ..write('alternateUrl: $alternateUrl, ')
           ..write('alternateIsInternal: $alternateIsInternal, ')
-          ..write('useLegacyAuth: $useLegacyAuth')
+          ..write('useLegacyAuth: $useLegacyAuth, ')
+          ..write('remoteCatalogueSeen: $remoteCatalogueSeen')
           ..write(')'))
         .toString();
   }
@@ -568,6 +613,7 @@ class ServerConfigTableData extends DataClass
     alternateUrl,
     alternateIsInternal,
     useLegacyAuth,
+    remoteCatalogueSeen,
   );
   @override
   bool operator ==(Object other) =>
@@ -584,7 +630,8 @@ class ServerConfigTableData extends DataClass
           other.isAuthenticated == this.isAuthenticated &&
           other.alternateUrl == this.alternateUrl &&
           other.alternateIsInternal == this.alternateIsInternal &&
-          other.useLegacyAuth == this.useLegacyAuth);
+          other.useLegacyAuth == this.useLegacyAuth &&
+          other.remoteCatalogueSeen == this.remoteCatalogueSeen);
 }
 
 class ServerConfigTableCompanion
@@ -601,6 +648,7 @@ class ServerConfigTableCompanion
   final Value<String?> alternateUrl;
   final Value<bool> alternateIsInternal;
   final Value<bool> useLegacyAuth;
+  final Value<bool> remoteCatalogueSeen;
   const ServerConfigTableCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -614,6 +662,7 @@ class ServerConfigTableCompanion
     this.alternateUrl = const Value.absent(),
     this.alternateIsInternal = const Value.absent(),
     this.useLegacyAuth = const Value.absent(),
+    this.remoteCatalogueSeen = const Value.absent(),
   });
   ServerConfigTableCompanion.insert({
     this.id = const Value.absent(),
@@ -628,6 +677,7 @@ class ServerConfigTableCompanion
     this.alternateUrl = const Value.absent(),
     this.alternateIsInternal = const Value.absent(),
     this.useLegacyAuth = const Value.absent(),
+    this.remoteCatalogueSeen = const Value.absent(),
   }) : url = Value(url),
        username = Value(username),
        apiVersion = Value(apiVersion);
@@ -644,6 +694,7 @@ class ServerConfigTableCompanion
     Expression<String>? alternateUrl,
     Expression<bool>? alternateIsInternal,
     Expression<bool>? useLegacyAuth,
+    Expression<bool>? remoteCatalogueSeen,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -659,6 +710,8 @@ class ServerConfigTableCompanion
       if (alternateIsInternal != null)
         'alternate_is_internal': alternateIsInternal,
       if (useLegacyAuth != null) 'use_legacy_auth': useLegacyAuth,
+      if (remoteCatalogueSeen != null)
+        'remote_catalogue_seen': remoteCatalogueSeen,
     });
   }
 
@@ -675,6 +728,7 @@ class ServerConfigTableCompanion
     Value<String?>? alternateUrl,
     Value<bool>? alternateIsInternal,
     Value<bool>? useLegacyAuth,
+    Value<bool>? remoteCatalogueSeen,
   }) {
     return ServerConfigTableCompanion(
       id: id ?? this.id,
@@ -689,6 +743,7 @@ class ServerConfigTableCompanion
       alternateUrl: alternateUrl ?? this.alternateUrl,
       alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
       useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
+      remoteCatalogueSeen: remoteCatalogueSeen ?? this.remoteCatalogueSeen,
     );
   }
 
@@ -731,6 +786,9 @@ class ServerConfigTableCompanion
     if (useLegacyAuth.present) {
       map['use_legacy_auth'] = Variable<bool>(useLegacyAuth.value);
     }
+    if (remoteCatalogueSeen.present) {
+      map['remote_catalogue_seen'] = Variable<bool>(remoteCatalogueSeen.value);
+    }
     return map;
   }
 
@@ -748,7 +806,8 @@ class ServerConfigTableCompanion
           ..write('isAuthenticated: $isAuthenticated, ')
           ..write('alternateUrl: $alternateUrl, ')
           ..write('alternateIsInternal: $alternateIsInternal, ')
-          ..write('useLegacyAuth: $useLegacyAuth')
+          ..write('useLegacyAuth: $useLegacyAuth, ')
+          ..write('remoteCatalogueSeen: $remoteCatalogueSeen')
           ..write(')'))
         .toString();
   }
@@ -864,6 +923,50 @@ class $AppSettingsTableTable extends AppSettingsTable
     requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'CHECK ("fast_seeking_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _lyricWhileSeekingMeta = const VerificationMeta(
+    'lyricWhileSeeking',
+  );
+  @override
+  late final GeneratedColumn<bool> lyricWhileSeeking = GeneratedColumn<bool>(
+    'lyric_while_seeking',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("lyric_while_seeking" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _lyricFollowSeekingMeta =
+      const VerificationMeta('lyricFollowSeeking');
+  @override
+  late final GeneratedColumn<bool> lyricFollowSeeking = GeneratedColumn<bool>(
+    'lyric_follow_seeking',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("lyric_follow_seeking" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _largeSeekTimeMeta = const VerificationMeta(
+    'largeSeekTime',
+  );
+  @override
+  late final GeneratedColumn<bool> largeSeekTime = GeneratedColumn<bool>(
+    'large_seek_time',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("large_seek_time" IN (0, 1))',
     ),
     defaultValue: const Constant(true),
   );
@@ -1415,7 +1518,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('accent'),
+    defaultValue: const Constant('white'),
   );
   static const VerificationMeta _appearanceLooksMeta = const VerificationMeta(
     'appearanceLooks',
@@ -2129,6 +2232,18 @@ class $AppSettingsTableTable extends AppSettingsTable
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _androidAutoLayoutMeta = const VerificationMeta(
+    'androidAutoLayout',
+  );
+  @override
+  late final GeneratedColumn<String> androidAutoLayout =
+      GeneratedColumn<String>(
+        'android_auto_layout',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _desktopNavbarStyleMeta =
       const VerificationMeta('desktopNavbarStyle');
   @override
@@ -2489,6 +2604,152 @@ class $AppSettingsTableTable extends AppSettingsTable
     requiredDuringInsert: false,
     defaultValue: const Constant('floating'),
   );
+  static const VerificationMeta _navBarStyleMeta = const VerificationMeta(
+    'navBarStyle',
+  );
+  @override
+  late final GeneratedColumn<String> navBarStyle = GeneratedColumn<String>(
+    'nav_bar_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('floating'),
+  );
+  static const VerificationMeta _playerSeparationMeta = const VerificationMeta(
+    'playerSeparation',
+  );
+  @override
+  late final GeneratedColumn<String> playerSeparation = GeneratedColumn<String>(
+    'player_separation',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('none'),
+  );
+  static const VerificationMeta _floatingNavLabelsMeta = const VerificationMeta(
+    'floatingNavLabels',
+  );
+  @override
+  late final GeneratedColumn<String> floatingNavLabels =
+      GeneratedColumn<String>(
+        'floating_nav_labels',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('labels'),
+      );
+  static const VerificationMeta _navHideOnScrollMeta = const VerificationMeta(
+    'navHideOnScroll',
+  );
+  @override
+  late final GeneratedColumn<bool> navHideOnScroll = GeneratedColumn<bool>(
+    'nav_hide_on_scroll',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("nav_hide_on_scroll" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _showRemoteSearchResultsMeta =
+      const VerificationMeta('showRemoteSearchResults');
+  @override
+  late final GeneratedColumn<bool> showRemoteSearchResults =
+      GeneratedColumn<bool>(
+        'show_remote_search_results',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("show_remote_search_results" IN (0, 1))',
+        ),
+        defaultValue: const Constant(true),
+      );
+  static const VerificationMeta _waveformSeekBarMeta = const VerificationMeta(
+    'waveformSeekBar',
+  );
+  @override
+  late final GeneratedColumn<String> waveformSeekBar = GeneratedColumn<String>(
+    'waveform_seek_bar',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('always'),
+  );
+  static const VerificationMeta _waveformStyleMeta = const VerificationMeta(
+    'waveformStyle',
+  );
+  @override
+  late final GeneratedColumn<String> waveformStyle = GeneratedColumn<String>(
+    'waveform_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('bars'),
+  );
+  static const VerificationMeta _waveformShowHandleMeta =
+      const VerificationMeta('waveformShowHandle');
+  @override
+  late final GeneratedColumn<bool> waveformShowHandle = GeneratedColumn<bool>(
+    'waveform_show_handle',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("waveform_show_handle" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _waveformStoredOffWifiMeta =
+      const VerificationMeta('waveformStoredOffWifi');
+  @override
+  late final GeneratedColumn<bool> waveformStoredOffWifi =
+      GeneratedColumn<bool>(
+        'waveform_stored_off_wifi',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("waveform_stored_off_wifi" IN (0, 1))',
+        ),
+        defaultValue: const Constant(true),
+      );
+  static const VerificationMeta _waveformDesktopBarMeta =
+      const VerificationMeta('waveformDesktopBar');
+  @override
+  late final GeneratedColumn<bool> waveformDesktopBar = GeneratedColumn<bool>(
+    'waveform_desktop_bar',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("waveform_desktop_bar" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _mutedNoticesMeta = const VerificationMeta(
+    'mutedNotices',
+  );
+  @override
+  late final GeneratedColumn<String> mutedNotices = GeneratedColumn<String>(
+    'muted_notices',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('downloadComplete'),
+  );
   static const VerificationMeta _miniPlayerProgressMeta =
       const VerificationMeta('miniPlayerProgress');
   @override
@@ -2563,6 +2824,47 @@ class $AppSettingsTableTable extends AppSettingsTable
         requiredDuringInsert: false,
         defaultValue: const Constant('center'),
       );
+  static const VerificationMeta _nowPlayingFullCoverMeta =
+      const VerificationMeta('nowPlayingFullCover');
+  @override
+  late final GeneratedColumn<bool> nowPlayingFullCover = GeneratedColumn<bool>(
+    'now_playing_full_cover',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("now_playing_full_cover" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _nowPlayingCardEffectMeta =
+      const VerificationMeta('nowPlayingCardEffect');
+  @override
+  late final GeneratedColumn<String> nowPlayingCardEffect =
+      GeneratedColumn<String>(
+        'now_playing_card_effect',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('shadow'),
+      );
+  static const VerificationMeta _nowPlayingPushStatusBarMeta =
+      const VerificationMeta('nowPlayingPushStatusBar');
+  @override
+  late final GeneratedColumn<bool> nowPlayingPushStatusBar =
+      GeneratedColumn<bool>(
+        'now_playing_push_status_bar',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("now_playing_push_status_bar" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2585,6 +2887,9 @@ class $AppSettingsTableTable extends AppSettingsTable
     cachedPlaybackFirst,
     scrobbleEnabled,
     fastSeekingEnabled,
+    lyricWhileSeeking,
+    lyricFollowSeeking,
+    largeSeekTime,
     prefetchNextOnMobileData,
     gaplessEnabled,
     skipSilenceEnabled,
@@ -2684,6 +2989,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     homeSectionOrder,
     homeSectionsHidden,
     libraryPageOrder,
+    androidAutoLayout,
     desktopNavbarStyle,
     desktopNavbarAutohide,
     tabletMediumSidebar,
@@ -2711,12 +3017,26 @@ class $AppSettingsTableTable extends AppSettingsTable
     castKeyNoteShown,
     nowPlayingLayout,
     miniPlayerStyle,
+    navBarStyle,
+    playerSeparation,
+    floatingNavLabels,
+    navHideOnScroll,
+    showRemoteSearchResults,
+    waveformSeekBar,
+    waveformStyle,
+    waveformShowHandle,
+    waveformStoredOffWifi,
+    waveformDesktopBar,
+    mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
     desktopSidePanelStyle,
     lyricsModeStyle,
     nowPlayingTitleAlign,
+    nowPlayingFullCover,
+    nowPlayingCardEffect,
+    nowPlayingPushStatusBar,
     updatedAt,
   ];
   @override
@@ -2800,6 +3120,33 @@ class $AppSettingsTableTable extends AppSettingsTable
         fastSeekingEnabled.isAcceptableOrUnknown(
           data['fast_seeking_enabled']!,
           _fastSeekingEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('lyric_while_seeking')) {
+      context.handle(
+        _lyricWhileSeekingMeta,
+        lyricWhileSeeking.isAcceptableOrUnknown(
+          data['lyric_while_seeking']!,
+          _lyricWhileSeekingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('lyric_follow_seeking')) {
+      context.handle(
+        _lyricFollowSeekingMeta,
+        lyricFollowSeeking.isAcceptableOrUnknown(
+          data['lyric_follow_seeking']!,
+          _lyricFollowSeekingMeta,
+        ),
+      );
+    }
+    if (data.containsKey('large_seek_time')) {
+      context.handle(
+        _largeSeekTimeMeta,
+        largeSeekTime.isAcceptableOrUnknown(
+          data['large_seek_time']!,
+          _largeSeekTimeMeta,
         ),
       );
     }
@@ -3676,6 +4023,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('android_auto_layout')) {
+      context.handle(
+        _androidAutoLayoutMeta,
+        androidAutoLayout.isAcceptableOrUnknown(
+          data['android_auto_layout']!,
+          _androidAutoLayoutMeta,
+        ),
+      );
+    }
     if (data.containsKey('desktop_navbar_style')) {
       context.handle(
         _desktopNavbarStyleMeta,
@@ -3919,6 +4275,105 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('nav_bar_style')) {
+      context.handle(
+        _navBarStyleMeta,
+        navBarStyle.isAcceptableOrUnknown(
+          data['nav_bar_style']!,
+          _navBarStyleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('player_separation')) {
+      context.handle(
+        _playerSeparationMeta,
+        playerSeparation.isAcceptableOrUnknown(
+          data['player_separation']!,
+          _playerSeparationMeta,
+        ),
+      );
+    }
+    if (data.containsKey('floating_nav_labels')) {
+      context.handle(
+        _floatingNavLabelsMeta,
+        floatingNavLabels.isAcceptableOrUnknown(
+          data['floating_nav_labels']!,
+          _floatingNavLabelsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('nav_hide_on_scroll')) {
+      context.handle(
+        _navHideOnScrollMeta,
+        navHideOnScroll.isAcceptableOrUnknown(
+          data['nav_hide_on_scroll']!,
+          _navHideOnScrollMeta,
+        ),
+      );
+    }
+    if (data.containsKey('show_remote_search_results')) {
+      context.handle(
+        _showRemoteSearchResultsMeta,
+        showRemoteSearchResults.isAcceptableOrUnknown(
+          data['show_remote_search_results']!,
+          _showRemoteSearchResultsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_seek_bar')) {
+      context.handle(
+        _waveformSeekBarMeta,
+        waveformSeekBar.isAcceptableOrUnknown(
+          data['waveform_seek_bar']!,
+          _waveformSeekBarMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_style')) {
+      context.handle(
+        _waveformStyleMeta,
+        waveformStyle.isAcceptableOrUnknown(
+          data['waveform_style']!,
+          _waveformStyleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_show_handle')) {
+      context.handle(
+        _waveformShowHandleMeta,
+        waveformShowHandle.isAcceptableOrUnknown(
+          data['waveform_show_handle']!,
+          _waveformShowHandleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_stored_off_wifi')) {
+      context.handle(
+        _waveformStoredOffWifiMeta,
+        waveformStoredOffWifi.isAcceptableOrUnknown(
+          data['waveform_stored_off_wifi']!,
+          _waveformStoredOffWifiMeta,
+        ),
+      );
+    }
+    if (data.containsKey('waveform_desktop_bar')) {
+      context.handle(
+        _waveformDesktopBarMeta,
+        waveformDesktopBar.isAcceptableOrUnknown(
+          data['waveform_desktop_bar']!,
+          _waveformDesktopBarMeta,
+        ),
+      );
+    }
+    if (data.containsKey('muted_notices')) {
+      context.handle(
+        _mutedNoticesMeta,
+        mutedNotices.isAcceptableOrUnknown(
+          data['muted_notices']!,
+          _mutedNoticesMeta,
+        ),
+      );
+    }
     if (data.containsKey('mini_player_progress')) {
       context.handle(
         _miniPlayerProgressMeta,
@@ -3970,6 +4425,33 @@ class $AppSettingsTableTable extends AppSettingsTable
         nowPlayingTitleAlign.isAcceptableOrUnknown(
           data['now_playing_title_align']!,
           _nowPlayingTitleAlignMeta,
+        ),
+      );
+    }
+    if (data.containsKey('now_playing_full_cover')) {
+      context.handle(
+        _nowPlayingFullCoverMeta,
+        nowPlayingFullCover.isAcceptableOrUnknown(
+          data['now_playing_full_cover']!,
+          _nowPlayingFullCoverMeta,
+        ),
+      );
+    }
+    if (data.containsKey('now_playing_card_effect')) {
+      context.handle(
+        _nowPlayingCardEffectMeta,
+        nowPlayingCardEffect.isAcceptableOrUnknown(
+          data['now_playing_card_effect']!,
+          _nowPlayingCardEffectMeta,
+        ),
+      );
+    }
+    if (data.containsKey('now_playing_push_status_bar')) {
+      context.handle(
+        _nowPlayingPushStatusBarMeta,
+        nowPlayingPushStatusBar.isAcceptableOrUnknown(
+          data['now_playing_push_status_bar']!,
+          _nowPlayingPushStatusBarMeta,
         ),
       );
     }
@@ -4025,6 +4507,18 @@ class $AppSettingsTableTable extends AppSettingsTable
       fastSeekingEnabled: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}fast_seeking_enabled'],
+      )!,
+      lyricWhileSeeking: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}lyric_while_seeking'],
+      )!,
+      lyricFollowSeeking: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}lyric_follow_seeking'],
+      )!,
+      largeSeekTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}large_seek_time'],
       )!,
       prefetchNextOnMobileData: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
@@ -4422,6 +4916,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}library_page_order'],
       ),
+      androidAutoLayout: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}android_auto_layout'],
+      ),
       desktopNavbarStyle: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}desktop_navbar_style'],
@@ -4530,6 +5028,50 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}mini_player_style'],
       )!,
+      navBarStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nav_bar_style'],
+      )!,
+      playerSeparation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}player_separation'],
+      )!,
+      floatingNavLabels: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}floating_nav_labels'],
+      )!,
+      navHideOnScroll: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}nav_hide_on_scroll'],
+      )!,
+      showRemoteSearchResults: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}show_remote_search_results'],
+      )!,
+      waveformSeekBar: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}waveform_seek_bar'],
+      )!,
+      waveformStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}waveform_style'],
+      )!,
+      waveformShowHandle: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}waveform_show_handle'],
+      )!,
+      waveformStoredOffWifi: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}waveform_stored_off_wifi'],
+      )!,
+      waveformDesktopBar: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}waveform_desktop_bar'],
+      )!,
+      mutedNotices: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}muted_notices'],
+      )!,
       miniPlayerProgress: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}mini_player_progress'],
@@ -4553,6 +5095,18 @@ class $AppSettingsTableTable extends AppSettingsTable
       nowPlayingTitleAlign: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}now_playing_title_align'],
+      )!,
+      nowPlayingFullCover: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}now_playing_full_cover'],
+      )!,
+      nowPlayingCardEffect: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}now_playing_card_effect'],
+      )!,
+      nowPlayingPushStatusBar: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}now_playing_push_status_bar'],
       )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
@@ -4584,6 +5138,15 @@ class AppSettingsTableData extends DataClass
   final bool cachedPlaybackFirst;
   final bool scrobbleEnabled;
   final bool fastSeekingEnabled;
+
+  /// The synced lyric line shown while the seek bar is dragged (#1422).
+  final bool lyricWhileSeeking;
+
+  /// The lyrics view moves with a seek drag.
+  final bool lyricFollowSeeking;
+
+  /// The big scrub time takes the title block while lyrics are open.
+  final bool largeSeekTime;
   final bool prefetchNextOnMobileData;
   final bool gaplessEnabled;
   final bool skipSilenceEnabled;
@@ -4860,6 +5423,9 @@ class AppSettingsTableData extends DataClass
   /// JSON-encoded ordered list of library page IDs. Null = default order.
   final String? libraryPageOrder;
 
+  /// JSON of the Android Auto tab order and hidden ids; null = default.
+  final String? androidAutoLayout;
+
   /// Desktop navigation style: 'compact' (shown as Default), 'comfortable'
   /// (shown as Large) or 'icons'. Default 'compact'.
   final String desktopNavbarStyle;
@@ -4958,16 +5524,62 @@ class AppSettingsTableData extends DataClass
   /// shown; the cast controller emits it at most once ever.
   final bool castKeyNoteShown;
 
-  /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
-  /// What's Next) or 'justTheMusic'. Default 'coverFirst' (1.6; before that
-  /// 'classic'). `from123To124` pins 'classic' for upgraders, then
+  /// Now Playing layout: 'classic', 'coverFirst' (Modern) or 'upNext' (Cover
+  /// with What's Next); a stored 'justTheMusic' (retired in 1.6) reads as
+  /// 'coverFirst'. Default 'coverFirst' (1.6; before that 'classic').
+  /// `from123To124` pins 'classic' for upgraders, then
   /// `applyNowPlayingDefaultsOnce` decides.
   final String nowPlayingLayout;
 
-  /// Mini player style: 'floating', 'docked', 'compact' (Floating plus
-  /// Compact) or 'dockedCompact' (Docked plus Compact). Default
+  /// Mini player style: 'floating' or 'compact'. Docked and Docked Compact
+  /// left the choice in 1.6: `from129To130` rewrote them to 'floating' and
+  /// 'compact', and a stored legacy key still reads that way. Default
   /// 'floating', for upgraders too.
   final String miniPlayerStyle;
+
+  /// Phone nav bar style: 'floating' or 'docked'. `from136To137` rewrote the
+  /// older 'capsule', 'slim' and 'iconOnly'. Default 'floating' for everyone,
+  /// upgraders too.
+  final String navBarStyle;
+
+  /// Separation of the merged nav bar and mini player rows: 'none',
+  /// 'divider' or 'plate'. Default 'none' for everyone, upgraders too.
+  final String playerSeparation;
+
+  /// Phone nav bar labels, both styles: 'labels' (default), 'icons' (Icon
+  /// Only) or 'classic' (the current page's label only).
+  final String floatingNavLabels;
+
+  /// Hide the phone nav bar while scrolling down. Default off.
+  final bool navHideOnScroll;
+
+  /// Search shows the server's remote-catalogue results (Octo-Fiesta style
+  /// `ext-` rows). Default on; only offered once the server has returned one.
+  final bool showRemoteSearchResults;
+
+  /// Waveform seek bar: `always` (shown as On) or `off`. Rows saved as the
+  /// retired `wifi` read as `always` (the repository falls back to the first
+  /// mode), so the SQL default of older databases needs no migration.
+  final String waveformSeekBar;
+
+  /// `bars`, `mirrored` or `smooth`. Travels with a Look.
+  final String waveformStyle;
+
+  /// Playhead on the waveform seek bar. Default off.
+  final bool waveformShowHandle;
+
+  /// Retired (#1391): nothing reads or writes it. Kept so no migration is
+  /// needed to drop it.
+  final bool waveformStoredOffWifi;
+
+  /// Show the waveform in the desktop bottom player bar. Default off.
+  final bool waveformDesktopBar;
+
+  /// Notice categories that stay silent: comma-separated
+  /// `AppNoticeCategory` names, unknown names ignored. Default only
+  /// `downloadComplete` (the system notification already says it), for
+  /// upgraders too.
+  final String mutedNotices;
 
   /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
   /// 'coverRing' or 'off'. Default 'ring'.
@@ -4990,6 +5602,17 @@ class AppSettingsTableData extends DataClass
 
   /// Phone Now Playing title alignment: 'center' or 'start' (Aligned).
   final String nowPlayingTitleAlign;
+
+  /// Modern Now Playing: the cover as a full square card in the band
+  /// instead of the bleed artwork (#1380). Off by default.
+  final bool nowPlayingFullCover;
+
+  /// What the Full Cover card casts: 'shadow' or 'glow' (#1380).
+  final String nowPlayingCardEffect;
+
+  /// Modern Now Playing: the band starts below the status bar, whose strip is
+  /// filled from the cover (#1380). Off by default.
+  final bool nowPlayingPushStatusBar;
   final DateTime updatedAt;
   const AppSettingsTableData({
     required this.id,
@@ -5001,6 +5624,9 @@ class AppSettingsTableData extends DataClass
     required this.cachedPlaybackFirst,
     required this.scrobbleEnabled,
     required this.fastSeekingEnabled,
+    required this.lyricWhileSeeking,
+    required this.lyricFollowSeeking,
+    required this.largeSeekTime,
     required this.prefetchNextOnMobileData,
     required this.gaplessEnabled,
     required this.skipSilenceEnabled,
@@ -5100,6 +5726,7 @@ class AppSettingsTableData extends DataClass
     this.homeSectionOrder,
     this.homeSectionsHidden,
     this.libraryPageOrder,
+    this.androidAutoLayout,
     required this.desktopNavbarStyle,
     required this.desktopNavbarAutohide,
     required this.tabletMediumSidebar,
@@ -5127,12 +5754,26 @@ class AppSettingsTableData extends DataClass
     required this.castKeyNoteShown,
     required this.nowPlayingLayout,
     required this.miniPlayerStyle,
+    required this.navBarStyle,
+    required this.playerSeparation,
+    required this.floatingNavLabels,
+    required this.navHideOnScroll,
+    required this.showRemoteSearchResults,
+    required this.waveformSeekBar,
+    required this.waveformStyle,
+    required this.waveformShowHandle,
+    required this.waveformStoredOffWifi,
+    required this.waveformDesktopBar,
+    required this.mutedNotices,
     required this.miniPlayerProgress,
     required this.desktopSidePanelOpen,
     required this.desktopSidePanelTab,
     required this.desktopSidePanelStyle,
     required this.lyricsModeStyle,
     required this.nowPlayingTitleAlign,
+    required this.nowPlayingFullCover,
+    required this.nowPlayingCardEffect,
+    required this.nowPlayingPushStatusBar,
     required this.updatedAt,
   });
   @override
@@ -5155,6 +5796,9 @@ class AppSettingsTableData extends DataClass
     map['cached_playback_first'] = Variable<bool>(cachedPlaybackFirst);
     map['scrobble_enabled'] = Variable<bool>(scrobbleEnabled);
     map['fast_seeking_enabled'] = Variable<bool>(fastSeekingEnabled);
+    map['lyric_while_seeking'] = Variable<bool>(lyricWhileSeeking);
+    map['lyric_follow_seeking'] = Variable<bool>(lyricFollowSeeking);
+    map['large_seek_time'] = Variable<bool>(largeSeekTime);
     map['prefetch_next_on_mobile_data'] = Variable<bool>(
       prefetchNextOnMobileData,
     );
@@ -5316,6 +5960,9 @@ class AppSettingsTableData extends DataClass
     if (!nullToAbsent || libraryPageOrder != null) {
       map['library_page_order'] = Variable<String>(libraryPageOrder);
     }
+    if (!nullToAbsent || androidAutoLayout != null) {
+      map['android_auto_layout'] = Variable<String>(androidAutoLayout);
+    }
     map['desktop_navbar_style'] = Variable<String>(desktopNavbarStyle);
     map['desktop_navbar_autohide'] = Variable<bool>(desktopNavbarAutohide);
     map['tablet_medium_sidebar'] = Variable<bool>(tabletMediumSidebar);
@@ -5369,12 +6016,28 @@ class AppSettingsTableData extends DataClass
     map['cast_key_note_shown'] = Variable<bool>(castKeyNoteShown);
     map['now_playing_layout'] = Variable<String>(nowPlayingLayout);
     map['mini_player_style'] = Variable<String>(miniPlayerStyle);
+    map['nav_bar_style'] = Variable<String>(navBarStyle);
+    map['player_separation'] = Variable<String>(playerSeparation);
+    map['floating_nav_labels'] = Variable<String>(floatingNavLabels);
+    map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll);
+    map['show_remote_search_results'] = Variable<bool>(showRemoteSearchResults);
+    map['waveform_seek_bar'] = Variable<String>(waveformSeekBar);
+    map['waveform_style'] = Variable<String>(waveformStyle);
+    map['waveform_show_handle'] = Variable<bool>(waveformShowHandle);
+    map['waveform_stored_off_wifi'] = Variable<bool>(waveformStoredOffWifi);
+    map['waveform_desktop_bar'] = Variable<bool>(waveformDesktopBar);
+    map['muted_notices'] = Variable<String>(mutedNotices);
     map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
     map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
     map['desktop_side_panel_tab'] = Variable<String>(desktopSidePanelTab);
     map['desktop_side_panel_style'] = Variable<String>(desktopSidePanelStyle);
     map['lyrics_mode_style'] = Variable<String>(lyricsModeStyle);
     map['now_playing_title_align'] = Variable<String>(nowPlayingTitleAlign);
+    map['now_playing_full_cover'] = Variable<bool>(nowPlayingFullCover);
+    map['now_playing_card_effect'] = Variable<String>(nowPlayingCardEffect);
+    map['now_playing_push_status_bar'] = Variable<bool>(
+      nowPlayingPushStatusBar,
+    );
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -5398,6 +6061,9 @@ class AppSettingsTableData extends DataClass
       cachedPlaybackFirst: Value(cachedPlaybackFirst),
       scrobbleEnabled: Value(scrobbleEnabled),
       fastSeekingEnabled: Value(fastSeekingEnabled),
+      lyricWhileSeeking: Value(lyricWhileSeeking),
+      lyricFollowSeeking: Value(lyricFollowSeeking),
+      largeSeekTime: Value(largeSeekTime),
       prefetchNextOnMobileData: Value(prefetchNextOnMobileData),
       gaplessEnabled: Value(gaplessEnabled),
       skipSilenceEnabled: Value(skipSilenceEnabled),
@@ -5531,6 +6197,9 @@ class AppSettingsTableData extends DataClass
       libraryPageOrder: libraryPageOrder == null && nullToAbsent
           ? const Value.absent()
           : Value(libraryPageOrder),
+      androidAutoLayout: androidAutoLayout == null && nullToAbsent
+          ? const Value.absent()
+          : Value(androidAutoLayout),
       desktopNavbarStyle: Value(desktopNavbarStyle),
       desktopNavbarAutohide: Value(desktopNavbarAutohide),
       tabletMediumSidebar: Value(tabletMediumSidebar),
@@ -5574,12 +6243,26 @@ class AppSettingsTableData extends DataClass
       castKeyNoteShown: Value(castKeyNoteShown),
       nowPlayingLayout: Value(nowPlayingLayout),
       miniPlayerStyle: Value(miniPlayerStyle),
+      navBarStyle: Value(navBarStyle),
+      playerSeparation: Value(playerSeparation),
+      floatingNavLabels: Value(floatingNavLabels),
+      navHideOnScroll: Value(navHideOnScroll),
+      showRemoteSearchResults: Value(showRemoteSearchResults),
+      waveformSeekBar: Value(waveformSeekBar),
+      waveformStyle: Value(waveformStyle),
+      waveformShowHandle: Value(waveformShowHandle),
+      waveformStoredOffWifi: Value(waveformStoredOffWifi),
+      waveformDesktopBar: Value(waveformDesktopBar),
+      mutedNotices: Value(mutedNotices),
       miniPlayerProgress: Value(miniPlayerProgress),
       desktopSidePanelOpen: Value(desktopSidePanelOpen),
       desktopSidePanelTab: Value(desktopSidePanelTab),
       desktopSidePanelStyle: Value(desktopSidePanelStyle),
       lyricsModeStyle: Value(lyricsModeStyle),
       nowPlayingTitleAlign: Value(nowPlayingTitleAlign),
+      nowPlayingFullCover: Value(nowPlayingFullCover),
+      nowPlayingCardEffect: Value(nowPlayingCardEffect),
+      nowPlayingPushStatusBar: Value(nowPlayingPushStatusBar),
       updatedAt: Value(updatedAt),
     );
   }
@@ -5601,6 +6284,9 @@ class AppSettingsTableData extends DataClass
       ),
       scrobbleEnabled: serializer.fromJson<bool>(json['scrobbleEnabled']),
       fastSeekingEnabled: serializer.fromJson<bool>(json['fastSeekingEnabled']),
+      lyricWhileSeeking: serializer.fromJson<bool>(json['lyricWhileSeeking']),
+      lyricFollowSeeking: serializer.fromJson<bool>(json['lyricFollowSeeking']),
+      largeSeekTime: serializer.fromJson<bool>(json['largeSeekTime']),
       prefetchNextOnMobileData: serializer.fromJson<bool>(
         json['prefetchNextOnMobileData'],
       ),
@@ -5786,6 +6472,9 @@ class AppSettingsTableData extends DataClass
         json['homeSectionsHidden'],
       ),
       libraryPageOrder: serializer.fromJson<String?>(json['libraryPageOrder']),
+      androidAutoLayout: serializer.fromJson<String?>(
+        json['androidAutoLayout'],
+      ),
       desktopNavbarStyle: serializer.fromJson<String>(
         json['desktopNavbarStyle'],
       ),
@@ -5847,6 +6536,21 @@ class AppSettingsTableData extends DataClass
       castKeyNoteShown: serializer.fromJson<bool>(json['castKeyNoteShown']),
       nowPlayingLayout: serializer.fromJson<String>(json['nowPlayingLayout']),
       miniPlayerStyle: serializer.fromJson<String>(json['miniPlayerStyle']),
+      navBarStyle: serializer.fromJson<String>(json['navBarStyle']),
+      playerSeparation: serializer.fromJson<String>(json['playerSeparation']),
+      floatingNavLabels: serializer.fromJson<String>(json['floatingNavLabels']),
+      navHideOnScroll: serializer.fromJson<bool>(json['navHideOnScroll']),
+      showRemoteSearchResults: serializer.fromJson<bool>(
+        json['showRemoteSearchResults'],
+      ),
+      waveformSeekBar: serializer.fromJson<String>(json['waveformSeekBar']),
+      waveformStyle: serializer.fromJson<String>(json['waveformStyle']),
+      waveformShowHandle: serializer.fromJson<bool>(json['waveformShowHandle']),
+      waveformStoredOffWifi: serializer.fromJson<bool>(
+        json['waveformStoredOffWifi'],
+      ),
+      waveformDesktopBar: serializer.fromJson<bool>(json['waveformDesktopBar']),
+      mutedNotices: serializer.fromJson<String>(json['mutedNotices']),
       miniPlayerProgress: serializer.fromJson<String>(
         json['miniPlayerProgress'],
       ),
@@ -5862,6 +6566,15 @@ class AppSettingsTableData extends DataClass
       lyricsModeStyle: serializer.fromJson<String>(json['lyricsModeStyle']),
       nowPlayingTitleAlign: serializer.fromJson<String>(
         json['nowPlayingTitleAlign'],
+      ),
+      nowPlayingFullCover: serializer.fromJson<bool>(
+        json['nowPlayingFullCover'],
+      ),
+      nowPlayingCardEffect: serializer.fromJson<String>(
+        json['nowPlayingCardEffect'],
+      ),
+      nowPlayingPushStatusBar: serializer.fromJson<bool>(
+        json['nowPlayingPushStatusBar'],
       ),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -5879,6 +6592,9 @@ class AppSettingsTableData extends DataClass
       'cachedPlaybackFirst': serializer.toJson<bool>(cachedPlaybackFirst),
       'scrobbleEnabled': serializer.toJson<bool>(scrobbleEnabled),
       'fastSeekingEnabled': serializer.toJson<bool>(fastSeekingEnabled),
+      'lyricWhileSeeking': serializer.toJson<bool>(lyricWhileSeeking),
+      'lyricFollowSeeking': serializer.toJson<bool>(lyricFollowSeeking),
+      'largeSeekTime': serializer.toJson<bool>(largeSeekTime),
       'prefetchNextOnMobileData': serializer.toJson<bool>(
         prefetchNextOnMobileData,
       ),
@@ -6022,6 +6738,7 @@ class AppSettingsTableData extends DataClass
       'homeSectionOrder': serializer.toJson<String?>(homeSectionOrder),
       'homeSectionsHidden': serializer.toJson<String?>(homeSectionsHidden),
       'libraryPageOrder': serializer.toJson<String?>(libraryPageOrder),
+      'androidAutoLayout': serializer.toJson<String?>(androidAutoLayout),
       'desktopNavbarStyle': serializer.toJson<String>(desktopNavbarStyle),
       'desktopNavbarAutohide': serializer.toJson<bool>(desktopNavbarAutohide),
       'tabletMediumSidebar': serializer.toJson<bool>(tabletMediumSidebar),
@@ -6063,12 +6780,30 @@ class AppSettingsTableData extends DataClass
       'castKeyNoteShown': serializer.toJson<bool>(castKeyNoteShown),
       'nowPlayingLayout': serializer.toJson<String>(nowPlayingLayout),
       'miniPlayerStyle': serializer.toJson<String>(miniPlayerStyle),
+      'navBarStyle': serializer.toJson<String>(navBarStyle),
+      'playerSeparation': serializer.toJson<String>(playerSeparation),
+      'floatingNavLabels': serializer.toJson<String>(floatingNavLabels),
+      'navHideOnScroll': serializer.toJson<bool>(navHideOnScroll),
+      'showRemoteSearchResults': serializer.toJson<bool>(
+        showRemoteSearchResults,
+      ),
+      'waveformSeekBar': serializer.toJson<String>(waveformSeekBar),
+      'waveformStyle': serializer.toJson<String>(waveformStyle),
+      'waveformShowHandle': serializer.toJson<bool>(waveformShowHandle),
+      'waveformStoredOffWifi': serializer.toJson<bool>(waveformStoredOffWifi),
+      'waveformDesktopBar': serializer.toJson<bool>(waveformDesktopBar),
+      'mutedNotices': serializer.toJson<String>(mutedNotices),
       'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
       'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
       'desktopSidePanelTab': serializer.toJson<String>(desktopSidePanelTab),
       'desktopSidePanelStyle': serializer.toJson<String>(desktopSidePanelStyle),
       'lyricsModeStyle': serializer.toJson<String>(lyricsModeStyle),
       'nowPlayingTitleAlign': serializer.toJson<String>(nowPlayingTitleAlign),
+      'nowPlayingFullCover': serializer.toJson<bool>(nowPlayingFullCover),
+      'nowPlayingCardEffect': serializer.toJson<String>(nowPlayingCardEffect),
+      'nowPlayingPushStatusBar': serializer.toJson<bool>(
+        nowPlayingPushStatusBar,
+      ),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -6083,6 +6818,9 @@ class AppSettingsTableData extends DataClass
     bool? cachedPlaybackFirst,
     bool? scrobbleEnabled,
     bool? fastSeekingEnabled,
+    bool? lyricWhileSeeking,
+    bool? lyricFollowSeeking,
+    bool? largeSeekTime,
     bool? prefetchNextOnMobileData,
     bool? gaplessEnabled,
     bool? skipSilenceEnabled,
@@ -6182,6 +6920,7 @@ class AppSettingsTableData extends DataClass
     Value<String?> homeSectionOrder = const Value.absent(),
     Value<String?> homeSectionsHidden = const Value.absent(),
     Value<String?> libraryPageOrder = const Value.absent(),
+    Value<String?> androidAutoLayout = const Value.absent(),
     String? desktopNavbarStyle,
     bool? desktopNavbarAutohide,
     bool? tabletMediumSidebar,
@@ -6209,12 +6948,26 @@ class AppSettingsTableData extends DataClass
     bool? castKeyNoteShown,
     String? nowPlayingLayout,
     String? miniPlayerStyle,
+    String? navBarStyle,
+    String? playerSeparation,
+    String? floatingNavLabels,
+    bool? navHideOnScroll,
+    bool? showRemoteSearchResults,
+    String? waveformSeekBar,
+    String? waveformStyle,
+    bool? waveformShowHandle,
+    bool? waveformStoredOffWifi,
+    bool? waveformDesktopBar,
+    String? mutedNotices,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
     String? desktopSidePanelStyle,
     String? lyricsModeStyle,
     String? nowPlayingTitleAlign,
+    bool? nowPlayingFullCover,
+    String? nowPlayingCardEffect,
+    bool? nowPlayingPushStatusBar,
     DateTime? updatedAt,
   }) => AppSettingsTableData(
     id: id ?? this.id,
@@ -6232,6 +6985,9 @@ class AppSettingsTableData extends DataClass
     cachedPlaybackFirst: cachedPlaybackFirst ?? this.cachedPlaybackFirst,
     scrobbleEnabled: scrobbleEnabled ?? this.scrobbleEnabled,
     fastSeekingEnabled: fastSeekingEnabled ?? this.fastSeekingEnabled,
+    lyricWhileSeeking: lyricWhileSeeking ?? this.lyricWhileSeeking,
+    lyricFollowSeeking: lyricFollowSeeking ?? this.lyricFollowSeeking,
+    largeSeekTime: largeSeekTime ?? this.largeSeekTime,
     prefetchNextOnMobileData:
         prefetchNextOnMobileData ?? this.prefetchNextOnMobileData,
     gaplessEnabled: gaplessEnabled ?? this.gaplessEnabled,
@@ -6383,6 +7139,9 @@ class AppSettingsTableData extends DataClass
     libraryPageOrder: libraryPageOrder.present
         ? libraryPageOrder.value
         : this.libraryPageOrder,
+    androidAutoLayout: androidAutoLayout.present
+        ? androidAutoLayout.value
+        : this.androidAutoLayout,
     desktopNavbarStyle: desktopNavbarStyle ?? this.desktopNavbarStyle,
     desktopNavbarAutohide: desktopNavbarAutohide ?? this.desktopNavbarAutohide,
     tabletMediumSidebar: tabletMediumSidebar ?? this.tabletMediumSidebar,
@@ -6429,12 +7188,28 @@ class AppSettingsTableData extends DataClass
     castKeyNoteShown: castKeyNoteShown ?? this.castKeyNoteShown,
     nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
     miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+    navBarStyle: navBarStyle ?? this.navBarStyle,
+    playerSeparation: playerSeparation ?? this.playerSeparation,
+    floatingNavLabels: floatingNavLabels ?? this.floatingNavLabels,
+    navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+    showRemoteSearchResults:
+        showRemoteSearchResults ?? this.showRemoteSearchResults,
+    waveformSeekBar: waveformSeekBar ?? this.waveformSeekBar,
+    waveformStyle: waveformStyle ?? this.waveformStyle,
+    waveformShowHandle: waveformShowHandle ?? this.waveformShowHandle,
+    waveformStoredOffWifi: waveformStoredOffWifi ?? this.waveformStoredOffWifi,
+    waveformDesktopBar: waveformDesktopBar ?? this.waveformDesktopBar,
+    mutedNotices: mutedNotices ?? this.mutedNotices,
     miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
     desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
     desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
     desktopSidePanelStyle: desktopSidePanelStyle ?? this.desktopSidePanelStyle,
     lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
     nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
+    nowPlayingFullCover: nowPlayingFullCover ?? this.nowPlayingFullCover,
+    nowPlayingCardEffect: nowPlayingCardEffect ?? this.nowPlayingCardEffect,
+    nowPlayingPushStatusBar:
+        nowPlayingPushStatusBar ?? this.nowPlayingPushStatusBar,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   AppSettingsTableData copyWithCompanion(AppSettingsTableCompanion data) {
@@ -6464,6 +7239,15 @@ class AppSettingsTableData extends DataClass
       fastSeekingEnabled: data.fastSeekingEnabled.present
           ? data.fastSeekingEnabled.value
           : this.fastSeekingEnabled,
+      lyricWhileSeeking: data.lyricWhileSeeking.present
+          ? data.lyricWhileSeeking.value
+          : this.lyricWhileSeeking,
+      lyricFollowSeeking: data.lyricFollowSeeking.present
+          ? data.lyricFollowSeeking.value
+          : this.lyricFollowSeeking,
+      largeSeekTime: data.largeSeekTime.present
+          ? data.largeSeekTime.value
+          : this.largeSeekTime,
       prefetchNextOnMobileData: data.prefetchNextOnMobileData.present
           ? data.prefetchNextOnMobileData.value
           : this.prefetchNextOnMobileData,
@@ -6756,6 +7540,9 @@ class AppSettingsTableData extends DataClass
       libraryPageOrder: data.libraryPageOrder.present
           ? data.libraryPageOrder.value
           : this.libraryPageOrder,
+      androidAutoLayout: data.androidAutoLayout.present
+          ? data.androidAutoLayout.value
+          : this.androidAutoLayout,
       desktopNavbarStyle: data.desktopNavbarStyle.present
           ? data.desktopNavbarStyle.value
           : this.desktopNavbarStyle,
@@ -6837,6 +7624,39 @@ class AppSettingsTableData extends DataClass
       miniPlayerStyle: data.miniPlayerStyle.present
           ? data.miniPlayerStyle.value
           : this.miniPlayerStyle,
+      navBarStyle: data.navBarStyle.present
+          ? data.navBarStyle.value
+          : this.navBarStyle,
+      playerSeparation: data.playerSeparation.present
+          ? data.playerSeparation.value
+          : this.playerSeparation,
+      floatingNavLabels: data.floatingNavLabels.present
+          ? data.floatingNavLabels.value
+          : this.floatingNavLabels,
+      navHideOnScroll: data.navHideOnScroll.present
+          ? data.navHideOnScroll.value
+          : this.navHideOnScroll,
+      showRemoteSearchResults: data.showRemoteSearchResults.present
+          ? data.showRemoteSearchResults.value
+          : this.showRemoteSearchResults,
+      waveformSeekBar: data.waveformSeekBar.present
+          ? data.waveformSeekBar.value
+          : this.waveformSeekBar,
+      waveformStyle: data.waveformStyle.present
+          ? data.waveformStyle.value
+          : this.waveformStyle,
+      waveformShowHandle: data.waveformShowHandle.present
+          ? data.waveformShowHandle.value
+          : this.waveformShowHandle,
+      waveformStoredOffWifi: data.waveformStoredOffWifi.present
+          ? data.waveformStoredOffWifi.value
+          : this.waveformStoredOffWifi,
+      waveformDesktopBar: data.waveformDesktopBar.present
+          ? data.waveformDesktopBar.value
+          : this.waveformDesktopBar,
+      mutedNotices: data.mutedNotices.present
+          ? data.mutedNotices.value
+          : this.mutedNotices,
       miniPlayerProgress: data.miniPlayerProgress.present
           ? data.miniPlayerProgress.value
           : this.miniPlayerProgress,
@@ -6855,6 +7675,15 @@ class AppSettingsTableData extends DataClass
       nowPlayingTitleAlign: data.nowPlayingTitleAlign.present
           ? data.nowPlayingTitleAlign.value
           : this.nowPlayingTitleAlign,
+      nowPlayingFullCover: data.nowPlayingFullCover.present
+          ? data.nowPlayingFullCover.value
+          : this.nowPlayingFullCover,
+      nowPlayingCardEffect: data.nowPlayingCardEffect.present
+          ? data.nowPlayingCardEffect.value
+          : this.nowPlayingCardEffect,
+      nowPlayingPushStatusBar: data.nowPlayingPushStatusBar.present
+          ? data.nowPlayingPushStatusBar.value
+          : this.nowPlayingPushStatusBar,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -6871,6 +7700,9 @@ class AppSettingsTableData extends DataClass
           ..write('cachedPlaybackFirst: $cachedPlaybackFirst, ')
           ..write('scrobbleEnabled: $scrobbleEnabled, ')
           ..write('fastSeekingEnabled: $fastSeekingEnabled, ')
+          ..write('lyricWhileSeeking: $lyricWhileSeeking, ')
+          ..write('lyricFollowSeeking: $lyricFollowSeeking, ')
+          ..write('largeSeekTime: $largeSeekTime, ')
           ..write('prefetchNextOnMobileData: $prefetchNextOnMobileData, ')
           ..write('gaplessEnabled: $gaplessEnabled, ')
           ..write('skipSilenceEnabled: $skipSilenceEnabled, ')
@@ -6978,6 +7810,7 @@ class AppSettingsTableData extends DataClass
           ..write('homeSectionOrder: $homeSectionOrder, ')
           ..write('homeSectionsHidden: $homeSectionsHidden, ')
           ..write('libraryPageOrder: $libraryPageOrder, ')
+          ..write('androidAutoLayout: $androidAutoLayout, ')
           ..write('desktopNavbarStyle: $desktopNavbarStyle, ')
           ..write('desktopNavbarAutohide: $desktopNavbarAutohide, ')
           ..write('tabletMediumSidebar: $tabletMediumSidebar, ')
@@ -7007,12 +7840,26 @@ class AppSettingsTableData extends DataClass
           ..write('castKeyNoteShown: $castKeyNoteShown, ')
           ..write('nowPlayingLayout: $nowPlayingLayout, ')
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
+          ..write('navBarStyle: $navBarStyle, ')
+          ..write('playerSeparation: $playerSeparation, ')
+          ..write('floatingNavLabels: $floatingNavLabels, ')
+          ..write('navHideOnScroll: $navHideOnScroll, ')
+          ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
+          ..write('waveformSeekBar: $waveformSeekBar, ')
+          ..write('waveformStyle: $waveformStyle, ')
+          ..write('waveformShowHandle: $waveformShowHandle, ')
+          ..write('waveformStoredOffWifi: $waveformStoredOffWifi, ')
+          ..write('waveformDesktopBar: $waveformDesktopBar, ')
+          ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
           ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
           ..write('lyricsModeStyle: $lyricsModeStyle, ')
           ..write('nowPlayingTitleAlign: $nowPlayingTitleAlign, ')
+          ..write('nowPlayingFullCover: $nowPlayingFullCover, ')
+          ..write('nowPlayingCardEffect: $nowPlayingCardEffect, ')
+          ..write('nowPlayingPushStatusBar: $nowPlayingPushStatusBar, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -7029,6 +7876,9 @@ class AppSettingsTableData extends DataClass
     cachedPlaybackFirst,
     scrobbleEnabled,
     fastSeekingEnabled,
+    lyricWhileSeeking,
+    lyricFollowSeeking,
+    largeSeekTime,
     prefetchNextOnMobileData,
     gaplessEnabled,
     skipSilenceEnabled,
@@ -7128,6 +7978,7 @@ class AppSettingsTableData extends DataClass
     homeSectionOrder,
     homeSectionsHidden,
     libraryPageOrder,
+    androidAutoLayout,
     desktopNavbarStyle,
     desktopNavbarAutohide,
     tabletMediumSidebar,
@@ -7155,12 +8006,26 @@ class AppSettingsTableData extends DataClass
     castKeyNoteShown,
     nowPlayingLayout,
     miniPlayerStyle,
+    navBarStyle,
+    playerSeparation,
+    floatingNavLabels,
+    navHideOnScroll,
+    showRemoteSearchResults,
+    waveformSeekBar,
+    waveformStyle,
+    waveformShowHandle,
+    waveformStoredOffWifi,
+    waveformDesktopBar,
+    mutedNotices,
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
     desktopSidePanelStyle,
     lyricsModeStyle,
     nowPlayingTitleAlign,
+    nowPlayingFullCover,
+    nowPlayingCardEffect,
+    nowPlayingPushStatusBar,
     updatedAt,
   ]);
   @override
@@ -7176,6 +8041,9 @@ class AppSettingsTableData extends DataClass
           other.cachedPlaybackFirst == this.cachedPlaybackFirst &&
           other.scrobbleEnabled == this.scrobbleEnabled &&
           other.fastSeekingEnabled == this.fastSeekingEnabled &&
+          other.lyricWhileSeeking == this.lyricWhileSeeking &&
+          other.lyricFollowSeeking == this.lyricFollowSeeking &&
+          other.largeSeekTime == this.largeSeekTime &&
           other.prefetchNextOnMobileData == this.prefetchNextOnMobileData &&
           other.gaplessEnabled == this.gaplessEnabled &&
           other.skipSilenceEnabled == this.skipSilenceEnabled &&
@@ -7281,6 +8149,7 @@ class AppSettingsTableData extends DataClass
           other.homeSectionOrder == this.homeSectionOrder &&
           other.homeSectionsHidden == this.homeSectionsHidden &&
           other.libraryPageOrder == this.libraryPageOrder &&
+          other.androidAutoLayout == this.androidAutoLayout &&
           other.desktopNavbarStyle == this.desktopNavbarStyle &&
           other.desktopNavbarAutohide == this.desktopNavbarAutohide &&
           other.tabletMediumSidebar == this.tabletMediumSidebar &&
@@ -7311,12 +8180,26 @@ class AppSettingsTableData extends DataClass
           other.castKeyNoteShown == this.castKeyNoteShown &&
           other.nowPlayingLayout == this.nowPlayingLayout &&
           other.miniPlayerStyle == this.miniPlayerStyle &&
+          other.navBarStyle == this.navBarStyle &&
+          other.playerSeparation == this.playerSeparation &&
+          other.floatingNavLabels == this.floatingNavLabels &&
+          other.navHideOnScroll == this.navHideOnScroll &&
+          other.showRemoteSearchResults == this.showRemoteSearchResults &&
+          other.waveformSeekBar == this.waveformSeekBar &&
+          other.waveformStyle == this.waveformStyle &&
+          other.waveformShowHandle == this.waveformShowHandle &&
+          other.waveformStoredOffWifi == this.waveformStoredOffWifi &&
+          other.waveformDesktopBar == this.waveformDesktopBar &&
+          other.mutedNotices == this.mutedNotices &&
           other.miniPlayerProgress == this.miniPlayerProgress &&
           other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
           other.desktopSidePanelTab == this.desktopSidePanelTab &&
           other.desktopSidePanelStyle == this.desktopSidePanelStyle &&
           other.lyricsModeStyle == this.lyricsModeStyle &&
           other.nowPlayingTitleAlign == this.nowPlayingTitleAlign &&
+          other.nowPlayingFullCover == this.nowPlayingFullCover &&
+          other.nowPlayingCardEffect == this.nowPlayingCardEffect &&
+          other.nowPlayingPushStatusBar == this.nowPlayingPushStatusBar &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -7330,6 +8213,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<bool> cachedPlaybackFirst;
   final Value<bool> scrobbleEnabled;
   final Value<bool> fastSeekingEnabled;
+  final Value<bool> lyricWhileSeeking;
+  final Value<bool> lyricFollowSeeking;
+  final Value<bool> largeSeekTime;
   final Value<bool> prefetchNextOnMobileData;
   final Value<bool> gaplessEnabled;
   final Value<bool> skipSilenceEnabled;
@@ -7429,6 +8315,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String?> homeSectionOrder;
   final Value<String?> homeSectionsHidden;
   final Value<String?> libraryPageOrder;
+  final Value<String?> androidAutoLayout;
   final Value<String> desktopNavbarStyle;
   final Value<bool> desktopNavbarAutohide;
   final Value<bool> tabletMediumSidebar;
@@ -7456,12 +8343,26 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<bool> castKeyNoteShown;
   final Value<String> nowPlayingLayout;
   final Value<String> miniPlayerStyle;
+  final Value<String> navBarStyle;
+  final Value<String> playerSeparation;
+  final Value<String> floatingNavLabels;
+  final Value<bool> navHideOnScroll;
+  final Value<bool> showRemoteSearchResults;
+  final Value<String> waveformSeekBar;
+  final Value<String> waveformStyle;
+  final Value<bool> waveformShowHandle;
+  final Value<bool> waveformStoredOffWifi;
+  final Value<bool> waveformDesktopBar;
+  final Value<String> mutedNotices;
   final Value<String> miniPlayerProgress;
   final Value<bool> desktopSidePanelOpen;
   final Value<String> desktopSidePanelTab;
   final Value<String> desktopSidePanelStyle;
   final Value<String> lyricsModeStyle;
   final Value<String> nowPlayingTitleAlign;
+  final Value<bool> nowPlayingFullCover;
+  final Value<String> nowPlayingCardEffect;
+  final Value<bool> nowPlayingPushStatusBar;
   final Value<DateTime> updatedAt;
   const AppSettingsTableCompanion({
     this.id = const Value.absent(),
@@ -7473,6 +8374,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.cachedPlaybackFirst = const Value.absent(),
     this.scrobbleEnabled = const Value.absent(),
     this.fastSeekingEnabled = const Value.absent(),
+    this.lyricWhileSeeking = const Value.absent(),
+    this.lyricFollowSeeking = const Value.absent(),
+    this.largeSeekTime = const Value.absent(),
     this.prefetchNextOnMobileData = const Value.absent(),
     this.gaplessEnabled = const Value.absent(),
     this.skipSilenceEnabled = const Value.absent(),
@@ -7572,6 +8476,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.homeSectionOrder = const Value.absent(),
     this.homeSectionsHidden = const Value.absent(),
     this.libraryPageOrder = const Value.absent(),
+    this.androidAutoLayout = const Value.absent(),
     this.desktopNavbarStyle = const Value.absent(),
     this.desktopNavbarAutohide = const Value.absent(),
     this.tabletMediumSidebar = const Value.absent(),
@@ -7599,12 +8504,26 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.castKeyNoteShown = const Value.absent(),
     this.nowPlayingLayout = const Value.absent(),
     this.miniPlayerStyle = const Value.absent(),
+    this.navBarStyle = const Value.absent(),
+    this.playerSeparation = const Value.absent(),
+    this.floatingNavLabels = const Value.absent(),
+    this.navHideOnScroll = const Value.absent(),
+    this.showRemoteSearchResults = const Value.absent(),
+    this.waveformSeekBar = const Value.absent(),
+    this.waveformStyle = const Value.absent(),
+    this.waveformShowHandle = const Value.absent(),
+    this.waveformStoredOffWifi = const Value.absent(),
+    this.waveformDesktopBar = const Value.absent(),
+    this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
     this.desktopSidePanelStyle = const Value.absent(),
     this.lyricsModeStyle = const Value.absent(),
     this.nowPlayingTitleAlign = const Value.absent(),
+    this.nowPlayingFullCover = const Value.absent(),
+    this.nowPlayingCardEffect = const Value.absent(),
+    this.nowPlayingPushStatusBar = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
   AppSettingsTableCompanion.insert({
@@ -7617,6 +8536,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.cachedPlaybackFirst = const Value.absent(),
     this.scrobbleEnabled = const Value.absent(),
     this.fastSeekingEnabled = const Value.absent(),
+    this.lyricWhileSeeking = const Value.absent(),
+    this.lyricFollowSeeking = const Value.absent(),
+    this.largeSeekTime = const Value.absent(),
     this.prefetchNextOnMobileData = const Value.absent(),
     this.gaplessEnabled = const Value.absent(),
     this.skipSilenceEnabled = const Value.absent(),
@@ -7716,6 +8638,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.homeSectionOrder = const Value.absent(),
     this.homeSectionsHidden = const Value.absent(),
     this.libraryPageOrder = const Value.absent(),
+    this.androidAutoLayout = const Value.absent(),
     this.desktopNavbarStyle = const Value.absent(),
     this.desktopNavbarAutohide = const Value.absent(),
     this.tabletMediumSidebar = const Value.absent(),
@@ -7743,12 +8666,26 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.castKeyNoteShown = const Value.absent(),
     this.nowPlayingLayout = const Value.absent(),
     this.miniPlayerStyle = const Value.absent(),
+    this.navBarStyle = const Value.absent(),
+    this.playerSeparation = const Value.absent(),
+    this.floatingNavLabels = const Value.absent(),
+    this.navHideOnScroll = const Value.absent(),
+    this.showRemoteSearchResults = const Value.absent(),
+    this.waveformSeekBar = const Value.absent(),
+    this.waveformStyle = const Value.absent(),
+    this.waveformShowHandle = const Value.absent(),
+    this.waveformStoredOffWifi = const Value.absent(),
+    this.waveformDesktopBar = const Value.absent(),
+    this.mutedNotices = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
     this.desktopSidePanelStyle = const Value.absent(),
     this.lyricsModeStyle = const Value.absent(),
     this.nowPlayingTitleAlign = const Value.absent(),
+    this.nowPlayingFullCover = const Value.absent(),
+    this.nowPlayingCardEffect = const Value.absent(),
+    this.nowPlayingPushStatusBar = const Value.absent(),
     required DateTime updatedAt,
   }) : updatedAt = Value(updatedAt);
   static Insertable<AppSettingsTableData> custom({
@@ -7761,6 +8698,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<bool>? cachedPlaybackFirst,
     Expression<bool>? scrobbleEnabled,
     Expression<bool>? fastSeekingEnabled,
+    Expression<bool>? lyricWhileSeeking,
+    Expression<bool>? lyricFollowSeeking,
+    Expression<bool>? largeSeekTime,
     Expression<bool>? prefetchNextOnMobileData,
     Expression<bool>? gaplessEnabled,
     Expression<bool>? skipSilenceEnabled,
@@ -7860,6 +8800,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? homeSectionOrder,
     Expression<String>? homeSectionsHidden,
     Expression<String>? libraryPageOrder,
+    Expression<String>? androidAutoLayout,
     Expression<String>? desktopNavbarStyle,
     Expression<bool>? desktopNavbarAutohide,
     Expression<bool>? tabletMediumSidebar,
@@ -7887,12 +8828,26 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<bool>? castKeyNoteShown,
     Expression<String>? nowPlayingLayout,
     Expression<String>? miniPlayerStyle,
+    Expression<String>? navBarStyle,
+    Expression<String>? playerSeparation,
+    Expression<String>? floatingNavLabels,
+    Expression<bool>? navHideOnScroll,
+    Expression<bool>? showRemoteSearchResults,
+    Expression<String>? waveformSeekBar,
+    Expression<String>? waveformStyle,
+    Expression<bool>? waveformShowHandle,
+    Expression<bool>? waveformStoredOffWifi,
+    Expression<bool>? waveformDesktopBar,
+    Expression<String>? mutedNotices,
     Expression<String>? miniPlayerProgress,
     Expression<bool>? desktopSidePanelOpen,
     Expression<String>? desktopSidePanelTab,
     Expression<String>? desktopSidePanelStyle,
     Expression<String>? lyricsModeStyle,
     Expression<String>? nowPlayingTitleAlign,
+    Expression<bool>? nowPlayingFullCover,
+    Expression<String>? nowPlayingCardEffect,
+    Expression<bool>? nowPlayingPushStatusBar,
     Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
@@ -7908,6 +8863,10 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (scrobbleEnabled != null) 'scrobble_enabled': scrobbleEnabled,
       if (fastSeekingEnabled != null)
         'fast_seeking_enabled': fastSeekingEnabled,
+      if (lyricWhileSeeking != null) 'lyric_while_seeking': lyricWhileSeeking,
+      if (lyricFollowSeeking != null)
+        'lyric_follow_seeking': lyricFollowSeeking,
+      if (largeSeekTime != null) 'large_seek_time': largeSeekTime,
       if (prefetchNextOnMobileData != null)
         'prefetch_next_on_mobile_data': prefetchNextOnMobileData,
       if (gaplessEnabled != null) 'gapless_enabled': gaplessEnabled,
@@ -8055,6 +9014,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (homeSectionsHidden != null)
         'home_sections_hidden': homeSectionsHidden,
       if (libraryPageOrder != null) 'library_page_order': libraryPageOrder,
+      if (androidAutoLayout != null) 'android_auto_layout': androidAutoLayout,
       if (desktopNavbarStyle != null)
         'desktop_navbar_style': desktopNavbarStyle,
       if (desktopNavbarAutohide != null)
@@ -8100,6 +9060,21 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (castKeyNoteShown != null) 'cast_key_note_shown': castKeyNoteShown,
       if (nowPlayingLayout != null) 'now_playing_layout': nowPlayingLayout,
       if (miniPlayerStyle != null) 'mini_player_style': miniPlayerStyle,
+      if (navBarStyle != null) 'nav_bar_style': navBarStyle,
+      if (playerSeparation != null) 'player_separation': playerSeparation,
+      if (floatingNavLabels != null) 'floating_nav_labels': floatingNavLabels,
+      if (navHideOnScroll != null) 'nav_hide_on_scroll': navHideOnScroll,
+      if (showRemoteSearchResults != null)
+        'show_remote_search_results': showRemoteSearchResults,
+      if (waveformSeekBar != null) 'waveform_seek_bar': waveformSeekBar,
+      if (waveformStyle != null) 'waveform_style': waveformStyle,
+      if (waveformShowHandle != null)
+        'waveform_show_handle': waveformShowHandle,
+      if (waveformStoredOffWifi != null)
+        'waveform_stored_off_wifi': waveformStoredOffWifi,
+      if (waveformDesktopBar != null)
+        'waveform_desktop_bar': waveformDesktopBar,
+      if (mutedNotices != null) 'muted_notices': mutedNotices,
       if (miniPlayerProgress != null)
         'mini_player_progress': miniPlayerProgress,
       if (desktopSidePanelOpen != null)
@@ -8111,6 +9086,12 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (lyricsModeStyle != null) 'lyrics_mode_style': lyricsModeStyle,
       if (nowPlayingTitleAlign != null)
         'now_playing_title_align': nowPlayingTitleAlign,
+      if (nowPlayingFullCover != null)
+        'now_playing_full_cover': nowPlayingFullCover,
+      if (nowPlayingCardEffect != null)
+        'now_playing_card_effect': nowPlayingCardEffect,
+      if (nowPlayingPushStatusBar != null)
+        'now_playing_push_status_bar': nowPlayingPushStatusBar,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
@@ -8125,6 +9106,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<bool>? cachedPlaybackFirst,
     Value<bool>? scrobbleEnabled,
     Value<bool>? fastSeekingEnabled,
+    Value<bool>? lyricWhileSeeking,
+    Value<bool>? lyricFollowSeeking,
+    Value<bool>? largeSeekTime,
     Value<bool>? prefetchNextOnMobileData,
     Value<bool>? gaplessEnabled,
     Value<bool>? skipSilenceEnabled,
@@ -8224,6 +9208,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String?>? homeSectionOrder,
     Value<String?>? homeSectionsHidden,
     Value<String?>? libraryPageOrder,
+    Value<String?>? androidAutoLayout,
     Value<String>? desktopNavbarStyle,
     Value<bool>? desktopNavbarAutohide,
     Value<bool>? tabletMediumSidebar,
@@ -8251,12 +9236,26 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<bool>? castKeyNoteShown,
     Value<String>? nowPlayingLayout,
     Value<String>? miniPlayerStyle,
+    Value<String>? navBarStyle,
+    Value<String>? playerSeparation,
+    Value<String>? floatingNavLabels,
+    Value<bool>? navHideOnScroll,
+    Value<bool>? showRemoteSearchResults,
+    Value<String>? waveformSeekBar,
+    Value<String>? waveformStyle,
+    Value<bool>? waveformShowHandle,
+    Value<bool>? waveformStoredOffWifi,
+    Value<bool>? waveformDesktopBar,
+    Value<String>? mutedNotices,
     Value<String>? miniPlayerProgress,
     Value<bool>? desktopSidePanelOpen,
     Value<String>? desktopSidePanelTab,
     Value<String>? desktopSidePanelStyle,
     Value<String>? lyricsModeStyle,
     Value<String>? nowPlayingTitleAlign,
+    Value<bool>? nowPlayingFullCover,
+    Value<String>? nowPlayingCardEffect,
+    Value<bool>? nowPlayingPushStatusBar,
     Value<DateTime>? updatedAt,
   }) {
     return AppSettingsTableCompanion(
@@ -8269,6 +9268,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       cachedPlaybackFirst: cachedPlaybackFirst ?? this.cachedPlaybackFirst,
       scrobbleEnabled: scrobbleEnabled ?? this.scrobbleEnabled,
       fastSeekingEnabled: fastSeekingEnabled ?? this.fastSeekingEnabled,
+      lyricWhileSeeking: lyricWhileSeeking ?? this.lyricWhileSeeking,
+      lyricFollowSeeking: lyricFollowSeeking ?? this.lyricFollowSeeking,
+      largeSeekTime: largeSeekTime ?? this.largeSeekTime,
       prefetchNextOnMobileData:
           prefetchNextOnMobileData ?? this.prefetchNextOnMobileData,
       gaplessEnabled: gaplessEnabled ?? this.gaplessEnabled,
@@ -8395,6 +9397,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       homeSectionOrder: homeSectionOrder ?? this.homeSectionOrder,
       homeSectionsHidden: homeSectionsHidden ?? this.homeSectionsHidden,
       libraryPageOrder: libraryPageOrder ?? this.libraryPageOrder,
+      androidAutoLayout: androidAutoLayout ?? this.androidAutoLayout,
       desktopNavbarStyle: desktopNavbarStyle ?? this.desktopNavbarStyle,
       desktopNavbarAutohide:
           desktopNavbarAutohide ?? this.desktopNavbarAutohide,
@@ -8432,6 +9435,19 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       castKeyNoteShown: castKeyNoteShown ?? this.castKeyNoteShown,
       nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+      navBarStyle: navBarStyle ?? this.navBarStyle,
+      playerSeparation: playerSeparation ?? this.playerSeparation,
+      floatingNavLabels: floatingNavLabels ?? this.floatingNavLabels,
+      navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+      showRemoteSearchResults:
+          showRemoteSearchResults ?? this.showRemoteSearchResults,
+      waveformSeekBar: waveformSeekBar ?? this.waveformSeekBar,
+      waveformStyle: waveformStyle ?? this.waveformStyle,
+      waveformShowHandle: waveformShowHandle ?? this.waveformShowHandle,
+      waveformStoredOffWifi:
+          waveformStoredOffWifi ?? this.waveformStoredOffWifi,
+      waveformDesktopBar: waveformDesktopBar ?? this.waveformDesktopBar,
+      mutedNotices: mutedNotices ?? this.mutedNotices,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
@@ -8439,6 +9455,10 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           desktopSidePanelStyle ?? this.desktopSidePanelStyle,
       lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
       nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
+      nowPlayingFullCover: nowPlayingFullCover ?? this.nowPlayingFullCover,
+      nowPlayingCardEffect: nowPlayingCardEffect ?? this.nowPlayingCardEffect,
+      nowPlayingPushStatusBar:
+          nowPlayingPushStatusBar ?? this.nowPlayingPushStatusBar,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -8472,6 +9492,15 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     }
     if (fastSeekingEnabled.present) {
       map['fast_seeking_enabled'] = Variable<bool>(fastSeekingEnabled.value);
+    }
+    if (lyricWhileSeeking.present) {
+      map['lyric_while_seeking'] = Variable<bool>(lyricWhileSeeking.value);
+    }
+    if (lyricFollowSeeking.present) {
+      map['lyric_follow_seeking'] = Variable<bool>(lyricFollowSeeking.value);
+    }
+    if (largeSeekTime.present) {
+      map['large_seek_time'] = Variable<bool>(largeSeekTime.value);
     }
     if (prefetchNextOnMobileData.present) {
       map['prefetch_next_on_mobile_data'] = Variable<bool>(
@@ -8838,6 +9867,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (libraryPageOrder.present) {
       map['library_page_order'] = Variable<String>(libraryPageOrder.value);
     }
+    if (androidAutoLayout.present) {
+      map['android_auto_layout'] = Variable<String>(androidAutoLayout.value);
+    }
     if (desktopNavbarStyle.present) {
       map['desktop_navbar_style'] = Variable<String>(desktopNavbarStyle.value);
     }
@@ -8949,6 +9981,43 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (miniPlayerStyle.present) {
       map['mini_player_style'] = Variable<String>(miniPlayerStyle.value);
     }
+    if (navBarStyle.present) {
+      map['nav_bar_style'] = Variable<String>(navBarStyle.value);
+    }
+    if (playerSeparation.present) {
+      map['player_separation'] = Variable<String>(playerSeparation.value);
+    }
+    if (floatingNavLabels.present) {
+      map['floating_nav_labels'] = Variable<String>(floatingNavLabels.value);
+    }
+    if (navHideOnScroll.present) {
+      map['nav_hide_on_scroll'] = Variable<bool>(navHideOnScroll.value);
+    }
+    if (showRemoteSearchResults.present) {
+      map['show_remote_search_results'] = Variable<bool>(
+        showRemoteSearchResults.value,
+      );
+    }
+    if (waveformSeekBar.present) {
+      map['waveform_seek_bar'] = Variable<String>(waveformSeekBar.value);
+    }
+    if (waveformStyle.present) {
+      map['waveform_style'] = Variable<String>(waveformStyle.value);
+    }
+    if (waveformShowHandle.present) {
+      map['waveform_show_handle'] = Variable<bool>(waveformShowHandle.value);
+    }
+    if (waveformStoredOffWifi.present) {
+      map['waveform_stored_off_wifi'] = Variable<bool>(
+        waveformStoredOffWifi.value,
+      );
+    }
+    if (waveformDesktopBar.present) {
+      map['waveform_desktop_bar'] = Variable<bool>(waveformDesktopBar.value);
+    }
+    if (mutedNotices.present) {
+      map['muted_notices'] = Variable<String>(mutedNotices.value);
+    }
     if (miniPlayerProgress.present) {
       map['mini_player_progress'] = Variable<String>(miniPlayerProgress.value);
     }
@@ -8975,6 +10044,19 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         nowPlayingTitleAlign.value,
       );
     }
+    if (nowPlayingFullCover.present) {
+      map['now_playing_full_cover'] = Variable<bool>(nowPlayingFullCover.value);
+    }
+    if (nowPlayingCardEffect.present) {
+      map['now_playing_card_effect'] = Variable<String>(
+        nowPlayingCardEffect.value,
+      );
+    }
+    if (nowPlayingPushStatusBar.present) {
+      map['now_playing_push_status_bar'] = Variable<bool>(
+        nowPlayingPushStatusBar.value,
+      );
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -8993,6 +10075,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('cachedPlaybackFirst: $cachedPlaybackFirst, ')
           ..write('scrobbleEnabled: $scrobbleEnabled, ')
           ..write('fastSeekingEnabled: $fastSeekingEnabled, ')
+          ..write('lyricWhileSeeking: $lyricWhileSeeking, ')
+          ..write('lyricFollowSeeking: $lyricFollowSeeking, ')
+          ..write('largeSeekTime: $largeSeekTime, ')
           ..write('prefetchNextOnMobileData: $prefetchNextOnMobileData, ')
           ..write('gaplessEnabled: $gaplessEnabled, ')
           ..write('skipSilenceEnabled: $skipSilenceEnabled, ')
@@ -9100,6 +10185,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('homeSectionOrder: $homeSectionOrder, ')
           ..write('homeSectionsHidden: $homeSectionsHidden, ')
           ..write('libraryPageOrder: $libraryPageOrder, ')
+          ..write('androidAutoLayout: $androidAutoLayout, ')
           ..write('desktopNavbarStyle: $desktopNavbarStyle, ')
           ..write('desktopNavbarAutohide: $desktopNavbarAutohide, ')
           ..write('tabletMediumSidebar: $tabletMediumSidebar, ')
@@ -9129,12 +10215,26 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('castKeyNoteShown: $castKeyNoteShown, ')
           ..write('nowPlayingLayout: $nowPlayingLayout, ')
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
+          ..write('navBarStyle: $navBarStyle, ')
+          ..write('playerSeparation: $playerSeparation, ')
+          ..write('floatingNavLabels: $floatingNavLabels, ')
+          ..write('navHideOnScroll: $navHideOnScroll, ')
+          ..write('showRemoteSearchResults: $showRemoteSearchResults, ')
+          ..write('waveformSeekBar: $waveformSeekBar, ')
+          ..write('waveformStyle: $waveformStyle, ')
+          ..write('waveformShowHandle: $waveformShowHandle, ')
+          ..write('waveformStoredOffWifi: $waveformStoredOffWifi, ')
+          ..write('waveformDesktopBar: $waveformDesktopBar, ')
+          ..write('mutedNotices: $mutedNotices, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
           ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
           ..write('lyricsModeStyle: $lyricsModeStyle, ')
           ..write('nowPlayingTitleAlign: $nowPlayingTitleAlign, ')
+          ..write('nowPlayingFullCover: $nowPlayingFullCover, ')
+          ..write('nowPlayingCardEffect: $nowPlayingCardEffect, ')
+          ..write('nowPlayingPushStatusBar: $nowPlayingPushStatusBar, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -10692,6 +11792,17 @@ class $AlbumsTableTable extends AlbumsTable
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _maxSongCountMeta = const VerificationMeta(
+    'maxSongCount',
+  );
+  @override
+  late final GeneratedColumn<int> maxSongCount = GeneratedColumn<int>(
+    'max_song_count',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _durationMeta = const VerificationMeta(
     'duration',
   );
@@ -10899,6 +12010,7 @@ class $AlbumsTableTable extends AlbumsTable
     artistName,
     artists,
     songCount,
+    maxSongCount,
     duration,
     year,
     coverArt,
@@ -10958,6 +12070,15 @@ class $AlbumsTableTable extends AlbumsTable
       context.handle(
         _songCountMeta,
         songCount.isAcceptableOrUnknown(data['song_count']!, _songCountMeta),
+      );
+    }
+    if (data.containsKey('max_song_count')) {
+      context.handle(
+        _maxSongCountMeta,
+        maxSongCount.isAcceptableOrUnknown(
+          data['max_song_count']!,
+          _maxSongCountMeta,
+        ),
       );
     }
     if (data.containsKey('duration')) {
@@ -11124,6 +12245,10 @@ class $AlbumsTableTable extends AlbumsTable
         DriftSqlType.int,
         data['${effectivePrefix}song_count'],
       ),
+      maxSongCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}max_song_count'],
+      ),
       duration: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}duration'],
@@ -11217,6 +12342,11 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   /// [artistId]/[artistName] pair in that case.
   final List<ArtistRef> artists;
   final int? songCount;
+
+  /// The largest [songCount] ever stored for this id: an album that shrinks
+  /// during a retag keeps its old size for the relink of its like (#1454).
+  /// Call `LibraryDao.raiseMaxSongCounts` after writing [songCount].
+  final int? maxSongCount;
   final int? duration;
   final int? year;
   final String? coverArt;
@@ -11274,6 +12404,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     this.artistName,
     required this.artists,
     this.songCount,
+    this.maxSongCount,
     this.duration,
     this.year,
     this.coverArt,
@@ -11310,6 +12441,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     }
     if (!nullToAbsent || songCount != null) {
       map['song_count'] = Variable<int>(songCount);
+    }
+    if (!nullToAbsent || maxSongCount != null) {
+      map['max_song_count'] = Variable<int>(maxSongCount);
     }
     if (!nullToAbsent || duration != null) {
       map['duration'] = Variable<int>(duration);
@@ -11373,6 +12507,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
       songCount: songCount == null && nullToAbsent
           ? const Value.absent()
           : Value(songCount),
+      maxSongCount: maxSongCount == null && nullToAbsent
+          ? const Value.absent()
+          : Value(maxSongCount),
       duration: duration == null && nullToAbsent
           ? const Value.absent()
           : Value(duration),
@@ -11431,6 +12568,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
       artistName: serializer.fromJson<String?>(json['artistName']),
       artists: serializer.fromJson<List<ArtistRef>>(json['artists']),
       songCount: serializer.fromJson<int?>(json['songCount']),
+      maxSongCount: serializer.fromJson<int?>(json['maxSongCount']),
       duration: serializer.fromJson<int?>(json['duration']),
       year: serializer.fromJson<int?>(json['year']),
       coverArt: serializer.fromJson<String?>(json['coverArt']),
@@ -11462,6 +12600,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
       'artistName': serializer.toJson<String?>(artistName),
       'artists': serializer.toJson<List<ArtistRef>>(artists),
       'songCount': serializer.toJson<int?>(songCount),
+      'maxSongCount': serializer.toJson<int?>(maxSongCount),
       'duration': serializer.toJson<int?>(duration),
       'year': serializer.toJson<int?>(year),
       'coverArt': serializer.toJson<String?>(coverArt),
@@ -11489,6 +12628,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     Value<String?> artistName = const Value.absent(),
     List<ArtistRef>? artists,
     Value<int?> songCount = const Value.absent(),
+    Value<int?> maxSongCount = const Value.absent(),
     Value<int?> duration = const Value.absent(),
     Value<int?> year = const Value.absent(),
     Value<String?> coverArt = const Value.absent(),
@@ -11513,6 +12653,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     artistName: artistName.present ? artistName.value : this.artistName,
     artists: artists ?? this.artists,
     songCount: songCount.present ? songCount.value : this.songCount,
+    maxSongCount: maxSongCount.present ? maxSongCount.value : this.maxSongCount,
     duration: duration.present ? duration.value : this.duration,
     year: year.present ? year.value : this.year,
     coverArt: coverArt.present ? coverArt.value : this.coverArt,
@@ -11553,6 +12694,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
           : this.artistName,
       artists: data.artists.present ? data.artists.value : this.artists,
       songCount: data.songCount.present ? data.songCount.value : this.songCount,
+      maxSongCount: data.maxSongCount.present
+          ? data.maxSongCount.value
+          : this.maxSongCount,
       duration: data.duration.present ? data.duration.value : this.duration,
       year: data.year.present ? data.year.value : this.year,
       coverArt: data.coverArt.present ? data.coverArt.value : this.coverArt,
@@ -11604,6 +12748,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
           ..write('artistName: $artistName, ')
           ..write('artists: $artists, ')
           ..write('songCount: $songCount, ')
+          ..write('maxSongCount: $maxSongCount, ')
           ..write('duration: $duration, ')
           ..write('year: $year, ')
           ..write('coverArt: $coverArt, ')
@@ -11633,6 +12778,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     artistName,
     artists,
     songCount,
+    maxSongCount,
     duration,
     year,
     coverArt,
@@ -11661,6 +12807,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
           other.artistName == this.artistName &&
           other.artists == this.artists &&
           other.songCount == this.songCount &&
+          other.maxSongCount == this.maxSongCount &&
           other.duration == this.duration &&
           other.year == this.year &&
           other.coverArt == this.coverArt &&
@@ -11687,6 +12834,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
   final Value<String?> artistName;
   final Value<List<ArtistRef>> artists;
   final Value<int?> songCount;
+  final Value<int?> maxSongCount;
   final Value<int?> duration;
   final Value<int?> year;
   final Value<String?> coverArt;
@@ -11712,6 +12860,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     this.artistName = const Value.absent(),
     this.artists = const Value.absent(),
     this.songCount = const Value.absent(),
+    this.maxSongCount = const Value.absent(),
     this.duration = const Value.absent(),
     this.year = const Value.absent(),
     this.coverArt = const Value.absent(),
@@ -11738,6 +12887,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     this.artistName = const Value.absent(),
     this.artists = const Value.absent(),
     this.songCount = const Value.absent(),
+    this.maxSongCount = const Value.absent(),
     this.duration = const Value.absent(),
     this.year = const Value.absent(),
     this.coverArt = const Value.absent(),
@@ -11765,6 +12915,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     Expression<String>? artistName,
     Expression<String>? artists,
     Expression<int>? songCount,
+    Expression<int>? maxSongCount,
     Expression<int>? duration,
     Expression<int>? year,
     Expression<String>? coverArt,
@@ -11791,6 +12942,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
       if (artistName != null) 'artist_name': artistName,
       if (artists != null) 'artists': artists,
       if (songCount != null) 'song_count': songCount,
+      if (maxSongCount != null) 'max_song_count': maxSongCount,
       if (duration != null) 'duration': duration,
       if (year != null) 'year': year,
       if (coverArt != null) 'cover_art': coverArt,
@@ -11820,6 +12972,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     Value<String?>? artistName,
     Value<List<ArtistRef>>? artists,
     Value<int?>? songCount,
+    Value<int?>? maxSongCount,
     Value<int?>? duration,
     Value<int?>? year,
     Value<String?>? coverArt,
@@ -11846,6 +12999,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
       artistName: artistName ?? this.artistName,
       artists: artists ?? this.artists,
       songCount: songCount ?? this.songCount,
+      maxSongCount: maxSongCount ?? this.maxSongCount,
       duration: duration ?? this.duration,
       year: year ?? this.year,
       coverArt: coverArt ?? this.coverArt,
@@ -11889,6 +13043,9 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     }
     if (songCount.present) {
       map['song_count'] = Variable<int>(songCount.value);
+    }
+    if (maxSongCount.present) {
+      map['max_song_count'] = Variable<int>(maxSongCount.value);
     }
     if (duration.present) {
       map['duration'] = Variable<int>(duration.value);
@@ -11956,6 +13113,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
           ..write('artistName: $artistName, ')
           ..write('artists: $artists, ')
           ..write('songCount: $songCount, ')
+          ..write('maxSongCount: $maxSongCount, ')
           ..write('duration: $duration, ')
           ..write('year: $year, ')
           ..write('coverArt: $coverArt, ')
@@ -37260,6 +38418,377 @@ class EntityIdentityAliasTableCompanion
   }
 }
 
+class $ParentMoveTableTable extends ParentMoveTable
+    with TableInfo<$ParentMoveTableTable, ParentMoveTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ParentMoveTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _parentTypeMeta = const VerificationMeta(
+    'parentType',
+  );
+  @override
+  late final GeneratedColumn<String> parentType = GeneratedColumn<String>(
+    'parent_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _oldIdMeta = const VerificationMeta('oldId');
+  @override
+  late final GeneratedColumn<String> oldId = GeneratedColumn<String>(
+    'old_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _songIdMeta = const VerificationMeta('songId');
+  @override
+  late final GeneratedColumn<String> songId = GeneratedColumn<String>(
+    'song_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _targetIdMeta = const VerificationMeta(
+    'targetId',
+  );
+  @override
+  late final GeneratedColumn<String> targetId = GeneratedColumn<String>(
+    'target_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _settledMeta = const VerificationMeta(
+    'settled',
+  );
+  @override
+  late final GeneratedColumn<bool> settled = GeneratedColumn<bool>(
+    'settled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("settled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    parentType,
+    oldId,
+    songId,
+    targetId,
+    settled,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'parent_moves';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ParentMoveTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('parent_type')) {
+      context.handle(
+        _parentTypeMeta,
+        parentType.isAcceptableOrUnknown(data['parent_type']!, _parentTypeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_parentTypeMeta);
+    }
+    if (data.containsKey('old_id')) {
+      context.handle(
+        _oldIdMeta,
+        oldId.isAcceptableOrUnknown(data['old_id']!, _oldIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_oldIdMeta);
+    }
+    if (data.containsKey('song_id')) {
+      context.handle(
+        _songIdMeta,
+        songId.isAcceptableOrUnknown(data['song_id']!, _songIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_songIdMeta);
+    }
+    if (data.containsKey('target_id')) {
+      context.handle(
+        _targetIdMeta,
+        targetId.isAcceptableOrUnknown(data['target_id']!, _targetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_targetIdMeta);
+    }
+    if (data.containsKey('settled')) {
+      context.handle(
+        _settledMeta,
+        settled.isAcceptableOrUnknown(data['settled']!, _settledMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {parentType, oldId, songId};
+  @override
+  ParentMoveTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ParentMoveTableData(
+      parentType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_type'],
+      )!,
+      oldId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}old_id'],
+      )!,
+      songId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}song_id'],
+      )!,
+      targetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target_id'],
+      )!,
+      settled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}settled'],
+      )!,
+    );
+  }
+
+  @override
+  $ParentMoveTableTable createAlias(String alias) {
+    return $ParentMoveTableTable(attachedDatabase, alias);
+  }
+}
+
+class ParentMoveTableData extends DataClass
+    implements Insertable<ParentMoveTableData> {
+  /// 'album' or 'artist'.
+  final String parentType;
+  final String oldId;
+  final String songId;
+  final String targetId;
+
+  /// Set when the old album still listed songs after this one had left: the
+  /// row is kept, but is asked about again only once another song leaves.
+  final bool settled;
+  const ParentMoveTableData({
+    required this.parentType,
+    required this.oldId,
+    required this.songId,
+    required this.targetId,
+    required this.settled,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['parent_type'] = Variable<String>(parentType);
+    map['old_id'] = Variable<String>(oldId);
+    map['song_id'] = Variable<String>(songId);
+    map['target_id'] = Variable<String>(targetId);
+    map['settled'] = Variable<bool>(settled);
+    return map;
+  }
+
+  ParentMoveTableCompanion toCompanion(bool nullToAbsent) {
+    return ParentMoveTableCompanion(
+      parentType: Value(parentType),
+      oldId: Value(oldId),
+      songId: Value(songId),
+      targetId: Value(targetId),
+      settled: Value(settled),
+    );
+  }
+
+  factory ParentMoveTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ParentMoveTableData(
+      parentType: serializer.fromJson<String>(json['parentType']),
+      oldId: serializer.fromJson<String>(json['oldId']),
+      songId: serializer.fromJson<String>(json['songId']),
+      targetId: serializer.fromJson<String>(json['targetId']),
+      settled: serializer.fromJson<bool>(json['settled']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'parentType': serializer.toJson<String>(parentType),
+      'oldId': serializer.toJson<String>(oldId),
+      'songId': serializer.toJson<String>(songId),
+      'targetId': serializer.toJson<String>(targetId),
+      'settled': serializer.toJson<bool>(settled),
+    };
+  }
+
+  ParentMoveTableData copyWith({
+    String? parentType,
+    String? oldId,
+    String? songId,
+    String? targetId,
+    bool? settled,
+  }) => ParentMoveTableData(
+    parentType: parentType ?? this.parentType,
+    oldId: oldId ?? this.oldId,
+    songId: songId ?? this.songId,
+    targetId: targetId ?? this.targetId,
+    settled: settled ?? this.settled,
+  );
+  ParentMoveTableData copyWithCompanion(ParentMoveTableCompanion data) {
+    return ParentMoveTableData(
+      parentType: data.parentType.present
+          ? data.parentType.value
+          : this.parentType,
+      oldId: data.oldId.present ? data.oldId.value : this.oldId,
+      songId: data.songId.present ? data.songId.value : this.songId,
+      targetId: data.targetId.present ? data.targetId.value : this.targetId,
+      settled: data.settled.present ? data.settled.value : this.settled,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParentMoveTableData(')
+          ..write('parentType: $parentType, ')
+          ..write('oldId: $oldId, ')
+          ..write('songId: $songId, ')
+          ..write('targetId: $targetId, ')
+          ..write('settled: $settled')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(parentType, oldId, songId, targetId, settled);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ParentMoveTableData &&
+          other.parentType == this.parentType &&
+          other.oldId == this.oldId &&
+          other.songId == this.songId &&
+          other.targetId == this.targetId &&
+          other.settled == this.settled);
+}
+
+class ParentMoveTableCompanion extends UpdateCompanion<ParentMoveTableData> {
+  final Value<String> parentType;
+  final Value<String> oldId;
+  final Value<String> songId;
+  final Value<String> targetId;
+  final Value<bool> settled;
+  final Value<int> rowid;
+  const ParentMoveTableCompanion({
+    this.parentType = const Value.absent(),
+    this.oldId = const Value.absent(),
+    this.songId = const Value.absent(),
+    this.targetId = const Value.absent(),
+    this.settled = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ParentMoveTableCompanion.insert({
+    required String parentType,
+    required String oldId,
+    required String songId,
+    required String targetId,
+    this.settled = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : parentType = Value(parentType),
+       oldId = Value(oldId),
+       songId = Value(songId),
+       targetId = Value(targetId);
+  static Insertable<ParentMoveTableData> custom({
+    Expression<String>? parentType,
+    Expression<String>? oldId,
+    Expression<String>? songId,
+    Expression<String>? targetId,
+    Expression<bool>? settled,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (parentType != null) 'parent_type': parentType,
+      if (oldId != null) 'old_id': oldId,
+      if (songId != null) 'song_id': songId,
+      if (targetId != null) 'target_id': targetId,
+      if (settled != null) 'settled': settled,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ParentMoveTableCompanion copyWith({
+    Value<String>? parentType,
+    Value<String>? oldId,
+    Value<String>? songId,
+    Value<String>? targetId,
+    Value<bool>? settled,
+    Value<int>? rowid,
+  }) {
+    return ParentMoveTableCompanion(
+      parentType: parentType ?? this.parentType,
+      oldId: oldId ?? this.oldId,
+      songId: songId ?? this.songId,
+      targetId: targetId ?? this.targetId,
+      settled: settled ?? this.settled,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (parentType.present) {
+      map['parent_type'] = Variable<String>(parentType.value);
+    }
+    if (oldId.present) {
+      map['old_id'] = Variable<String>(oldId.value);
+    }
+    if (songId.present) {
+      map['song_id'] = Variable<String>(songId.value);
+    }
+    if (targetId.present) {
+      map['target_id'] = Variable<String>(targetId.value);
+    }
+    if (settled.present) {
+      map['settled'] = Variable<bool>(settled.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ParentMoveTableCompanion(')
+          ..write('parentType: $parentType, ')
+          ..write('oldId: $oldId, ')
+          ..write('songId: $songId, ')
+          ..write('targetId: $targetId, ')
+          ..write('settled: $settled, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$NavisDatabase extends GeneratedDatabase {
   _$NavisDatabase(QueryExecutor e) : super(e);
   $NavisDatabaseManager get managers => $NavisDatabaseManager(this);
@@ -37354,6 +38883,9 @@ abstract class _$NavisDatabase extends GeneratedDatabase {
       $LibraryRecoveryReviewTableTable(this);
   late final $EntityIdentityAliasTableTable entityIdentityAliasTable =
       $EntityIdentityAliasTableTable(this);
+  late final $ParentMoveTableTable parentMoveTable = $ParentMoveTableTable(
+    this,
+  );
   late final AppSettingsDao appSettingsDao = AppSettingsDao(
     this as NavisDatabase,
   );
@@ -37440,6 +38972,7 @@ abstract class _$NavisDatabase extends GeneratedDatabase {
     libraryScanObservationTable,
     libraryRecoveryReviewTable,
     entityIdentityAliasTable,
+    parentMoveTable,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -37639,6 +39172,7 @@ typedef $$ServerConfigTableTableCreateCompanionBuilder =
       Value<String?> alternateUrl,
       Value<bool> alternateIsInternal,
       Value<bool> useLegacyAuth,
+      Value<bool> remoteCatalogueSeen,
     });
 typedef $$ServerConfigTableTableUpdateCompanionBuilder =
     ServerConfigTableCompanion Function({
@@ -37654,6 +39188,7 @@ typedef $$ServerConfigTableTableUpdateCompanionBuilder =
       Value<String?> alternateUrl,
       Value<bool> alternateIsInternal,
       Value<bool> useLegacyAuth,
+      Value<bool> remoteCatalogueSeen,
     });
 
 final class $$ServerConfigTableTableReferences
@@ -37962,6 +39497,11 @@ class $$ServerConfigTableTableFilterComposer
 
   ColumnFilters<bool> get useLegacyAuth => $composableBuilder(
     column: $table.useLegacyAuth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get remoteCatalogueSeen => $composableBuilder(
+    column: $table.remoteCatalogueSeen,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -38282,6 +39822,11 @@ class $$ServerConfigTableTableOrderingComposer
     column: $table.useLegacyAuth,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get remoteCatalogueSeen => $composableBuilder(
+    column: $table.remoteCatalogueSeen,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ServerConfigTableTableAnnotationComposer
@@ -38342,6 +39887,11 @@ class $$ServerConfigTableTableAnnotationComposer
 
   GeneratedColumn<bool> get useLegacyAuth => $composableBuilder(
     column: $table.useLegacyAuth,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get remoteCatalogueSeen => $composableBuilder(
+    column: $table.remoteCatalogueSeen,
     builder: (column) => column,
   );
 
@@ -38654,6 +40204,7 @@ class $$ServerConfigTableTableTableManager
                 Value<String?> alternateUrl = const Value.absent(),
                 Value<bool> alternateIsInternal = const Value.absent(),
                 Value<bool> useLegacyAuth = const Value.absent(),
+                Value<bool> remoteCatalogueSeen = const Value.absent(),
               }) => ServerConfigTableCompanion(
                 id: id,
                 name: name,
@@ -38667,6 +40218,7 @@ class $$ServerConfigTableTableTableManager
                 alternateUrl: alternateUrl,
                 alternateIsInternal: alternateIsInternal,
                 useLegacyAuth: useLegacyAuth,
+                remoteCatalogueSeen: remoteCatalogueSeen,
               ),
           createCompanionCallback:
               ({
@@ -38682,6 +40234,7 @@ class $$ServerConfigTableTableTableManager
                 Value<String?> alternateUrl = const Value.absent(),
                 Value<bool> alternateIsInternal = const Value.absent(),
                 Value<bool> useLegacyAuth = const Value.absent(),
+                Value<bool> remoteCatalogueSeen = const Value.absent(),
               }) => ServerConfigTableCompanion.insert(
                 id: id,
                 name: name,
@@ -38695,6 +40248,7 @@ class $$ServerConfigTableTableTableManager
                 alternateUrl: alternateUrl,
                 alternateIsInternal: alternateIsInternal,
                 useLegacyAuth: useLegacyAuth,
+                remoteCatalogueSeen: remoteCatalogueSeen,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -38964,6 +40518,9 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<bool> cachedPlaybackFirst,
       Value<bool> scrobbleEnabled,
       Value<bool> fastSeekingEnabled,
+      Value<bool> lyricWhileSeeking,
+      Value<bool> lyricFollowSeeking,
+      Value<bool> largeSeekTime,
       Value<bool> prefetchNextOnMobileData,
       Value<bool> gaplessEnabled,
       Value<bool> skipSilenceEnabled,
@@ -39063,6 +40620,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String?> homeSectionOrder,
       Value<String?> homeSectionsHidden,
       Value<String?> libraryPageOrder,
+      Value<String?> androidAutoLayout,
       Value<String> desktopNavbarStyle,
       Value<bool> desktopNavbarAutohide,
       Value<bool> tabletMediumSidebar,
@@ -39090,12 +40648,26 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<bool> castKeyNoteShown,
       Value<String> nowPlayingLayout,
       Value<String> miniPlayerStyle,
+      Value<String> navBarStyle,
+      Value<String> playerSeparation,
+      Value<String> floatingNavLabels,
+      Value<bool> navHideOnScroll,
+      Value<bool> showRemoteSearchResults,
+      Value<String> waveformSeekBar,
+      Value<String> waveformStyle,
+      Value<bool> waveformShowHandle,
+      Value<bool> waveformStoredOffWifi,
+      Value<bool> waveformDesktopBar,
+      Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
       Value<String> desktopSidePanelStyle,
       Value<String> lyricsModeStyle,
       Value<String> nowPlayingTitleAlign,
+      Value<bool> nowPlayingFullCover,
+      Value<String> nowPlayingCardEffect,
+      Value<bool> nowPlayingPushStatusBar,
       required DateTime updatedAt,
     });
 typedef $$AppSettingsTableTableUpdateCompanionBuilder =
@@ -39109,6 +40681,9 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<bool> cachedPlaybackFirst,
       Value<bool> scrobbleEnabled,
       Value<bool> fastSeekingEnabled,
+      Value<bool> lyricWhileSeeking,
+      Value<bool> lyricFollowSeeking,
+      Value<bool> largeSeekTime,
       Value<bool> prefetchNextOnMobileData,
       Value<bool> gaplessEnabled,
       Value<bool> skipSilenceEnabled,
@@ -39208,6 +40783,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String?> homeSectionOrder,
       Value<String?> homeSectionsHidden,
       Value<String?> libraryPageOrder,
+      Value<String?> androidAutoLayout,
       Value<String> desktopNavbarStyle,
       Value<bool> desktopNavbarAutohide,
       Value<bool> tabletMediumSidebar,
@@ -39235,12 +40811,26 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<bool> castKeyNoteShown,
       Value<String> nowPlayingLayout,
       Value<String> miniPlayerStyle,
+      Value<String> navBarStyle,
+      Value<String> playerSeparation,
+      Value<String> floatingNavLabels,
+      Value<bool> navHideOnScroll,
+      Value<bool> showRemoteSearchResults,
+      Value<String> waveformSeekBar,
+      Value<String> waveformStyle,
+      Value<bool> waveformShowHandle,
+      Value<bool> waveformStoredOffWifi,
+      Value<bool> waveformDesktopBar,
+      Value<String> mutedNotices,
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
       Value<String> desktopSidePanelStyle,
       Value<String> lyricsModeStyle,
       Value<String> nowPlayingTitleAlign,
+      Value<bool> nowPlayingFullCover,
+      Value<String> nowPlayingCardEffect,
+      Value<bool> nowPlayingPushStatusBar,
       Value<DateTime> updatedAt,
     });
 
@@ -39295,6 +40885,21 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<bool> get fastSeekingEnabled => $composableBuilder(
     column: $table.fastSeekingEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get lyricWhileSeeking => $composableBuilder(
+    column: $table.lyricWhileSeeking,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get lyricFollowSeeking => $composableBuilder(
+    column: $table.lyricFollowSeeking,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get largeSeekTime => $composableBuilder(
+    column: $table.largeSeekTime,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -39795,6 +41400,11 @@ class $$AppSettingsTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get androidAutoLayout => $composableBuilder(
+    column: $table.androidAutoLayout,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get desktopNavbarStyle => $composableBuilder(
     column: $table.desktopNavbarStyle,
     builder: (column) => ColumnFilters(column),
@@ -39930,6 +41540,61 @@ class $$AppSettingsTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get navBarStyle => $composableBuilder(
+    column: $table.navBarStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get playerSeparation => $composableBuilder(
+    column: $table.playerSeparation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get floatingNavLabels => $composableBuilder(
+    column: $table.floatingNavLabels,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get navHideOnScroll => $composableBuilder(
+    column: $table.navHideOnScroll,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get showRemoteSearchResults => $composableBuilder(
+    column: $table.showRemoteSearchResults,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get waveformSeekBar => $composableBuilder(
+    column: $table.waveformSeekBar,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get waveformStyle => $composableBuilder(
+    column: $table.waveformStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get waveformShowHandle => $composableBuilder(
+    column: $table.waveformShowHandle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get waveformStoredOffWifi => $composableBuilder(
+    column: $table.waveformStoredOffWifi,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get waveformDesktopBar => $composableBuilder(
+    column: $table.waveformDesktopBar,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mutedNotices => $composableBuilder(
+    column: $table.mutedNotices,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get miniPlayerProgress => $composableBuilder(
     column: $table.miniPlayerProgress,
     builder: (column) => ColumnFilters(column),
@@ -39957,6 +41622,21 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get nowPlayingTitleAlign => $composableBuilder(
     column: $table.nowPlayingTitleAlign,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get nowPlayingFullCover => $composableBuilder(
+    column: $table.nowPlayingFullCover,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nowPlayingCardEffect => $composableBuilder(
+    column: $table.nowPlayingCardEffect,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get nowPlayingPushStatusBar => $composableBuilder(
+    column: $table.nowPlayingPushStatusBar,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40017,6 +41697,21 @@ class $$AppSettingsTableTableOrderingComposer
 
   ColumnOrderings<bool> get fastSeekingEnabled => $composableBuilder(
     column: $table.fastSeekingEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get lyricWhileSeeking => $composableBuilder(
+    column: $table.lyricWhileSeeking,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get lyricFollowSeeking => $composableBuilder(
+    column: $table.lyricFollowSeeking,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get largeSeekTime => $composableBuilder(
+    column: $table.largeSeekTime,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -40518,6 +42213,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get androidAutoLayout => $composableBuilder(
+    column: $table.androidAutoLayout,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get desktopNavbarStyle => $composableBuilder(
     column: $table.desktopNavbarStyle,
     builder: (column) => ColumnOrderings(column),
@@ -40653,6 +42353,61 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get navBarStyle => $composableBuilder(
+    column: $table.navBarStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get playerSeparation => $composableBuilder(
+    column: $table.playerSeparation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get floatingNavLabels => $composableBuilder(
+    column: $table.floatingNavLabels,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get navHideOnScroll => $composableBuilder(
+    column: $table.navHideOnScroll,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get showRemoteSearchResults => $composableBuilder(
+    column: $table.showRemoteSearchResults,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get waveformSeekBar => $composableBuilder(
+    column: $table.waveformSeekBar,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get waveformStyle => $composableBuilder(
+    column: $table.waveformStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get waveformShowHandle => $composableBuilder(
+    column: $table.waveformShowHandle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get waveformStoredOffWifi => $composableBuilder(
+    column: $table.waveformStoredOffWifi,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get waveformDesktopBar => $composableBuilder(
+    column: $table.waveformDesktopBar,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mutedNotices => $composableBuilder(
+    column: $table.mutedNotices,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get miniPlayerProgress => $composableBuilder(
     column: $table.miniPlayerProgress,
     builder: (column) => ColumnOrderings(column),
@@ -40680,6 +42435,21 @@ class $$AppSettingsTableTableOrderingComposer
 
   ColumnOrderings<String> get nowPlayingTitleAlign => $composableBuilder(
     column: $table.nowPlayingTitleAlign,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get nowPlayingFullCover => $composableBuilder(
+    column: $table.nowPlayingFullCover,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nowPlayingCardEffect => $composableBuilder(
+    column: $table.nowPlayingCardEffect,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get nowPlayingPushStatusBar => $composableBuilder(
+    column: $table.nowPlayingPushStatusBar,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -40738,6 +42508,21 @@ class $$AppSettingsTableTableAnnotationComposer
 
   GeneratedColumn<bool> get fastSeekingEnabled => $composableBuilder(
     column: $table.fastSeekingEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get lyricWhileSeeking => $composableBuilder(
+    column: $table.lyricWhileSeeking,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get lyricFollowSeeking => $composableBuilder(
+    column: $table.lyricFollowSeeking,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get largeSeekTime => $composableBuilder(
+    column: $table.largeSeekTime,
     builder: (column) => column,
   );
 
@@ -41231,6 +43016,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get androidAutoLayout => $composableBuilder(
+    column: $table.androidAutoLayout,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get desktopNavbarStyle => $composableBuilder(
     column: $table.desktopNavbarStyle,
     builder: (column) => column,
@@ -41366,6 +43156,61 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get navBarStyle => $composableBuilder(
+    column: $table.navBarStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get playerSeparation => $composableBuilder(
+    column: $table.playerSeparation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get floatingNavLabels => $composableBuilder(
+    column: $table.floatingNavLabels,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get navHideOnScroll => $composableBuilder(
+    column: $table.navHideOnScroll,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get showRemoteSearchResults => $composableBuilder(
+    column: $table.showRemoteSearchResults,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get waveformSeekBar => $composableBuilder(
+    column: $table.waveformSeekBar,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get waveformStyle => $composableBuilder(
+    column: $table.waveformStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get waveformShowHandle => $composableBuilder(
+    column: $table.waveformShowHandle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get waveformStoredOffWifi => $composableBuilder(
+    column: $table.waveformStoredOffWifi,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get waveformDesktopBar => $composableBuilder(
+    column: $table.waveformDesktopBar,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mutedNotices => $composableBuilder(
+    column: $table.mutedNotices,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get miniPlayerProgress => $composableBuilder(
     column: $table.miniPlayerProgress,
     builder: (column) => column,
@@ -41393,6 +43238,21 @@ class $$AppSettingsTableTableAnnotationComposer
 
   GeneratedColumn<String> get nowPlayingTitleAlign => $composableBuilder(
     column: $table.nowPlayingTitleAlign,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get nowPlayingFullCover => $composableBuilder(
+    column: $table.nowPlayingFullCover,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get nowPlayingCardEffect => $composableBuilder(
+    column: $table.nowPlayingCardEffect,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get nowPlayingPushStatusBar => $composableBuilder(
+    column: $table.nowPlayingPushStatusBar,
     builder: (column) => column,
   );
 
@@ -41446,6 +43306,9 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> cachedPlaybackFirst = const Value.absent(),
                 Value<bool> scrobbleEnabled = const Value.absent(),
                 Value<bool> fastSeekingEnabled = const Value.absent(),
+                Value<bool> lyricWhileSeeking = const Value.absent(),
+                Value<bool> lyricFollowSeeking = const Value.absent(),
+                Value<bool> largeSeekTime = const Value.absent(),
                 Value<bool> prefetchNextOnMobileData = const Value.absent(),
                 Value<bool> gaplessEnabled = const Value.absent(),
                 Value<bool> skipSilenceEnabled = const Value.absent(),
@@ -41549,6 +43412,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> homeSectionOrder = const Value.absent(),
                 Value<String?> homeSectionsHidden = const Value.absent(),
                 Value<String?> libraryPageOrder = const Value.absent(),
+                Value<String?> androidAutoLayout = const Value.absent(),
                 Value<String> desktopNavbarStyle = const Value.absent(),
                 Value<bool> desktopNavbarAutohide = const Value.absent(),
                 Value<bool> tabletMediumSidebar = const Value.absent(),
@@ -41578,12 +43442,26 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> castKeyNoteShown = const Value.absent(),
                 Value<String> nowPlayingLayout = const Value.absent(),
                 Value<String> miniPlayerStyle = const Value.absent(),
+                Value<String> navBarStyle = const Value.absent(),
+                Value<String> playerSeparation = const Value.absent(),
+                Value<String> floatingNavLabels = const Value.absent(),
+                Value<bool> navHideOnScroll = const Value.absent(),
+                Value<bool> showRemoteSearchResults = const Value.absent(),
+                Value<String> waveformSeekBar = const Value.absent(),
+                Value<String> waveformStyle = const Value.absent(),
+                Value<bool> waveformShowHandle = const Value.absent(),
+                Value<bool> waveformStoredOffWifi = const Value.absent(),
+                Value<bool> waveformDesktopBar = const Value.absent(),
+                Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
                 Value<String> desktopSidePanelStyle = const Value.absent(),
                 Value<String> lyricsModeStyle = const Value.absent(),
                 Value<String> nowPlayingTitleAlign = const Value.absent(),
+                Value<bool> nowPlayingFullCover = const Value.absent(),
+                Value<String> nowPlayingCardEffect = const Value.absent(),
+                Value<bool> nowPlayingPushStatusBar = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => AppSettingsTableCompanion(
                 id: id,
@@ -41595,6 +43473,9 @@ class $$AppSettingsTableTableTableManager
                 cachedPlaybackFirst: cachedPlaybackFirst,
                 scrobbleEnabled: scrobbleEnabled,
                 fastSeekingEnabled: fastSeekingEnabled,
+                lyricWhileSeeking: lyricWhileSeeking,
+                lyricFollowSeeking: lyricFollowSeeking,
+                largeSeekTime: largeSeekTime,
                 prefetchNextOnMobileData: prefetchNextOnMobileData,
                 gaplessEnabled: gaplessEnabled,
                 skipSilenceEnabled: skipSilenceEnabled,
@@ -41696,6 +43577,7 @@ class $$AppSettingsTableTableTableManager
                 homeSectionOrder: homeSectionOrder,
                 homeSectionsHidden: homeSectionsHidden,
                 libraryPageOrder: libraryPageOrder,
+                androidAutoLayout: androidAutoLayout,
                 desktopNavbarStyle: desktopNavbarStyle,
                 desktopNavbarAutohide: desktopNavbarAutohide,
                 tabletMediumSidebar: tabletMediumSidebar,
@@ -41723,12 +43605,26 @@ class $$AppSettingsTableTableTableManager
                 castKeyNoteShown: castKeyNoteShown,
                 nowPlayingLayout: nowPlayingLayout,
                 miniPlayerStyle: miniPlayerStyle,
+                navBarStyle: navBarStyle,
+                playerSeparation: playerSeparation,
+                floatingNavLabels: floatingNavLabels,
+                navHideOnScroll: navHideOnScroll,
+                showRemoteSearchResults: showRemoteSearchResults,
+                waveformSeekBar: waveformSeekBar,
+                waveformStyle: waveformStyle,
+                waveformShowHandle: waveformShowHandle,
+                waveformStoredOffWifi: waveformStoredOffWifi,
+                waveformDesktopBar: waveformDesktopBar,
+                mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
                 desktopSidePanelStyle: desktopSidePanelStyle,
                 lyricsModeStyle: lyricsModeStyle,
                 nowPlayingTitleAlign: nowPlayingTitleAlign,
+                nowPlayingFullCover: nowPlayingFullCover,
+                nowPlayingCardEffect: nowPlayingCardEffect,
+                nowPlayingPushStatusBar: nowPlayingPushStatusBar,
                 updatedAt: updatedAt,
               ),
           createCompanionCallback:
@@ -41742,6 +43638,9 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> cachedPlaybackFirst = const Value.absent(),
                 Value<bool> scrobbleEnabled = const Value.absent(),
                 Value<bool> fastSeekingEnabled = const Value.absent(),
+                Value<bool> lyricWhileSeeking = const Value.absent(),
+                Value<bool> lyricFollowSeeking = const Value.absent(),
+                Value<bool> largeSeekTime = const Value.absent(),
                 Value<bool> prefetchNextOnMobileData = const Value.absent(),
                 Value<bool> gaplessEnabled = const Value.absent(),
                 Value<bool> skipSilenceEnabled = const Value.absent(),
@@ -41845,6 +43744,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> homeSectionOrder = const Value.absent(),
                 Value<String?> homeSectionsHidden = const Value.absent(),
                 Value<String?> libraryPageOrder = const Value.absent(),
+                Value<String?> androidAutoLayout = const Value.absent(),
                 Value<String> desktopNavbarStyle = const Value.absent(),
                 Value<bool> desktopNavbarAutohide = const Value.absent(),
                 Value<bool> tabletMediumSidebar = const Value.absent(),
@@ -41874,12 +43774,26 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> castKeyNoteShown = const Value.absent(),
                 Value<String> nowPlayingLayout = const Value.absent(),
                 Value<String> miniPlayerStyle = const Value.absent(),
+                Value<String> navBarStyle = const Value.absent(),
+                Value<String> playerSeparation = const Value.absent(),
+                Value<String> floatingNavLabels = const Value.absent(),
+                Value<bool> navHideOnScroll = const Value.absent(),
+                Value<bool> showRemoteSearchResults = const Value.absent(),
+                Value<String> waveformSeekBar = const Value.absent(),
+                Value<String> waveformStyle = const Value.absent(),
+                Value<bool> waveformShowHandle = const Value.absent(),
+                Value<bool> waveformStoredOffWifi = const Value.absent(),
+                Value<bool> waveformDesktopBar = const Value.absent(),
+                Value<String> mutedNotices = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
                 Value<String> desktopSidePanelStyle = const Value.absent(),
                 Value<String> lyricsModeStyle = const Value.absent(),
                 Value<String> nowPlayingTitleAlign = const Value.absent(),
+                Value<bool> nowPlayingFullCover = const Value.absent(),
+                Value<String> nowPlayingCardEffect = const Value.absent(),
+                Value<bool> nowPlayingPushStatusBar = const Value.absent(),
                 required DateTime updatedAt,
               }) => AppSettingsTableCompanion.insert(
                 id: id,
@@ -41891,6 +43805,9 @@ class $$AppSettingsTableTableTableManager
                 cachedPlaybackFirst: cachedPlaybackFirst,
                 scrobbleEnabled: scrobbleEnabled,
                 fastSeekingEnabled: fastSeekingEnabled,
+                lyricWhileSeeking: lyricWhileSeeking,
+                lyricFollowSeeking: lyricFollowSeeking,
+                largeSeekTime: largeSeekTime,
                 prefetchNextOnMobileData: prefetchNextOnMobileData,
                 gaplessEnabled: gaplessEnabled,
                 skipSilenceEnabled: skipSilenceEnabled,
@@ -41992,6 +43909,7 @@ class $$AppSettingsTableTableTableManager
                 homeSectionOrder: homeSectionOrder,
                 homeSectionsHidden: homeSectionsHidden,
                 libraryPageOrder: libraryPageOrder,
+                androidAutoLayout: androidAutoLayout,
                 desktopNavbarStyle: desktopNavbarStyle,
                 desktopNavbarAutohide: desktopNavbarAutohide,
                 tabletMediumSidebar: tabletMediumSidebar,
@@ -42019,12 +43937,26 @@ class $$AppSettingsTableTableTableManager
                 castKeyNoteShown: castKeyNoteShown,
                 nowPlayingLayout: nowPlayingLayout,
                 miniPlayerStyle: miniPlayerStyle,
+                navBarStyle: navBarStyle,
+                playerSeparation: playerSeparation,
+                floatingNavLabels: floatingNavLabels,
+                navHideOnScroll: navHideOnScroll,
+                showRemoteSearchResults: showRemoteSearchResults,
+                waveformSeekBar: waveformSeekBar,
+                waveformStyle: waveformStyle,
+                waveformShowHandle: waveformShowHandle,
+                waveformStoredOffWifi: waveformStoredOffWifi,
+                waveformDesktopBar: waveformDesktopBar,
+                mutedNotices: mutedNotices,
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
                 desktopSidePanelStyle: desktopSidePanelStyle,
                 lyricsModeStyle: lyricsModeStyle,
                 nowPlayingTitleAlign: nowPlayingTitleAlign,
+                nowPlayingFullCover: nowPlayingFullCover,
+                nowPlayingCardEffect: nowPlayingCardEffect,
+                nowPlayingPushStatusBar: nowPlayingPushStatusBar,
                 updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0
@@ -43038,6 +44970,7 @@ typedef $$AlbumsTableTableCreateCompanionBuilder =
       Value<String?> artistName,
       Value<List<ArtistRef>> artists,
       Value<int?> songCount,
+      Value<int?> maxSongCount,
       Value<int?> duration,
       Value<int?> year,
       Value<String?> coverArt,
@@ -43065,6 +44998,7 @@ typedef $$AlbumsTableTableUpdateCompanionBuilder =
       Value<String?> artistName,
       Value<List<ArtistRef>> artists,
       Value<int?> songCount,
+      Value<int?> maxSongCount,
       Value<int?> duration,
       Value<int?> year,
       Value<String?> coverArt,
@@ -43158,6 +45092,11 @@ class $$AlbumsTableTableFilterComposer
 
   ColumnFilters<int> get songCount => $composableBuilder(
     column: $table.songCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get maxSongCount => $composableBuilder(
+    column: $table.maxSongCount,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -43329,6 +45268,11 @@ class $$AlbumsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get maxSongCount => $composableBuilder(
+    column: $table.maxSongCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get duration => $composableBuilder(
     column: $table.duration,
     builder: (column) => ColumnOrderings(column),
@@ -43463,6 +45407,11 @@ class $$AlbumsTableTableAnnotationComposer
 
   GeneratedColumn<int> get songCount =>
       $composableBuilder(column: $table.songCount, builder: (column) => column);
+
+  GeneratedColumn<int> get maxSongCount => $composableBuilder(
+    column: $table.maxSongCount,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get duration =>
       $composableBuilder(column: $table.duration, builder: (column) => column);
@@ -43620,6 +45569,7 @@ class $$AlbumsTableTableTableManager
                 Value<String?> artistName = const Value.absent(),
                 Value<List<ArtistRef>> artists = const Value.absent(),
                 Value<int?> songCount = const Value.absent(),
+                Value<int?> maxSongCount = const Value.absent(),
                 Value<int?> duration = const Value.absent(),
                 Value<int?> year = const Value.absent(),
                 Value<String?> coverArt = const Value.absent(),
@@ -43645,6 +45595,7 @@ class $$AlbumsTableTableTableManager
                 artistName: artistName,
                 artists: artists,
                 songCount: songCount,
+                maxSongCount: maxSongCount,
                 duration: duration,
                 year: year,
                 coverArt: coverArt,
@@ -43672,6 +45623,7 @@ class $$AlbumsTableTableTableManager
                 Value<String?> artistName = const Value.absent(),
                 Value<List<ArtistRef>> artists = const Value.absent(),
                 Value<int?> songCount = const Value.absent(),
+                Value<int?> maxSongCount = const Value.absent(),
                 Value<int?> duration = const Value.absent(),
                 Value<int?> year = const Value.absent(),
                 Value<String?> coverArt = const Value.absent(),
@@ -43697,6 +45649,7 @@ class $$AlbumsTableTableTableManager
                 artistName: artistName,
                 artists: artists,
                 songCount: songCount,
+                maxSongCount: maxSongCount,
                 duration: duration,
                 year: year,
                 coverArt: coverArt,
@@ -60308,6 +62261,229 @@ typedef $$EntityIdentityAliasTableTableProcessedTableManager =
       EntityIdentityAliasTableData,
       PrefetchHooks Function({bool serverId})
     >;
+typedef $$ParentMoveTableTableCreateCompanionBuilder =
+    ParentMoveTableCompanion Function({
+      required String parentType,
+      required String oldId,
+      required String songId,
+      required String targetId,
+      Value<bool> settled,
+      Value<int> rowid,
+    });
+typedef $$ParentMoveTableTableUpdateCompanionBuilder =
+    ParentMoveTableCompanion Function({
+      Value<String> parentType,
+      Value<String> oldId,
+      Value<String> songId,
+      Value<String> targetId,
+      Value<bool> settled,
+      Value<int> rowid,
+    });
+
+class $$ParentMoveTableTableFilterComposer
+    extends Composer<_$NavisDatabase, $ParentMoveTableTable> {
+  $$ParentMoveTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get parentType => $composableBuilder(
+    column: $table.parentType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get oldId => $composableBuilder(
+    column: $table.oldId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get settled => $composableBuilder(
+    column: $table.settled,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ParentMoveTableTableOrderingComposer
+    extends Composer<_$NavisDatabase, $ParentMoveTableTable> {
+  $$ParentMoveTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get parentType => $composableBuilder(
+    column: $table.parentType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get oldId => $composableBuilder(
+    column: $table.oldId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get songId => $composableBuilder(
+    column: $table.songId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get targetId => $composableBuilder(
+    column: $table.targetId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get settled => $composableBuilder(
+    column: $table.settled,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ParentMoveTableTableAnnotationComposer
+    extends Composer<_$NavisDatabase, $ParentMoveTableTable> {
+  $$ParentMoveTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get parentType => $composableBuilder(
+    column: $table.parentType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get oldId =>
+      $composableBuilder(column: $table.oldId, builder: (column) => column);
+
+  GeneratedColumn<String> get songId =>
+      $composableBuilder(column: $table.songId, builder: (column) => column);
+
+  GeneratedColumn<String> get targetId =>
+      $composableBuilder(column: $table.targetId, builder: (column) => column);
+
+  GeneratedColumn<bool> get settled =>
+      $composableBuilder(column: $table.settled, builder: (column) => column);
+}
+
+class $$ParentMoveTableTableTableManager
+    extends
+        RootTableManager<
+          _$NavisDatabase,
+          $ParentMoveTableTable,
+          ParentMoveTableData,
+          $$ParentMoveTableTableFilterComposer,
+          $$ParentMoveTableTableOrderingComposer,
+          $$ParentMoveTableTableAnnotationComposer,
+          $$ParentMoveTableTableCreateCompanionBuilder,
+          $$ParentMoveTableTableUpdateCompanionBuilder,
+          (
+            ParentMoveTableData,
+            BaseReferences<
+              _$NavisDatabase,
+              $ParentMoveTableTable,
+              ParentMoveTableData
+            >,
+          ),
+          ParentMoveTableData,
+          PrefetchHooks Function()
+        > {
+  $$ParentMoveTableTableTableManager(
+    _$NavisDatabase db,
+    $ParentMoveTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ParentMoveTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ParentMoveTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ParentMoveTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> parentType = const Value.absent(),
+                Value<String> oldId = const Value.absent(),
+                Value<String> songId = const Value.absent(),
+                Value<String> targetId = const Value.absent(),
+                Value<bool> settled = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ParentMoveTableCompanion(
+                parentType: parentType,
+                oldId: oldId,
+                songId: songId,
+                targetId: targetId,
+                settled: settled,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String parentType,
+                required String oldId,
+                required String songId,
+                required String targetId,
+                Value<bool> settled = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ParentMoveTableCompanion.insert(
+                parentType: parentType,
+                oldId: oldId,
+                songId: songId,
+                targetId: targetId,
+                settled: settled,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ParentMoveTableTable, ParentMoveTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NavisDatabase,
+                    $ParentMoveTableTable,
+                    ParentMoveTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ParentMoveTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NavisDatabase,
+      $ParentMoveTableTable,
+      ParentMoveTableData,
+      $$ParentMoveTableTableFilterComposer,
+      $$ParentMoveTableTableOrderingComposer,
+      $$ParentMoveTableTableAnnotationComposer,
+      $$ParentMoveTableTableCreateCompanionBuilder,
+      $$ParentMoveTableTableUpdateCompanionBuilder,
+      (
+        ParentMoveTableData,
+        BaseReferences<
+          _$NavisDatabase,
+          $ParentMoveTableTable,
+          ParentMoveTableData
+        >,
+      ),
+      ParentMoveTableData,
+      PrefetchHooks Function()
+    >;
 
 class $NavisDatabaseManager {
   final _$NavisDatabase _db;
@@ -60473,4 +62649,6 @@ class $NavisDatabaseManager {
         _db,
         _db.entityIdentityAliasTable,
       );
+  $$ParentMoveTableTableTableManager get parentMoveTable =>
+      $$ParentMoveTableTableTableManager(_db, _db.parentMoveTable);
 }

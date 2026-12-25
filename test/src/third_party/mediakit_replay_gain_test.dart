@@ -116,6 +116,7 @@ void main() {
       player: player,
       equalizer: equalizer,
       icyPropertySource: _Properties(),
+      entryIdReader: (_, [row]) => null,
       replayGainFilter: replayGainFilter,
       limiterSupported: limiterSupported,
       commandSync: (line) {

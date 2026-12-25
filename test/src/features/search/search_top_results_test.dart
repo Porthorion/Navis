@@ -3,6 +3,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,10 +25,12 @@ import 'package:navis/src/features/search/domain/deezer_search_boost.dart';
 import 'package:navis/src/features/search/presentation/search_top_results.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
+import 'package:navis/src/theme/navis_theme.dart' show navisFontFamily;
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
 import '../../../helpers/queue_replace_spy.dart';
+import '../../../helpers/song_mix_overrides.dart';
 import '../../../helpers/test_database.dart';
 
 const _artist = TopArtistResult(
@@ -128,6 +131,7 @@ void main() {
     bool routed = false,
     TextDirection direction = TextDirection.ltr,
     Brightness brightness = Brightness.light,
+    String? fontFamily,
   }) async {
     if (!sqliteAvailable) return;
     opened.clear();
@@ -170,6 +174,7 @@ void main() {
     );
     final theme = ThemeData(
       brightness: brightness,
+      fontFamily: fontFamily,
       extensions: <ThemeExtension<dynamic>>[?shape],
     );
     // A router only for tests that follow a tap to its page.
@@ -249,22 +254,25 @@ void main() {
       expect(find.byTooltip('Like'), findsNothing);
     });
 
-    testWidgets('song: album and duration, Like as second action', (
-      tester,
-    ) async {
-      if (!sqliteAvailable) return;
-      await pump(tester, [_song]);
-      expect(find.text('Song · Pablo Honey · 3:58'), findsOneWidget);
-      expect(find.byTooltip('Like'), findsOneWidget);
-      expect(find.byTooltip('Shuffle'), findsNothing);
-    });
+    testWidgets(
+      'song: overline, artist, album and duration, Like as second action',
+      (tester) async {
+        if (!sqliteAvailable) return;
+        await pump(tester, [_song]);
+        expect(find.text('SONG'), findsOneWidget);
+        expect(find.text('Radiohead'), findsOneWidget);
+        expect(find.text('Pablo Honey'), findsOneWidget);
+        expect(find.byTooltip('Like'), findsOneWidget);
+        expect(find.byTooltip('Shuffle'), findsNothing);
+      },
+    );
 
     testWidgets('a song without album or duration is just "Song"', (
       tester,
     ) async {
       if (!sqliteAvailable) return;
       await pump(tester, [const TopSongResult(Song(id: 's', title: 'Creep'))]);
-      expect(find.text('Song'), findsOneWidget);
+      expect(find.text('SONG'), findsOneWidget);
     });
 
     testWidgets('Play on a song plays it, and the card is one tap target', (
@@ -280,10 +288,48 @@ void main() {
       await tester.pump();
       expect(queue.lastReplaceIds, <String>['s']);
       expect(
-        find.bySemanticsLabel('Creep, Song · Pablo Honey · 3:58'),
+        find.bySemanticsLabel('Creep, Radiohead, Song · Pablo Honey · 3:58'),
         findsOneWidget,
       );
     });
+
+    testWidgets('a tapped song starts a mix from itself (#1035)', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      final log = <String>[];
+      await pump(
+        tester,
+        [_song],
+        api: MockSongMixApi(),
+        overrides: songMixOverrides(log, 's'),
+      );
+      await tester.tap(find.text('Creep'));
+      await tester.pumpAndSettle();
+      expect(queue.lastReplaceIds, <String>['s']);
+      expect(log, <String>['sameVibes:s:true']);
+    });
+
+    for (final (kind, top, label) in <(String, SearchTopResult, String)>[
+      ('album', _album, 'Pablo Honey'),
+      ('artist', _artist, 'Radiohead'),
+    ]) {
+      testWidgets('opening an $kind starts no mix (#1035)', (tester) async {
+        if (!sqliteAvailable) return;
+        final log = <String>[];
+        await pump(
+          tester,
+          [top],
+          routed: true,
+          overrides: songMixOverrides(log, 's'),
+        );
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(opened, isNotEmpty);
+        expect(queue.lastReplaceIds, isNull);
+        expect(log, isEmpty);
+      });
+    }
 
     testWidgets('More opens the existing song menu with Add to Playlist', (
       tester,
@@ -306,12 +352,12 @@ void main() {
 
     // The art is inset in the card (16 px all round) with its own shape:
     // artist round (Artist Card Shape), album and song rounded (Artwork
-    // Shape), 104 / 104 / 72 px, 64 at text scale 2.
+    // Shape), 104 / 104 / 88 px, 64 at text scale 2.
     for (final (name, top, role, extent)
         in <(String, SearchTopResult, ArtworkShapeRole, double)>[
           ('artist', _artist, ArtworkShapeRole.artist, 104),
           ('album', _album, ArtworkShapeRole.cover, 104),
-          ('song', _song, ArtworkShapeRole.cover, 72),
+          ('song', _song, ArtworkShapeRole.cover, 88),
         ]) {
       for (final scale in <double>[1, 2]) {
         for (final direction in TextDirection.values) {
@@ -1259,6 +1305,337 @@ void main() {
         );
         expect(image.shape, role, reason: 'row $i');
       }
+    });
+  });
+
+  group('song hero (#1407)', () {
+    const long =
+        'Everything I Wanted (Live from the Hollywood Bowl, Extended '
+        'Orchestral Version) And Then Some More Words To Be Sure';
+    const longName =
+        'The Extraordinarily Long-Named Midnight Orchestra And Choir Of '
+        'Many Many Voices';
+
+    Finder inCard(Finder f) =>
+        find.descendant(of: key('search-top-result-0'), matching: f);
+
+    testWidgets('lines run overline, title, artist, album + duration', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [_song]);
+      final overline = tester.getTopLeft(inCard(find.text('SONG'))).dy;
+      final title = tester.getTopLeft(inCard(find.text('Creep'))).dy;
+      final artist = tester.getTopLeft(inCard(find.text('Radiohead'))).dy;
+      final album = tester.getTopLeft(inCard(find.text('Pablo Honey'))).dy;
+      expect(overline, lessThan(title));
+      expect(title, lessThan(artist));
+      expect(artist, lessThan(album));
+      expect(inCard(find.text(' · 3:58')), findsOneWidget);
+      // The old combined subtitle is gone from the hero.
+      expect(inCard(find.text('Song · Pablo Honey · 3:58')), findsNothing);
+    });
+
+    testWidgets('the title clamps at two lines with an ellipsis', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [
+        const TopSongResult(Song(id: 's', title: long, artist: 'A')),
+      ], size: const Size(360, 900));
+      final title = tester.widget<Text>(inCard(find.text(long)));
+      expect(title.maxLines, 2);
+      expect(title.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
+    });
+
+    double bottomOf(WidgetTester tester, String text) =>
+        tester.getBottomLeft(inCard(find.text(text))).dy;
+    double topOf(WidgetTester tester, String text) =>
+        tester.getTopLeft(inCard(find.text(text))).dy;
+
+    testWidgets('a missing artist leaves no blank gap', (tester) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [
+        const TopSongResult(
+          Song(id: 's', title: 'Creep', album: 'Pablo Honey', duration: 238),
+        ),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(
+        topOf(tester, 'Pablo Honey') - bottomOf(tester, 'Creep'),
+        lessThan(8),
+      );
+    });
+
+    testWidgets('a missing album keeps the duration under the artist', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [
+        const TopSongResult(
+          Song(id: 's', title: 'Creep', artist: 'Radiohead', duration: 238),
+        ),
+      ]);
+      expect(tester.takeException(), isNull);
+      expect(
+        topOf(tester, '3:58') - bottomOf(tester, 'Radiohead'),
+        lessThan(8),
+      );
+    });
+
+    for (final (name, song) in const <(String, Song)>[
+      ('no artist, album or duration', Song(id: 's', title: 'Creep')),
+      ('blank artist and album', Song(id: 's', title: 'Creep', artist: ' ')),
+    ]) {
+      testWidgets('$name: only the overline and title', (tester) async {
+        if (!sqliteAvailable) return;
+        await pump(tester, [TopSongResult(song)]);
+        expect(tester.takeException(), isNull);
+        expect(inCard(find.text('SONG')), findsOneWidget);
+        expect(inCard(find.text('Creep')), findsOneWidget);
+        // Overline, title and the Play label are the card's only texts.
+        expect(inCard(find.byType(Text)), findsNWidgets(3));
+      });
+    }
+
+    for (final (name, song) in const <(String, Song)>[
+      (
+        'with artist and album',
+        Song(
+          id: 'ext-deezer-song-1',
+          title: 'Creep',
+          artist: 'Radiohead',
+          album: 'Pablo Honey',
+          isExternal: true,
+        ),
+      ),
+      (
+        'with nothing else',
+        Song(id: 'ext-deezer-song-1', title: 'Creep', isExternal: true),
+      ),
+    ]) {
+      testWidgets('a remote song $name still shows the Remote label', (
+        tester,
+      ) async {
+        if (!sqliteAvailable) return;
+        await pump(tester, [TopSongResult(song)]);
+        expect(
+          inCard(find.byKey(RemoteSourceIndicator.semanticsKey)),
+          findsOneWidget,
+        );
+      });
+    }
+
+    for (final (name, brightness) in <(String, Brightness)>[
+      ('light', Brightness.light),
+      ('dark', Brightness.dark),
+    ]) {
+      for (final (width, desktop) in <(double, bool)>[
+        (320, false),
+        (400, false),
+        (800, false),
+        (1280, true),
+      ]) {
+        for (final scale in <double>[1, 2]) {
+          testWidgets(
+            'long title, artist and album do not overflow: $name, $width px, '
+            'text $scale',
+            (tester) async {
+              if (!sqliteAvailable) return;
+              await pump(
+                tester,
+                [
+                  const TopSongResult(
+                    Song(
+                      id: 's',
+                      title: long,
+                      artist: '$longName & Another Equally Long Artist',
+                      album: longName,
+                      duration: 238,
+                    ),
+                  ),
+                  _album,
+                ],
+                size: Size(width, 900),
+                textScale: scale,
+                desktop: desktop,
+                brightness: brightness,
+              );
+              expect(tester.takeException(), isNull);
+              expect(find.byTooltip('Like'), findsOneWidget);
+              expect(find.byTooltip('More'), findsWidgets);
+              // Title two lines at most: the art stays beside a short block.
+              final card = tester.getRect(key('search-top-result-0'));
+              expect(
+                tester.getRect(find.byTooltip('More').first).right,
+                lessThanOrEqualTo(card.right),
+              );
+            },
+          );
+        }
+      }
+    }
+
+    // Goldens (the real font; compare with ops/1-6-items/search-top-result/B4.png).
+    for (final (name, song, brightness, scale, width)
+        in <(String, Song, Brightness, double, double)>[
+          (
+            'short_dark',
+            const Song(
+              id: 's',
+              title: 'bad guy',
+              artist: 'Billie Eilish',
+              album: 'WHEN WE ALL FALL ASLEEP, WHERE DO WE GO?',
+              duration: 194,
+            ),
+            Brightness.dark,
+            1,
+            400,
+          ),
+          (
+            'long_dark',
+            const Song(
+              id: 's',
+              title:
+                  'Everything I Wanted (Live from the Hollywood Bowl, Extended '
+                  'Orchestral Version)',
+              artist: 'Billie Eilish',
+              album:
+                  'Happier Than Ever: The Complete Anniversary Deluxe Edition',
+              duration: 194,
+            ),
+            Brightness.dark,
+            1,
+            400,
+          ),
+          (
+            'long_light',
+            const Song(
+              id: 's',
+              title:
+                  'Everything I Wanted (Live from the Hollywood Bowl, Extended '
+                  'Orchestral Version)',
+              artist: 'Billie Eilish & Another Artist & A Third Artist',
+              album:
+                  'Happier Than Ever: The Complete Anniversary Deluxe Edition',
+              duration: 194,
+            ),
+            Brightness.light,
+            1,
+            400,
+          ),
+          (
+            'long_dark_text2',
+            const Song(
+              id: 's',
+              title:
+                  'Everything I Wanted (Live from the Hollywood Bowl, Extended '
+                  'Orchestral Version)',
+              artist: 'Billie Eilish',
+              album:
+                  'Happier Than Ever: The Complete Anniversary Deluxe Edition',
+              duration: 194,
+            ),
+            Brightness.dark,
+            2,
+            400,
+          ),
+          (
+            'no_album_dark',
+            const Song(id: 's', title: 'bad guy', artist: 'Billie Eilish'),
+            Brightness.dark,
+            1,
+            400,
+          ),
+        ]) {
+      testWidgets('golden: song hero $name', (tester) async {
+        if (!sqliteAvailable) return;
+        final inter = FontLoader(navisFontFamily)
+          ..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'));
+        await inter.load();
+        await pump(
+          tester,
+          [TopSongResult(song)],
+          size: Size(width, scale >= 2 ? 520 : 290),
+          textScale: scale,
+          brightness: brightness,
+          fontFamily: navisFontFamily,
+        );
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(SearchTopResultsSection),
+          matchesGoldenFile('goldens/search_top_song_hero_$name.png'),
+        );
+      });
+    }
+
+    for (final (width, scale) in const <(double, double)>[
+      (280, 2),
+      (280, 1.5),
+      (320, 3),
+      (360, 3),
+      (360, 1),
+    ]) {
+      testWidgets('a remote song with long lines fits at $width px, text '
+          '$scale', (tester) async {
+        if (!sqliteAvailable) return;
+        await pump(
+          tester,
+          [
+            const TopSongResult(
+              Song(
+                id: 'ext-deezer-song-1',
+                title: long,
+                artist: '$longName & Another Equally Long Artist',
+                album: longName,
+                duration: 3725,
+                isExternal: true,
+              ),
+            ),
+          ],
+          size: Size(width, 1400),
+          textScale: scale,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          inCard(find.byKey(RemoteSourceIndicator.semanticsKey)),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('a song relative row is read with its artist', (tester) async {
+      if (!sqliteAvailable) return;
+      final handle = tester.ensureSemantics();
+      await pump(tester, [_artist, _song]);
+      expect(
+        find.bySemanticsLabel('Creep, Radiohead, Song · Pablo Honey · 3:58'),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('an artist hero keeps its one-line subtitle', (tester) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [_artist]);
+      expect(find.text('Artist · 9 albums'), findsOneWidget);
+      expect(find.text('SONG'), findsNothing);
+    });
+
+    testWidgets('an album hero keeps its one-line subtitle', (tester) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [_album]);
+      expect(find.text('Album · 1993'), findsOneWidget);
+      expect(find.text('SONG'), findsNothing);
+    });
+
+    testWidgets('a song relative row keeps the combined subtitle', (
+      tester,
+    ) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [_artist, _song]);
+      expect(find.text('Song · Pablo Honey · 3:58'), findsOneWidget);
     });
   });
 }

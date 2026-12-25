@@ -45,6 +45,14 @@ Future<void> _saveProfile(NavisDatabase database) =>
       ),
     );
 
+/// The app dies while the old library is being erased.
+class _InterruptedReset extends LibraryCacheResetService {
+  new(NavisDatabase database) : super(database: database);
+
+  @override
+  Future<void> reset() => Future<void>.error(StateError('interrupted'));
+}
+
 void main() {
   for (final (version, epoch) in [
     ('1.4.3', 1004),
@@ -314,6 +322,23 @@ void main() {
     }, skip: !sqliteAvailable);
   }
 
+  test('a renewal is recorded before anything is erased', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final service = CacheSystemUpgradeService(
+      database: database,
+      cacheResetService: _InterruptedReset(database),
+      currentEpoch: () async => 1006,
+      hasCommittedCatalog: () async => true,
+      triggerFullLibraryScan: () async => true,
+    );
+    await expectLater(service.resetRecoverableCache(), throwsStateError);
+    expect(
+      await database.cacheSystemStateDao.watchRenewalUnfinished().first,
+      isTrue,
+    );
+  }, skip: !sqliteAvailable);
+
   test(
     'reset preserves device playlists, entries and provisional parents',
     () async {
@@ -409,6 +434,80 @@ void main() {
         await database.playlistDao.watchPlaylistSongs('local:list').first,
         hasLength(2),
       );
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test(
+    'reset keeps the rows of local-only downloads, and only those',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      // Same shape as `registerUnmatchedDownload` and retained downloads.
+      final gone = DateTime(2026, 12, 1);
+      for (final (id, deletedAt) in <(String, DateTime?)>[
+        ('local-download', gone),
+        ('local-no-download', gone),
+        ('local-rolling', gone),
+        ('server-download', null),
+      ]) {
+        await database
+            .into(database.songsTable)
+            .insert(
+              SongsTableCompanion.insert(
+                id: id,
+                title: 'Title $id',
+                artistName: const Value('Folder'),
+                serverDeletedAt: Value(deletedAt),
+                catalogAvailability: Value(
+                  deletedAt == null
+                      ? CatalogAvailability.present.name
+                      : CatalogAvailability.confirmedMissing.name,
+                ),
+              ),
+            );
+      }
+      for (final (id, type) in <(String, CacheType)>[
+        ('local-download', CacheType.permanent),
+        ('local-rolling', CacheType.rolling),
+        ('server-download', CacheType.permanent),
+      ]) {
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: id,
+            filePath: '/tmp/navis_reset_none/$id.flac',
+            fileSize: 5,
+            format: 'flac',
+            lastAccessedAt: DateTime.now(),
+            cacheType: type,
+            downloadStatus: DownloadStatus.complete,
+          ),
+        );
+      }
+
+      for (var round = 0; round < 2; round++) {
+        await LibraryCacheResetService(database: database).reset();
+        await database.songIdentityDao
+            .garbageCollectUnreferencedProvisionalMetadata();
+
+        final songs = await database.select(database.songsTable).get();
+        expect(songs.map((song) => song.id), ['local-download']);
+        // The retained-download shape is untouched: not provisional, still
+        // confirmed missing, metadata intact, nothing re-queued for rebuild.
+        final song = songs.single;
+        expect(song.title, 'Title local-download');
+        expect(song.artistName, 'Folder');
+        expect(song.serverDeletedAt, gone);
+        expect(song.isProvisional, isFalse);
+        expect(
+          song.catalogAvailability,
+          CatalogAvailability.confirmedMissing.name,
+        );
+        expect(
+          (await database.cacheDao.getCachedTracks()).map((t) => t.songId),
+          unorderedEquals(['local-download', 'server-download']),
+        );
+      }
     },
     skip: !sqliteAvailable,
   );
@@ -807,7 +906,7 @@ void main() {
       ('classic', 'plain'),
       ('classic', 'artwork'),
       ('upNext', 'tinted'),
-      ('justTheMusic', 'tinted'),
+      ('upNext', 'artwork'),
       ('coverFirst', 'tinted'),
     ]) {
       test('$layout + $background is kept', () async {
@@ -933,7 +1032,7 @@ void main() {
       expect(await layout(database), 'upNext');
     }, skip: !sqliteAvailable);
 
-    for (final stored in ['classic', 'coverFirst', 'justTheMusic']) {
+    for (final stored in ['classic', 'coverFirst']) {
       test('a phone with $stored keeps it, marker written', () async {
         final database = await install(stored);
         await serviceFor(database)

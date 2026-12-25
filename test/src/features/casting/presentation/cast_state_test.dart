@@ -406,7 +406,40 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Unmute'));
       await tester.pump();
-      expect(fake.session.volume, 0.5);
+      expect(fake.session.volume, 0.05);
+    });
+
+    testWidgets('unmute never goes above where the receiver was heard since', (
+      tester,
+    ) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      await tester.pumpWidget(_app(_container(fake), slider()));
+      await tester.tap(find.byTooltip('Mute'));
+      await tester.pump();
+      for (final level in <double>[0.1, 0]) {
+        fake.forceSession(_casting(volume: level));
+        await tester.pump();
+      }
+      await tester.tap(find.byTooltip('Unmute'));
+      await tester.pump();
+      expect(fake.session.volume, 0.1);
+    });
+
+    test('the unmute level follows with no volume control on screen', () {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      final c = _container(fake);
+      c.read(castRestoreVolumeProvider.notifier).remember(0.4);
+      for (final level in <double>[0, 0.8, 0]) {
+        fake.forceSession(_casting(volume: level));
+      }
+      expect(c.read(castRestoreVolumeProvider), 0.4);
+      fake.forceSession(_casting(volume: 0.1));
+      fake.forceSession(_casting(volume: 0));
+      expect(c.read(castRestoreVolumeProvider), 0.1);
     });
 
     testWidgets('a dragged value holds until the receiver answers', (
@@ -473,7 +506,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Unmute'));
       await tester.pump();
-      expect(fake.session.volume, 0.5);
+      expect(fake.session.volume, 0.05);
     });
   });
 
@@ -773,17 +806,19 @@ void main() {
       find.byKey(const ValueKey<String>('nowPlayingSeekSlider')),
     );
 
-    testWidgets('shows Playing on {device} only while casting', (tester) async {
+    testWidgets('names the device on the cast button only while casting', (
+      tester,
+    ) async {
       final fake = FakeCastController();
       addTearDown(fake.dispose);
       await pumpPhone(tester, fake);
-      expect(find.text('Playing on Living Room TV'), findsNothing);
+      expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
       fake.forceSession(_casting());
       await tester.pumpAndSettle();
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      // No "Playing on" pill: the glowing button names the device.
+      expect(find.text('Playing on Living Room TV'), findsNothing);
       expect(find.byIcon(Icons.cast_connected), findsWidgets);
-      // Holding the line opens the picker, like the other held lines.
-      await tester.longPress(find.text('Playing on Living Room TV'));
+      await tester.tap(find.byTooltip('Casting to Living Room TV'));
       await tester.pump(const Duration(milliseconds: 600));
       expect(
         find.byKey(const ValueKey<String>('castDevicePicker')),
@@ -794,26 +829,28 @@ void main() {
     final chip = find.byKey(const ValueKey<String>('nowPlayingInfoSwitcher'));
     final pickerFinder = find.byKey(const ValueKey<String>('castDevicePicker'));
 
-    testWidgets('phone chip: a tap only cycles; the pill opens the picker', (
-      tester,
-    ) async {
-      final fake = FakeCastController();
-      addTearDown(fake.dispose);
-      fake.forceSession(_casting());
-      await pumpPhone(tester, fake);
-      await tester.tap(chip);
-      await tester.pumpAndSettle();
-      expect(pickerFinder, findsNothing);
-      // The cast page is gone from the chip: only the pill says it.
-      for (var i = 0; i < 6; i++) {
-        expect(find.text('Playing on Living Room TV'), findsOneWidget);
+    testWidgets(
+      'phone chip: a tap only cycles; the cast button opens the picker',
+      (tester) async {
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        fake.forceSession(_casting());
+        await pumpPhone(tester, fake);
         await tester.tap(chip);
         await tester.pumpAndSettle();
-      }
-      await tester.tap(find.byKey(const ValueKey<String>('castPlayingPill')));
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(pickerFinder, findsOneWidget);
-    }, skip: !sqliteAvailable);
+        expect(pickerFinder, findsNothing);
+        // No cast page on the chip and no pill: the glowing button says it.
+        for (var i = 0; i < 6; i++) {
+          expect(find.text('Playing on Living Room TV'), findsNothing);
+          await tester.tap(chip);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byTooltip('Casting to Living Room TV'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(pickerFinder, findsOneWidget);
+      },
+      skip: !sqliteAvailable,
+    );
 
     testWidgets('phone chip: casting start leaves the chip on its page', (
       tester,
@@ -828,10 +865,12 @@ void main() {
       fake.forceSession(_casting());
       await tester.pumpAndSettle();
       expect(tester.widget<Icon>(page.first).icon, before);
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      expect(find.text('Playing on Living Room TV'), findsNothing);
     }, skip: !sqliteAvailable);
 
-    testWidgets('phone chip: a device switch renames the pill', (tester) async {
+    testWidgets('phone chip: a device switch renames the cast button', (
+      tester,
+    ) async {
       final fake = FakeCastController();
       addTearDown(fake.dispose);
       await pumpPhone(tester, fake);
@@ -842,12 +881,12 @@ void main() {
       await tester.pumpAndSettle();
       fake.forceSession(_casting());
       await tester.pumpAndSettle();
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
       fake.forceSession(
         _casting(deviceId: 'kitchen', deviceName: 'Kitchen Speaker'),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Playing on Kitchen Speaker'), findsOneWidget);
+      expect(find.byTooltip('Casting to Kitchen Speaker'), findsOneWidget);
     }, skip: !sqliteAvailable);
 
     testWidgets(
@@ -864,7 +903,7 @@ void main() {
         final before = dotCount();
         fake.forceSession(_casting());
         await tester.pumpAndSettle();
-        expect(find.text('Playing on Living Room TV'), findsOneWidget);
+        expect(find.text('Playing on Living Room TV'), findsNothing);
         // Casting hides the pages it cannot change, so compare with the cycle,
         // not with `before`: one tap per dot comes back round to the cast page.
         final casting = dotCount();
@@ -872,7 +911,7 @@ void main() {
           await tester.tap(chip);
           await tester.pumpAndSettle();
         }
-        expect(find.text('Playing on Living Room TV'), findsOneWidget);
+        expect(find.text('Playing on Living Room TV'), findsNothing);
         fake.forceSession(const CastSessionState.idle());
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

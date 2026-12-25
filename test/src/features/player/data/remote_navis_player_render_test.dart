@@ -1535,29 +1535,31 @@ void main() {
       expect(transport.loads.last.current.media.renderedFile, isNull);
     });
 
-    test('a refusal for a stale or unrendered token is ignored', () async {
-      final retries = <(int, RefusalKind, int)>[];
-      final player = await loadedRendered(retries);
-      final refused = transport.loads.single.current;
-      transport.emit(const RemoteLoadRefused(999, RefusalKind.refused));
-      await settle();
-      expect(transport.loads, hasLength(1));
-      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
-      await until(() => transport.loads.length == 2);
-      // the passthrough retry itself is refused: nothing to retry again
-      transport.emit(
-        RemoteLoadRefused(
-          transport.loads.last.current.token,
-          RefusalKind.refused,
-        ),
-      );
-      // and the old token is stale now
-      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
-      await settle();
-      expect(transport.loads, hasLength(2));
-      expect(retries, hasLength(1));
-      expect(player.currentIndex, 0);
-    });
+    test(
+      'a refused passthrough retry skips, a stale token is ignored',
+      () async {
+        final retries = <(int, RefusalKind, int)>[];
+        final player = await loadedRendered(retries);
+        final refused = transport.loads.single.current;
+        transport.emit(const RemoteLoadRefused(999, RefusalKind.refused));
+        await settle();
+        expect(transport.loads, hasLength(1));
+        transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+        await until(() => transport.loads.length == 2);
+        // the passthrough retry itself is refused: the song is skipped
+        transport.emit(
+          RemoteLoadRefused(
+            transport.loads.last.current.token,
+            RefusalKind.refused,
+          ),
+        );
+        // and the old token is stale now
+        transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+        await settle();
+        expect(retries, hasLength(1));
+        expect(player.currentIndex, 1, reason: 'skipped once, not twice');
+      },
+    );
   });
 
   group('deferred review fixes (C2)', () {

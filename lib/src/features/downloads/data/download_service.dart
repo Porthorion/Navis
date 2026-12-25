@@ -6,7 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, VoidCallback, visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:drift/drift.dart';
 import 'package:navis/src/api/lrclib_client.dart';
@@ -21,6 +22,7 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/download_queue_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart'
@@ -48,6 +50,15 @@ import 'package:path/path.dart' as p;
 
 /// Maximum number of automatic retries before marking a download as failed.
 const int maxRetries = 3;
+
+/// Every audio suffix a Navidrome download can carry: downloads keep the
+/// server's original suffix, so this is wider than what Navis plays itself.
+const _audioExtensions = <String>{
+  'mp3', 'flac', 'm4a', 'm4b', 'mp4', 'aac', 'alac', 'ogg', 'oga', 'opus', //
+  'spx', 'wav', 'wma', 'mpc', 'ape', 'wv', 'aif', 'aiff', 'dsf', 'dff', //
+  'tta', 'mka', 'webm', 'caf', '3gp', 'amr', 'ac3', 'dts', 'bin', 'aifc', //
+  'asf', 'tak', 'shn', 'mp2', 'dsd',
+};
 
 typedef _RelocatedPermanentDownload = ({
   CachedTracksTableData entry,
@@ -135,6 +146,16 @@ int expectedDownloadBytes(SongsTableData song, String? quality) {
       125;
 }
 
+/// One in-app download event: a drained batch ([completed] > 0) or a final
+/// background [failure].
+class DownloadNotice {
+  const new complete(this.completed) : failure = null;
+  const new failed(DownloadFailureReason this.failure) : completed = 0;
+
+  final int completed;
+  final DownloadFailureReason? failure;
+}
+
 /// Orchestrates permanent downloads of tracks from a Subsonic server.
 ///
 /// Up to [kMaxConcurrentDownloads] transfers run at once (the user's setting,
@@ -180,10 +201,13 @@ class DownloadService {
     this._reportNetworkUsage,
     Future<Directory> Function()? readApplicationSupportDirectory,
     Future<Directory> Function()? readApplicationDocumentsDirectory,
+    this._readDatabaseFile,
+    this._damage,
     PermanentArtworkStore? artworkStore,
     Future<void> Function(Directory)? validateCustomRoot,
     this.folderRecheckInterval = const Duration(seconds: 5),
     this.playbackHoldLimit = const Duration(seconds: 15),
+    this.unconfirmedDamageRetry = const Duration(seconds: 30),
     Dio? dio,
     bool? isAndroid,
     bool? isIOS,
@@ -282,6 +306,11 @@ class DownloadService {
   final Duration folderRecheckInterval;
   Timer? _folderRecheckTimer;
   final Duration playbackHoldLimit;
+
+  /// How long a stand-down on an unconfirmed damage error waits before the
+  /// pump runs again: with no damage record there is no repair to wait for.
+  @visibleForTesting
+  final Duration unconfirmedDamageRetry;
   Timer? _playbackHoldTimer;
   String? _playbackHoldSongId;
 
@@ -327,6 +356,8 @@ class DownloadService {
   final _folderChanges = StreamController<DownloadFolderProblem?>.broadcast();
   final _folderNotices = StreamController<DownloadFolderProblem>.broadcast();
   bool _folderNoticeSent = false;
+  final _downloadNotices = StreamController<DownloadNotice>.broadcast();
+  int _completedSinceNotice = 0;
   bool _folderActionRequired = false;
 
   @visibleForTesting
@@ -341,6 +372,20 @@ class DownloadService {
   });
 
   Stream<DownloadFolderProblem> get folderNotices => _folderNotices.stream;
+
+  /// In-app "Download Complete" (one per drained batch) and "Download Failed"
+  /// events; the shell turns them into categorised notices.
+  Stream<DownloadNotice> get downloadNotices => _downloadNotices.stream;
+
+  /// Emits the batch notice once nothing is queued or running and at least
+  /// one download finished since the last one.
+  Future<void> _noticeIfDrained() async {
+    if (_completedSinceNotice == 0 || _workers.isNotEmpty || _disposed) return;
+    if ((await _downloadQueueDao.getQueuedItems()).isNotEmpty) return;
+    if (_completedSinceNotice == 0 || _workers.isNotEmpty || _disposed) return;
+    _downloadNotices.add(DownloadNotice.complete(_completedSinceNotice));
+    _completedSinceNotice = 0;
+  }
 
   void _setFolderProblem(
     DownloadFolderProblem? problem, {
@@ -479,6 +524,9 @@ class DownloadService {
     }
   }
 
+  /// Free bytes where downloads are stored; null when the platform cannot say.
+  Future<int?> freeBytes() async => _readFreeBytes(await _capacityDirectory());
+
   Future<String> _capacityDirectory() async =>
       (_isSafRoot(_readCustomDownloadFolderPath())
               ? await _permanentPathResolver.resolveDefaultRoot()
@@ -526,6 +574,7 @@ class DownloadService {
 
   /// Rechecks after a folder choice, storage switch or explicit resume request.
   Future<void> refreshDownloadFolder() async {
+    if (_standDown()) return;
     if (await _checkDownloadFolder(explicitRepair: true)) {
       await _recoverStartup();
     }
@@ -548,6 +597,7 @@ class DownloadService {
     await stopAndWait();
     await _folderChanges.close();
     await _folderNotices.close();
+    await _downloadNotices.close();
     await _backfillChanges.close();
   }
 
@@ -588,6 +638,79 @@ class DownloadService {
   final Map<int, ({String title, int received, int total})> _transferProgress =
       <int, ({String title, int received, int total})>{};
 
+  /// Where the database file lives, to find `<db>.readopt`. Null (or a null
+  /// answer, a database without a file): no gate.
+  final Future<File?> Function()? _readDatabaseFile;
+
+  /// The database's proven damage, or null (no gate). While set, every path
+  /// stands down quietly and resumes once the repair clears it.
+  final ValueListenable<DatabaseDamage?>? _damage;
+  VoidCallback? _repairWatch;
+  bool _wasStarted = false;
+
+  /// Whether to stand down: the database is damaged, or [error] is the damage
+  /// surfacing. Registers the one-shot resume for when the damage clears.
+  bool _standDown([Object? error]) {
+    final damage = _damage;
+    if (damage == null || !databaseStandsDown(damage, 'downloads', error)) {
+      return false;
+    }
+    if (!_wasStarted || _stopped || _disposed) return true;
+    void resume() {
+      _retryTimer?.cancel();
+      if (_stopped || _disposed) return;
+      // Damage proven after an unconfirmed error: the watch covers it.
+      if (damage.value != null) {
+        _standDown();
+        return;
+      }
+      _unwatchRepair();
+      _trackBackgroundTask(
+        _queueSubscription == null ? start() : _resumeAfterRepair(),
+      );
+    }
+
+    if (damage.value == null) {
+      // Corruption the file check has not (yet) confirmed: nothing will clear,
+      // so the pump re-arms once later; a repeat error re-arms it again.
+      if (!(_retryTimer?.isActive ?? false)) {
+        _retryTimer = Timer(unconfirmedDamageRetry, resume);
+      }
+    } else if (_repairWatch == null) {
+      _repairWatch = () {
+        if (damage.value == null) resume();
+      };
+      damage.addListener(_repairWatch!);
+    }
+    return true;
+  }
+
+  /// Workers running when the damage hit never wrote their result; their rows
+  /// still say `downloading`, which the pump does not read.
+  Future<void> _resumeAfterRepair() async {
+    await _requeueStuckDownloads();
+    await _processNext();
+  }
+
+  Future<int> _requeueStuckDownloads() async {
+    final keepJournaled = await _cacheDao.attachedDatabase
+        .hasUnverifiedContainerPaths();
+    return await _downloadQueueDao.requeueStuckDownloads(
+      keepJournaled: keepJournaled,
+      except: _workers.keys,
+    );
+  }
+
+  void _unwatchRepair() {
+    final watch = _repairWatch;
+    if (watch != null) _damage?.removeListener(watch);
+    _repairWatch = null;
+  }
+
+  void _onStreamError(Object error, StackTrace stack) {
+    if (!_standDown(error)) Error.throwWithStackTrace(error, stack);
+  }
+
   Future<void>? _startInFlight;
   Future<void>? _recoveryInFlight;
   int _lifecycleGeneration = 0;
@@ -599,9 +722,19 @@ class DownloadService {
   ///
   /// Recovers any items stuck in `downloading` status from a previous crash.
   Future<void> start() {
-    return _startInFlight ??= _start().whenComplete(() {
+    _wasStarted = true;
+    return _startInFlight ??= _startQuietly().whenComplete(() {
       _startInFlight = null;
     });
+  }
+
+  Future<void> _startQuietly() async {
+    if (_standDown()) return;
+    try {
+      await _start();
+    } on Object catch (error) {
+      if (!_standDown(error)) rethrow;
+    }
   }
 
   Future<void> _start() async {
@@ -626,6 +759,8 @@ class DownloadService {
     if (!_stopped) {
       await _startQueueSubscription();
     }
+    // A repair that was interrupted before re-adoption finished resumes here.
+    if (!_stopped) unawaited(_readoptWhenCatalogReady());
   }
 
   void _checkRecovery(int? generation) {
@@ -651,10 +786,7 @@ class DownloadService {
             await _reconcileMissingDownloads(generation);
             _checkRecovery(generation);
             if (_folderProblem != null) return;
-            await _downloadQueueDao.requeueStuckDownloads(
-              keepJournaled: await _cacheDao.attachedDatabase
-                  .hasUnverifiedContainerPaths(),
-            );
+            await _requeueStuckDownloads();
             _checkRecovery(generation);
             // Files shows the iOS root, so a file the user put there is theirs.
             if (!_readCustomDownloadFolderEnabled() && !_isIOS) {
@@ -681,7 +813,7 @@ class DownloadService {
       ..add(
         _appSettingsDao.watchDownloadsPaused().listen((paused) {
           if (paused != _paused) unawaited(_applyPaused(paused));
-        }),
+        }, onError: _onStreamError),
       )
       ..add(
         _appSettingsDao.watchMaxConcurrentDownloads().listen((value) {
@@ -690,7 +822,7 @@ class DownloadService {
           // Lowering the limit lets running transfers finish; it only stops
           // new ones from starting.
           unawaited(_processNext());
-        }),
+        }, onError: _onStreamError),
       );
   }
 
@@ -737,6 +869,7 @@ class DownloadService {
   /// before this returns.
   Future<void> stopAndWait() async {
     _stopped = true;
+    _unwatchRepair();
     _lifecycleGeneration++;
     _folderCheckGeneration++;
     _folderRecheckTimer?.cancel();
@@ -933,6 +1066,9 @@ class DownloadService {
       }
       await _deletePermanentLocator(track.filePath);
       await _cacheDao.removeCachedTrack(songId);
+      // A song the server no longer has existed only for this download,
+      // unless the user liked, rated, played or listed it.
+      await _libraryDao.deleteLocalOnlySong(songId);
       removedPermanent = true;
     }
     if (removedPermanent) await pruneDownloadArtwork();
@@ -941,11 +1077,228 @@ class DownloadService {
   /// The durable cover art of permanent downloads.
   PermanentArtworkStore get artworkStore => _artworkStore;
 
+  /// Whether a database repair is waiting to re-adopt downloads
+  /// (`<db>.readopt`). The fresh database does not know the files on disk, so
+  /// nothing may delete them or their artwork until re-adoption has run. An
+  /// unreadable location counts as pending: never delete on a doubt.
+  Future<bool> _readoptPending() async {
+    final read = _readDatabaseFile;
+    if (read == null) return false;
+    try {
+      final file = await read();
+      return file != null && readoptMarkerExists(file);
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: Repair marker unreadable: ${error.runtimeType}',
+      );
+      return true;
+    }
+  }
+
+  /// Final paths of downloads whose finish step is journaled but not done.
+  Future<Set<String>> _pendingFinishPaths() async => <String>{
+    for (final item in await _downloadQueueDao.watchQueue().first)
+      if (item.finishJournal case final journal?)
+        (jsonDecode(journal) as Map<String, dynamic>)['path'] as String,
+  };
+
+  Future<void>? _readoptInFlight;
+
+  /// After a database repair, brings the files under the default download
+  /// folder back: files the new catalog identifies are adopted; every other
+  /// file is registered in place as a "Not on your server" download (the
+  /// retained-download shape), so nothing is deleted and everything plays.
+  /// `<db>.readopt` is deleted, which re-enables the orphan sweep, only when
+  /// every listed file is known by path and none was inaccessible.
+  ///
+  /// [registerUnmatched] must be false unless the catalog sync that triggered
+  /// this was complete: on a partial catalog a file might still match, and
+  /// registering it first would leave a duplicate. Never throws; the marker
+  /// stays and the next trigger retries.
+  Future<void> readoptAfterRepair({required bool registerUnmatched}) =>
+      _readoptInFlight ??= _readopt(registerUnmatched: registerUnmatched)
+          .whenComplete(() => _readoptInFlight = null);
+
+  /// The start trigger: re-adopts once the persisted evidence says the active
+  /// server's first full catalog finished (the same evidence as
+  /// `hasCompletedInitialCatalog`; kept inline because that lives in the
+  /// presentation layer, which imports this file). Without it nothing happens.
+  Future<void> _readoptWhenCatalogReady() async {
+    try {
+      if (await _readoptMarker() == null) return;
+      final database = _cacheDao.attachedDatabase;
+      final server = await database.serverDao.getActiveServer();
+      final id = server?.id;
+      if (id == null) return;
+      final state = await database.librarySyncDao.getOrCreateState(id);
+      if (server!.lastSynced == null && state.lastCatalogSyncedAt == null) {
+        return;
+      }
+      await readoptAfterRepair(registerUnmatched: true);
+    } on Object catch (error) {
+      AppLogger.warning('DownloadService: Re-adoption skipped: $error');
+    }
+  }
+
+  Future<File?> _readoptMarker() async {
+    final read = _readDatabaseFile;
+    if (read == null) return null;
+    try {
+      final file = await read();
+      final marker = file == null ? null : readoptMarkerFile(file);
+      return marker != null && marker.existsSync() ? marker : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _readopt({required bool registerUnmatched}) async {
+    try {
+      final marker = await _readoptMarker();
+      if (marker == null) return;
+      final root = await _permanentPathResolver.resolveDefaultRoot();
+      // Keep metadata access asynchronous so storage latency cannot stall UI.
+      // ignore: avoid_slow_async_io
+      if (!await root.exists()) {
+        await marker.delete();
+        return;
+      }
+      final import = _permanentDownloadImportService;
+      final preview = await import.preview(root, trustOwnFolder: true);
+      // Only audio: the root can hold the user's own files (iOS shows it in
+      // Files), and a file that is never registered must not hold re-adoption
+      // open either. A file Navis identified by its manifest or embedded
+      // identity is its own whatever its suffix; a name match must still pass
+      // the audio check (a song without a suffix can name-match Cover.jpg). An
+      // unreadable entry keeps the marker because it cannot be checked.
+      final items = [
+        for (final item in preview.items)
+          if (item.disposition ==
+                  PermanentDownloadImportDisposition.inaccessible ||
+              (item.disposition ==
+                      PermanentDownloadImportDisposition.recognized &&
+                  (item.matchOrigin == PermanentDownloadMatchOrigin.manifest ||
+                      item.matchOrigin ==
+                          PermanentDownloadMatchOrigin.embeddedIdentity)) ||
+              _audioExtensions.contains(item.format.toLowerCase()))
+            item,
+      ];
+      final identity = await DownloadRootIdentity.resolve(root.path);
+
+      // Identity matches, one file per song: cache rows are keyed by song id,
+      // so a second file for the same song would orphan the first. A name-only
+      // match is not trusted; that file is registered below instead.
+      final winners = <String, PermanentDownloadImportItem>{};
+      for (final item in items) {
+        final songId = item.songId;
+        if (songId == null ||
+            item.disposition != PermanentDownloadImportDisposition.recognized ||
+            item.matchOrigin == PermanentDownloadMatchOrigin.filenameOnly) {
+          continue;
+        }
+        final best = winners[songId];
+        if (best == null ||
+            (best.matchOrigin == PermanentDownloadMatchOrigin.filenameArtist &&
+                item.matchOrigin !=
+                    PermanentDownloadMatchOrigin.filenameArtist)) {
+          winners[songId] = item;
+        }
+      }
+      if (winners.isNotEmpty) {
+        await import.commit(
+          PermanentDownloadImportPreview(
+            rootPath: preview.rootPath,
+            items: winners.values.toList(),
+          ),
+        );
+      }
+
+      // Path-keyed from here on, never by disposition: an item may be
+      // "already registered" by song id while its own file has no row.
+      Future<Set<String>> knownKeys() async => <String>{
+        for (final path in [
+          ...(await _cacheDao.getPermanentEntries()).map((e) => e.filePath),
+          ...await _pendingFinishPaths(),
+        ])
+          if (identity.keyFor(path) case final key?) identity.lookupKey(key),
+      };
+      var known = await knownKeys();
+      if (registerUnmatched) {
+        for (final item in items) {
+          if (item.disposition ==
+                  PermanentDownloadImportDisposition.inaccessible ||
+              item.disposition ==
+                  PermanentDownloadImportDisposition.profileMismatch ||
+              known.contains(identity.lookupKey(item.relativePath))) {
+            continue;
+          }
+          await _registerUnmatchedDownload(item, identity);
+        }
+        known = await knownKeys();
+      }
+      final done = items.every(
+        (item) =>
+            item.disposition !=
+                PermanentDownloadImportDisposition.inaccessible &&
+            known.contains(identity.lookupKey(item.relativePath)),
+      );
+      if (done) await marker.delete();
+    } on Object catch (error) {
+      AppLogger.warning('DownloadService: Re-adoption will retry: $error');
+    }
+  }
+
+  /// Registers one unmatched file in place with what Navis can read from it:
+  /// FLAC comments, else the file name (a trailing ` [hash]` is the path
+  /// resolver's collision suffix) and the folder as artist. No duration or
+  /// artwork.
+  Future<void> _registerUnmatchedDownload(
+    PermanentDownloadImportItem item,
+    DownloadRootIdentity identity,
+  ) {
+    String? tag(String key) {
+      final value = item.tags[key]?.trim();
+      return value == null || value.isEmpty ? null : value;
+    }
+
+    int? number(String key) => int.tryParse(tag(key)?.split('/').first ?? '');
+    final segments = p.posix.split(item.relativePath);
+    final stem = p.posix.basenameWithoutExtension(item.relativePath);
+    final nameTitle = stem.replaceFirst(
+      RegExp(r'\s\[[0-9a-f]{8}(?:-\d+)?\]$'),
+      '',
+    );
+    return _libraryDao.registerUnmatchedDownload(
+      identityHint: item.identityHint,
+      fallbackId:
+          'local-file-${sha256.convert(utf8.encode(item.relativePath)).toString().substring(0, 16)}',
+      title: tag('TITLE') ?? (nameTitle.isEmpty ? stem : nameTitle),
+      artistName:
+          tag('ARTIST') ??
+          (segments.length > 1 ? segments[segments.length - 2] : null),
+      albumName: tag('ALBUM'),
+      track: number('TRACKNUMBER'),
+      discNumber: number('DISCNUMBER'),
+      recordingMbid: tag('MUSICBRAINZ_TRACKID'),
+      suffix: item.format,
+      contentType: audioMimeTypeFor(item.format),
+      filePath: identity.pathFor(item.relativePath),
+      fileSize: item.fileSize,
+      format: item.format,
+    );
+  }
+
+  /// The one place download artwork is pruned, behind the readopt gate.
+  Future<void> _pruneArtwork(Set<String> referenced) async {
+    if (await _readoptPending()) return;
+    await _artworkStore.prune(referenced);
+  }
+
   /// Deletes stored cover art no permanent download uses any more.
   Future<void> pruneDownloadArtwork() async {
     try {
       final referenced = await _downloadCoverArtIds();
-      if (referenced != null) await _artworkStore.prune(referenced);
+      if (referenced != null) await _pruneArtwork(referenced);
     } on Object catch (error) {
       AppLogger.warning('DownloadService: Artwork prune failed: $error');
     }
@@ -1047,9 +1400,10 @@ class DownloadService {
 
   Future<void> _startQueueSubscription() async {
     await _queueSubscription?.cancel();
-    _queueSubscription = _downloadQueueDao.watchQueue().listen((_) {
-      unawaited(_processNext());
-    });
+    _queueSubscription = _downloadQueueDao.watchQueue().listen(
+      (_) => unawaited(_processNext()),
+      onError: _onStreamError,
+    );
     unawaited(_processNext());
   }
 
@@ -1063,6 +1417,7 @@ class DownloadService {
   /// The internal processing and Wi-Fi guards remain authoritative, so callers
   /// can invoke this optimistically when settings or connectivity change.
   Future<void> processQueuedDownloads() async {
+    if (_standDown()) return;
     _pumpBackfills(rearm: true);
     if (await _checkDownloadFolder()) await _recoverStartup();
     await _processNext();
@@ -1755,14 +2110,18 @@ class DownloadService {
         _pumpRequested = false;
         await _fillWorkers();
       } while (_pumpRequested && !_stopped);
+    } on Object catch (error) {
+      if (!_standDown(error)) rethrow;
     } finally {
       _pumping = false;
     }
   }
 
   Future<void> _fillWorkers() async {
-    if (_stopped || _maintenanceInProgress) return;
+    if (_stopped || _maintenanceInProgress || _standDown()) return;
     final queue = await _downloadQueueDao.getQueuedItems();
+    // Teardown during the await: the injected readers belong to a dead owner.
+    if (_stopped || _disposed) return;
     // In-flight workers may still requeue a no-space failure.
     if (queue.isEmpty &&
         _workers.isEmpty &&
@@ -1774,9 +2133,10 @@ class DownloadService {
       return;
     }
     if (queue.isNotEmpty && !await _checkDownloadFolder()) return;
+    if (_stopped || _disposed) return;
     if (_startupRecoveryPending) {
       await _recoverStartup();
-      if (_startupRecoveryPending) return;
+      if (_startupRecoveryPending || _stopped || _disposed) return;
     }
     if (_workers.length >= effectiveConcurrency) {
       if (effectiveConcurrency == 0) {
@@ -1789,7 +2149,7 @@ class DownloadService {
     DateTime? nextRetry;
     bool? pathsUnverified;
     for (final item in queue) {
-      if (_stopped || _maintenanceInProgress) return;
+      if (_stopped || _disposed || _maintenanceInProgress) return;
       if (_workers.length >= effectiveConcurrency) break;
       if (_workers.containsKey(item.id)) continue;
       // A finished-download journal at a path that may be stale waits for a
@@ -1799,6 +2159,7 @@ class DownloadService {
               .hasUnverifiedContainerPaths())) {
         continue;
       }
+      if (_stopped || _disposed) return; // the await above may outlive us
       final notBefore = _retryNotBefore[item.id];
       if (notBefore != null && notBefore.isAfter(now)) {
         if (nextRetry == null || notBefore.isBefore(nextRetry)) {
@@ -1845,6 +2206,7 @@ class DownloadService {
           _workers.removeWhere((id, _) => id == item.id);
           _cancelReasons.remove(item.id);
           if (!_stopped) unawaited(_processNext());
+          unawaited(_noticeIfDrained().catchError((_) {}));
         });
     _workers[item.id] = worker;
     if (_workers.length > _peakActiveDownloads) {
@@ -2209,6 +2571,7 @@ class DownloadService {
           // Keep cover art alongside the audio (best-effort).
           _trackBackgroundTask(_precacheCoverArt(song, api));
 
+          _completedSinceNotice++;
           _trackBackgroundTask(
             DownloadNotifier.showComplete(
               readLocalizations: _readLocalizations,
@@ -2908,6 +3271,7 @@ class DownloadService {
       await _downloadQueueDao.markForRetry(item.id);
     } else {
       await _downloadQueueDao.recordFailure(item.id, reason, detail: detail);
+      if (!_disposed) _downloadNotices.add(DownloadNotice.failed(reason));
       await DownloadNotifier.showFailed(
         readLocalizations: _readLocalizations,
         reason: (l10n) => downloadFailureMessage(l10n, reason),
@@ -2926,6 +3290,10 @@ class DownloadService {
   /// behavior (where sync would delete the DB record but leave the file).
   Future<void> _cleanupOrphanedFiles(int generation) async {
     if (await _pathsUnverified()) return;
+    if (await _readoptPending()) {
+      AppLogger.info('DownloadService: Orphan sweep off until re-adoption.');
+      return;
+    }
     try {
       final permDir = await _permanentDirectory();
       // Keep metadata access asynchronous so storage latency cannot stall UI.
@@ -2933,11 +3301,7 @@ class DownloadService {
       if (!await permDir.exists()) return;
 
       final knownEntries = await _cacheDao.getPermanentEntries();
-      final pendingPaths = <String>{
-        for (final item in await _downloadQueueDao.watchQueue().first)
-          if (item.finishJournal case final journal?)
-            (jsonDecode(journal) as Map<String, dynamic>)['path'] as String,
-      };
+      final pendingPaths = await _pendingFinishPaths();
       // Compared by key, so a stored path spelled differently (letter case
       // on Windows, a linked folder) never gets a real download deleted.
       final identity = await DownloadRootIdentity.resolve(permDir.path);
@@ -3082,7 +3446,7 @@ class DownloadService {
     try {
       if (!_backfillReady()) return false;
       final referenced = await _downloadCoverArtIds();
-      if (referenced != null) await _artworkStore.prune(referenced);
+      if (referenced != null) await _pruneArtwork(referenced);
       final api = _readApiClient()!;
       final permanentIds = await _cacheDao.getPermanentlyCachedSongIds();
       final covers = <String, SongsTableData>{};
@@ -3123,7 +3487,7 @@ class DownloadService {
         }
       }
       final remaining = await _downloadCoverArtIds();
-      if (remaining != null) await _artworkStore.prune(remaining);
+      if (remaining != null) await _pruneArtwork(remaining);
       return true;
     } on Object catch (error) {
       AppLogger.warning(
@@ -3322,6 +3686,7 @@ class DownloadService {
         // adopted ones, keep their names and are never rewritten.
         keepEntriesInsideTarget: customDownloadFolderEnabled,
         keepEntriesOutsideAppStorage: !customDownloadFolderEnabled,
+        keepServerDeleted: true,
       );
     } on _RecoveryCancelled {
       rethrow;
@@ -3531,6 +3896,7 @@ class DownloadService {
     bool rollbackOnFailure = false,
     bool keepEntriesInsideTarget = false,
     bool keepEntriesOutsideAppStorage = false,
+    bool keepServerDeleted = false,
     Set<String> leaveSongIds = const <String>{},
     int? recoveryGeneration,
   }) async {
@@ -3602,6 +3968,12 @@ class DownloadService {
           continue;
         }
         final song = songsById[entry.songId];
+        if (keepServerDeleted && song?.serverDeletedAt != null) {
+          // Retained and unmatched downloads keep the name they have: a
+          // rename would also rewrite their identity tag and manifest record.
+          reservedTargetPaths.add(entry.filePath);
+          continue;
+        }
         final storedFormat = _resolveStoredFormat(entry, song: song);
         final targetPath = await _resolvePermanentPathForEntry(
           songId: entry.songId,

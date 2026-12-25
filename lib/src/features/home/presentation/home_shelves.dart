@@ -11,7 +11,8 @@ import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/common_widgets/content_shelf.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/flush_art_row.dart';
-import 'package:navis/src/common_widgets/marquee_text.dart' show textLineHeight;
+import 'package:navis/src/common_widgets/marquee_text.dart'
+    show textLineHeight, textMinIntrinsicWidth;
 import 'package:navis/src/common_widgets/mouse_drag_scroll.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
@@ -245,12 +246,34 @@ class HomeQuickPicksGrid extends ConsumerWidget {
       _minTileHeight,
       2 * textLineHeight(context, _titleStyle(Theme.of(context))!) + 16,
     );
+    // Tiles widen, rather than shrink the text, until the built-in labels fit
+    // whole at this text size.
+    final l10n = AppLocalizations.of(context)!;
+    final chrome =
+        math.min(tileHeight, _QuickPickTile._maxArtWidth) +
+        _QuickPickTile._titleGap +
+        _QuickPickTile._endGap;
+    var minWidth = _tileWidth;
+    for (final pick in picks) {
+      final title = _QuickPickTile._builtInTitle(l10n, pick);
+      if (title == null) continue;
+      minWidth = math.max(
+        minWidth,
+        chrome +
+            textMinIntrinsicWidth(
+              context,
+              title,
+              _titleStyle(Theme.of(context))!,
+            ).ceilToDouble(),
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
+        final available = constraints.maxWidth - 2 * horizontalPadding;
         final grid = _fillGrid(
           count: picks.length,
-          available: constraints.maxWidth - 2 * horizontalPadding,
-          minWidth: _tileWidth,
+          available: available,
+          minWidth: math.min(minWidth, math.max(_tileWidth, available)),
           gap: _gap,
         );
         return SizedBox(
@@ -287,14 +310,31 @@ class _QuickPickTile extends ConsumerWidget {
   /// The art stays this wide at large text sizes so the title keeps its room.
   static const double _maxArtWidth = 72;
 
+  /// The space either side of the title.
+  static const double _titleGap = 12;
+  static const double _endGap = 8;
+
+  /// How far a long word may shrink before it is ellipsized.
+  static const double _minTitleScale = 0.85;
+
+  /// The title of a built-in tile (Liked Songs, Downloaded), else null.
+  static String? _builtInTitle(AppLocalizations l10n, HomeQuickPick pick) =>
+      switch (pick.kind) {
+        HomeQuickPickKind.liked => l10n.libraryLikedSongsSectionTitle,
+        HomeQuickPickKind.downloaded => librarySectionLabel(
+          l10n,
+          LibrarySection.downloaded,
+        ),
+        _ => null,
+      };
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final title = pick.kind == HomeQuickPickKind.liked
-        ? l10n.libraryLikedSongsSectionTitle
-        : pick.title;
+    final title = _builtInTitle(l10n, pick) ?? pick.title;
+    final titleStyle = HomeQuickPicksGrid._titleStyle(theme)!;
     // Square: the tile's own clip draws the outer corners, so the art meets
     // the chip edge without a second, mismatched radius.
     const flush = BorderRadius.zero;
@@ -306,6 +346,16 @@ class _QuickPickTile extends ConsumerWidget {
             Icons.favorite_rounded,
             size: 24,
             color: colors.onPrimaryContainer,
+          ),
+        ),
+      ),
+      HomeQuickPickKind.downloaded => ColoredBox(
+        color: colors.secondaryContainer,
+        child: Center(
+          child: Icon(
+            librarySectionIcon(LibrarySection.downloaded),
+            size: 24,
+            color: colors.onSecondaryContainer,
           ),
         ),
       ),
@@ -334,6 +384,11 @@ class _QuickPickTile extends ConsumerWidget {
             ref,
             LibrarySection.liked,
           ),
+          HomeQuickPickKind.downloaded => NavService.openLibrarySection(
+            context,
+            ref,
+            LibrarySection.downloaded,
+          ),
           HomeQuickPickKind.playlist => NavService.openPlaylistDetail(
             context,
             ref,
@@ -358,19 +413,41 @@ class _QuickPickTile extends ConsumerWidget {
                 child: SizedBox.square(dimension: extent, child: art),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: _titleGap),
             Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: HomeQuickPicksGrid._titleStyle(theme),
-                ),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  // A word never breaks: lay the title out wide enough for
+                  // its longest one and scale the block down, to 85% at most;
+                  // past that it ellipsizes on one line.
+                  final longest = textMinIntrinsicWidth(
+                    context,
+                    title,
+                    titleStyle,
+                  ).ceilToDouble();
+                  final width = longest.clamp(
+                    box.maxWidth,
+                    box.maxWidth / _minTitleScale,
+                  );
+                  return Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: width,
+                        child: Text(
+                          title,
+                          maxLines: longest <= width ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle,
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: _endGap),
           ],
         ),
       ),

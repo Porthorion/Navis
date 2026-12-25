@@ -80,6 +80,7 @@ class RecordingRecommendationQueue extends QueueController {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) async {
     if (isCurrent != null && !isCurrent()) {
       return const RecommendationQueueResult(<String>[]);

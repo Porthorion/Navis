@@ -104,6 +104,10 @@ String integrationServiceDescription(
     title: l10n.integrationsFeatureListenBrainzWeeklyPlaylistsTitle,
     subtitle: l10n.integrationsFeatureListenBrainzWeeklyPlaylistsSubtitle,
   ),
+  IntegrationFeature.listenBrainzSmartYouMightLike => (
+    title: l10n.integrationsFeatureListenBrainzSmartYouMightLikeTitle,
+    subtitle: l10n.integrationsFeatureListenBrainzSmartYouMightLikeSubtitle,
+  ),
   IntegrationFeature.lrclibLyrics => (
     title: l10n.integrationsFeatureLrclibLyricsTitle,
     subtitle: l10n.integrationsFeatureLrclibLyricsSubtitle,

@@ -792,6 +792,15 @@ final showRadioPageProvider = Provider<bool>((ref) {
   return settings.showRadioPage;
 });
 
+/// The Downloaded page's switch lives in the stored page order (see
+/// [hiddenDownloadedPageMarker]); on unless the marker is there.
+final showDownloadedPageProvider = Provider<bool>((ref) {
+  final settings =
+      ref.watch(appSettingsProvider).asData?.value ??
+      const AppSettingsModel.defaults();
+  return !isDownloadedPageHidden(settings.libraryPageOrder);
+});
+
 final showPlaylistsPageProvider = Provider<bool>((ref) {
   final settings =
       ref.watch(appSettingsProvider).asData?.value ??
@@ -811,6 +820,14 @@ final showGenresPageProvider = Provider<bool>((ref) {
       ref.watch(appSettingsProvider).asData?.value ??
       const AppSettingsModel.defaults();
   return settings.showGenresPage;
+});
+
+/// Whether Search shows the server's remote-catalogue results (default on).
+final showRemoteSearchResultsProvider = Provider<bool>((ref) {
+  final settings =
+      ref.watch(appSettingsProvider).asData?.value ??
+      const AppSettingsModel.defaults();
+  return settings.showRemoteSearchResults;
 });
 
 final showLikedPageProvider = Provider<bool>((ref) {
@@ -926,6 +943,26 @@ final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
       networkUsageMeter,
       networkType: networkType,
     ),
+    // Looked up per request, never watched: a capability refresh must not
+    // rebuild the client.
+    readSupportsSonicSimilarity: () =>
+        ref.mounted &&
+        ServerCapabilities.supportsSonicSimilarityIn(
+          ref.container
+              .read(serverConfigProvider)
+              .asData
+              ?.value
+              ?.capabilitiesJson,
+        ),
+    readSupportsFormPost: () =>
+        ref.mounted &&
+        ServerCapabilities.supportsFormPostIn(
+          ref.container
+              .read(serverConfigProvider)
+              .asData
+              ?.value
+              ?.capabilitiesJson,
+        ),
   );
   // A network-quality rebuild must let responses already owned by this client
   // finish. Session teardown explicitly force-closes the active client before
@@ -1332,7 +1369,6 @@ final listenBrainzFeedbackServiceProvider =
             database.appSettingsDao.updateListenBrainzScrobblingState(
               enabled: false,
               tokenValid: false,
-              clearUserName: true,
             ),
           );
         },
@@ -1511,6 +1547,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
       checkDeviceConnected: () => ref.read(deviceConnectionCheckProvider)(),
       recoveredNetwork: recoveredNetwork.stream,
       libraryDao: database.libraryDao,
+      appSettingsDao: database.appSettingsDao,
       playlistDao: database.playlistDao,
       playQueueDao: database.playQueueDao,
       matchFlowDao: database.matchFlowDao,
@@ -1553,6 +1590,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
         listenBrainzFeedbackServiceProvider,
       ),
       starSyncDao: database.starSyncDao,
+      damage: database.damage,
       initialVolume: initialVolume,
       reportNetworkUsage: _networkUsageReporter(networkUsageMeter),
       readPermanentArtwork: ref.read(permanentArtworkStoreProvider).fileFor,
@@ -1674,7 +1712,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
           equalizer:
               ref.read(equalizerProvider).asData?.value.configuration ??
               hydratedEq,
-          gaplessEnabled: settings.gaplessEnabled && !onCellular,
+          gaplessEnabled: settings.gaplessEnabled,
           fastSeekingEnabled: settings.fastSeekingEnabled,
           nextSongPrefetchAllowed: nextSongPrefetchAllowed(
             setting: settings.prefetchNextOnMobileData,
@@ -3060,6 +3098,8 @@ DownloadService buildDownloadService(
       return config == null ? null : '${config.url}|${config.username}';
     },
     readApplicationSupportDirectory: _downloadSupportDirectoryOverride,
+    readDatabaseFile: () => db.databaseFile ?? Future<File?>.value(),
+    damage: db.damage,
     artworkStore: ref.read(permanentArtworkStoreProvider),
     readLocalizations: () =>
         resolveNotificationLocalizations(ref.read(appLocaleProvider)),
@@ -3075,6 +3115,18 @@ DownloadService buildDownloadService(
   ref.onDispose(() => deezerDio.close(force: true));
   return service;
 }
+
+/// Free space where downloads are stored, read fresh each time it is watched
+/// (the Downloaded page's storage panel); null when it cannot be read.
+final downloadFreeBytesProvider = FutureProvider.autoDispose<int?>((ref) async {
+  // Re-read after downloads are added or deleted while the panel is open.
+  ref.watch(permanentCacheStatsProvider);
+  try {
+    return await ref.read(downloadServiceProvider).freeBytes();
+  } on Object {
+    return null;
+  }
+});
 
 final downloadServiceProvider = Provider<DownloadService>((ref) {
   final service = buildDownloadService(
@@ -3166,6 +3218,11 @@ final downloadFolderProblemProvider = StreamProvider<DownloadFolderProblem?>(
 /// One notice per unresolved folder problem, when a download is requested.
 final downloadFolderNoticeProvider = StreamProvider<DownloadFolderProblem>(
   (ref) => ref.watch(downloadServiceProvider).folderNotices,
+);
+
+/// Drained-batch and background-failure events for the in-app notices.
+final downloadNoticeProvider = StreamProvider<DownloadNotice>(
+  (ref) => ref.watch(downloadServiceProvider).downloadNotices,
 );
 
 /// Whether downloads should only proceed on Wi-Fi.
@@ -3643,6 +3700,7 @@ final visibleLibrarySectionsProvider = Provider<List<LibrarySection>>((ref) {
     showGenres: ref.watch(showGenresPageProvider),
     showPlaylists: ref.watch(showPlaylistsPageProvider),
     showRadio: ref.watch(showRadioPageProvider),
+    showDownloaded: ref.watch(showDownloadedPageProvider),
   );
 });
 

@@ -9,11 +9,13 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
@@ -187,6 +189,8 @@ void main() {
       tester,
       desktop ? const Size(1280, 7000) : const Size(390, 7000),
     );
+    debugDesktopRuntimeOverride = desktop;
+    addTearDown(() => debugDesktopRuntimeOverride = null);
     database = createTestDatabase();
     await tester.runAsync(() async {
       await database.appSettingsDao.getSettings();
@@ -476,23 +480,22 @@ void main() {
       effect: (c) => expect(c.read(colorTuningProvider).lightTint, 1),
     ),
     _Control(
-      search: SettingsSearchItem.colorScheme,
-      'Fine-Tune: Controls White',
+      search: SettingsSearchItem.controlColor,
+      'Controls: Accent',
       writers: {'colorTuning'},
       columns: {'controlColor'},
       fields: {'controlColor'},
-      act: (t) => withTuningPanel(
+      act: (t) => tap(
         t,
-        () => tap(
-          t,
-          find.descendant(
-            of: panelKey('controls'),
-            matching: find.text(l10n.appearanceColorTuningControlsWhite),
-          ),
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('controlColorSelector')),
+          matching: find.text(l10n.appearanceColorTuningControlsAccent),
         ),
       ),
-      effect: (c) =>
-          expect(c.read(colorTuningProvider).controls, NavisControlColor.white),
+      effect: (c) => expect(
+        c.read(colorTuningProvider).controls,
+        NavisControlColor.accent,
+      ),
     ),
     _Control(
       search: SettingsSearchItem.colorScheme,
@@ -950,7 +953,7 @@ void main() {
       ),
     _Control(
       search: SettingsSearchItem.artworkSize,
-      'Now Playing background: Art-Tinted',
+      'Now Playing background: Tinted',
       page: _Page.layout,
       writers: {'updateNowPlayingBackground'},
       columns: {'nowPlayingBackground'},
@@ -969,8 +972,7 @@ void main() {
 
     for (final (name, label) in <(String, String)>[
       ('classic', l10n.appearanceNowPlayingLayoutClassic),
-      ('coverFirst', l10n.appearanceNowPlayingLayoutCoverFirst),
-      ('justTheMusic', l10n.appearanceNowPlayingLayoutJustTheMusic),
+      ('coverFirst', l10n.appearanceNowPlayingLayoutModern),
     ])
       _Control(
         search: SettingsSearchItem.nowPlayingLayout,
@@ -979,7 +981,7 @@ void main() {
         writers: {'updateNowPlayingLayout'},
         columns: {'nowPlayingLayout'},
         fields: {'nowPlayingLayout'},
-        // Cover First is the default, so start from Classic to see a write.
+        // Modern is the default, so start from Classic to see a write.
         seed: name == 'coverFirst'
             ? (db) => db.appSettingsDao.updateNowPlayingLayout('classic')
             : null,
@@ -1007,6 +1009,59 @@ void main() {
       effect: (c) => expect(
         c.read(appSettingsProvider).asData?.value.nowPlayingTitleAlign,
         'start',
+      ),
+    ),
+
+    _Control(
+      search: SettingsSearchItem.nowPlayingFullCover,
+      'Show Full Cover',
+      page: _Page.layout,
+      writers: {'updateNowPlayingFullCover'},
+      columns: {'nowPlayingFullCover'},
+      fields: {'nowPlayingFullCover'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('nowPlayingFullCoverSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.nowPlayingFullCover,
+        isTrue,
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.nowPlayingCardEffect,
+      'Card Effect: Glow',
+      page: _Page.layout,
+      writers: {'updateNowPlayingCardEffect'},
+      columns: {'nowPlayingCardEffect'},
+      fields: {'nowPlayingCardEffect'},
+      seed: (db) => db.appSettingsDao.updateNowPlayingFullCover(enabled: true),
+      act: (t) => tap(
+        t,
+        inSelector(
+          'nowPlayingCardEffectSelector',
+          l10n.appearanceNowPlayingCardEffectGlow,
+        ),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.nowPlayingCardEffect,
+        NowPlayingCardEffect.glow,
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.nowPlayingPushStatusBar,
+      'Push Status Bar Down',
+      page: _Page.layout,
+      writers: {'updateNowPlayingPushStatusBar'},
+      columns: {'nowPlayingPushStatusBar'},
+      fields: {'nowPlayingPushStatusBar'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('nowPlayingPushStatusBarSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.nowPlayingPushStatusBar,
+        isTrue,
       ),
     ),
 
@@ -1047,34 +1102,145 @@ void main() {
       ),
     ),
 
-    // Docked is a segment; Compact is a switch (from Floating it writes
-    // `compact`).
-    for (final (name, control) in <(String, Finder Function())>[
-      (
-        'docked',
-        () => inSelector(
+    // Compact is a segment (from Floating it writes `compact`).
+    _Control(
+      search: SettingsSearchItem.miniPlayerStyle,
+      'Mini Player Style: compact',
+      page: _Page.layout,
+      writers: {'updateMiniPlayerStyle'},
+      columns: {'miniPlayerStyle'},
+      fields: {'miniPlayerStyle'},
+      act: (t) => tap(
+        t,
+        inSelector(
           'miniPlayerStyleSelector',
-          l10n.appearanceMiniPlayerStyleDocked,
+          l10n.appearanceMiniPlayerStyleCompact,
         ),
       ),
-      (
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
         'compact',
-        () => find.byKey(const ValueKey<String>('miniPlayerCompactSwitch')),
       ),
-    ])
-      _Control(
-        search: SettingsSearchItem.miniPlayerStyle,
-        'Mini Player Style: $name',
-        page: _Page.layout,
-        writers: {'updateMiniPlayerStyle'},
-        columns: {'miniPlayerStyle'},
-        fields: {'miniPlayerStyle'},
-        act: (t) => tap(t, control()),
-        effect: (c) => expect(
-          c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
-          name,
+    ),
+
+    // Navigation is not in the Look snapshot: no Look field changes.
+    _Control(
+      search: SettingsSearchItem.navBarStyle,
+      'Nav Bar Style: docked',
+      page: _Page.layout,
+      writers: {'updateNavBarStyle'},
+      columns: {'navBarStyle'},
+      act: (t) => tap(t, inSelector('navBarStyleSelector', 'Docked')),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.navBarStyle,
+        'docked',
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.floatingNavLabels,
+      'Nav Bar Labels: Icon Only',
+      page: _Page.layout,
+      writers: {'updateFloatingNavLabels'},
+      columns: {'floatingNavLabels'},
+      act: (t) => tap(t, inSelector('floatingNavLabelsSelector', 'Icon Only')),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.floatingNavLabels,
+        'icons',
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.playerSeparation,
+      'Player Separation: Plate',
+      page: _Page.layout,
+      writers: {'updatePlayerSeparation'},
+      columns: {'playerSeparation'},
+      act: (t) => tap(t, inSelector('playerSeparationSelector', 'Plate')),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.playerSeparation,
+        'plate',
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.navHideOnScroll,
+      'Hide on Scroll',
+      page: _Page.layout,
+      writers: {'updateNavHideOnScroll'},
+      columns: {'navHideOnScroll'},
+      act: (t) =>
+          tap(t, find.byKey(const ValueKey<String>('navHideOnScrollSwitch'))),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.navHideOnScroll,
+        isTrue,
+      ),
+    ),
+
+    // Only the style is a Look field; mode, handle and the desktop switch are
+    // not.
+    _Control(
+      search: SettingsSearchItem.waveformSeekBar,
+      'Waveform Seek Bar: Off',
+      page: _Page.layout,
+      writers: {'updateWaveformSeekBar'},
+      columns: {'waveformSeekBar'},
+      act: (t) => tap(
+        t,
+        inSelector('waveformSeekBarSelector', l10n.appearanceWaveformModeOff),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformSeekBar,
+        'off',
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.waveformStyle,
+      'Waveform Style: Mirrored',
+      page: _Page.layout,
+      writers: {'updateWaveformStyle'},
+      columns: {'waveformStyle'},
+      fields: {'waveformStyle'},
+      act: (t) => tap(
+        t,
+        inSelector(
+          'waveformStyleSelector',
+          l10n.appearanceWaveformStyleMirrored,
         ),
       ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformStyle,
+        'mirrored',
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.waveformShowHandle,
+      'Show Seek Handle',
+      page: _Page.layout,
+      writers: {'updateWaveformShowHandle'},
+      columns: {'waveformShowHandle'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('waveformShowHandleSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformShowHandle,
+        isTrue,
+      ),
+    ),
+    _Control(
+      search: SettingsSearchItem.waveformDesktopBar,
+      'Desktop player bar waveform',
+      page: _Page.desktop,
+      desktop: true,
+      writers: {'updateWaveformDesktopBar'},
+      columns: {'waveformDesktopBar'},
+      act: (t) => tap(
+        t,
+        find.byKey(const ValueKey<String>('waveformDesktopBarSwitch')),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.waveformDesktopBar,
+        isTrue,
+      ),
+    ),
 
     for (final v in const ['edgeLine', 'fill', 'coverRing', 'off'])
       _Control(
@@ -1301,6 +1467,65 @@ void main() {
       effect: (c) =>
           expect(c.read(libraryPageOrderProvider).first.name, isNot('albums')),
     ),
+    // Downloaded has no column of its own: its switch is the `!downloaded`
+    // marker in the stored page order, and a reorder must keep it.
+    _Control(
+      search: SettingsSearchItem.libraryPages,
+      'Pages: hide Downloaded',
+      page: _Page.interface,
+      writers: {'updateLibraryPageOrder'},
+      columns: {'libraryPageOrder'},
+      act: (t) async {
+        await tap(
+          t,
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('library-page-downloaded')),
+            matching: find.byType(Switch),
+          ),
+        );
+      },
+      effect: (c) {
+        expect(
+          c.read(visibleLibrarySectionsProvider),
+          isNot(contains(LibrarySection.downloaded)),
+        );
+        expect(
+          c.read(appSettingsProvider).requireValue.libraryPageOrder,
+          contains(hiddenDownloadedPageMarker),
+        );
+      },
+    ),
+    _Control(
+      search: SettingsSearchItem.libraryPages,
+      'Pages: reorder keeps Downloaded hidden',
+      page: _Page.interface,
+      writers: {'updateLibraryPageOrder'},
+      columns: {'libraryPageOrder'},
+      seed: (db) => db.appSettingsDao.updateLibraryPageOrder(
+        encodeLibraryPageOrder(defaultLibraryPageOrder, downloadedHidden: true),
+      ),
+      act: (t) async {
+        await t.drag(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('library-page-albums')),
+            matching: find.byIcon(Icons.drag_handle),
+          ),
+          const Offset(0, 170),
+        );
+        await settle(t);
+      },
+      effect: (c) {
+        expect(c.read(libraryPageOrderProvider).first.name, isNot('albums'));
+        expect(
+          c.read(appSettingsProvider).requireValue.libraryPageOrder,
+          contains(hiddenDownloadedPageMarker),
+        );
+        expect(
+          c.read(visibleLibrarySectionsProvider),
+          isNot(contains(LibrarySection.downloaded)),
+        );
+      },
+    ),
     for (final (name, value) in <(String, String)>[
       // Default is the stored default: tapping it writes nothing new.
       ('Icons', 'icons'),
@@ -1433,7 +1658,7 @@ void main() {
         }
         expect(looks().originLookId, looks().looks.single.id);
 
-        // 4. Save to Look is offered exactly then, and saving selects the Look.
+        // 4. The pill's Save is offered exactly then, and saving selects the Look.
         expect(
           find.byKey(const ValueKey<String>('appearanceLookUpdate')),
           captured ? findsOneWidget : findsNothing,
@@ -1468,7 +1693,9 @@ void main() {
     };
     // The language picker needs a compile-time flag and a second locale;
     // neither exists, so it is not reachable (see the page).
-    const unreachable = {'updateAppLocale'};
+    // Show Remote Results appears only once a search saw a remote item;
+    // interface_settings_screen_test.dart covers it.
+    const unreachable = {'updateAppLocale', 'updateShowRemoteSearchResults'};
 
     test('every writer on the Appearance page has a row there', () {
       expect(

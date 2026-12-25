@@ -6,23 +6,25 @@ extension _NavisQueueLoading on NavisAudioHandler {
     String? loadingSongId,
     List<String>? pendingLogicalQueueSongIds,
     bool navigation = false,
+    _IncomingQueue? incoming,
   }) {
+    _endIncomingReads();
     _invalidateTranscodeEndOccurrence();
     final previousAnchor = _queueReplacementMetadataAnchor;
     _clearQueueReplacementMetadataAnchor();
     _crossfadeFailedFrom = null;
     _crossfadeDisabledReason = null;
     // The user's command replaces any startup queue still waiting to restore.
-    if (_queueRestoreOutcome == 'deferred_auth') {
+    if (_restoreDeferred) {
       _queueRestoreOutcome = 'superseded';
     }
-    // Navigation keeps the queue, so a coalesced save of an earlier edit
-    // must still land; any other supersession persists its own queue.
-    if (!navigation) {
-      _queueItemsPersistTimer?.cancel();
-      _queueItemsPersistTimer = null;
-      _queueItemsPersistContext = null;
-      _queueItemsPersistFirstScheduledAt = null;
+    // A skip keeps the queue that is coming; any other command replaces it or
+    // gives it up, and navigation is then the listed queue's again.
+    if (!navigation || pendingLogicalQueueSongIds == null) {
+      if (_incoming != null && incoming == null && !navigation) {
+        _navigationIntent.reset();
+      }
+      _incoming = incoming;
     }
     _pendingLogicalQueueSongIds = pendingLogicalQueueSongIds == null
         ? null
@@ -73,14 +75,73 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _warmMuteArmed && _isLoading && !_loadingSourceInPlayer;
 
   /// The one writer of the playing deck's volume outside a cross-fade ramp:
-  /// the warm mute turns every other value into silence. [volume] defaults to
-  /// the level [_restoreActivePlayerVolume] would pick.
+  /// the warm mute turns every value into silence. While a load has not landed
+  /// the queue already names the next song, so the level is [_heldGain]'s,
+  /// lowered to the entry the player is on: the old queue can move by itself.
   ///
   /// A remote deck's volume is not the renderer's (decision 9): ReplayGain,
   /// warm mute, ducking and ramps never write it.
-  Future<void> _writeActiveVolume([double? volume]) => _remoteDeck
-      ? Future<void>.value()
-      : _player.setVolume(_warmMuted ? 0 : volume ?? _restoreVolumeLevel());
+  Future<void> _writeActiveVolume() {
+    if (_remoteDeck) return Future<void>.value();
+    if (_warmMuted) return _player.setVolume(0);
+    // While a queue reload loads, the player's early index and the loading
+    // state of a newer command both name the wrong song.
+    final reloading = _reloadingItem;
+    if (reloading != null) {
+      return _player.setVolume(_replayGainVolumeFor(reloading));
+    }
+    if (_loadNotLanded) {
+      final sounding = _nativeItemAt(_player.currentIndex);
+      if (sounding != null) _lowerHeldGain(sounding);
+    } else {
+      _heldGain = _replayGainFactorFor(
+        _resolveCurrentQueueMetadata().mediaItem,
+      );
+    }
+    return _player.setVolume((_heldGain * _baseVolumeFor()).clamp(0.0, 1.0));
+  }
+
+  /// The new queue's lane job is submitted or the queue is given up; with
+  /// [sameQueue] false, another selection takes its place.
+  void _endIncomingReads({bool sameQueue = true}) {
+    _incomingReads?.complete(sameQueue);
+    _incomingReads = null;
+  }
+
+  /// A tapped song is being saved; its load has not reached the handler.
+  bool get _savingSelection {
+    final trace = _activeStartupTrace;
+    return trace != null &&
+        trace.awaitingHandler &&
+        _loadingSongId == trace.songId;
+  }
+
+  /// A new queue is listed and its first song loads or its fill runs.
+  bool get _queueFilling =>
+      _isLoading &&
+      _pendingLogicalQueueSongIds == null &&
+      (_pendingLogicalQueueSongs?.length ?? 0) > 1;
+
+  /// A load is pending and its song is not the audible one yet.
+  bool get _loadNotLanded =>
+      (_isLoading || _pendingLogicalQueueSongIds != null) &&
+      !_loadingSourceInPlayer;
+
+  /// For a source that can start to sound before its load has landed: it must
+  /// not play above its own level.
+  void _lowerHeldGain(MediaItem? item) =>
+      _heldGain = math.min(_heldGain, _replayGainFactorFor(item));
+
+  /// A superseded load that still swapped the source writes no level of its
+  /// own, and the newer command's writes come later.
+  Future<void> _levelSupersededSource() async {
+    if (_disposeHandlerStarted) return;
+    try {
+      await _writeActiveVolume().timeout(_playerResetTimeout);
+    } on Object catch (error, stack) {
+      AppLogger.warning('Superseded load volume write failed: $error\n$stack');
+    }
+  }
 
   /// Desktop holds the old song for a cold [item] only when its sidecar can
   /// be waited on ([_sidecarWaitFor]); there is no origin warm (#681).
@@ -106,6 +167,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _emitSnapshot();
     _applyWarmMute();
   }
+
+  /// The song of the player's entry at [index], also for a rolling-cache
+  /// source, which carries no tag.
+  MediaItem? _nativeItemAt(int? index) => switch (_nativeSourceAt(index)) {
+    final source? => _mediaItemOfSource(source),
+    null => null,
+  };
 
   IndexedAudioSource? _nativeSourceAt(int? index) {
     final sequence = _player.sequence;
@@ -156,13 +224,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// [landing] of its present row (null: it leaves the player). The native
   /// index event follows the edit late; until it does, the old index applied
   /// to the new queue would name another song. Replaces any earlier anchor,
-  /// keeping the index the player still reports.
-  void _anchorPlayingRow(int? Function(int row) landing) {
+  /// keeping the index the player still reports. [steps] says the edit takes
+  /// more than one native step; so do two edits in a row.
+  void _anchorPlayingRow(int? Function(int row) landing, {bool steps = false}) {
     final current = _playingRow();
-    final stale = _reorderMetadataAnchor == null
-        ? _player.currentIndex
-        : _reorderStaleIndex;
+    final pending = _reorderMetadataAnchor != null;
+    final stale = pending ? _reorderStaleIndex : _player.currentIndex;
     _reorderMetadataAnchor = null;
+    _reorderStepsTimer?.cancel();
     if (current == null ||
         stale == null ||
         current < 0 ||
@@ -176,10 +245,31 @@ extension _NavisQueueLoading on NavisAudioHandler {
       expectedIndex: newIndex,
       mediaItem: _queueItems[current],
     );
+    if (steps || pending) _awaitReorderSteps();
+  }
+
+  /// Whether the anchor holds although the player may report any row.
+  bool get _reorderStepping =>
+      _reorderMetadataAnchor != null && (_reorderStepsTimer?.isActive ?? false);
+
+  /// Holds the anchor whatever row the player reports, until the edit is done
+  /// and its last index event had time to arrive. The song itself may have
+  /// changed meanwhile, so the index counts again after that.
+  void _awaitReorderSteps() {
+    _reorderStepsTimer = Timer(const Duration(milliseconds: 250), () {
+      if (_disposeHandlerStarted || _reorderMetadataAnchor == null) return;
+      if (!_queueLane.isIdle) return _awaitReorderSteps();
+      _resolveCurrentQueueMetadata();
+      if (_reorderMetadataAnchor == null) {
+        _afterQueueEdit(context: 'queue edit settled');
+        _handleScrobbleSignals();
+      }
+    });
   }
 
   void _clearPendingLogicalQueue() {
-    _pendingLogicalQueueSongIds = null;
+    // A queue still coming over the listed one keeps its pending songs.
+    if (_incoming == null) _pendingLogicalQueueSongIds = null;
   }
 
   void _setQueueReplacementMetadataAnchor({
@@ -205,11 +295,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
         );
       }
     }
-    final restoredIndex = _restoredQueueIndex;
+    final restoredIndex = _restoredRow;
     if (restoredIndex != null && !_isLoading) {
       return NavisResolvedQueueMetadata(
         mediaItem: _queueItems.elementAtOrNull(restoredIndex),
         currentIndex: restoredIndex,
+      );
+    }
+    if (_unlandedRow case final row? when !_isLoading) {
+      final at = row - _deferredHead.length;
+      return NavisResolvedQueueMetadata(
+        mediaItem: at < 0 ? null : _queueItems.elementAtOrNull(at),
+        currentIndex: at,
       );
     }
     final backendCurrentIndex = _player.currentIndex;
@@ -234,7 +331,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
               anchor: reorder,
             ) ||
             // The index moved on (skip, auto-advance): the pin is obsolete.
-            (backendCurrentIndex != null &&
+            (!_reorderStepping &&
+                backendCurrentIndex != null &&
                 backendCurrentIndex != _reorderStaleIndex))) {
       _reorderMetadataAnchor = null;
     }
@@ -246,7 +344,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         mediaItem: _currentMediaItem?.id == pending.mediaItem.id
             ? _currentMediaItem
             : pending.mediaItem,
-        currentIndex: pending.expectedIndex - _deferredHead.length,
+        // While the song is saved the queue stays on the audible one, which
+        // an edit may move.
+        currentIndex:
+            (_savingSelection && _sequenceMatchesQueue(_player)
+                ? _player.currentIndex
+                : null) ??
+            pending.expectedIndex - _deferredHead.length,
       );
     }
     return navisResolveQueueMetadata(
@@ -273,6 +377,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (!_isActiveLoadGeneration(generation)) {
       return;
     }
+    _endIncomingReads();
     _activeStartupTrace?.mark(failed ? 'queueLoadFailed' : 'queueLoadComplete');
     _isLoading = false;
     _loadingSongId = null;
@@ -281,20 +386,36 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _warmMuteArmed = false;
     // A failed or completed selection returns metadata authority to the
     // source the player actually holds. Pending metadata must not outlive it.
+    final listed = _listedIndex;
     _clearQueueReplacementMetadataAnchor();
+    // What never listed is given up: navigation is the listed queue's again.
+    if (_incoming != null) {
+      _incoming = null;
+      _navigationIntent.reset();
+    }
+    // A restored queue whose load ended early is unloaded again, at its place.
+    if (_unlandedRow case final row?
+        when _restoredQueuePosition > Duration.zero) {
+      _unlandedRow = null;
+      _restoredQueueIndex = row - _deferredHead.length;
+    }
     _clearPendingLogicalQueue();
     _pendingLogicalQueueSongs = null;
     if (_radioStation == null) {
+      // The station is gone, and a request left for it would show buffering.
+      _pendingRadioRecovery = null;
       // A failed load that left the player empty keeps the loading song on
       // every platform (#203), so failover or Play can still act on it.
       final departure = _prematureTranscodeDeparture;
       _setCurrentMediaItem(
         departure != null && !departure.sourceReady
             ? departure.item
-            : failed && _player.audioSources.isEmpty
-            ? _queueItems.where((item) => item.id == loadingSongId).firstOrNull
-            : _player.audioSources.isEmpty
-            ? null
+            : _restoredQueueIndex != null ||
+                  _unlandedRow != null ||
+                  _player.audioSources.isEmpty
+            ? (listed == null || listed < _deferredHead.length
+                  ? null
+                  : _queueItems.elementAtOrNull(listed - _deferredHead.length))
             : _queueItems.elementAtOrNull(
                 _player.currentIndex ?? _queueItems.length,
               ),
@@ -305,7 +426,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _captureTranscodeEndOccurrence(indexEvent: true);
     _broadcastPlaybackState();
     _applyReplayGainVolume();
-    if (releaseWarmMute) _applyWarmMute();
+    if (releaseWarmMute) {
+      _applyWarmMute();
+    } else {
+      // A cancelled load may have left the loop mode of the queue before it.
+      _resyncLoopMode('queue load ended');
+    }
     _syncRemotePlaybackStallWatchdog();
     _rearmHeldRemoteRecovery();
     if (_navigationIntent.isPending &&
@@ -316,12 +442,22 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _lastFailedSongId = loadingSongId;
     }
     _emitSnapshot();
+    // A superseded tap may have moved the player without saving its row.
+    if (!_disposeHandlerStarted) {
+      _scheduleTransportPersistence(context: 'queue load ended');
+    }
+    _settleOwedClear();
     _continueIntoDeferredTail();
     // The native player can report a source failure after its load returned
     // but before this load ends (libmpv opens a file after `open` returns, so
     // a 404 lands after the first ready). Recovery ignores a song that is
     // still loading and a failed load throws instead, so only this gap is
     // left unhandled: without this the song stays idle yet playing.
+    final lateDsp = _lateDspFailure;
+    _lateDspFailure = null;
+    if (!failed && lateDsp != null) {
+      unawaited(_recoverFromLateDspFailure(lateDsp.error, lateDsp.player));
+    }
     final failedAfterApply = _failedAfterApply;
     _loadedSourceApplied = false;
     _loadStartSource = null;
@@ -333,6 +469,32 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
       );
     }
+  }
+
+  /// Finishes a Clear queue that a newer load overtook and that left nothing
+  /// in its place: the player and the saved queue still hold the cleared one.
+  void _settleOwedClear() {
+    if (!_clearOwed) return;
+    unawaited(
+      _queueLane
+          .enqueue((_) async {
+            if (!_clearOwed) return;
+            // Songs listed since then replaced the cleared queue, but may
+            // not be saved over it.
+            if (_queueItems.isNotEmpty) {
+              _clearOwed = false;
+              _scheduleQueueItemsPersistence(context: 'replaced after clear');
+              return;
+            }
+            await _clearQueueInternal(
+              persist: true,
+              generation: _activeLoadGeneration,
+            );
+          })
+          .catchError((Object error) {
+            AppLogger.debug('Owed queue clear did not finish: $error');
+          }),
+    );
   }
 
   void _reportDroppedSongs(List<String> songIds, QueueDropReason reason) {
@@ -603,7 +765,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
       }
     }
 
-    _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
+    // A settings change may have built a new deck meanwhile: keep that one.
+    if (identical(_crossfadePlayer, previousInactiveDeck)) {
+      _crossfadePlayer = null;
+    }
+    if (_crossfadeEnabled) _crossfadePlayer ??= _newCrossfadePlayer();
     final inactiveDeck = _crossfadePlayer;
     if (inactiveDeck != null) {
       try {
@@ -662,7 +828,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _isDucked = false;
       _audioInterrupted = false;
       _interruptedTransportGeneration = null;
+      // The load behind this switch may still fail and drop its own play.
+      final wantedBeforeLoad = _wantedBeforeLoad;
       _supersedeTransportIntent(shouldPlay: capture.playing);
+      _wantedBeforeLoad = wantedBeforeLoad;
       await _recoverPlayersFromTimeout(
         generation: _loadGeneration,
         operation: 'output switch',
@@ -760,6 +929,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     var timedOut = false;
     final elapsed = Stopwatch()..start();
     final operationPlayer = _player;
+    final clears = _queueClears;
+    // An edit that must be committed even when superseded is still dropped by
+    // Clear queue: the lists it would write are gone.
+    bool cleared() => !cancelAfterSuccess && clears != _queueClears;
     try {
       final progress =
           extendWhileDownloading && _radioStation == null && songId != null
@@ -805,7 +978,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
               isCurrent: isCurrent,
             );
       startupTrace?.mark('player:$operation:complete');
-      if (cancelAfterSuccess && !_isActiveLoadGeneration(generation)) {
+      if (cleared() ||
+          (cancelAfterSuccess && !_isActiveLoadGeneration(generation))) {
         throw OperationCancelledException();
       }
       return result;
@@ -858,6 +1032,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
         songId: songId,
         timeoutDuration: timeoutDuration,
       );
+    } on Object {
+      // A call that fails after Clear queue is dropped like one that succeeds.
+      if (cleared()) throw OperationCancelledException();
+      rethrow;
     }
   }
 
@@ -911,19 +1089,39 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// work that timed out, so waiting edits see matching queues. Songs past
   /// the release window go back to the deferred tail; songs that can no
   /// longer be prepared are dropped.
+  ///
+  /// Once [token] is cancelled a newer command waits for this work: the load
+  /// still finishes, so the player holds the listed queue, but this reload
+  /// starts no playback and publishes no current song. An explicit Play
+  /// pressed meanwhile plays the old queue until the newer one loads, as in any
+  /// pending replacement; pausing here would lose that Play when the newer
+  /// command is a skip. It does still emit the queue the player holds on
+  /// `queue` (the newer command overwrites it), and if songs were dropped and
+  /// the newer command keeps this queue, it schedules the save.
   Future<void> _reloadQueueAfterTimeout(
     ({int? index, Duration position, bool playing}) capture, {
     String? playingSongId,
     bool propagateFailure = false,
+    OperationToken? token,
   }) async {
     if (_queueItems.isEmpty) return;
+    bool superseded() => token?.isCancelled ?? false;
+    // Clear queue during an await leaves nothing to list, publish or save.
+    final clears = _queueClears;
+    bool cleared() => clears != _queueClears;
     Object? failure;
     StackTrace? failureTrace;
+    final dropped = <String>[];
     _anomalies.event('reload', {
       'via': 'queue',
       'targetMs': capture.position.inMilliseconds,
     });
-    var current = (capture.index ?? 0).clamp(0, _queueItems.length - 1);
+    // A pinned song has its row in the edited list; the captured index is old.
+    final pinned = _reorderMetadataAnchor == null ? null : _playingRow();
+    var current = (pinned ?? capture.index ?? 0).clamp(
+      0,
+      _queueItems.length - 1,
+    );
     // The captured index is the player's, but the Dart queue may already
     // carry the edit (an entry removed ahead of the playing song, which has
     // not happened natively): follow the song that was playing instead.
@@ -949,39 +1147,73 @@ extension _NavisQueueLoading on NavisAudioHandler {
         rows,
         replacesQueue: true,
       );
+      if (cleared()) {
+        prepared.forEach(_disposeUnattached);
+        return;
+      }
       if (prepared.isEmpty) {
         throw StateError('No queued song can be prepared.');
       }
       // The current song, or the next one that is still available.
       final landed =
           offsets.skip(current).nonNulls.firstOrNull ?? prepared.length - 1;
-      final dropped = <String>[
+      dropped.addAll([
         for (var i = 0; i < items.length; i++)
           if (offsets[i] == null) items[i].id,
-      ];
+      ]);
+      // The same song plays on, on another row if songs before it are gone.
+      final sameListen =
+          offsets[current] != null &&
+          _queueItems[current].id == _activeScrobbleSongId &&
+          (identical(_queueItems[current], _activeScrobbleItem) ||
+              _logicalIndexOf(current) == _activeScrobbleIndex);
       _queueItems
         ..clear()
         ..addAll(prepared.map((item) => item.mediaItem));
+      if (sameListen) _activeScrobbleItem = _queueItems[landed];
       _deferredTail.insertAll(0, beyond.map(_deferredEntryForItem));
-      await _player
-          .setAudioSources(
-            prepared.map((item) => item.audioSource).toList(growable: false),
-            initialIndex: landed,
-            initialPosition: offsets[current] == null
-                ? Duration.zero
-                : capture.position,
-          )
-          .timeout(_playerLoadTimeout);
+      // The gain of the song this player will hold, before it can sound. A
+      // write that fails or hangs skips the load.
+      _reloadingItem = _queueItems[landed];
+      _lowerHeldGain(_reloadingItem);
+      try {
+        final written = _player;
+        await _writeActiveVolume().timeout(_playerResetTimeout);
+        if (identical(written, _unlevelledPlayer)) _unlevelledPlayer = null;
+        if (cleared()) {
+          prepared.forEach(_disposeUnattached);
+          return;
+        }
+        // The rebuilt player starts on its row: there is no old index to pin.
+        _reorderMetadataAnchor = null;
+        await _player
+            .setAudioSources(
+              prepared.map((item) => item.audioSource).toList(growable: false),
+              initialIndex: landed,
+              initialPosition: offsets[current] == null
+                  ? Duration.zero
+                  : capture.position,
+            )
+            .timeout(_playerLoadTimeout);
+      } finally {
+        _reloadingItem = null;
+      }
+      _unlandedRow = null;
       _observeLockCacheForPrepared(prepared);
-      _setCurrentMediaItem(_queueItems[landed]);
-      _reportDroppedSongs(dropped, QueueDropReason.rebuild);
+      if (cleared()) return;
+      if (!superseded()) {
+        _setCurrentMediaItem(_queueItems[landed]);
+        _reportDroppedSongs(dropped, QueueDropReason.rebuild);
+      }
       if (dropped.isNotEmpty) {
         AppLogger.warning(
           'Queue reload after a timeout dropped ${dropped.length} songs '
           'that could not be prepared: ${dropped.take(8).join(', ')}',
         );
       }
-      if (_requestedPlaying) unawaited(_playWithFocusRecovery());
+      if (_requestedPlaying && !superseded()) {
+        unawaited(_playWithFocusRecovery());
+      }
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
         'Could not reload the queue after a player timeout. '
@@ -989,6 +1221,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
       );
       failure = error;
       failureTrace = stackTrace;
+    }
+    if (cleared()) return;
+    if (superseded()) {
+      queue.add(List<MediaItem>.unmodifiable(_queueItems));
+      // A skip keeps this queue and saves its index against it, so the saved
+      // songs must match. A replacement saves its own.
+      if (dropped.isNotEmpty && _navigationInFlightRevision != null) {
+        _scheduleQueueItemsPersistence(context: 'superseded reload');
+      }
+      return;
     }
     _afterQueueEdit(context: 'reload queue after timeout');
     if (propagateFailure && failure != null) {
@@ -1038,6 +1280,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     bool forcePreloadWhenPaused = false,
     int generation = 0,
     OperationToken? token,
+    int? asked,
+    bool restoring = false,
   }) async {
     final wasLoading = _isLoading;
     final selectionGeneration = generation > 0
@@ -1095,6 +1339,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
         forcePreloadWhenPaused: forcePreloadWhenPaused,
         generation: selectionGeneration,
         token: token,
+        asked: asked,
+        restoring: restoring,
       );
       try {
         await apply();
@@ -1108,17 +1354,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
           error: error,
           isAndroidRuntime: _isAndroidRuntime,
         );
-        final isDspFailure = _isAndroidDspInitializationFailure(error);
+        final isDspFailure = _isAndroidDspRecoverableFailure(error);
         if (!shouldRetry) {
           rethrow;
         }
         if (isDspFailure) {
           AppLogger.warning(
-            'Queue apply failed due to Android DSP initialization. '
-            'Disabling DSP for this session and rebuilding queue with direct '
+            'Queue apply failed due to Android DSP or float output '
+            'initialization. Rebuilding the player and the queue with direct '
             'stream sources. $error\n$stackTrace',
           );
-          await _rebuildPlayerWithoutEqualizer();
+          await _rebuildPlayerAfterDspFailure(error);
         } else {
           _markPreparedLockCachingBypassed(
             prepared,
@@ -1136,15 +1382,15 @@ extension _NavisQueueLoading on NavisAudioHandler {
           await apply();
         } on Object catch (retryError, retryStackTrace) {
           token?.checkCancelled();
-          if (!_isAndroidDspInitializationFailure(retryError)) {
+          if (!_isAndroidDspRecoverableFailure(retryError)) {
             rethrow;
           }
           AppLogger.warning(
-            'Direct-stream queue apply still hit Android DSP initialization '
+            'Direct-stream queue apply still hit Android DSP or float output '
             'failure. Forcing plain player rebind and retrying once more. '
             '$retryError\n$retryStackTrace',
           );
-          await _rebuildPlayerWithoutEqualizer();
+          await _rebuildPlayerAfterDspFailure(retryError);
           await apply();
         }
       }
@@ -1152,10 +1398,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _observeLockCacheForPrepared(prepared);
 
       if (persist) {
-        await _persistSafely(
-          () => _persistQueueState(includeQueueItems: true),
-          context: 'queue replacement',
-        );
+        await _saveQueueSongs('queue replacement');
       }
 
       _broadcastPlaybackState();
@@ -1507,8 +1750,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// set a single audio source on the player, and start playback immediately.
   /// Returns the list of all songs (for Phase 2) and the prepared start item.
   ///
-  /// While phase 1 prepares the transport queue with only the start item, the
-  /// pending logical queue lets snapshots expose the full requested order.
+  /// While phase 1 prepares the start item, the pending logical queue lets
+  /// snapshots expose the requested order. Before the player is given the
+  /// sources, the queue lists take over and hold the whole order.
   Future<_PreparedQueueItem?> _replaceQueuePhase1({
     required List<SongsTableData> songs,
     required int startIndex,
@@ -1528,6 +1772,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _PreparedQueueItem? preparedStart,
     // Leave the song paused; the caller resumes it once it has landed.
     bool holdPlayback = false,
+    bool restoring = false,
   }) async {
     _transportTrace.record(
       'queueFill',
@@ -1685,8 +1930,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
 
     _checkQueueWorkCurrent(token, generation);
-    await _clearDeferredTail();
-    _checkQueueWorkCurrent(token, generation);
     // A slow resolve of the next song must not delay this one: past the bound
     // the queue starts with one source and phase 2 appends the next song.
     var nextItem = nextFuture == null
@@ -1721,13 +1964,28 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _fileSwapPending.clear();
     // Native index 0 must resolve to the selected occurrence as soon as
     // setAudioSources starts emitting events, including single-song loads.
-    _restoredQueueIndex = null;
-    // The queue lists every source the player is given, the preloaded next
-    // song included, so an advance to it before phase 2 finishes resolves.
-    _queueItems
-      ..clear()
-      ..add(startItem.mediaItem)
-      ..addAll([?nextItem?.mediaItem]);
+    _smartNeighbours.clear();
+    _tailReleaseFailures = 0;
+    _tailReleaseRetryAt = null;
+    // The whole queue is listed from here on, so whatever ends this load early
+    // loses no song: the sources the player is given (an iOS preloaded next
+    // song included) in [_queueItems], every other song deferred.
+    void commitQueue() {
+      final listed = 1 + (nextItem == null ? 0 : 1);
+      _listQueue(
+        items: [startItem.mediaItem, ?nextItem?.mediaItem],
+        head: songs.take(clampedIndex).map(_deferredEntryFor).toList(),
+        tail: songs.skip(clampedIndex + listed).map(_deferredEntryFor).toList(),
+        // Overtaken, it still lists whole, but takes nothing that is coming.
+        takesIncoming: _isActiveLoadGeneration(generation),
+        restoredAt: restoring ? initialPosition : null,
+      );
+      if (_incoming == null) _pendingLogicalQueueSongs = songs;
+    }
+
+    // Closing saves the queue listed now: nothing lists itself after that.
+    _abortLoadIfDisposing([startItem.audioSource, ?nextItem?.audioSource]);
+    commitQueue();
     _setQueueReplacementMetadataAnchor(
       expectedIndex: clampedIndex,
       mediaItem: startItem.mediaItem,
@@ -1751,13 +2009,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
     } on OperationCancelledException {
       rethrow;
     } on Object catch (error, stackTrace) {
-      // The retired player disposes the next source with the start source, and
-      // the queue lists only what is left to load: a rethrow below must not
-      // leave [start, next] behind while the player holds neither.
-      nextItem = null;
-      _queueItems
-        ..clear()
-        ..add(startItem.mediaItem);
+      // A rebuilt player no longer holds the next song, so it goes back to the
+      // deferred tail. After any other failure the player keeps it.
+      if (!_player.audioSources.contains(nextItem?.audioSource)) {
+        nextItem = null;
+      }
+      // Clear queue may have emptied the lists during the load. An overtaken
+      // restore lists nothing again: what is listed now is newer, or is itself
+      // back to unloaded.
+      if (_queueItems.isNotEmpty &&
+          (!restoring || _isActiveLoadGeneration(generation))) {
+        commitQueue();
+      }
       _checkQueueWorkCurrent(token, generation);
       final seek = _pendingSeek;
       final retryColdSeek =
@@ -1800,9 +2063,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       );
       stampStart();
       _checkQueueWorkCurrent(token, generation);
-      _queueItems
-        ..clear()
-        ..add(startItem.mediaItem);
+      // The retry loads the start song alone.
+      nextItem = null;
+      commitQueue();
       if (songs.length > 1 || retryColdSeek) {
         _setQueueReplacementMetadataAnchor(
           expectedIndex: clampedIndex,
@@ -1826,6 +2089,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     _checkQueueWorkCurrent(token, generation);
     startupTrace?.mark('selectedSourceApplyComplete');
+    // Only now does the player hold the listed queue: nothing may cancel
+    // between the listing and the load.
+    await _syncNativeLoopMode();
+    _checkQueueWorkCurrent(token, generation);
 
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
     _setCurrentMediaItem(startItem.mediaItem);
@@ -1847,21 +2114,22 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return startItem;
   }
 
-  /// Resolves [batch] and applies every playable source with one [apply]
-  /// call. Returns the number of sources applied to the player.
+  /// Resolves [batch] and gives the player every playable source in one call,
+  /// at its start ([before]) or end. The batch then moves from the deferred
+  /// head or tail to [_queueItems] in the same step as that call succeeds,
+  /// even for superseded work, so the lists always match the player. Returns
+  /// the number of sources applied.
   ///
   /// A timeout leaves the player in an uncertain state and is rethrown, as is
   /// cancellation. Any other failure skips the whole batch, matching the
   /// previous per-song skip semantics at batch granularity.
   Future<int> _fillQueueBatch({
     required List<SongsTableData> batch,
-    required int firstOriginalIndex,
-    required Map<int, _PreparedQueueItem> preparedByIndex,
+    required bool before,
     required List<String> skippedSongIds,
     required int generation,
     required OperationToken token,
     required String operation,
-    required Future<void> Function(List<AudioSource> sources) apply,
   }) async {
     _checkQueueWorkCurrent(token, generation);
     // Each resolution is independent and mostly waits on a database or file
@@ -1872,7 +2140,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
     _queueFillResolveMs += resolveWatch.elapsedMilliseconds;
     final prepared = <_PreparedQueueItem>[];
-    final preparedIndexes = <int>[];
     for (var j = 0; j < batch.length; j++) {
       final item = resolved[j];
       if (item == null) {
@@ -1880,11 +2147,26 @@ extension _NavisQueueLoading on NavisAudioHandler {
         continue;
       }
       prepared.add(item);
-      preparedIndexes.add(firstOriginalIndex + j);
     }
     _shareLockCacheSources(prepared);
     _checkQueueWorkCurrent(token, generation);
+    void commit(List<_PreparedQueueItem> added) {
+      final items = added.map((item) => item.mediaItem);
+      if (before) {
+        _queueItems.insertAll(0, items);
+        _deferredHead.length -= batch.length;
+      } else {
+        _queueItems.addAll(items);
+        _deferredTail.removeRange(0, batch.length);
+      }
+      queue.add(List<MediaItem>.unmodifiable(_queueItems));
+      if (added.length < batch.length) {
+        _scheduleQueueItemsPersistence(context: 'songs skipped');
+      }
+    }
+
     if (prepared.isEmpty) {
+      commit(prepared);
       return 0;
     }
     final applyWatch = Stopwatch()..start();
@@ -1893,15 +2175,21 @@ extension _NavisQueueLoading on NavisAudioHandler {
       await _runTimedPlayerOperation(
         generation: generation,
         operation: operation,
-        action: () => apply(
-          prepared.map((item) => item.audioSource).toList(growable: false),
-        ),
+        action: () {
+          final sources = prepared
+              .map((item) => item.audioSource)
+              .toList(growable: false);
+          return before
+              ? _player.insertAudioSources(0, sources)
+              : _player.addAudioSources(sources);
+        },
         songId: prepared.first.song.id,
         reloadQueueOnTimeout: true,
-        // An append that succeeded is committed: register it below, then let
-        // the supersession check discard the fill.
+        // A batch that succeeded is committed: list it, then let the
+        // supersession check discard the fill.
         cancelAfterSuccess: false,
       );
+      commit(prepared);
     } on PlaybackLoadTimeoutException catch (error) {
       _lastFailedSongId = error.songId ?? prepared.first.song.id;
       AppLogger.warning(
@@ -1912,6 +2200,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     } on OperationCancelledException {
       rethrow;
     } on Object catch (error, stackTrace) {
+      // A superseded fill drops nothing: its songs stay deferred.
+      _checkQueueWorkCurrent(token, generation);
       for (final item in prepared) {
         skippedSongIds.add(item.song.id);
         _markSongLockCachingBypassed(
@@ -1923,6 +2213,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'Queue fill "$operation" failed for ${prepared.length} songs; '
         'skipping the batch. $error\n$stackTrace',
       );
+      commit(const <_PreparedQueueItem>[]);
       return 0;
     }
     _queueFillNativeMs += applyWatch.elapsedMilliseconds;
@@ -1936,12 +2227,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'applyMs': applyWatch.elapsedMilliseconds,
       },
     );
-    for (var j = 0; j < prepared.length; j++) {
-      preparedByIndex[preparedIndexes[j]] = prepared[j];
-    }
     // Observe before the supersession check: the batch is already in the
     // player, so the registry must hold what it holds even if this fill is stale.
     _observeLockCacheForPrepared(prepared);
+    // Stop ended this load while the player already held these songs: what was
+    // published meanwhile named the wrong row.
+    if (!_isLoading) _afterQueueEdit(context: 'fill after stop');
     _checkQueueWorkCurrent(token, generation);
     return prepared.length;
   }
@@ -1955,15 +2246,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
     bool forcePreloadWhenPaused = false,
     int generation = 0,
     OperationToken? token,
+    int? asked,
+    bool restoring = false,
   }) async {
     token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
-    _queueItems
-      ..clear()
-      ..addAll(prepared.map((entry) => entry.mediaItem));
-    _restoredQueueIndex = null;
+    _listQueue(
+      items: [for (final entry in prepared) entry.mediaItem],
+      start: startIndex,
+      restoredAt: restoring ? initialPosition : null,
+    );
     await _clearDeferredTail();
     token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
@@ -2008,7 +2302,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // that only completes when playback finishes or is interrupted.  Awaiting
     // it inside a _runSerialized block would deadlock all subsequent serialized
     // operations (pause, seek, skip, queue mutations) until the track ends.
-    if (autoPlay) {
+    // A Pause or Stop newer than the edit that asked for this queue wins.
+    // Clear and Stop before it leave "not playing" too, so both are checked.
+    if (autoPlay &&
+        (asked == null ||
+            _isCurrentTransportIntent(asked) ||
+            _latestExplicitTransportPlaying != false)) {
       unawaited(_playWithFocusRecovery());
     } else {
       await _player.pause();
@@ -2054,50 +2353,88 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'preload': preload,
       },
     );
-    _sourceAppliesInFlight++;
+    final startSource = audioSources.elementAtOrNull(initialIndex);
+    final startItem = startSource is IndexedAudioSource
+        ? _mediaItemOfSource(startSource)
+        : null;
+    var unlevelled = false;
     try {
-      for (var attempt = 0; attempt < operations.length; attempt++) {
-        try {
-          if (generation > 0) {
-            await _runTimedPlayerOperation(
-              generation: generation,
-              operation: operations[attempt],
-              timeout: timeout,
-              action: apply,
-              songId: songId,
-              extendWhileDownloading: preload,
-              // Poll cancellation with hardCap == initial for offset loads.
-              fixedLoadDeadline:
-                  _isDesktopRuntime && initialPosition != Duration.zero,
-            );
-          } else {
-            await apply();
+      _sourceAppliesInFlight++;
+      try {
+        for (var attempt = 0; attempt < operations.length; attempt++) {
+          // A player with no sources yet, or one whose rebuild write never
+          // landed, takes the level of the song this load starts at before it
+          // can sound: a superseded load writes no level afterwards.
+          final isUnlevelled = identical(_player, _unlevelledPlayer);
+          if (isUnlevelled || _player.sequence.isEmpty) {
+            final player = _player;
+            if (startItem != null) {
+              _reloadingItem = startItem;
+              await _writeActiveVolume().timeout(_playerResetTimeout);
+            } else if (isUnlevelled) {
+              await player.setVolume(0).timeout(_playerResetTimeout);
+            }
+            if (isUnlevelled) {
+              unlevelled = true;
+              _unlevelledPlayer = null;
+            }
+            token?.checkCancelled();
+            _abortLoadIfDisposing(audioSources);
           }
-          break;
-        } on Object catch (error, stackTrace) {
-          if (attempt == operations.length - 1) rethrow;
-          token?.checkCancelled();
-          if (!_isAndroidDspInitializationFailure(error)) rethrow;
-          AppLogger.warning(
-            attempt == 0
-                ? 'Android DSP initialization failed during queue apply. '
-                      'Disabling DSP pipeline for this session and retrying. '
-                      '$error\n$stackTrace'
-                : 'Android DSP fallback retry failed again. Rebuilding a plain player '
-                      'instance and retrying one final time. '
-                      '$error\n$stackTrace',
-          );
-          await _rebuildPlayerWithoutEqualizer();
+          // Per attempt: a DSP rebuild can move the cut out of the pipeline.
+          if (startItem != null) _lowerHeldGain(startItem);
+          try {
+            if (generation > 0) {
+              await _runTimedPlayerOperation(
+                generation: generation,
+                operation: operations[attempt],
+                timeout: timeout,
+                action: apply,
+                songId: songId,
+                extendWhileDownloading: preload,
+                // Poll cancellation with hardCap == initial for offset loads.
+                fixedLoadDeadline:
+                    _isDesktopRuntime && initialPosition != Duration.zero,
+              );
+            } else {
+              await apply();
+            }
+            break;
+          } on Object catch (error, stackTrace) {
+            if (attempt == operations.length - 1) rethrow;
+            token?.checkCancelled();
+            if (!_isAndroidDspRecoverableFailure(error)) rethrow;
+            AppLogger.warning(
+              attempt == 0
+                  ? 'Android DSP initialization failed during queue apply. '
+                        'Rebuilding the player without the failed DSP stage and retrying. '
+                        '$error\n$stackTrace'
+                  : 'Android DSP fallback retry failed again. Rebuilding a plain player '
+                        'instance and retrying one final time. '
+                        '$error\n$stackTrace',
+            );
+            await _rebuildPlayerAfterDspFailure(error);
+          }
         }
+      } finally {
+        _sourceAppliesInFlight--;
       }
+      token?.checkCancelled();
+      // Dispose began during the apply: its snapshot of writers predates these.
+      _abortLoadIfDisposing(audioSources);
+      _loadedSourceApplied = true;
+      // An overtaken load lands nothing of the queue listed now.
+      if (_isActiveLoadGeneration(generation)) {
+        _unlandedRow = null;
+      }
+      final restore = _restoreActivePlayerVolume();
+      await (unlevelled ? restore.timeout(_playerResetTimeout) : restore);
+    } on OperationCancelledException {
+      await _levelSupersededSource();
+      rethrow;
     } finally {
-      _sourceAppliesInFlight--;
+      if (identical(_reloadingItem, startItem)) _reloadingItem = null;
     }
-    token?.checkCancelled();
-    // Dispose began during the apply: its snapshot of writers predates these.
-    _abortLoadIfDisposing(audioSources);
-    _loadedSourceApplied = true;
-    await _restoreActivePlayerVolume();
   }
 
   /// Sources resolved or applied after disposal began are outside its writer
@@ -2420,58 +2757,174 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// Gives a rebuilt or freshly sourced player its volume: the user volume,
   /// plus the current song's ReplayGain. A queue load that has not applied
-  /// its source yet gets the plain user volume: the old song may still be
+  /// its source yet keeps the old song's gain: the old song may still be
   /// audible, and the new song's gain waits for its own source.
   Future<void> _restoreActivePlayerVolume() => _writeActiveVolume();
 
-  double _restoreVolumeLevel() {
-    if ((_isLoading || _pendingLogicalQueueSongIds != null) &&
-        !_loadingSourceInPlayer) {
-      return _baseVolumeFor().clamp(0.0, 1.0);
+  NavisDspRecovery _dspRecoveryFor(Object error) => navisDspRecoveryFor(
+    error,
+    isAndroidRuntime: _debugAndroidRuntime ?? _isAndroidRuntime,
+    floatOutputEnabled: _floatOutputEnabled,
+    equalizerEnabled: _equalizerPipelineEnabled,
+  );
+
+  bool _isAndroidDspRecoverableFailure(Object error) =>
+      _dspRecoveryFor(error) != NavisDspRecovery.none;
+
+  Future<void> _rebuildPlayerAfterDspFailure(Object error) =>
+      switch (_dspRecoveryFor(error)) {
+        NavisDspRecovery.withoutFloatOutput =>
+          _rebuildPlayerWithoutFloatOutput(),
+        _ => _rebuildPlayerWithoutEqualizer(),
+      };
+
+  /// Whether a failure reported by [failedPlayer]'s error stream gets a DSP
+  /// recovery: something is left to drop, and this player is not itself the
+  /// product of a DSP recovery. Otherwise it takes the ordinary handling.
+  bool _canRecoverLateDspFailure(Object error, NavisPlayer failedPlayer) =>
+      !_remoteDeck &&
+      _radioStation == null &&
+      !identical(_dspRecoveredPlayer, failedPlayer) &&
+      _isAndroidDspRecoverableFailure(error);
+
+  /// A DSP or float failure that arrived through [failedPlayer]'s error stream
+  /// instead of an apply catch site. One failure gets one rebuild: a failure of
+  /// a player that was already replaced (the catch site got there first) is
+  /// stale, and one that lands mid-load waits for the load end, where the
+  /// load's own catch site may have rebuilt already. The rebuilt player then
+  /// reloads the queue where it stopped; the listener sees nothing.
+  Future<void> _recoverFromLateDspFailure(
+    Object error,
+    NavisPlayer failedPlayer,
+  ) async {
+    if (!_canRecoverLateDspFailure(error, failedPlayer)) return;
+    if (!identical(_player, failedPlayer)) {
+      return;
     }
-    return _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem);
+    if (_isLoading) {
+      _lateDspFailure = (error: error, player: failedPlayer);
+      return;
+    }
+    // In the lane, so queue commands wait for the rebuild and reload. The
+    // callers never await this: the load end submits it from lane work.
+    await _queueLane.fill((token) async {
+      if (token.isCancelled ||
+          _disposeHandlerStarted ||
+          !identical(_player, failedPlayer) ||
+          !_canRecoverLateDspFailure(error, failedPlayer)) {
+        return;
+      }
+      if (_isLoading) {
+        _lateDspFailure = (error: error, player: failedPlayer);
+        return;
+      }
+      // Before the capture: it can move the current song and index.
+      _cancelCrossfade();
+      final playingSongId = _currentMediaItem?.id;
+      final capture = (
+        index: failedPlayer.currentIndex,
+        position: failedPlayer.position,
+        playing: _requestedPlaying,
+      );
+      try {
+        await _rebuildPlayerAfterDspFailure(error);
+      } on Object catch (error, stackTrace) {
+        // The reload writes the volume again and loads only if it lands.
+        AppLogger.warning('DSP rebuild failed: $error\n$stackTrace');
+      }
+      if (_disposeHandlerStarted) return;
+      await _reloadQueueAfterTimeout(
+        capture,
+        playingSongId: playingSongId,
+        token: token,
+      );
+    });
   }
 
-  bool _isAndroidDspInitializationFailure(Object error) {
-    return navisIsAndroidDspInitializationFailure(
-      error,
-      isAndroidRuntime: _isAndroidRuntime,
-    );
-  }
+  Future<void> _rebuildPlayerWithoutEqualizer() => _rebuildPlayer(
+    via: 'equalizer',
+    equalizer: false,
+    beforeBuild: () {
+      _emitEqualizerState(
+        const EqualizerStateMessage(
+          enabled: false,
+          reason: 'EQ was bypassed because the audio engine could not initialize it.',
+        ),
+      );
+    },
+  );
 
-  Future<void> _rebuildPlayerWithoutEqualizer() async {
+  /// Float PCM output failed past the native 16-bit fallback (#1428): rebuild
+  /// with 16-bit output. The EQ stays on and no state message is posted; the
+  /// listener sees nothing but an anomaly entry.
+  Future<void> _rebuildPlayerWithoutFloatOutput() => _rebuildPlayer(
+    via: 'floatOutput',
+    equalizer: _equalizerPipelineEnabled,
+    beforeBuild: () => _floatOutputEnabled = false,
+  );
+
+  Future<void> _rebuildPlayer({
+    required String via,
+    required bool equalizer,
+    required void Function() beforeBuild,
+  }) async {
     if (_remoteDeck) return; // a remote deck has no local DSP to bypass
-    _anomalies.event('reload', {'via': 'equalizer'});
+    _anomalies.event('reload', {'via': via});
     final previousPlayer = _player;
     final previousLoopMode = previousPlayer.loopMode;
 
-    _equalizerPipelineEnabled = false;
-    _emitEqualizerState(
-      const EqualizerStateMessage(
-        enabled: false,
-        reason:
-            'EQ was bypassed because the audio engine could not initialize it.',
-      ),
-    );
+    final previousInactiveDeck = _crossfadePlayer;
+
+    _equalizerPipelineEnabled = equalizer;
+    beforeBuild();
+    _silenceAbandonedPlayer(previousPlayer);
+    if (previousInactiveDeck != null) {
+      _silenceAbandonedPlayer(previousInactiveDeck);
+    }
     await _disposePlayerListeners();
-    _player = _buildAudioPlayer(enableEqualizer: false);
+    // Disposal owns both decks from here; a new one would leak.
+    if (_disposeHandlerStarted) return;
+    // A deck built while the listeners cancelled is replaced below.
+    final built = _crossfadePlayer;
+    if (built != null && !identical(built, previousInactiveDeck)) {
+      unawaited(_disposeAbandonedPlayer(built));
+    }
+    _crossfadePlayer = null;
+    _player = _buildAudioPlayer(enableEqualizer: equalizer);
+    // Set before the awaits below, so a failure that lands meanwhile is budgeted.
+    _dspRecoveredPlayer = _player;
     _wirePlayerListeners();
     _rebindRadioMetadataServiceToActivePlayer();
 
-    await _restoreActivePlayerVolume();
-    await _applyAdjustmentsToPlayer(_player, _appliedAdjustments);
-    await _player.setLoopMode(previousLoopMode);
-
-    await previousPlayer.dispose();
-    final inactiveDeck = _crossfadePlayer;
-    if (inactiveDeck != null) {
+    try {
+      // Throws on a hung write: the caller must not load a player whose level
+      // is unknown.
+      _unlevelledPlayer = _player;
+      await _restoreActivePlayerVolume().timeout(_playerResetTimeout);
+      _unlevelledPlayer = null;
       try {
-        await inactiveDeck.dispose();
-      } on Object {
-        // Best-effort reset only.
+        await _applyAdjustmentsToPlayer(
+          _player,
+          _appliedAdjustments,
+        ).timeout(_playerResetTimeout);
+        await _player
+            .setLoopMode(previousLoopMode)
+            .timeout(_playerResetTimeout);
+      } on Object catch (error, stackTrace) {
+        AppLogger.warning(
+          'Failed to restore the rebuilt player state: $error\n$stackTrace',
+        );
+      }
+    } finally {
+      unawaited(_disposeAbandonedPlayer(previousPlayer));
+      if (previousInactiveDeck != null) {
+        unawaited(_disposeAbandonedPlayer(previousInactiveDeck));
+      }
+      if (_crossfadeEnabled && !_disposeHandlerStarted) {
+        // A settings change may have built one meanwhile.
+        _crossfadePlayer ??= _newCrossfadePlayer();
       }
     }
-    _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
   }
 
   /// Maps a requested occurrence past rows the DAO could no longer resolve.
@@ -2494,24 +2947,30 @@ extension _NavisQueueLoading on NavisAudioHandler {
     required int startIndex,
     required bool autoPlay,
     required bool inPlayOrder,
-    required bool shuffled,
+    List<String>? originalOrder,
     List<SongsTableData>? suppliedRows,
   }) {
-    // The first broadcast of the new queue already carries its shuffle and
-    // repeat mode. The original order follows in [_applyNewQueueMode], once
-    // the rows are known: saving the old queue against it would reconcile it
-    // away.
-    if (!inPlayOrder) {
-      _shuffleEnabled = shuffled;
-      _desiredLoopMode = _newQueueLoopMode;
+    final start = ids.isEmpty ? 0 : startIndex.clamp(0, ids.length - 1);
+    var modes = inPlayOrder ? _incoming?.modes : _newQueueModes(originalOrder);
+    // Repeat pressed while this tapped song was being saved.
+    if (_incoming?.pressedRepeat case final pressed?
+        when modes != null &&
+            ids.isNotEmpty &&
+            _savingSelection &&
+            ids[start] == _canonicalSongId(_loadingSongId!)) {
+      modes = (
+        shuffled: modes.shuffled,
+        originalOrder: modes.originalOrder,
+        repeat: pressed,
+      );
     }
+    final incoming = _IncomingQueue(over: _listedPlace, modes: modes);
+    // Not the same selection read again (modes pressed stay with that one).
+    if (!inPlayOrder) _endIncomingReads(sameQueue: false);
     _cancelCrossfade();
-    _restoredQueueIndex = null;
-    _restoredQueuePosition = Duration.zero;
     _navigationIntent.reset();
     _pendingLogicalQueueSongs = suppliedRows;
-    _supersedeTransportIntent(shouldPlay: autoPlay);
-    final start = ids.isEmpty ? 0 : startIndex.clamp(0, ids.length - 1);
+    _admitLoadIntent(shouldPlay: autoPlay);
     if (ids.isNotEmpty) {
       _navigationIntent.select(start);
       _acceptStartupSelection(
@@ -2522,11 +2981,31 @@ extension _NavisQueueLoading on NavisAudioHandler {
         ),
       );
     }
-    return _supersedeQueueWork(
+    final generation = _supersedeQueueWork(
       isLoading: ids.isNotEmpty,
       loadingSongId: ids.isEmpty ? null : ids[start],
       pendingLogicalQueueSongIds: ids.length > 1 ? ids : null,
+      incoming: incoming,
     );
+    if (ids.isNotEmpty) _incomingReads = Completer<bool>();
+    return generation;
+  }
+
+  /// Ends a replacement that has nothing to list: the old queue stays.
+  void _abandonQueueReplacement(int generation) {
+    if (_isActiveLoadGeneration(generation) && !_player.playing) {
+      _dropFailedLoadPlay();
+    }
+    _completeQueueLoad(generation, failed: true);
+  }
+
+  Future<T> _admittedRead<T>(int generation, Future<T> Function() read) async {
+    try {
+      return await read();
+    } on Object {
+      _abandonQueueReplacement(generation);
+      rethrow;
+    }
   }
 
   /// [inPlayOrder] is for reloading the current queue (failure recovery):
@@ -2540,17 +3019,21 @@ extension _NavisQueueLoading on NavisAudioHandler {
     List<String>? originalOrder,
   }) async {
     final canonicalIds = songIds.map(_canonicalSongId).toList(growable: false);
+    final ranks = originalOrder?.map(_canonicalSongId).toList();
     final admittedGeneration = _admitQueueReplacement(
       canonicalIds,
       startIndex: startIndex,
       autoPlay: autoPlay,
       inPlayOrder: inPlayOrder,
-      shuffled: originalOrder != null,
+      originalOrder: ranks,
     );
     if (canonicalIds.isNotEmpty) {
       final selected =
           canonicalIds[startIndex.clamp(0, canonicalIds.length - 1)];
-      final song = await _libraryDao.getSongById(selected);
+      final song = await _admittedRead(
+        admittedGeneration,
+        () => _libraryDao.getSongById(selected),
+      );
       if (!_isActiveLoadGeneration(admittedGeneration)) {
         _queueDropReason = 'superseded';
         return;
@@ -2564,21 +3047,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _emitSnapshot();
       }
     }
-    final expansion = await _expandMatchFlowIds(
-      canonicalIds,
-      startIndex: startIndex,
-      expandMatchFlows: expandMatchFlows,
+    final expansion = await _admittedRead(
+      admittedGeneration,
+      () => _expandMatchFlowIds(
+        canonicalIds,
+        startIndex: startIndex,
+        expandMatchFlows: expandMatchFlows,
+      ),
     );
     if (!_isActiveLoadGeneration(admittedGeneration)) {
       _queueDropReason = 'superseded';
       return;
     }
-    _applyNewQueueMode(
-      inPlayOrder: inPlayOrder,
-      originalOrder: originalOrder
-          ?.map(_canonicalSongId)
-          .toList(growable: false),
-    );
     final orderedIds = expansion.songIds;
     final orderedStart = expansion.startIndex;
     await _runQueueReplacement(
@@ -2618,25 +3098,34 @@ extension _NavisQueueLoading on NavisAudioHandler {
       songs,
       canonicalize: _canonicalSongId,
     );
+    final hasExternalSource = songs.any((song) => song.isExternal);
     final admittedGeneration = _admitQueueReplacement(
       canonicalIds,
       startIndex: startIndex,
       autoPlay: autoPlay,
       inPlayOrder: inPlayOrder,
-      shuffled: originalOrder != null,
+      originalOrder: hasExternalSource
+          ? originalOrder
+          : originalOrder?.map(_canonicalSongId).toList(),
       suppliedRows: songs,
     );
     // Mixed-source queues keep every row, including a retired local identity;
     // ID-based expansion or rereading could replace the remote source.
-    final hasExternalSource = songs.any((song) => song.isExternal);
     final hasRetiredIdentity =
         !hasExternalSource &&
         Iterable<int>.generate(songs.length)
             .any((index) => canonicalIds[index] != songs[index].id);
     if (hasRetiredIdentity) {
-      final canonicalSongs = await _libraryDao.getSongsByIds(canonicalIds);
+      final canonicalSongs = await _admittedRead(
+        admittedGeneration,
+        () => _libraryDao.getSongsByIds(canonicalIds),
+      );
       if (!_isActiveLoadGeneration(admittedGeneration)) {
         _queueDropReason = 'superseded';
+        return;
+      }
+      if (canonicalSongs.isEmpty) {
+        _abandonQueueReplacement(admittedGeneration);
         return;
       }
       await _replaceQueueRows(
@@ -2646,9 +3135,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
           startIndex,
           canonicalSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: expandMatchFlows,
-        inPlayOrder: inPlayOrder,
+        // The same selection: modes pressed during the reads stay with it.
+        inPlayOrder: inPlayOrder || _incoming?.modes != null,
         originalOrder: originalOrder
             ?.map(_canonicalSongId)
             .toList(growable: false),
@@ -2656,14 +3146,23 @@ extension _NavisQueueLoading on NavisAudioHandler {
       return;
     }
     if (expandMatchFlows && songs.isNotEmpty && !hasExternalSource) {
-      final expansion = await _expandMatchFlowIds(
-        songs.map((song) => song.id).toList(growable: false),
-        startIndex: startIndex,
-        expandMatchFlows: true,
-      );
-      final expandedSongs = await _libraryDao.getSongsByIds(expansion.songIds);
+      final (
+        expansion,
+        expandedSongs,
+      ) = await _admittedRead(admittedGeneration, () async {
+        final expansion = await _expandMatchFlowIds(
+          songs.map((song) => song.id).toList(growable: false),
+          startIndex: startIndex,
+          expandMatchFlows: true,
+        );
+        return (expansion, await _libraryDao.getSongsByIds(expansion.songIds));
+      });
       if (!_isActiveLoadGeneration(admittedGeneration)) {
         _queueDropReason = 'superseded';
+        return;
+      }
+      if (expandedSongs.isEmpty) {
+        _abandonQueueReplacement(admittedGeneration);
         return;
       }
       await _replaceQueueRows(
@@ -2673,9 +3172,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
           expansion.startIndex,
           expandedSongs,
         ),
-        autoPlay: autoPlay,
+        autoPlay: _latestExplicitTransportPlaying ?? autoPlay,
         expandMatchFlows: false,
-        inPlayOrder: inPlayOrder,
+        inPlayOrder: inPlayOrder || _incoming?.modes != null,
         originalOrder: originalOrder,
       );
       return;
@@ -2684,7 +3183,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _queueDropReason = 'superseded';
       return;
     }
-    _applyNewQueueMode(inPlayOrder: inPlayOrder, originalOrder: originalOrder);
     final orderedSongs = songs;
     final orderedStart = startIndex;
     await _runQueueReplacement(
@@ -2728,6 +3226,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       isLoading: songIds.isNotEmpty,
       loadingSongId: loadingSongId,
       pendingLogicalQueueSongIds: songIds.length > 1 ? songIds : null,
+      incoming: _incoming,
     );
     // Empty supplied input clears without row resolution or radio teardown.
     if (clearEmptyRows) {
@@ -2740,7 +3239,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     return _queueLane.run((token) async {
       int? nextRecoveryIndex;
-      int? failedStartIndex;
+      String? startSongId;
+      var landed = false;
       try {
         await _ready;
         _checkQueueWorkCurrent(token, generation);
@@ -2758,12 +3258,21 @@ extension _NavisQueueLoading on NavisAudioHandler {
             ? 0
             : selectedOccurrence.clamp(0, songs.length - 1);
         if (songs.isEmpty) {
+          // Songs were asked for and none is known: keep the old queue.
+          // With nothing listed (a station) the player is still stopped, and
+          // the saved queue kept.
+          if (songIds.isNotEmpty && _queueItems.isNotEmpty) {
+            _abandonQueueReplacement(generation);
+            return;
+          }
           _clearPendingLogicalQueue();
-          await _clearQueueInternal(persist: true, generation: generation);
+          await _clearQueueInternal(
+            persist: songIds.isEmpty,
+            generation: generation,
+          );
           _completeQueueLoad(generation);
           return;
         }
-        failedStartIndex = resolvedStartIndex;
         final nextOccurrence = _nextPlayableIndexAfterFailure(
           resolvedStartIndex,
           songs.length,
@@ -2782,7 +3291,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
             : null;
         _pendingLogicalQueueSongs = songs;
 
-        _phase1BeganSongId = songs[resolvedStartIndex].id;
+        _phase1BeganSongId = startSongId = songs[resolvedStartIndex].id;
         final startItem = await _replaceQueuePhase1(
           songs: songs,
           startIndex: resolvedStartIndex,
@@ -2792,12 +3301,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
           token: token,
         );
         if (startItem != null) {
+          // Landed: a later failure must leave this song playing.
+          if (_isActiveLoadGeneration(generation)) _wantedBeforeLoad = null;
           _phase1StartedSongId = startItem.song.id;
-          await _persistLogicalQueue(
-            songs.map((song) => song.id).toList(growable: false),
-            resolvedStartIndex,
-            generation: generation,
-          );
+          landed = true;
+          // A fill that fails stays on the song that landed.
+          nextRecoveryIndex = null;
+          await _saveListedQueue();
         }
         if (startItem == null || songs.length <= 1) {
           _completeQueueLoad(generation);
@@ -2823,31 +3333,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         final capped = _autoFailovers >= _maxAutoFailovers;
         final nextIndex = capped ? null : nextRecoveryIndex;
         if (_player.audioSources.isEmpty && nextIndex != null) {
-          _queueItems.clear();
           _clearQueueReplacementMetadataAnchor();
           _setCurrentMediaItem(null);
           queue.add(const <MediaItem>[]);
         } else if (_player.audioSources.isEmpty && _queueItems.isNotEmpty) {
-          // Keep the failed final occurrence reloadable by an explicit Play.
-          final ids = _logicalQueueIds;
-          final seek = _pendingSeek;
-          _restoreQueueLists(
-            _pendingQueueRestorePoint(
-              ids,
-              _pendingLogicalQueueSongs ?? const <SongsTableData>[],
-              _queueItems.first,
-              seek?.queueIndex ?? failedStartIndex ?? ids.length - 1,
-              (
-                index: 0,
-                position: seek?.position ?? Duration.zero,
-                playing: false,
-              ),
-            ),
-          );
+          // Keep the listed queue reloadable by an explicit Play.
+          _clearQueueReplacementMetadataAnchor();
           _loadedSourceFailed = true;
-          // The failed load never reached the success publish, so the
-          // lock screen and Now Playing still hold the previous queue.
-          queue.add(List<MediaItem>.unmodifiable(_queueItems));
         }
         if (nextIndex != null) {
           // Admission of the recovery owns the next loading target; do not
@@ -2860,44 +3352,44 @@ extension _NavisQueueLoading on NavisAudioHandler {
             ),
           );
         } else {
+          // With an empty player the song that landed stays current, not the
+          // one of the fill batch that hung.
           _completeQueueLoad(
             generation,
-            loadingSongId: error.songId ?? loadingSongId,
+            loadingSongId: landed && _player.audioSources.isEmpty
+                ? startSongId
+                : error.songId ?? loadingSongId,
             failed: true,
           );
         }
       } on Object {
+        // A queue that never started must not leave its own "play" for a
+        // later failed tap or recovery to start the old song with.
+        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+          _dropFailedLoadPlay();
+        }
+        // A listed queue stays, for an explicit Play.
+        final reloadable =
+            _player.audioSources.isEmpty && _queueItems.isNotEmpty;
+        if (reloadable && _isActiveLoadGeneration(generation)) {
+          _loadedSourceFailed = true;
+        }
         _completeQueueLoad(
           generation,
           loadingSongId: loadingSongId,
-          failed: false,
+          failed: reloadable,
         );
+        // Phase 1 may have paused the queue that stays.
+        if (_isActiveLoadGeneration(generation) &&
+            _requestedPlaying &&
+            _queueItems.isNotEmpty &&
+            !_player.playing &&
+            _sequenceMatchesQueue(_player)) {
+          unawaited(_playWithFocusRecovery());
+        }
         rethrow;
       }
     });
-  }
-
-  /// A new queue takes its shuffle mode from the action that started it:
-  /// entity Shuffle supplies its play order with the pre-shuffle ranks
-  /// ([originalOrder], never shuffled twice) and turns shuffle on; every other
-  /// start (Play, a song tap, search, radio, mixes, links) plays in order with
-  /// shuffle off. [inPlayOrder] reloads of the current queue (failure
-  /// recovery) keep the mode and order they have. The shuffle toggle still
-  /// acts on the current queue afterwards. Repeat follows the same rule:
-  /// "When the queue ends" picks Repeat All (start again from the top) or
-  /// Repeat Off (stop) for every new queue, so a per-queue Repeat One or Off
-  /// never carries over. The caller syncs the native loop once the queue is
-  /// in place.
-  void _applyNewQueueMode({
-    required bool inPlayOrder,
-    List<String>? originalOrder,
-  }) {
-    if (inPlayOrder) return;
-    _shuffleEnabled = originalOrder != null;
-    _originalOrder = originalOrder == null
-        ? null
-        : List<String>.of(originalOrder);
-    _desiredLoopMode = _newQueueLoopMode;
   }
 
   /// The repeat mode "When the queue ends" gives a new queue.
@@ -2910,25 +3402,47 @@ extension _NavisQueueLoading on NavisAudioHandler {
     required bool autoPlay,
     required bool persist,
     bool expandMatchFlows = true,
+    int? asked,
   }) async {
+    final generation = _activeLoadGeneration;
     final expansion = await _expandMatchFlowIds(
       songIds.map(_canonicalSongId).toList(growable: false),
       startIndex: startIndex,
       expandMatchFlows: expandMatchFlows,
     );
-    _applyNewQueueMode(inPlayOrder: false);
     startIndex = expansion.startIndex;
-    final songs = await _libraryDao.getSongsByIds(expansion.songIds);
-    if (songs.isEmpty) {
-      await _clearQueueInternal(persist: persist);
-      return;
+    final all = await _libraryDao.getSongsByIds(expansion.songIds);
+    final gone = await _goneSongIds(all, repair: false);
+    final (songs, start) = _withoutSongs(all, gone, startIndex);
+    // Overtaken while the rows were read: what is coming now is not this.
+    if (!_isActiveLoadGeneration(generation)) {
+      throw OperationCancelledException();
     }
+    // None is known: what is listed, or playing, stays.
+    if (songs.isEmpty) return;
+    _incoming = _IncomingQueue(over: _listedPlace, modes: _newQueueModes(null));
     await _setQueueFromSongs(
       songs,
-      startIndex: startIndex,
+      startIndex: start,
       autoPlay: autoPlay,
       persist: persist,
+      asked: asked,
     );
+  }
+
+  /// [songs] without the [gone] ones ([_goneSongIds]), and [startIndex] in them:
+  /// the same song, or the next one left. All of them when nothing is left, so
+  /// the load reports it.
+  (List<SongsTableData>, int) _withoutSongs(
+    List<SongsTableData> songs,
+    Set<String> gone,
+    int startIndex,
+  ) {
+    bool isLeft(SongsTableData song) => !gone.contains(song.id);
+    if (gone.isEmpty || !songs.any(isLeft)) return (songs, startIndex);
+    final left = songs.where(isLeft).toList(growable: false);
+    final start = songs.take(startIndex).where(isLeft).length;
+    return (left, math.min(start, left.length - 1));
   }
 
   Future<MatchFlowExpansionResult> _expandMatchFlowIds(
@@ -2954,6 +3468,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
 
     checkCurrent();
+    _unlandedRow = null;
     _restoredQueueIndex = null;
     _clearQueueReplacementMetadataAnchor();
     _queueItems.clear();
@@ -3011,8 +3526,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _setCurrentMediaItem(null);
     if (persist) {
       await _playQueueDao.clearQueue();
+      _savedQueueIds = null;
       checkCurrent();
     }
+    _clearOwed = false;
     _broadcastPlaybackState();
     _emitSnapshot();
   }

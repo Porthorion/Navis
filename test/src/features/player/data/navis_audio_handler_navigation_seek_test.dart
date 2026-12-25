@@ -4986,19 +4986,13 @@ void main() {
       await handler.setRepeatMode(AudioServiceRepeatMode.one);
       await seekAndSettle(handler, const Duration(seconds: 100));
       await settleQueue(handler);
-      final gate = Completer<void>();
-      final entered = Completer<void>();
-      player
-        ..listenerCancelGate = gate
-        ..listenerCancelEntered = entered;
 
+      // Disposal has started, and its first await keeps the discontinuity
+      // listener wired (a held listener cancel would be too late).
       final disposal = handler.disposeHandler();
-      await entered.future;
-      // Disposal has started but the discontinuity listener is still wired.
       player.finishCurrentTrack();
-      await pumpEventQueue();
-      gate.complete();
       await disposal;
+      await pumpEventQueue();
 
       expect(
         handler.collectPlaybackDiagnostics()['seek'],
@@ -5933,6 +5927,36 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
       expect(condition(), isTrue);
+    }
+
+    for (final call in ['addAudioSources', 'insertAudioSources']) {
+      test('a recovery fill that hangs in $call keeps the queue', () async {
+        final directory = await Directory.systemTemp.createTemp('navis-r-');
+        final (handler, player, db) = await createHandler(
+          directory,
+          5,
+          sidecarStreams: true,
+          rebuiltPlayers: <ControllableAudioPlayer>[],
+          timeouts: const NavisPlaybackTimeouts(load: Duration(seconds: 2)),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await db.close();
+          await directory.delete(recursive: true);
+        });
+        player
+          ..ignoreSeeks = true
+          ..simulateProgress = true;
+        await start(handler, 5);
+        player
+          ..hang.add(call)
+          ..state = ProcessingState.buffering;
+        await handler.debugRecoverCurrentSong();
+        await Future<void>.delayed(const Duration(seconds: 4));
+        await until(() => !handler.snapshot.isLoading);
+        expect(handler.snapshot.queueSongIds, ids(5));
+        expect(handler.snapshot.currentSongId, 'song-1');
+      });
     }
 
     test('reloads paused and resumes only once landed on the target', () async {

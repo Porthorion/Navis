@@ -12,6 +12,7 @@ import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -19,6 +20,7 @@ import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Pending review rows plus the saved song rows behind them (album names live
 /// on `songs`, which keeps tombstoned rows), read in one batched query.
@@ -43,24 +45,9 @@ final unavailableReviewProvider = StreamProvider.autoDispose
               for (final row in rows)
                 if (row.entityType == 'song') row.oldId,
             ]);
-            List<String> idsOf(String type) => [
-              for (final row in rows)
-                if (row.entityType == type) row.oldId,
-            ];
-            return UnavailableReviewData(
-              rows,
-              {for (final song in songs) song.id: song},
-              {
-                for (final album in await database.libraryDao.getAlbumsByIds(
-                  idsOf('album'),
-                ))
-                  if (album.starred != null) 'album:${album.id}',
-                for (final artist in await database.libraryDao.getArtistsByIds(
-                  idsOf('artist'),
-                ))
-                  if (artist.starred != null) 'artist:${artist.id}',
-              },
-            );
+            return UnavailableReviewData(rows, {
+              for (final song in songs) song.id: song,
+            }, await _goneLikedParents(database, rows));
           });
     });
 
@@ -188,12 +175,51 @@ class UnavailableReviewScreen extends ConsumerStatefulWidget {
       _UnavailableReviewScreenState();
 }
 
-/// A song that cannot be un-liked from here: a remote catalog copy.
-bool _isRemoteRow(LibraryRecoveryReviewTableData row, SongsTableData? song) =>
-    isRemoteSong(id: row.oldId, isExternal: song?.isExternal);
+/// A live song, one a library reset has yet to reconfirm, or a hidden one that
+/// a server search or the queue stored again: that clears the deletion mark
+/// only (#1534).
+bool _mayBeThere(SongsTableData? song) =>
+    song != null &&
+    song.serverDeletedAt == null &&
+    (!song.isProvisional ||
+        song.catalogAvailability == CatalogAvailability.pendingRebuild.name ||
+        song.catalogAvailability == CatalogAvailability.confirmedMissing.name);
 
-/// Rows Remove from Liked (single and bulk) covers: liked songs that are not
-/// remote copies, and liked albums and artists.
+/// As [_mayBeThere], for an album or artist row (null when there is none).
+bool _parentMayBeThere(bool? isProvisional, String? availability) =>
+    isProvisional == false ||
+    availability == CatalogAvailability.pendingRebuild.name;
+
+/// The liked albums and artists of [rows] that are gone, as `type:id`.
+Future<Set<String>> _goneLikedParents(
+  NavisDatabase database,
+  Iterable<LibraryRecoveryReviewTableData> rows,
+) async {
+  List<String> idsOf(String type) => [
+    for (final row in rows)
+      if (row.entityType == type) row.oldId,
+  ];
+  return {
+    for (final a in await database.libraryDao.getAlbumsByIds(idsOf('album')))
+      if (a.starred != null &&
+          !_parentMayBeThere(a.isProvisional, a.catalogAvailability))
+        'album:${a.id}',
+    for (final a in await database.libraryDao.getArtistsByIds(idsOf('artist')))
+      if (a.starred != null &&
+          !_parentMayBeThere(a.isProvisional, a.catalogAvailability))
+        'artist:${a.id}',
+  };
+}
+
+/// A song that cannot be un-liked from here: a remote catalog copy, or one the
+/// server may still have (an older build listed those, or the song was
+/// stored again after it was listed).
+bool _keepsLike(LibraryRecoveryReviewTableData row, SongsTableData? song) =>
+    isRemoteSong(id: row.oldId, isExternal: song?.isExternal) ||
+    _mayBeThere(song);
+
+/// Rows Remove from Liked (single and bulk) covers: liked songs that are gone
+/// and not remote copies, and liked albums and artists.
 bool _isRemovableLike(
   UnavailableReviewData data,
   LibraryRecoveryReviewTableData row,
@@ -202,7 +228,7 @@ bool _isRemovableLike(
     return data.likedParents.contains('${row.entityType}:${row.oldId}');
   }
   final song = data.songs[row.oldId];
-  return song?.starred != null && !_isRemoteRow(row, song);
+  return song?.starred != null && !_keepsLike(row, song);
 }
 
 class _AlbumGroup {
@@ -227,6 +253,7 @@ class _UnavailableReviewScreenState
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !settingsInPane(context),
         title: Text(l10n.unavailableReviewTitle),
       ),
@@ -419,8 +446,9 @@ class _UnavailableReviewScreenState
   /// Asks first, then un-likes the rows in one transaction. A song the
   /// server no longer has, and every album or artist row (its old id is not
   /// in the catalog by construction), is cleared locally only (an unstar for
-  /// such an id could never be delivered and would retry forever); a live
-  /// song queues the unstar as before. Downloaded files are never deleted.
+  /// such an id could never be delivered and would retry forever); a held song
+  /// with no deletion mark queues the unstar, and a live song keeps its like.
+  /// Downloaded files are never deleted.
   Future<void> _removeFromLiked(
     List<LibraryRecoveryReviewTableData> entries,
   ) async {
@@ -444,13 +472,17 @@ class _UnavailableReviewScreenState
         ]))
           song.id: song,
       };
+      final likedParents = await _goneLikedParents(database, entries);
       final goneIds = <String>[];
       final goneParents = <String, List<String>>{};
       for (final entry in entries) {
         final song = songs[entry.oldId];
         if (entry.entityType != 'song') {
+          if (!likedParents.contains('${entry.entityType}:${entry.oldId}')) {
+            continue;
+          }
           (goneParents[entry.entityType] ??= <String>[]).add(entry.oldId);
-        } else if (_isRemoteRow(entry, song)) {
+        } else if (_keepsLike(entry, song)) {
           continue;
         } else if (song != null && song.serverDeletedAt != null) {
           goneIds.add(entry.oldId);
@@ -643,7 +675,7 @@ class _ReviewCard extends ConsumerWidget {
   final LibraryRecoveryReviewTableData entry;
   final Future<void> Function() onKeep;
 
-  /// Null when the row is not a song or is a remote catalog copy.
+  /// Null when there is no like to remove here, see [_isRemovableLike].
   final Future<void> Function()? onRemoveFromLiked;
 
   @override
@@ -791,6 +823,7 @@ class _ReviewCard extends ConsumerWidget {
         final candidates = await database.libraryDao.searchSongsLocal(
           title,
           limit: 25,
+          includeProvisional: false,
         );
         if (candidates.isEmpty) {
           if (context.mounted) {
@@ -829,9 +862,12 @@ class _ReviewCard extends ConsumerWidget {
     final database = ref.read(navisDatabaseProvider);
     switch (entry.entityType) {
       case 'album':
-        final candidates = (await database.libraryDao.getAlbumsByIds(
-          candidateIds,
-        )).where((album) => album.id != entry.oldId).toList(growable: false);
+        final candidates =
+            (await database.libraryDao.getAlbumsByIds(candidateIds))
+                .where(
+                  (album) => album.id != entry.oldId && !album.isProvisional,
+                )
+                .toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<AlbumsTableData>(
           context,
@@ -849,9 +885,12 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
       case 'artist':
-        final candidates = (await database.libraryDao.getArtistsByIds(
-          candidateIds,
-        )).where((artist) => artist.id != entry.oldId).toList(growable: false);
+        final candidates =
+            (await database.libraryDao.getArtistsByIds(candidateIds))
+                .where(
+                  (artist) => artist.id != entry.oldId && !artist.isProvisional,
+                )
+                .toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<ArtistsTableData>(
           context,
@@ -869,9 +908,13 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
       default:
-        final candidates = (await database.libraryDao.getSongsByIds(
-          candidateIds,
-        )).where((song) => song.id != entry.oldId).toList(growable: false);
+        final candidates =
+            (await database.libraryDao.getSongsByIds(
+                  candidateIds,
+                  includeLocalOnly: false,
+                ))
+                .where((song) => song.id != entry.oldId && !song.isProvisional)
+                .toList(growable: false);
         if (!context.mounted) return;
         final selected = await _pickFromCandidates<SongsTableData>(
           context,
@@ -889,6 +932,11 @@ class _ReviewCard extends ConsumerWidget {
           );
         }
     }
+  }
+
+  Future<bool> _isLiveSong(NavisDatabase database, String id) async {
+    final song = await database.libraryDao.getSongById(id);
+    return song != null && !song.isProvisional && song.serverDeletedAt == null;
   }
 
   Future<T?> _pickFromCandidates<T>(
@@ -963,62 +1011,74 @@ class _ReviewCard extends ConsumerWidget {
       return;
     }
 
-    // Revalidation at apply time (plan E8): the entry must still be pending
-    // and the replacement must still exist in the current catalog.
-    final stillPending = await (database.select(
-      database.libraryRecoveryReviewTable,
-    )..where((table) => table.id.equals(entry.id))).getSingleOrNull();
-    if (stillPending == null || stillPending.disposition != 'pending') {
-      if (context.mounted) {
-        showAppNotice(
-          context,
-          message: l10n.unavailableReviewAlreadyResolved,
-          level: AppNoticeLevel.info,
-        );
-      }
-      return;
-    }
-    final replacementExists = switch (entry.entityType) {
-      'album' => await database.libraryDao.getAlbumById(newId) != null,
-      'artist' => await database.libraryDao.getArtistById(newId) != null,
-      _ => await database.libraryDao.getSongById(newId) != null,
-    };
-    if (!replacementExists) {
-      if (context.mounted) {
-        showAppNotice(
-          context,
-          message: l10n.unavailableReviewStaleSelection,
-          level: AppNoticeLevel.error,
-        );
-      }
-      return;
-    }
-
+    // Revalidation at apply time (plan E8), in one transaction with the
+    // change so that no sync slips in between: the entry must still be
+    // pending, the replacement live and the old item gone.
+    final deferredFiles = <String>[];
     try {
-      switch (entry.entityType) {
-        case 'album':
-          await database.songIdentityDao.remapAlbumIdentity(
-            oldAlbumId: entry.oldId,
-            canonicalAlbumId: newId,
-            matchReason: 'manualReview',
-          );
-        case 'artist':
-          await database.songIdentityDao.remapArtistIdentity(
-            oldArtistId: entry.oldId,
-            canonicalArtistId: newId,
-            matchReason: 'manualReview',
-          );
-        default:
-          await database.songIdentityDao.remapSongIdentity(
-            oldSongId: entry.oldId,
-            canonicalSongId: newId,
-            matchReason: 'manualReview',
-          );
+      final problem = await database.transaction(() async {
+        final current = await (database.select(
+          database.libraryRecoveryReviewTable,
+        )..where((table) => table.id.equals(entry.id))).getSingleOrNull();
+        if (current == null || current.disposition != 'pending') {
+          return (l10n.unavailableReviewAlreadyResolved, AppNoticeLevel.info);
+        }
+        final library = database.libraryDao;
+        final identities = database.songIdentityDao;
+        const stale = AppNoticeLevel.error;
+        switch (entry.entityType) {
+          case 'album':
+            final old = await library.getAlbumById(entry.oldId);
+            if ((await library.getAlbumById(newId))?.isProvisional != false ||
+                _parentMayBeThere(
+                  old?.isProvisional,
+                  old?.catalogAvailability,
+                )) {
+              return (l10n.unavailableReviewStaleSelection, stale);
+            }
+            await identities.remapAlbumIdentity(
+              oldAlbumId: entry.oldId,
+              canonicalAlbumId: newId,
+              matchReason: 'manualReview',
+            );
+          case 'artist':
+            final old = await library.getArtistById(entry.oldId);
+            if ((await library.getArtistById(newId))?.isProvisional != false ||
+                _parentMayBeThere(
+                  old?.isProvisional,
+                  old?.catalogAvailability,
+                )) {
+              return (l10n.unavailableReviewStaleSelection, stale);
+            }
+            await identities.remapArtistIdentity(
+              oldArtistId: entry.oldId,
+              canonicalArtistId: newId,
+              matchReason: 'manualReview',
+            );
+          default:
+            // A song the server may have is never moved away: older builds
+            // listed some.
+            if (!await _isLiveSong(database, newId) ||
+                _mayBeThere(await library.getSongById(entry.oldId))) {
+              return (l10n.unavailableReviewStaleSelection, stale);
+            }
+            await identities.remapSongIdentity(
+              oldSongId: entry.oldId,
+              canonicalSongId: newId,
+              matchReason: 'manualReview',
+              deferredFileDeletions: deferredFiles,
+            );
+        }
+        await database.librarySyncDao.setRecoveryReviewDisposition(
+          id: entry.id,
+          disposition: 'relinked',
+        );
+        return null;
+      });
+      await database.libraryDao.cleanupRemovedCacheFiles(deferredFiles);
+      if (problem case (final message, final level) when context.mounted) {
+        showAppNotice(context, message: message, level: level);
       }
-      await database.librarySyncDao.setRecoveryReviewDisposition(
-        id: entry.id,
-        disposition: 'relinked',
-      );
     } on Object catch (error) {
       AppLogger.warning('Manual relink failed for ${entry.oldId}: $error');
       if (context.mounted) {

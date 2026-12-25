@@ -205,6 +205,9 @@ Once the DHU is running, use these commands in the DHU terminal:
 ### Browse Tree — Root Level
 
 - [ ] All 4 root items display: Liked, Recent, Playlists, Library
+- [ ] After reordering or hiding in Settings > Interface > Android Auto, the
+  root and rows follow. Some cars read the root only once: reconnect the phone
+  if it has not changed
 - [ ] Root items respond to touch within 1 second
 - [ ] Each root item has appropriate text
 

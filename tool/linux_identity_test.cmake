@@ -1,0 +1,143 @@
+# Runs the real Linux identity and icon/desktop blocks of linux/CMakeLists.txt
+# in a fixture project, once per suffix. Offline; run with `cmake -P`.
+cmake_minimum_required(VERSION 3.18)
+get_filename_component(repo "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+file(READ "${repo}/linux/CMakeLists.txt" contents)
+string(FIND "${contents}" "# === Identity ===" id_start)
+string(FIND "${contents}" "# === End identity ===" id_end)
+string(FIND "${contents}" "# === App icons and desktop file ===" ic_start)
+if(id_start LESS 0 OR id_end LESS id_start OR ic_start LESS 0)
+  message(FATAL_ERROR "Identity or icon block markers not found in linux/CMakeLists.txt")
+endif()
+math(EXPR id_len "${id_end} - ${id_start}")
+string(SUBSTRING "${contents}" ${id_start} ${id_len} identity_block)
+string(SUBSTRING "${contents}" ${ic_start} -1 icon_block)
+
+set(work "${CMAKE_CURRENT_BINARY_DIR}/linux-identity-fixture")
+file(REMOVE_RECURSE "${work}")
+file(MAKE_DIRECTORY "${work}/source")
+file(WRITE "${work}/source/CMakeLists.txt" "cmake_minimum_required(VERSION 3.18)
+project(fixture NONE)
+set(PROJECT_SOURCE_DIR \"${repo}/linux\")
+${identity_block}
+foreach(v APPLICATION_ID NAVIS_APP_NAME NAVIS_ICON_NAME)
+  message(STATUS \"IDENTITY:\${v}=\${\${v}}\")
+endforeach()
+set(INSTALL_BUNDLE_DATA_DIR \"\${CMAKE_INSTALL_PREFIX}/data\")
+${icon_block}
+")
+
+# Configure with the given env; returns the identity values and installs into <work>/installed.
+function(run_case suffix name)
+  file(REMOVE_RECURSE "${work}/build" "${work}/installed")
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env
+      "NAVIS_APP_ID_SUFFIX=${suffix}" "NAVIS_APP_NAME=${name}"
+      "${CMAKE_COMMAND}" -S "${work}/source" -B "${work}/build"
+      "-DCMAKE_INSTALL_PREFIX=${work}/installed"
+    RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  set(case_result "${result}" PARENT_SCOPE)
+  set(case_error "${err}" PARENT_SCOPE)
+  foreach(v APPLICATION_ID NAVIS_APP_NAME NAVIS_ICON_NAME)
+    string(REGEX MATCH "IDENTITY:${v}=([^\n]*)" m "${out}")
+    set(case_${v} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+  endforeach()
+  if(result EQUAL 0)
+    execute_process(COMMAND "${CMAKE_COMMAND}" --install "${work}/build"
+      RESULT_VARIABLE install_result OUTPUT_QUIET ERROR_VARIABLE install_err)
+    if(NOT install_result EQUAL 0)
+      message(FATAL_ERROR "Install failed for '${suffix}': ${install_err}")
+    endif()
+  endif()
+endfunction()
+
+function(expect_equal what actual expected)
+  if(NOT "${actual}" STREQUAL "${expected}")
+    message(FATAL_ERROR "${what}: expected '${expected}', got '${actual}'")
+  endif()
+endfunction()
+
+set(data "${work}/installed/data")
+
+# Default: byte-for-byte the stable identity, even if a stray name leaks in.
+run_case("" "Navis Dev")
+expect_equal("default configure" "${case_result}" "0")
+expect_equal("default id" "${case_APPLICATION_ID}" "com.navis.app.navis")
+expect_equal("default name" "${case_NAVIS_APP_NAME}" "Navis")
+expect_equal("default icon" "${case_NAVIS_ICON_NAME}" "navis")
+file(READ "${repo}/linux/packaging/com.navis.app.navis.desktop" stock_desktop)
+file(READ "${data}/com.navis.app.navis.desktop" installed_desktop)
+expect_equal("default desktop file" "${installed_desktop}" "${stock_desktop}")
+if(NOT EXISTS "${data}/icons/hicolor/256x256/apps/navis.png")
+  message(FATAL_ERROR "default icon navis.png not installed")
+endif()
+
+# .dev: Navis Dev, renamed icons and a generated desktop file.
+run_case(".dev" "Navis Dev")
+expect_equal("dev configure" "${case_result}" "0")
+expect_equal("dev id" "${case_APPLICATION_ID}" "com.navis.app.navis.dev")
+expect_equal("dev name" "${case_NAVIS_APP_NAME}" "Navis Dev")
+expect_equal("dev icon" "${case_NAVIS_ICON_NAME}" "navis-dev")
+file(READ "${data}/com.navis.app.navis.dev.desktop" dev_desktop)
+foreach(line "Name=Navis Dev" "Icon=navis-dev" "Exec=navis-dev %U"
+    "StartupWMClass=com.navis.app.navis.dev")
+  string(FIND "${dev_desktop}" "\n${line}\n" at)
+  if(at LESS 0)
+    message(FATAL_ERROR "dev desktop file lacks '${line}':\n${dev_desktop}")
+  endif()
+endforeach()
+string(FIND "${dev_desktop}" "[Desktop Entry]" at)
+string(FIND "${dev_desktop}" "MimeType=audio/mpeg;" mime)
+if(NOT at EQUAL 0 OR mime LESS 0)
+  message(FATAL_ERROR "dev desktop file lost its header or MimeType:\n${dev_desktop}")
+endif()
+if(EXISTS "${data}/com.navis.app.navis.desktop")
+  message(FATAL_ERROR "dev bundle must not ship the stable desktop file")
+endif()
+file(GLOB_RECURSE stock_icons "${repo}/linux/packaging/icons/hicolor/*.png")
+file(GLOB_RECURSE dev_icons "${data}/icons/hicolor/*/apps/navis-dev.png")
+list(LENGTH stock_icons n_stock)
+list(LENGTH dev_icons n_dev)
+expect_equal("dev icon count" "${n_dev}" "${n_stock}")
+file(GLOB_RECURSE leaked_icons "${data}/icons/hicolor/*/apps/navis.png")
+if(leaked_icons)
+  message(FATAL_ERROR "dev bundle ships stable navis.png icons: ${leaked_icons}")
+endif()
+
+# The generated desktop file is what P2's installer copies: keep it valid.
+find_program(validator desktop-file-validate)
+if(validator)
+  run_case(".dev" "Navis Dev")
+  execute_process(COMMAND "${validator}" "${data}/com.navis.app.navis.dev.desktop"
+    RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "desktop-file-validate rejected the dev desktop file: ${out}")
+  endif()
+endif()
+
+# Unknown but valid suffix still works; name defaults to Navis.
+run_case(".beta_2" "")
+expect_equal("beta configure" "${case_result}" "0")
+expect_equal("beta id" "${case_APPLICATION_ID}" "com.navis.app.navis.beta_2")
+expect_equal("beta name" "${case_NAVIS_APP_NAME}" "Navis")
+expect_equal("beta icon" "${case_NAVIS_ICON_NAME}" "navis-beta_2")
+
+# Hostile or malformed suffixes and names fail at configure.
+foreach(bad ".Dev" "dev" ".dev/x" ".dev;rm" ".dev " "." ".1dev" "..dev")
+  run_case("${bad}" "Navis Dev")
+  if(case_result EQUAL 0)
+    message(FATAL_ERROR "suffix '${bad}' was accepted")
+  endif()
+  string(FIND "${case_error}" "NAVIS_APP_ID_SUFFIX" at)
+  if(at LESS 0)
+    message(FATAL_ERROR "suffix '${bad}' failed without naming NAVIS_APP_ID_SUFFIX: ${case_error}")
+  endif()
+endforeach()
+foreach(bad "Navis \"Dev" "Navis\\Dev" "Navis;Dev" "Navis\nDev")
+  run_case(".dev" "${bad}")
+  if(case_result EQUAL 0)
+    message(FATAL_ERROR "app name '${bad}' was accepted")
+  endif()
+endforeach()
+
+file(REMOVE_RECURSE "${work}")
+message(STATUS "Linux identity: default, .dev, custom suffix and malformed input checks passed")

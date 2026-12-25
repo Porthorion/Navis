@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 
 /// A circular disc carrying one icon: the leading mark of every notice
-/// surface (notice tile, transient notice, offline banner, empty state).
+/// surface (notice tile, transient notice, empty state).
 ///
 /// Without [fill] and [ink] it takes the colour style's tonal control roles,
 /// so it follows the accent and Controls (Accent | White) settings; callers

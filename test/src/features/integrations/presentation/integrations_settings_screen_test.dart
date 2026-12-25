@@ -235,6 +235,30 @@ void main() {
     expect((await h.row()).scrobbleEnabled, isTrue);
   });
 
+  testWidgets('Same Vibes From Search sits under the source and is on', (
+    tester,
+  ) async {
+    final h = await pumpIntegrations(tester);
+    final toggle = find.byKey(
+      const ValueKey<String>('integrations-same-vibes-from-search'),
+    );
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(
+      tester.getTopLeft(toggle).dy,
+      greaterThan(tester.getTopLeft(find.text('Instant Mix')).dy),
+    );
+    expect(
+      tester.getTopLeft(toggle).dy,
+      lessThan(tester.getTopLeft(row(IntegrationService.updates)).dy),
+    );
+    await h.tap(toggle);
+    expect(
+      sameVibesFromSearchEnabled((await h.row()).disabledIntegrations),
+      isFalse,
+    );
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+  });
+
   group('Instant Mix source', () {
     final mixRow = find.byKey(const ValueKey<String>('integrations-mix-mode'));
     Finder option(PreferredMixMode mode) =>

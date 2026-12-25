@@ -21,6 +21,7 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 import '../../../helpers/test_database.dart';
 
@@ -71,8 +72,72 @@ class _Artwork extends PermanentArtworkStore {
   }
 }
 
+class _Folders extends PathProviderPlatform {
+  new(this.support);
+
+  final Directory support;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => support.path;
+
+  @override
+  Future<String?> getApplicationDocumentsPath() async => support.path;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('the readopt gate follows the database the service was built over, '
+      'not the real profile', () async {
+    final root = await Directory.systemTemp.createTemp('navis-readopt-path-');
+    final profile = Directory(p.join(root.path, 'profile'))..createSync();
+    final previous = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _Folders(profile);
+    // The real profile is mid-repair; the clone database next to it is not.
+    File(p.join(profile.path, 'navis.sqlite.sqlite.readopt'))
+        .writeAsStringSync('');
+    final stray =
+        File(p.join(profile.path, 'audio', 'permanent', 'Artist', 'Song.mp3'))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([1]);
+    final db = NavisDatabase.atPath(p.join(root.path, 'clone.sqlite'));
+    final container = ProviderContainer(
+      overrides: [
+        navisDatabaseProvider.overrideWithValue(db),
+        permanentArtworkStoreProvider.overrideWithValue(_Artwork(root)),
+        librarySyncControllerProvider.overrideWith(_Sync.new),
+        networkTypeProvider.overrideWith((ref) => ref.watch(_network)),
+        subsonicApiProvider.overrideWithValue(_Api()),
+        useLrclibProvider.overrideWithValue(false),
+        customDownloadFolderEnabledProvider.overrideWithValue(false),
+        appSettingsProvider.overrideWith(
+          (ref) => Stream.value(const AppSettingsModel.defaults()),
+        ),
+        playerStateProvider.overrideWithValue(const PlaybackSnapshot.idle()),
+        externalDioFactoryProvider.overrideWithValue(
+          (service, {options}) => _TrackingDio(options),
+        ),
+      ],
+    );
+    final subscription = container.listen(downloadServiceProvider, (_, _) {});
+    final service = subscription.read();
+    addTearDown(() async {
+      await service.stopAndWait();
+      subscription.close();
+      container.dispose();
+      await service.dispose();
+      await db.close();
+      PathProviderPlatform.instance = previous;
+      await root.delete(recursive: true);
+    });
+
+    await service.start();
+    for (var i = 0; i < 50 && stray.existsSync(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+
+    expect(stray.existsSync(), isFalse);
+  }, skip: !sqliteAvailable);
 
   for (final trigger in [
     'launch',

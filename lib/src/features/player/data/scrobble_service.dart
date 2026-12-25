@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/scrobble_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -99,7 +100,6 @@ class DriftScrobbleService implements ScrobbleService {
     required this._readReachable,
     DateTime Function()? now,
     this.nowPlayingRetention = const Duration(hours: 2),
-    this.submissionRetention = const Duration(days: 7),
     this.baseRetryDelay = const Duration(seconds: 15),
     this.maxRetryDelay = const Duration(minutes: 30),
     this.dispatchInterval = const Duration(seconds: 30),
@@ -120,7 +120,6 @@ class DriftScrobbleService implements ScrobbleService {
   final DateTime Function() _now;
 
   final Duration nowPlayingRetention;
-  final Duration submissionRetention;
   final Duration baseRetryDelay;
   final Duration maxRetryDelay;
   final Duration dispatchInterval;
@@ -152,7 +151,6 @@ class DriftScrobbleService implements ScrobbleService {
       submission: false,
       sessionKey: sessionKey,
       track: track,
-      retention: nowPlayingRetention,
     );
   }
 
@@ -167,7 +165,6 @@ class DriftScrobbleService implements ScrobbleService {
       submission: true,
       sessionKey: sessionKey,
       track: track,
-      retention: submissionRetention,
     );
   }
 
@@ -176,7 +173,6 @@ class DriftScrobbleService implements ScrobbleService {
     required bool submission,
     required String sessionKey,
     required ScrobbleTrackPayload? track,
-    required Duration retention,
   }) async {
     final providers = await _activeProviders();
     if (providers.isEmpty) {
@@ -195,7 +191,8 @@ class DriftScrobbleService implements ScrobbleService {
         durationSeconds: track?.duration?.inSeconds,
         createdAt: now,
         nextAttemptAt: now,
-        expiresAt: now.add(retention),
+        // Read for now-playing rows only: plays never expire.
+        expiresAt: now.add(nowPlayingRetention),
       );
     }
     _ensureDispatchTimer();
@@ -229,6 +226,36 @@ class DriftScrobbleService implements ScrobbleService {
   /// adding scrobbles to the retry whitelist, means raising it too.
   static const Duration claimDuration = Duration(minutes: 2);
 
+  /// A play the service keeps refusing (the song is gone, no permission) ends
+  /// after this many refusals, a day of them at the retry cap, and this age.
+  /// No other failure ends a play.
+  static const int refusalLimit = 48;
+  static const Duration refusalMinAge = Duration(days: 7);
+
+  /// Due rows of the providers that can take them now, one batch for each: a
+  /// long queue of one must not hold back the other.
+  Future<List<ScrobbleQueueTableData>> dueEntries({
+    bool submissionsOnly = false,
+  }) async {
+    final blockedUntil = _listenBrainzBlockedUntil;
+    final listenBrainz =
+        !(blockedUntil != null && _now().isBefore(blockedUntil)) &&
+        await _listenBrainzMayBeActive();
+    final held = {
+      if (!_readScrobbleEnabled()) ScrobbleProvider.subsonic,
+      if (!listenBrainz) ScrobbleProvider.listenBrainz,
+    };
+    return [
+      for (final provider in ScrobbleProvider.values)
+        if (!held.contains(provider))
+          ...await _dao.getDueEntries(
+            _now(),
+            provider: provider.id,
+            submissionsOnly: submissionsOnly,
+          ),
+    ];
+  }
+
   /// [shouldStop] is checked before each row. [submissionsOnly] leaves
   /// now-playing rows untouched (the background engine never sends stale ones).
   @override
@@ -241,10 +268,18 @@ class DriftScrobbleService implements ScrobbleService {
     }
     _isDispatching = true;
     try {
+      // Turned off: the waiting server plays go, like the ListenBrainz switch.
+      if (!_readScrobbleEnabled()) {
+        await _dao.clearProvider(ScrobbleProvider.subsonic.id);
+      }
       final hasAnyProvider =
           _readScrobbleEnabled() || await _listenBrainzMayBeActive();
       if (!hasAnyProvider) {
-        await _dao.clearAll();
+        // Unsent listens wait out a rejected token. The ListenBrainz switch
+        // and disconnect delete them where the user uses them.
+        await _dao.clearAll(
+          keepSubmissionsOf: ScrobbleProvider.listenBrainz.id,
+        );
         _stopDispatchTimer();
         return;
       }
@@ -255,12 +290,12 @@ class DriftScrobbleService implements ScrobbleService {
 
       final api = _readApiClient();
 
-      final now = _now();
-      await _dao.pruneExpired(now);
-      final events = await _dao.getDueEntries(
-        now,
-        submissionsOnly: submissionsOnly,
-      );
+      await _dao.pruneExpired(_now());
+      final events = await dueEntries(submissionsOnly: submissionsOnly);
+      // Providers that cannot take another row in this pass.
+      final stopped = <String>{};
+      // Asked at most once a pass, when the server refuses a play.
+      bool? serverAnswers;
 
       if (events.isNotEmpty) {
         AppLogger.debug('Scrobble flush: ${events.length} due event(s)');
@@ -276,6 +311,9 @@ class DriftScrobbleService implements ScrobbleService {
       for (final event in events) {
         if (shouldStop?.call() ?? false) {
           break;
+        }
+        if (stopped.contains(event.provider)) {
+          continue;
         }
         // Fresh clock per row: a long pass must not claim with a stale `now`
         // whose claim has already expired for another engine.
@@ -298,16 +336,54 @@ class DriftScrobbleService implements ScrobbleService {
           await release(event);
         } on ListenBrainzInvalidTokenException catch (_) {
           _onListenBrainzInvalidToken?.call();
-          await _dao.markDelivered(event.id);
+          stopped.add(ScrobbleProvider.listenBrainz.id);
+          if (event.submission) {
+            await release(event);
+          } else {
+            await _dao.markDelivered(event.id);
+          }
         } on _MalformedScrobbleMetadataException catch (_) {
           AppLogger.warning(
             'Dropping ${event.provider} scrobble with incomplete metadata.',
           );
           await _dao.markDelivered(event.id);
         } on Object catch (error) {
+          // Every further row would meet the same timeout or rejected login.
+          if (error is SubsonicConnectionException ||
+              error is SubsonicAuthException) {
+            stopped.add(ScrobbleProvider.subsonic.id);
+          }
+          if (error is ListenBrainzUnavailableException &&
+              error.statusCode != 400) {
+            stopped.add(ScrobbleProvider.listenBrainz.id);
+          }
           final attempts = event.attempts + 1;
           final nextAttemptAt = _now().add(_retryDelay(attempts));
-          if (!event.expiresAt.isAfter(nextAttemptAt)) {
+          if (!event.submission && !event.expiresAt.isAfter(nextAttemptAt)) {
+            await _dao.markDelivered(event.id);
+            continue;
+          }
+          // Counted apart from `attempts`, which transport failures raise too.
+          var refusal = _isRefusal(error);
+          // A proxy answers 404 while its server is down, so a refusal counts
+          // only when the server itself answers.
+          if (refusal &&
+              api != null &&
+              event.provider == ScrobbleProvider.subsonic.id) {
+            refusal = serverAnswers ??= await _answersPing(api);
+            if (!refusal) {
+              stopped.add(ScrobbleProvider.subsonic.id);
+            }
+          }
+          final refusals = _refusals(event.lastError) + (refusal ? 1 : 0);
+          if (event.submission &&
+              refusal &&
+              refusals >= refusalLimit &&
+              _now().difference(event.createdAt) >= refusalMinAge) {
+            AppLogger.warning(
+              'Dropping a ${event.provider} play refused $refusals times: '
+              '${_redactedError(error)}.',
+            );
             await _dao.markDelivered(event.id);
             continue;
           }
@@ -315,7 +391,9 @@ class DriftScrobbleService implements ScrobbleService {
             id: event.id,
             attempts: attempts,
             nextAttemptAt: nextAttemptAt,
-            lastError: _redactedError(error),
+            lastError: refusals > 0
+                ? 'refused:$refusals ${_redactedError(error)}'
+                : _redactedError(error),
           );
         }
       }
@@ -357,7 +435,7 @@ class DriftScrobbleService implements ScrobbleService {
         }
         final credentials = await _readListenBrainzCredentials();
         if (credentials == null) {
-          return true;
+          return false;
         }
         final track = _validatedExternalTrack(
           title: event.trackTitle,
@@ -396,11 +474,37 @@ class DriftScrobbleService implements ScrobbleService {
   }
 
   Duration _retryDelay(int attempts) {
-    final exponent = math.max(0, attempts - 1);
+    // Bounded: rows wait without limit, and 2^60 overflows to no delay.
+    final exponent = math.min(math.max(0, attempts - 1), 16);
     final base = baseRetryDelay.inSeconds * math.pow(2, exponent);
     final capped = math.min(base.toInt(), maxRetryDelay.inSeconds);
     return Duration(seconds: capped);
   }
+
+  Future<bool> _answersPing(SubsonicApiClient api) async {
+    try {
+      await api.ping();
+      return true;
+    } on SubsonicException {
+      return false;
+    }
+  }
+
+  /// The service was reached and said no to this row. Authentication (40-44,
+  /// 401, 403), timeouts, rate limits, other 5xx and transport errors are not
+  /// that.
+  bool _isRefusal(Object error) => switch (error) {
+    SubsonicApiException(:final code) => const {
+      0, 10, 20, 30, 50, 60, 70, // Subsonic
+      400, 404, 405, 410, 501, // HTTP
+    }.contains(code),
+    ListenBrainzUnavailableException(:final statusCode) => statusCode == 400,
+    _ => false,
+  };
+
+  int _refusals(String? lastError) => int.parse(
+    RegExp(r'^refused:(\d+)').firstMatch(lastError ?? '')?[1] ?? '0',
+  );
 
   ({String title, String artist}) _validatedExternalTrack({
     required String? title,

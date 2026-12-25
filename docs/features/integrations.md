@@ -23,8 +23,8 @@ Navis only talks to your server. Everything is on by default.
   server results are reordered (popularity breaks ties inside a text-match tier)
   and the best matched hits lead the screen as Top Results (a hero card and two rows: on All the hero and its own artist, album or top song, with a type filter the top three of that kind), never adding
   anything your library does not already return. Search waits at most 350 ms past
-  your server's answer; a later Deezer answer is ignored, so results never
-  reshuffle. Nothing is sent offline, while a Playlists or Radio filter is on,
+  your server's answer; a later Deezer answer is ignored, and results that
+  already showed keep their first artist, so they never flip. Nothing is sent offline, while a Playlists or Radio filter is on,
   or with the switch, Deezer or Online services off. A profile that already had
   Deezer or Online services off when this arrived starts with the switch off.
 - **Last.fm** — an optional Same Vibes source (chosen under **Instant Mix**
@@ -39,8 +39,12 @@ Navis only talks to your server. Everything is on by default.
   Same Vibes and Personal Radio fall back to Deezer or the server. Only a local
   development build with the `NAVIS_LASTFM_API_KEY` define bundles a key (and
   then hides the field; a rejected bundled key stays silent).
-- **ListenBrainz** — scrobbling, likes (sent as loved) and weekly playlists,
-  after its User Token validates.
+- **ListenBrainz** — scrobbling, likes (sent as loved), weekly playlists and
+  **Smart You Might Like** (Home's You Might Like ranked from the weekly
+  playlists; it needs Weekly Playlists on and otherwise reads "Needs a
+  ListenBrainz account with weekly playlists"; its remote picks ask Deezer,
+  so they also follow the Deezer switch and Show Remote Results), after its
+  User Token validates.
 - **LRCLIB** synced lyrics (server lyrics as fallback), **update checks**,
   **AutoEQ** headphone profiles, **internet radio** now-playing info and
   **artwork** your server links from other sites.
@@ -63,6 +67,22 @@ choosing Server Mix keeps the remembered source. `lastfm.sameVibes` and
 `deezer.sameVibes` are ordinary JSON-stored switches that only mean "Same
 Vibes may call this service"; they no longer switch the mode, so scripts that
 toggled `lastfm.sameVibes` to change modes must use the picker or the column.
+
+**Same Vibes From Search** (on by default, the row under the Instant Mix
+choice): a tap on a song in Search, its Top Result card or a quick-search row
+plays the song at once, then starts the mix above from it (`playSearchSong`).
+Albums, artists and playlists are unchanged, and so are voice search, Siri and
+Android Auto. No mix starts when another choice replaced the queue meanwhile,
+when you started a mix or radio yourself since the tap (also one already
+switched off again),
+offline, without a server client, or with Server Mix on a remote song that has
+no library copy. A start like this fails quietly: the song plays on alone, the
+mix is off and no notice shows; a mix started by hand still reports. It only
+appends: what was queued, removed or skipped to while the similar songs loaded
+stays as it is, an edit still running is not cancelled, and Repeat and Shuffle
+keep their setting. Storage:
+off is the reserved entry `sameVibes.fromSearch.off` in
+`disabled_integrations`; absent means on.
 
 **Same Vibes sources.** In Deezer mode a refill resolves the seed's artist
 (the server artist id, else the name; `DeezerArtistResolver`, cached 30 days)
@@ -104,6 +124,35 @@ storage; Drift stores only non-secret status flags. The scrobble queue stores
 resolved track metadata so ListenBrainz events can flush after reconnect even
 if the library row changes. A rejected ListenBrainz token disables it until the
 user validates a new one.
+
+Unsent plays, likes and ratings do not expire with age; only now-playing updates
+do (2 hours). One exception: a play that the service itself keeps refusing (a
+deleted song, no permission, HTTP 400) is dropped after 48 refusals once it is
+7 days old. Unreachable servers, rejected passwords or tokens, rate limits and
+5xx answers never count, and a music server's refusal counts only while it also
+answers a ping (a proxy answers 404 for a stopped server). An unreachable service
+or a rejected password is tried once per pass, and each provider has its own
+batch, so neither holds back the other.
+
+Turning server scrobbling off deletes the server plays still waiting. A rejected
+ListenBrainz token keeps the waiting listens and likes and the account name;
+they are sent once a token of the same account is validated. They are deleted
+when a token of another (or unknown) account is stored, on disconnect, at
+sign-out, and, listens only, when the ListenBrainz scrobbling switch is turned
+off. Switching the service or all online services off keeps them.
+
+A listen is submitted once the position passes half of the song or four
+minutes. The player checks this on position ticks, because mobile players send
+no event between a buffered song's start and the next song. A loop, a restart or
+a seek to the start opens a new listen, which counts again only after that much
+has really been heard. A song restored past its threshold is not sent again.
+The saved position is the only record of that: a submitted song sought back
+below half before a restart is sent again, and a song left past half without
+being submitted (sought there while paused) is not sent after it.
+
+iOS announces the next song with the previous song's position and corrects it a
+moment later, so a new listen ignores the position until the player stamps it
+again (at most three seconds).
 
 Scrobble delivery timing: queued submissions go out while the app runs, and on
 Android also from the background sync worker after a successful sync when the

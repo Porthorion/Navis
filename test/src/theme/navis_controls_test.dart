@@ -159,6 +159,7 @@ void main() {
     const accent = NavisColorStyleData(
       style: NavisColorStyle.pastel,
       dark: false,
+      controls: NavisControlColor.accent,
     );
     final white = accent.copyWith(controls: NavisControlColor.white);
     const whiteAdjustment = ColorAdjustment(controls: NavisControlColor.white);
@@ -182,7 +183,9 @@ void main() {
       corners: NavisCornerStyle.rounded,
       adjustment: adj,
     );
-    final base = resolve(ColorAdjustment.none);
+    final base = resolve(
+      const ColorAdjustment(controls: NavisControlColor.accent),
+    );
     final tinted = resolve(const ColorAdjustment(tint: 3));
     final whiteTheme = resolve(
       const ColorAdjustment(controls: NavisControlColor.white),

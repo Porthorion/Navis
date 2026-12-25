@@ -5,6 +5,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
+import 'package:navis/src/features/library/data/sync_lease_process.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/sync_run_contract.dart';
@@ -303,6 +304,39 @@ void main() {
     }
     expect((await workRow()).status, 'queued');
   }, skip: !sqliteAvailable);
+
+  group('a lease of another app process (#1593)', () {
+    Future<void> hold(String token) =>
+        database.librarySyncDao.acquireExecutionLease(
+          serverId: 1,
+          ownerToken: token,
+          ownerKind: 'foreground',
+          now: now,
+          ttl: const Duration(minutes: 10),
+        );
+
+    test('a sync runs at once when that process was killed', () async {
+      coordinator.leaseProcess = SyncLeaseProcess(
+        () async => '',
+        singleProcess: true,
+      );
+      await hold('0:killed');
+      expect(
+        (await coordinator.requestSync(repair)).status,
+        LibrarySyncStatus.succeeded,
+      );
+      expect(await database.librarySyncDao.getExecutionLease(1), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a sync waits while that process may still run', () async {
+      await hold('0:another-window');
+      expect((await coordinator.requestSync(repair)).planReason, 'leaseHeld');
+      expect(
+        (await database.librarySyncDao.getExecutionLease(1))?.ownerToken,
+        '0:another-window',
+      );
+    }, skip: !sqliteAvailable);
+  });
 
   test('the requeue never resets another owner running work', () async {
     faults

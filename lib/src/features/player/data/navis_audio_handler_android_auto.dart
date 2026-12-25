@@ -82,7 +82,19 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         }
         return await _loadAutoRows(allSongs, autoPlay: autoPlay);
       case AutoMediaRoot.resumeQueue:
-        await _restoreQueueFromDisk();
+        // A newer command than a queue still coming: that one is dropped, as
+        // Stop drops it. A listed queue is the one to resume, loading or not.
+        // Nothing listed (a station): dropped too, unless a Clear is owed.
+        if (autoPlay &&
+            _incoming != null &&
+            (_queueItems.isNotEmpty || !_clearOwed)) {
+          _userPlaybackIntent++;
+          _invalidatePendingStartupSelection();
+          _completeQueueLoad(_supersedeQueueWork());
+        }
+        if (!autoPlay || _radioStation != null || _queueItems.isEmpty) {
+          await _restoreQueueFromDisk();
+        }
         if (_queueItems.isEmpty) return false;
         if (autoPlay) {
           await play();
@@ -177,7 +189,10 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         final songs = await _playlistDao
             .watchPlaylistSongs(parsed.entityId!)
             .first;
-        return await _loadAutoRows(songs, autoPlay: autoPlay);
+        // A song that left the server must not stop the whole playlist.
+        final gone = await _goneSongIds(songs, repair: false);
+        final (left, _) = _withoutSongs(songs, gone, 0);
+        return await _loadAutoRows(left, autoPlay: autoPlay);
       case AutoMediaIdType.artist:
         final albums = await _libraryDao
             .watchAlbumsByArtist(parsed.entityId!)
@@ -371,8 +386,12 @@ extension _NavisAndroidAuto on NavisAudioHandler {
 
   void _broadcastAndroidAutoPlaybackError(String message) {
     AppLogger.warning('Android Auto playback request failed: $message');
+    final current = playbackState.value;
     playbackState.add(
-      navisAndroidAutoPlaybackErrorState(playbackState.value, message),
+      // Music still playing stays playing: the request failed, not playback.
+      _visiblePlaying
+          ? current.copyWith(errorCode: 1, errorMessage: message)
+          : navisAndroidAutoPlaybackErrorState(current, message),
     );
   }
 

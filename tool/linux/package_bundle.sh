@@ -4,7 +4,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 mode="${1:?bundle|deb|rpm|all}"; version="${2:?vX.Y.Z}"; prefix="${3:-navis}"
 [[ "${mode}" =~ ^(bundle|deb|rpm|all)$ && "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "${prefix}" =~ ^navis(-dev)?$ ]] || exit 1
-bundle="${repo}/build/linux/x64/release/bundle"
+bundle="${NAVIS_LINUX_BUNDLE_DIR:-${repo}/build/linux/x64/release/bundle}"
 [[ -x "${bundle}/navis" && -f "${bundle}/lib/libapp.so" && -f "${bundle}/lib/libmpv.so.2" ]] || { echo 'Incomplete release bundle' >&2; exit 1; }
 mkdir -p "${bundle}/data/licenses"
 rm -f "${bundle}/data/licenses/LicenseRef-Navis.txt"
@@ -17,6 +17,10 @@ done < <(find "${bundle}" -type f -print0)
 max_glibc="$(objdump -T "${bundle}/navis" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -Vu | tail -1)"
 [[ -n "${max_glibc}" && "$(printf '%s\n' "${max_glibc}" 2.35 | sort -V | tail -1)" == 2.35 ]] || { echo "Unsupported GLIBC baseline: ${max_glibc}" >&2; exit 1; }
 echo "navis maximum GLIBC: ${max_glibc}"
+# The updater and linux/install.sh replace exactly these three entries, and use the
+# list to tell the bundle's files in lib and data from files the user put there.
+[[ "$(cd "${bundle}" && LC_ALL=C ls -A | tr '\n' ' ')" == 'data lib navis ' ]] || { echo 'Bundle root must hold only navis, lib and data' >&2; exit 1; }
+(cd "${bundle}" && find navis lib data ! -type d -print0 > data/.navis-files)
 if [[ "${mode}" == bundle || "${mode}" == all ]]; then
   tar -czf "${repo}/${prefix}-${version}-linux.tar.gz" -C "${bundle}" .
 fi

@@ -47,11 +47,11 @@ void main() {
 
     test('every page selects itself, shortcuts selects Desktop', () {
       for (final page in SettingsPage.values) {
-        expect(
-          at(page.location),
-          page == SettingsPage.shortcuts ? SettingsPage.desktop : page,
-          reason: page.name,
-        );
+        expect(at(page.location), switch (page) {
+          SettingsPage.shortcuts => SettingsPage.desktop,
+          SettingsPage.androidAuto => SettingsPage.interface,
+          _ => page,
+        }, reason: page.name);
       }
     });
 

@@ -79,8 +79,11 @@ class ExpandablePlayerSheet extends StatefulWidget {
     this.innerDrag,
     this.dragEnabled = true,
     this.bottomInset = 0,
+    this.bottomInsetGiven,
     this.collapsedInsets = EdgeInsets.zero,
     this.collapsedRadius = 0,
+    this.collapsedBelow = 0,
+    this.collapsedCard,
     super.key,
   });
 
@@ -107,13 +110,30 @@ class ExpandablePlayerSheet extends StatefulWidget {
   /// the sheet is allowed to cover when expanded.
   final double bottomInset;
 
+  /// 0..1: the share of [bottomInset] the collapsed player gives up (Hide on
+  /// Scroll drops it to the gesture floor where the bar was). Only repositions
+  /// the player: the sheet's own size and the page never change.
+  final Animation<double>? bottomInsetGiven;
+
   /// Where the collapsed card floats: the panel is painted through a window
-  /// of this left/top/right inset and [collapsedRadius] corners, so it grows
-  /// out of the card. Both ease to nothing over [edgeFade], and the panel is
-  /// not clipped at all once Now Playing is open. Paint only: the layout is
-  /// unchanged. The bottom inset is ignored, the panel runs below the screen.
+  /// of these insets and [collapsedRadius] corners, so it grows out of the
+  /// collapsed object and closes back into it. All ease to nothing over
+  /// [edgeFade], and the panel is not clipped at all once Now Playing is open.
+  /// The bottom inset is the gap under the card inside [miniPlayer] (ignored
+  /// with [collapsedBelow]). The window only clips paint: the panel's
+  /// layout is unchanged and its whole box still takes hits. With zero insets the window stays the whole sheet.
   final EdgeInsets collapsedInsets;
   final double collapsedRadius;
+
+  /// Height of the collapsed object's part under the mini player, inside
+  /// [bottomInset] (the merged nav row); 0 when the mini player is the whole
+  /// object. The window then ends on that part's bottom edge.
+  final double collapsedBelow;
+
+  /// The collapsed object's surface where the page paints it under the sheet:
+  /// drawn over the panel in its window and faded with the mini player, so the
+  /// object is already whole when the panel goes. No hits or semantics.
+  final Widget? collapsedCard;
 
   /// Share of the travel over which the mini player rides the panel edge and
   /// fades. The shell eases the bottom navigation bar over the same range.
@@ -479,7 +499,10 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
         delegate: _SheetLayout(
           progress: _controller,
           bottomInset: widget.bottomInset,
+          bottomInsetGiven: widget.bottomInsetGiven,
           geometry: _geometry,
+          insets: widget.collapsedInsets,
+          below: widget.collapsedBelow,
         ),
         children: <Widget>[
           // ── Full player (rises from the mini player's top edge) ───────
@@ -491,13 +514,10 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
             id: _SheetSlot.panel,
             child: AnimatedBuilder(
               animation: _controller,
-              child: _dragSurface(
-                behavior: HitTestBehavior.opaque,
-                child: RepaintBoundary(
-                  child: _SheetProgressScope(
-                    progress: _controller,
-                    child: widget.fullPlayer,
-                  ),
+              child: RepaintBoundary(
+                child: _SheetProgressScope(
+                  progress: _controller,
+                  child: widget.fullPlayer,
                 ),
               ),
               builder: (context, panel) {
@@ -506,10 +526,10 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
                   0.0,
                   1.0,
                 );
-                final insets = widget.collapsedInsets * (1 - open);
                 final radius = widget.collapsedRadius * (1 - open);
                 final clipped =
-                    open < 1 && (insets != EdgeInsets.zero || radius > 0);
+                    open < 1 &&
+                    (widget.collapsedInsets != EdgeInsets.zero || radius > 0);
                 // One stable clip, never inserted or removed: that would
                 // remount the pre-built Now Playing screen.
                 return Offstage(
@@ -520,10 +540,22 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
                     // player; Offstage alone leaves it focusable.
                     child: ExcludeFocus(
                       excluding: progress == 0,
-                      child: ClipRRect(
-                        clipper: _PanelWindow(insets, radius),
-                        clipBehavior: clipped ? Clip.antiAlias : Clip.none,
-                        child: panel,
+                      // Outside the clip: the panel's whole box keeps taking
+                      // taps and drags, over the bar it has not left yet.
+                      child: _dragSurface(
+                        behavior: HitTestBehavior.opaque,
+                        child: ClipRRect(
+                          clipper: _PanelWindow(
+                            _geometry,
+                            radius,
+                            Listenable.merge(<Listenable?>[
+                              _controller,
+                              widget.bottomInsetGiven,
+                            ]),
+                          ),
+                          clipBehavior: clipped ? Clip.antiAlias : Clip.none,
+                          child: panel,
+                        ),
                       ),
                     ),
                   ),
@@ -531,6 +563,21 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
               },
             ),
           ),
+          if (widget.collapsedCard case final card?)
+            LayoutId(
+              id: _SheetSlot.card,
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: AnimatedBuilder(
+                    animation: _controller,
+                    child: card,
+                    builder: (context, card) => _progress == 0
+                        ? const SizedBox.shrink()
+                        : Opacity(opacity: _miniOpacity, child: card),
+                  ),
+                ),
+              ),
+            ),
           // ── Mini player (rides the panel edge, fades out) ─────────────
           // Painted above the panel, positioned on its top edge by
           // [_SheetLayout]. Only reachable while it is visible, so it cannot
@@ -556,7 +603,7 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
   }
 }
 
-enum _SheetSlot { panel, mini }
+enum _SheetSlot { panel, card, mini }
 
 class _SheetProgressScope extends InheritedWidget {
   const new({required this.progress, required super.child});
@@ -570,20 +617,19 @@ class _SheetProgressScope extends InheritedWidget {
 
 /// The panel's visible window while it grows out of the collapsed card.
 class _PanelWindow extends CustomClipper<RRect> {
-  const new(this.insets, this.radius);
+  const new(this.geometry, this.radius, Listenable moves)
+    : super(reclip: moves);
 
-  final EdgeInsets insets;
+  final _SheetGeometry geometry;
   final double radius;
 
   @override
-  RRect getClip(Size size) => RRect.fromRectAndRadius(
-    insets.deflateRect(Offset.zero & size),
-    Radius.circular(radius),
-  );
+  RRect getClip(Size size) =>
+      RRect.fromRectAndRadius(geometry.window, Radius.circular(radius));
 
+  // The window lives in [geometry], which layout changes in place.
   @override
-  bool shouldReclip(_PanelWindow oldClipper) =>
-      oldClipper.insets != insets || oldClipper.radius != radius;
+  bool shouldReclip(_PanelWindow oldClipper) => true;
 }
 
 /// Where the sheet's collapsed edge is, measured by [_SheetLayout] so the drag
@@ -591,24 +637,37 @@ class _PanelWindow extends CustomClipper<RRect> {
 class _SheetGeometry {
   /// Distance from the sheet's top to the mini player's top.
   double collapsedTop = 0;
+
+  /// The panel's visible window, in the panel's own coordinates.
+  Rect window = Rect.zero;
 }
 
 /// Places the mini player above [bottomInset] and slides the full player from
 /// the mini player's top edge to the sheet's top, with the mini player riding
 /// on the panel's top edge. Relayouts on every
-/// animation tick, but only repositions the panel: its constraints never
-/// change, so nothing inside the panel or the page behind the sheet is laid
-/// out again.
+/// animation tick, but only repositions the panel (and sizes the collapsed
+/// card to the panel's window): the panel's constraints never change, so
+/// nothing inside it or the page behind the sheet is laid out again.
 class _SheetLayout extends MultiChildLayoutDelegate {
   new({
     required this.progress,
     required this.bottomInset,
+    required this.bottomInsetGiven,
     required this.geometry,
-  }) : super(relayout: progress);
+    required this.insets,
+    required this.below,
+  }) : super(
+         relayout: bottomInsetGiven == null
+             ? progress
+             : Listenable.merge(<Listenable>[progress, bottomInsetGiven]),
+       );
 
   final Animation<double> progress;
   final double bottomInset;
+  final Animation<double>? bottomInsetGiven;
   final _SheetGeometry geometry;
+  final EdgeInsets insets;
+  final double below;
 
   @override
   void performLayout(Size size) {
@@ -622,18 +681,46 @@ class _SheetLayout extends MultiChildLayoutDelegate {
     );
     final miniTop = math.max<double>(
       0,
-      size.height - bottomInset - mini.height,
+      size.height -
+          bottomInset * (1 - (bottomInsetGiven?.value ?? 0)) -
+          mini.height,
     );
 
     layoutChild(_SheetSlot.panel, BoxConstraints.tight(size));
     geometry.collapsedTop = miniTop;
     final edge = Offset(0, miniTop * (1 - progress.value));
     positionChild(_SheetSlot.panel, edge);
+    geometry.window = _window(size, miniTop, mini.height, edge.dy);
+    if (hasChild(_SheetSlot.card)) {
+      layoutChild(_SheetSlot.card, BoxConstraints.tight(geometry.window.size));
+      positionChild(_SheetSlot.card, edge + geometry.window.topLeft);
+    }
     positionChild(_SheetSlot.mini, edge);
+  }
+
+  /// The whole sheet once [ExpandablePlayerSheet.edgeFade] of the travel is
+  /// done, closing to the collapsed object (which ends `gap` above the sheet's
+  /// bottom) as the panel lands.
+  Rect _window(Size size, double miniTop, double miniHeight, double panelTop) {
+    if (insets == EdgeInsets.zero) return Offset.zero & size;
+    final closed =
+        1 - (progress.value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0);
+    final gap = below > 0
+        ? bottomInset - below
+        : size.height - miniTop - miniHeight + insets.bottom;
+    return Rect.fromLTRB(
+      insets.left * closed,
+      insets.top * closed,
+      size.width - insets.right * closed,
+      math.max(insets.top * closed, size.height - gap * closed - panelTop),
+    );
   }
 
   @override
   bool shouldRelayout(_SheetLayout oldDelegate) =>
+      oldDelegate.insets != insets ||
+      oldDelegate.below != below ||
       oldDelegate.progress != progress ||
-      oldDelegate.bottomInset != bottomInset;
+      oldDelegate.bottomInset != bottomInset ||
+      oldDelegate.bottomInsetGiven != bottomInsetGiven;
 }

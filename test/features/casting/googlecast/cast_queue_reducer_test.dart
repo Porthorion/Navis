@@ -8,13 +8,11 @@ import 'package:navis/src/features/player/data/remote_transport.dart';
 // `_statusRequestedFor` (a load always mints a new session id).
 const _nonce = 'nonce-1';
 
-CastQueueEntry _entry(int token, {int? itemId, bool rendered = false}) =>
-    CastQueueEntry(
-      token: token,
-      contentId: 'http://lan/t$token',
-      itemId: itemId,
-      rendered: rendered,
-    );
+CastQueueEntry _entry(int token, {int? itemId}) => CastQueueEntry(
+  token: token,
+  contentId: 'http://lan/t$token',
+  itemId: itemId,
+);
 
 /// An item of ours as the receiver echoes it; [strip] drops `customData`.
 CastQueueItemInfo _item(int itemId, int token, {bool strip = false}) =>
@@ -355,7 +353,7 @@ void main() {
       final r = _loaded();
       expect(
         _shown(r.onError(const CastError(type: 'LOAD_FAILED', itemId: 10))),
-        ['failed'],
+        ['refused:1:refused'],
       );
     });
 
@@ -363,7 +361,7 @@ void main() {
       final r = _loaded(ack: false);
       expect(
         _shown(r.onError(const CastError(type: 'LOAD_FAILED', requestId: 1))),
-        ['failed'],
+        ['refused:1:refused'],
       );
     });
 
@@ -683,7 +681,7 @@ void main() {
             const CastError(type: 'LOAD_FAILED', requestId: 9, itemId: 30),
           ),
         ),
-        ['failed'],
+        ['refused:5:refused'],
       );
     });
 
@@ -955,7 +953,7 @@ void main() {
             const CastError(type: 'LOAD_FAILED', requestId: 7, itemId: 10),
           ),
         ),
-        ['failed'],
+        ['refused:1:refused'],
       );
     });
 
@@ -981,7 +979,7 @@ void main() {
       );
       expect(_shown(r.onStatus(_status('IDLE', current: 11, idle: 'ERROR'))), [
         'advanced:2',
-        'failed',
+        'refused:2:refused',
       ]);
     });
 
@@ -1249,7 +1247,7 @@ void main() {
       );
     });
 
-    test('of our load naming the current item still fails', () {
+    test('of our load naming the current item refuses it', () {
       final r = _loaded();
       expect(
         _shown(
@@ -1257,7 +1255,7 @@ void main() {
             const CastError(type: 'LOAD_FAILED', requestId: 1, itemId: 10),
           ),
         ),
-        ['failed'],
+        ['refused:1:refused'],
       );
     });
   });
@@ -1294,13 +1292,13 @@ void main() {
               const CastError(type: 'LOAD_FAILED', requestId: 4, itemId: 77),
             ),
           ),
-          ['failed'],
+          ['refused:1:refused'],
         );
         final s = CastQueueReducer(nonce: _nonce)
           ..loaded(_entry(1), _entry(2), requestId: 4);
         expect(
           _shown(s.onError(const CastError(type: 'LOAD_FAILED', requestId: 4))),
-          ['failed'],
+          ['refused:1:refused'],
         );
       },
     );
@@ -1474,12 +1472,12 @@ void main() {
     });
   });
   group('refusal and started (B2)', () {
-    CastQueueReducer loadedRendered() =>
+    CastQueueReducer loadedTwo() =>
         CastQueueReducer(nonce: _nonce)
-          ..loaded(_entry(1, rendered: true), _entry(2), requestId: 1);
+          ..loaded(_entry(1), _entry(2), requestId: 1);
 
-    test('LOAD_FAILED of a rendered load: one refusal, never terminal', () {
-      final r = loadedRendered();
+    test('LOAD_FAILED of an unplayed load: one refusal, never terminal', () {
+      final r = loadedTwo();
       const failed = CastError(type: 'LOAD_FAILED', requestId: 1);
       expect(_shownAll(r.onError(failed)), ['refused:1:refused']);
       expect(r.onError(failed), isEmpty, reason: 'once per token');
@@ -1489,7 +1487,7 @@ void main() {
         _shownAll(r.onStatus(_ack(5, 10, 1, strip: true))),
         isNot(contains('failed')),
       );
-      r.loaded(_entry(3, rendered: true), null, requestId: 2);
+      r.loaded(_entry(3), null, requestId: 2);
       expect(
         _shownAll(
           r.onError(const CastError(type: 'LOAD_FAILED', requestId: 2)),
@@ -1499,9 +1497,9 @@ void main() {
     });
 
     test(
-      'IDLE ERROR of a rendered current item: refusal once, then talks on',
+      'IDLE ERROR of an unplayed current item: refusal once, then talks on',
       () {
-        final r = loadedRendered()
+        final r = loadedTwo()
           ..onStatus(_status('BUFFERING', current: 10, items: [_item(10, 1)]));
         expect(
           _shownAll(r.onStatus(_status('IDLE', current: 10, idle: 'ERROR'))),
@@ -1519,14 +1517,6 @@ void main() {
         );
       },
     );
-
-    test('a failing passthrough entry is still terminal', () {
-      final r = _loaded();
-      expect(
-        _shownAll(r.onStatus(_status('IDLE', current: 10, idle: 'ERROR'))),
-        ['failed'],
-      );
-    });
 
     test('RemoteStarted: once per token, reset by loaded()', () {
       final r = _loaded();

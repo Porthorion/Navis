@@ -18,6 +18,9 @@ apply_standard_settings(${BINARY_NAME})
 
 # Add preprocessor definitions for the application ID.
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
+# Window title and icon name; see the identity block in ../CMakeLists.txt.
+target_compile_definitions(${BINARY_NAME} PRIVATE
+  NAVIS_APP_NAME="${NAVIS_APP_NAME}" NAVIS_ICON_NAME="${NAVIS_ICON_NAME}")
 
 # Add dependency libraries. Add any application-specific dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)

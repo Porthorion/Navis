@@ -78,8 +78,7 @@ enum DesktopStageForm { sideBySide, sideBySideUpNext, threeColumns, backdrop }
 const double desktopStageUpNextWidth = 400;
 
 /// Picks the stage form from the stored [layout] name and the stage [width]
-/// (the stage body's, already minus sidebar and docked panel). Just the Music
-/// never reaches it: it renders through its own quiet branch.
+/// (the stage body's, already minus sidebar and docked panel).
 DesktopStageForm desktopStageForm({
   required String layout,
   required double width,
@@ -115,16 +114,13 @@ NowPlayingWideGeometry desktopStageThreeGeometry(Size body) {
 
 /// Backdrop and the stacked forms: [cover] is only the cap, the real cover is
 /// the height the controls leave (see the stack builders).
-NowPlayingWideGeometry desktopStageStackGeometry(
-  Size body, {
-  required bool minimal,
-}) {
+NowPlayingWideGeometry desktopStageStackGeometry(Size body) {
   final w = body.width;
   final column = math.max<double>(
     0,
-    math.min<double>(minimal ? 560 : (w < 1000 ? 480 : 520), w - 96),
+    math.min<double>(w < 1000 ? 480 : 520, w - 96),
   );
-  return (side: false, cover: minimal ? 760 : 640, column: column, gap: 20);
+  return (side: false, cover: 640, column: column, gap: 20);
 }
 
 /// The Classic rest cover exactly as `_desktopStageBody` places it for the

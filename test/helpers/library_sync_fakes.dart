@@ -1,13 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/utils/connectivity.dart';
+
+/// The installed library belongs to this app version, as on most launches.
+/// Automatic syncs wait for that answer, which reads the package version.
+final Override noCacheRenewal = cacheSystemUpgradeRequiredProvider
+    .overrideWithValue(false);
 
 class FakeSyncCredentialStore implements SecureCredentialStore {
   String? _password;
@@ -143,6 +150,9 @@ class FakeLibrarySyncApi implements LibrarySyncApi {
   final Map<String, Object> artistErrors = <String, Object>{};
   final Set<String> notFoundAlbumIds = <String>{};
   final Set<String> notFoundArtistIds = <String>{};
+  final Map<String, Song> songDetails = <String, Song>{};
+  final Map<String, Object> songErrors = <String, Object>{};
+  final Set<String> notFoundSongIds = <String>{};
   final Set<String> permanentTransientAlbumIds = <String>{};
   Object? getArtistsError;
   final Map<String, int> transientAlbumFailures = <String, int>{};
@@ -219,6 +229,19 @@ class FakeLibrarySyncApi implements LibrarySyncApi {
       throw StateError('Missing fake album for id: $id');
     }
     return album;
+  }
+
+  @override
+  Future<Song> getSong(String id) async {
+    calls.add('getSong:$id');
+    if (notFoundSongIds.contains(id)) {
+      throw const SubsonicNotFoundException(message: 'Song not found');
+    }
+    final error = songErrors[id];
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
+    final song = songDetails[id];
+    if (song == null) throw StateError('Missing fake song for id: $id');
+    return song;
   }
 
   @override
@@ -356,4 +379,28 @@ class FakeLibrarySyncApi implements LibrarySyncApi {
     }
     return SearchResult3(songs: bulkSongPages[offset] ?? const <Song>[]);
   }
+}
+
+/// The server names its last completed scan and Navis has already read that
+/// scan, so a check finds no new scan and stays an incremental one.
+Future<void> serveReconciledScan(
+  NavisDatabase database,
+  int serverId,
+  Iterable<FakeLibrarySyncApi> apis,
+) async {
+  final lastScan = DateTime.utc(2026, 1, 2);
+  for (final api in apis) {
+    api.scanStatus = ScanStatus(scanning: false, lastScan: lastScan);
+  }
+  final token = lastScan.toIso8601String();
+  await database.librarySyncDao.recordScanObservation(
+    serverId: serverId,
+    scanInProgress: false,
+    supported: true,
+    providerScanToken: token,
+  );
+  await database.librarySyncDao.markScanReconciled(
+    serverId: serverId,
+    token: token,
+  );
 }

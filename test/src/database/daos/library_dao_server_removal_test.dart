@@ -88,6 +88,27 @@ void main() {
     expect(audio.existsSync(), isFalse);
   }, skip: !sqliteAvailable);
 
+  test('a missing song rated 0 is not retained', () async {
+    await database.customStatement('UPDATE songs SET user_rating = 0');
+    final result = await database.libraryDao.retainOrRemoveServerSongs([
+      (await database.libraryDao.getSongById('song'))!,
+    ]);
+    expect(result.retainedUnavailableIds, isEmpty);
+    expect(await database.libraryDao.getSongById('song'), isNull);
+  }, skip: !sqliteAvailable);
+
+  test('a missing song with a queued rating removal is retained', () async {
+    await database.starSyncDao.setRating(
+      itemId: 'song',
+      itemType: 'song',
+      rating: 0,
+    );
+    final result = await database.libraryDao.retainOrRemoveServerSongs([
+      (await database.libraryDao.getSongById('song'))!,
+    ]);
+    expect(result.retainedUnavailableIds, ['song']);
+  }, skip: !sqliteAvailable);
+
   test('valid permanent download survives server removal', () async {
     await cache(CacheType.permanent);
     final result = await database.libraryDao.retainOrRemoveServerSongs([

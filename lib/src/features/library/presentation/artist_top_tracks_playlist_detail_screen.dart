@@ -10,6 +10,7 @@ import 'package:navis/src/features/library/presentation/artist_virtual_playlist_
 import 'package:navis/src/features/library/presentation/ranked_virtual_playlist_content.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class ArtistTopTracksPlaylistDetailScreen extends ConsumerWidget {
   const new({required this.artistId, super.key});
@@ -85,7 +86,10 @@ class ArtistTopTracksPlaylistDetailScreen extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: Text(appBarTitle)),
+      appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
+        title: Text(appBarTitle),
+      ),
       body: desktopMode
           ? DesktopFrame(
               layoutClass: resolveDesktopLayoutClass(

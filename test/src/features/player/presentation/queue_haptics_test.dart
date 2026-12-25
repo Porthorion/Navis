@@ -103,6 +103,8 @@ void main() {
     await _pump(tester);
     final handle = find.byIcon(Icons.drag_indicator_rounded).first;
     final gesture = await tester.startGesture(tester.getCenter(handle));
+    // The touch grip takes a short hold before it drags.
+    await tester.pump(const Duration(milliseconds: 200));
     await gesture.moveBy(const Offset(0, 30));
     await tester.pump();
     await gesture.moveBy(const Offset(0, 40));
@@ -160,6 +162,8 @@ void main() {
     );
     final handle = find.byIcon(Icons.drag_indicator_rounded).first;
     final drag = await tester.startGesture(tester.getCenter(handle));
+    // The touch grip takes a short hold before it drags.
+    await tester.pump(const Duration(milliseconds: 200));
     await drag.moveBy(const Offset(0, 30));
     await tester.pump();
     await drag.moveBy(const Offset(0, 40));

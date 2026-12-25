@@ -194,6 +194,15 @@ class LibraryCatalogDiffAnalyzer {
   static bool albumNeedsApply(
     LibrarySyncCandidateAlbumsTableData candidate,
     AlbumsTableData? existing,
+  ) =>
+      albumChangedBesidesRating(candidate, existing) ||
+      ratingDiffers(existing?.userRating, candidate.userRating);
+
+  /// Everything [albumNeedsApply] checks except the rating, which never
+  /// changes artwork and so must not bump cover revisions.
+  static bool albumChangedBesidesRating(
+    LibrarySyncCandidateAlbumsTableData candidate,
+    AlbumsTableData? existing,
   ) {
     return existing == null ||
         existing.isProvisional ||
@@ -218,10 +227,11 @@ class LibraryCatalogDiffAnalyzer {
     SongsTableData? existing,
   ) =>
       songChangedBesidesGenres(candidate, existing) ||
+      ratingDiffers(existing?.userRating, candidate.userRating) ||
       _genresDiffer(existing?.genres, candidate.genres);
 
-  /// Everything [songNeedsApply] checks except the genre tags. Tags never
-  /// change artwork, so a genre-only change must not bump cover revisions.
+  /// Everything [songNeedsApply] checks except the genre tags and the rating.
+  /// Neither changes artwork, so they alone must not bump cover revisions.
   static bool songChangedBesidesGenres(
     LibrarySyncCandidateSongsTableData candidate,
     SongsTableData? existing,
@@ -252,6 +262,11 @@ class LibraryCatalogDiffAnalyzer {
         existing.replayGainTrackPeak != candidate.replayGainTrackPeak ||
         existing.replayGainAlbumPeak != candidate.replayGainAlbumPeak;
   }
+
+  /// A missing server rating proves nothing (unrated songs carry none, and
+  /// some servers never send one). 0 and no stored rating both mean unrated.
+  static bool ratingDiffers(int? existing, int? candidate) =>
+      candidate != null && candidate != (existing ?? 0);
 
   /// Genre lists are equal when they hold the same names in any order, so a
   /// server that merely reorders tags is not a change but a retag is. A row

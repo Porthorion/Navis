@@ -1,16 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
-import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
-import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
@@ -25,10 +21,7 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// button, four without), centred on the body's axis with [phoneHalfSpan] from
 /// it to the outer slots' centres; a lone button is centred.
 /// [includeCast] false leaves the
-/// cast button to the top bar ([NowPlayingCastAction]). [quiet] (Just the
-/// Music) drops Like, centres the glyphs and, for a radio, shows only the
-/// Equalizer and cast buttons; with a [trailing] it ends the centred cluster
-/// (the desktop stage's inline volume).
+/// cast button to the top bar ([NowPlayingCastAction]).
 class NowPlayingActionRow extends StatelessWidget {
   const new({
     super.key,
@@ -41,9 +34,7 @@ class NowPlayingActionRow extends StatelessWidget {
     this.onSlotGrid = false,
     this.includeCast = true,
     this.trailing,
-    this.trailingCompact,
     this.denseTrailing = false,
-    this.quiet = false,
     this.phoneGrid = false,
     this.phoneHalfSpan,
   });
@@ -62,18 +53,12 @@ class NowPlayingActionRow extends StatelessWidget {
   /// content margin plus half a button.
   static const double phoneOuterInset = 48;
 
-  /// The desktop stage's volume. Not [quiet]: the actions sit at the start and
-  /// this takes the rest of the row (at least 164 wide), else its own
-  /// full-width row under them; [onSlotGrid] is ignored. [quiet]: it ends the
-  /// centred cluster, 32 after the last button, in a 156 x 44 box.
+  /// The desktop stage's volume: the actions sit at the start and this takes
+  /// the rest of the row (at least 164 wide), else its own full-width row
+  /// under them; [onSlotGrid] is ignored.
   final Widget? trailing;
 
-  /// [quiet] only: replaces [trailing] when the row has no room for it
-  /// (narrower than the buttons, a gap and the 156 px box), the icon-only
-  /// mute button. There is no volume popover to fall back to.
-  final Widget? trailingCompact;
-
-  /// [trailing] only (not [quiet]), for the narrow desktop Mini Player column:
+  /// [trailing] only, for the narrow desktop Mini Player column:
   /// 4 px between the buttons and 8 before the volume, which needs only 120
   /// (not 164); without even that the buttons take the slot grid across the
   /// full width, never bunched at the start, with the volume under them.
@@ -89,10 +74,6 @@ class NowPlayingActionRow extends StatelessWidget {
   final ValueSetter<BuildContext> onSettings;
   final bool onSlotGrid;
   final bool includeCast;
-
-  /// Just the Music: no Like (it sits beside the title), glyphs centred with a
-  /// fixed gap, never on the slot grid.
-  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -116,26 +97,6 @@ class NowPlayingActionRow extends StatelessWidget {
           )
         : null;
 
-    if (quiet && vm.isRadio) {
-      // Radio has no Settings sheet to hold the Equalizer, so it sits here,
-      // only while it would show (same two reads as EqualizerQuickButton).
-      return Consumer(
-        builder: (context, ref, _) {
-          final eq =
-              ref.watch(eqCapabilitiesProvider).supported &&
-              !ref.watch(castFeatureUnavailableProvider(CastFeature.eq));
-          const eqButton = EqualizerQuickButton(
-            key: ValueKey<String>('nowPlayingEqualizerButton'),
-          );
-          // Cast first, then the Equalizer (where Settings sits elsewhere).
-          if (phoneGrid) {
-            return _phoneGrid(<Widget>[?castButton, if (eq) eqButton]);
-          }
-          return _quietRow(context, <Widget>[?castButton, if (eq) eqButton]);
-        },
-      );
-    }
-
     final actionButtons = <Widget>[
       ?castButton,
       _NowPlayingActionButton(
@@ -151,7 +112,7 @@ class NowPlayingActionRow extends StatelessWidget {
             : l10n.nowPlayingQueue,
         onTap: onQueue,
       ),
-      if (!quiet || phoneGrid) NowPlayingLikeButton(vm: vm, onLike: onLike),
+      NowPlayingLikeButton(vm: vm, onLike: onLike),
       _NowPlayingActionButton(
         icon: Icon(
           showLyrics ? Icons.lyrics : Icons.lyrics_outlined,
@@ -178,7 +139,6 @@ class NowPlayingActionRow extends StatelessWidget {
     if (phoneGrid) {
       return _phoneGrid(actionButtons);
     }
-    if (quiet) return _quietRow(context, actionButtons);
 
     final trailing = this.trailing;
     // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).
@@ -278,53 +238,9 @@ class NowPlayingActionRow extends StatelessWidget {
       },
     ),
   );
-
-  /// The quiet row: [buttons] centred, 32 apart, then the [trailing] volume in its 156 x 44 box; nothing
-  /// when there are neither. Without room for the box, [trailingCompact] (or
-  /// the box scaled down) takes its place.
-  static const double _quietGap = 32;
-  static const double _quietTrailingWidth = 156;
-
-  Widget _quietRow(BuildContext context, List<Widget> buttons) {
-    final trailing = this.trailing;
-    if (buttons.isEmpty && trailing == null) return const SizedBox.shrink();
-    Widget cluster(Widget? tail) => Center(
-      heightFactor: 1,
-      // Scales down rather than overflow when a button is wider than its 48
-      // px slot (the Equalizer button) or the width is tight.
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: _quietGap,
-          children: <Widget>[...buttons, ?tail],
-        ),
-      ),
-    );
-    if (trailing == null) return cluster(null);
-    final box = SizedBox(
-      width: _quietTrailingWidth,
-      height: 44,
-      child: trailing,
-    );
-    final compact = trailingCompact;
-    if (compact == null) return cluster(box);
-    // The width is read here: inside the FittedBox it is unbounded.
-    return LayoutBuilder(
-      builder: (context, c) {
-        // ponytail: 48 px per button; the radio Equalizer button is a bit wider
-        // (no shared width constant), so the compact tail may switch in a few
-        // px late and the FittedBox scales the row. Measure it if that shows.
-        final buttonsW = buttons.length * 48.0;
-        final needed =
-            buttonsW + buttons.length * _quietGap + _quietTrailingWidth;
-        return cluster(c.maxWidth < needed ? compact : box);
-      },
-    );
-  }
 }
 
-/// The Like button of the action row and the Just the Music title row: the
+/// The Like button of the action row: the
 /// heart bounces when [NowPlayingViewModel.isLiked] changes (not under reduced
 /// motion), is dimmed with an explanation for a remote song, and is inert
 /// without a song. [onLike] is not called for a remote song.
@@ -454,8 +370,8 @@ class _NowPlayingActionButton extends StatelessWidget {
 }
 
 /// The cast entry in the Now Playing top bar (top-end): the idle icon, which
-/// glows while casting (the device is named in the "Playing on" pill and the
-/// tooltip, never beside it). Reuses [CastButton], which renders nothing when
+/// glows while casting (the device is named in its tooltip and semantics label,
+/// never beside it). Reuses [CastButton], which renders nothing when
 /// casting is off and disables itself for a blocked radio station.
 class NowPlayingCastAction extends StatelessWidget {
   const new({super.key, this.onArt = false});

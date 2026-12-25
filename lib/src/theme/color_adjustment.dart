@@ -6,7 +6,7 @@ enum NavisControlColor {
   white;
 
   static NavisControlColor parse(String? value) =>
-      value == 'white' ? white : accent;
+      value == 'accent' ? accent : white;
 }
 
 /// User tuning layered on top of any colour style. Positive depth is deeper.
@@ -16,7 +16,7 @@ class ColorAdjustment {
     int vividness = 0,
     int depth = 0,
     int tint = 0,
-    this.controls = NavisControlColor.accent,
+    this.controls = NavisControlColor.white,
   }) : vividness = vividness < -5 ? -5 : (vividness > 5 ? 5 : vividness),
        depth = depth < -5 ? -5 : (depth > 5 ? 5 : depth),
        tint = tint < 0 ? 0 : (tint > 5 ? 5 : tint);
@@ -60,7 +60,7 @@ class ColorTuning {
     int darkDepth = 0,
     int lightTint = 0,
     int darkTint = 0,
-    this.controls = NavisControlColor.accent,
+    this.controls = NavisControlColor.white,
   }) : vividness = vividness < -5 ? -5 : (vividness > 5 ? 5 : vividness),
        lightDepth = lightDepth < -5 ? -5 : (lightDepth > 5 ? 5 : lightDepth),
        darkDepth = darkDepth < -5 ? -5 : (darkDepth > 5 ? 5 : darkDepth),

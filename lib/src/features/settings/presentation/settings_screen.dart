@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/equalizer/data/eq_platform_support.dart';
+import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
@@ -9,6 +10,8 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
+import 'package:navis/src/features/search/presentation/search_controller_provider.dart'
+    show remoteCatalogueSeenProvider;
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
@@ -23,6 +26,8 @@ import 'package:navis/src/features/library/presentation/unavailable_review_scree
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show waveformPlatformSupported;
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
@@ -32,6 +37,7 @@ import 'package:navis/src/routing/desktop_commands.dart' show EscapeClearsText;
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -100,7 +106,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           MediaQuery.orientationOf(context) == Orientation.portrait;
       final docked = DockFrame.maybeOf(context)?.docked ?? false;
       return Scaffold(
-        appBar: portraitPhone ? null : AppBar(title: Text(l10n.settingsTitle)),
+        appBar: portraitPhone
+            ? null
+            : AppBar(
+                title: Text(l10n.settingsTitle),
+                actions: const <Widget>[OfflineGlyph()],
+              ),
         body: SafeArea(
           top: portraitPhone,
           // Portrait: the dock card sits at the very bottom, so the shell's
@@ -123,12 +134,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (portraitPhone)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            l10n.settingsTitle,
-                            style: Theme.of(context).textTheme.headlineMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
+                        child: OfflineGlyphTitle(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              l10n.settingsTitle,
+                              style: Theme.of(context).textTheme.headlineMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ),
                       )
@@ -243,7 +256,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       );
       return Scaffold(
-        appBar: AppBar(title: Text(l10n.settingsTitle)),
+        appBar: AppBar(
+          title: Text(l10n.settingsTitle),
+          actions: const <Widget>[OfflineGlyph()],
+        ),
         body: SafeArea(
           top: false,
           bottom: false,
@@ -450,6 +466,12 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         page: SettingsPage.interface,
         adornment: interfaceHasNewOptions ? newOptionsTag : null,
       ),
+      _SettingsEntry(
+        icon: Icons.notifications_none_rounded,
+        title: l10n.notificationsSettingsTitle,
+        subtitle: l10n.notificationsSettingsSubtitle,
+        page: SettingsPage.notifications,
+      ),
       // Desktop haptics are silent, so there is nothing to set there.
       if (adaptiveContext.desktopRuntime)
         _SettingsEntry(
@@ -508,6 +530,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
   required VoidCallback onChanged,
   required VoidCallback onClear,
 }) {
+  final phoneNavBar = showsNavBarStyleRow(context);
   final query = effectiveFilterQuery(controller.text);
   final searching = query.isNotEmpty;
   // Categories come from the groups, so platform gating is shared; a row is
@@ -533,11 +556,34 @@ FocusNode _searchResultsFocusNode() => FocusNode(
             categories,
             l10n,
             touchDock: showsMiniPlayerStyleRow(context),
+            phoneNav: phoneNavBar,
+            playerMerge: showsPlayerSeparationRow(
+              context,
+              navBarStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.navBarStyle ?? 'floating',
+                ),
+              ),
+              miniPlayerStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) =>
+                      s.asData?.value.miniPlayerStyleFor(
+                        phoneNavBar: phoneNavBar,
+                      ) ??
+                      'floating',
+                ),
+              ),
+            ),
             desktop: showsLyricsModeStyleRow(context),
             casting: ref.watch(castingEnabledProvider),
             fastSeek: navisFastSeekSupported(),
+            waveform: waveformPlatformSupported,
             mobileData: !isDesktopRuntime,
             customFolder: !ref.watch(downloadsInFilesAppProvider),
+            updateUi: updateUiAvailable,
+            android: showsAndroidAutoRow(context),
+            remoteCatalogue:
+                ref.watch(remoteCatalogueSeenProvider).asData?.value ?? false,
             // Saved presets come from the controller the EQ screen reads;
             // it is not started where the Equalizer page is not listed.
             savedEqPresets:

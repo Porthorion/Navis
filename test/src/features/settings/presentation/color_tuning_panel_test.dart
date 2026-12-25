@@ -195,21 +195,17 @@ void main() {
       expect(summary(tuning, dark: false), 'Brightness −3');
     });
 
-    test('adds Tint and White controls after the other steps', () {
+    test('adds Tint after the other steps and ignores Controls', () {
       expect(
-        summary(
-          const ColorTuning(
-            vividness: 2,
-            darkTint: 3,
-            controls: NavisControlColor.white,
-          ),
-        ),
-        'Intensity +2 · Tint 3 · White controls',
+        summary(const ColorTuning(vividness: 2, darkTint: 3)),
+        'Intensity +2 · Tint 3',
       );
-      expect(
-        summary(const ColorTuning(controls: NavisControlColor.white)),
-        'White controls',
-      );
+      for (final controls in NavisControlColor.values) {
+        expect(
+          summary(ColorTuning(controls: controls)),
+          summary(ColorTuning.none),
+        );
+      }
       expect(summary(const ColorTuning(darkTint: 5)), 'Tint 5');
     });
 
@@ -589,67 +585,21 @@ void main() {
   });
 
   group('Controls', () {
-    testWidgets('Accent | White commits at once and Reset returns to Accent', (
-      tester,
-    ) async {
-      await open(tester);
-      final segments = tester.widget<SegmentedButton<NavisControlColor>>(
-        _key('controls'),
-      );
-      expect(segments.selected, {NavisControlColor.accent});
-      expect(find.text('Accent'), findsOneWidget);
-
-      await tester.tap(find.text('White'));
-      await tester.pumpAndSettle();
-      expect(
-        commits.last,
-        const ColorTuning(controls: NavisControlColor.white),
-      );
-      expect(tester.widget<Text>(_key('summary')).data, 'White controls');
-      expect(
-        tester
-            .widget<SegmentedButton<NavisControlColor>>(_key('controls'))
-            .selected,
-        {NavisControlColor.white},
-      );
-
-      await tester.tap(_key('reset'));
-      await tester.pumpAndSettle();
-      expect(commits.last, ColorTuning.none);
-      expect(
-        tester
-            .widget<SegmentedButton<NavisControlColor>>(_key('controls'))
-            .selected,
-        {NavisControlColor.accent},
-      );
-    });
-
-    testWidgets('keeps Tint and Brightness when Controls changes', (
-      tester,
-    ) async {
+    testWidgets('are not in Fine-Tune; Reset keeps the choice', (tester) async {
       await open(
         tester,
-        tuning: const ColorTuning(vividness: 1, lightTint: 2, darkDepth: 3),
+        tuning: const ColorTuning(
+          vividness: 1,
+          controls: NavisControlColor.accent,
+        ),
       );
-      await tester.tap(find.text('White'));
+      expect(_key('controls'), findsNothing);
+      expect(_key('controlsHint'), findsNothing);
+      await tester.tap(_key('reset'));
       await tester.pumpAndSettle();
       expect(
         commits.last,
-        const ColorTuning(
-          vividness: 1,
-          lightTint: 2,
-          darkDepth: 3,
-          controls: NavisControlColor.white,
-        ),
-      );
-    });
-
-    testWidgets('explains White in a note', (tester) async {
-      await open(tester);
-      expect(
-        tester.widget<Text>(_key('controlsHint')).data,
-        'White fills Play and sliders instead of the accent color. In Light, '
-        'selected controls use the page ink.',
+        const ColorTuning(controls: NavisControlColor.accent),
       );
     });
   });

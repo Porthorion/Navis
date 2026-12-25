@@ -2,6 +2,7 @@ import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -13,6 +14,8 @@ import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/common_widgets/new_feature_tag.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
+import 'package:navis/src/features/search/presentation/search_controller_provider.dart'
+    show remoteCatalogueSeenProvider;
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart'
@@ -90,6 +93,7 @@ void main() {
     bool showGenresPage = true,
     bool showArtistsPage = true,
     bool showRadioPage = true,
+    bool remoteSeen = false,
     ThemeData? theme,
     double? previewColumn,
     bool reduceMotion = false,
@@ -107,6 +111,7 @@ void main() {
         database,
         overrides: <Override>[
           if (!live) appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          remoteCatalogueSeenProvider.overrideWith((ref) => remoteSeen),
           // No counts: the real ones read playlists, and a ListenBrainz token.
           librarySectionCountProvider.overrideWith((ref, section) => null),
           pendingSetupHighlightsProvider.overrideWithValue(highlights),
@@ -296,6 +301,37 @@ void main() {
       expect(settings?.keepTitleVersionVisible, isFalse);
     },
   );
+
+  testWidgets('Show Remote Results is hidden until a remote item was seen', (
+    tester,
+  ) async {
+    tallView(tester);
+    await pumpInterface(tester);
+    expect(find.text(l10n.searchShowRemoteResultsLabel), findsNothing);
+  });
+
+  testWidgets('Show Remote Results appears once seen and turns off', (
+    tester,
+  ) async {
+    tallView(tester);
+    final container = await pumpInterface(tester, remoteSeen: true);
+    final label = pageText(l10n.searchShowRemoteResultsLabel);
+    expect(label, findsOneWidget);
+    final tile = find.ancestor(
+      of: label,
+      matching: find.byType(NavisSwitchListTile),
+    );
+    expect(tester.widget<NavisSwitchListTile>(tile).value, isTrue);
+    await tester.tap(label);
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    final settings = await tester.runAsync(
+      container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+    );
+    expect(settings?.showRemoteSearchResults, isFalse);
+  });
 
   testWidgets('a phone shows Home Sections and Page Visibility, never empty', (
     tester,
@@ -1070,4 +1106,16 @@ void main() {
       );
     });
   });
+
+  testWidgets('Android has an Android Auto row', (tester) async {
+    tallView(tester);
+    await pumpInterface(tester);
+    expect(find.text('Android Auto'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('other platforms have no Android Auto row', (tester) async {
+    tallView(tester);
+    await pumpInterface(tester);
+    expect(find.text('Android Auto'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

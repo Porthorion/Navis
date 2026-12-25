@@ -23,6 +23,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 export 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart'
     show eqModeLabel;
@@ -136,7 +137,10 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                 icon: const Icon(Icons.arrow_back),
               )
             : null,
-        actions: [if (value != null) _enableSwitch(value)],
+        actions: [
+          const OfflineGlyph(),
+          if (value != null) _enableSwitch(value),
+        ],
       ),
       body: !capabilities.supported
           ? Center(

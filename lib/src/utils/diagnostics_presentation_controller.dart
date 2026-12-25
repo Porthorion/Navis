@@ -5,6 +5,7 @@ import 'package:navis/src/features/library/presentation/detail_load_states.dart'
 import 'package:navis/src/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:navis/src/common_widgets/external_album_card.dart';
 import 'package:navis/src/common_widgets/navis_menu_picker.dart';
+import 'package:navis/src/common_widgets/navis_slider.dart';
 
 import 'dart:io';
 
@@ -179,6 +180,17 @@ class DiagnosticsPresentationController {
   static const playbackSettingToggles = <String, String>{
     'scrobble': 'playbackSettingsScrobbleToggle',
     'fastSeeking': 'playbackSettingsFastSeekingToggle',
+    'lyricWhileSeeking': 'playbackSettingsLyricWhileSeekingToggle',
+    'lyricFollowSeeking': 'playbackSettingsLyricFollowSeekingToggle',
+    'largeSeekTime': 'playbackSettingsLargeSeekTimeToggle',
+  };
+
+  /// The English row title of a toggle whose switch carries no key.
+  static const _playbackToggleTitles = <String, String>{
+    'fastSeeking': 'Fast Seeking',
+    'lyricWhileSeeking': 'Show Lyric Line While Seeking',
+    'lyricFollowSeeking': 'Lyrics Follow Seeking',
+    'largeSeekTime': 'Large Seek Time',
   };
 
   Future<void> activateArtistControl({required String action}) async {
@@ -902,11 +914,11 @@ class DiagnosticsPresentationController {
               (element) =>
                   element.widget is SwitchListTile &&
                   (element.widget.key == ValueKey<String>(key) ||
-                      (setting == 'fastSeeking' &&
+                      (_playbackToggleTitles[setting] != null &&
                           (element.widget as SwitchListTile).title is Text &&
                           ((element.widget as SwitchListTile).title! as Text)
                                   .data ==
-                              'Fast Seeking')),
+                              _playbackToggleTitles[setting])),
             )?.widget
             as SwitchListTile?;
     final onChanged = tile?.onChanged;
@@ -1068,19 +1080,7 @@ class DiagnosticsPresentationController {
       throw const DiagnosticsPresentationUnavailable();
     }
     final slider = element.widget as Slider;
-    final inherited = SliderTheme.of(element);
-    final theme = inherited.copyWith(
-      trackHeight: inherited.trackHeight ?? 4,
-      thumbShape: inherited.thumbShape ?? const RoundSliderThumbShape(),
-      overlayShape: inherited.overlayShape ?? const RoundSliderOverlayShape(),
-    );
-    final track = (theme.trackShape ?? const RoundedRectSliderTrackShape())
-        .getPreferredRect(
-          parentBox: box,
-          sliderTheme: theme,
-          isEnabled: true,
-          isDiscrete: false,
-        );
+    final track = sliderTrackRect(box, SliderTheme.of(element));
     Offset point(double value) => box.localToGlobal(
       Offset(
         Directionality.of(element) == TextDirection.ltr

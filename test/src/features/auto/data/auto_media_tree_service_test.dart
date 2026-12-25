@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:dio/dio.dart';
@@ -12,6 +13,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:navis/src/features/auto/data/auto_media_tree_service.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
+import 'package:navis/src/features/auto/domain/android_auto_layout.dart';
 
 import '../../../../helpers/test_database.dart';
 
@@ -147,7 +149,8 @@ void main() {
     test('root returns the same list on repeated reads', () async {
       final first = await service.getChildren(AutoMediaRoot.root);
       final second = await service.getChildren(AutoMediaRoot.root);
-      expect(identical(first, second), isTrue);
+      // Built per call from the stored layout, so equal, not identical.
+      expect(second.map((i) => i.id), first.map((i) => i.id));
     }, skip: !sqliteAvailable);
   });
 
@@ -1047,5 +1050,164 @@ void main() {
       expect(items, hasLength(1));
       expect(items.single.id, 'song/song-1');
     }, skip: !sqliteAvailable);
+  });
+
+  group('stored layout', () {
+    AutoMediaTreeService laidOut(
+      Map<String, Object> layout, {
+      Set<String> downloaded = const {},
+    }) => AutoMediaTreeService(
+      libraryDao: database.libraryDao,
+      playlistDao: database.playlistDao,
+      playQueueDao: database.playQueueDao,
+      historyDao: database.historyDao,
+      readApiClient: () => null,
+      readDownloadedSongIds: () async => downloaded,
+      readLayout: () async => jsonEncode(layout),
+    );
+
+    Future<List<String>> ids(AutoMediaTreeService tree, String parent) async =>
+        [for (final item in await tree.getChildren(parent)) item.id];
+
+    Future<void> seed() async {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'a',
+          title: 'A',
+          starred: Value(DateTime(2026)),
+        ),
+      ]);
+      await database.historyDao.addPlayHistory('a');
+      await database.playQueueDao.saveQueue(songIds: ['a']);
+    }
+
+    test('orders and hides the root tabs, read on every call', () async {
+      var json = jsonEncode({
+        'tabs': [AutoMediaRoot.library, AutoMediaRoot.liked],
+        'hidden': [AutoMediaRoot.recent],
+      });
+      final tree = AutoMediaTreeService(
+        libraryDao: database.libraryDao,
+        playlistDao: database.playlistDao,
+        playQueueDao: database.playQueueDao,
+        historyDao: database.historyDao,
+        readApiClient: () => null,
+        readLayout: () async => json,
+      );
+      expect(await ids(tree, AutoMediaRoot.root), [
+        AutoMediaRoot.library,
+        AutoMediaRoot.liked,
+        AutoMediaRoot.playlists,
+      ]);
+      json = '{}';
+      expect(await ids(tree, AutoMediaRoot.root), hasLength(4));
+    });
+
+    test('a failed read is the default layout, not an error item', () async {
+      final tree = AutoMediaTreeService(
+        libraryDao: database.libraryDao,
+        playlistDao: database.playlistDao,
+        playQueueDao: database.playQueueDao,
+        historyDao: database.historyDao,
+        readApiClient: () => null,
+        readLayout: () async => throw StateError('no database'),
+      );
+      expect(await ids(tree, AutoMediaRoot.root), [
+        AutoMediaRoot.liked,
+        AutoMediaRoot.recent,
+        AutoMediaRoot.playlists,
+        AutoMediaRoot.library,
+      ]);
+      expect(await ids(tree, AutoMediaRoot.library), [
+        AutoMediaRoot.albums,
+        AutoMediaRoot.artists,
+      ]);
+    });
+
+    test('filters the Liked, Recent and Library rows', () async {
+      await seed();
+      final tree = laidOut(
+        {
+          'hidden': [
+            AutoMediaRoot.instantMix,
+            AutoMediaRoot.likedAlbums,
+            AutoMediaRoot.resumeQueue,
+            AutoMediaRoot.albums,
+          ],
+        },
+        downloaded: {'a'},
+      );
+      expect(await ids(tree, AutoMediaRoot.liked), [
+        AutoMediaRoot.shuffleLiked,
+        AutoMediaRoot.instantRadio,
+        AutoMediaRoot.likedSongs,
+      ]);
+      expect(await tree.getChildren(AutoMediaRoot.recent), [
+        isA<MediaItem>().having((i) => i.title, 'title', 'A'),
+      ]);
+      expect(await ids(tree, AutoMediaRoot.library), [
+        AutoMediaRoot.downloads,
+        AutoMediaRoot.artists,
+      ]);
+    });
+
+    test('hiding Recently Played leaves only Resume Queue', () async {
+      await seed();
+      final hidden = {
+        'hidden': [AndroidAutoLayout.recentlyPlayed],
+      };
+      expect(await ids(laidOut(hidden), AutoMediaRoot.recent), [
+        AutoMediaRoot.resumeQueue,
+      ]);
+    });
+
+    test('rows left with nothing to show keep an empty item', () async {
+      Future<String> only(String parent, List<String> hidden) async =>
+          (await laidOut({'hidden': hidden}).getChildren(parent)).single.title;
+
+      expect(
+        await only(AutoMediaRoot.library, [
+          AutoMediaRoot.albums,
+          AutoMediaRoot.artists,
+        ]),
+        'No downloads',
+      );
+      expect(
+        await only(AutoMediaRoot.recent, [AndroidAutoLayout.recentlyPlayed]),
+        'No recent plays',
+      );
+      expect(
+        await only(AutoMediaRoot.liked, [
+          AutoMediaRoot.instantMix,
+          AutoMediaRoot.instantRadio,
+          AutoMediaRoot.likedSongs,
+          AutoMediaRoot.likedAlbums,
+        ]),
+        'No liked songs',
+      );
+    });
+
+    test('hiding Downloads removes it while a song is downloaded', () async {
+      await seed();
+      Future<List<String>> library(List<String> hidden) => ids(
+        laidOut({'hidden': hidden}, downloaded: {'a'}),
+        AutoMediaRoot.library,
+      );
+      expect(await library([]), contains(AutoMediaRoot.downloads));
+      expect(await library([AutoMediaRoot.downloads]), [
+        AutoMediaRoot.albums,
+        AutoMediaRoot.artists,
+      ]);
+    });
+
+    test('hidden rows still browse and resolve songs by id', () async {
+      await seed();
+      final tree = laidOut({
+        'hidden': [AutoMediaRoot.liked, AutoMediaRoot.likedSongs],
+      });
+      expect(await ids(tree, AutoMediaRoot.likedSongs), hasLength(1));
+      expect(await tree.getMediaItem('a'), isNotNull);
+      expect(await tree.getChildren(AudioService.recentRootId), hasLength(1));
+    });
   });
 }

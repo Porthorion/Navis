@@ -604,17 +604,53 @@ abstract class AppLocalizations {
   /// **'Your library is ready. A few items are still syncing in the background.'**
   String get initialSyncCompletedWithWarnings;
 
-  /// No description provided for @serverOfflineBanner.
-  ///
-  /// In en, this message translates to:
-  /// **'Offline. Retrying…'**
-  String get serverOfflineBanner;
-
   /// No description provided for @serverOfflineChip.
   ///
   /// In en, this message translates to:
   /// **'Offline'**
   String get serverOfflineChip;
+
+  /// No description provided for @serverBackOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Back Online'**
+  String get serverBackOnline;
+
+  /// No description provided for @offlineGlyphRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry Connection'**
+  String get offlineGlyphRetry;
+
+  /// No description provided for @offlineGlyphShowDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Offline Details'**
+  String get offlineGlyphShowDetails;
+
+  /// No description provided for @offlineCardBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing downloads and saved music. Navis keeps retrying.'**
+  String get offlineCardBody;
+
+  /// No description provided for @offlineCardLastOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Last online {time}'**
+  String offlineCardLastOnline(String time);
+
+  /// No description provided for @offlineCardRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get offlineCardRetry;
+
+  /// No description provided for @offlineCardViewDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'View Downloads'**
+  String get offlineCardViewDownloads;
 
   /// No description provided for @batteryOptimizationPromptTitle.
   ///
@@ -777,6 +813,168 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Vibration for taps and gestures.'**
   String get hapticsSubtitle;
+
+  /// No description provided for @notificationsSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get notificationsSettingsTitle;
+
+  /// No description provided for @notificationsSettingsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which messages appear'**
+  String get notificationsSettingsSubtitle;
+
+  /// No description provided for @notificationsGroupConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get notificationsGroupConnection;
+
+  /// No description provided for @notificationsGroupPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get notificationsGroupPlayback;
+
+  /// No description provided for @notificationsGroupLibraryDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Library And Downloads'**
+  String get notificationsGroupLibraryDownloads;
+
+  /// No description provided for @notificationsGroupApp.
+  ///
+  /// In en, this message translates to:
+  /// **'App'**
+  String get notificationsGroupApp;
+
+  /// No description provided for @notificationsLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification settings could not be loaded.'**
+  String get notificationsLoadError;
+
+  /// No description provided for @notificationsSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification settings could not be saved.'**
+  String get notificationsSaveError;
+
+  /// No description provided for @settingsSearchKeywordsNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'notifications messages toasts alerts mute pop-ups notices'**
+  String get settingsSearchKeywordsNotifications;
+
+  /// No description provided for @notificationsBackOnlineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Back Online'**
+  String get notificationsBackOnlineTitle;
+
+  /// No description provided for @notificationsBackOnlineSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Brief message when the server is reachable again.'**
+  String get notificationsBackOnlineSubtitle;
+
+  /// No description provided for @notificationsAddedToQueueTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Added To Queue'**
+  String get notificationsAddedToQueueTitle;
+
+  /// No description provided for @notificationsAddedToQueueSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms Add To Queue and Play Next.'**
+  String get notificationsAddedToQueueSubtitle;
+
+  /// No description provided for @notificationsCastingTipsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Casting Tips'**
+  String get notificationsCastingTipsTitle;
+
+  /// No description provided for @notificationsCastingTipsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup hints when you cast, such as Sonos proxy or keeping the app open.'**
+  String get notificationsCastingTipsSubtitle;
+
+  /// No description provided for @notificationsDownloadQueuedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Queued'**
+  String get notificationsDownloadQueuedTitle;
+
+  /// No description provided for @notificationsDownloadQueuedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms a download or re-download was added.'**
+  String get notificationsDownloadQueuedSubtitle;
+
+  /// No description provided for @notificationsDownloadCompleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Complete'**
+  String get notificationsDownloadCompleteTitle;
+
+  /// No description provided for @notificationsDownloadCompleteSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'One message when a batch of downloads finishes.'**
+  String get notificationsDownloadCompleteSubtitle;
+
+  /// No description provided for @notificationsDownloadFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Failed'**
+  String get notificationsDownloadFailedTitle;
+
+  /// No description provided for @notificationsDownloadFailedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'When a background download cannot finish.'**
+  String get notificationsDownloadFailedSubtitle;
+
+  /// No description provided for @notificationsPlaylistCreatedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist Created'**
+  String get notificationsPlaylistCreatedTitle;
+
+  /// No description provided for @notificationsPlaylistCreatedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms a new playlist.'**
+  String get notificationsPlaylistCreatedSubtitle;
+
+  /// No description provided for @notificationsLookAppliedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Look Applied'**
+  String get notificationsLookAppliedTitle;
+
+  /// No description provided for @notificationsLookAppliedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirms an appearance preset was applied.'**
+  String get notificationsLookAppliedSubtitle;
+
+  /// No description provided for @notificationsUpdateAvailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Available'**
+  String get notificationsUpdateAvailableTitle;
+
+  /// No description provided for @notificationsUpdateAvailableSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'When a new Navis version is ready.'**
+  String get notificationsUpdateAvailableSubtitle;
 
   /// No description provided for @hapticsMasterTitle.
   ///
@@ -1054,6 +1252,12 @@ abstract class AppLocalizations {
   /// **'listenbrainz lastfm history listens'**
   String get settingsSearchKeywordsScrobbling;
 
+  /// No description provided for @settingsSearchKeywordsSameVibesFromSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'instant mix similar songs autoplay tap search result queue radio'**
+  String get settingsSearchKeywordsSameVibesFromSearch;
+
   /// No description provided for @settingsSearchKeywordsSyncMobileData.
   ///
   /// In en, this message translates to:
@@ -1084,6 +1288,12 @@ abstract class AppLocalizations {
   /// **'colour accent palette seed preset tuning'**
   String get settingsSearchKeywordsColorScheme;
 
+  /// No description provided for @settingsSearchKeywordsControlColor.
+  ///
+  /// In en, this message translates to:
+  /// **'controls white accent play button slider buttons colour'**
+  String get settingsSearchKeywordsControlColor;
+
   /// No description provided for @settingsSearchKeywordsArtworkSize.
   ///
   /// In en, this message translates to:
@@ -1093,7 +1303,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSearchKeywordsNowPlayingLayout.
   ///
   /// In en, this message translates to:
-  /// **'layout, cover, full screen, player, now playing'**
+  /// **'layout, cover, full screen, player, now playing up next cover with what\'s next'**
   String get settingsSearchKeywordsNowPlayingLayout;
 
   /// No description provided for @settingsSearchKeywordsNowPlayingTitleAlign.
@@ -1101,6 +1311,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'title left aligned centred center song name artist player now playing'**
   String get settingsSearchKeywordsNowPlayingTitleAlign;
+
+  /// No description provided for @settingsSearchKeywordsNowPlayingFullCover.
+  ///
+  /// In en, this message translates to:
+  /// **'full cover card whole artwork square player now playing modern'**
+  String get settingsSearchKeywordsNowPlayingFullCover;
+
+  /// No description provided for @settingsSearchKeywordsNowPlayingCardEffect.
+  ///
+  /// In en, this message translates to:
+  /// **'card effect shadow glow cover artwork drop shadow player now playing'**
+  String get settingsSearchKeywordsNowPlayingCardEffect;
+
+  /// No description provided for @settingsSearchKeywordsNowPlayingPushStatusBar.
+  ///
+  /// In en, this message translates to:
+  /// **'push status bar down notch top inset safe area player now playing modern'**
+  String get settingsSearchKeywordsNowPlayingPushStatusBar;
 
   /// No description provided for @settingsSearchKeywordsLyricsModeStyle.
   ///
@@ -1120,17 +1348,173 @@ abstract class AppLocalizations {
   /// **'dock floating docked compact mini player'**
   String get settingsSearchKeywordsMiniPlayerStyle;
 
+  /// No description provided for @settingsSearchKeywordsPlayerSeparation.
+  ///
+  /// In en, this message translates to:
+  /// **'merged mini player nav bar divider plate none line separator floating capsule'**
+  String get settingsSearchKeywordsPlayerSeparation;
+
+  /// No description provided for @settingsSearchKeywordsFloatingNavLabels.
+  ///
+  /// In en, this message translates to:
+  /// **'navigation bar labels icon only classic icons text tabs dot floating docked'**
+  String get settingsSearchKeywordsFloatingNavLabels;
+
+  /// No description provided for @settingsSearchKeywordsNavBarStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'navigation bar tabs bottom floating docked style capsule slim bar icon only'**
+  String get settingsSearchKeywordsNavBarStyle;
+
+  /// No description provided for @settingsSearchKeywordsWaveform.
+  ///
+  /// In en, this message translates to:
+  /// **'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle rounded bars'**
+  String get settingsSearchKeywordsWaveform;
+
+  /// No description provided for @settingsSearchKeywordsNavHideOnScroll.
+  ///
+  /// In en, this message translates to:
+  /// **'hide navigation bar scroll auto hide tabs'**
+  String get settingsSearchKeywordsNavHideOnScroll;
+
   /// No description provided for @settingsSearchKeywordsMiniPlayerArtShape.
   ///
   /// In en, this message translates to:
-  /// **'mini player cover art shape square rounded circle corners'**
+  /// **'floating shape capsule mini player cover art shape square rounded circle corners'**
   String get settingsSearchKeywordsMiniPlayerArtShape;
 
   /// No description provided for @settingsSearchKeywordsMiniPlayerProgress.
   ///
   /// In en, this message translates to:
-  /// **'progress ring edge line fill cover position bar mini player'**
+  /// **'progress ring edge line fill cover position bar mini player ring around play cover ring edge line'**
   String get settingsSearchKeywordsMiniPlayerProgress;
+
+  /// No description provided for @settingsAndroidAutoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Android Auto'**
+  String get settingsAndroidAutoTitle;
+
+  /// No description provided for @settingsAndroidAutoSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose Tabs and Rows in the Car'**
+  String get settingsAndroidAutoSubtitle;
+
+  /// No description provided for @settingsSearchKeywordsAndroidAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'android auto car tabs rows reorder hide show driving'**
+  String get settingsSearchKeywordsAndroidAuto;
+
+  /// No description provided for @androidAutoTabsHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Tabs'**
+  String get androidAutoTabsHeading;
+
+  /// No description provided for @androidAutoTabLiked.
+  ///
+  /// In en, this message translates to:
+  /// **'Liked'**
+  String get androidAutoTabLiked;
+
+  /// No description provided for @androidAutoTabRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent'**
+  String get androidAutoTabRecent;
+
+  /// No description provided for @androidAutoTabPlaylists.
+  ///
+  /// In en, this message translates to:
+  /// **'Playlists'**
+  String get androidAutoTabPlaylists;
+
+  /// No description provided for @androidAutoTabLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Library'**
+  String get androidAutoTabLibrary;
+
+  /// No description provided for @androidAutoRowShuffleLiked.
+  ///
+  /// In en, this message translates to:
+  /// **'Shuffle Liked'**
+  String get androidAutoRowShuffleLiked;
+
+  /// No description provided for @androidAutoRowInstantMix.
+  ///
+  /// In en, this message translates to:
+  /// **'Instant Mix'**
+  String get androidAutoRowInstantMix;
+
+  /// No description provided for @androidAutoRowInstantRadio.
+  ///
+  /// In en, this message translates to:
+  /// **'Instant Radio'**
+  String get androidAutoRowInstantRadio;
+
+  /// No description provided for @androidAutoRowSongs.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs'**
+  String get androidAutoRowSongs;
+
+  /// No description provided for @androidAutoRowAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get androidAutoRowAlbums;
+
+  /// No description provided for @androidAutoRowResumeQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume Queue'**
+  String get androidAutoRowResumeQueue;
+
+  /// No description provided for @androidAutoRowRecentlyPlayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently Played'**
+  String get androidAutoRowRecentlyPlayed;
+
+  /// No description provided for @androidAutoRowDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads'**
+  String get androidAutoRowDownloads;
+
+  /// No description provided for @androidAutoRowArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get androidAutoRowArtists;
+
+  /// No description provided for @androidAutoKeepOneTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep at least one tab on'**
+  String get androidAutoKeepOneTab;
+
+  /// No description provided for @androidAutoKeepOneRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep at least one row on'**
+  String get androidAutoKeepOneRow;
+
+  /// No description provided for @androidAutoLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Android Auto settings could not be loaded.'**
+  String get androidAutoLoadError;
+
+  /// No description provided for @androidAutoSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Android Auto settings could not be saved.'**
+  String get androidAutoSaveError;
 
   /// No description provided for @settingsSearchKeywordsLibraryPages.
   ///
@@ -1167,6 +1551,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'sidebar rail autohide navigation'**
   String get settingsSearchKeywordsNavbar;
+
+  /// No description provided for @settingsSearchKeywordsNavbarAutohide.
+  ///
+  /// In en, this message translates to:
+  /// **'autohide auto hide collapse sidebar rail navigation nav bar icons'**
+  String get settingsSearchKeywordsNavbarAutohide;
 
   /// No description provided for @settingsSearchKeywordsSidePanelStyle.
   ///
@@ -2310,6 +2700,12 @@ abstract class AppLocalizations {
   /// **'Preferred Format'**
   String get playbackSettingsCellularFormatLabel;
 
+  /// No description provided for @playbackSettingsMeteredSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Metered Connection'**
+  String get playbackSettingsMeteredSectionTitle;
+
   /// No description provided for @playbackSettingsCachedFirstTitle.
   ///
   /// In en, this message translates to:
@@ -2319,8 +2715,14 @@ abstract class AppLocalizations {
   /// No description provided for @playbackSettingsCachedFirstSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device.'**
+  /// **'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.'**
   String get playbackSettingsCachedFirstSubtitle;
+
+  /// No description provided for @playbackSettingsCachedFirstMeteredSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On a metered connection a cached copy is always preferred.'**
+  String get playbackSettingsCachedFirstMeteredSubtitle;
 
   /// No description provided for @playbackSettingsScrobbleTitle.
   ///
@@ -2346,6 +2748,42 @@ abstract class AppLocalizations {
   /// **'Seeking ahead in a lossless song that is still downloading plays a high-quality compressed stream right away. Lossless returns on the next play.'**
   String get playbackSettingsFastSeekingSubtitle;
 
+  /// No description provided for @playbackSettingsLyricWhileSeekingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Lyric Line While Seeking'**
+  String get playbackSettingsLyricWhileSeekingTitle;
+
+  /// No description provided for @playbackSettingsLyricWhileSeekingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Dragging the seek bar shows the lyric line at that position, when the song has synced lyrics.'**
+  String get playbackSettingsLyricWhileSeekingSubtitle;
+
+  /// No description provided for @playbackSettingsLyricFollowSeekingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics Follow Seeking'**
+  String get playbackSettingsLyricFollowSeekingTitle;
+
+  /// No description provided for @playbackSettingsLyricFollowSeekingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Dragging the seek bar moves synced lyrics on screen to that position.'**
+  String get playbackSettingsLyricFollowSeekingSubtitle;
+
+  /// No description provided for @playbackSettingsLargeSeekTimeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Large Seek Time'**
+  String get playbackSettingsLargeSeekTimeTitle;
+
+  /// No description provided for @playbackSettingsLargeSeekTimeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'With lyrics open, dragging the seek bar shows the time in place of the title.'**
+  String get playbackSettingsLargeSeekTimeSubtitle;
+
   /// No description provided for @playbackSettingsPrefetchNextTitle.
   ///
   /// In en, this message translates to:
@@ -2358,6 +2796,18 @@ abstract class AppLocalizations {
   /// **'Download the next song ahead of time even on mobile data or a metered connection, so the song change is seamless.'**
   String get playbackSettingsPrefetchNextSubtitle;
 
+  /// No description provided for @playbackSettingsPrefetchNextMeteredTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Prefetch the next song on a metered connection'**
+  String get playbackSettingsPrefetchNextMeteredTitle;
+
+  /// No description provided for @playbackSettingsPrefetchNextMeteredSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download the next song ahead of time even on a metered connection, so the song change is seamless.'**
+  String get playbackSettingsPrefetchNextMeteredSubtitle;
+
   /// No description provided for @playbackSettingsPrefetchNextOffTitle.
   ///
   /// In en, this message translates to:
@@ -2369,6 +2819,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback will feel worse on mobile data: the next song starts slower, and seeking right after a song change may wait on the network.'**
   String get playbackSettingsPrefetchNextOffMessage;
+
+  /// No description provided for @playbackSettingsPrefetchNextOffMeteredMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback will feel worse on a metered connection: the next song starts slower, and seeking right after a song change may wait on the network.'**
+  String get playbackSettingsPrefetchNextOffMeteredMessage;
 
   /// No description provided for @playbackSettingsPrefetchNextOffConfirm.
   ///
@@ -2433,8 +2889,14 @@ abstract class AppLocalizations {
   /// No description provided for @playbackSettingsCrossfadeEnableSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Smoothly blend the end of one track into the start of the next.'**
+  /// **'Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.'**
   String get playbackSettingsCrossfadeEnableSubtitle;
+
+  /// No description provided for @playbackSettingsCrossfadeEnableMeteredSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Smoothly blend the end of one track into the start of the next. On a metered connection it only blends into downloaded or cached songs.'**
+  String get playbackSettingsCrossfadeEnableMeteredSubtitle;
 
   /// No description provided for @playbackSettingsCrossfadeDurationLabel.
   ///
@@ -3766,6 +4228,18 @@ abstract class AppLocalizations {
   /// **'Lets Instant Mix find similar songs through Last.fm when you choose it under Instant Mix.'**
   String get integrationsFeatureLastFmSameVibesSubtitle;
 
+  /// No description provided for @integrationsSameVibesFromSearchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Same Vibes From Search'**
+  String get integrationsSameVibesFromSearchTitle;
+
+  /// No description provided for @integrationsSameVibesFromSearchSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a song in Search to play it and fill the queue with similar songs.'**
+  String get integrationsSameVibesFromSearchSubtitle;
+
   /// No description provided for @integrationsMixModeTitle.
   ///
   /// In en, this message translates to:
@@ -3861,6 +4335,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your weekly ListenBrainz playlists on Home and in Library.'**
   String get integrationsFeatureListenBrainzWeeklyPlaylistsSubtitle;
+
+  /// No description provided for @integrationsFeatureListenBrainzSmartYouMightLikeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart You Might Like'**
+  String get integrationsFeatureListenBrainzSmartYouMightLikeTitle;
+
+  /// No description provided for @integrationsFeatureListenBrainzSmartYouMightLikeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fills You Might Like on Home with albums from your weekly playlists, minus the ones you already know.'**
+  String get integrationsFeatureListenBrainzSmartYouMightLikeSubtitle;
+
+  /// No description provided for @integrationsFeatureListenBrainzSmartYouMightLikeNeeds.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a ListenBrainz account with weekly playlists'**
+  String get integrationsFeatureListenBrainzSmartYouMightLikeNeeds;
 
   /// No description provided for @integrationsFeatureLrclibLyricsTitle.
   ///
@@ -5913,12 +6405,6 @@ abstract class AppLocalizations {
   /// **'Show All'**
   String get searchShowAll;
 
-  /// No description provided for @searchShowLess.
-  ///
-  /// In en, this message translates to:
-  /// **'Show Less'**
-  String get searchShowLess;
-
   /// No description provided for @searchAlbumCount.
   ///
   /// In en, this message translates to:
@@ -6254,6 +6740,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Failed to reorder tracks'**
   String get playlistDetailReorderFailed;
+
+  /// No description provided for @playlistUnavailableSongsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs Are Unavailable'**
+  String get playlistUnavailableSongsTitle;
+
+  /// No description provided for @playlistUnavailableSongsMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 song in this playlist is unavailable on the server. Saving this change removes it from the playlist for good.} other{{count} songs in this playlist are unavailable on the server. Saving this change removes them from the playlist for good.}}'**
+  String playlistUnavailableSongsMessage(int count);
+
+  /// No description provided for @playlistUnavailableSongsAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove and Save'**
+  String get playlistUnavailableSongsAction;
 
   /// No description provided for @addToPlaylistTitle.
   ///
@@ -6669,6 +7173,132 @@ abstract class AppLocalizations {
   /// **'Remove Download'**
   String get downloadsRemoveAction;
 
+  /// No description provided for @databaseRepairTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis Needs to Repair Itself'**
+  String get databaseRepairTitle;
+
+  /// No description provided for @databaseRepairIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong with the information Navis keeps on this device, and it can\'t be fixed in place. Navis can rebuild it for you.'**
+  String get databaseRepairIntro;
+
+  /// No description provided for @databaseRepairListHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Repairing Will:'**
+  String get databaseRepairListHeading;
+
+  /// No description provided for @databaseRepairStepLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload your library from your server'**
+  String get databaseRepairStepLibrary;
+
+  /// No description provided for @databaseRepairStepSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset your settings, including the equaliser, to the defaults'**
+  String get databaseRepairStepSettings;
+
+  /// No description provided for @databaseRepairStepHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear your play queue, recent history and searches on this device'**
+  String get databaseRepairStepHistory;
+
+  /// No description provided for @databaseRepairStepSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask you to sign in again, and to reconnect ListenBrainz or Last.fm if you use them'**
+  String get databaseRepairStepSignIn;
+
+  /// No description provided for @databaseRepairStepLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove playlists and radio stations you kept only on this device'**
+  String get databaseRepairStepLocal;
+
+  /// No description provided for @databaseRepairServerSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'Your music, server playlists, favourites and play counts are safe on your server. Plays and favourites from offline listening that hadn\'t reached it yet may be lost.'**
+  String get databaseRepairServerSafe;
+
+  /// No description provided for @databaseRepairDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Your downloads stay on this device. After your library reloads, Navis matches them to your library again. Any it can\'t match stay in Downloads marked \"Not on your server\", with the details Navis can read from the file, and they still play. You can remove them there.'**
+  String get databaseRepairDownloads;
+
+  /// No description provided for @databaseRepairCustomFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'If you chose your own downloads folder, choose it again in Settings › Downloads.'**
+  String get databaseRepairCustomFolder;
+
+  /// No description provided for @databaseRepairBackupDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'The damaged copy is kept as a backup in the data folder.'**
+  String get databaseRepairBackupDesktop;
+
+  /// No description provided for @databaseRepairBackupMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'The damaged copy is kept as a backup.'**
+  String get databaseRepairBackupMobile;
+
+  /// No description provided for @databaseRepairAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Repair'**
+  String get databaseRepairAction;
+
+  /// No description provided for @databaseRepairRepairing.
+  ///
+  /// In en, this message translates to:
+  /// **'Repairing…'**
+  String get databaseRepairRepairing;
+
+  /// No description provided for @databaseRepairGetHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Get Help'**
+  String get databaseRepairGetHelp;
+
+  /// No description provided for @databaseRepairGetHelpCaptionDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Get help: copies the error details and opens the data folder'**
+  String get databaseRepairGetHelpCaptionDesktop;
+
+  /// No description provided for @databaseRepairGetHelpCaptionMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Get help: copies the error details'**
+  String get databaseRepairGetHelpCaptionMobile;
+
+  /// No description provided for @databaseRepairDetailsCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Details copied'**
+  String get databaseRepairDetailsCopied;
+
+  /// No description provided for @databaseRepairFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis couldn\'t finish the repair. Close any other Navis windows and try again.'**
+  String get databaseRepairFailed;
+
+  /// No description provided for @downloadsNotOnServerBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Not on your server'**
+  String get downloadsNotOnServerBadge;
+
   /// No description provided for @downloadsOpenFolderAction.
   ///
   /// In en, this message translates to:
@@ -6986,6 +7616,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not update download folder: {message}'**
   String downloadsCustomFolderError(String message);
+
+  /// No description provided for @libraryDownloadedFilterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter downloaded music...'**
+  String get libraryDownloadedFilterHint;
+
+  /// No description provided for @libraryDownloadedSongsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs'**
+  String get libraryDownloadedSongsTitle;
+
+  /// No description provided for @libraryDownloadedStorageToggle.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 song} other{{count} songs}} · {size}'**
+  String libraryDownloadedStorageToggle(int count, String size);
+
+  /// No description provided for @libraryDownloadedStorageUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} Used'**
+  String libraryDownloadedStorageUsed(String size);
+
+  /// No description provided for @libraryDownloadedStorageFree.
+  ///
+  /// In en, this message translates to:
+  /// **'{size} Free'**
+  String libraryDownloadedStorageFree(String size);
+
+  /// No description provided for @libraryDownloadedStorageFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'{format} {size} · {count}'**
+  String libraryDownloadedStorageFormat(String format, String size, int count);
+
+  /// No description provided for @libraryDownloadedStorageSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Settings'**
+  String get libraryDownloadedStorageSettings;
+
+  /// No description provided for @libraryDownloadedDownloadingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading'**
+  String get libraryDownloadedDownloadingTitle;
+
+  /// No description provided for @libraryDownloadedMoreWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'+ {count} More Waiting'**
+  String libraryDownloadedMoreWaiting(int count);
+
+  /// No description provided for @libraryDownloadedDownloadingSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {count} · {percent}%'**
+  String libraryDownloadedDownloadingSummary(int count, int percent);
+
+  /// No description provided for @libraryDownloadedEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Your First Track'**
+  String get libraryDownloadedEmptyTitle;
+
+  /// No description provided for @libraryDownloadedEmptySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the download icon on any song or album. Downloaded music plays without a connection.'**
+  String get libraryDownloadedEmptySubtitle;
+
+  /// No description provided for @libraryDownloadedBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse {section}'**
+  String libraryDownloadedBrowse(String section);
 
   /// No description provided for @downloadsSearchNoResults.
   ///
@@ -7389,12 +8097,6 @@ abstract class AppLocalizations {
   /// **'{mode} Tint {value}'**
   String appearanceColorTuningSummaryModeTint(String mode, String value);
 
-  /// No description provided for @appearanceColorTuningSummaryWhiteControls.
-  ///
-  /// In en, this message translates to:
-  /// **'White controls'**
-  String get appearanceColorTuningSummaryWhiteControls;
-
   /// No description provided for @appearanceLooksLabel.
   ///
   /// In en, this message translates to:
@@ -7425,41 +8127,29 @@ abstract class AppLocalizations {
   /// **'Save Current as New Look'**
   String get appearanceLooksSaveNew;
 
-  /// No description provided for @appearanceLooksModifiedStatus.
+  /// No description provided for @appearanceLooksUnsaved.
   ///
   /// In en, this message translates to:
-  /// **'{name}* Modified'**
-  String appearanceLooksModifiedStatus(String name);
+  /// **'Unsaved'**
+  String get appearanceLooksUnsaved;
 
-  /// No description provided for @appearanceLooksCustomStatus.
+  /// No description provided for @appearanceLooksSaved.
   ///
   /// In en, this message translates to:
-  /// **'Custom Appearance'**
-  String get appearanceLooksCustomStatus;
+  /// **'Saved to {name}'**
+  String appearanceLooksSaved(String name);
 
-  /// No description provided for @appearanceLooksSave.
+  /// No description provided for @appearanceLooksSavedAs.
   ///
   /// In en, this message translates to:
-  /// **'Save'**
-  String get appearanceLooksSave;
-
-  /// No description provided for @appearanceLooksSaveToLook.
-  ///
-  /// In en, this message translates to:
-  /// **'Save to Look'**
-  String get appearanceLooksSaveToLook;
+  /// **'Saved as {name}'**
+  String appearanceLooksSavedAs(String name);
 
   /// No description provided for @appearanceLooksSaveAsNew.
   ///
   /// In en, this message translates to:
   /// **'Save as New Look'**
   String get appearanceLooksSaveAsNew;
-
-  /// No description provided for @appearanceLooksRevert.
-  ///
-  /// In en, this message translates to:
-  /// **'Revert'**
-  String get appearanceLooksRevert;
 
   /// No description provided for @appearanceLooksName.
   ///
@@ -7479,6 +8169,12 @@ abstract class AppLocalizations {
   /// **'Applied {name}'**
   String appearanceLooksApplied(String name);
 
+  /// No description provided for @presetDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes?'**
+  String get presetDiscardTitle;
+
   /// No description provided for @presetDiscardConfirm.
   ///
   /// In en, this message translates to:
@@ -7490,12 +8186,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Custom'**
   String get appearancePresetCustom;
-
-  /// No description provided for @appearancePresetUpdateNamed.
-  ///
-  /// In en, this message translates to:
-  /// **'Update “{name}”'**
-  String appearancePresetUpdateNamed(String name);
 
   /// No description provided for @appearancePresetRenameNamed.
   ///
@@ -7692,7 +8382,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNowPlayingBackgroundTinted.
   ///
   /// In en, this message translates to:
-  /// **'Art-Tinted'**
+  /// **'Tinted'**
   String get appearanceNowPlayingBackgroundTinted;
 
   /// No description provided for @appearanceNowPlayingBackgroundArtwork.
@@ -8769,6 +9459,12 @@ abstract class AppLocalizations {
   /// **'Show the Radio tab in the Library screen.'**
   String get appearanceShowRadioPageSubtitle;
 
+  /// No description provided for @appearanceShowDownloadedPageSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the Downloaded tab in the Library screen.'**
+  String get appearanceShowDownloadedPageSubtitle;
+
   /// No description provided for @appearanceShowPlaylistsPageSubtitle.
   ///
   /// In en, this message translates to:
@@ -8826,20 +9522,44 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNpArtShapeSub.
   ///
   /// In en, this message translates to:
-  /// **'Changes the cover on Now Playing. The mini player has its own Art Shape in Layout.'**
+  /// **'Changes the cover on Now Playing. The floating nav and player have their own Floating Shape in Layout.'**
   String get appearanceNpArtShapeSub;
+
+  /// No description provided for @appearanceNpArtShapeDesktopSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes the cover on Now Playing. The separate Mini Player window has its own Mini Player Shape in Layout.'**
+  String get appearanceNpArtShapeDesktopSub;
 
   /// No description provided for @appearanceMiniPlayerArtShapeLabel.
   ///
   /// In en, this message translates to:
-  /// **'Mini Player Art Shape'**
+  /// **'Floating Shape'**
   String get appearanceMiniPlayerArtShapeLabel;
 
   /// No description provided for @appearanceMiniPlayerArtShapeSub.
   ///
   /// In en, this message translates to:
-  /// **'Changes the cover in the mini player, and its card follows it.'**
+  /// **'Shape of the floating nav and player.'**
   String get appearanceMiniPlayerArtShapeSub;
+
+  /// No description provided for @appearanceMiniPlayerArtShapeDesktopLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Mini Player Shape'**
+  String get appearanceMiniPlayerArtShapeDesktopLabel;
+
+  /// No description provided for @appearanceMiniPlayerArtShapeDesktopSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape of the cover in the separate Mini Player window.'**
+  String get appearanceMiniPlayerArtShapeDesktopSub;
+
+  /// No description provided for @appearanceDesktopWideNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to Now Playing in a wide window.'**
+  String get appearanceDesktopWideNote;
 
   /// No description provided for @appearanceCoverArtShapeSub.
   ///
@@ -8889,28 +9609,28 @@ abstract class AppLocalizations {
   /// **'Framed cover above the controls.'**
   String get appearanceNowPlayingLayoutClassicSub;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirst.
+  /// No description provided for @appearanceNowPlayingLayoutModern.
   ///
   /// In en, this message translates to:
-  /// **'Cover First'**
-  String get appearanceNowPlayingLayoutCoverFirst;
+  /// **'Modern'**
+  String get appearanceNowPlayingLayoutModern;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirstSub.
+  /// No description provided for @appearanceNowPlayingLayoutModernSub.
   ///
   /// In en, this message translates to:
   /// **'The cover fills the top of the screen. Artwork shape does not apply.'**
-  String get appearanceNowPlayingLayoutCoverFirstSub;
+  String get appearanceNowPlayingLayoutModernSub;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirstHint.
+  /// No description provided for @appearanceNowPlayingLayoutModernHint.
   ///
   /// In en, this message translates to:
   /// **'Looks best with Background set to Artwork.'**
-  String get appearanceNowPlayingLayoutCoverFirstHint;
+  String get appearanceNowPlayingLayoutModernHint;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNext.
   ///
   /// In en, this message translates to:
-  /// **'Cover with What\'s Next'**
+  /// **'Up Next'**
   String get appearanceNowPlayingLayoutUpNext;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNextSub.
@@ -8925,29 +9645,17 @@ abstract class AppLocalizations {
   /// **'Cover beside the controls.'**
   String get appearanceNowPlayingLayoutClassicSubDesktop;
 
-  /// No description provided for @appearanceNowPlayingLayoutCoverFirstSubDesktop.
+  /// No description provided for @appearanceNowPlayingLayoutModernSubDesktop.
   ///
   /// In en, this message translates to:
   /// **'A big centred cover with the controls beneath.'**
-  String get appearanceNowPlayingLayoutCoverFirstSubDesktop;
+  String get appearanceNowPlayingLayoutModernSubDesktop;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNextSubDesktop.
   ///
   /// In en, this message translates to:
   /// **'Classic, with the next songs beside it on wide windows and under the controls otherwise.'**
   String get appearanceNowPlayingLayoutUpNextSubDesktop;
-
-  /// No description provided for @appearanceNowPlayingLayoutJustTheMusic.
-  ///
-  /// In en, this message translates to:
-  /// **'Just the Music'**
-  String get appearanceNowPlayingLayoutJustTheMusic;
-
-  /// No description provided for @appearanceNowPlayingLayoutJustTheMusicSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.'**
-  String get appearanceNowPlayingLayoutJustTheMusicSub;
 
   /// No description provided for @appearanceNowPlayingTitleAlign.
   ///
@@ -8967,6 +9675,48 @@ abstract class AppLocalizations {
   /// **'Aligned'**
   String get appearanceNowPlayingTitleAlignStart;
 
+  /// No description provided for @appearanceNowPlayingFullCoverLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Full Cover'**
+  String get appearanceNowPlayingFullCoverLabel;
+
+  /// No description provided for @appearanceNowPlayingFullCoverSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The whole cover as a card instead of filling the top of the screen.'**
+  String get appearanceNowPlayingFullCoverSub;
+
+  /// No description provided for @appearanceNowPlayingCardEffect.
+  ///
+  /// In en, this message translates to:
+  /// **'Card Effect'**
+  String get appearanceNowPlayingCardEffect;
+
+  /// No description provided for @appearanceNowPlayingCardEffectShadow.
+  ///
+  /// In en, this message translates to:
+  /// **'Shadow'**
+  String get appearanceNowPlayingCardEffectShadow;
+
+  /// No description provided for @appearanceNowPlayingCardEffectGlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Glow'**
+  String get appearanceNowPlayingCardEffectGlow;
+
+  /// No description provided for @appearanceNowPlayingPushStatusBarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Push Status Bar Down'**
+  String get appearanceNowPlayingPushStatusBarLabel;
+
+  /// No description provided for @appearanceNowPlayingPushStatusBarSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Starts the player below the status bar.'**
+  String get appearanceNowPlayingPushStatusBarSub;
+
   /// No description provided for @appearanceLyricsModeStyleLabel.
   ///
   /// In en, this message translates to:
@@ -8982,7 +9732,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceLyricsModeStyleCoverStays.
   ///
   /// In en, this message translates to:
-  /// **'Cover Stays'**
+  /// **'Cover'**
   String get appearanceLyricsModeStyleCoverStays;
 
   /// No description provided for @appearanceLyricsModeStyleImmersive.
@@ -9012,7 +9762,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerStyleSub.
   ///
   /// In en, this message translates to:
-  /// **'The player above the navigation bar. Its card always fits around the cover.'**
+  /// **'The player above the nav bar. Its card always fits around the cover.'**
   String get appearanceMiniPlayerStyleSub;
 
   /// No description provided for @appearanceMiniPlayerStyleFloating.
@@ -9024,8 +9774,20 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerStyleFloatingSub.
   ///
   /// In en, this message translates to:
-  /// **'A rounded card that floats above the navigation bar.'**
+  /// **'A rounded card that floats above the nav bar.'**
   String get appearanceMiniPlayerStyleFloatingSub;
+
+  /// No description provided for @appearanceMiniPlayerStyleCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact'**
+  String get appearanceMiniPlayerStyleCompact;
+
+  /// No description provided for @appearanceMiniPlayerStyleCompactSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A slimmer player: cover, title and play.'**
+  String get appearanceMiniPlayerStyleCompactSub;
 
   /// No description provided for @appearanceMiniPlayerStyleDocked.
   ///
@@ -9039,17 +9801,11 @@ abstract class AppLocalizations {
   /// **'A full-width strip, sitting on the navigation bar.'**
   String get appearanceMiniPlayerStyleDockedSub;
 
-  /// No description provided for @appearanceMiniPlayerStyleCompact.
+  /// No description provided for @appearanceMiniPlayerStyleDockedNeedsNavBar.
   ///
   /// In en, this message translates to:
-  /// **'Compact'**
-  String get appearanceMiniPlayerStyleCompact;
-
-  /// No description provided for @appearanceMiniPlayerStyleCompactSub.
-  ///
-  /// In en, this message translates to:
-  /// **'A slimmer player: cover, title and play.'**
-  String get appearanceMiniPlayerStyleCompactSub;
+  /// **'Docked needs the Docked Nav Bar.'**
+  String get appearanceMiniPlayerStyleDockedNeedsNavBar;
 
   /// No description provided for @appearanceMiniPlayerProgressLabel.
   ///
@@ -9066,7 +9822,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerProgressRing.
   ///
   /// In en, this message translates to:
-  /// **'Ring around Play'**
+  /// **'Play Ring'**
   String get appearanceMiniPlayerProgressRing;
 
   /// No description provided for @appearanceMiniPlayerProgressRingSub.
@@ -9078,7 +9834,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerProgressEdgeLine.
   ///
   /// In en, this message translates to:
-  /// **'Edge Line'**
+  /// **'Edge'**
   String get appearanceMiniPlayerProgressEdgeLine;
 
   /// No description provided for @appearanceMiniPlayerProgressEdgeLineSub.
@@ -9102,7 +9858,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceMiniPlayerProgressCoverRing.
   ///
   /// In en, this message translates to:
-  /// **'Cover Ring'**
+  /// **'Cover'**
   String get appearanceMiniPlayerProgressCoverRing;
 
   /// No description provided for @appearanceMiniPlayerProgressCoverRingSub.
@@ -9128,6 +9884,198 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mini Player'**
   String get appearanceMiniPlayerCaption;
+
+  /// No description provided for @appearanceNavigationCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Navigation'**
+  String get appearanceNavigationCaption;
+
+  /// No description provided for @appearanceNavBarStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Nav Bar Style'**
+  String get appearanceNavBarStyleLabel;
+
+  /// No description provided for @appearanceNavBarStyleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How you move between Home, Library, Search and Settings.'**
+  String get appearanceNavBarStyleSub;
+
+  /// No description provided for @appearanceNavBarStyleFloating.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating'**
+  String get appearanceNavBarStyleFloating;
+
+  /// No description provided for @appearanceNavBarStyleFloatingSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A floating bar. The page scrolls visibly around it.'**
+  String get appearanceNavBarStyleFloatingSub;
+
+  /// No description provided for @appearanceNavBarStyleDocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Docked'**
+  String get appearanceNavBarStyleDocked;
+
+  /// No description provided for @appearanceNavBarStyleDockedSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A full-width bar on the bottom edge.'**
+  String get appearanceNavBarStyleDockedSub;
+
+  /// No description provided for @appearancePlayerSeparationLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Player Separation'**
+  String get appearancePlayerSeparationLabel;
+
+  /// No description provided for @appearancePlayerSeparationSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How the mini player and the nav bar divide the merged floating bar.'**
+  String get appearancePlayerSeparationSub;
+
+  /// No description provided for @appearancePlayerSeparationDivider.
+  ///
+  /// In en, this message translates to:
+  /// **'Divider'**
+  String get appearancePlayerSeparationDivider;
+
+  /// No description provided for @appearancePlayerSeparationPlate.
+  ///
+  /// In en, this message translates to:
+  /// **'Plate'**
+  String get appearancePlayerSeparationPlate;
+
+  /// No description provided for @appearancePlayerSeparationNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get appearancePlayerSeparationNone;
+
+  /// No description provided for @appearanceFloatingNavLabelsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Nav Bar Labels'**
+  String get appearanceFloatingNavLabelsLabel;
+
+  /// No description provided for @appearanceFloatingNavLabelsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Labels under every tab, icons only with a dot under the current one, or Classic: icons with the label of the current tab only.'**
+  String get appearanceFloatingNavLabelsSub;
+
+  /// No description provided for @appearanceFloatingNavLabelsLabels.
+  ///
+  /// In en, this message translates to:
+  /// **'Labels'**
+  String get appearanceFloatingNavLabelsLabels;
+
+  /// No description provided for @appearanceFloatingNavLabelsIcons.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon Only'**
+  String get appearanceFloatingNavLabelsIcons;
+
+  /// No description provided for @appearanceFloatingNavLabelsClassic.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get appearanceFloatingNavLabelsClassic;
+
+  /// No description provided for @appearanceWaveformSeekBarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Waveform Seek Bar'**
+  String get appearanceWaveformSeekBarLabel;
+
+  /// No description provided for @appearanceWaveformSeekBarSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw the song\'s waveform on the seek bar once it is downloaded or cached.'**
+  String get appearanceWaveformSeekBarSub;
+
+  /// No description provided for @appearanceWaveformModeOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get appearanceWaveformModeOn;
+
+  /// No description provided for @appearanceWaveformModeOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get appearanceWaveformModeOff;
+
+  /// No description provided for @appearanceWaveformStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Waveform Style'**
+  String get appearanceWaveformStyleLabel;
+
+  /// No description provided for @appearanceWaveformStyleBars.
+  ///
+  /// In en, this message translates to:
+  /// **'Bars'**
+  String get appearanceWaveformStyleBars;
+
+  /// No description provided for @appearanceWaveformStyleMirrored.
+  ///
+  /// In en, this message translates to:
+  /// **'Mirrored'**
+  String get appearanceWaveformStyleMirrored;
+
+  /// No description provided for @appearanceWaveformStyleSmooth.
+  ///
+  /// In en, this message translates to:
+  /// **'Smooth'**
+  String get appearanceWaveformStyleSmooth;
+
+  /// No description provided for @appearanceWaveformShowHandleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Seek Handle'**
+  String get appearanceWaveformShowHandleLabel;
+
+  /// No description provided for @appearanceWaveformShowHandleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw a playhead on the waveform. Off shows the played part only.'**
+  String get appearanceWaveformShowHandleSub;
+
+  /// No description provided for @desktopPlayerBarSectionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Player Bar'**
+  String get desktopPlayerBarSectionLabel;
+
+  /// No description provided for @desktopWaveformBarLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Waveform in the Player Bar'**
+  String get desktopWaveformBarLabel;
+
+  /// No description provided for @desktopWaveformBarSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Draw the waveform on the bottom bar\'s seek line. Follows Waveform Seek Bar in Appearance.'**
+  String get desktopWaveformBarSub;
+
+  /// No description provided for @appearanceNavHideOnScrollLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide on Scroll'**
+  String get appearanceNavHideOnScrollLabel;
+
+  /// No description provided for @appearanceNavHideOnScrollSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the nav bar while scrolling down.'**
+  String get appearanceNavHideOnScrollSub;
 
   /// No description provided for @appearanceArtistCardShapeLabel.
   ///
@@ -9224,6 +10172,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Long titles keep tags like (Remastered) or (Radio Edit) whole and shorten the name instead.'**
   String get appearanceKeepTitleVersionSub;
+
+  /// No description provided for @interfaceSearchHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get interfaceSearchHeading;
+
+  /// No description provided for @searchShowRemoteResultsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Remote Results'**
+  String get searchShowRemoteResultsLabel;
+
+  /// No description provided for @searchShowRemoteResultsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Include songs, albums and artists from your server\'s remote catalogue in Search.'**
+  String get searchShowRemoteResultsSub;
+
+  /// No description provided for @settingsSearchKeywordsShowRemoteResults.
+  ///
+  /// In en, this message translates to:
+  /// **'search remote results catalogue external octo-fiesta deezer hide'**
+  String get settingsSearchKeywordsShowRemoteResults;
 
   /// No description provided for @interfaceSongTitlesHeading.
   ///
@@ -9518,6 +10490,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pre-Cache All Album Art'**
   String get cacheSettingsPrecacheTitle;
+
+  /// No description provided for @cacheSettingsPrecacheMeteredConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Art on Mobile Data?'**
+  String get cacheSettingsPrecacheMeteredConfirmTitle;
+
+  /// No description provided for @cacheSettingsPrecacheMeteredConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This downloads artwork for every album and can use a lot of data on your current connection.'**
+  String get cacheSettingsPrecacheMeteredConfirmBody;
+
+  /// No description provided for @cacheSettingsPrecacheMeteredConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Download Anyway'**
+  String get cacheSettingsPrecacheMeteredConfirmAction;
 
   /// No description provided for @cacheSettingsPrecacheSubtitle.
   ///
@@ -10056,7 +11046,7 @@ abstract class AppLocalizations {
   /// No description provided for @unavailableReviewReasonAmbiguous.
   ///
   /// In en, this message translates to:
-  /// **'More than one replacement could fit. Pick the right one before anything is relinked.'**
+  /// **'More than one match was possible. Check the replacement before anything is relinked.'**
   String get unavailableReviewReasonAmbiguous;
 
   /// No description provided for @unavailableReviewReasonConflicting.
@@ -10532,12 +11522,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Preset actions'**
   String get playbackPresetActions;
-
-  /// No description provided for @playbackPresetUpdateNamed.
-  ///
-  /// In en, this message translates to:
-  /// **'Update “{name}”'**
-  String playbackPresetUpdateNamed(String name);
 
   /// No description provided for @playbackPresetRenameNamed.
   ///
@@ -11246,12 +12230,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saving draft…'**
   String get eqDraftSaving;
-
-  /// No description provided for @eqSaveChanges.
-  ///
-  /// In en, this message translates to:
-  /// **'Save Changes'**
-  String get eqSaveChanges;
 
   /// No description provided for @eqDiscardChanges.
   ///
@@ -12324,6 +13302,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Download queue and progress updates'**
   String get notificationDownloadsChannelDescription;
+
+  /// In-app notice when a batch of downloads has finished.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 Song Downloaded} other{{count} Songs Downloaded}}'**
+  String downloadsNoticeComplete(int count);
+
+  /// In-app download failed notice: opens the Downloads page.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get downloadsNoticeViewAction;
 
   /// System notification: title when a download fails; must not include song IDs or backend detail.
   ///
@@ -13657,6 +14647,24 @@ abstract class AppLocalizations {
   /// **'seek scrub skip jump position faster'**
   String get settingsSearchKeywordsFastSeeking;
 
+  /// No description provided for @settingsSearchKeywordsLyricWhileSeeking.
+  ///
+  /// In en, this message translates to:
+  /// **'lyrics lyric line scrub seek drag subtitle karaoke preview synced'**
+  String get settingsSearchKeywordsLyricWhileSeeking;
+
+  /// No description provided for @settingsSearchKeywordsLyricFollowSeeking.
+  ///
+  /// In en, this message translates to:
+  /// **'lyrics follow scrub seek drag scroll karaoke synced'**
+  String get settingsSearchKeywordsLyricFollowSeeking;
+
+  /// No description provided for @settingsSearchKeywordsLargeSeekTime.
+  ///
+  /// In en, this message translates to:
+  /// **'large big time scrub seek drag lyrics title position'**
+  String get settingsSearchKeywordsLargeSeekTime;
+
   /// No description provided for @settingsSearchKeywordsResetPlayback.
   ///
   /// In en, this message translates to:
@@ -13824,6 +14832,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'edit copy preset bands customize adjust equalizer'**
   String get settingsSearchKeywordsEqEdit;
+
+  /// No description provided for @settingsSearchKeywordsCornerStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'rounded corners pill soft square sharp buttons cards chips shape'**
+  String get settingsSearchKeywordsCornerStyle;
+
+  /// No description provided for @settingsSearchKeywordsNowPlayingArtShape.
+  ///
+  /// In en, this message translates to:
+  /// **'now playing cover shape square rounded circle player corners'**
+  String get settingsSearchKeywordsNowPlayingArtShape;
+
+  /// No description provided for @settingsSearchKeywordsCoverArtShape.
+  ///
+  /// In en, this message translates to:
+  /// **'square album art cover shape rounded grid carousel library covers corners'**
+  String get settingsSearchKeywordsCoverArtShape;
+
+  /// No description provided for @settingsSearchKeywordsArtistCardShape.
+  ///
+  /// In en, this message translates to:
+  /// **'artist picture photo shape circle round square rounded grid carousel'**
+  String get settingsSearchKeywordsArtistCardShape;
+
+  /// No description provided for @settingsSearchKeywordsFlatSurfaces.
+  ///
+  /// In en, this message translates to:
+  /// **'flat solid colors gradients shadows blur glow plain minimal panels now playing artwork text'**
+  String get settingsSearchKeywordsFlatSurfaces;
 }
 
 class _AppLocalizationsDelegate

@@ -188,7 +188,7 @@ void main() {
   testWidgets('places quick customization in Help & About before About', (
     tester,
   ) async {
-    setAdaptiveTestViewport(tester, const Size(1200, 1000));
+    setAdaptiveTestViewport(tester, const Size(1200, 1100));
     await tester.pumpWidget(
       ProviderScope(
         overrides: _noHighlights,
@@ -299,10 +299,11 @@ void main() {
         );
         // Appearance, Home & Library (Genres), Playback (Loudness) and Quick
         // Customization. The 420 px landscape list is lazy: by the time Quick
-        // Customization is in view, the Playback row is no longer built.
+        // Customization is in view, the Playback and Home & Library rows are no
+        // longer built.
         expect(
           find.byType(NewFeatureTag),
-          findsNWidgets(entry.key == 'compact wide landscape' ? 3 : 4),
+          findsNWidgets(entry.key == 'compact wide landscape' ? 2 : 4),
         );
       });
 
@@ -501,6 +502,7 @@ void main() {
           'Look & Feel',
           'Appearance',
           'Home & Library',
+          'Notifications',
           if (desktop) 'Desktop' else 'Haptics',
           'Help & About',
           'Run Quick Customization',

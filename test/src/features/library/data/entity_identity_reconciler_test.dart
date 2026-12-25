@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/song_identity_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -648,16 +651,18 @@ void main() {
     required int? oldSongCount,
     required int mapped,
     required int? targetSongCount,
+    String targetName = 'Different Name',
   }) async {
     await seedProvisionalAlbum(
       'old',
       name: 'Old Name',
       songCount: oldSongCount,
       starred: DateTime.utc(2026, 9, 1),
+      userRating: 4,
     );
     await seedCandidateAlbum(
       'new',
-      name: 'Different Name',
+      name: targetName,
       songCount: targetSongCount,
     );
     final (aliases, provisional) = await relinkSongs('old', 'new', mapped);
@@ -668,14 +673,42 @@ void main() {
     );
   }
 
-  test('membership full coverage with a name mismatch remaps as '
-      'membershipFullCoverage', () async {
+  // #1555: every song of the old album moving to a "Various Artists" album
+  // of about its size must not take the like or rating with it.
+  test(
+    'an album whose songs all moved to another name is only suggested',
+    () async {
+      final serverId = await saveServer();
+      final summary = await membershipCase(
+        serverId,
+        oldSongCount: 3,
+        mapped: 3,
+        targetSongCount: 5,
+      );
+      expect(summary.albumAliases, 0);
+      final review = (await pendingRecoveryReviews(database, serverId)).single;
+      expect(review.reason, 'ambiguousMatch');
+      expect(jsonDecode(review.candidateJson!), {
+        'candidateIds': ['new'],
+        'matchReason': 'membership',
+      });
+      final old = (await database.libraryDao.getAlbumById('old'))!;
+      expect([old.starred, old.userRating], [isNotNull, 4]);
+      final target = (await database.libraryDao.getAlbumById('new'))!;
+      expect([target.starred, target.userRating], [isNull, isNull]);
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('songs moving to an album of the same name carry the like', () async {
     final serverId = await saveServer();
     final summary = await membershipCase(
       serverId,
       oldSongCount: 3,
       mapped: 3,
       targetSongCount: 3,
+      targetName: 'OLD NAME',
     );
     expect(summary.albumAliases, 1);
     final alias = await database
@@ -683,7 +716,9 @@ void main() {
           "SELECT match_reason FROM entity_identity_aliases WHERE old_id = 'old'",
         )
         .getSingle();
-    expect(alias.read<String>('match_reason'), 'membershipFullCoverage');
+    expect(alias.read<String>('match_reason'), 'membership');
+    final target = (await database.libraryDao.getAlbumById('new'))!;
+    expect([target.starred, target.userRating], [isNotNull, 4]);
   }, skip: !sqliteAvailable);
 
   for (final c in [
@@ -1183,4 +1218,313 @@ void main() {
         .get();
     expect(after.single.disposition, 'keptForLater');
   }, skip: !sqliteAvailable);
+
+  group('recording ids of an album whose songs are gone', () {
+    Future<void> oldAlbum(String id, List<String?> songs, {String? mbid}) =>
+        seedProvisionalAlbum(
+          id,
+          name: 'Old $id',
+          artistName: 'Artist',
+          songCount: songs.length,
+          releaseMbid: mbid,
+          starred: DateTime.utc(2026, 9, 5),
+        );
+
+    Future<void> target(
+      String id,
+      List<String?> songs, {
+      int? serverCount,
+      String? mbid,
+      bool hydrated = true,
+      String? name,
+      int? year,
+    }) async {
+      await seedCandidateAlbum(
+        id,
+        year: year,
+        name: name ?? 'New $id',
+        artistName: 'Artist',
+        songCount: serverCount ?? songs.length,
+        releaseMbid: mbid,
+      );
+      await database.librarySyncCandidateDao.replaceSongsForAlbums(
+        serverId: 1,
+        generation: 1,
+        songsByAlbum: {
+          id: [
+            for (var i = 0; i < songs.length; i++)
+              SongsTableCompanion.insert(
+                id: '$id-$i',
+                title: '$i',
+                albumId: Value(id),
+                recordingMbid: Value(songs[i]),
+              ),
+          ],
+        },
+      );
+      if (hydrated) {
+        await database.librarySyncCandidateDao.markAlbumsHydrated(
+          serverId: 1,
+          generation: 1,
+          albumIds: [id],
+        );
+      }
+    }
+
+    const three = ['r1', 'r2', 'r3'];
+
+    /// Old id to the id it was carried to, or to the suggested ids.
+    Future<Map<String, Object>> match(Map<String, List<String?>> old) async {
+      await EntityIdentityReconciler(database).reconcile(
+        serverId: 1,
+        generation: 1,
+        songAliases: const [],
+        provisionalSongs: const [],
+        oldRecordings: old,
+      );
+      final result = <String, Object>{
+        for (final row
+            in await database.select(database.entityIdentityAliasTable).get())
+          row.oldId: row.newId,
+      };
+      for (final row
+          in await database.select(database.libraryRecoveryReviewTable).get()) {
+        final ids =
+            (jsonDecode(row.candidateJson ?? '{}') as Map)['candidateIds']
+                as List?;
+        if (ids != null && ids.isNotEmpty) result[row.oldId] = ids;
+      }
+      return result;
+    }
+
+    for (final (label, stored, staged, serverCount, hydrated, full) in [
+      ('the same songs', three, three, 3, true, true),
+      (
+        'the same ids spelled otherwise',
+        three,
+        [' R1', 'R2 ', 'r3'],
+        3,
+        true,
+        true,
+      ),
+      ('one recording missing', three, ['r1', 'r2', 'b'], 3, true, false),
+      ('two bonus songs', three, [...three, 'b1', 'b2'], 5, true, false),
+      ('a server count above the staged songs', three, three, 4, true, false),
+      (
+        'more songs staged than counted',
+        three,
+        [...three, 'b'],
+        3,
+        true,
+        false,
+      ),
+      ('an album still waiting for its songs', three, three, 3, false, false),
+      (
+        'an old song without a recording id',
+        ['r1', 'r2', null],
+        ['r1', 'r2', 'b'],
+        3,
+        true,
+        false,
+      ),
+      ('a recording twice', ['r1', 'r1', 'r2'], three, 3, true, false),
+      ('a single song', ['r1'], ['r1'], 1, true, false),
+    ]) {
+      test(label, () async {
+        await saveServer();
+        await oldAlbum('old', stored);
+        await target(
+          'new',
+          staged,
+          serverCount: serverCount,
+          hydrated: hydrated,
+        );
+
+        expect(await match({'old': stored}), {
+          if (full) 'old': ['new'],
+        });
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a song list that was not read whole is no evidence', () async {
+      await saveServer();
+      await seedProvisionalAlbum(
+        'old',
+        name: 'Old',
+        artistName: 'Artist',
+        songCount: 4,
+        starred: DateTime.utc(2026, 9, 5),
+      );
+      await target('new', three, serverCount: 4);
+
+      expect(await match({'old': three}), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    Future<List<String>> queued() async => [
+      for (final action in await database.starSyncDao.getPendingActions())
+        '${action.itemId}:${action.operation}:${action.action}',
+    ];
+
+    test('a release id review is kept as it is', () async {
+      await saveServer();
+      await oldAlbum('old', three, mbid: 'rel');
+      await target('new', three, mbid: 'rel');
+      await target('other', three);
+
+      expect(await match({'old': three}), {
+        'old': ['new'],
+      });
+      final row = await database
+          .select(database.libraryRecoveryReviewTable)
+          .getSingle();
+      expect(jsonDecode(row.candidateJson!), {
+        'candidateIds': ['new'],
+        'matchReason': 'stableMbid',
+      });
+      expect(await queued(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    Future<List<String>> aliases() async => [
+      for (final row
+          in await database.select(database.entityIdentityAliasTable).get())
+        '${row.newId} ${row.matchReason}',
+    ];
+
+    test('an earlier confident match stands', () async {
+      await saveServer();
+      await oldAlbum('old', three, mbid: 'rel');
+      await target('new', const [], mbid: 'rel', name: 'Old old');
+      await target('new2', three);
+
+      await match({'old': three});
+      expect(await aliases(), ['new stableMbid']);
+    }, skip: !sqliteAvailable);
+
+    for (final (label, named) in [
+      ('a release id on two albums', ['new3', 'new4']),
+      ('a release id naming an album without them', ['new3']),
+    ]) {
+      test('$label keeps its own review', () async {
+        await saveServer();
+        await oldAlbum('old', three, mbid: 'rel');
+        for (final id in named) {
+          await target(id, const [], mbid: 'rel');
+        }
+        await target('new', three);
+
+        expect((await match({'old': three}))['old'], unorderedEquals(named));
+        expect(await aliases(), isEmpty);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a partial song relink keeps its own review', () async {
+      await saveServer();
+      await oldAlbum('old', three);
+      await target('other', const []);
+      await target('new', three);
+      await seedProvisionalAlbum('other', name: 'Other');
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'left',
+          title: 'Moved',
+          albumId: const Value('other'),
+        ),
+      ]);
+      final moved = (await database.libraryDao.getSongById('left'))!;
+
+      await EntityIdentityReconciler(database).reconcile(
+        serverId: 1,
+        generation: 1,
+        songAliases: const [],
+        provisionalSongs: [moved.copyWith(albumId: const Value('old'))],
+        oldRecordings: {'old': three},
+      );
+      expect(await aliases(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('at most five albums are suggested, in a stable order', () async {
+      await saveServer();
+      await oldAlbum('old', three);
+      for (final i in [6, 2, 7, 1, 5, 3, 4]) {
+        await target('new$i', three);
+      }
+
+      expect(await match({'old': three}), {
+        'old': ['new1', 'new2', 'new3', 'new4', 'new5'],
+      });
+    }, skip: !sqliteAvailable);
+
+    test('two old albums of one release both stay in review', () async {
+      await saveServer();
+      await oldAlbum('old', three, mbid: 'rel');
+      await oldAlbum('old2', three, mbid: 'rel');
+      await target('new', three, mbid: 'rel');
+
+      expect(await match({'old': three, 'old2': three}), {
+        'old': ['new'],
+        'old2': ['new'],
+      });
+      expect(await queued(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('20,000 songs take no query per album', () async {
+      final counter = _CandidateSongReads();
+      await database.close();
+      database = NavisDatabase(
+        NativeDatabase.memory(setup: registerSearchFoldFunction)
+            .interceptWith(counter),
+      );
+      await saveServer();
+
+      Future<int> reads(int albums) async {
+        final old = <String, List<String?>>{};
+        for (var a = 0; a < albums; a++) {
+          final songs = [for (var i = 0; i < 20; i++) '$albums-$a-$i'];
+          await oldAlbum('old$albums-$a', songs);
+          await target('new$albums-$a', songs);
+          old['old$albums-$a'] = songs;
+        }
+        counter.count = 0;
+        await EntityIdentityReconciler(database).reconcile(
+          serverId: 1,
+          generation: 1,
+          songAliases: const [],
+          provisionalSongs: const [],
+          oldRecordings: old,
+        );
+        final read = counter.count;
+        final suggested = await database
+            .select(database.libraryRecoveryReviewTable)
+            .get();
+        expect(
+          suggested.where(
+            (row) =>
+                old.containsKey(row.oldId) &&
+                row.candidateJson!.contains('recordings'),
+          ),
+          hasLength(old.length),
+        );
+        return read;
+      }
+
+      final one = await reads(1);
+      expect(one, greaterThan(0));
+      expect(await reads(1000), one);
+    }, skip: !sqliteAvailable);
+  });
+}
+
+/// Counts the reads of the staged songs.
+class _CandidateSongReads extends QueryInterceptor {
+  int count = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains('library_sync_candidate_songs')) count++;
+    return executor.runSelect(statement, args);
+  }
 }

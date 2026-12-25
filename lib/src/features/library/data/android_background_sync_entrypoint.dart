@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/database_location.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
@@ -233,13 +234,10 @@ Future<void> runBackgroundPostSyncWork({
       !policyAllows();
   try {
     Future<Set<int>> due() async => {
-      for (final row in await database.scrobbleDao.getDueEntries(
-        DateTime.now(),
-        submissionsOnly: true,
-      ))
+      for (final row in await scrobbles.dueEntries(submissionsOnly: true))
         row.id,
     };
-    // flushDue handles at most 50 rows per pass. Rows a rate limit skips stay
+    // flushDue handles at most 50 rows per provider per pass. Rows a rate limit skips stay
     // due, so a pass that changes nothing ends the loop.
     while (!shouldStop()) {
       final before = await due();
@@ -345,9 +343,13 @@ class _HeadlessBackgroundSyncRunner {
     try {
       // Opening the database migrates it, and only the app engine may. This
       // gate runs before anything reads or writes, including a status row.
-      if (databaseOverride == null &&
-          NavisDatabase.schemaUpgradePending(await resolveDatabaseFile())) {
-        return _result('deferredUpgrade');
+      if (databaseOverride == null) {
+        final file = await resolveDatabaseFile();
+        // A damage marker defers too: the app engine repairs, never the worker.
+        if (NavisDatabase.schemaUpgradePending(file) ||
+            damageMarkerExists(file)) {
+          return _result('deferredUpgrade');
+        }
       }
       final repository = ServerConfigRepository(
         database,

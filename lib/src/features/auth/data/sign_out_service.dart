@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
@@ -150,6 +151,8 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
     wipeServerData: () async {
       await ref.read(serverDataResetServiceProvider).reset(fenceSync: true);
       await ref.read(clearIntegrationLibraryCacheProvider)();
+      // Peaks of the wiped downloads; the sweep skips an emptied table.
+      await ref.read(waveformStoreProvider).deleteAll();
     },
     onTransition: (transition) {
       ref.read(sessionTransitionProvider.notifier).setTransition(transition);
@@ -360,9 +363,13 @@ class SessionLifecycleService implements SignOutService {
       await attempt('clear pending download queue', () {
         return _database.downloadQueueDao.clearQueue();
       }, timeout: _databaseStepTimeout);
-      await attempt('clear pending star actions', () async {
-        await _database.starSyncDao.clearAll();
-      }, timeout: _databaseStepTimeout);
+      // Keep-data holds unsent likes, ratings and plays for the next sign-in.
+      // Only the same account keeps them: any other one resets the data.
+      if (wipeLocalData) {
+        await attempt('clear pending star actions', () async {
+          await _database.starSyncDao.clearAll();
+        }, timeout: _databaseStepTimeout);
+      }
       await attempt(
         'delete ListenBrainz token',
         _credentials.clearListenBrainzToken,
@@ -377,8 +384,11 @@ class SessionLifecycleService implements SignOutService {
         ),
         timeout: _databaseStepTimeout,
       );
+      // The ListenBrainz token goes, and the next one may be someone else's.
       await attempt('clear pending scrobbles', () {
-        return _database.scrobbleDao.clearAll();
+        return wipeLocalData
+            ? _database.scrobbleDao.clearAll()
+            : _database.scrobbleDao.clearProvider('listenbrainz');
       }, timeout: _databaseStepTimeout);
       await attempt('clear pending ListenBrainz feedback', () async {
         await _database.listenBrainzFeedbackDao.clearAll();
@@ -388,6 +398,10 @@ class SessionLifecycleService implements SignOutService {
       }, timeout: _databaseStepTimeout);
       await attempt('clear sync mutations', () {
         return _database.librarySyncDao.clearLocalMutations();
+      }, timeout: _databaseStepTimeout);
+      // Kept data too: the next account must not inherit these likes (#1454).
+      await attempt('clear moved album and artist evidence', () {
+        return _database.songIdentityDao.clearParentMoves();
       }, timeout: _databaseStepTimeout);
       await attempt('clear durable sync work', () {
         return _database.librarySyncDao.discardAllPendingSessionWork();
@@ -499,6 +513,7 @@ class ServerDataResetService {
       await _database.delete(_database.listenBrainzWeeklyCacheTable).go();
       await _database.delete(_database.networkUsageTable).go();
       await _database.delete(_database.entityIdentityAliasTable).go();
+      await _database.delete(_database.parentMoveTable).go();
       await _database.delete(_database.cachedTracksTable).go();
       await _database.delete(_database.songGenreIndexTable).go();
       await _database.delete(_database.songsTable).go();

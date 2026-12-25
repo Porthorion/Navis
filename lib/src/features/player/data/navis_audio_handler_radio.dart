@@ -123,14 +123,17 @@ extension _NavisRadio on NavisAudioHandler {
     _radioRecoveryInProgress = true;
     bool current() =>
         !_disposeHandlerStarted &&
+        // A station that landed meanwhile dropped this request.
+        _pendingRadioRecovery != null &&
         _isCurrentTransportIntent(pending.generation) &&
         _isSameStation(_radioStation, pending.station);
     try {
       final connected = await _deviceConnected();
       if (!current()) return;
-      if (!connected) {
-        // Offline the user cannot act: wait silently, without spending the
-        // budget, the way songs do.
+      // A newer load is owed: the lane call below would drop it (#1474).
+      if (!connected || _isLoading) {
+        // Offline or loading the user cannot act: wait silently, without
+        // spending the budget, the way songs do.
         _pendingRadioRecovery = (
           generation: pending.generation,
           station: pending.station,
@@ -202,8 +205,9 @@ extension _NavisRadio on NavisAudioHandler {
           latest != null &&
           _isCurrentTransportIntent(latest.generation) &&
           _isSameStation(_radioStation, latest.station)) {
-        if (DateTime.now().difference(latest.since) >=
-            _timeouts.radioRecovery) {
+        if (!_isLoading &&
+            DateTime.now().difference(latest.since) >=
+                _timeouts.radioRecovery) {
           unawaited(_stopUnavailableRadio());
         } else {
           _scheduleNetworkPlaybackRetry();

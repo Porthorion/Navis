@@ -1,4 +1,14 @@
 import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_cache_manager/flutter_cache_manager.dart'
+    show CacheManager, FileInfo;
+import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/navis_database.dart'
+    show AlbumsTableCompanion;
+import 'package:navis/src/utils/connectivity.dart';
+
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -540,6 +550,112 @@ void main() {
       matchesGoldenFile('goldens/cache_settings_desktop_workspace.png'),
     );
   });
+
+  group('Pre-cache all album art', () {
+    Future<_CountingCacheManager> run(
+      WidgetTester tester, {
+      required bool metered,
+      bool? confirm,
+    }) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final database = createTestDatabase();
+      await tester.runAsync(
+        () => database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
+          AlbumsTableCompanion.insert(
+            id: 'a1',
+            name: 'One',
+            coverArt: const Value('cover-1'),
+          ),
+        ]),
+      );
+      await tester.runAsync(
+        () => database.appSettingsDao.updateCoverArtCacheMaxObjects(0),
+      );
+      final manager = _CountingCacheManager();
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          database,
+          overrides: <Override>[
+            rollingCacheStatsProvider.overrideWith(
+              (ref) =>
+                  Stream.value(const CacheStats(trackCount: 0, totalBytes: 0)),
+            ),
+            subsonicApiProvider.overrideWithValue(
+              SubsonicApiClient(
+                baseUrl: 'https://example.com',
+                authConfig: const SubsonicAuthConfig(
+                  username: 'alice',
+                  password: 'secret',
+                  apiVersion: '1.16.1',
+                ),
+                enableLogging: false,
+              ),
+            ),
+            coverArtCacheManagerProvider.overrideWithValue(manager),
+            syncNetworkPolicyProvider.overrideWithValue(
+              resolveSyncNetworkPolicy(
+                networkType: metered ? NetworkType.cellular : NetworkType.wifi,
+                nativeMetered: null,
+                backgroundSyncUnmeteredOnly: true,
+              ),
+            ),
+          ],
+        ),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const CacheSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Pre-Cache All Album Art'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Pre-Cache All Album Art'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      if (confirm != null) {
+        expect(find.text('Download Art on Mobile Data?'), findsOneWidget);
+        await tester.tap(find.text(confirm ? 'Download Anyway' : 'Cancel'));
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+      } else {
+        expect(find.text('Download Art on Mobile Data?'), findsNothing);
+      }
+      return manager;
+    }
+
+    testWidgets('mobile data asks first; Cancel downloads nothing', (
+      tester,
+    ) async {
+      final manager = await run(tester, metered: true, confirm: false);
+      expect(manager.downloads, 0);
+    });
+
+    testWidgets('mobile data downloads after confirming', (tester) async {
+      final manager = await run(tester, metered: true, confirm: true);
+      expect(manager.downloads, 1);
+    });
+
+    testWidgets('an unmetered link downloads without asking', (tester) async {
+      final manager = await run(tester, metered: false);
+      expect(manager.downloads, 1);
+    });
+  });
 }
 
 Future<void> _pump(
@@ -569,4 +685,19 @@ class _ActiveRollingCacheActivityController
     songId: 'song-1',
     progress: 0.25,
   );
+}
+
+class _CountingCacheManager extends Fake implements CacheManager {
+  int downloads = 0;
+
+  @override
+  Future<FileInfo> downloadFile(
+    String url, {
+    String? key,
+    Map<String, String>? authHeaders,
+    bool force = false,
+  }) async {
+    downloads++;
+    throw Exception('not a real download');
+  }
 }

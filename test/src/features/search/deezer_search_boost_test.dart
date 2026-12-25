@@ -754,4 +754,143 @@ void main() {
       expect(empty.popularity.songs, isEmpty);
     });
   });
+
+  group('promoted initials hero (#1408)', () {
+    const cas = Artist(id: 'cas', name: 'CAS', albumCount: 1);
+    const cigarettes = Artist(
+      id: 'cas-real',
+      name: 'Cigarettes After Sex',
+      albumCount: 5,
+    );
+    const result = SearchResult3(artists: [cas, cigarettes]);
+    final casHit = DeezerArtist(id: 7, name: 'CAS', fanCount: 800);
+
+    test('the promoted initials artist is the hero over the exact one', () {
+      final boost = matchDeezerSearchHits(
+        result: result,
+        hits: DeezerSearchHits(artists: [casHit]),
+        query: 'cas',
+        onePerKind: true,
+      );
+      expect(_topIds(boost).first, 'artist:cas-real');
+    });
+
+    test('a starred exact artist stays the hero', () {
+      final boost = matchDeezerSearchHits(
+        result: SearchResult3(
+          artists: [
+            cas.copyWith(starred: DateTime(2026)),
+            cigarettes,
+          ],
+        ),
+        hits: DeezerSearchHits(artists: [casHit]),
+        query: 'cas',
+        onePerKind: true,
+      );
+      expect(_topIds(boost), ['artist:cas']);
+    });
+
+    test('artist fan counts of matched hits are carried', () {
+      final boost = matchDeezerSearchHits(
+        result: result,
+        hits: DeezerSearchHits(artists: [casHit]),
+        query: 'cas',
+      );
+      expect(boost.popularity.artistFans, {'cas': 800});
+    });
+
+    test('a pinned hero keeps the slot and Deezer relatives follow', () {
+      final boost = matchDeezerSearchHits(
+        result: const SearchResult3(
+          artists: [
+            Artist(id: 'a', name: 'Alpha'),
+            Artist(id: 'b', name: 'B'),
+          ],
+        ),
+        hits: DeezerSearchHits(
+          artists: [DeezerArtist(id: 1, name: 'B', fanCount: 9)],
+          tracks: [_track(1, 'Song', 'Alpha')],
+        ),
+        query: 'b',
+        onePerKind: true,
+        pinnedHero: const Artist(id: 'a', name: 'Alpha'),
+      );
+      expect(_topIds(boost).first, 'artist:a');
+    });
+
+    test('a pinned artist never replaces a song hero Deezer picked', () {
+      const hello = Artist(id: 'band', name: 'Hello Band');
+      final hits = DeezerSearchHits(tracks: [_track(1, 'Hello', 'Adele')]);
+      const library = SearchResult3(
+        artists: [hello],
+        songs: [Song(id: 's', title: 'Hello', artist: 'Adele')],
+      );
+      final free = matchDeezerSearchHits(
+        result: library,
+        hits: hits,
+        query: 'Hello',
+        onePerKind: true,
+      );
+      final pinned = matchDeezerSearchHits(
+        result: library,
+        hits: hits,
+        query: 'Hello',
+        onePerKind: true,
+        pinnedHero: hello,
+      );
+      expect(_topIds(free).first, 'song:s');
+      expect(_topIds(pinned), _topIds(free));
+    });
+
+    test('two promoted artists: list order and hero use one rule', () {
+      const i1 = Artist(id: 'i1', name: 'Cigarettes After Sex', albumCount: 5);
+      const i2 = Artist(id: 'i2', name: 'Chaos And Slaughter', albumCount: 12);
+      const exact = Artist(id: 'cas', name: 'CAS', albumCount: 0);
+      const library = SearchResult3(artists: [exact, i1, i2]);
+      final boost = matchDeezerSearchHits(
+        result: library,
+        hits: DeezerSearchHits(
+          artists: [
+            DeezerArtist(id: 1, name: 'Cigarettes After Sex', fanCount: 20000),
+            DeezerArtist(id: 2, name: 'x'),
+            DeezerArtist(id: 3, name: 'x'),
+            DeezerArtist(id: 4, name: 'x'),
+            DeezerArtist(id: 5, name: 'Chaos And Slaughter', fanCount: 3000000),
+            DeezerArtist(id: 6, name: 'CAS', fanCount: 10),
+          ],
+        ),
+        query: 'cas',
+        onePerKind: true,
+      );
+      final ranked = rankSearchResult(
+        library,
+        'cas',
+        popularity: boost.popularity,
+      );
+      expect(ranked.artists.first.id, 'i2');
+      expect(_topIds(boost).first, 'artist:i2');
+    });
+
+    test('two promoted artists without Deezer data: albums decide both', () {
+      const i1 = Artist(id: 'i1', name: 'Cigarettes After Sex', albumCount: 5);
+      const i2 = Artist(id: 'i2', name: 'Chaos And Slaughter', albumCount: 12);
+      const exact = Artist(id: 'cas', name: 'CAS', albumCount: 0);
+      const library = SearchResult3(artists: [exact, i1, i2]);
+      expect(rankSearchResult(library, 'cas').artists.first.id, 'i2');
+      expect(promotedInitialsArtist(library.artists, 'cas')?.id, 'i2');
+    });
+
+    test('a pinned hero that is not in the result is ignored', () {
+      final boost = matchDeezerSearchHits(
+        result: const SearchResult3(
+          artists: [Artist(id: 'b', name: 'B')],
+        ),
+        hits: DeezerSearchHits(artists: [DeezerArtist(id: 1, name: 'B')]),
+        query: 'b',
+        onePerKind: true,
+        pinnedHero: const Artist(id: 'gone', name: 'Gone'),
+      );
+      expect(_topIds(boost).first, 'artist:b');
+    });
+  });
 }

@@ -6,6 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/features/database_repair/database_repair_provider.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
@@ -28,6 +31,7 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import 'helpers/reachability_fakes.dart';
 import 'helpers/test_theme.dart';
 
 /// Overrides that prevent Drift streams (and their periodic timers) from being
@@ -43,6 +47,7 @@ List<Override> _noDbOverrides({
     if (performanceModeOff)
       performanceModeActiveProvider.overrideWithValue(false),
     // Prevent the database from being accessed at all.
+    databaseDamageProvider.overrideWith(_NoDamage.new),
     appSettingsProvider.overrideWith((_) => Stream.value(settings)),
     onboardingVersionProvider.overrideWithValue(
       const AsyncData(currentOnboardingVersion),
@@ -50,6 +55,11 @@ List<Override> _noDbOverrides({
     retainedServerProvider.overrideWith((_) async => null),
     ...extras,
   ];
+}
+
+class _NoDamage extends DatabaseDamageNotifier {
+  @override
+  DatabaseDamage? build() => null;
 }
 
 class _StaticAudioBootstrapController extends AudioBootstrapController {
@@ -591,6 +601,11 @@ void main() {
           overrides: _noDbOverrides(
             extras: [
               serverConfigStateProvider.overrideWithValue(config),
+              // The app-level offline glyph scope watches reachability once
+              // signed in.
+              serverReachabilityControllerProvider.overrideWith(
+                OnlineReachability.new,
+              ),
               if (scriptedServerConfig)
                 serverConfigProvider.overrideWith(_ScriptedServerConfig.new),
               sessionRoutePhaseProvider.overrideWith(

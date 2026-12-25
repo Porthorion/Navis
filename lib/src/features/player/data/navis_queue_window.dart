@@ -53,6 +53,8 @@ class _QueueRestorePoint {
     required this.tail,
     required this.capture,
     required this.missing,
+    this.restored,
+    this.restoredAt,
   });
 
   final List<_DeferredQueueEntry> head;
@@ -60,8 +62,40 @@ class _QueueRestorePoint {
   final List<_DeferredQueueEntry> tail;
   final ({int? index, Duration position, bool playing}) capture;
 
+  /// Its place, if the queue was restored and never played.
+  final ({int index, Duration position})? restored;
+
   /// Songs the jump could not prepare, reported once it succeeds.
   final List<String> missing;
+
+  /// The saved place of a restored queue captured while it was loading.
+  final Duration? restoredAt;
+}
+
+/// A logical row and the position in its song.
+typedef _QueuePlace = ({int? row, Duration position});
+
+typedef _QueueModes = ({
+  bool shuffled,
+  List<String>? originalOrder,
+  LoopMode repeat,
+});
+
+/// A selection that has not listed its queue yet. The lists, modes and
+/// restored place stay those of the listed queue until `_listQueue`.
+@immutable
+class _IncomingQueue {
+  const new({required this.over, this.modes, this.pressedRepeat});
+
+  /// The listed queue's place when this selection took over what is shown,
+  /// for a player that does not hold the listed queue.
+  final _QueuePlace over;
+
+  /// The modes it lists with; null keeps the listed ones.
+  final _QueueModes? modes;
+
+  /// Repeat pressed while its tapped song was being saved, for its modes too.
+  final LoopMode? pressedRepeat;
 }
 
 /// A queued song that has not been handed to the native player yet.

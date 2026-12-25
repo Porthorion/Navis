@@ -40,4 +40,9 @@ class ServerConfigTable extends Table {
   /// found by the sign-in probe. Never true for remote plain http.
   BoolColumn get useLegacyAuth =>
       boolean().withDefault(const Constant(false))();
+
+  /// True once a search on this server returned a remote-catalogue item.
+  /// Never reset; it only decides whether Settings offers Show Remote Results.
+  BoolColumn get remoteCatalogueSeen =>
+      boolean().withDefault(const Constant(false))();
 }

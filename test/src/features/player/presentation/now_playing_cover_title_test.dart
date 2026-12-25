@@ -207,6 +207,30 @@ void main() {
   });
 
   group('cover branch', () {
+    testWidgets('radio without art shows the quiet no-cover tile', (
+      tester,
+    ) async {
+      await _pump(tester, playback: _radio());
+      final tile = find.descendant(
+        of: _radioCover,
+        matching: find.byType(CoverArtImage),
+      );
+      expect(tile, findsOneWidget);
+      final colors = Theme.of(tester.element(tile)).colorScheme;
+      final box = tester.widget<Container>(
+        find.descendant(of: tile, matching: find.byType(Container)),
+      );
+      final decoration = box.decoration! as BoxDecoration;
+      expect(
+        decoration.color ?? decoration.gradient!.colors.last,
+        colors.surfaceContainerHighest,
+      );
+      final icon = tester.widget<Icon>(
+        find.descendant(of: tile, matching: find.byIcon(Icons.radio)),
+      );
+      expect(icon.color, colors.onSurfaceVariant.withValues(alpha: 0.5));
+    }, skip: !sqliteAvailable);
+
     testWidgets('a cover id shows the Now Playing shaped cover', (
       tester,
     ) async {

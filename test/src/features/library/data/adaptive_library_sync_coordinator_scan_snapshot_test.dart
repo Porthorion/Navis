@@ -7,6 +7,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
+import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/sync_run_contract.dart';
@@ -1147,5 +1148,317 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+  });
+
+  group('a server without a scan time', () {
+    late StubSyncPlanExecutor executor;
+
+    setUp(() async {
+      await database.delete(database.libraryScanObservationTable).go();
+      executor = executorObserving(token: null)..scanRead = TokenlessScan.idle;
+    });
+
+    Future<List<LibrarySyncPlanKind>> check(
+      LibrarySyncRequest request, {
+      Duration after = Duration.zero,
+      SyncNetworkPolicy? policy,
+    }) async {
+      clock = clock.add(after);
+      executor.plans.clear();
+      await coordinatorFor(executor, policy: policy).requestSync(request);
+      return _catalogKinds(executor);
+    }
+
+    Future<String?> evidence() async =>
+        (jsonDecode((await work(_snapshot))!.checkpointJson!)
+                as Map)['evidenceVersion']
+            as String?;
+
+    test('every manual check takes a snapshot', () async {
+      for (var run = 0; run < 2; run++) {
+        expect(await check(manual), [LibrarySyncPlanKind.catalogSnapshot]);
+        expect(executor.plans.first.scanTriggered, isTrue);
+      }
+      expect(await evidence(), 'tokenless');
+    }, skip: !sqliteAvailable);
+
+    test('automatic passes take one snapshot a day', () async {
+      expect(await check(automatic), [LibrarySyncPlanKind.catalogSnapshot]);
+      expect(await check(automatic, after: const Duration(hours: 2)), [
+        LibrarySyncPlanKind.deltaReconcile,
+      ]);
+      expect(await check(automatic, after: const Duration(hours: 23)), [
+        LibrarySyncPlanKind.catalogSnapshot,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a server with no scan status gets it on a manual check only',
+      () async {
+        executor.scanRead = TokenlessScan.unsupported;
+        expect(await check(automatic), [LibrarySyncPlanKind.deltaReconcile]);
+        expect(await work(_snapshot), isNull);
+        expect(await check(manual), [LibrarySyncPlanKind.catalogSnapshot]);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('nothing is queued while a large removal waits', () async {
+      await database.librarySyncDao.writeState(
+        const LibrarySyncStateTableCompanion(
+          serverId: Value(_serverId),
+          candidateStatus: Value('awaitingDeletionConfirmation'),
+        ),
+      );
+      await check(manual);
+      expect(await work(_snapshot), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('restricted metered data queues nothing', () async {
+      await check(manual, policy: _restrictedMetered);
+      await check(automatic, policy: _restrictedMetered);
+      expect(await work(_snapshot), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a Wi-Fi to cellular flip mid-run defers it', () async {
+      var network = const SyncNetworkPolicy(
+        networkType: NetworkType.wifi,
+        isMetered: false,
+        allowsBackgroundSync: true,
+        allowsHardProbe: true,
+        allowsInteractiveHydration: true,
+      );
+      final flipping = StubSyncPlanExecutor(
+        (plan, {onProgress}) async {
+          expect(plan.scanTriggered, isTrue);
+          return LibrarySyncState(
+            status: LibrarySyncStatus.succeeded,
+            stage: LibrarySyncStage.completed,
+            metadataReady: true,
+            completedAt: clock,
+          );
+        },
+        scanRead: TokenlessScan.idle,
+        onObserveScan: () async => network = _unmeteredLimitOff,
+      );
+      await AdaptiveLibrarySyncCoordinator(
+        executor: flipping,
+        database: database,
+        serverConfigRepository: repository,
+        readSyncNetworkPolicy: () => network,
+        staleAfter: const Duration(hours: 1),
+        readHasActivePlayback: () => false,
+        now: () => clock,
+      ).requestSync(manual);
+      expect(await evidence(), 'tokenless');
+      expect((await work(_snapshot))!.status, isNot('completed'));
+    }, skip: !sqliteAvailable);
+
+    // A server that sends lastScan on some reads and omits it on others.
+    Future<List<LibrarySyncPlanKind>> alternate(
+      bool timed, {
+      Duration after = Duration.zero,
+    }) {
+      if (timed) executor = executorObserving();
+      if (!timed) {
+        executor = executorObserving(token: null)
+          ..scanRead = TokenlessScan.idle;
+      }
+      return check(automatic, after: after);
+    }
+
+    Future<void> sawToken() => database.librarySyncDao.recordScanObservation(
+      serverId: _serverId,
+      scanInProgress: false,
+      supported: true,
+      providerScanToken: 'T2',
+    );
+
+    test('alternating reads keep a failed snapshot in its backoff', () async {
+      await sawToken();
+      await seedWork(
+        _snapshot,
+        status: 'failed',
+        age: const Duration(hours: 2),
+        notBefore: _clock.add(const Duration(hours: 20)),
+        checkpointJson: '{"evidenceVersion":"T2"}',
+      );
+      final seeded = (await work(_snapshot))!;
+      for (final timed in [false, true, false, true]) {
+        await alternate(timed, after: const Duration(hours: 2));
+      }
+      expect(await work(_snapshot), seeded);
+    }, skip: !sqliteAvailable);
+
+    test('alternating reads take one snapshot a day on one evidence', () async {
+      await sawToken();
+      await seedWork(
+        _snapshot,
+        status: 'completed',
+        age: const Duration(hours: 25),
+        checkpointJson: '{"evidenceVersion":"T2"}',
+      );
+      for (final (timed, after, snapshot) in [
+        (false, 0, true),
+        (true, 2, false),
+        (true, 23, true),
+        (false, 2, false),
+        (false, 23, true),
+      ]) {
+        expect(
+          (await alternate(
+            timed,
+            after: Duration(hours: after),
+          )).contains(LibrarySyncPlanKind.catalogSnapshot),
+          snapshot,
+          reason: 'timed $timed, after $after h',
+        );
+        expect(await evidence(), 'T2');
+      }
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a snapshot that waited for a readable status retries daily',
+      () async {
+        await repository.updateCapabilitiesJson(
+          '{"navis":{"libraryScanNotIdleStreak":"4"}}',
+        );
+        final deferring = executorReturning(
+          (plan) => plan.kind == LibrarySyncPlanKind.catalogSnapshot
+              ? LibrarySyncState(
+                  status: LibrarySyncStatus.deferred,
+                  stage: LibrarySyncStage.collectingCandidate,
+                  failureCategory: 'scanChanged',
+                )
+              : LibrarySyncState(
+                  status: LibrarySyncStatus.succeeded,
+                  stage: LibrarySyncStage.completed,
+                  metadataReady: true,
+                  completedAt: clock,
+                ),
+        )..scanRead = TokenlessScan.idle;
+        executor = deferring;
+        expect(await check(automatic), [LibrarySyncPlanKind.catalogSnapshot]);
+        expect(
+          await check(automatic, after: const Duration(hours: 2)),
+          isNot(contains(LibrarySyncPlanKind.catalogSnapshot)),
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'after a walk over several passes, incremental checks run again',
+      () async {
+        var passes = 0;
+        executor = executorReturning(
+          (plan) =>
+              plan.kind == LibrarySyncPlanKind.catalogSnapshot && ++passes < 4
+              ? LibrarySyncState(
+                  status: LibrarySyncStatus.deferred,
+                  stage: LibrarySyncStage.collectingCandidate,
+                  failureCategory: 'timeBudget',
+                )
+              : LibrarySyncState(
+                  status: LibrarySyncStatus.succeeded,
+                  stage: LibrarySyncStage.completed,
+                  metadataReady: true,
+                  completedAt: clock,
+                ),
+        )..scanRead = TokenlessScan.idle;
+        for (var pass = 0; pass < 4; pass++) {
+          expect(await check(automatic, after: const Duration(minutes: 61)), [
+            LibrarySyncPlanKind.catalogSnapshot,
+          ]);
+        }
+        expect(await check(automatic, after: const Duration(minutes: 61)), [
+          LibrarySyncPlanKind.deltaReconcile,
+        ]);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('an automatic pass finishes what a manual check started', () async {
+      await seedWork(
+        _snapshot,
+        status: 'queued',
+        age: const Duration(hours: 2),
+        checkpointJson:
+            '{"intent":"checkForUpdates","evidenceVersion":"tokenless"}',
+      );
+      executor.scanRead = TokenlessScan.unsupported;
+      await check(automatic);
+      final plan = executor.plans.firstWhere(
+        (plan) => plan.kind == LibrarySyncPlanKind.catalogSnapshot,
+      );
+      expect(plan.request.isAutomatic, isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('a manual check waits out a failed snapshot backoff', () async {
+      await seedWork(
+        _snapshot,
+        status: 'failed',
+        age: const Duration(minutes: 1),
+        notBefore: _clock.add(const Duration(minutes: 14)),
+        checkpointJson: '{"evidenceVersion":"tokenless"}',
+      );
+      expect(await check(manual), [LibrarySyncPlanKind.deltaReconcile]);
+      expect(await check(manual, after: const Duration(minutes: 14)), [
+        LibrarySyncPlanKind.catalogSnapshot,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('a finished Repair counts as the daily snapshot', () async {
+      await seedWork(
+        LibrarySyncPlanKind.fullRepair.name,
+        status: 'completed',
+        age: Duration.zero,
+      );
+      for (var pass = 0; pass < 3; pass++) {
+        expect(await check(automatic, after: const Duration(hours: 2)), [
+          LibrarySyncPlanKind.deltaReconcile,
+        ]);
+      }
+      expect(await check(automatic, after: const Duration(hours: 19)), [
+        LibrarySyncPlanKind.catalogSnapshot,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('a manual check right after Repair still takes a snapshot', () async {
+      await seedWork(
+        LibrarySyncPlanKind.fullRepair.name,
+        status: 'completed',
+        age: Duration.zero,
+      );
+      expect(await check(manual), [LibrarySyncPlanKind.catalogSnapshot]);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a scan time after Repair still gets its automatic snapshot',
+      () async {
+        await seedWork(
+          LibrarySyncPlanKind.fullRepair.name,
+          status: 'completed',
+          age: Duration.zero,
+        );
+        executor = executorObserving();
+        expect(await check(automatic), [LibrarySyncPlanKind.catalogSnapshot]);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('an automatic pass leaves a failed snapshot alone', () async {
+      await seedWork(
+        _snapshot,
+        status: 'failed',
+        age: const Duration(hours: 2),
+        notBefore: _clock.add(const Duration(hours: 1)),
+        checkpointJson: '{"evidenceVersion":"tokenless"}',
+      );
+      await check(automatic);
+      final row = (await work(_snapshot))!;
+      expect(row.status, 'failed');
+      expect(row.notBefore, isNotNull);
+    }, skip: !sqliteAvailable);
   });
 }

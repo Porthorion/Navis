@@ -38,6 +38,11 @@ enum SettingsPage {
   equalizer(AppRoutes.settingsEqualizerSegment),
   appearance(AppRoutes.settingsAppearanceSegment),
   interface(AppRoutes.settingsInterfaceSegment),
+  androidAuto(
+    '${AppRoutes.settingsInterfaceSegment}/'
+    '${AppRoutes.androidAutoSegment}',
+  ),
+  notifications(AppRoutes.settingsNotificationsSegment),
   haptics(AppRoutes.settingsHapticsSegment),
   about(AppRoutes.settingsAboutSegment),
   desktop(AppRoutes.settingsDesktopSegment),
@@ -192,6 +197,10 @@ abstract final class AppRoutes {
   static const settingsEqualizerSegment = 'equalizer';
   static const settingsAppearanceSegment = 'appearance';
   static const settingsInterfaceSegment = 'interface';
+
+  /// Relative to [settingsInterfaceSegment].
+  static const androidAutoSegment = 'android-auto';
+  static const settingsNotificationsSegment = 'notifications';
   static const settingsHapticsSegment = 'haptics';
   static const settingsAboutSegment = 'about';
   static const settingsDesktopSegment = 'desktop';

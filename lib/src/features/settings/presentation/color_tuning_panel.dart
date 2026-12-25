@@ -57,7 +57,7 @@ String signedStep(int step) =>
     step == 0 ? '0' : '${step > 0 ? '+' : '−'}${step.abs()}';
 
 /// One line for Fine-Tune Colors: "Default" or the steps that are not zero
-/// ("Intensity +2 · Tint 3 · White controls"). Brightness and Tint are the
+/// ("Intensity +2 · Tint 3"). Brightness and Tint are the
 /// mode shown now ([dark]); with only the other mode adjusted, that mode is
 /// named.
 String colorTuningSummary(
@@ -65,7 +65,7 @@ String colorTuningSummary(
   ColorTuning tuning, {
   required bool dark,
 }) {
-  if (tuning == ColorTuning.none) return l10n.appearanceColorTuningDefault;
+  if (_untuned(tuning)) return l10n.appearanceColorTuningDefault;
   final depth = dark ? tuning.darkDepth : tuning.lightDepth;
   final tint = dark ? tuning.darkTint : tuning.lightTint;
   final otherDepth = dark ? tuning.lightDepth : tuning.darkDepth;
@@ -85,11 +85,14 @@ String colorTuningSummary(
       ),
     if (!shown && otherTint != 0)
       l10n.appearanceColorTuningSummaryModeTint(otherMode, '$otherTint'),
-    if (tuning.controls == NavisControlColor.white)
-      l10n.appearanceColorTuningSummaryWhiteControls,
   ];
   return parts.join(' · ');
 }
+
+/// Whether the rulers sit at their defaults. Controls (White / Accent) lives
+/// in Settings' Color section, so neither the summary nor Reset involves it.
+bool _untuned(ColorTuning tuning) =>
+    tuning.copyWith(controls: ColorTuning.none.controls) == ColorTuning.none;
 
 /// Opens Fine-Tune Colors from [anchorContext]: a sheet on touch layouts, an
 /// anchored popover on desktop (the Speed and Pitch shell).
@@ -139,12 +142,16 @@ Future<void> showColorTuningPanel(
       valueListenable: tuning,
       builder: (context, value, _) {
         final l10n = AppLocalizations.of(context)!;
-        final custom = value != ColorTuning.none;
+        final custom = !_untuned(value);
         return Row(
           children: <Widget>[
             TextButton.icon(
               key: const ValueKey<String>('colorTuning-reset'),
-              onPressed: custom ? () => onCommit(ColorTuning.none) : null,
+              onPressed: custom
+                  ? () => onCommit(
+                      ColorTuning.none.copyWith(controls: value.controls),
+                    )
+                  : null,
               icon: const Icon(Icons.restart_alt),
               label: Text(l10n.appearanceColorTuningReset),
             ),
@@ -504,35 +511,6 @@ class _PanelBodyState extends State<_PanelBody> {
               : null,
           onStep: (step) => _preview(_with(tint: step)),
           onEnd: _commit,
-        ),
-        const SizedBox(height: NavisSpace.lg),
-        _GroupHeader(
-          title: l10n.appearanceColorTuningControls,
-          control: SegmentedButton<NavisControlColor>(
-            key: const ValueKey<String>('colorTuning-controls'),
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            segments: <ButtonSegment<NavisControlColor>>[
-              ButtonSegment<NavisControlColor>(
-                value: NavisControlColor.accent,
-                label: Text(l10n.appearanceColorTuningControlsAccent),
-              ),
-              ButtonSegment<NavisControlColor>(
-                value: NavisControlColor.white,
-                label: Text(l10n.appearanceColorTuningControlsWhite),
-              ),
-            ],
-            selected: <NavisControlColor>{_shown.controls},
-            onSelectionChanged: (selection) {
-              _preview(_shown.copyWith(controls: selection.first));
-              _commit();
-            },
-          ),
-          note: Text(
-            l10n.appearanceColorTuningControlsHint,
-            key: const ValueKey<String>('colorTuning-controlsHint'),
-            style: theme.textTheme.bodySmall,
-          ),
         ),
       ],
     );

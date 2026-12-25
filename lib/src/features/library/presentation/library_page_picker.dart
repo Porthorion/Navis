@@ -182,7 +182,10 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
         // A title's one-line size at the current text scale, its width capped
         // to what the row leaves beside the chevron (button padding 8 + 8 and
         // the 24 px icon).
-        final maxTitle = math.max(0.0, width - 48 - 16 - 24);
+        final maxTitle = math.max(
+          0.0,
+          width - 48 - OfflineGlyph.reserve - 16 - 24,
+        );
         final scaler = MediaQuery.textScalerOf(context);
         final direction = Directionality.of(context);
         Size titleBox(int index) {
@@ -262,7 +265,10 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
                               ),
                               child: ConstrainedBox(
                                 constraints: BoxConstraints(
-                                  maxWidth: math.max(0, width - 48),
+                                  maxWidth: math.max(
+                                    0,
+                                    width - 48 - OfflineGlyph.reserve,
+                                  ),
                                 ),
                                 child: button(
                                   resting
@@ -277,6 +283,7 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
                             ),
                           ),
                         ),
+                        const OfflineGlyph(),
                         const LibrarySyncRing(),
                       ],
                     ),

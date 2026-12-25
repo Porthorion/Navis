@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:navis/src/features/settings/domain/app_notice_category.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
@@ -9,6 +10,7 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 
@@ -55,6 +57,9 @@ class AppSettingsModel {
     required this.scrobbleEnabled,
     required this.gaplessEnabled,
     this.fastSeekingEnabled = true,
+    this.lyricWhileSeeking = true,
+    this.lyricFollowSeeking = true,
+    this.largeSeekTime = true,
     this.prefetchNextOnMobileData = true,
     required this.skipSilenceEnabled,
     required this.showAlbumsPage,
@@ -94,7 +99,7 @@ class AppSettingsModel {
     this.surfaceDepthLight = 0,
     this.surfaceTintLight = 0,
     this.surfaceTintDark = 0,
-    this.controlColor = 'accent',
+    this.controlColor = 'white',
     this.albumArtShade = false,
     this.albumArtColoredShade = false,
     required this.colorSchemeSeed,
@@ -138,16 +143,30 @@ class AppSettingsModel {
     required this.homeSectionOrder,
     required this.homeSectionsHidden,
     required this.libraryPageOrder,
+    this.androidAutoLayout,
     this.desktopNavbarStyle = 'compact',
     this.desktopNavbarAutohide = false,
     this.nowPlayingLayout = 'coverFirst',
     this.miniPlayerStyle = 'floating',
+    this.navBarStyle = 'floating',
+    this.playerSeparation = 'none',
+    this.floatingNavLabels = 'labels',
+    this.navHideOnScroll = false,
+    this.showRemoteSearchResults = true,
+    this.mutedNotices = const {AppNoticeCategory.downloadComplete},
     this.miniPlayerProgress = 'ring',
     this.desktopSidePanelOpen = false,
     this.desktopSidePanelTab = 'queue',
     this.desktopSidePanelStyle = 'docked',
     this.lyricsModeStyle = 'coverStays',
+    this.waveformSeekBar = 'always',
+    this.waveformStyle = 'bars',
+    this.waveformShowHandle = false,
+    this.waveformDesktopBar = false,
     this.nowPlayingTitleAlign = 'center',
+    this.nowPlayingFullCover = false,
+    this.nowPlayingCardEffect = NowPlayingCardEffect.shadow,
+    this.nowPlayingPushStatusBar = false,
     this.queueEndStartAgain = true,
     this.albumQueueEnabled = true,
     this.matchFlowEnabled = false,
@@ -175,6 +194,9 @@ class AppSettingsModel {
       scrobbleEnabled = true,
       gaplessEnabled = true,
       fastSeekingEnabled = true,
+      lyricWhileSeeking = true,
+      lyricFollowSeeking = true,
+      largeSeekTime = true,
       prefetchNextOnMobileData = true,
       skipSilenceEnabled = false,
       showAlbumsPage = true,
@@ -214,7 +236,7 @@ class AppSettingsModel {
       surfaceDepthLight = 0,
       surfaceTintLight = 0,
       surfaceTintDark = 0,
-      controlColor = 'accent',
+      controlColor = 'white',
       albumArtShade = false,
       albumArtColoredShade = false,
       colorSchemeSeed = null,
@@ -257,16 +279,30 @@ class AppSettingsModel {
       homeSectionOrder = null,
       homeSectionsHidden = null,
       libraryPageOrder = null,
+      androidAutoLayout = null,
       desktopNavbarStyle = 'compact',
       desktopNavbarAutohide = false,
       nowPlayingLayout = 'coverFirst',
       miniPlayerStyle = 'floating',
+      navBarStyle = 'floating',
+      playerSeparation = 'none',
+      floatingNavLabels = 'labels',
+      navHideOnScroll = false,
+      showRemoteSearchResults = true,
+      mutedNotices = const {AppNoticeCategory.downloadComplete},
       miniPlayerProgress = 'ring',
       desktopSidePanelOpen = false,
       desktopSidePanelTab = 'queue',
       desktopSidePanelStyle = 'docked',
       lyricsModeStyle = 'coverStays',
+      waveformSeekBar = 'always',
+      waveformStyle = 'bars',
+      waveformShowHandle = false,
+      waveformDesktopBar = false,
       nowPlayingTitleAlign = 'center',
+      nowPlayingFullCover = false,
+      nowPlayingCardEffect = NowPlayingCardEffect.shadow,
+      nowPlayingPushStatusBar = false,
       queueEndStartAgain = true,
       albumQueueEnabled = true,
       matchFlowEnabled = false,
@@ -292,6 +328,11 @@ class AppSettingsModel {
   final bool scrobbleEnabled;
   final bool gaplessEnabled;
   final bool fastSeekingEnabled;
+
+  /// Shows the synced lyric line while the seek bar is dragged (#1422).
+  final bool lyricWhileSeeking;
+  final bool lyricFollowSeeking;
+  final bool largeSeekTime;
   final bool prefetchNextOnMobileData;
   // Compatibility-only persisted field retained to keep schema upgrades safe.
   // Runtime playback behavior intentionally does not consume this setting.
@@ -434,6 +475,9 @@ class AppSettingsModel {
   /// Ordered list of library page IDs, or null for default order.
   final List<String>? libraryPageOrder;
 
+  /// JSON read by `AndroidAutoLayout.decode`; null is the default.
+  final String? androidAutoLayout;
+
   /// Desktop navigation sidebar style: 'compact' (Default) or 'icons'; a stored
   /// 'comfortable' (the retired Large style) reads as Default.
   final String desktopNavbarStyle;
@@ -441,23 +485,43 @@ class AppSettingsModel {
   /// When true on desktop, the navigation sidebar autohides.
   final bool desktopNavbarAutohide;
 
-  /// Now Playing layouts, default first: Cover First, Classic, Cover with
-  /// What's Next, Just the Music. Strings, not an enum, until a screen
-  /// switches on them.
-  static const nowPlayingLayouts = [
-    'coverFirst',
-    'classic',
-    'upNext',
-    'justTheMusic',
-  ];
+  /// Now Playing layouts, default first: Modern (stored as `coverFirst`, its
+  /// name before 1.6), Classic, Cover with What's Next. Strings, not an enum,
+  /// until a screen switches on them. The retired Just the Music
+  /// (`justTheMusic`) is not listed, so a stored one reads as the default.
+  static const nowPlayingLayouts = ['coverFirst', 'classic', 'upNext'];
 
-  /// Mini player styles, default first.
-  static const miniPlayerStyles = [
-    'floating',
-    'docked',
-    'compact',
-    'dockedCompact',
-  ];
+  /// Mini player styles, default first. Docked Compact left the choice in
+  /// 1.6; [miniPlayerStyleFromStored] maps it.
+  static const miniPlayerStyles = ['floating', 'compact', 'docked'];
+
+  /// A stored or Look mini player style: the retired `dockedCompact` reads as
+  /// `compact`, an unknown key as `floating`.
+  static String miniPlayerStyleFromStored(Object? key) => switch (key) {
+    'dockedCompact' => 'compact',
+    final String s when miniPlayerStyles.contains(s) => s,
+    _ => miniPlayerStyles.first,
+  };
+
+  /// The mini player style to draw. The Docked strip looks incomplete over the
+  /// Floating nav bar, so where that bar is in use ([phoneNavBar], the phone
+  /// bottom-nav shell) a Docked choice draws Floating. Storage keeps the
+  /// choice: tablets and desktop have no Nav Bar Style and still draw it.
+  String miniPlayerStyleFor({required bool phoneNavBar}) =>
+      phoneNavBar && navBarStyle == 'floating' && miniPlayerStyle == 'docked'
+      ? miniPlayerStyles.first
+      : miniPlayerStyle;
+
+  /// Phone nav bar styles, default first: Floating, Docked.
+  static const navBarStyles = ['floating', 'docked'];
+
+  /// How the merged nav bar and mini player separate their two rows (only
+  /// where the merge holds), default first: None, Divider, Plate.
+  static const playerSeparations = ['none', 'divider', 'plate'];
+
+  /// Phone nav bar label modes (both styles), default first: Labels, Icon
+  /// Only, Classic (a label under the current page only).
+  static const floatingNavLabelModes = ['labels', 'icons', 'classic'];
 
   /// Mini player progress displays, default first: Ring around Play, Edge
   /// Line, Fill, Cover Ring, Off.
@@ -480,6 +544,8 @@ class AppSettingsModel {
   /// Lyrics mode styles on desktop, default first: the cover stays beside the
   /// lyrics, or the lyrics fill the stage over the artwork.
   static const lyricsModeStyles = ['coverStays', 'immersive'];
+  static const waveformSeekBarModes = ['always', 'off'];
+  static const waveformStyles = ['bars', 'mirrored', 'smooth'];
 
   /// Phone Now Playing title alignment, default first: centred, or 'start'
   /// (shown as Aligned: each line at the edge of its own script).
@@ -490,6 +556,36 @@ class AppSettingsModel {
 
   /// One of [miniPlayerStyles].
   final String miniPlayerStyle;
+
+  /// One of [navBarStyles].
+  final String navBarStyle;
+
+  /// One of [playerSeparations].
+  final String playerSeparation;
+
+  /// One of [floatingNavLabelModes]: the Labels mode of the phone nav bar, for
+  /// both styles (the name predates Docked).
+  final String floatingNavLabels;
+
+  /// Hide the phone nav bar while scrolling down.
+  final bool navHideOnScroll;
+
+  /// Search shows the server's remote-catalogue results.
+  final bool showRemoteSearchResults;
+
+  /// Notice categories that stay silent (Settings > Notifications).
+  final Set<AppNoticeCategory> mutedNotices;
+
+  /// The stored comma-separated names as categories; unknown names ignored.
+  static Set<AppNoticeCategory> mutedNoticesFromStored(String stored) => {
+    for (final category in AppNoticeCategory.values)
+      if (stored.split(',').contains(category.name)) category,
+  };
+
+  static String mutedNoticesToStored(Set<AppNoticeCategory> muted) => [
+    for (final c in AppNoticeCategory.values)
+      if (muted.contains(c)) c.name,
+  ].join(',');
 
   /// One of [miniPlayerProgressStyles].
   final String miniPlayerProgress;
@@ -506,8 +602,27 @@ class AppSettingsModel {
   /// One of [lyricsModeStyles].
   final String lyricsModeStyle;
 
+  /// One of [waveformSeekBarModes].
+  final String waveformSeekBar;
+
+  /// One of [waveformStyles]. The only waveform setting a Look carries.
+  final String waveformStyle;
+  final bool waveformShowHandle;
+
+  /// The waveform in the desktop bottom player bar.
+  final bool waveformDesktopBar;
+
   /// One of [nowPlayingTitleAligns].
   final String nowPlayingTitleAlign;
+
+  /// Modern layout: the cover as a full square card in the band (#1380).
+  final bool nowPlayingFullCover;
+
+  /// What the Full Cover card casts behind itself.
+  final NowPlayingCardEffect nowPlayingCardEffect;
+
+  /// Modern layout: the band starts below the status bar (#1380).
+  final bool nowPlayingPushStatusBar;
 
   /// "When the queue ends": true starts new queues on Repeat All, false on
   /// Repeat Off.
@@ -578,6 +693,9 @@ class AppSettingsModel {
     bool? scrobbleEnabled,
     bool? gaplessEnabled,
     bool? fastSeekingEnabled,
+    bool? lyricWhileSeeking,
+    bool? lyricFollowSeeking,
+    bool? largeSeekTime,
     bool? prefetchNextOnMobileData,
     bool? skipSilenceEnabled,
     bool? showAlbumsPage,
@@ -664,16 +782,31 @@ class AppSettingsModel {
     List<String>? homeSectionOrder,
     List<String>? homeSectionsHidden,
     List<String>? libraryPageOrder,
+    String? androidAutoLayout,
+    bool clearAndroidAutoLayout = false,
     String? desktopNavbarStyle,
     bool? desktopNavbarAutohide,
     String? nowPlayingLayout,
     String? miniPlayerStyle,
+    String? navBarStyle,
+    String? playerSeparation,
+    String? floatingNavLabels,
+    bool? navHideOnScroll,
+    bool? showRemoteSearchResults,
+    Set<AppNoticeCategory>? mutedNotices,
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
     String? desktopSidePanelStyle,
     String? lyricsModeStyle,
+    String? waveformSeekBar,
+    String? waveformStyle,
+    bool? waveformShowHandle,
+    bool? waveformDesktopBar,
     String? nowPlayingTitleAlign,
+    bool? nowPlayingFullCover,
+    NowPlayingCardEffect? nowPlayingCardEffect,
+    bool? nowPlayingPushStatusBar,
     bool? queueEndStartAgain,
     bool? albumQueueEnabled,
     bool? matchFlowEnabled,
@@ -721,6 +854,9 @@ class AppSettingsModel {
       scrobbleEnabled: scrobbleEnabled ?? this.scrobbleEnabled,
       gaplessEnabled: gaplessEnabled ?? this.gaplessEnabled,
       fastSeekingEnabled: fastSeekingEnabled ?? this.fastSeekingEnabled,
+      lyricWhileSeeking: lyricWhileSeeking ?? this.lyricWhileSeeking,
+      lyricFollowSeeking: lyricFollowSeeking ?? this.lyricFollowSeeking,
+      largeSeekTime: largeSeekTime ?? this.largeSeekTime,
       prefetchNextOnMobileData:
           prefetchNextOnMobileData ?? this.prefetchNextOnMobileData,
       skipSilenceEnabled: skipSilenceEnabled ?? this.skipSilenceEnabled,
@@ -840,18 +976,36 @@ class AppSettingsModel {
       libraryPageOrder: clearLibraryPageOrder
           ? null
           : libraryPageOrder ?? this.libraryPageOrder,
+      androidAutoLayout: clearAndroidAutoLayout
+          ? null
+          : androidAutoLayout ?? this.androidAutoLayout,
       desktopNavbarStyle: desktopNavbarStyle ?? this.desktopNavbarStyle,
       desktopNavbarAutohide:
           desktopNavbarAutohide ?? this.desktopNavbarAutohide,
       nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+      navBarStyle: navBarStyle ?? this.navBarStyle,
+      playerSeparation: playerSeparation ?? this.playerSeparation,
+      floatingNavLabels: floatingNavLabels ?? this.floatingNavLabels,
+      navHideOnScroll: navHideOnScroll ?? this.navHideOnScroll,
+      showRemoteSearchResults:
+          showRemoteSearchResults ?? this.showRemoteSearchResults,
+      mutedNotices: mutedNotices ?? this.mutedNotices,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
       desktopSidePanelStyle:
           desktopSidePanelStyle ?? this.desktopSidePanelStyle,
       lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
+      waveformSeekBar: waveformSeekBar ?? this.waveformSeekBar,
+      waveformStyle: waveformStyle ?? this.waveformStyle,
+      waveformShowHandle: waveformShowHandle ?? this.waveformShowHandle,
+      waveformDesktopBar: waveformDesktopBar ?? this.waveformDesktopBar,
       nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
+      nowPlayingFullCover: nowPlayingFullCover ?? this.nowPlayingFullCover,
+      nowPlayingCardEffect: nowPlayingCardEffect ?? this.nowPlayingCardEffect,
+      nowPlayingPushStatusBar:
+          nowPlayingPushStatusBar ?? this.nowPlayingPushStatusBar,
       queueEndStartAgain: queueEndStartAgain ?? this.queueEndStartAgain,
       albumQueueEnabled: albumQueueEnabled ?? this.albumQueueEnabled,
       matchFlowEnabled: matchFlowEnabled ?? this.matchFlowEnabled,

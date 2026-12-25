@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -270,6 +271,39 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
     super.deactivate();
   }
 
+  /// The reorder grip's drag. Desktop drags at once; touch takes a short
+  /// hold, so a flick that begins on the grip scrolls the list.
+  Widget _gripDrag(
+    BuildContext context, {
+    required Widget child,
+    bool enabled = true,
+  }) {
+    if (resolveAdaptiveContextFor(context).desktopRuntime) {
+      return ReorderableDragStartListener(
+        index: widget.index,
+        enabled: enabled,
+        child: child,
+      );
+    }
+    return _HoldDragStartListener(
+      index: widget.index,
+      enabled: enabled,
+      // The sheet's drag tracker leaves a pointer on a live grip to the grip
+      // (reorder or list scroll).
+      child: MetaData(
+        metaData: enabled ? queueGripMarker : null,
+        behavior: HitTestBehavior.opaque,
+        // A sideways flick on the grip is not a swipe to remove.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onHorizontalDragStart: enabled ? (_) {} : null,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   Widget? _trailing(BuildContext context, AppLocalizations l10n) {
     final scheme = Theme.of(context).colorScheme;
     if (widget.sheetRow) {
@@ -295,28 +329,26 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
       final live = !dimmed && widget.interactive;
       return ExcludeSemantics(
         excluding: !live,
-        child: ReorderableDragStartListener(
-          index: widget.index,
-          enabled: live,
-          // The sheet's drag tracker leaves a pointer on a live grip to the
-          // reorder.
-          child: MetaData(
-            metaData: live ? queueGripMarker : null,
-            behavior: HitTestBehavior.opaque,
-            child: grip,
-          ),
-        ),
+        child: _gripDrag(context, enabled: live, child: grip),
       );
     }
+    final desktop = resolveAdaptiveContextFor(context).desktopRuntime;
+    // A touch grip is the only place a row drags from, so it takes 48 dp.
+    Widget gripSlot(Widget icon) =>
+        desktop ? icon : SizedBox.square(dimension: 48, child: icon);
     if (!widget.compact) {
       return widget.actionsDisabled
-          ? Icon(
-              Icons.drag_handle,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.38),
+          ? gripSlot(
+              Icon(
+                Icons.drag_handle,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.38),
+              ),
             )
-          : ReorderableDragStartListener(
-              index: widget.index,
-              child: Icon(Icons.drag_handle, color: scheme.onSurfaceVariant),
+          : _gripDrag(
+              context,
+              child: gripSlot(
+                Icon(Icons.drag_handle, color: scheme.onSurfaceVariant),
+              ),
             );
     }
     return Row(
@@ -324,7 +356,7 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
       children: <Widget>[
         // Phones remove by swipe or the screen-reader action; the button stays
         // where there is a pointer.
-        if (resolveAdaptiveContextFor(context).desktopRuntime)
+        if (desktop)
           IconButton(
             tooltip: l10n.commonRemove,
             onPressed: widget.actionsDisabled
@@ -333,7 +365,8 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
             icon: const Icon(Icons.delete_outline),
           ),
         SizedBox(
-          width: 28,
+          width: desktop ? 28 : 48,
+          height: desktop ? null : 48,
           child: Center(
             child: widget.actionsDisabled
                 ? Icon(
@@ -341,12 +374,14 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
                     size: 18,
                     color: scheme.onSurfaceVariant.withValues(alpha: 0.38),
                   )
-                : ReorderableDragStartListener(
-                    index: widget.index,
-                    child: Icon(
-                      Icons.drag_indicator_rounded,
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
+                : _gripDrag(
+                    context,
+                    child: SizedBox.expand(
+                      child: Icon(
+                        Icons.drag_indicator_rounded,
+                        size: 18,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
           ),
@@ -366,10 +401,26 @@ class _QueueTrackRowState extends ConsumerState<QueueTrackRow> {
     return songAsync.when(
       data: (song) {
         if (song == null) {
+          // One line each in a sheet row: its slot is fixed, and wrapped text
+          // would push the grip into the next row.
           return ListTile(
             key: widget.key,
-            title: Text(l10n.queueUnknownTrack),
-            subtitle: Text(l10n.queueUnavailableTrackDescription),
+            title: Text(
+              l10n.queueUnknownTrack,
+              maxLines: widget.sheetRow ? 1 : null,
+              overflow: widget.sheetRow ? TextOverflow.ellipsis : null,
+            ),
+            subtitle: Text(
+              l10n.queueUnavailableTrackDescription,
+              maxLines: widget.sheetRow ? 1 : null,
+              overflow: widget.sheetRow ? TextOverflow.ellipsis : null,
+            ),
+            minTileHeight: widget.fixedHeight,
+            contentPadding: widget.contentPadding,
+            // Touch rows move only by the grip, this one included.
+            trailing: resolveAdaptiveContextFor(context).desktopRuntime
+                ? null
+                : _trailing(context, l10n),
           );
         }
 
@@ -618,4 +669,17 @@ class QueueTrackTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [ReorderableDragStartListener] after a hold shorter than a long press
+/// (Flutter's delayed listener has a fixed 500 ms).
+class _HoldDragStartListener extends ReorderableDragStartListener {
+  const new({required super.index, required super.child, super.enabled});
+
+  @override
+  MultiDragGestureRecognizer createRecognizer() =>
+      DelayedMultiDragGestureRecognizer(
+        delay: const Duration(milliseconds: 170),
+        debugOwner: this,
+      );
 }

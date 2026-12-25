@@ -124,7 +124,7 @@ TextPainter _painter(
   String text,
   TextStyle style,
   StrutStyle? strutStyle, [
-  int maxLines = 1,
+  int? maxLines = 1,
 ]) => TextPainter(
   text: TextSpan(
     text: text,
@@ -147,6 +147,28 @@ double textLineHeight(
   final height = painter.height;
   painter.dispose();
   return height;
+}
+
+/// Width of the longest unbreakable run (word) of [text]: a column at least
+/// this wide never breaks a word across two lines.
+double textMinIntrinsicWidth(
+  BuildContext context,
+  String text,
+  TextStyle style,
+) {
+  final painter = _painter(
+    context,
+    text,
+    MediaQuery.boldTextOf(context)
+        ? style.copyWith(fontWeight: FontWeight.bold)
+        : style,
+    null,
+    // One line would report the whole string as unbreakable.
+    null,
+  )..layout();
+  final width = painter.minIntrinsicWidth;
+  painter.dispose();
+  return width;
 }
 
 Text _oneLine(

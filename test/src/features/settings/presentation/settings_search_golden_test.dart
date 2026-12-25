@@ -37,8 +37,6 @@ const _needsP5 = <String>{
   '31',
   '33',
   '34',
-  '35',
-  '36',
   '37',
   '38',
   '39',
@@ -159,7 +157,14 @@ final _rows = <_Row>[
   _r('33', 'pure black', _f, ['Use OLED when dark']),
   _r('34', 'colors from album cover', _f, ['Dynamic Album Color']),
   _r('35', 'rounded corners', _f, ['Corner Style']),
-  _r('36', 'square album art', _f, ['Cover Art Shape']),
+  // The row's own title is "Library & Carousel Art" (appearanceCoverArtShapeSubLabel).
+  _r(
+    '36',
+    'square album art',
+    _f,
+    ['Cover Art Shape'],
+    items: [SettingsSearchItem.coverArtShape],
+  ),
   // The doc's "bigger text / compact" is two phrasings of one row; the plan
   // splits only #21 and #54, so the first one is the query.
   _r('37', 'bigger text', _f, ['Density']),

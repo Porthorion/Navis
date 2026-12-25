@@ -52,6 +52,7 @@ import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.d
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/routing/library_section_navigation_scope.dart';
@@ -59,6 +60,7 @@ import 'package:navis/src/common_widgets/responsive_content_grid.dart';
 import 'package:navis/src/common_widgets/content_shelf.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
+import 'package:navis/src/features/library/presentation/downloaded_tab.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:navis/src/features/library/presentation/liked_playback_provider.dart';
@@ -123,6 +125,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   bool _albumsLikedOnly = false;
   final ScrollController _albumsScrollController = ScrollController();
   final ScrollController _likedScrollController = ScrollController();
+  final ScrollController _downloadedScrollController = ScrollController();
   final TextEditingController _likedFilter = TextEditingController();
   final TextEditingController _albumsFilter = TextEditingController();
   final TextEditingController _artistsFilter = TextEditingController();
@@ -278,6 +281,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       ..removeListener(_onAlbumsScroll)
       ..dispose();
     _likedScrollController.dispose();
+    _downloadedScrollController.dispose();
     _likedFilter.dispose();
     _albumsFilter.dispose();
     _artistsFilter.dispose();
@@ -574,6 +578,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       case LibrarySection.radio:
         _animateScrollControllerToTop(_radioScrollController);
         return;
+      case LibrarySection.downloaded:
+        _animateScrollControllerToTop(_downloadedScrollController);
+        return;
     }
   }
 
@@ -631,6 +638,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       ),
       LibrarySection.radio => RadioTabContent(
         scrollController: _radioScrollController,
+        typeFilterQuery: typeFilterQuery,
+        onClearTypeFilter: clearTypeFilter,
+      ),
+      LibrarySection.downloaded => DownloadedTabContent(
+        scrollController: _downloadedScrollController,
         typeFilterQuery: typeFilterQuery,
         onClearTypeFilter: clearTypeFilter,
       ),
@@ -901,6 +913,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       builder: (context, slot) => tabBarFor(slot.maxWidth),
                     ),
                   ),
+                  const OfflineGlyph(),
                   const LibrarySyncRing(),
                 ],
               ),

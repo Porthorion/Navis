@@ -33,6 +33,7 @@ class _DryingQueueController extends RecordingRecommendationQueue {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) {
     appends++;
     if (appends > 1) {
@@ -67,6 +68,7 @@ class _GatedQueueController extends RecordingRecommendationQueue {
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) async {
     final pending = gate;
     if (pending != null) await pending.future;
@@ -75,6 +77,25 @@ class _GatedQueueController extends RecordingRecommendationQueue {
       expandMatchFlows: expandMatchFlows,
       isCurrent: isCurrent,
     );
+  }
+}
+
+/// Appends nothing and counts the restores.
+class _ReplaceCountingQueue extends RecordingRecommendationQueue {
+  new() : super(insertedCount: 0);
+
+  var replaces = 0;
+
+  @override
+  Future<void> replace(
+    List<String> ids, {
+    int startIndex = 0,
+    bool autoPlay = true,
+    bool expandMatchFlows = true,
+    bool notifyMixSessionReset = true,
+    List<String>? originalOrder,
+  }) async {
+    replaces += 1;
   }
 }
 
@@ -935,6 +956,157 @@ void main() {
           cancelToken: any(named: 'cancelToken'),
         ),
       );
+    });
+
+    for (final (current, automatic) in <(String, bool)>[
+      ('local-1', true),
+      ('queued', true),
+      ('local-1', false),
+    ]) {
+      test('a queue with more than the seed, $current playing, is '
+          '${automatic ? 'kept by a Search tap start' : 'replaced by hand'} '
+          '(#1035)', () async {
+        when(
+          () => api.getSimilarSongs2(
+            'local-1',
+            count: any(named: 'count'),
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer(
+          (_) async => <Song>[
+            const Song(id: 'queued', title: 'Q'),
+            ...songs(3),
+          ],
+        );
+        final container = playingLocal();
+        container
+            .read(recommendationSnapshotProvider.notifier)
+            .emitSnapshot(
+              snapshot(
+                queueSongIds: const <String>['local-1', 'queued'],
+                currentSongId: current,
+                currentIndex: current == 'queued' ? 1 : 0,
+              ),
+            );
+
+        await container
+            .read(instantMixProvider.notifier)
+            .activate('local-1', automatic: automatic);
+
+        final queue = container.read(
+          queueProvider.notifier,
+        ) as RecordingRecommendationQueue;
+        expect(
+          queue.retainedSongIds,
+          automatic ? isEmpty : <String>['local-1'],
+        );
+        expect(queue.queuedSongs.map((song) => song.id), <String>[
+          if (!automatic) 'queued',
+          'rec-0',
+          'rec-1',
+          'rec-2',
+        ]);
+      });
+    }
+
+    test('started by a Search tap, songs that do not insert leave the queue '
+        'alone (#1035)', () async {
+      when(
+        () => api.getSimilarSongs2(
+          'local-1',
+          count: any(named: 'count'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => songs(3));
+      final queue = _ReplaceCountingQueue();
+      final container = createRecommendationContainer(
+        overrides: [
+          queueProvider.overrideWith(() => queue),
+          subsonicApiProvider.overrideWithValue(api),
+        ],
+      );
+      container
+          .read(recommendationSnapshotProvider.notifier)
+          .emitSnapshot(
+            snapshot(
+              queueSongIds: const <String>['local-1'],
+              currentSongId: 'local-1',
+              currentIndex: 0,
+            ),
+          );
+
+      await container
+          .read(instantMixProvider.notifier)
+          .activate('local-1', automatic: true);
+
+      final state = container.read(instantMixProvider);
+      expect(state.active, isFalse);
+      expect(state.error, isNull);
+      expect(queue.retainedSongIds, isEmpty);
+      expect(queue.replaces, 0);
+    });
+
+    for (final (name, queued, automatic) in <(String, List<String>, bool)>[
+      ('only the seed', <String>['local-1'], true),
+      ('only the seed', <String>['local-1'], false),
+      ('a station', <String>['station'], true),
+      ('an emptied queue', <String>[], true),
+    ]) {
+      // The handler may be ahead of the session's own stop (#1035).
+      test('$name by the time the songs arrive, '
+          '${automatic ? 'a Search tap start' : 'by hand'}', () async {
+        when(
+          () => api.getSimilarSongs2(
+            'local-1',
+            count: any(named: 'count'),
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer((_) async => songs(3));
+        final container = playingLocal();
+        container
+            .read(recommendationSnapshotProvider.notifier)
+            .emitSnapshot(
+              recommendationSnapshot(
+                queueSongIds: queued,
+                currentSongId: queued.firstOrNull,
+                currentIndex: queued.isEmpty ? null : 0,
+                radioMode: name == 'a station',
+              ),
+            );
+
+        await container
+            .read(instantMixProvider.notifier)
+            .activate('local-1', automatic: automatic);
+
+        final queue = container.read(
+          queueProvider.notifier,
+        ) as RecordingRecommendationQueue;
+        final appends = name == 'only the seed';
+        expect(container.read(instantMixProvider).active, appends);
+        expect(queue.queuedSongs, hasLength(appends ? 3 : 0));
+        expect(queue.retainedSongIds, automatic ? isEmpty : ['local-1']);
+      });
+    }
+
+    test('started by a Search tap, a failure ends quietly (#1035)', () async {
+      when(
+        () => api.getSong(remoteSeedId, cancelToken: any(named: 'cancelToken')),
+      ).thenAnswer(
+        (_) async => const Song(
+          id: remoteSeedId,
+          title: 'Dystopia',
+          artist: 'ONE OK ROCK',
+        ),
+      );
+      final container = playingLocal();
+
+      await container
+          .read(instantMixProvider.notifier)
+          .activate(remoteSeedId, automatic: true);
+
+      final state = container.read(instantMixProvider);
+      expect(state.active, isFalse);
+      expect(state.error, isNull);
     });
 
     test('without a library copy reports unsupported', () async {

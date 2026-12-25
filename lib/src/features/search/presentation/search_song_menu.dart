@@ -62,6 +62,7 @@ void showSearchSongMenu(
             if (context.mounted) {
               showAppNotice(
                 context,
+                category: AppNoticeCategory.addedToQueue,
                 message: l10n.librarySongPlayNextQueued(song.title),
                 level: AppNoticeLevel.success,
               );
@@ -77,6 +78,7 @@ void showSearchSongMenu(
             if (context.mounted) {
               showAppNotice(
                 context,
+                category: AppNoticeCategory.addedToQueue,
                 message: l10n.librarySongAddedToQueue(song.title),
                 level: AppNoticeLevel.success,
               );
@@ -126,6 +128,7 @@ void showSearchSongMenu(
                 if (context.mounted) {
                   showAppNotice(
                     context,
+                    category: AppNoticeCategory.addedToQueue,
                     message: l10n.librarySongPlayNextQueued(song.title),
                     level: AppNoticeLevel.success,
                   );
@@ -146,6 +149,7 @@ void showSearchSongMenu(
                 if (context.mounted) {
                   showAppNotice(
                     context,
+                    category: AppNoticeCategory.addedToQueue,
                     message: l10n.librarySongAddedToQueue(song.title),
                     level: AppNoticeLevel.success,
                   );

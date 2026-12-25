@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tool/dev_app.sh — Build/run a sidecar "Navis Dev" app that installs next to stable.
 #
-# Defaults (except linux-release, which builds the app itself):
+# Defaults (except linux-icon and linux-release, which are the owner's stable Navis):
 #   - applicationId suffix: .dev
 #   - app name: Navis Dev
 #   - updater channel: dev
@@ -11,8 +11,9 @@
 #   ./tool/dev_app.sh run -d linux --first-setup [--offline|--metered]
 #   ./tool/dev_app.sh scenario <isolated-run-dir> <control-action>
 #   ./tool/dev_app.sh linux [flutter-run-args...]
-#   ./tool/dev_app.sh linux-icon
-#   ./tool/dev_app.sh linux-release          # release build for the desktop launcher
+#   ./tool/dev_app.sh linux-icon             # stable Navis launcher (never the dev identity)
+#   ./tool/dev_app.sh linux-release          # stable release build for the desktop launcher
+#   ./tool/dev_app.sh linux-bundle [args]    # Navis Dev portable bundle in a container, nothing installed
 #   ./tool/dev_app.sh apk [flutter-build-args...]
 #   ./tool/dev_app.sh apk-debug [flutter-build-args...]
 #   ./tool/dev_app.sh auto [flutter-run-args...]
@@ -34,14 +35,24 @@ if [[ $# -gt 0 ]]; then
   shift
 fi
 
-export NAVIS_APP_ID_SUFFIX="${NAVIS_APP_ID_SUFFIX:-.dev}"
-export NAVIS_APP_NAME="${NAVIS_APP_NAME:-Navis Dev}"
-
 # Optional env bootstrap (matches release flow).
 if [[ -f "${SCRIPT_DIR}/release.env" ]]; then
   # shellcheck disable=SC1091
   source "${SCRIPT_DIR}/release.env"
 fi
+
+case "${MODE}" in
+  linux-icon|linux-release)
+    # These install and build the stable app behind ~/.local/bin/navis. A .dev
+    # suffix, even one exported by the caller, would make it an empty Navis Dev.
+    export NAVIS_APP_ID_SUFFIX=""
+    export NAVIS_APP_NAME="Navis"
+    ;;
+  *)
+    export NAVIS_APP_ID_SUFFIX="${NAVIS_APP_ID_SUFFIX:-.dev}"
+    export NAVIS_APP_NAME="${NAVIS_APP_NAME:-Navis Dev}"
+    ;;
+esac
 
 DART_DEFINE_ARGS=(
   "--dart-define=NAVIS_UPDATE_CHANNEL=dev"
@@ -56,7 +67,7 @@ if [[ -n "${NAVIS_CAST_RECEIVER_APP_ID:-}" ]]; then
   DART_DEFINE_ARGS+=("--dart-define=NAVIS_CAST_RECEIVER_APP_ID=${NAVIS_CAST_RECEIVER_APP_ID}")
 fi
 
-if [[ "${MODE}" != "linux-release" ]]; then
+if [[ -n "${NAVIS_APP_ID_SUFFIX}" ]]; then
   echo "==> Dev app identity"
   echo "    NAVIS_APP_ID_SUFFIX=${NAVIS_APP_ID_SUFFIX}"
   echo "    NAVIS_APP_NAME=${NAVIS_APP_NAME}"
@@ -196,12 +207,9 @@ case "${MODE}" in
     python3 "${SCRIPT_DIR}/dev_sync_scenario.py" control "$@"
     ;;
   linux)
-    # Install user-level desktop file + icon before running so Wayland
-    # compositors (GNOME, KDE Plasma, etc.) resolve the app icon via app-id.
-    # Safe to run repeatedly — only installs/updates local user files.
-    echo "==> Installing user-level desktop entry for Wayland icon support"
-    install_linux_desktop_icon
-
+    # Runs the Navis Dev identity (own data dir, keyring and app id). Installs
+    # nothing: the user-level desktop entry installer writes ~/.local/bin/navis
+    # and the stable desktop entry, which only linux-icon/linux-release may touch.
     # libmpv (media_kit backend) lives in brew — expose it only for this run.
     export LD_LIBRARY_PATH="/home/linuxbrew/.linuxbrew/lib:${LD_LIBRARY_PATH:-}"
     flutter run -d linux --debug "${DART_DEFINE_ARGS[@]}" "$@"
@@ -221,6 +229,17 @@ case "${MODE}" in
     flutter build linux --release "${RELEASE_DEFINE_ARGS[@]}" "$@"
     echo "==> Installing user-level desktop entry for Wayland icon support"
     install_linux_desktop_icon
+    ;;
+  linux-bundle)
+    # Navis Dev portable bundle (navis-dev-vX.Y.Z-linux.tar.gz) built in the
+    # Ubuntu container; installs nothing. The bundle lands in its own dir so the
+    # stable launcher's build/linux/x64/release/bundle is never replaced.
+    bundle_dir_args=("--bundle-dir=build/dev-releases/linux-bundle")
+    for arg in "$@"; do
+      case "${arg}" in --bundle-dir=*) bundle_dir_args=() ;; esac
+    done
+    "${SCRIPT_DIR}/linux/build_in_container.sh" --package=bundle --asset-prefix=navis-dev \
+      ${bundle_dir_args[@]+"${bundle_dir_args[@]}"} "${DART_DEFINE_ARGS[@]}" "$@"
     ;;
   apk)
     # Explicit build numbers are supplied by dev_release.sh; manual builds use
@@ -406,7 +425,7 @@ case "${MODE}" in
     ;;
   *)
     echo "Unknown mode: ${MODE}"
-    echo "Usage: ./tool/dev_app.sh <run|linux|linux-icon|linux-release|apk|apk-debug|auto|dhu> [flutter args...]"
+    echo "Usage: ./tool/dev_app.sh <run|linux|linux-icon|linux-release|linux-bundle|apk|apk-debug|auto|dhu> [flutter args...]"
     exit 1
     ;;
 esac

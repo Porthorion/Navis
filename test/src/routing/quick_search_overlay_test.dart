@@ -1,3 +1,5 @@
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
@@ -28,6 +30,7 @@ import 'package:navis/src/features/player/presentation/scrobble_dispatch_provide
 import 'package:navis/src/features/search/presentation/quick_search_preview.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/app_routes.dart';
@@ -36,6 +39,8 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 
+import '../../helpers/queue_replace_spy.dart';
+import '../../helpers/song_mix_overrides.dart';
 import '../../helpers/fake_playback_handler.dart';
 import '../../helpers/reachability_fakes.dart';
 import '../../helpers/test_database.dart';
@@ -115,6 +120,7 @@ Future<ProviderContainer> _pumpShell(
   int songs = 8,
   List<InternetRadioStation> stations = const <InternetRadioStation>[],
   NavisPlaybackHandler? handler,
+  List<Override> overrides = const <Override>[],
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -139,6 +145,10 @@ Future<ProviderContainer> _pumpShell(
       initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
       desktopPresentationRuntimeProvider.overrideWithValue(desktop),
       networkTypeProvider.overrideWithValue(NetworkType.wifi),
+      // The waveform seek bar is covered by its own tests: keep the plain line.
+      waveformGateProvider.overrideWithValue(
+        const WaveformGate(eligible: false, casting: false),
+      ),
       desktopShortcutBindingsProvider.overrideWith(_StaticShortcutBindings.new),
       serverConfigStateProvider.overrideWithValue(
         const AsyncData(
@@ -176,6 +186,7 @@ Future<ProviderContainer> _pumpShell(
       ),
       playbackSnapshotProvider.overrideWith((ref) => Stream.value(_playback)),
       if (handler != null) audioHandlerProvider.overrideWithValue(handler),
+      ...overrides,
     ],
   );
   addTearDown(() async {
@@ -363,6 +374,33 @@ void main() {
       expect(_card, findsNothing);
       expect(_location(container), AppRoutes.artist('artist-z'));
     });
+
+    for (final enter in <bool>[false, true]) {
+      _test('a song ${enter ? 'opened with Enter' : 'row click'} starts a mix '
+          'after the overlay closed (#1035)', (tester) async {
+        final log = <String>[];
+        await _pumpShell(
+          tester,
+          overrides: <Override>[
+            ...songMixOverrides(log, 'low-0'),
+            subsonicApiProvider.overrideWithValue(MockSongMixApi()),
+            queueProvider.overrideWith(QueueReplaceSpy.new),
+          ],
+        );
+        await _openOverlay(tester);
+        await _type(tester, 'low tide 0');
+        if (enter) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+        } else {
+          await tester.tap(find.byKey(const ValueKey('quickSearchRow-0')));
+        }
+        await tester.pumpAndSettle();
+        expect(_card, findsNothing);
+        expect(log, <String>['sameVibes:low-0:true']);
+      });
+    }
 
     _test('a station row opens with a context that outlives the overlay', (
       tester,

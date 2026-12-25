@@ -193,6 +193,9 @@ class AdvanceReducer {
 
   int get epoch => _epoch;
 
+  /// The last state before an unrequested STOPPED was a pause.
+  bool get paused => _state == RemotePlayState.paused;
+
   /// The renderer was told to play [current] (with [next] queued) from
   /// [position]. Until its first PLAYING or PAUSED report a STOPPED is
   /// expected; `play: false` also expects STOPPED until [play].
@@ -578,7 +581,7 @@ class AdvanceReducer {
       out.add(
         _current!.media.live
             ? const ReloadLive()
-            : const AdvanceEvent(RemoteExternalTakeover()),
+            : const AdvanceEvent(RemoteExternalTakeover(stopped: true)),
       );
     }
   }

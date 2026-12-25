@@ -2,6 +2,8 @@
 // Harness copied from dock_scroll_under_test.dart (private there).
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -30,6 +32,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -129,6 +132,11 @@ List<Override> _overrides(
   initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
   desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
   networkTypeProvider.overrideWithValue(NetworkType.wifi),
+  // The waveform seek bar is covered by its own tests: keep the plain line.
+  waveformGateProvider.overrideWithValue(
+    const WaveformGate(eligible: false, casting: false),
+  ),
+  nativeNetworkMeteredProvider.overrideWith((ref) async => true),
   desktopShortcutBindingsProvider.overrideWith(_StaticBindings.new),
   serverConfigStateProvider.overrideWithValue(
     const AsyncData(
@@ -178,6 +186,10 @@ List<Override> _overrides(
       AsyncData(
         const AppSettingsModel.defaults().copyWith(
           miniPlayerStyle: miniPlayerStyle,
+          // Floating or Compact + the capsule is ONE merged object (#1325,
+          // #1389) and Docked needs the Docked bar; this file is about the
+          // one-dock page card, so every style runs over the slim bar.
+          navBarStyle: 'docked',
           themeMode: themeMode,
         ),
       ),
@@ -363,8 +375,8 @@ void main() {
     }
   }
 
-  // Docked reserve: the strip must be exactly the 64 px the shell reserves,
-  // also at large text, or the player grows upward over the page.
+  // Docked strip: exactly 64 px, also at large text, or the player grows
+  // upward over the page.
   for (final scale in <double>[1, 2]) {
     for (final keyboard in <double>[0, 260]) {
       _testApp('phone 320x568 docked text $scale keyboard=${keyboard.toInt()}: '
@@ -385,21 +397,12 @@ void main() {
           await _settle(tester, 8);
         }
         final mini = _miniPlayer(tester);
-        final reserve = tester.getRect(
-          find.byKey(const ValueKey<String>('bottomNavPlayerReserve')),
-        );
         final field = tester.getRect(find.byType(TextField).first);
         if (keyboard > 0) {
-          // Folded: the strip hides and its reserve is gone.
-          expect(reserve.height, 0);
+          // Folded: the strip hides.
           expect(_fold(tester).opacity, 0);
         } else {
-          expect(
-            mini.height,
-            reserve.height,
-            reason: 'strip $mini reserve $reserve',
-          );
-          expect(mini.height, 64);
+          expect(mini.height, 64, reason: 'strip $mini');
           expect(
             field.overlaps(mini),
             isFalse,
@@ -448,7 +451,6 @@ void main() {
       expect(_fold(tester).ignoring, isTrue);
       await _settle(tester, 8);
       expect(_fold(tester), (opacity: 1.0, ignoring: false));
-      if (style == 'docked') expect(tester.getSize(reserve).height, 64);
     });
   }
 
@@ -904,7 +906,7 @@ void main() {
 
   // SM2 P3: Docked (D) and Docked + Compact (DC) draw one flat block: the page
   // field row on the same fill as the strip, a hairline between them.
-  const docks = <(String, double)>[('docked', 64), ('dockedCompact', 52)];
+  const docks = <(String, double)>[('docked', 64)];
   final reserveFinder = find.byKey(
     const ValueKey<String>('bottomNavPlayerReserve'),
   );
@@ -931,7 +933,6 @@ void main() {
   for (final (style, expected) in <(String, double)>[
     ('floating', kDockHaloReach),
     ('docked', 0.0),
-    ('dockedCompact', 0.0),
   ]) {
     _testApp('phone 390x844 $style settings: list end pad is $expected', (
       tester,
@@ -1028,9 +1029,11 @@ void main() {
         goTo(tester, route);
         await _settle(tester, 15);
         final card = tester.getRect(pageCard);
-        final reserve = tester.getRect(reserveFinder);
-        expect(reserve.height, 0);
-        expect(card.bottom, closeTo(reserve.top, 0.5));
+        expect(tester.getSize(reserveFinder).height, 0);
+        expect(
+          card.bottom,
+          closeTo(tester.getRect(find.byType(ShellNavBar)).top, 0.5),
+        );
         expect(card.width, 390);
         expect(
           find.descendant(of: pageCard, matching: find.byType(Divider)),
@@ -1083,7 +1086,7 @@ void main() {
               findsNothing,
             );
           } else {
-            expect(tester.getSize(reserveFinder).height, height);
+            expect(tester.getSize(reserveFinder).height, 0);
             expect(pageFrame(tester).miniHeight, height);
           }
         }
@@ -1142,7 +1145,9 @@ void main() {
   _testApp('phone 390x844 style flips while Settings and Search are offstage', (
     tester,
   ) async {
-    const base = AppSettingsModel.defaults();
+    final base = const AppSettingsModel.defaults().copyWith(
+      navBarStyle: 'docked',
+    );
     final settings = StreamController<AppSettingsModel>();
     addTearDown(settings.close);
     settings.add(base);
@@ -1160,7 +1165,7 @@ void main() {
     await _settle(tester, 15);
     goTo(tester, AppRoutes.home);
     await _settle(tester, 15);
-    for (final style in <String>['docked', 'dockedCompact', 'floating']) {
+    for (final style in <String>['docked', 'floating']) {
       settings.add(base.copyWith(miniPlayerStyle: style));
       await _settle(tester, 15);
       expect(tester.takeException(), isNull);
@@ -1176,12 +1181,6 @@ void main() {
 
   for (final (name, style, route, kb) in <(String, String, String, double)>[
     ('settings_one_dock_docked', 'docked', AppRoutes.settings, 0),
-    (
-      'settings_one_dock_docked_compact',
-      'dockedCompact',
-      AppRoutes.settings,
-      0,
-    ),
     ('search_one_dock_docked_keyboard', 'docked', AppRoutes.search, 300),
   ]) {
     _testApp('phone 390x844 $name golden', (tester) async {

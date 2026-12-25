@@ -50,6 +50,7 @@ class SyncRequestScope {
   static const retainedTransportAttempts = 128;
   SubsonicSyncLimitException? _stopped;
   SubsonicSyncLimitException? get stopped => _stopped;
+  Duration get timeLeft => _deadline.difference(_now());
   int get remainingAlbumHydrations => maxAlbumHydrations > 0
       ? maxAlbumHydrations - (logicalRequests['getAlbum'] ?? 0)
       : maxRequests;

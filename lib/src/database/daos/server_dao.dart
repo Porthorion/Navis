@@ -72,6 +72,15 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
         .write(ServerConfigTableCompanion(capabilities: Value(value)));
   }
 
+  /// Notes that a search on this server returned a remote-catalogue item.
+  Future<void> markRemoteCatalogueSeen() {
+    return (update(
+      serverConfigTable,
+    )..where((table) => table.remoteCatalogueSeen.equals(false))).write(
+      const ServerConfigTableCompanion(remoteCatalogueSeen: Value(true)),
+    );
+  }
+
   Future<void> clearSyncTimestamps() {
     return update(serverConfigTable).write(
       const ServerConfigTableCompanion(

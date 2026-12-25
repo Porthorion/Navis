@@ -1,7 +1,7 @@
 // Q1: on a portrait phone the queue's Shuffle / Save as Playlist / Clear sit in
 // a labelled bottom bar that clears the system gesture area. Other hosts keep
 // the header actions. The real shell overlay is covered in
-// test/src/routing/app_shell_navigation_test.dart ('phone queue bar (Q1)').
+// test/src/routing/app_shell_navigation_b_desktop_player_mini_rails_test.dart ('phone queue bar (Q1)').
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

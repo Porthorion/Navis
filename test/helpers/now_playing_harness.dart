@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show WaveformGate, waveformGateProvider;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -33,6 +35,9 @@ final nowPlayingTestPlaybackProvider =
 /// when the test ends.
 ProviderContainer createNowPlayingContainer({
   List<Override> overrides = const <Override>[],
+
+  /// The waveform is on by default; these suites keep the plain seek line.
+  bool plainSeekLine = true,
 }) {
   final database = createTestDatabase();
   // These suites predate the 1.6 Cover First + Artwork defaults (TI1-a): pin
@@ -47,6 +52,10 @@ ProviderContainer createNowPlayingContainer({
         playerStateProvider.overrideWith(
           (ref) => ref.watch(nowPlayingTestPlaybackProvider),
         ),
+        if (plainSeekLine)
+          waveformGateProvider.overrideWithValue(
+            const WaveformGate(eligible: false, casting: false),
+          ),
         ...overrides,
       ],
     ),

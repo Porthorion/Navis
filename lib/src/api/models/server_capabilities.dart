@@ -36,6 +36,14 @@ abstract class ServerCapabilities with _$ServerCapabilities {
   bool get supportsApiKeyAuthentication =>
       extensions.any((extension) => extension.name == 'apiKeyAuthentication');
 
+  /// OpenSubsonic `sonicSimilarity`: `getSonicSimilarTracks` (AudioMuse).
+  bool get supportsSonicSimilarity =>
+      extensions.any((extension) => extension.name == 'sonicSimilarity');
+
+  /// OpenSubsonic `formPost`: parameters may come in a form-encoded POST body.
+  bool get supportsFormPost =>
+      extensions.any((extension) => extension.name == 'formPost');
+
   /// Reads the capability JSON stored in `server_config.capabilities`, which
   /// may be absent, empty or invalid legacy text.
   static bool supportsTranscodeOffsetIn(String? capabilitiesJson) =>
@@ -43,6 +51,12 @@ abstract class ServerCapabilities with _$ServerCapabilities {
 
   static bool supportsApiKeyAuthenticationIn(String? capabilitiesJson) =>
       _read(capabilitiesJson)?.supportsApiKeyAuthentication ?? false;
+
+  static bool supportsSonicSimilarityIn(String? capabilitiesJson) =>
+      _read(capabilitiesJson)?.supportsSonicSimilarity ?? false;
+
+  static bool supportsFormPostIn(String? capabilitiesJson) =>
+      _read(capabilitiesJson)?.supportsFormPost ?? false;
 
   static ServerCapabilities? _read(String? capabilitiesJson) {
     if (capabilitiesJson == null || capabilitiesJson.trim().isEmpty) {

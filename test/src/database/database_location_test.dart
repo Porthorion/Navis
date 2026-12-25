@@ -18,6 +18,7 @@ void main() {
     Future<File> Function(File, String)? rename,
     Future<File> Function(File, String)? copy,
     Future<void> Function(File)? delete,
+    String? appId,
   }) => resolveDatabaseFile(
     useSupportDirectory: useSupportDirectory,
     readApplicationDocumentsDirectory: () async => documents,
@@ -25,6 +26,7 @@ void main() {
     renameFile: rename,
     copyFile: copy,
     deleteFile: delete,
+    readApplicationId: () => appId,
   );
   setUp(() async {
     root = await Directory.systemTemp.createTemp('navis-db-location-');
@@ -39,6 +41,26 @@ void main() {
     expect(support.existsSync(), isTrue);
     expect(newFile('').existsSync(), isFalse);
   });
+  test('a sidecar app id never adopts the legacy documents database', () async {
+    oldFile('').writeAsStringSync('stable db');
+    oldFile('-wal').writeAsStringSync('stable wal');
+    final file = await resolve(appId: 'com.navis.app.navis.dev');
+    expect(file.path, newFile('').path);
+    expect(support.existsSync(), isTrue);
+    expect(oldFile('').readAsStringSync(), 'stable db');
+    expect(oldFile('-wal').readAsStringSync(), 'stable wal');
+    expect(newFile('').existsSync(), isFalse);
+    expect(newFile('-wal').existsSync(), isFalse);
+  });
+
+  test('the stock app id still adopts the legacy documents database', () async {
+    oldFile('').writeAsStringSync('stable db');
+    final file = await resolve(appId: 'com.navis.app.navis');
+    expect(file.path, newFile('').path);
+    expect(newFile('').readAsStringSync(), 'stable db');
+    expect(oldFile('').existsSync(), isFalse);
+  });
+
   test('only Android keeps the database in documents by default', () {
     expect(databaseUsesSupportDirectory('ios'), isTrue);
     expect(databaseUsesSupportDirectory('macos'), isTrue);
@@ -86,6 +108,19 @@ void main() {
     expect((await resolve()).path, newFile('').path);
     expect(await oldFile('').readAsString(), 'legacy');
   });
+  test(
+    'a damage marker beside the target never pulls the legacy set in',
+    () async {
+      await support.create();
+      await oldFile('').writeAsString('legacy');
+      await oldFile('-wal').writeAsString('legacy-wal');
+      await File('${newFile('').path}.damage').writeAsString('{}');
+      expect((await resolve()).path, newFile('').path);
+      expect(newFile('').existsSync(), isFalse);
+      expect(await oldFile('').readAsString(), 'legacy');
+      expect(await oldFile('-wal').readAsString(), 'legacy-wal');
+    },
+  );
   test(
     'a copy-fallback move deletes the legacy sidecars before the main file',
     () async {

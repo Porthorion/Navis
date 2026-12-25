@@ -28,6 +28,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/external_url.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// The service a detail route shows.
 IntegrationService integrationServiceOf(IntegrationsPage page) =>
@@ -155,6 +156,7 @@ class _IntegrationServiceScreenState
     // A second-level page: it keeps its back arrow in the Settings pane too.
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode,
         leading: desktopMode
             ? IconButton(
@@ -503,6 +505,7 @@ class _IntegrationServiceScreenState
         await repository.updateListenBrainzConnection(
           tokenValid: false,
           scrobblingEnabled: false,
+          keepUserName: true,
         );
         if (!mounted) return;
         setState(
@@ -512,6 +515,7 @@ class _IntegrationServiceScreenState
       }
       final wasConnected =
           (await repository.getSettings()).listenBrainzTokenValid;
+      await repository.dropListenBrainzQueuesUnlessFor(details.userName);
       await store.saveListenBrainzToken(token);
       await repository.updateListenBrainzConnection(
         tokenValid: true,
@@ -539,6 +543,7 @@ class _IntegrationServiceScreenState
     final repository = ref.read(settingsRepositoryProvider);
     try {
       await store.clearListenBrainzToken();
+      await repository.dropListenBrainzQueuesUnlessFor(null);
       await repository.updateListenBrainzConnection(
         tokenValid: false,
         scrobblingEnabled: false,
@@ -668,6 +673,16 @@ class _FeatureTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final lock = policy.lockReason(feature);
     final copy = integrationFeatureCopy(feature, l10n);
+    // Smart You Might Like ranks the weekly playlists, so it needs an
+    // account and that feature; a master or service switch still explains
+    // itself first.
+    final needsWeekly =
+        feature == IntegrationFeature.listenBrainzSmartYouMightLike &&
+        (lock == IntegrationLockReason.notVerified ||
+            (lock == null &&
+                !policy.isFeatureSwitchOn(
+                  IntegrationFeature.listenBrainzWeeklyPlaylists,
+                )));
     return NavisSwitchListTile(
       key: ValueKey<String>('integrations-feature-${feature.key}'),
       contentPadding: EdgeInsets.zero,
@@ -677,11 +692,14 @@ class _FeatureTile extends StatelessWidget {
       // is shown, like its service switch.
       value:
           policy.isVerified(feature.service) &&
-          policy.isFeatureSwitchOn(feature),
-      onChanged: lock == null ? onChanged : null,
+          policy.isFeatureSwitchOn(feature) &&
+          !needsWeekly,
+      onChanged: lock == null && !needsWeekly ? onChanged : null,
       title: Text(copy.title),
       subtitle: Text(
-        lock == null
+        needsWeekly
+            ? l10n.integrationsFeatureListenBrainzSmartYouMightLikeNeeds
+            : lock == null
             ? copy.subtitle
             : integrationLockReasonText(
                 lock,

@@ -2,11 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
@@ -82,6 +86,7 @@ void main() {
       List<Widget> trailing = const <Widget>[],
       String? lyricsStyle,
       LyricsList? lyrics,
+      bool lyricsFollowSeek = true,
     }) {
       collapsed = 0;
       return pumpDesktopStageScreen(
@@ -95,6 +100,7 @@ void main() {
         direction: direction,
         lyricsStyle: lyricsStyle,
         lyrics: lyrics,
+        lyricsFollowSeek: lyricsFollowSeek,
         screen: NowPlayingScreen(
           wideEmbeddedMode: true,
           desktopStage: true,
@@ -117,6 +123,166 @@ void main() {
       of: find.byTooltip('Pause'),
       matching: find.byType(FilledButton),
     );
+
+    testWidgets('lyrics mode follows the drag, so no bubble repeats the line', (
+      tester,
+    ) async {
+      await pump(tester, stage, initialShowLyrics: true, lyrics: _synced);
+      int line() => tester
+          .widget<LyricsDisplayWidget>(find.byType(LyricsDisplayWidget))
+          .currentPosition
+          .inSeconds;
+      final played = line();
+      final slider = _key('nowPlayingSeekSlider');
+      final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(150, 0));
+      await tester.pump();
+      await tester.pump();
+      expect(line(), greaterThan(played));
+      expect(_key('scrubLyricBubble'), findsNothing);
+      expect(_key('scrubLyricLine'), findsNothing, reason: 'the cover veil');
+      await drag.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    });
+
+    testWidgets('the split panel shows the line once: the veil has the time '
+        'only', (tester) async {
+      await pumpDesktopStageScreen(
+        tester,
+        const Size(1280, 800),
+        lyrics: _synced,
+        screen: const NowPlayingScreen(wideEmbeddedMode: true),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(LyricsDisplayWidget), findsOneWidget);
+      final drag = await tester.startGesture(
+        tester.getCenter(_key('nowPlayingSeekSlider')),
+      );
+      await drag.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(_key('nowPlayingScrubTime'), findsOneWidget);
+      expect(_key('scrubLyricLine'), findsNothing);
+      await drag.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    });
+
+    testWidgets('lyrics mode shows the lyric bubble over the seek thumb '
+        'while dragging, no veil (#1422)', (tester) async {
+      await pump(
+        tester,
+        stage,
+        initialShowLyrics: true,
+        lyrics: _synced,
+        lyricsFollowSeek: false,
+      );
+      final bubble = find.byKey(const ValueKey<String>('scrubLyricBubble'));
+      expect(bubble, findsNothing);
+      final slider = _key('nowPlayingSeekSlider');
+      final drag = await tester.startGesture(tester.getCenter(slider));
+      await drag.moveBy(const Offset(30, 0));
+      await tester.pump();
+      await tester.pump();
+      expect(bubble, findsOneWidget);
+      expect(
+        find.descendant(of: bubble, matching: find.textContaining('Line ')),
+        findsOneWidget,
+      );
+      await drag.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(bubble, findsNothing);
+    });
+
+    // Large Seek Time: with no cover to veil, the title's place takes the
+    // time, so a drag always shows exactly one.
+    for (final (name, size, touch, setting, header, veil)
+        in <(String, Size, bool, bool, bool, bool)>[
+          ('header mode', const Size(900, 700), false, true, true, false),
+          (
+            'short touch tablet',
+            const Size(1200, 450),
+            true,
+            true,
+            true,
+            false,
+          ),
+          ('cover', const Size(1280, 800), false, true, false, true),
+          ('setting off', const Size(900, 700), false, false, false, false),
+        ]) {
+      testWidgets('one large seek time at most: $name', (tester) async {
+        const screen = NowPlayingScreen(
+          wideEmbeddedMode: true,
+          desktopStage: true,
+          initialShowLyrics: true,
+        );
+        await pumpDesktopStageScreen(
+          tester,
+          size,
+          lyrics: _synced,
+          largeSeekTime: setting,
+          screen: touch
+              ? AdaptiveContextScope(
+                  adaptiveContext: resolveAdaptiveContext(
+                    desktopRuntime: false,
+                    viewportSize: size,
+                    safePadding: EdgeInsets.zero,
+                  ),
+                  child: const NowPlayingScreen(
+                    wideEmbeddedMode: true,
+                    initialShowLyrics: true,
+                  ),
+                )
+              : screen,
+        );
+        expect(_key('stageLyrics'), findsOneWidget);
+        expect(cover, header || !setting ? findsNothing : findsOneWidget);
+        final drag = await tester.startGesture(
+          tester.getCenter(_key('nowPlayingSeekSlider')),
+        );
+        await drag.moveBy(const Offset(30, 0));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        final large = _key('nowPlayingSeekTime');
+        expect(large, header ? findsOneWidget : findsNothing);
+        expect(
+          _key('nowPlayingScrubTime'),
+          veil ? findsOneWidget : findsNothing,
+        );
+        if (header) {
+          final box = tester.getRect(_key('nowPlayingSeekTimeTitle'));
+          expect(box.contains(tester.getCenter(large)), isTrue);
+          expect(tester.getTopLeft(large).dx, closeTo(box.left, 1));
+        }
+        expect(tester.takeException(), isNull);
+        await drag.up();
+        await tester.pumpAndSettle(const Duration(milliseconds: 300));
+        expect(large, findsNothing);
+      }, skip: _skipN5c);
+    }
+
+    testWidgets('the lyrics-mode bubble and tail centre on the thumb at 50 % '
+        '(#1422)', (tester) async {
+      await pump(
+        tester,
+        stage,
+        initialShowLyrics: true,
+        lyrics: _synced,
+        lyricsFollowSeek: false,
+      );
+      final slider = _key('nowPlayingSeekSlider');
+      // Pressing the middle of the slider moves the thumb there.
+      final press = await tester.startGesture(tester.getCenter(slider));
+      await tester.pump();
+      await tester.pump();
+      final bubble = find.byKey(const ValueKey<String>('scrubLyricBubble'));
+      final tail = find.byKey(const ValueKey<String>('scrubLyricBubbleTail'));
+      expect(bubble, findsOneWidget);
+      final centre = tester.getCenter(slider).dx;
+      expect(tester.getCenter(bubble).dx, closeTo(centre, 2));
+      expect(tester.getCenter(tail).dx, closeTo(centre, 2));
+      await press.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    });
 
     testWidgets('(a) chevron at the top start, no handle, cover left of the '
         'title and 439 px', (tester) async {
@@ -293,6 +459,42 @@ void main() {
         greaterThan(tester.getRect(transport).right),
       );
     }, skip: !sqliteAvailable);
+
+    // The inline volume drives the cast device, mute included: the slider on
+    // the Classic stage, the mute icon in the narrow lyrics strip.
+    for (final iconOnly in const <bool>[false, true]) {
+      testWidgets(
+        '(v7) casting, ${iconOnly ? 'lyrics strip icon-only' : 'classic slider'}: '
+        'the inline volume drives the device, mute included',
+        (tester) async {
+          final c = await pump(
+            tester,
+            iconOnly ? const Size(520, 800) : const Size(1280, 800),
+            layout: 'classic',
+            initialShowLyrics: iconOnly,
+            casting: true,
+          );
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(tester.takeException(), isNull);
+          final fake = c.read(castControllerProvider) as FakeCastController;
+          expect(fake.session.volume, 0.4);
+          expect(volume, findsOneWidget);
+          expect(
+            tester.widget(volume),
+            iconOnly ? isA<IconButton>() : isA<SizedBox>(),
+          );
+          final mute = iconOnly
+              ? volume
+              : find
+                    .descendant(of: volume, matching: find.byType(IconButton))
+                    .first;
+          await tester.tap(mute);
+          await tester.pump();
+          expect(fake.session.volume, 0);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
   });
   // N5c phase 3 (T3): lyrics mode on the stage. Pump sizes are screen sizes
   // (body + the 56 px top bar). `_stageLyricsOn` is posted after the frame, so
@@ -487,12 +689,7 @@ void main() {
       expect(forceArtwork(tester), isFalse);
     }, skip: _skipN5c);
 
-    for (final layout in const <String>[
-      'classic',
-      'coverFirst',
-      'upNext',
-      'justTheMusic',
-    ]) {
+    for (final layout in const <String>['classic', 'coverFirst', 'upNext']) {
       testWidgets('(l5) stored $layout: one lyrics body, no Up Next peek, '
           'cast in the top bar', (tester) async {
         await pump(tester, const Size(1040, 800), layout: layout, cast: true);

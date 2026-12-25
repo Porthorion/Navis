@@ -225,6 +225,85 @@ void main() {
     });
   });
 
+  group('folder hold card at large text (#1189)', () {
+    for (final size in const [Size(390, 844), Size(844, 390)]) {
+      for (final downloaded in [false, true]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()}, '
+            '${downloaded ? 'Downloaded' : 'Queue'} tab', (tester) async {
+          await pump(
+            tester,
+            size: size,
+            queue: mixed.take(2).toList(),
+            tracks: [_track(1), _track(2)],
+            problem: DownloadFolderProblem.missing,
+            textScale: 2,
+          );
+          if (downloaded) {
+            await tester.tap(find.text('Downloaded'));
+            await tester.pumpAndSettle();
+          }
+          expect(tester.takeException(), isNull);
+          // The tabs keep a usable share of the short screen.
+          expect(
+            tester.getSize(find.byType(TabBarView)).height,
+            greaterThanOrEqualTo(size.height > size.width ? 200 : 140),
+          );
+          final action = find.text('Use App Storage');
+          await tester.ensureVisible(action);
+          await tester.pump();
+          expect(action.hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  });
+
+  testWidgets('large text: empty tabs and a paused queue fit too (#1189)', (
+    tester,
+  ) async {
+    for (final size in const [Size(390, 844), Size(844, 390)]) {
+      for (final paused in [false, true]) {
+        await pump(
+          tester,
+          size: size,
+          queue: paused ? mixed : const [],
+          paused: paused,
+          problem: DownloadFolderProblem.missing,
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull, reason: '$size $paused');
+        await tester.tap(find.text('Downloaded'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$size $paused');
+        final choose = find.text('Choose folder');
+        await tester.ensureVisible(choose);
+        await tester.pump();
+        expect(choose.hitTestable(), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    }
+  });
+
+  testWidgets('normal text: the whole hold card shows above the tabs', (
+    tester,
+  ) async {
+    for (final size in const [Size(390, 844), Size(844, 390), Size(800, 360)]) {
+      await pump(
+        tester,
+        size: size,
+        queue: mixed,
+        problem: DownloadFolderProblem.missing,
+      );
+      expect(
+        tester
+            .getRect(find.byKey(const ValueKey('downloadsFolderHoldBanner')))
+            .bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(TabBarView)).top),
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   group('queue rows', () {
     testWidgets('subtitles: active, queued, failed', (tester) async {
       await pump(tester, queue: mixed);

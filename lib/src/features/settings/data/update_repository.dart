@@ -281,7 +281,10 @@ class UpdateRepository {
           : switch (mode) {
               UpdateInstallMode.linuxDeb => 'linuxDeb-${_debArch()}',
               UpdateInstallMode.linuxRpm => 'linuxRpm-${_rpmArch()}',
-              UpdateInstallMode.linuxPackageManaged => 'linuxPortable',
+              // Not `linuxPortable`: updaters up to 1.5.5 read that key and
+              // delete the listener's files, so it is never published again.
+              UpdateInstallMode.linuxPortable ||
+              UpdateInstallMode.linuxPackageManaged => 'linuxBundle',
               _ => mode.name,
             };
       final assets = payload['assets'];

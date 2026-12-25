@@ -285,7 +285,8 @@ validate_search() {
 import json, sys
 path, require_mixed, summary_path = sys.argv[1:]
 value = json.load(open(path, encoding="utf-8"))
-tiers = {"exact": 0, "prefix": 1, "substring": 2, "tokens": 3, "other": 4}
+# initials share the prefix tier; inside a tier Deezer popularity orders before source.
+tiers = {"exact": 0, "initials": 1, "prefix": 1, "substring": 2, "tokens": 3, "other": 4}
 sources = {"onServer": 0, "remote": 1}
 counts = {"onServer": 0, "remote": 0}
 entity_counts = {}
@@ -301,7 +302,7 @@ for kind in ("artists", "albums", "songs"):
             raise SystemExit(f"invalid search ID: {record}")
         if record["source"] not in sources or record["relevance"] not in tiers:
             raise SystemExit(f"invalid search classification: {record}")
-        order = (tiers[record["relevance"]], sources[record["source"]])
+        order = tiers[record["relevance"]]
         if previous is not None and order < previous:
             raise SystemExit(f"search results are out of order in {kind}")
         previous = order
