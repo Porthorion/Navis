@@ -1690,6 +1690,13 @@ extension _NavisMediaSession on NavisAudioHandler {
     if (identical(_queueItems[index], _currentMediaItem)) {
       _currentMediaItem = item;
     }
+    final anchor = _reorderMetadataAnchor;
+    if (anchor != null && identical(_queueItems[index], anchor.mediaItem)) {
+      _reorderMetadataAnchor = NavisQueueReplacementMetadataAnchor(
+        expectedIndex: anchor.expectedIndex,
+        mediaItem: item,
+      );
+    }
     _queueItems.replaceAt(index, item);
   }
 

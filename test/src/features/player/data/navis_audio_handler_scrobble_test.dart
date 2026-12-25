@@ -34,6 +34,7 @@ Future<_Setup> _setup({
   ControllableAudioPlayer? initialPlayer,
   List<ControllableAudioPlayer>? players,
   NavisQueueWindow window = const NavisQueueWindow(),
+  NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
   PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
 }) async {
   final dir = await Directory.systemTemp.createTemp('navis-scrobble-');
@@ -50,6 +51,7 @@ Future<_Setup> _setup({
     initialPlayer: initialPlayer,
     players: players,
     queueWindow: window,
+    timeouts: timeouts,
     wrapResolver: wrapResolver,
   );
   addTearDown(() async {
@@ -123,6 +125,10 @@ int _headLength(_Setup setup) =>
 /// returned, as desktop does.
 class _LateIndexPlayer extends ControllableAudioPlayer {
   bool late = false;
+  Duration lag = const Duration(milliseconds: 10);
+
+  /// Further inserts fail once this many have landed.
+  int? insertsLeft;
   int? _reported;
   int _pending = 0;
 
@@ -134,7 +140,7 @@ class _LateIndexPlayer extends ControllableAudioPlayer {
     if (_pending++ == 0) _reported = index;
     await edit();
     unawaited(
-      Future<void>.delayed(const Duration(milliseconds: 10), () {
+      Future<void>.delayed(lag, () {
         if (--_pending > 0 || indexEvents.isClosed) return;
         indexEvents.add(index);
         playbackEvents.add(playbackEvent);
@@ -147,8 +153,43 @@ class _LateIndexPlayer extends ControllableAudioPlayer {
       _lagged(() => super.removeAudioSourceRange(start, end));
 
   @override
-  Future<void> insertAudioSources(int at, List<AudioSource> sources) =>
-      _lagged(() => super.insertAudioSources(at, sources));
+  Future<void> insertAudioSources(int at, List<AudioSource> sources) {
+    if (insertsLeft case final left?) {
+      if (left == 0) throw StateError('insert refused');
+      insertsLeft = left - 1;
+    }
+    return _lagged(() => super.insertAudioSources(at, sources));
+  }
+}
+
+/// While [steps], reports the index of a range edit row by row, as media_kit
+/// does: a removal during the call, an insert after it returned (measured with
+/// libmpv: 49 -> 48 -> 40 for nine removals, 40 -> 48 -> 49 for nine inserts).
+class _SteppingIndexPlayer extends ControllableAudioPlayer {
+  bool steps = false;
+
+  Future<void> _walk(int to) async {
+    while (index != to && !indexEvents.isClosed) {
+      moveTo(index! + (to - index!).sign);
+      playbackEvents.add(playbackEvent);
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+  }
+
+  @override
+  Future<void> removeAudioSourceRange(int start, int end) async {
+    if (!steps || end > index!) return super.removeAudioSourceRange(start, end);
+    final to = index! - (end - start);
+    queuedSources.removeRange(start, end);
+    await _walk(to);
+  }
+
+  @override
+  Future<void> insertAudioSources(int at, List<AudioSource> sources) async {
+    if (!steps || at > index!) return super.insertAudioSources(at, sources);
+    queuedSources.insertAll(at, sources);
+    unawaited(_walk(index! + sources.length));
+  }
 }
 
 void main() {
@@ -187,6 +228,190 @@ void main() {
       const played = ['song-10', 'song-11', 'song-12', 'song-13'];
       expect(s.scrobbles.nowPlaying, played);
       expect(s.scrobbles.submissions, played);
+    });
+
+    test('a trim reported row by row names only heard songs', () async {
+      final player = _SteppingIndexPlayer();
+      final s = await _setup(
+        songs: 80,
+        startIndex: 10,
+        window: _smallWindow,
+        desktop: true,
+        initialPlayer: player,
+      );
+      player.steps = true;
+      final shown = <String?>[];
+      final sub = s.handler.mediaItem.listen((item) => shown.add(item?.id));
+      addTearDown(sub.cancel);
+      final head = _headLength(s);
+      final heard = [for (var i = 10; i < 20; i++) 'song-$i'];
+      for (final _ in heard) {
+        await _tickAt(player, 95);
+        if (s.scrobbles.submissions.length == heard.length) break;
+        player.finishCurrentTrack();
+        await _tickAt(player, 2);
+      }
+      await settleQueue(s.handler);
+      expect(_headLength(s), greaterThan(head + 6), reason: 'trimmed twice');
+      expect(s.scrobbles.nowPlaying, heard);
+      expect(s.scrobbles.submissions, heard);
+      expect(shown.toSet(), heard.toSet());
+      expect(s.handler.snapshot.currentIndex, 19);
+    });
+
+    test('a played song dragged below keeps the listen', () async {
+      final player = _SteppingIndexPlayer();
+      final s = await _setup(
+        songs: 80,
+        startIndex: 40,
+        window: _smallWindow,
+        desktop: true,
+        initialPlayer: player,
+      );
+      player.steps = true;
+      await _tickAt(player, 95);
+      expect(_headLength(s), greaterThan(20));
+      final shown = <String?>[];
+      final sub = s.handler.mediaItem.listen((item) => shown.add(item?.id));
+      addTearDown(sub.cancel);
+      await s.handler.reorderQueue(20, 43);
+      await settleQueue(s.handler);
+      await _tickAt(player, 100);
+      await _tickAt(player, 101);
+      expect(s.handler.snapshot.currentIndex, 39);
+      expect(s.handler.snapshot.queueSongIds[42], 'song-20');
+      expect(shown.toSet(), {'song-40'});
+      expect(s.scrobbles.nowPlaying, ['song-40']);
+      expect(s.scrobbles.submissions, ['song-40']);
+    });
+
+    test('a song that starts during a trim is shown', () async {
+      final player = _SteppingIndexPlayer();
+      final s = await _setup(
+        songs: 80,
+        startIndex: 10,
+        window: _smallWindow,
+        initialPlayer: player,
+      );
+      final head = _headLength(s);
+      player.removeGate = Completer<void>();
+      player.removeEntered = Completer<void>();
+      final gate = player.removeGate!;
+      for (var i = 0; i < 3; i++) {
+        player.finishCurrentTrack();
+        await _tickAt(player, 2);
+      }
+      await player.removeEntered!.future;
+      await _tickAt(player, 95);
+      player.index = player.index! + 1;
+      player.simulatedPosition = Duration.zero;
+      gate.complete();
+      for (var i = 0; i < 3; i++) {
+        player.moveTo(player.index!);
+        player.emitPlayerEvent();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await _tickAt(player, 1);
+      expect(_headLength(s), greaterThan(head));
+      expect(s.handler.snapshot.currentSongId, 'song-14');
+      expect(s.handler.snapshot.currentIndex, 14);
+      expect(s.scrobbles.nowPlaying, [for (var i = 10; i < 15; i++) 'song-$i']);
+    });
+
+    for (final (edit, call, twin, row) in const [
+      ('release', 'insertAudioSources', 38, 40),
+      ('trim', 'removeAudioSourceRange', 44, 39),
+    ]) {
+      test('a hung $edit keeps the listen of a song queued twice', () async {
+        final s = await _setup(
+          songs: 80,
+          window: _smallWindow,
+          players: [], // the rebuilt player is a fake too
+          timeouts: const NavisPlaybackTimeouts(
+            load: Duration(milliseconds: 300),
+            reset: Duration(milliseconds: 300),
+          ),
+        );
+        final ids = _ids(80)..[twin] = 'song-40';
+        await s.handler.replaceQueue(
+          ids,
+          startIndex: 40,
+          expandMatchFlows: false,
+        );
+        await settleQueue(s.handler);
+        s.scrobbles.nowPlaying.clear();
+        await _tickAt(s.player, 95);
+        expect(s.scrobbles.submissions, ['song-40']);
+        s.player.hang.add(call);
+        await s.handler.reorderQueue(20, 43).catchError((Object _) {});
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        await settleQueue(s.handler);
+        final rebuilt = _activeDeck(s);
+        expect(rebuilt, isNot(same(s.player)));
+        rebuilt.emitPlayerEvent();
+        await _tickAt(rebuilt, 100);
+        rebuilt.emitPlayerEvent();
+        await _tickAt(rebuilt, 101);
+        expect(s.handler.snapshot.currentIndex, row);
+        expect(s.scrobbles.nowPlaying, isEmpty);
+        expect(s.scrobbles.submissions, ['song-40']);
+      });
+    }
+
+    Future<(_Setup, _LateIndexPlayer, List<SongsTableData>)>
+    lateAboveTwin() async {
+      final player = _LateIndexPlayer();
+      final s = await _setup(songs: 6, initialPlayer: player);
+      await s.handler.replaceQueue(
+        ['song-0', 'song-1', 'song-1'],
+        startIndex: 1,
+        expandMatchFlows: false,
+      );
+      await settleQueue(s.handler);
+      s.scrobbles.nowPlaying.clear();
+      player
+        ..late = true
+        ..lag = const Duration(milliseconds: 600);
+      await _tickAt(player, 95);
+      final songs = await s.database.libraryDao.getSongsByIds([
+        'song-3',
+        'song-4',
+        'song-5',
+      ]);
+      return (s, player, songs);
+    }
+
+    test('a run that fails keeps the row of the run before it', () async {
+      final (s, player, songs) = await lateAboveTwin();
+      player.insertsLeft = 1;
+      final result = await s.handler.insertQueueRuns([
+        QueueInsertRun(0, [songs[0]]),
+        QueueInsertRun(1, songs.sublist(1)),
+      ]);
+      expect(result.skippedSongIds, ['song-3']);
+      expect(player.currentIndex, 1, reason: 'not reported yet');
+      expect(s.handler.snapshot.currentIndex, 3);
+      expect(s.handler.snapshot.currentSongId, 'song-1');
+      await _tickAt(player, 100);
+      await _tickAt(player, 101);
+      expect(s.handler.snapshot.currentIndex, 3);
+      expect(s.scrobbles.nowPlaying, isEmpty);
+      expect(s.scrobbles.submissions, ['song-1']);
+    });
+
+    test('a like between two edits keeps the playing row', () async {
+      final (s, player, songs) = await lateAboveTwin();
+      await s.handler.insertQueueRuns([QueueInsertRun(0, songs.sublist(0, 2))]);
+      await s.handler.syncSongLikedState('song-1', liked: true);
+      await s.handler.insertQueueRuns([QueueInsertRun(0, songs.sublist(2))]);
+      expect(player.currentIndex, 1, reason: 'not reported yet');
+      expect(s.handler.snapshot.currentIndex, 4);
+      expect(s.handler.snapshot.currentSongId, 'song-1');
+      await _tickAt(player, 100);
+      await _tickAt(player, 101);
+      expect(s.handler.snapshot.currentIndex, 4);
+      expect(s.scrobbles.nowPlaying, isEmpty);
+      expect(s.scrobbles.submissions, ['song-1']);
     });
 
     test('songs put back above the playing one keep the listen', () async {
