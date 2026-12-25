@@ -208,6 +208,20 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Songs you play to the end are now scrobbled even when nothing else happens during the song. Before, many full plays never reached your server or ListenBrainz.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'A song on repeat is scrobbled each time you hear it, and reopening the app in the second half of a song no longer scrobbles that song twice.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A song that starts by itself and is skipped after a few seconds is no longer scrobbled.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Unavailable Items no longer lists a song that is still in your '
         'library, and nothing chosen there can remove or unlike such a song.',
         type: ChangelogEntryType.fix,
