@@ -151,10 +151,14 @@ class RequiredLibraryRebuildController
     final runEpoch = _epoch;
     // Nothing is erased before the server has answered and may be used.
     if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) return;
+    final renewsCache =
+        _reason == RequiredLibraryRebuildReason.cacheUpgrade ||
+        (_reason != RequiredLibraryRebuildReason.initialLogin &&
+            ref.read(cacheSystemUpgradeRequiredProvider) == true);
     if (_reason != RequiredLibraryRebuildReason.initialLogin &&
         !_resetPrepared) {
       state = const RequiredLibraryRebuildState(
-        status: RequiredLibraryRebuildStatus.clearingCache,
+        status: RequiredLibraryRebuildStatus.checkingNetwork,
       );
       try {
         // A check still running would go on with the library the reset erases,
@@ -169,7 +173,27 @@ class RequiredLibraryRebuildController
             return;
           }
         }
-        await _clearRecoverableCache();
+        final answered = await _serverAnswers();
+        if (!_isCurrent(runEpoch) ||
+            _waitsForNetwork(allowMetered: allowMeteredBroadOverride)) {
+          return;
+        }
+        if (!answered) {
+          // Still called online: the check has no answer yet. The next one,
+          // or Retry, starts this again.
+          state = const RequiredLibraryRebuildState(
+            status: RequiredLibraryRebuildStatus.waitingForNetwork,
+          );
+          return;
+        }
+        state = const RequiredLibraryRebuildState(
+          status: RequiredLibraryRebuildStatus.clearingCache,
+        );
+        await (renewsCache
+            ? ref
+                  .read(cacheSystemUpgradeServiceProvider)
+                  .resetRecoverableCache()
+            : ref.read(libraryCacheResetServiceProvider).reset());
       } on Object catch (error) {
         AppLogger.warning('Library cache reset failed: ${error.runtimeType}.');
         // A reset that hits a damaged file can never succeed: the repair page
@@ -225,7 +249,7 @@ class RequiredLibraryRebuildController
             state.status == RequiredLibraryRebuildStatus.cancelling) {
           return;
         }
-        if (_reason == RequiredLibraryRebuildReason.cacheUpgrade) {
+        if (renewsCache) {
           await ref
               .read(cacheSystemUpgradeServiceProvider)
               .markCurrentVersionAfterSuccessfulScan();
@@ -303,15 +327,27 @@ class RequiredLibraryRebuildController
     return true;
   }
 
-  Future<void> _clearRecoverableCache() {
-    return switch (_reason) {
-      RequiredLibraryRebuildReason.cacheUpgrade =>
-        ref.read(cacheSystemUpgradeServiceProvider).resetRecoverableCache(),
-      RequiredLibraryRebuildReason.manualCacheReset ||
-      RequiredLibraryRebuildReason.playbackRecovery =>
-        ref.read(libraryCacheResetServiceProvider).reset(),
-      RequiredLibraryRebuildReason.initialLogin => Future<void>.value(),
-    };
+  /// Whether the server answers a check now. Its `online` status alone is a
+  /// memory: nothing asks an online server again until something fails.
+  Future<bool> _serverAnswers() async {
+    // Started by the listener while an answer is being published, that check
+    // still counts as running and would be joined instead of a new one.
+    await Future<void>.value();
+    if (!ref.mounted) return false;
+    DateTime? lastAnswer() =>
+        ref.read(serverReachabilityControllerProvider).lastOnlineAt;
+    final before = lastAnswer();
+    try {
+      // Longer than the first-answer wait: a slow server still gets its
+      // rebuild, a silent one does not hold the screen.
+      await ref
+          .read(serverReachabilityControllerProvider.notifier)
+          .retryNow()
+          .timeout(ref.read(cacheUpgradeServerWaitProvider) * 3);
+    } on TimeoutException {
+      return false;
+    }
+    return ref.mounted && lastAnswer() != before;
   }
 
   Future<bool> _hasCommittedCatalog(LibrarySyncState result) async {

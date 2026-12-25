@@ -1042,11 +1042,16 @@ Pending albums continue through eligible incremental
 checks.
 
 Every full-screen reason that erases the old library first (cache upgrade,
-manual reset, playback recovery) does so only once the server is `online`, the
-device policy allows a connection and mobile data is agreed to; until then
-nothing is deleted. A cache upgrade additionally writes
-`CacheSystemStateDao.renewalStartedId` right before erasing; the next epoch
-stamp removes it.
+manual reset, playback recovery) does so only when the device policy allows a
+connection, mobile data is agreed to and the server has just answered; until
+then nothing is deleted. The `online` status is not enough, because nothing asks
+an online server again until a request fails: the rebuild controller sends a
+new check right before the erase (skipped while the server is known to be
+offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
+upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
+erasing; the next epoch stamp removes it. A manual reset or playback recovery
+while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
+and keeps its own route.
 
 The router follows `cacheUpgradeGateProvider`, not
 `cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
@@ -1054,14 +1059,16 @@ finished). A required cache upgrade holds the rebuild route unless no server
 answers and the old library is still whole: device offline, confirmed
 `offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
 Then the app opens with the old library, so downloads and cached songs play.
-Once opened, the rebuild route returns when the server is online, the
-connection is not metered and nothing has played for
-`cacheUpgradeIdleWaitProvider` (5 minutes); otherwise the next launch asks
-again. After the erase the route stays, also across restarts, until a
-rebuild succeeds. While a cache upgrade is required or undecided, the app's
-own startup, sign-in catch-up and automatic checks stand down and resume after
-the rebuild. A manual sync and the Android background worker may still sync
-the old library, which the rebuild then replaces.
+Once opened, the rebuild route returns when the server is online, nothing has
+played for `cacheUpgradeIdleWaitProvider` (5 minutes), the connection is not
+metered and the server then answers `networkReconciliationProvider`. Without
+that answer, or on a metered connection, it waits the same time again; music
+restarts the wait and drops a running check. The next launch asks anew. After
+the erase the route stays, also across restarts, until a rebuild succeeds.
+While a cache upgrade is required or undecided, the app's own startup, sign-in
+catch-up and automatic checks stand down and resume after the rebuild. A manual
+sync and the Android background worker may still sync the old library, which
+the rebuild then replaces.
 
 First setup owns catalog sync until readiness: startup, automatic
 checks, and Android workers defer without arming or persisting a new automatic
@@ -3983,7 +3990,9 @@ marker alongside the authentication phase. A committed profile with any differen
 epoch (including newer or legacy 0–3 markers) is routed to
 `/library-rebuild?reason=cache-upgrade` before onboarding or the normal shell.
 A never-synced profile adopts the epoch and continues initial setup, using the
-same usable-catalog evidence as initial-login routing. Validated initial
+same usable-catalog evidence as initial-login routing. Nothing is stamped while
+nobody is signed in: a sign-out that keeps the data keeps a due or interrupted
+renewal for the next sign-in to that account. Validated initial
 catalog readiness stamps the epoch in its readiness transaction. Package-info
 errors or a five-second metadata timeout are logged and skip renewal without
 changing the stored marker; unreadable stored markers keep it pending.

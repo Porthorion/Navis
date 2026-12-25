@@ -225,10 +225,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           state.uri.queryParameters[AppRoutes.onboardingReviewParam] == '1';
       final hasHomeWarmupEligibility =
           state.uri.queryParameters['homeWarmupEligible'] == '1';
+      final rebuildReason = state.matchedLocation == AppRoutes.libraryRebuild
+          ? RequiredLibraryRebuildReason.parse(
+              state.uri.queryParameters['reason'],
+            )
+          : null;
       final isCacheUpgradeRoute =
-          state.matchedLocation == AppRoutes.libraryRebuild &&
-          state.uri.queryParameters['reason'] ==
-              RequiredLibraryRebuildReason.cacheUpgrade.routeValue;
+          rebuildReason == RequiredLibraryRebuildReason.cacheUpgrade;
       if (sessionPhase.value == SessionRoutePhase.loading) {
         return null; // still loading
       }
@@ -241,6 +244,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return null;
       }
       if (cacheUpgradeGate.value == true) {
+        // A reset the user started is the renewal too; a second route would
+        // stop it and erase again.
+        if (rebuildReason == RequiredLibraryRebuildReason.manualCacheReset ||
+            rebuildReason == RequiredLibraryRebuildReason.playbackRecovery) {
+          return null;
+        }
         final shouldCarryHomeWarmup = onboardingRequired.value == true;
         final target = requiredLibraryRebuildRoute(
           RequiredLibraryRebuildReason.cacheUpgrade,

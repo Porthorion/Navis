@@ -28,14 +28,19 @@ class CacheSystemUpgradeService {
   final Future<bool> Function() triggerFullLibraryScan;
 
   final Future<int?> Function() currentEpoch;
-  final Future<bool> Function() hasCommittedCatalog;
+
+  /// Null while nobody is signed in: the kept library may still belong to an
+  /// older epoch, so it must not be stamped as current then.
+  final Future<bool?> Function() hasCommittedCatalog;
 
   Future<bool> needsReset() async {
     final epoch = await currentEpoch();
     if (epoch == null) return false;
     final stored = await database.cacheSystemStateDao.getVersion();
     if (stored == epoch) return false;
-    if (!await hasCommittedCatalog()) {
+    final committed = await hasCommittedCatalog();
+    if (committed == null) return false;
+    if (!committed) {
       await database.cacheSystemStateDao.markVersion(epoch);
       return false;
     }

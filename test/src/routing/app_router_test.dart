@@ -710,7 +710,13 @@ void main() {
           _StaticLibrarySyncController.new,
         ),
         serverReachabilityControllerProvider.overrideWith(() => reachability),
+        requiredLibraryRebuildControllerProvider(
+          RequiredLibraryRebuildReason.manualCacheReset,
+        ).overrideWith(_StaticCacheUpgradeRebuildController.new),
         cacheUpgradeIdleWaitProvider.overrideWithValue(Duration.zero),
+        networkReconciliationProvider.overrideWithValue(
+          () async => (connected: true, serverReachable: true),
+        ),
         syncNetworkPolicyProvider.overrideWithValue(
           resolveSyncNetworkPolicy(
             networkType: NetworkType.wifi,
@@ -765,6 +771,15 @@ void main() {
     await settle();
     expect(router.state.matchedLocation, '/library-rebuild');
     expect(find.byType(RequiredLibraryRebuildScreen), findsOneWidget);
+
+    // A reset the user started is that renewal; it keeps its own route.
+    router.go(
+      requiredLibraryRebuildRoute(
+        RequiredLibraryRebuildReason.manualCacheReset,
+      ),
+    );
+    await settle();
+    expect(router.state.uri.queryParameters['reason'], 'manual-cache-reset');
   });
 
   testWidgets('initial library build has priority over onboarding', (

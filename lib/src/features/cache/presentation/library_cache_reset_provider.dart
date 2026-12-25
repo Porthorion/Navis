@@ -57,8 +57,8 @@ final cacheSystemUpgradeServiceProvider = Provider<CacheSystemUpgradeService>((
     },
     hasCommittedCatalog: () async {
       final config = ref.read(serverConfigStateProvider).asData?.value;
-      return config?.id != null &&
-          !await isInitialCatalogSetupPending(database, config!);
+      if (config?.id == null) return null;
+      return !await isInitialCatalogSetupPending(database, config!);
     },
     cacheResetService: ref.watch(libraryCacheResetServiceProvider),
     triggerFullLibraryScan: () async {
@@ -156,7 +156,7 @@ final cacheUpgradeGateProvider = NotifierProvider<CacheUpgradeGate, bool?>(
 
 class CacheUpgradeGate extends Notifier<bool?> {
   /// The app was opened with the old library because no server answered. It is
-  /// then left alone until the renewal can run at once: server online, no
+  /// then left alone until the renewal can run at once: server answering, no
   /// mobile-data question, nothing playing for a while. The next launch asks
   /// anew.
   bool _opened = false;
@@ -176,10 +176,8 @@ class CacheUpgradeGate extends Notifier<bool?> {
     final server = ref.watch(
       serverReachabilityControllerProvider.select((state) => state.status),
     );
-    final (:offline, :metered) = ref.watch(
-      syncNetworkPolicyProvider.select(
-        (policy) => (offline: policy.isOffline, metered: policy.isMetered),
-      ),
+    final offline = ref.watch(
+      syncNetworkPolicyProvider.select((policy) => policy.isOffline),
     );
     if (offline || server == ServerReachabilityStatus.offline) {
       _opened = true;
@@ -195,18 +193,40 @@ class CacheUpgradeGate extends Notifier<bool?> {
       return true;
     }
     if (!_opened) return true;
-    if (!metered &&
-        !ref.watch(
-          playbackSnapshotProvider.select(
-            (snapshot) => snapshot.value?.defersBackgroundSync ?? true,
-          ),
-        )) {
-      final idle = Timer(ref.watch(cacheUpgradeIdleWaitProvider), () {
-        _opened = false;
-        state = true;
-      });
-      ref.onDispose(idle.cancel);
+    if (!ref.watch(
+      playbackSnapshotProvider.select(
+        (snapshot) => snapshot.value?.defersBackgroundSync ?? true,
+      ),
+    )) {
+      _waitForQuiet(ref.watch(cacheUpgradeIdleWaitProvider));
     }
     return false;
+  }
+
+  /// Brings the renewal up after [wait] without music or a server change, once
+  /// the server answers again: nothing asks an online server in between, so it
+  /// may be long gone. Otherwise waits another round. Metering is read rather
+  /// than watched: the check itself re-reads it, which can briefly count as
+  /// metered and would restart the wait each time.
+  void _waitForQuiet(Duration wait) {
+    var disposed = false;
+    Timer? idle;
+    ref.onDispose(() {
+      disposed = true;
+      idle?.cancel();
+    });
+    bool metered() => ref.read(syncNetworkPolicyProvider).isMetered;
+    void arm() => idle = Timer(wait, () async {
+      final ready =
+          !metered() &&
+          (await ref.read(networkReconciliationProvider)()).serverReachable &&
+          !disposed &&
+          !metered();
+      if (disposed) return;
+      if (!ready) return arm();
+      _opened = false;
+      state = true;
+    });
+    arm();
   }
 }

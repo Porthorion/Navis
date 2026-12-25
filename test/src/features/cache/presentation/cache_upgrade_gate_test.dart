@@ -1,13 +1,23 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
+import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -70,6 +80,12 @@ class _Harness {
           syncNetworkPolicyProvider.overrideWith(
             (ref) => _policy(ref.watch(this.network)),
           ),
+          networkReconciliationProvider.overrideWithValue(
+            () async => (
+              connected: true,
+              serverReachable: reachability.state.status == _online,
+            ),
+          ),
           playbackSnapshotProvider.overrideWith(
             (ref) => Stream.value(
               const PlaybackSnapshot.idle().copyWith(
@@ -109,6 +125,155 @@ class _Harness {
   Future<void> server(ServerReachabilityStatus status) async {
     reachability.set(status);
     await drainMicrotasks();
+  }
+}
+
+/// An installed 1.5 library in an app of 1.6, with the real reachability,
+/// sign-in, sync and rebuild controllers. The rebuild route is mounted while
+/// the gate asks for it, as the router does.
+class _RealApp {
+  new(this.database, this.repository);
+
+  static Future<_RealApp> start(
+    NavisDatabase database, {
+    Duration idle = Duration.zero,
+    List<ConnectivityResult> connection = const [ConnectivityResult.wifi],
+  }) async {
+    final repository = await seedSyncSession(
+      database,
+      lastSynced: DateTime.now(),
+    );
+    await database.cacheSystemStateDao.markVersion(1005);
+    await database.appSettingsDao.setLastFullSyncAppBuild(
+      currentLibrarySyncModelVersion,
+    );
+    final app = _RealApp(database, repository);
+    await app.insertAlbum();
+    app._launch(idle, connection);
+    await app.settle();
+    return app;
+  }
+
+  final NavisDatabase database;
+  final ServerConfigRepository repository;
+  final playing = NotifierProvider<_Value<bool>, bool>(() => _Value(false));
+  late ProviderContainer container;
+  int pings = 0;
+  int syncs = 0;
+
+  /// What the server does with a ping and with a library sync.
+  Future<String> Function() answer = down;
+  Future<void> Function() syncing = () async {};
+
+  static Future<String> down() async => throw Exception('unreachable');
+  static Future<String> up() async => 'ready';
+
+  void _launch(Duration idle, List<ConnectivityResult> connection) {
+    const quick = Duration(milliseconds: 5);
+    final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+      syncs++;
+      await syncing();
+      await insertAlbum();
+      final server = (await database.serverDao.getActiveServer())!;
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(server.id),
+          currentGeneration: const Value(2),
+        ),
+      );
+      return LibrarySyncState(
+        status: LibrarySyncStatus.succeeded,
+        stage: LibrarySyncStage.completed,
+        completedAt: DateTime.now(),
+      );
+    });
+    container = ProviderContainer(
+      overrides: withTestDatabase(
+        database,
+        overrides: [
+          serverConfigRepositoryProvider.overrideWithValue(repository),
+          libraryCacheEpochProvider.overrideWith((ref) async => 1006),
+          librarySyncEngineProvider.overrideWithValue(engine),
+          syncIntervalMinutesProvider.overrideWithValue(60),
+          libraryCacheResetServiceProvider.overrideWithValue(
+            LibraryCacheResetService(database: database),
+          ),
+          connectivityProvider.overrideWith((_) => Stream.value(connection)),
+          nativeNetworkMeteredProvider.overrideWith((ref) async {
+            ref.watch(connectivityProvider);
+            await Future<void>.delayed(quick);
+            return false;
+          }),
+          subsonicApiProvider.overrideWithValue(null),
+          pingServerProvider.overrideWithValue(() {
+            pings++;
+            return answer();
+          }),
+          reachabilityQuickRetryIntervalProvider.overrideWithValue(quick),
+          reachabilityRetryIntervalProvider.overrideWithValue(quick * 4),
+          playbackSnapshotProvider.overrideWith(
+            (ref) => Stream.value(
+              const PlaybackSnapshot.idle().copyWith(
+                playing: ref.watch(playing),
+              ),
+            ),
+          ),
+          cacheUpgradeServerWaitProvider.overrideWithValue(quick * 10),
+          cacheUpgradeIdleWaitProvider.overrideWithValue(idle),
+        ],
+      ),
+    );
+    addTearDown(container.dispose);
+    ProviderSubscription<Object?>? route;
+    container.listen(cacheUpgradeGateProvider, (_, held) {
+      route?.close();
+      route = held != true
+          ? null
+          : container.listen(
+              requiredLibraryRebuildControllerProvider(
+                RequiredLibraryRebuildReason.cacheUpgrade,
+              ),
+              (_, _) {},
+            );
+    }, fireImmediately: true);
+  }
+
+  Future<void> insertAlbum() => database.libraryDao.upsertAlbums([
+    AlbumsTableCompanion.insert(id: 'old', name: 'Old'),
+  ]);
+
+  Future<void> settle([int milliseconds = 150]) =>
+      Future<void>.delayed(Duration(milliseconds: milliseconds));
+
+  void play({required bool on}) => container.read(playing.notifier).set(on);
+
+  bool? get gate => container.read(cacheUpgradeGateProvider);
+
+  Future<bool> get hasLibrary async =>
+      await database.libraryDao.getAlbumById('old') != null;
+
+  Future<bool> get erased =>
+      database.cacheSystemStateDao.watchRenewalUnfinished().first;
+
+  Future<int?> get epoch => database.cacheSystemStateDao.getVersion();
+
+  Future<void> signOutKeepingData() async {
+    await repository.signOutKeepData();
+    await container.read(serverConfigProvider.notifier).refresh();
+    await settle();
+  }
+
+  Future<void> signIn() async {
+    await repository.save(
+      const ServerConfigModel(
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      ),
+    );
+    await container.read(serverConfigProvider.notifier).refresh();
+    await settle();
   }
 }
 
@@ -308,4 +473,147 @@ void main() {
       skip: !sqliteAvailable,
     );
   }
+
+  group('with the real controllers', () {
+    test('a server that died during the music erases nothing', () async {
+      final app = await _RealApp.start(database);
+      expect(app.gate, isFalse, reason: 'no server, so the app is open');
+
+      app.play(on: true);
+      app.answer = _RealApp.up;
+      await app.settle();
+      final container = app.container;
+      expect(
+        container.read(serverReachabilityControllerProvider).status,
+        _online,
+      );
+
+      app.answer = _RealApp.down;
+      final pings = app.pings;
+      await app.settle();
+      expect(app.pings, pings, reason: 'no check while music plays');
+      app.play(on: false);
+      await app.settle();
+      expect(app.pings, greaterThan(pings));
+      expect(app.gate, isFalse);
+      expect(await app.erased, isFalse);
+      expect(await app.hasLibrary, isTrue);
+      expect(app.syncs, 0);
+
+      app.answer = _RealApp.up;
+      await app.settle(300);
+      expect(app.syncs, 1);
+      expect(await app.epoch, 1006);
+      expect(app.gate, isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('music that starts during the check keeps the app open', () async {
+      final app = await _RealApp.start(database);
+      app.play(on: true);
+      app.answer = _RealApp.up;
+      await app.settle();
+      final answer = Completer<String>();
+      app.answer = () => answer.future;
+      final pings = app.pings;
+      app.play(on: false);
+      await app.settle();
+      expect(app.pings, pings + 1);
+      app.play(on: true);
+      await app.settle(20);
+      app.answer = _RealApp.up;
+      answer.complete('ready');
+      await app.settle();
+      expect(app.gate, isFalse);
+      expect(await app.hasLibrary, isTrue);
+      expect(app.syncs, 0);
+    }, skip: !sqliteAvailable);
+
+    test('a check that gets no answer is repeated later', () async {
+      final app = await _RealApp.start(database);
+      app.play(on: true);
+      app.answer = _RealApp.up;
+      await app.settle();
+      final answer = Completer<String>();
+      app.answer = () => answer.future;
+      app.play(on: false);
+      // The reconciliation gives up on the server after five seconds.
+      await app.settle(5300);
+      expect(app.gate, isFalse);
+      expect(await app.hasLibrary, isTrue);
+      app.answer = _RealApp.up;
+      answer.complete('ready');
+      await app.settle(300);
+      expect(app.syncs, 1);
+      expect(await app.epoch, 1006);
+    }, skip: !sqliteAvailable);
+
+    test('the check does not cancel itself on a VPN-only link', () async {
+      // While metering is read again, such a link counts as metered.
+      final app = await _RealApp.start(
+        database,
+        idle: const Duration(milliseconds: 30),
+        connection: const [ConnectivityResult.vpn],
+      );
+      app.answer = _RealApp.up;
+      await app.settle(400);
+      expect(app.syncs, 1);
+      expect(await app.epoch, 1006);
+    }, skip: !sqliteAvailable);
+
+    test('signing out with kept data leaves the renewal due', () async {
+      final app = await _RealApp.start(database);
+      expect(app.gate, isFalse);
+      await app.signOutKeepingData();
+      expect(await app.epoch, 1005);
+
+      app.answer = _RealApp.up;
+      await app.signIn();
+      await app.settle();
+      expect(app.syncs, 1);
+      expect(await app.epoch, 1006);
+    }, skip: !sqliteAvailable);
+
+    test('a rebuild left by signing out resumes with the account', () async {
+      final app = await _RealApp.start(database);
+      final sync = Completer<void>();
+      app
+        ..syncing = (() => sync.future)
+        ..answer = _RealApp.up;
+      await app.settle();
+      expect(app.syncs, 1);
+      expect(await app.erased, isTrue);
+      expect(await app.hasLibrary, isFalse);
+
+      await app.signOutKeepingData();
+      sync.completeError(Exception('cancelled'));
+      app.answer = _RealApp.down;
+      await app.settle();
+      expect(await app.epoch, 1005);
+      expect(await app.erased, isTrue);
+
+      await app.signIn();
+      expect(app.gate, isTrue, reason: 'there is no library to open');
+      app
+        ..syncing = (() async {})
+        ..answer = _RealApp.up;
+      await app.settle(300);
+      expect(await app.hasLibrary, isTrue);
+      expect(await app.epoch, 1006);
+      expect(app.gate, isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('a wiping sign-out leaves no renewal to the next account', () async {
+      final app = await _RealApp.start(database);
+      await database.cacheSystemStateDao.markVersion(
+        1,
+        id: CacheSystemStateDao.renewalStartedId,
+      );
+      await ServerDataResetService(database: database).reset();
+      await app.repository.clear();
+      await app.signIn();
+      expect(await app.epoch, 1006);
+      expect(await app.erased, isFalse);
+      expect(app.gate, isFalse);
+    }, skip: !sqliteAvailable);
+  });
 }

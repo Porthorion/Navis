@@ -234,6 +234,13 @@ class _MutableReachability extends ServerReachabilityController {
 
   void set(ServerReachabilityStatus status) =>
       state = ServerReachabilityState(status: status);
+
+  @override
+  Future<void> retryNow() async {
+    if (state.status == ServerReachabilityStatus.online) {
+      state = state.copyWith(lastOnlineAt: DateTime.now());
+    }
+  }
 }
 
 class _Session extends Notifier<AsyncValue<ServerConfigModel?>> {
@@ -1719,6 +1726,183 @@ void main() {
       );
     }, skip: !sqliteAvailable);
   });
+
+  group('an old online status is not an answer', () {
+    /// The real reachability controller, online since its first check.
+    Future<
+      ({
+        ProviderContainer container,
+        NavisDatabase database,
+        _CountingCacheReset reset,
+        _ControlledSync sync,
+        int Function() pings,
+        void Function(Future<String> Function()) serve,
+      })
+    >
+    start({
+      Duration retry = const Duration(milliseconds: 20),
+      Future<String> Function()? first,
+    }) async {
+      final (database, server) = await _committedCatalog();
+      await _insertIncompleteAlbum(database);
+      final reset = _CountingCacheReset(database);
+      final sync = _ControlledSync(
+        _publishedIncompleteAlbum,
+        beforeResult: () => _insertIncompleteAlbum(database),
+      );
+      var pings = 0;
+      var answer = first ?? () async => 'ready';
+      final container = _setupContainer(
+        database: database,
+        server: server,
+        sync: sync,
+        cacheReset: reset,
+        reachability: serverReachabilityControllerProvider.overrideWith(
+          ServerReachabilityController.new,
+        ),
+        extra: [
+          pingServerProvider.overrideWithValue(() {
+            pings++;
+            return answer();
+          }),
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
+          reachabilityQuickRetryIntervalProvider.overrideWithValue(
+            Duration.zero,
+          ),
+          reachabilityRetryIntervalProvider.overrideWithValue(retry),
+          cacheUpgradeServerWaitProvider.overrideWithValue(
+            const Duration(milliseconds: 10),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(serverReachabilityControllerProvider, (_, _) {});
+      await drainMicrotasks();
+      return (
+        container: container,
+        database: database,
+        reset: reset,
+        sync: sync,
+        pings: () => pings,
+        serve: (Future<String> Function() next) => answer = next,
+      );
+    }
+
+    for (final reason in [
+      RequiredLibraryRebuildReason.cacheUpgrade,
+      RequiredLibraryRebuildReason.manualCacheReset,
+      RequiredLibraryRebuildReason.playbackRecovery,
+    ]) {
+      final provider = requiredLibraryRebuildControllerProvider(reason);
+      test('$reason asks again before it erases', () async {
+        final app = await start();
+        expect(app.pings(), 1);
+        app.serve(() async => throw Exception('gone'));
+        _mount(app.container, reason);
+        await drainMicrotasks(turns: 20);
+        expect(app.reset.resets, 0);
+        expect(app.sync.calls, 0);
+        expect(
+          app.container.read(provider).status,
+          RequiredLibraryRebuildStatus.waitingForNetwork,
+        );
+        expect(
+          await app.database.libraryDao.getAlbumById('incomplete'),
+          isNotNull,
+        );
+
+        app.serve(() async => 'ready');
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(app.reset.resets, 1);
+        expect(app.sync.calls, 1);
+        expect(
+          app.container.read(provider).status,
+          RequiredLibraryRebuildStatus.complete,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a server that never answers does not hold the screen', () async {
+      final app = await start();
+      final silent = Completer<String>();
+      app.serve(() => silent.future);
+      const reason = RequiredLibraryRebuildReason.manualCacheReset;
+      final provider = requiredLibraryRebuildControllerProvider(reason);
+      _mount(app.container, reason);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(
+        app.container.read(provider).status,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      );
+      expect(app.reset.resets, 0);
+
+      app.serve(() async => 'ready');
+      silent.complete('late');
+      await drainMicrotasks(turns: 20);
+      expect(app.reset.resets, 1);
+      expect(
+        app.container.read(provider).status,
+        RequiredLibraryRebuildStatus.complete,
+      );
+    }, skip: !sqliteAvailable);
+
+    test('a known outage is not asked about again', () async {
+      final app = await start(
+        first: () async => throw Exception('gone'),
+        retry: const Duration(minutes: 1),
+      );
+      final pings = app.pings();
+      const reason = RequiredLibraryRebuildReason.cacheUpgrade;
+      _mount(app.container, reason);
+      await drainMicrotasks(turns: 20);
+      expect(app.pings(), pings);
+      expect(
+        app.container
+            .read(requiredLibraryRebuildControllerProvider(reason))
+            .status,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      );
+    }, skip: !sqliteAvailable);
+  });
+
+  for (final due in [true, false]) {
+    test('a manual reset counts as the due renewal: $due', () async {
+      final (database, server) = await _committedCatalog();
+      final sync = _ControlledSync(
+        const LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.collectingCandidate,
+        ),
+      );
+      final container = _setupContainer(
+        database: database,
+        server: server,
+        sync: sync,
+        extra: [cacheSystemUpgradeRequiredProvider.overrideWithValue(due)],
+      );
+      addTearDown(container.dispose);
+      const reason = RequiredLibraryRebuildReason.manualCacheReset;
+      final provider = requiredLibraryRebuildControllerProvider(reason);
+      _mount(container, reason);
+      await drainMicrotasks(turns: 20);
+      final state = database.cacheSystemStateDao;
+      expect(sync.calls, 1);
+      expect(await state.watchRenewalUnfinished().first, due);
+
+      sync.result = const LibrarySyncState(
+        status: LibrarySyncStatus.succeeded,
+        stage: LibrarySyncStage.completed,
+      );
+      await container.read(provider.notifier).retry();
+      expect(
+        container.read(provider).status,
+        RequiredLibraryRebuildStatus.complete,
+      );
+      expect(await state.watchRenewalUnfinished().first, isFalse);
+      expect(await state.getVersion(), due ? 1004 : null);
+      expect(sync.resumes, due ? 1 : 0);
+    }, skip: !sqliteAvailable);
+  }
 
   test('retry within one visit does not clear the cache again', () async {
     final (database, server) = await _committedCatalog();
