@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Navis no longer stays offline after you add a second address when your first address redirects, for example from http to https.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The seek bar no longer jumps back to the time of the old song while the next one opens, and removing the last song in the queue no longer leaves its time behind.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,

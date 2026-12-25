@@ -47,7 +47,8 @@ const _authErrorCodes = {40, 41, 42, 44};
 /// `subsonic-response` envelope whose fingerprint equals [expected] (checked
 /// only when given: the primary address is the one that defines it). An HTML
 /// 200, a foreign envelope, an auth error or any transport error mean "not
-/// this address", never an authentication failure. Legacy auth is refused for
+/// this address", never an authentication failure. A redirect is followed only
+/// without [expected], as the normal client does. Legacy auth is refused for
 /// a remote `http` address without any request.
 Future<ServerFingerprint?> probeServerAddress(
   String url,
@@ -90,8 +91,10 @@ Future<AddressProbeOutcome> checkServerAddress(
       receiveTimeout: receive,
       sendTimeout: receive,
       validateStatus: (_) => true,
-      // A redirect must not carry the credentialed ping to another host.
-      followRedirects: false,
+      // Another address must not pass the credentialed ping on to a host that
+      // was never checked. The primary (no [expected]) defines the server, and
+      // the normal client follows its redirects too.
+      followRedirects: expected == null,
       headers: <String, Object>{'User-Agent': AppConstants.userAgent},
     ),
   );

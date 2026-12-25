@@ -703,6 +703,10 @@ same-type, same-version server on a foreign network, and a deliberate
 spoofer, still pass; a server upgraded while only the second address is
 reachable is refused until the primary has been seen again.
 
+The probe follows redirects of the primary address only (for example http to
+https), as the normal client does. A second address that redirects is
+unreachable: the redirect target was never compared with the fingerprint.
+
 Two more known limits of the sign-in and Settings address flows. If the
 outside address is unreachable at sign-in, it is saved unverified (no
 fingerprint to compare), with the same trust as any typed sign-in URL. Sign-in

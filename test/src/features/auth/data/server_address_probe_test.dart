@@ -216,22 +216,47 @@ void main() {
     },
   );
 
-  test('a redirect is unreachable and never carries credentials', () async {
+  /// An address that redirects every request to a healthy server.
+  Future<(String, List<Map<String, String>>, List<Map<String, String>> target)>
+  serveRedirect(int status) async {
     final (target, targetQueries) = await _serve((request, _) {
       _envelope(request, _ok());
     });
     final (url, queries) = await _serve((request, _) {
-      request.response.statusCode = HttpStatus.found;
+      request.response.statusCode = status;
       request.response.headers.set(
         HttpHeaders.locationHeader,
         '$target/rest/ping.view?${request.uri.query}',
       );
       request.response.close();
     });
-    expect(await probe(url), isNull);
-    expect(queries, hasLength(1));
-    expect(targetQueries, isEmpty);
-  });
+    return (url, queries, targetQueries);
+  }
+
+  test(
+    'a second address that redirects gets no credentials, nor its target',
+    () async {
+      final (url, queries, target) = await serveRedirect(HttpStatus.found);
+      expect(await probe(url, expected: _fingerprint), isNull);
+      expect(queries, hasLength(1));
+      expect(queries.single.keys, isNot(contains('t')));
+      expect(target, isEmpty);
+    },
+  );
+
+  for (final status in [
+    HttpStatus.movedPermanently,
+    HttpStatus.found,
+    HttpStatus.temporaryRedirect,
+    HttpStatus.permanentRedirect,
+  ]) {
+    test('a primary address that redirects with $status answers', () async {
+      final (url, _, target) = await serveRedirect(status);
+      expect(await probe(url), _fingerprint);
+      expect(target, hasLength(2));
+      expect(target.first.keys, isNot(contains('t')));
+    });
+  }
 
   test('a closed port answers false quickly', () async {
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
