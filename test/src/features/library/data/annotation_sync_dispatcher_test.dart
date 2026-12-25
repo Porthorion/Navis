@@ -76,6 +76,8 @@ void main() {
   final requests = <RequestOptions>[];
   Completer<void>? responseGate;
   int? errorCode;
+  // What getMusicDirectory answers; `{'code': n}` is a failure.
+  Map<String, Object?>? directory;
   setUp(() async {
     db = createTestDatabase();
     await db.libraryDao.upsertSongs([
@@ -86,12 +88,31 @@ void main() {
     requests.clear();
     responseGate = null;
     errorCode = null;
+    directory = null;
     dio = Dio();
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
           requests.add(options);
           await responseGate?.future;
+          if (options.path.contains('getMusicDirectory')) {
+            final code = directory!['code'];
+            handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'subsonic-response': code == null
+                      ? {'status': 'ok', 'directory': directory}
+                      : {
+                          'status': 'failed',
+                          'error': {'code': code, 'message': 'Fixture error'},
+                        },
+                },
+              ),
+            );
+            return;
+          }
           handler.resolve(
             Response<dynamic>(
               requestOptions: options,
@@ -335,6 +356,94 @@ void main() {
     await dispatcher.flush();
     expect(requests, hasLength(2));
     expect(await db.starSyncDao.getPendingActions(), isEmpty);
+  });
+
+  // Answers measured on Airsonic-Advanced 11.0.0 and Airsonic 10.6.2, where
+  // albums, artists, songs and folders are numbered separately and setRating
+  // reads the number as a song or folder (#1598).
+  for (final (name, answer) in <(String, Map<String, Object?>)>[
+    (
+      'the folder of another album',
+      {
+        'id': '4',
+        'name': 'Album 11',
+        'child': [
+          {'id': '10', 'isDir': false, 'albumId': '2', 'title': 'Song 111'},
+        ],
+      },
+    ),
+    (
+      'an artist folder',
+      {
+        'id': '4',
+        'name': 'Artist 1',
+        'child': [
+          {'id': '6', 'isDir': true, 'title': 'Album 12'},
+        ],
+      },
+    ),
+    ('a song', {'id': '4', 'name': 'Song 111'}),
+    ('nothing', {'code': 70}),
+    ('an item it cannot open', {'code': 0}),
+  ]) {
+    for (final rating in [5, 0]) {
+      test('an album rating of $rating stays on the device when its number is '
+          '$name on the server', () async {
+        directory = answer;
+        await db.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(id: '4', name: 'Album 22'),
+        ]);
+        await db.starSyncDao.setRating(
+          itemId: '4',
+          itemType: 'album',
+          rating: rating,
+        );
+        await dispatcher.flush();
+
+        expect(requests.single.path, contains('getMusicDirectory'));
+        expect(await db.starSyncDao.getPendingActions(), isEmpty);
+        expect(
+          await db.libraryDao.watchAlbumRating('4').first,
+          rating == 0 ? null : rating,
+        );
+      });
+    }
+  }
+
+  for (final (id, checked) in [
+    ('4', true),
+    ('al-4', false),
+    ('5EaFF', false),
+  ]) {
+    test('the rating of album $id is sent', () async {
+      directory = {
+        'id': id,
+        'child': {'id': '10', 'isDir': false, 'albumId': 4, 'title': 'Song'},
+      };
+      await db.starSyncDao.setRating(itemId: id, itemType: 'album', rating: 4);
+      await dispatcher.flush();
+
+      expect(requests, hasLength(checked ? 2 : 1));
+      expect(requests.last.path, contains('setRating'));
+      expect(requests.last.queryParameters['id'], id);
+      expect(await db.starSyncDao.getPendingActions(), isEmpty);
+    });
+  }
+
+  for (final code in [40, 429, 503]) {
+    test('an album rating waits when its check fails with $code', () async {
+      directory = {'code': code};
+      await db.starSyncDao.setRating(itemId: '4', itemType: 'album', rating: 4);
+      await dispatcher.flush();
+      expect(requests.single.path, contains('getMusicDirectory'));
+      expect((await db.starSyncDao.getPendingActions()).single.attemptCount, 1);
+    });
+  }
+
+  test('the rating of song 4 needs no check', () async {
+    await db.starSyncDao.setRating(itemId: '4', itemType: 'song', rating: 4);
+    await dispatcher.flush();
+    expect(requests.single.path, contains('setRating'));
   });
 
   test(

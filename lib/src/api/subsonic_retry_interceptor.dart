@@ -115,6 +115,7 @@ class SubsonicRetryInterceptor extends Interceptor {
           'getInternetRadioStations.view',
           'getLyrics.view',
           'getLyricsBySongId.view',
+          'getMusicDirectory.view',
           'getOpenSubsonicExtensions.view',
           'getPlaylist.view',
           'getPlaylists.view',

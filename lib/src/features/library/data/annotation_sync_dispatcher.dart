@@ -117,11 +117,17 @@ class AnnotationSyncDispatcher {
       _cancelToken = token;
       try {
         if (entry.operation == 'rating') {
-          await client.setRating(
-            entry.itemId,
-            int.parse(entry.action),
-            cancelToken: token,
-          );
+          if (entry.itemType != 'album' ||
+              await _ratingReachesAlbum(client, entry.itemId, token)) {
+            await client.setRating(
+              entry.itemId,
+              int.parse(entry.action),
+              cancelToken: token,
+            );
+          } else {
+            // Acknowledged below: it stays on this device.
+            AppLogger.info('Annotation sync: album rating kept local.');
+          }
         } else if (entry.action == 'star') {
           await client.star(
             entry.itemId,
@@ -182,6 +188,30 @@ class AnnotationSyncDispatcher {
       } finally {
         if (identical(_cancelToken, token)) _cancelToken = null;
       }
+    }
+  }
+
+  /// Whether `setRating` with this album id rates the album. The call takes any
+  /// kind of id, and servers such as Airsonic number albums, songs and folders
+  /// separately, so a plain number would rate an unrelated song or folder. It
+  /// is the album when the server finds the album's own songs under it.
+  Future<bool> _ratingReachesAlbum(
+    SubsonicApiClient client,
+    String albumId,
+    CancelToken token,
+  ) async {
+    if (int.tryParse(albumId) == null) return true;
+    try {
+      final inside = await client.getMusicDirectoryPayload(
+        albumId,
+        cancelToken: token,
+      );
+      return inside.any((child) => '${child['albumId']}' == albumId);
+    } on SubsonicApiException catch (error) {
+      final code = error.code ?? 0;
+      // Refused sign-in, rate limit, server trouble: ask again later.
+      if (code == 40 || code == 41 || code == 429 || code >= 500) rethrow;
+      return false;
     }
   }
 
