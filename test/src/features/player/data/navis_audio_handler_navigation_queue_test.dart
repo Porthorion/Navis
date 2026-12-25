@@ -11800,6 +11800,61 @@ void main() {
               'song-4',
             ),
             (
+              'a station',
+              () => h.playRadioStream(
+                stationId: 's',
+                stationName: 's',
+                streamUrl: 'https://radio.example/s',
+              ),
+              // Not shown under the station; still saved, as checked below.
+              [],
+              'radio:s',
+            ),
+            (
+              'removing rows 7 and 6',
+              () => Future.wait([h.removeAt(7), h.removeAt(6)]),
+              songs(count)
+                ..removeWhere(['song-7', 'song-6', 'song-3'].contains),
+              'song-4',
+            ),
+            (
+              'putting a song back before row 7',
+              () async {
+                await h.insertQueueRuns([
+                  QueueInsertRun(
+                    7,
+                    await db.libraryDao.getSongsByIds(['song-0']),
+                  ),
+                ]);
+              },
+              songs(count)
+                ..insert(7, 'song-0')
+                ..remove('song-3'),
+              'song-4',
+            ),
+            (
+              'removing row 3, then the new row 3',
+              () => Future.wait([h.removeAt(3), h.removeAt(3)]),
+              songs(count)..removeWhere(['song-4', 'song-3'].contains),
+              'song-5',
+            ),
+            (
+              'removing row 7 and moving row 6 to row 5',
+              () => Future.wait([h.removeAt(7), h.reorderQueue(6, 5)]),
+              songs(count)
+                ..removeWhere(['song-7', 'song-6', 'song-3'].contains)
+                ..insert(4, 'song-6'),
+              'song-4',
+            ),
+            (
+              'moving row 7 to row 5 and removing row 6',
+              () => Future.wait([h.reorderQueue(7, 5), h.removeAt(6)]),
+              songs(count)
+                ..removeWhere(['song-7', 'song-5', 'song-3'].contains)
+                ..insert(4, 'song-7'),
+              'song-4',
+            ),
+            (
               'moving row 7 to row 5',
               () => h.reorderQueue(7, 5),
               songs(count)
@@ -11834,7 +11889,7 @@ void main() {
           expect(active().audibleSongId, playing);
           expect(h.snapshot.isLoading, isFalse);
           await h.onTaskRemoved();
-          expect(await diskIds(), queue);
+          expect(await diskIds(), name == 'a station' ? songs(count) : queue);
         });
       }
 
@@ -11911,6 +11966,43 @@ void main() {
         await h.onTaskRemoved();
         expect(await diskIds(), songs(count));
         expect(await diskSong(), 'song-3');
+        expect((await db.playQueueDao.getQueueState())!.positionMs, 75000);
+
+        unplayable().clear();
+        await h.prepare();
+        await quiet();
+        expect(active().playing, isFalse);
+
+        await h.play();
+        await quiet();
+        expect(active().audibleSongId, 'song-3');
+        expect(active().position.inSeconds, inInclusiveRange(75, 78));
+      });
+
+      test('Play keeps the place of a restored queue of $count when the song '
+          'it moved to is lost and no other can load', () async {
+        await restart(
+          count: count,
+          positionMs: 75000,
+          history: false,
+          positionStreams: true,
+          lockCached: true,
+        );
+        unplayable().addAll(songs(count)..remove('song-4'));
+        active().failLoadSongId = 'song-4';
+        (gate as _HoldingGate).failsDirect.add('song-4');
+
+        await outcome(h.play());
+        await quiet();
+
+        expect(h.snapshot.queueSongIds, songs(count));
+        expect(h.snapshot.currentSongId, 'song-3');
+        expect(h.snapshot.isLoading, isFalse);
+        expect(active().playing, isFalse);
+        await h.onTaskRemoved();
+        expect(await diskIds(), songs(count));
+        expect(await diskSong(), 'song-3');
+        expect((await db.playQueueDao.getQueueState())!.positionMs, 75000);
       });
 
       test('Android Auto preparing Resume Queue of $count over a playing '
@@ -11939,6 +12031,7 @@ void main() {
           active().sourceIds,
           songs(count).take(active().sourceIds.length),
         );
+        // The station stays shown over the songs until #1533 is fixed.
         expect(active().sourceIds[active().index!], 'song-3');
       });
 
@@ -12107,6 +12200,27 @@ void main() {
         expect(active().position.inSeconds, inInclusiveRange(30, 33));
       });
     }
+
+    test('Play keeps a restored queue of one whose song cannot load', () async {
+      await restart(
+        count: 1,
+        row: 0,
+        positionMs: 75000,
+        history: false,
+        positionStreams: true,
+      );
+      unplayable().add('song-0');
+      await outcome(h.play());
+      await quiet();
+      expect(h.snapshot.queueSongIds, ['song-0']);
+      expect(active().playing, isFalse);
+
+      unplayable().clear();
+      await h.play();
+      await quiet();
+      expect(active().audibleSongId, 'song-0');
+      expect(active().position.inSeconds, inInclusiveRange(75, 78));
+    });
 
     test('a restore that times out lists exactly the saved songs', () async {
       await restart(count: 70);

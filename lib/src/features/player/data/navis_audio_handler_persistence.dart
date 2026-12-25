@@ -250,6 +250,10 @@ extension _NavisPersistence on NavisAudioHandler {
         _requestedPlaying &&
         _isActiveLoadGeneration(queueGeneration);
 
+    // Only the songs below are left for this Play: when they cannot load, it
+    // is over.
+    _wantedBeforeLoad = false;
+
     final recentSongs = await _historyDao
         .watchRecentlyPlayedSongs(limit: 50)
         .first;

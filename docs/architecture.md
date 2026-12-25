@@ -9107,7 +9107,7 @@ navigation still cancels a waiting fill); idle work (tail releases) runs only
 on an empty lane. An edit that finds a load
 still in progress goes to the back of the lane once; later edits that reach
 the front first follow it, so edits apply in the order they were made. A
-removal or move keeps to the song it was asked for when the load leaves out
+removal, move or insert keeps to its song or place when the load leaves out
 songs that cannot play. An edit a replacement discards completes with `OperationCancelledException`
 rather than success; callers treat that as superseded, not as an error.
 Edits apply one batched native

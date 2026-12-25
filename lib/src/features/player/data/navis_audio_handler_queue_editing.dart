@@ -306,12 +306,11 @@ extension _NavisQueueEditing on NavisAudioHandler {
     _afterQueueEdit(context: context);
   }
 
-  /// The queue an edit asked for now counts its rows in. Null behind an open
-  /// edit.
-  /// ponytail: then its rows are taken as they are; carry them through the
-  /// open edits if several made while songs are left out must all hold.
+  /// The queue an edit asked for now counts its rows in: behind open edits,
+  /// the one they leave. Null when that is not known (behind an add, a merge or
+  /// a shuffle): its rows are then taken as they are.
   List<String>? get _askedRows =>
-      _openQueueEdits == 0 ? _logicalQueueIds : null;
+      _openQueueEdits == 0 ? _logicalQueueIds : _queueAfterEdits;
 
   /// Where the song on [row] of [asked] is, now that loading may have left
   /// songs out. Null when it is one of them.
@@ -346,11 +345,14 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// finished queue rather than the half-built one. Waiting means going to
   /// the back of the lane, so later edits that reach the front first go
   /// back too: edits always apply in the order they were made.
+  /// [leaves] is the queue after this edit, if known: see [_askedRows].
   Future<void> _enqueueQueueEdit(
-    Future<void> Function(OperationToken token) edit,
-  ) {
+    Future<void> Function(OperationToken token) edit, {
+    List<String>? leaves,
+  }) {
     final done = Completer<void>();
     _openQueueEdits++;
+    _queueAfterEdits = leaves;
     final sequence = ++_queueEditSequence;
     var waitedForLoad = false;
     Future<void> attempt() async {

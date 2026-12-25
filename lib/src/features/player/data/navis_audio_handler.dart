@@ -655,8 +655,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Edits waiting at the back of the queue lane for a load to finish.
   final Set<int> _requeuedQueueEdits = <int>{};
 
-  /// Queue edits asked for and not yet applied.
+  /// Queue edits asked for and not yet applied, and the queue as the last one
+  /// leaves it. Null when that is not known.
   int _openQueueEdits = 0;
+  List<String>? _queueAfterEdits;
   final _seekLane = NavisSupersedingLane();
   final _playbackLane = _SerializationLane();
   final PlaybackNavigationIntent _navigationIntent = PlaybackNavigationIntent();
@@ -1924,7 +1926,12 @@ class NavisAudioHandler extends BaseAudioHandler
       if (unavailable != null) throw unavailable;
     } on PlaybackSourceUnavailableException catch (error) {
       token?.checkCancelled();
-      await _relistSavedQueue(token, generation);
+      await _relistSavedQueue(
+        token,
+        generation,
+        row: startIndex,
+        position: restorePosition,
+      );
       _queueRestoreOutcome = 'deferred_auth';
       _queueRestoreDeferredReason = error.message;
       AppLogger.warning(
@@ -1942,7 +1949,12 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     } on TimeoutException {
       token?.checkCancelled();
-      await _relistSavedQueue(token, generation);
+      await _relistSavedQueue(
+        token,
+        generation,
+        row: startIndex,
+        position: restorePosition,
+      );
       _queueRestoreOutcome = 'timeout';
       return;
     } on Object catch (error, stackTrace) {
@@ -1956,7 +1968,12 @@ class NavisAudioHandler extends BaseAudioHandler
       AppLogger.warning(
         'Queue restore failed; keeping the saved queue. $error\n$stackTrace',
       );
-      await _relistSavedQueue(token, generation);
+      await _relistSavedQueue(
+        token,
+        generation,
+        row: startIndex,
+        position: restorePosition,
+      );
       _queueRestoreOutcome = 'failed';
       return;
     }
@@ -2007,9 +2024,21 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Lists the saved queue unloaded again after its load failed, for the
   /// next Play, and ends that load.
-  Future<void> _relistSavedQueue(OperationToken? token, int generation) async {
+  Future<void> _relistSavedQueue(
+    OperationToken? token,
+    int generation, {
+    required int row,
+    required Duration position,
+  }) async {
     // A queue listed since this load began is newer: leave it.
-    if (_isActiveLoadGeneration(generation)) _clearPendingLogicalQueue();
+    if (_isActiveLoadGeneration(generation)) {
+      _clearPendingLogicalQueue();
+      // The load moved on to another song: back to the saved place.
+      if (_unlandedRow != null && _unlandedRow != row) {
+        _unlandedRow = row;
+        _restoredQueuePosition = position;
+      }
+    }
     try {
       await _restoreQueueFromDisk(
         token: token,
@@ -2421,10 +2450,15 @@ class NavisAudioHandler extends BaseAudioHandler
     if (runs.every((run) => run.songs.isEmpty)) {
       return const QueueBatchEditResult();
     }
+    final rows = _askedRows;
     await _enqueueQueueEdit((token) async {
       if (_queueItems.isEmpty) return;
-      final ordered = List<QueueInsertRun>.of(runs)
+      final sorted = List<QueueInsertRun>.of(runs)
         ..sort((a, b) => b.index.compareTo(a.index));
+      final ordered = [
+        for (final run in sorted)
+          QueueInsertRun(_gapOfAsked(rows, run.index), run.songs),
+      ];
       if (_queueUnheld) {
         await _editUnheld('insert queue runs', (queued, row) {
           var start = row;
@@ -2763,7 +2797,10 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void> removeAt(int index) {
     cancelSeekPreview();
     final rows = _askedRows;
-    return _enqueueQueueEdit((_) async {
+    final leaves = rows == null || index < 0 || index >= rows.length
+        ? rows
+        : ([...rows]..removeAt(index));
+    return _enqueueQueueEdit(leaves: leaves, (_) async {
       final row = _rowOfAsked(rows, index);
       if (row == null) return;
       index = row;
@@ -2803,7 +2840,19 @@ class NavisAudioHandler extends BaseAudioHandler
       },
     );
     final rows = _askedRows;
-    return _enqueueQueueEdit((token) async {
+    var leaves = rows;
+    if (rows != null &&
+        oldIndex >= 0 &&
+        oldIndex < rows.length &&
+        newIndex >= 0 &&
+        newIndex <= rows.length) {
+      leaves = [...rows]..removeAt(oldIndex);
+      leaves.insert(
+        math.min(oldIndex < newIndex ? newIndex - 1 : newIndex, leaves.length),
+        rows[oldIndex],
+      );
+    }
+    return _enqueueQueueEdit(leaves: leaves, (token) async {
       final moving = _rowOfAsked(rows, oldIndex);
       if (moving == null) return;
       oldIndex = moving;
