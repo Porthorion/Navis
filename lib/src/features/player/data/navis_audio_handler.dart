@@ -3446,9 +3446,12 @@ class NavisAudioHandler extends BaseAudioHandler
     switch (button) {
       case MediaButton.media:
         // A headset button or play/pause key toggles, also during focus loss.
-        // A pending focus retry is a Play the user can cancel.
+        // A pending focus retry is a Play the user can cancel. Android never
+        // resumes after a permanent loss, so there is nothing to cancel.
         if (_visiblePlaying ||
-            _interruptedTransportGeneration == _transportGeneration ||
+            _interruptedTransportGeneration == _transportGeneration &&
+                (_audioInterrupted ||
+                    defaultTargetPlatform != TargetPlatform.android) ||
             _focusDeniedGeneration == _transportGeneration) {
           await pause();
         } else {

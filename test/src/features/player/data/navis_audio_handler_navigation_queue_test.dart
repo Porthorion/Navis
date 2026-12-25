@@ -12686,6 +12686,47 @@ void main() {
       },
     );
 
+    for (final (name, losses, plays) in [
+      (
+        'after another app took the sound plays',
+        [AudioInterruptionType.unknown],
+        true,
+      ),
+      (
+        'after another app took the sound during a call plays',
+        [AudioInterruptionType.pause, AudioInterruptionType.unknown],
+        true,
+      ),
+      (
+        'during a call cancels the resume',
+        [AudioInterruptionType.pause],
+        false,
+      ),
+    ]) {
+      test('one headset click $name', () async {
+        await restart(positionStreams: true);
+        final session = TestAudioSession();
+        h.debugWireAudioSession(session);
+        addTearDown(session.close);
+        await h.play();
+        await quiet();
+        for (final loss in losses) {
+          session.interruptions.add(AudioInterruptionEvent(true, loss));
+          await pumpEventQueue();
+        }
+        expect(active().playing, isFalse);
+        await h.click();
+        await quiet();
+        expect(active().playing, plays);
+        if (plays) return;
+        session.interruptions.add(
+          AudioInterruptionEvent(false, AudioInterruptionType.pause),
+        );
+        await quiet();
+        expect(active().playing, isFalse);
+      });
+    }
+
     for (final turns in [3, 10, 30]) {
       test('a tap $turns turns after a seek and Play of a restored queue '
           'wins', () async {
