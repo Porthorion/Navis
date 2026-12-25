@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:navis/src/common/preset_names.dart';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
@@ -18,6 +20,11 @@ final playbackAdjustmentCapabilitiesProvider =
         return PlaybackAdjustmentCapabilities.mediaKit;
       }
       if (Platform.isAndroid) return PlaybackAdjustmentCapabilities.android;
+      // Saved pitch is read before the handler exists; without this it was
+      // dropped on every iPhone and iPad start.
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        return PlaybackAdjustmentCapabilities.ios;
+      }
       return const PlaybackAdjustmentCapabilities();
     });
 
