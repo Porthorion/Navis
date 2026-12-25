@@ -1071,8 +1071,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// timed out, at the same song and position. Without it the Dart queue
   /// would list songs the empty player does not hold. Runs inside the lane
   /// work that timed out, so waiting edits see matching queues. Songs past
-  /// the release window go back to the deferred tail; songs that can no
-  /// longer be prepared are dropped.
+  /// the release window go back to the deferred tail, as do songs that only
+  /// cannot play for now with every song beyond them (to the head, before the
+  /// current song); songs that can no longer be prepared are dropped.
   ///
   /// Once [token] is cancelled a newer command waits for this work: the load
   /// still finishes, so the player holds the listed queue, but this reload
@@ -1122,28 +1123,42 @@ extension _NavisQueueLoading on NavisAudioHandler {
       final rows = await _rowsForDeferredEntries(
         items.map(_deferredEntryForItem).toList(growable: false),
       );
-      final (:prepared, :offsets) = await _prepareRowsConcurrently(
+      final later = <int>{};
+      final (prepared: ready, :offsets) = await _prepareRowsConcurrently(
         rows,
+        onRetryLater: later.add,
         replacesQueue: true,
       );
       if (cleared()) {
-        prepared.forEach(_disposeUnattached);
+        ready.forEach(_disposeUnattached);
         return;
       }
-      if (prepared.isEmpty) {
+      if (ready.isEmpty) {
         throw StateError('No queued song can be prepared.');
       }
       // The current song, or the next one that is still available.
-      final landed =
-          offsets.skip(current).nonNulls.firstOrNull ?? prepared.length - 1;
+      var landedRow = offsets.indexWhere((at) => at != null, current);
+      if (landedRow < 0) landedRow = offsets.lastIndexWhere((at) => at != null);
+      final from = later.where((row) => row < landedRow).fold(-1, math.max) + 1;
+      final to = later
+          .where((row) => row > landedRow)
+          .fold(items.length, math.min);
+      final prepared = [
+        for (final at in offsets.sublist(from, to).nonNulls) ready[at],
+      ];
+      final landed = prepared.indexOf(ready[offsets[landedRow]!]);
       dropped.addAll([
-        for (var i = 0; i < items.length; i++)
+        for (var i = from; i < to; i++)
           if (offsets[i] == null) items[i].id,
       ]);
       _queueItems
         ..clear()
         ..addAll(prepared.map((item) => item.mediaItem));
-      _deferredTail.insertAll(0, beyond.map(_deferredEntryForItem));
+      _deferredHead.addAll(items.take(from).map(_deferredEntryForItem));
+      _deferredTail.insertAll(
+        0,
+        items.skip(to).followedBy(beyond).map(_deferredEntryForItem),
+      );
       // The gain of the song this player will hold, before it can sound. A
       // write that fails or hangs skips the load.
       _reloadingItem = _queueItems[landed];
@@ -2070,14 +2085,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// at its start ([before]) or end. The batch then moves from the deferred
   /// head or tail to [_queueItems] in the same step as that call succeeds,
   /// even for superseded work, so the lists always match the player. Returns
-  /// the number of sources applied.
+  /// the number of sources applied, and whether the fill ends here.
+  ///
+  /// With [keepUnavailable] a song that only cannot play for now stays
+  /// deferred with every song beyond it, as in a release, and ends the fill.
   ///
   /// A timeout leaves the player in an uncertain state and is rethrown, as is
   /// cancellation. Any other failure skips the whole batch, matching the
   /// previous per-song skip semantics at batch granularity.
-  Future<int> _fillQueueBatch({
+  Future<({int applied, bool ended})> _fillQueueBatch({
     required List<SongsTableData> batch,
     required bool before,
+    required bool keepUnavailable,
     required List<String> skippedSongIds,
     required int generation,
     required OperationToken token,
@@ -2087,10 +2106,28 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Each resolution is independent and mostly waits on a database or file
     // check, so resolve the batch concurrently. Results keep queue order.
     final resolveWatch = Stopwatch()..start();
-    final resolved = await Future.wait(
-      batch.map(_prepareSingleItemForQueueFill),
-    );
+    var from = 0;
+    var to = batch.length;
+    var resolved = await Future.wait([
+      for (var i = 0; i < batch.length; i++)
+        _prepareSingleItemForQueueFill(
+          batch[i],
+          onRetryLater: !keepUnavailable
+              ? null
+              : before
+              ? () => from = math.max(from, i + 1)
+              : () => to = math.min(to, i),
+        ),
+    ]);
     _queueFillResolveMs += resolveWatch.elapsedMilliseconds;
+    final ended = to - from < batch.length;
+    if (ended) {
+      resolved.take(from).forEach(_disposeUnattached);
+      resolved.skip(to).forEach(_disposeUnattached);
+      if (from == to) return (applied: 0, ended: true);
+      resolved = resolved.sublist(from, to);
+      batch = batch.sublist(from, to);
+    }
     final prepared = <_PreparedQueueItem>[];
     for (var j = 0; j < batch.length; j++) {
       final item = resolved[j];
@@ -2112,14 +2149,23 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _deferredTail.removeRange(0, batch.length);
       }
       queue.add(List<MediaItem>.unmodifiable(_queueItems));
-      if (added.length < batch.length) {
-        _scheduleQueueItemsPersistence(context: 'songs skipped');
+      final skipped = batch.length - added.length;
+      if (skipped == 0) return;
+      _scheduleQueueItemsPersistence(context: 'songs skipped');
+      final anchor = _queueReplacementMetadataAnchor;
+      if (before && anchor != null) {
+        _setQueueReplacementMetadataAnchor(
+          expectedIndex: anchor.expectedIndex - skipped,
+          mediaItem: anchor.mediaItem,
+        );
       }
+      // Rows are counted in the shown queue: it leaves these songs out now.
+      _emitSnapshot();
     }
 
     if (prepared.isEmpty) {
       commit(prepared);
-      return 0;
+      return (applied: 0, ended: ended);
     }
     final applyWatch = Stopwatch()..start();
     try {
@@ -2166,7 +2212,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'skipping the batch. $error\n$stackTrace',
       );
       commit(const <_PreparedQueueItem>[]);
-      return 0;
+      return (applied: 0, ended: ended);
     }
     _queueFillNativeMs += applyWatch.elapsedMilliseconds;
     _transportTrace.record(
@@ -2186,7 +2232,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // published meanwhile named the wrong row.
     if (!_isLoading) _afterQueueEdit(context: 'fill after stop');
     _checkQueueWorkCurrent(token, generation);
-    return prepared.length;
+    return (applied: prepared.length, ended: ended);
   }
 
   Future<void> _applyPreparedQueue(
@@ -3156,6 +3202,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final loadingSongId = songIds.isEmpty
         ? null
         : songIds[normalizedStartIndex];
+    // A queue that is loaded again keeps its modes.
+    final isNewQueue = _incoming?.modes != null;
     final generation = _supersedeQueueWork(
       isLoading: songIds.isNotEmpty,
       loadingSongId: loadingSongId,
@@ -3255,6 +3303,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           token: token,
           generation: generation,
           deferTail: _shouldDeferTail(songs.length),
+          keepUnavailable: !isNewQueue,
         );
         _completeQueueLoad(generation);
       } on OperationCancelledException {

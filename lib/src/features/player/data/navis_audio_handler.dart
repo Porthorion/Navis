@@ -1895,16 +1895,13 @@ class NavisAudioHandler extends BaseAudioHandler
     try {
       PlaybackSourceUnavailableException? unavailable;
       // Like any rebuilt queue: on to the next song that can play.
-      // ponytail: one at a time; batch if a long queue that is all offline is
-      // slow to give up.
-      for (var step = 0; step < queuedSongs.length; step++) {
-        start = (startIndex + step) % queuedSongs.length;
-        _PreparedQueueItem? prepared;
-        if (step > 0) {
-          _checkQueueWorkCurrent(loadToken, generation);
-          prepared = await _prepareSingleItemForQueueFill(queuedSongs[start]);
-          if (prepared == null) continue;
-        }
+      final onward = [
+        for (var step = 0; step < queuedSongs.length; step++)
+          (startIndex + step) % queuedSongs.length,
+      ];
+      int? next = startIndex;
+      while (next != null) {
+        start = next;
         try {
           startItem = await _replaceQueuePhase1(
             songs: queuedSongs,
@@ -1913,8 +1910,9 @@ class NavisAudioHandler extends BaseAudioHandler
             persist: false,
             generation: generation,
             token: loadToken,
-            initialPosition: step == 0 ? restorePosition : Duration.zero,
-            preparedStart: prepared,
+            initialPosition: start == startIndex
+                ? restorePosition
+                : Duration.zero,
             restoring: true,
           );
           unavailable = null;
@@ -1922,6 +1920,11 @@ class NavisAudioHandler extends BaseAudioHandler
         } on PlaybackSourceUnavailableException catch (error) {
           unavailable ??= error;
         }
+        next = await _firstPlayable(
+          queuedSongs,
+          onward.skip(onward.indexOf(start) + 1),
+          () => _checkQueueWorkCurrent(loadToken, generation),
+        );
       }
       if (unavailable != null) throw unavailable;
     } on PlaybackSourceUnavailableException catch (error) {
@@ -2056,6 +2059,8 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Runs inside `_queueLane.run` entries so it serialises with other queue
   /// mutations.  Checks [token] between batches to bail out early when a
   /// newer command supersedes this one.
+  /// [keepUnavailable] (every queue that was there before, not a new one)
+  /// leaves songs that only cannot play for now queued: see [_fillQueueBatch].
   /// Returns the start song's place in [_queueItems].
   Future<int> _replaceQueuePhase2({
     required List<SongsTableData> songs,
@@ -2065,6 +2070,7 @@ class NavisAudioHandler extends BaseAudioHandler
     required OperationToken token,
     required int generation,
     bool deferTail = false,
+    bool keepUnavailable = true,
   }) async {
     final clampedIndex = startIndex.clamp(0, songs.length - 1);
 
@@ -2085,7 +2091,6 @@ class NavisAudioHandler extends BaseAudioHandler
     final afterStart = deferTail && allAfterStart.length > _queueWindow.ahead
         ? allAfterStart.sublist(0, _queueWindow.ahead)
         : allAfterStart;
-    final deferredSongs = allAfterStart.sublist(afterStart.length);
 
     // We need to rebuild the player's audio source list to include all songs
     // in the correct order.  First, resolve sources for the remaining songs.
@@ -2132,14 +2137,16 @@ class NavisAudioHandler extends BaseAudioHandler
         appended + _queueFillBatchSize(appended - alreadyAppended),
         afterStart.length,
       );
-      await _fillQueueBatch(
+      final (applied: _, :ended) = await _fillQueueBatch(
         batch: afterStart.sublist(appended, batchEnd),
         before: false,
+        keepUnavailable: keepUnavailable,
         skippedSongIds: skippedSongIds,
         generation: generation,
         token: token,
         operation: 'replace queue append after',
       );
+      if (ended) break;
       appended = batchEnd;
     }
 
@@ -2152,19 +2159,22 @@ class NavisAudioHandler extends BaseAudioHandler
         unresolvedBefore -
             _queueFillBatchSize(beforeStart.length - unresolvedBefore),
       );
-      startRow += await _fillQueueBatch(
+      final (:applied, :ended) = await _fillQueueBatch(
         batch: beforeStart.sublist(batchStart, unresolvedBefore),
         before: true,
+        keepUnavailable: keepUnavailable,
         skippedSongIds: skippedSongIds,
         generation: generation,
         token: token,
         operation: 'replace queue insert before',
       );
+      startRow += applied;
       unresolvedBefore = batchStart;
       _setQueueReplacementMetadataAnchor(
         expectedIndex: _deferredHead.length + startRow,
         mediaItem: startItem.mediaItem,
       );
+      if (ended) break;
     }
 
     fillTimings['applyMs'] = fillWatch.elapsedMilliseconds;
@@ -2187,14 +2197,14 @@ class NavisAudioHandler extends BaseAudioHandler
     fillTimings['snapshotMs'] = fillWatch.elapsedMilliseconds;
     fillTimings['prepared'] = _queueItems.length;
     fillTimings['skipped'] = skippedSongIds.length;
-    fillTimings['deferred'] = deferredSongs.length;
+    fillTimings['deferred'] = _deferredTail.length;
     _transportTrace.record(
       'queueFill',
       () => <String, Object?>{
         'phase': 'phase2Complete',
         'prepared': _queueItems.length,
         'skipped': skippedSongIds.length,
-        'deferred': deferredSongs.length,
+        'deferred': _deferredTail.length,
       },
     );
     await _syncNativeLoopMode();
@@ -2281,37 +2291,41 @@ class NavisAudioHandler extends BaseAudioHandler
       () => <String, Object?>{'action': 'addToQueue', 'count': songIds.length},
     );
     final asked = _transportGeneration;
-    return _enqueueQueueEdit((token) async {
-      onQueueEditStart?.call();
-      songIds = (await _expandMatchFlowIds(
-        songIds,
-        startIndex: 0,
-        expandMatchFlows: expandMatchFlows,
-      )).songIds;
-      if (songIds.isEmpty) {
-        return;
-      }
-
-      // When the queue is empty, fall back to a full queue setup so the player
-      // initialises properly with the first item.
-      if (_queueItems.isEmpty) {
-        await _replaceQueueFromIds(
+    final rows = _askedRows;
+    return _enqueueQueueEdit(
+      leaves: rows == null ? null : [...rows, ...songIds],
+      (token) async {
+        onQueueEditStart?.call();
+        songIds = (await _expandMatchFlowIds(
           songIds,
           startIndex: 0,
-          autoPlay: true,
-          persist: true,
-          expandMatchFlows: false,
-          asked: asked,
-        );
-        return;
-      }
+          expandMatchFlows: expandMatchFlows,
+        )).songIds;
+        if (songIds.isEmpty) {
+          return;
+        }
 
-      await _appendToQueue(
-        songIds.map(_DeferredQueueEntry.new).toList(growable: false),
-        token: token,
-        context: 'add to queue',
-      );
-    });
+        // When the queue is empty, fall back to a full queue setup so the player
+        // initialises properly with the first item.
+        if (_queueItems.isEmpty) {
+          await _replaceQueueFromIds(
+            songIds,
+            startIndex: 0,
+            autoPlay: true,
+            persist: true,
+            expandMatchFlows: false,
+            asked: asked,
+          );
+          return;
+        }
+
+        await _appendToQueue(
+          songIds.map(_DeferredQueueEntry.new).toList(growable: false),
+          token: token,
+          context: 'add to queue',
+        );
+      },
+    );
   }
 
   /// Resolves [rows] concurrently in chunks, keeping queue order. `offsets`
@@ -2364,7 +2378,7 @@ class NavisAudioHandler extends BaseAudioHandler
   }) async {
     const result = QueueBatchEditResult();
     if (songs.isEmpty) return result;
-    await _enqueueQueueEdit((token) async {
+    await _enqueueQueueEdit(leaves: null, (token) async {
       if (_queueItems.isEmpty) return;
       final entries = songs.map(_deferredEntryFor).toList(growable: false);
       if (_queueUnheld) {
@@ -2451,10 +2465,17 @@ class NavisAudioHandler extends BaseAudioHandler
       return const QueueBatchEditResult();
     }
     final rows = _askedRows;
-    await _enqueueQueueEdit((token) async {
+    final sorted = List<QueueInsertRun>.of(runs)
+      ..sort((a, b) => b.index.compareTo(a.index));
+    final leaves = rows == null ? null : [...rows];
+    for (final run in sorted) {
+      leaves?.insertAll(
+        run.index.clamp(0, leaves.length),
+        run.songs.map((song) => song.id),
+      );
+    }
+    await _enqueueQueueEdit(leaves: leaves, (token) async {
       if (_queueItems.isEmpty) return;
-      final sorted = List<QueueInsertRun>.of(runs)
-        ..sort((a, b) => b.index.compareTo(a.index));
       final ordered = [
         for (final run in sorted)
           QueueInsertRun(_gapOfAsked(rows, run.index), run.songs),
@@ -2494,10 +2515,21 @@ class NavisAudioHandler extends BaseAudioHandler
           continue;
         }
         final rows = await _rowsForDeferredEntries(entries);
+        var later = false;
         final (:prepared, :offsets) = await _prepareRowsConcurrently(
           rows,
           token: token,
+          onRetryLater: (_) => later = true,
         );
+        // Songs that only cannot play now wait at either end of the player's.
+        if (later && (index == 0 || index >= _queueItems.length)) {
+          prepared.forEach(_disposeUnattached);
+          index == 0
+              ? _deferredHead.addAll(entries)
+              : _deferredTail.insertAll(0, entries);
+          changed = true;
+          continue;
+        }
         for (var i = 0; i < entries.length; i++) {
           if (offsets[i] == null) skipped.add(entries[i].id);
         }
@@ -2529,7 +2561,7 @@ class NavisAudioHandler extends BaseAudioHandler
       () => <String, Object?>{'action': 'playNext', 'count': songIds.length},
     );
     final asked = _transportGeneration;
-    return _enqueueQueueEdit((token) async {
+    return _enqueueQueueEdit(leaves: null, (token) async {
       final expanded = (await _expandMatchFlowIds(
         songIds,
         startIndex: 0,
@@ -2637,6 +2669,11 @@ class NavisAudioHandler extends BaseAudioHandler
     final generation = _activeLoadGeneration;
     // Behind its own load this work cancels nothing.
     final interrupting = busy && !loading;
+    // A Pause during that load is not undone by keeping the shown song.
+    final autoPlay =
+        !interrupting ||
+        _latestExplicitTransportPlaying != false ||
+        _currentMediaItem?.id != seed.single;
     return _queueLane.enqueue((token) async {
       await _ready;
       // The load failed before the song was listed, so the old queue stayed:
@@ -2678,14 +2715,22 @@ class NavisAudioHandler extends BaseAudioHandler
             (item) => item.id == normalizedSongId,
           );
           if (fallbackIndex < 0) {
-            await _replaceQueueFromIds(
-              <String>[normalizedSongId],
-              startIndex: 0,
-              autoPlay: true,
-              persist: true,
-              expandMatchFlows: false,
-              asked: asked,
-            );
+            try {
+              await _replaceQueueFromIds(
+                <String>[normalizedSongId],
+                startIndex: 0,
+                autoPlay: autoPlay || _latestExplicitTransportPlaying == true,
+                persist: true,
+                expandMatchFlows: false,
+                asked: asked,
+              );
+            } on Object {
+              // This work cancelled any load in progress, so it ends that load.
+              if (!token.isCancelled) {
+                _completeQueueLoad(generation, failed: true);
+              }
+              rethrow;
+            }
             return;
           }
           currentIndex = fallbackIndex;
@@ -2777,7 +2822,12 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Selects [index] without touching the automatic failover count, for
   /// natural advances.
-  Future<void> _selectIndex(int index) {
+  /// [passOver] and [natural] as for [_applyNavigationDecision].
+  Future<void> _selectIndex(
+    int index, {
+    int passOver = 0,
+    bool natural = false,
+  }) {
     final logicalIds = _logicalQueueIds;
     if (index < 0 || index >= logicalIds.length) return Future<void>.value();
     _transportTrace.record(
@@ -2790,6 +2840,8 @@ class NavisAudioHandler extends BaseAudioHandler
       logicalIds: logicalIds,
       shouldPlay: true,
       context: 'play from index',
+      passOver: passOver,
+      natural: natural,
     );
   }
 
@@ -2884,17 +2936,39 @@ class NavisAudioHandler extends BaseAudioHandler
         return;
       }
       final lowest = math.min(oldIndex, adjusted);
-      if (lowest < head) {
-        // Bring the played songs involved back into the player first.
-        await _releaseHead(count: head - lowest, token: token);
-        if (_deferredHead.length + _queueItems.length + _deferredTail.length !=
-            total) {
-          // A released song could not be prepared; the indices moved.
+      try {
+        if (lowest < head) {
+          // Bring the played songs involved back into the player first.
+          await _releaseHead(count: head - lowest, token: token);
+          if (_deferredHead.length +
+                  _queueItems.length +
+                  _deferredTail.length !=
+              total) {
+            // A released song could not be prepared; the indices moved.
+            return;
+          }
+        }
+        final shift = _deferredHead.length;
+        if (lowest >= shift) {
+          await _reorderLocked(oldIndex - shift, newIndex - shift);
           return;
         }
+      } on PlaybackSourceTemporarilyUnavailableException {
+        // As below.
       }
-      final shift = _deferredHead.length;
-      await _reorderLocked(oldIndex - shift, newIndex - shift);
+      // A song that cannot play now is in the way: it stays out of the player,
+      // so what the player holds is cut around the current song instead.
+      final current = _logicalCurrentIndex;
+      if (current == null) return;
+      _cancelCrossfade();
+      final order = _logicalQueueEntries();
+      order.insert(adjusted, order.removeAt(oldIndex));
+      await _rearrangeQueue(
+        order,
+        current: current,
+        newCurrent: _rowAfterMove(current, oldIndex, adjusted)!,
+        token: token,
+      );
     });
   }
 
@@ -3090,7 +3164,11 @@ class NavisAudioHandler extends BaseAudioHandler
             _player.audioSources.isEmpty &&
                 (_loadedSourceFailed || _queueLane.isIdle)) &&
         _queueItems.isNotEmpty) {
-      await playFromIndex(_logicalCurrentIndex ?? _deferredHead.length);
+      _userPlaybackIntent++;
+      await _selectIndex(
+        _logicalCurrentIndex ?? _deferredHead.length,
+        passOver: 1,
+      );
       return;
     }
 
@@ -3147,7 +3225,8 @@ class NavisAudioHandler extends BaseAudioHandler
       final current = _logicalCurrentIndex;
       final length = _logicalQueueIds.length;
       if (current != null && current + 1 < length) {
-        await playFromIndex(current + 1);
+        _userPlaybackIntent++;
+        await _selectIndex(current + 1, passOver: 1);
         return;
       }
       if (navisShouldRestartCompletedQueue(
@@ -3793,7 +3872,11 @@ class NavisAudioHandler extends BaseAudioHandler
       'userAction',
       () => <String, Object?>{'action': 'shuffle', 'enabled': enabled},
     );
-    await _enqueueQueueEdit((token) async {
+    // Nothing moves when the mode is this one already.
+    final leaves = _openQueueEdits == 0 && enabled == _shownShuffle
+        ? _askedRows
+        : null;
+    await _enqueueQueueEdit(leaves: leaves, (token) async {
       // That queue never listed: the listed one keeps its own order.
       if (forIncoming && listings == _incomingModeListings) return;
       if (enabled == _shuffleEnabled) return;
@@ -4237,7 +4320,7 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void> refreshQueuedSongReplayGain() {
     final waiting = _queuedReplayGainRefresh;
     if (waiting != null) return waiting;
-    final job = _enqueueQueueEdit((_) {
+    final job = _enqueueQueueEdit(leaves: _askedRows, (_) {
       _queuedReplayGainRefresh = null;
       return _refreshQueuedSongReplayGain();
     });
@@ -4283,7 +4366,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   void _remapQueueWhenFree({required bool keep}) {
     unawaited(
-      _enqueueQueueEdit((_) async {
+      _enqueueQueueEdit(leaves: _askedRows, (_) async {
         _remapQueueToCanonicalIds();
       }).catchError((Object error) {
         // A newer command discards waiting edits, and the queue may outlive

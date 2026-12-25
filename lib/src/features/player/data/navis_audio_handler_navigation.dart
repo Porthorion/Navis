@@ -113,14 +113,25 @@ extension _NavisNavigation on NavisAudioHandler {
       logicalIds: logicalIds,
       shouldPlay: _latestExplicitTransportPlaying ?? _player.playing,
       context: forward ? 'skip next' : 'skip previous',
+      passOver: switch (decision.outcome) {
+        PlaybackNavigationOutcome.next => 1,
+        PlaybackNavigationOutcome.previous => -1,
+        _ => 0,
+      },
     );
   }
 
+  /// [passOver] is the way (1 onward, -1 back) to go on in when the target is
+  /// not in the player and cannot play now; with 0 such a target fails the
+  /// navigation and the playing song goes on. [natural]: no song was asked
+  /// for, so when none is left the queue has simply ended.
   Future<void> _applyNavigationDecision(
     PlaybackNavigationDecision decision, {
     required List<String> logicalIds,
     required bool shouldPlay,
     required String context,
+    int passOver = 0,
+    bool natural = false,
   }) {
     // Landing on the song that plays as an offset stream would restart it at
     // its offset, the middle of the song: reload it from the start instead.
@@ -135,8 +146,8 @@ extension _NavisNavigation on NavisAudioHandler {
             _logicalIndexOf(_restoredRow) == decision.index
         ? _restoredQueuePosition
         : Duration.zero;
-    final requestedIndex = decision.index!;
-    final targetId = logicalIds[requestedIndex];
+    var requestedIndex = decision.index!;
+    var targetId = logicalIds[requestedIndex];
     _transportTrace.record(
       'navigate',
       () => <String, Object?>{
@@ -199,6 +210,7 @@ extension _NavisNavigation on NavisAudioHandler {
       // queue playing.
       _QueueRestorePoint? farJumpRestore;
       final clears = _queueClears;
+      var nothingPlayable = false;
       // Once the rebuild's song landed it stays: a later failure in the fill
       // does not bring the old queue back.
       var rebuildLanded = false;
@@ -218,6 +230,22 @@ extension _NavisNavigation on NavisAudioHandler {
       }
 
       Future<void> failNavigation(Object error, StackTrace stackTrace) async {
+        if (natural && nothingPlayable) {
+          // The queue ends here for now; a release goes on once one can play.
+          _wantedBeforeLoad = null;
+          if (farJumpRestore case final restore?
+              when _queueUnheld || !_sequenceMatchesQueue(_player)) {
+            // A song that did not load emptied the player: stay on the last.
+            _latestExplicitTransportPlaying = false;
+            await _restoreQueueAfterFailedJump(restore, token);
+            if (!_isActiveLoadGeneration(generation)) return;
+          }
+          _navigationIntent.confirm(decision.revision);
+          _backOffTailRelease();
+          _queueFinished = true;
+          _completeQueueLoad(generation);
+          return;
+        }
         // The navigation's own "play" ends with it, before anything reads it:
         // a restore or a later failed tap would start a paused player.
         // The live field, not the transport generation: a seek bumps that
@@ -278,23 +306,22 @@ extension _NavisNavigation on NavisAudioHandler {
             // A played song released from the player: bring it back with
             // the songs after it and a page before it (so further Previous
             // presses stay in the player), then seek.
-            await _releaseHead(
-              count: _deferredHead.length - index + _queueWindow.page,
-            );
+            try {
+              await _releaseHead(
+                count: _deferredHead.length - index + _queueWindow.page,
+              );
+            } on PlaybackSourceTemporarilyUnavailableException {
+              // Behind songs that cannot play now: rebuilt around it below.
+            }
             _checkQueueWorkCurrent(token, generation);
             index = _locateQueueTarget(targetId, index);
-            if (index < 0 || index < _deferredHead.length) {
+            if (index < 0) {
               throw StateError('The selected song is no longer available.');
             }
           }
-          final logicalTarget = index;
-          final materialised = index - _deferredHead.length;
+          var materialised = index - _deferredHead.length;
           final offset = materialised - _queueItems.length;
           if (playerHoldsQueue &&
-              materialised >= 0 &&
-              materialised < _queueItems.length) {
-            index = materialised;
-          } else if (playerHoldsQueue &&
               // Of a queue still filling, load the song alone first.
               !interruptsFill &&
               offset >= 0 &&
@@ -302,19 +329,34 @@ extension _NavisNavigation on NavisAudioHandler {
             // Near the materialised end: release through the target and
             // seek, as for any queued song.
             final before = _queueItems.length;
-            final released = await _releaseTail(
-              count: offset + 1 + _queueWindow.ahead,
-            );
+            var released = const <int?>[];
+            try {
+              released = await _releaseTail(
+                count: offset + 1 + _queueWindow.ahead,
+              );
+            } on PlaybackSourceTemporarilyUnavailableException {
+              // Behind songs that cannot play now: rebuilt around it below.
+            }
             _checkQueueWorkCurrent(token, generation);
             final landed = released.skip(offset).nonNulls.firstOrNull;
-            if (landed == null) {
+            if (landed != null) {
+              materialised = before + landed;
+            } else if (released.length > offset) {
               throw StateError('The selected song is no longer available.');
+            } else {
+              // The songs released before it may have lost some.
+              index = _locateQueueTarget(targetId, index);
             }
-            index = before + landed;
+          }
+          if (playerHoldsQueue &&
+              materialised >= 0 &&
+              materialised < _queueItems.length) {
+            index = materialised;
           } else {
             // Far into the tail or the played head: rebuild the player
             // around the target. Only a window around it is materialised;
             // the old queue is kept if the target cannot load.
+            final logicalTarget = index;
             final entries = _logicalQueueEntries();
             final rows = await _rowsForDeferredEntries(entries);
             _checkQueueWorkCurrent(token, generation);
@@ -358,15 +400,60 @@ extension _NavisNavigation on NavisAudioHandler {
           final rebuildIds = songs
               .map((song) => song.id)
               .toList(growable: false);
-          final startItem = await _replaceQueuePhase1(
-            songs: songs,
-            startIndex: index,
-            initialPosition: restorePosition,
-            autoPlay: false,
-            persist: false,
-            generation: generation,
-            token: token,
-          );
+          final wraps = _desiredLoopMode == LoopMode.all;
+          final onward = <int>[
+            if (passOver != 0)
+              for (var i = 1; i < songs.length; i++)
+                if (index + i * passOver case final row
+                    when wraps || row >= 0 && row < songs.length)
+                  row % songs.length,
+          ];
+          _PreparedQueueItem? startItem;
+          var position = restorePosition;
+          while (true) {
+            try {
+              startItem = await _replaceQueuePhase1(
+                songs: songs,
+                startIndex: index,
+                initialPosition: position,
+                autoPlay: false,
+                persist: false,
+                generation: generation,
+                token: token,
+              );
+              break;
+            } on Object catch (error) {
+              if (error is! PlaybackSourceUnavailableException) {
+                // Nobody asked for this song: like any that fails on its own,
+                // it is passed over, up to the failover cap.
+                if (!natural ||
+                    error is OperationCancelledException ||
+                    error is PlaybackLoadTimeoutException) {
+                  rethrow;
+                }
+                if (_autoFailovers >= _maxAutoFailovers) {
+                  nothingPlayable = true;
+                  rethrow;
+                }
+                _countAutoFailover();
+              }
+              final next = await _firstPlayable(
+                songs,
+                onward.skip(onward.indexOf(index) + 1),
+                () => _checkQueueWorkCurrent(token, generation),
+              );
+              if (next == null) {
+                nothingPlayable = true;
+                rethrow;
+              }
+              index = next;
+              position = Duration.zero;
+              _loadingSongId = targetId = rebuildIds[index];
+              requestedIndex = logicalIds.elementAtOrNull(index) == targetId
+                  ? index
+                  : math.max(0, logicalIds.indexOf(targetId));
+            }
+          }
           rebuildLanded = startItem != null;
           _checkQueueWorkCurrent(token, generation);
           if (shouldPlay && _isCurrentTransportIntent(transportGeneration)) {
@@ -860,7 +947,7 @@ extension _NavisNavigation on NavisAudioHandler {
         _isCurrentTransportIntent(transport);
     var rearranged = false;
     try {
-      await _enqueueQueueEdit((token) async {
+      await _enqueueQueueEdit(leaves: null, (token) async {
         if (!stillWanted() || !_shuffleEnabled || _queueUnheld) return;
         final entries = _logicalQueueEntries();
         final current = _logicalCurrentIndex;
@@ -918,6 +1005,7 @@ extension _NavisNavigation on NavisAudioHandler {
         logicalIds: _logicalQueueIds,
         shouldPlay: shouldPlay,
         context: 'shuffle next pass',
+        passOver: 1,
       );
     }
   }

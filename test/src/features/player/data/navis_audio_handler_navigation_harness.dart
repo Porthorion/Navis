@@ -125,6 +125,9 @@ class GatedSourceResolver extends Fake implements PlaybackSourceResolver {
   final PlaybackSourceResolver delegate;
   String? blockedSongId;
   StateError? failure;
+
+  /// Has no source for good, unlike a song that is only offline.
+  String? goneSongId;
   bool rejectBridge = false;
   Completer<void>? entered;
   Completer<void>? release;
@@ -154,6 +157,7 @@ class GatedSourceResolver extends Fake implements PlaybackSourceResolver {
     bool fastSeekBridge = false,
   }) async {
     if (fastSeekBridge && rejectBridge) throw StateError('bridge unavailable');
+    if (song.id == goneSongId) throw StateError('gone');
     if (song.id == blockedSongId) {
       if (entered case final signal? when !signal.isCompleted) {
         signal.complete();

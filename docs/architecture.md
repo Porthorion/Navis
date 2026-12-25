@@ -8714,7 +8714,7 @@ it back on that queue's own row and saved place, and a tap or Next rebuilds the
 player around the target even if a stopped load left the songs in it. A far
 jump that fails under a newer queue which then fails too leaves the old queue
 listed on its row, and Play loads it anew from the start of that song, passing
-over offline songs, which leave the queue. A seek
+over offline songs, which stay queued. A seek
 whose restored load fails leaves playback paused unless a newer Play or Pause
 came after it. A load that ends saves the row the player is on, and songs a
 stopped fill already added are published. Keep Current, a shuffle change and the
@@ -9108,7 +9108,8 @@ on an empty lane. An edit that finds a load
 still in progress goes to the back of the lane once; later edits that reach
 the front first follow it, so edits apply in the order they were made. A
 removal, move or insert keeps to its song or place when the load leaves out
-songs that cannot play. An edit a replacement discards completes with `OperationCancelledException`
+songs that cannot play, also behind other open edits unless one of them is a
+merge, a shuffle or a Play Next (`_askedRows`). An edit a replacement discards completes with `OperationCancelledException`
 rather than success; callers treat that as superseded, not as an error.
 Edits apply one batched native
 call where possible, fall back to per-song inserts only when a batch fails,
@@ -9147,8 +9148,18 @@ A saved queue of any length is loaded the same way: the
 current song is prepared at its saved position first, and the rest is filled
 in the queue lane, so media-session Play does not wait for every source. When
 the current song has no playable source, the next one that has (wrapping at the
-end) starts from its beginning; the songs passed over leave the queue as the
-fill reaches them. Only when no song can play does the queue stay listed at its
+end) starts from its beginning. A song that only cannot play for now (offline,
+no session) is never dropped by loading a queue again (restore, far jump, seek
+recovery, output switch, player timeout): the load stops there on that side, and the song waits in the deferred
+head or tail with every song beyond it, as in a release. The end of a song, Next
+and Previous pass over such songs to the next one that can play and rebuild the
+player around it (from the top with Repeat All); a tap on one fails and the
+playing song goes on. Removing the playing song in front of them goes on the
+same way, or stays paused on the next row. With none left the queue ends there quietly, and goes on
+once a release finds them playable. Moving one next to the playing song, or a
+song past one, cuts the player around the playing song instead of loading it. A
+new queue still leaves such songs out, so it plays gapless, and a song that is
+gone for good leaves any queue, shown at once. Only when no song can play does the queue stay listed at its
 saved place and Play fall back to recent songs. The last Play or Pause pressed
 while it loads decides whether it plays: the restore itself never pauses it
 afterwards. A startup, deferred-retry or post-radio restore timeout keeps the

@@ -2521,6 +2521,7 @@ extension _NavisRecovery on NavisAudioHandler {
         logicalIds: _logicalQueueIds,
         shouldPlay: autoPlay,
         context: 'skip failed remote song',
+        passOver: 1,
       );
       return;
     }

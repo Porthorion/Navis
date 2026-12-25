@@ -6369,12 +6369,7 @@ void main() {
           await handler.addToQueue(['song-2']);
           await handler.debugFlushQueuePersistence();
           // Before the failure: the reload checks all its songs at once.
-          await (db.delete(
-            db.cachedTracksTable,
-          )..where((t) => t.songId.equals('song-2'))).go();
-          await File(
-            (player.queuedSources[2] as UriAudioSource).uri.toFilePath(),
-          ).delete();
+          gate.goneSongId = 'song-2';
           hold(gate);
           failFloat(player);
           await gate.entered!.future;
