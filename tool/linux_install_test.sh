@@ -52,33 +52,48 @@ printf '#!/bin/sh\n[ -z "${TEST_LDD_MISSING:-}" ] || printf "\\t%%s => not found
 printf '#!/bin/sh\n[ "$1" = -m ] && echo "${TEST_ARCH:-x86_64}"\n' > "${tmp}/stubs/uname"
 printf '#!/bin/sh\necho "glibc ${TEST_GLIBC:-2.39}"\n' > "${tmp}/stubs/getconf"
 printf '#!/bin/sh\necho "${TEST_UID:-1000}"\n' > "${tmp}/stubs/id"
-# mv fails on request (comma list): "new" = the final swap-in, "old" = moving the
-# current install aside, "restore" = putting the parked copy back.
+# mv on request (comma list) fails (TEST_MV_FAIL), or terminates the installer and goes on
+# (TEST_MV_KILL): "old" = the swap begins, "new" = new files going in, "last" = the new
+# file list, "restore" = old files going back. TEST_MV_AT=N is SIGKILL at the Nth mv.
+real_mv="$(command -v mv)"; real_rm="$(command -v rm)"; real_cp="$(command -v cp)"
 cat > "${tmp}/stubs/mv" <<'STUB'
 #!/bin/sh
-case ",${TEST_MV_FAIL:-}," in
-  *,new,*) case "$1" in */navis.new.*) exit 1 ;; esac ;;
-  *) ;;
+hit=''
+case "$*" in
+  *.navis-update/marker\ *) hit=old ;;
+  *.navis-update/new/data/.navis-files*) hit=last ;;
+  *.navis-update/new/*) hit=new ;;
+  *.navis-update/old/*) hit=restore ;;
+  *navis.installed.tmp*) hit=manifest ;;
 esac
-case ",${TEST_MV_FAIL:-}," in
-  *,old,*) case "$1" in */navis) exit 1 ;; esac ;;
-esac
-case ",${TEST_MV_FAIL:-}," in
-  *,restore,*) case "$1" in */navis.old.*/app) exit 1 ;; esac ;;
-esac
-case ",${TEST_MV_FAIL:-}," in
-  *,manifest,*) case "$1" in *.install-manifest.tmp) exit 1 ;; esac ;;
-esac
-exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"
+case ",${TEST_MV_FAIL:-}," in *",${hit:-none},"*) echo "${hit}" >> "${TEST_HITS}"; exit 1 ;; esac
+case ",${TEST_MV_KILL:-}," in *",${hit:-none},"*) echo "${hit}" >> "${TEST_HITS}"; kill -TERM "$PPID" ;; esac
+if [ -n "${TEST_MV_AT:-}" ]; then
+  echo x >> "${TEST_HITS}"
+  if [ "$(wc -l < "${TEST_HITS}")" -eq "${TEST_MV_AT}" ]; then kill -KILL "$PPID"; exit 1; fi
+fi
 STUB
-# rm refuses anything under a parked previous install when asked (simulates a failed removal).
+printf 'exec %s "$@"\n' "${real_mv}" >> "${tmp}/stubs/mv"
+# With TEST_WRITER=FOLDER the user saves a new file, and replaces one, at every cp and sync.
+for c in cp sync; do
+  cat > "${tmp}/stubs/${c}" <<'STUB'
+#!/bin/sh
+if [ -n "${TEST_WRITER:-}" ] && [ -d "${TEST_WRITER}" ]; then
+  echo $$ > "${TEST_WRITER}/late-$$"; echo "$$" >> "${TEST_HITS}"
+  echo $$ > "${TEST_WRITER}/.tmp"; /bin/mv -f "${TEST_WRITER}/.tmp" "${TEST_WRITER}/saved"
+fi
+STUB
+  printf 'exec %s "$@"\n' "$(command -v "${c}")" >> "${tmp}/stubs/${c}"
+done
+export TEST_HITS="${tmp}/hits"
+# rm refuses the finished work folder when asked (simulates a failed removal).
 cat > "${tmp}/stubs/rm" <<'STUB'
 #!/bin/sh
 if [ -n "${TEST_RM_FAIL:-}" ]; then
-  for a; do case "$a" in */navis.old.*) exit 1 ;; esac; done
+  for a; do case "$a" in */.navis-update) exit 1 ;; esac; done
 fi
-exec /usr/bin/env -i PATH=/usr/bin:/bin rm "$@"
 STUB
+printf 'exec %s "$@"\n' "${real_rm}" >> "${tmp}/stubs/rm"
 real_install="$(command -v install)"; real_openssl="$(command -v openssl)"
 printf '#!/bin/sh
 [ -z "${TEST_INSTALL_FAIL:-}" ] || exit 1
@@ -101,22 +116,28 @@ export FX_LOG="${tmp}/fx.log"
 # build_tarball VERSION -> ${tmp}/dl/navis-vVERSION-linux.tar.gz (root has no top dir, like release)
 build_tarball() {
   local v="$1" b="${tmp}/bundle-$1"
-  rm -rf "${b}"; mkdir -p "${b}/lib" "${b}/data/icons/hicolor/256x256/apps" "${tmp}/dl"
+  rm -rf "${b}"; mkdir -p "${b}/lib" "${b}/data/flutter_assets" "${b}/data/icons/hicolor/256x256/apps" "${tmp}/dl"
   printf '#!/bin/sh\necho navis-stub-%s\n' "${v}" > "${b}/navis"; chmod +x "${b}/navis"
-  echo so > "${b}/lib/libapp.so"
+  echo "so-${v}" > "${b}/lib/libapp.so"; echo x > "${b}/lib/abc.so"
+  # New in one version, and sorted before or after abc.so depending on the locale.
+  [[ "${v}" != 1.5.7 ]] || echo x > "${b}/lib/Zed.so"
   cp "${REPO_ROOT}/linux/packaging/com.navis.app.navis.desktop" "${b}/data/"
+  echo "${v}" > "${b}/data/flutter_assets/dropped-${v}"   # an asset the next version no longer ships
   echo png > "${b}/data/icons/hicolor/256x256/apps/navis.png"
   tar -czf "${tmp}/dl/navis-v${v}-linux.tar.gz" -C "${b}" .
 }
 # make_manifest VERSION TARBALL ; overrides: M_CHANNEL M_SCHEMA M_URL M_KEY M_DUP M_TAMPER
+# M_ASSETS=new|old|both: which key(s) carry the tarball (up to 1.5.5 it was linuxPortable)
 make_manifest() {
   local v="$1" t="$2" sha
   sha="$(sha256sum < "${t}" | cut -d' ' -f1)"
   jq -cn --arg v "${v}" --arg sha "${sha}" --arg ch "${M_CHANNEL:-stable}" --argjson schema "${M_SCHEMA:-1}" \
     --arg url "${M_URL:-https://downloads.porthorion.com/navis/releases/v${v}/navis-v${v}-linux.tar.gz}" \
+    --arg keys "${M_ASSETS:-new}" \
     '{schema: $schema, channel: $ch, version: $v, tag: ("v" + $v), published_at: "2026-11-03T00:00:00Z",
-      assets: {linuxPortable: {url: $url, sha256: $sha, size: 4},
-               linuxDeb: {url: "https://downloads.porthorion.com/navis/releases/x.deb", sha256: ("0" * 64), size: 1}},
+      assets: ({linuxDeb: {url: "https://downloads.porthorion.com/navis/releases/x.deb", sha256: ("0" * 64), size: 1}}
+               + (if $keys == "old" then {} else {linuxBundle: {url: $url, sha256: $sha, size: 4}} end)
+               + (if $keys == "new" then {} else {linuxPortable: {url: (if $keys == "both" then "https://evil.example/x" else $url end), sha256: $sha, size: 4}} end)),
       build: 5, notes: "Mentions \"channel\":\"dev\" and \"version\":\"9.9.9\" in prose"}' > "${tmp}/payload.json"
   [[ -z "${M_DUP:-}" ]] || sed -i 's/"channel":"stable",/"channel":"stable","channel":"stable",/' "${tmp}/payload.json"
   openssl pkeyutl -sign -inkey "${M_KEY:-${key}}" -rawin -in "${tmp}/payload.json" -out "${tmp}/payload.sig"
@@ -135,10 +156,31 @@ want_fail() { [[ "${rc}" != 0 ]] || fail "$1: expected a refusal, got success"; 
 want_out() { printf '%s' "${out}" | grep -Eqi -- "$1" || fail "$2: output lacks /$1/"; }
 
 DATA="${HOME_DIR}/.local/share"; APP="${DATA}/navis"; LAUNCHER="${HOME_DIR}/.local/bin/navis"
-DESKTOP="${DATA}/applications/com.navis.app.navis.desktop"; IM="${DATA}/navis.install-manifest"
+DESKTOP="${DATA}/applications/com.navis.app.navis.desktop"; IM="${DATA}/navis.installed"
+OLD_IM="${DATA}/navis.install-manifest"   # what the scripts up to 1.5.5 read
 ICON="${DATA}/icons/hicolor/256x256/apps/navis.png"
 not_installed() { [[ ! -e "${APP}" && ! -L "${LAUNCHER}" && ! -e "${DESKTOP}" ]] || fail "$1: something was installed"; }
-no_leftovers() { [[ -z "$(ls -A "${DATA}" 2>/dev/null | grep -E '^navis\.(new|old)' || true)" ]] || fail "$1: navis.new/navis.old left behind"; }
+no_leftovers() {
+  [[ -z "$(ls -A "${DATA}" 2>/dev/null | grep -E '^navis\.(new|old)' || true)" && ! -e "${APP}/.navis-update" ]] || fail "$1: work folder left behind"
+}
+# What Navis stores in the app folder when there is no com.navis.app.navis folder
+# (path_provider_linux falls back to <data>/<executable name>), plus files of the user.
+APPID="${DATA}/com.navis.app.navis"
+first_run() {
+  local d="${1:-${APP}}"
+  mkdir -p "${d}/audio/permanent/Artist" "${d}/artwork/permanent" "${d}/integration_cache" "${d}/lib" "${d}/data"
+  echo library > "${d}/navis.sqlite.sqlite"; echo wal > "${d}/navis.sqlite.sqlite-wal"
+  echo song > "${d}/audio/permanent/Artist/s.flac"; echo art > "${d}/artwork/permanent/a.jpg"
+  echo '{}' > "${d}/window_state.json"
+  echo tax > "${d}/tax-2026.pdf"; echo mine > "${d}/lib/mine.txt"; echo survey > "${d}/data/survey.csv"
+}
+has_library() { # WHERE LABEL
+  [[ "$(cat "$1/navis.sqlite.sqlite")" == library && "$(cat "$1/navis.sqlite.sqlite-wal")" == wal \
+    && "$(cat "$1/audio/permanent/Artist/s.flac")" == song && -f "$1/artwork/permanent/a.jpg" ]] || fail "$2: library or downloads lost"
+}
+has_user_files() { [[ -f "$1/tax-2026.pdf" && -f "$1/lib/mine.txt" && -f "$1/data/survey.csv" ]] || fail "$2: the user's own files were deleted"; }
+# The state a pre-1.5.6 installer left: whole tarball root, no app-id folder, no file list.
+old_install() { install_v "$1"; rm -rf "${APPID}"; rm -f "${APP}/data/.navis-files"; mv "${IM}" "${OLD_IM}"; }
 
 # --- cases (each runs in its own subshell so one failure does not hide the rest) ---
 failures=()
@@ -150,6 +192,13 @@ run_case() {
 tty_answers() { printf '%s' "$1" > "${tmp}/tty-answers"; export TEST_TTY="${tmp}/tty-answers"; }
 install_v() { fresh; release "$1"; run --yes; want_rc 0 "install $1"; }
 cmd_of() { "${LAUNCHER}"; }
+is_complete() { # VERSION LABEL: every file of that bundle is in place, unchanged
+  local f
+  [[ "$(cmd_of)" == "navis-stub-$1" ]] || fail "$2: the launcher does not run $1"
+  while IFS= read -r f; do
+    cmp -s "${tmp}/bundle-$1/${f}" "${APP}/${f}" || fail "$2: ${f} is missing or not from $1"
+  done < <(cd "${tmp}/bundle-$1" && find . -type f)
+}
 
 c_pinned_key() {
   local app_key
@@ -172,8 +221,9 @@ c_valid_install() {
   grep -q "^path ${ICON}\$" "${IM}" && grep -q "^path ${DESKTOP}\$" "${IM}" && grep -q "^path ${LAUNCHER}\$" "${IM}" && grep -q "^path ${APP}\$" "${IM}" || fail "install manifest incomplete"
   grep -q '^version 1.5.2$' "${IM}" || fail "install manifest lacks version"
   no_leftovers "valid install"
+  [[ -d "${APPID}" ]] || fail "no com.navis.app.navis: Navis would keep its library in the app folder"
   [[ -z "$(ls -A "${tmp}/tmpdir")" ]] || fail "temp dir leaked"
-  [[ -z "$(ls -A "${DATA}" | grep -E '^navis\.' | grep -v install-manifest || true)" ]] || fail "sibling temp dirs left"
+  [[ -z "$(ls -A "${DATA}" | grep -E '^navis\.' | grep -v navis.installed || true)" ]] || fail "sibling temp dirs left"
   if command -v desktop-file-validate >/dev/null 2>&1; then desktop-file-validate "${DESKTOP}" || fail "desktop-file-validate"; fi
 }
 
@@ -260,26 +310,27 @@ c_tty_confirm() { fresh; release 1.5.2; tty_answers $'y\n'; run; want_rc 0 "tty 
 
 c_reinstall() {
   install_v 1.5.2
-  mkdir -p "${DATA}/com.navis.app.navis" "${DATA}/other-app"; echo db > "${DATA}/com.navis.app.navis/navis.sqlite"; echo keep > "${DATA}/other-app/f"
+  mkdir -p "${DATA}/other-app"; echo db > "${DATA}/com.navis.app.navis/navis.sqlite"; echo keep > "${DATA}/other-app/f"
   echo stale > "${APP}/stale-file"
   release 1.5.3; run --yes; want_rc 0 reinstall
   [[ "$(cmd_of)" == navis-stub-1.5.3 ]] || fail "upgrade did not replace the app"
-  [[ ! -e "${APP}/stale-file" ]] || fail "old app dir content survived"
+  [[ -f "${APP}/stale-file" ]] || fail "a file that is not Navis's was deleted"
+  [[ ! -e "${APP}/data/flutter_assets/dropped-1.5.2" && -f "${APP}/data/flutter_assets/dropped-1.5.3" ]] || fail "files of the old bundle were kept"
   [[ -f "${DATA}/com.navis.app.navis/navis.sqlite" && -f "${DATA}/other-app/f" ]] || fail "user data touched"
   grep -q '^version 1.5.3$' "${IM}" || fail "install manifest not updated"
   no_leftovers reinstall
 }
-c_swap_in_fails() {
-  install_v 1.5.2; release 1.5.3
-  TEST_MV_FAIL=new run --yes; want_fail "swap-in failure"
-  [[ "$(cmd_of)" == navis-stub-1.5.2 && -f "${APP}/lib/libapp.so" ]] || fail "failed swap did not restore the old copy"
-  no_leftovers "swap-in failure"
-}
-c_move_aside_fails() { # R1: the old install must survive a failed first move
-  install_v 1.5.2; release 1.5.3
-  TEST_MV_FAIL=old run --yes; want_fail "move-aside failure"
-  [[ "$(cmd_of)" == navis-stub-1.5.2 && -f "${APP}/lib/libapp.so" ]] || fail "old install was damaged by a failed move-aside"
-  no_leftovers "move-aside failure"
+hit() { grep -qx "$1" "${TEST_HITS}" || fail "the injected failure '$1' never fired"; }
+c_swap_fails() { # R1: any failing rename leaves the old install, the library and user files as they were
+  local step how
+  for step in old new last; do for how in FAIL KILL; do
+    old_install 1.5.2; first_run; release 1.5.3; : > "${TEST_HITS}"; export "TEST_MV_${how}=${step}"
+    run --yes; want_fail "${how} at rename ${step}"; hit "${step}"; unset "TEST_MV_${how}"
+    is_complete 1.5.2 "failed swap (${step})"
+    [[ -f "${APP}/data/flutter_assets/dropped-1.5.2" && ! -e "${APP}/data/flutter_assets/dropped-1.5.3" ]] || fail "failed swap (${step}) did not restore the old copy"
+    has_library "${APP}" "swap ${step}"; has_user_files "${APP}" "swap ${step}"
+    no_leftovers "swap ${step}"
+  done; done
 }
 c_integrate_fails_fresh() { # R4
   fresh; release 1.5.2
@@ -319,10 +370,219 @@ c_floor_allows_equal_and_newer() {
 }
 
 c_foreign_app() {
-  fresh; release 1.5.2; mkdir -p "${APP}"; echo mine > "${APP}/manual"
+  fresh; release 1.5.2; mkdir -p "${APP}/lib"; echo mine > "${APP}/manual"; echo mine > "${APP}/lib/own.txt"
   run --yes; want_fail "foreign app dir with --yes"; [[ -f "${APP}/manual" ]] || fail "foreign dir removed"
-  tty_answers $'n\ny\n'; run; want_fail "answered n"; [[ -f "${APP}/manual" ]] || fail "foreign dir removed after n"; not_installed_launcher
-  tty_answers $'y\ny\n'; run; want_rc 0 "foreign dir confirmed"; [[ ! -e "${APP}/manual" ]] || fail "foreign dir not replaced after yes"
+  tty_answers $'n\ny\n'; run; want_fail "answered n"; [[ -f "${APP}/manual" && ! -e "${APP}/navis" ]] || fail "foreign dir changed after n"; not_installed_launcher
+  tty_answers $'y\ny\n'; run; want_rc 0 "foreign dir confirmed"
+  [[ -f "${APP}/manual" && -f "${APP}/lib/own.txt" ]] || fail "installing next to other files deleted them"
+  [[ "$(cmd_of)" == navis-stub-1.5.2 ]] || fail "not installed"
+  run --uninstall; want_rc 0 "uninstall beside foreign files"
+  [[ -f "${APP}/manual" && -f "${APP}/lib/own.txt" && ! -e "${APP}/navis" && ! -e "${APP}/data" ]] || fail "uninstall: $(find "${APP}")"
+}
+c_foreign_navis() { # a file or program called navis that is not ours is never replaced
+  fresh; release 1.5.2; mkdir -p "${APP}"; echo other > "${APP}/navis"
+  tty_answers $'y\ny\n'; run; want_fail "foreign navis"; [[ "$(cat "${APP}/navis")" == other ]] || fail "foreign navis replaced"
+  fresh; release 1.5.2; mkdir -p "${DATA}"; echo file > "${APP}"
+  tty_answers $'y\ny\n'; run; want_fail "app path is a file"; [[ "$(cat "${APP}")" == file ]] || fail "file replaced by the app folder"
+}
+
+# --- the library inside the app folder (N1) -------------------------------
+c_data_upgrade() {
+  old_install 1.5.2; first_run
+  release 1.5.6; run --yes; want_rc 0 "upgrade"
+  is_complete 1.5.6 upgrade
+  has_library "${APP}" upgrade; has_user_files "${APP}" upgrade
+  [[ ! -e "${APPID}" ]] || fail "com.navis.app.navis was created: Navis would open an empty library"
+  release 1.5.7; run --yes; want_rc 0 "second upgrade"; is_complete 1.5.7 "second upgrade"
+  has_library "${APP}" "second upgrade"; has_user_files "${APP}" "second upgrade"
+  [[ ! -e "${APPID}" && ! -e "${APP}/data/flutter_assets/dropped-1.5.6" ]] || fail "second upgrade: app-id folder or old asset"
+  no_leftovers "second upgrade"
+}
+c_data_integrate_fails() {
+  old_install 1.5.2; first_run; release 1.5.6
+  TEST_INSTALL_FAIL=1 run --yes; want_fail "integrate failure"
+  has_library "${APP}" "failed upgrade"; has_user_files "${APP}" "failed upgrade"
+  [[ "$(cmd_of)" == navis-stub-1.5.2 && ! -e "${APPID}" ]] || fail "failed upgrade changed the install"
+}
+c_data_uninstall() { # with the bundle's file list and without it (installed by an older script)
+  local kind
+  for kind in listed unlisted; do
+    old_install 1.5.5; first_run
+    [[ "${kind}" == unlisted ]] || { release 1.5.6; run --yes; want_rc 0 upgrade; }
+    [[ "${kind}" == listed ]] || { rm -f "${APP}/lib/abc.so" "${APP}/data/flutter_assets/dropped-1.5.5"; echo mine > "${APP}/data/flutter_assets/mine.txt"; }
+    run --uninstall; want_rc 0 "uninstall (${kind})"
+    [[ "${kind}" == listed || "$(ls -A "${APP}/data/flutter_assets")" == mine.txt ]] || fail "flutter_assets holds not just the user's file"; rm -rf "${APP}/data/flutter_assets/mine.txt"
+    has_library "${APP}" "uninstall (${kind})"; has_user_files "${APP}" "uninstall (${kind})"
+    want_out "$(basename "${DATA}")/navis" "says where the library is"
+    [[ ! -e "${APP}/navis" && ! -e "${APP}/lib/libapp.so" && ! -e "${APP}/data/icons" && ! -e "${IM}" && ! -e "${OLD_IM}" ]] || fail "uninstall (${kind}) left the program: $(find "${APP}")"
+    release 1.5.6; run --yes; want_rc 0 "reinstall (${kind})"
+    is_complete 1.5.6 "reinstall (${kind})"; has_library "${APP}" "reinstall (${kind})"; [[ ! -e "${APPID}" ]] || fail "reinstall hides the library"
+  done
+}
+c_data_purge() {
+  old_install 1.5.2; first_run; release 1.5.6; run --yes
+  tty_answers $'purge\n'; run --purge; want_rc 0 purge; want_out "share/navis" "names the app folder"
+  [[ ! -e "${APP}/navis.sqlite.sqlite" && ! -e "${APP}/navis.sqlite.sqlite-wal" && ! -e "${APP}/audio" && ! -e "${APP}/artwork" && ! -e "${APP}/window_state.json" && ! -e "${APP}/navis" ]] || fail "purge left Navis data: $(find "${APP}")"
+  has_user_files "${APP}" purge
+  # After an uninstall that kept the library there is no manifest; purge still works.
+  old_install 1.5.2; first_run; release 1.5.6; run --yes; rm -r "${APP}/tax-2026.pdf" "${APP}/lib/mine.txt" "${APP}/data/survey.csv" "${APP}/data/flutter_assets/dropped-1.5.2"
+  run --uninstall; want_rc 0 uninstall
+  tty_answers $'purge\n'; run --purge; want_rc 0 "purge after uninstall"; [[ ! -e "${APP}" ]] || fail "purge left: $(find "${APP}")"
+}
+c_unused_old_install() { # installed by an older script, never started: no library yet
+  old_install 1.5.2; release 1.5.6; run --yes; want_rc 0 "upgrade of an unused install"
+  [[ -d "${APPID}" ]] || fail "com.navis.app.navis missing"
+}
+# Interrupted runs of the older installer and the older in-app updater.
+c_parked_whole_app() { # killed between the two renames
+  local parked
+  for parked in "${APP}.old.CRASH/app" "${APP}.backup"; do
+    old_install 1.5.2; first_run; mkdir -p "$(dirname "${parked}")"; mv "${APP}" "${parked}"
+    release 1.5.6; run --yes; want_rc 0 "recovery from ${parked##*/}"
+    [[ "$(cmd_of)" == navis-stub-1.5.6 && ! -e "${APPID}" ]] || fail "not installed over the recovered copy"
+    has_library "${APP}" "${parked##*/}"; has_user_files "${APP}" "${parked##*/}"
+  done
+}
+c_parked_library() { # killed before the parked copy was removed, or the update failed half-way
+  local parked
+  for parked in "${APP}.old.CRASH/app" "${APP}.backup" "${APP}/navis.backup"; do
+    old_install 1.5.2; mkdir -p "${parked}"; cp -a "${APP}/navis" "${APP}/lib" "${APP}/data" "${parked}/"; first_run "${parked}"
+    release 1.5.6; run --yes; want_rc 0 "library parked in ${parked##*/}"
+    has_library "${APP}" "${parked##*/}"; [[ -f "${APP}/tax-2026.pdf" && ! -e "${APPID}" ]] || fail "${parked##*/}: user file or app-id folder"
+    [[ -f "${parked}/lib/mine.txt" ]] || fail "${parked##*/}: file in the parked lib folder deleted"
+  done
+}
+c_two_libraries() { # Navis was started before the rescue: keep both, touch neither
+  old_install 1.5.2; echo current > "${APP}/navis.sqlite.sqlite"; mkdir -p "${APP}.old.CRASH/app"; first_run "${APP}.old.CRASH/app"
+  release 1.5.6; run --yes; want_rc 0 "two libraries"; want_out 'navis\.old\.CRASH/app' "says where the other library is"
+  [[ "$(cat "${APP}/navis.sqlite.sqlite")" == current ]] || fail "current library replaced"
+  has_library "${APP}.old.CRASH/app" "two libraries"
+  # The same with the library in com.navis.app.navis.
+  old_install 1.5.2; mkdir "${APPID}"; echo current > "${APPID}/navis.sqlite.sqlite"; mkdir -p "${APP}.backup"; first_run "${APP}.backup"
+  release 1.5.6; run --yes; want_rc 0 "library in the app-id folder"
+  has_library "${APP}.backup" "app-id library"; [[ ! -e "${APP}/navis.sqlite.sqlite" ]] || fail "unused library moved into the app folder"
+}
+# SIGKILL at the Nth mv of an upgrade from 1.5.6 to 1.5.7, for every N; then the user
+# goes on working. False when there is no such mv any more.
+killed_upgrade() {
+  local step="$1"
+  install_v 1.5.6; rm -rf "${APPID}"; first_run; mkdir -p "${APP}/data/mine"; echo 1 > "${APP}/data/mine/u"
+  release 1.5.7; : > "${TEST_HITS}"
+  TEST_MV_AT="${step}" run --yes
+  [[ "${rc}" != 0 ]] || { [[ "${step}" -gt 5 ]] || fail "only $((step - 1)) steps"; return 1; }
+  mkdir -p "${APP}/data/mine"
+  echo later > "${APP}/data/mine/later"; echo 2 > "${APP}/data/mine/u"
+}
+survived() { # LABEL
+  has_library "${APP}" "$1"; has_user_files "${APP}" "$1"
+  [[ "$(cat "${APP}/data/mine/later")" == later && "$(cat "${APP}/data/mine/u")" == 2 ]] || fail "$1: a file changed since the kill was lost"
+  no_leftovers "$1"
+}
+c_killed_then_updated() {
+  local n
+  for (( n = 1; ; n++ )); do
+    killed_upgrade "${n}" || break
+    TEST_LDD_MISSING=libx.so.1 run --yes; want_fail "failing run after a kill at ${n}"
+    survived "failing run after a kill at ${n}"; is_one_version "failing run after a kill at ${n}"
+    run --yes; want_rc 0 "upgrade after a kill at ${n}"
+    survived "upgrade after a kill at ${n}"; is_complete 1.5.7 "upgrade after a kill at ${n}"
+  done
+}
+is_one_version() { # LABEL: 1.5.6 or 1.5.7, not a mix
+  local v; v="$(cmd_of)"; is_complete "${v#navis-stub-}" "$1"
+}
+c_killed_then_uninstalled() {
+  local n
+  for (( n = 1; ; n++ )); do
+    killed_upgrade "${n}" || break
+    run --uninstall; want_rc 0 "uninstall after a kill at ${n}"; survived "uninstall after a kill at ${n}"
+    [[ -z "$(find "${APP}/navis" "${APP}/lib" "${APP}/data" ! -type d ! -name mine.txt ! -name survey.csv ! -path '*/mine/*' 2>/dev/null)" ]] \
+      || fail "uninstall after a kill at ${n} left: $(find "${APP}")"
+  done
+}
+c_killed_then_unpacked() { # unpacking a tarball by hand ends a killed swap
+  local n
+  build_tarball 1.5.8; printf 'navis\0lib/libapp.so\0lib/abc.so\0data/.navis-files\0' > "${tmp}/bundle-1.5.8/data/.navis-files"
+  for (( n = 1; ; n++ )); do
+    killed_upgrade "${n}" || break
+    tar -C "${tmp}/bundle-1.5.8" -c . | tar -C "${APP}" -x
+    TEST_LDD_MISSING=libx.so.1 run --yes; want_fail "failing run after unpacking (${n})"
+    survived "unpacked after a kill at ${n}"; is_complete 1.5.8 "unpacked after a kill at ${n}"
+    run --yes; want_rc 0 "install after unpacking (${n})"; survived "install after unpacking (${n})"; is_complete 1.5.7 "install after unpacking (${n})"
+  done
+}
+c_killed_fresh() { # a killed first install can be repeated without questions, or removed
+  local n
+  for (( n = 1; ; n++ )); do
+    fresh; release 1.5.6; : > "${TEST_HITS}"
+    TEST_MV_AT="${n}" run --yes; [[ "${rc}" != 0 ]] || break
+    [[ "${n}" == 1 ]] || { run --uninstall; want_rc 0 "uninstall after a killed install (${n})"; not_installed "uninstall after a killed install (${n})"; }
+    fresh; : > "${TEST_HITS}"; TEST_MV_AT="${n}" run --yes
+    run --yes; want_rc 0 "install after a killed one (${n})"; is_complete 1.5.6 "install after a killed one (${n})"
+  done
+}
+c_files_saved_meanwhile() { # files that appear or change while the installer works
+  local f
+  old_install 1.5.2; first_run; mkdir "${APP}/data/mine"; release 1.5.6; : > "${TEST_HITS}"
+  TEST_WRITER="${APP}/data/mine" run --yes; want_rc 0 "upgrade beside a writer"
+  [[ "$(wc -l < "${TEST_HITS}")" -ge 3 ]] || fail "the writer did not run"
+  while read -r f; do [[ -f "${APP}/data/mine/late-${f}" ]] || fail "a file saved during the update was lost"; done < "${TEST_HITS}"
+  [[ "$(cat "${APP}/data/mine/saved")" == "$(tail -n1 "${TEST_HITS}")" ]] || fail "a file saved during the update has old content"
+}
+c_older_scripts() { # a saved script of 1.5.2 to 1.5.5 deletes the app folder when it finds its manifest
+  old_install 1.5.5; first_run; release 1.5.6
+  TEST_LDD_MISSING=libx.so.1 run --yes; want_fail "refused upgrade"; [[ -f "${OLD_IM}" ]] || fail "refused upgrade changed the manifest"
+  run --yes; want_rc 0 upgrade
+  [[ -f "${IM}" && ! -e "${OLD_IM}" ]] || fail "an older script would still delete the library"
+  run --uninstall; want_rc 0 uninstall; [[ ! -e "${APP}/navis" && ! -e "${IM}" ]] || fail "not uninstalled"; has_library "${APP}" uninstall
+  install_v 1.5.6; [[ ! -e "${OLD_IM}" ]] || fail "a fresh install writes the older manifest"
+}
+c_uninstall_links() { # what is behind a link below data is not ours
+  install_v 1.5.6; mkdir "${tmp}/elsewhere"; echo mine > "${tmp}/elsewhere/dropped-1.5.6"
+  rm -rf "${APP}/data/flutter_assets"; ln -s "${tmp}/elsewhere" "${APP}/data/flutter_assets"
+  run --uninstall; want_rc 0 "uninstall with a linked folder"
+  [[ -f "${tmp}/elsewhere/dropped-1.5.6" ]] || fail "uninstall deleted a file behind a link"
+  [[ ! -e "${APP}/navis" && ! -e "${APP}/lib" ]] || fail "uninstall left the program"; rm -rf "${tmp}/elsewhere"
+}
+c_foreign_files_in_the_way() { # no Navis there yet: a file with a name of the bundle is the user's
+  fresh; release 1.5.6; mkdir -p "${APP}/data" "${APP}/lib/empty"; echo mine > "${APP}/data/com.navis.app.navis.desktop"
+  tty_answers $'y\ny\n'; run; want_fail "file of the user"; want_out 'data/com.navis.app.navis.desktop' "names the file"
+  [[ "$(cat "${APP}/data/com.navis.app.navis.desktop")" == mine && -d "${APP}/lib/empty" && ! -e "${APP}/navis" ]] || fail "changed something"
+}
+c_running() {
+  [[ -d /proc/self ]] || return 0
+  old_install 1.5.2; first_run; rm -f "${tmp}/never"; mkfifo "${tmp}/never"
+  # A copy of bash: sleep can be a link to one binary for all tools, which does nothing under another name.
+  cp "$(command -v bash)" "${APP}/navis"; "${APP}/navis" -c 'read -r -t 60 <>"$0"' "${tmp}/never" & local pid=$!
+  trap "kill ${pid} 2>/dev/null || true" EXIT
+  release 1.5.6
+  run --yes; want_fail "install while running"; want_out 'running' "install while running"
+  run --uninstall; want_fail "uninstall while running"; want_out 'running' "uninstall while running"
+  tty_answers $'purge\n'; run --purge; want_fail "purge while running"; want_out 'running' "purge while running"
+  has_library "${APP}" running; [[ -x "${APP}/navis" && ! -e "${APPID}" && -L "${LAUNCHER}" ]] || fail "changed something while Navis was running"
+  kill "${pid}"; wait "${pid}" 2>/dev/null || true
+  run --yes; want_rc 0 "after quitting Navis"
+}
+c_update_in_progress() {
+  old_install 1.5.2; mkdir -p "${APP}/.navis-update/new"; echo "$$" > "${APP}/.navis-update/pid"
+  release 1.5.6; run --yes; want_fail "second updater"; [[ -d "${APP}/.navis-update/new" && "$(cmd_of)" == navis-stub-1.5.2 ]] || fail "disturbed a running update"
+}
+c_manifest_keys() { # linuxBundle first; linuxPortable only for a manifest that has nothing else
+  fresh; build_tarball 1.5.5; M_ASSETS=old make_manifest 1.5.5 "${tmp}/dl/navis-v1.5.5-linux.tar.gz"
+  run --yes; want_rc 0 "older manifest"; is_complete 1.5.5 "older manifest"; [[ "$(cmd_of)" == navis-stub-1.5.5 && -d "${APPID}" ]] || fail "older manifest not installed"
+  fresh; build_tarball 1.5.6; M_ASSETS=both make_manifest 1.5.6 "${tmp}/dl/navis-v1.5.6-linux.tar.gz"
+  run --yes; want_rc 0 "both keys"; [[ "$(cmd_of)" == navis-stub-1.5.6 ]] || fail "new key not preferred"
+}
+c_user_file_in_the_way() { # a new asset never overwrites a file of the user
+  install_v 1.5.6; release 1.5.7; echo mine > "${APP}/data/flutter_assets/dropped-1.5.7"
+  run --yes; want_fail "user file in the way"; want_out 'dropped-1.5.7' "names the file"
+  [[ "$(cat "${APP}/data/flutter_assets/dropped-1.5.7")" == mine && "$(cmd_of)" == navis-stub-1.5.6 ]] || fail "user file or install changed"
+}
+c_symlinked_app() { # the app folder may be a link to another disk
+  old_install 1.5.2; first_run; mv "${APP}" "${tmp}/elsewhere"; ln -s "${tmp}/elsewhere" "${APP}"
+  release 1.5.6; run --yes; want_rc 0 "linked app folder"
+  [[ -L "${APP}" && "$(cmd_of)" == navis-stub-1.5.6 ]] || fail "link replaced"
+  has_library "${APP}" "linked app folder"; rm -rf "${tmp}/elsewhere"
 }
 not_installed_launcher() { [[ ! -L "${LAUNCHER}" ]] || fail "launcher created despite refusal"; }
 c_system_package() {
@@ -479,20 +739,21 @@ c_commit_then_old_removal_fails() { # R12: after the commit point nothing rolls 
   TEST_RM_FAIL=1 run --yes; want_rc 0 "failed removal of the parked copy"
   [[ "$(cmd_of)" == navis-stub-1.5.3 && -f "${IM}" ]] || fail "the new install was rolled back after the commit"
   grep -q '^version 1.5.3$' "${IM}" || fail "manifest not the new one"
-  want_out 'navis\.old\.' "warning names the leftover dir"
+  want_out '\.navis-update' "warning names the leftover dir"
 }
 c_readonly_old_subdir() { # R12: a read-only subdir in the old copy must not undo the upgrade
-  install_v 1.5.2; mkdir -p "${APP}/ro"; echo x > "${APP}/ro/f"; chmod 555 "${APP}/ro"
+  install_v 1.5.2; mkdir -p "${APP}/lib/ro"; echo x > "${APP}/lib/ro/f"; chmod 444 "${APP}/lib/ro/f"; chmod 555 "${APP}/lib/ro"
   release 1.5.3; run --yes; want_rc 0 "upgrade over a read-only subdir"
   [[ "$(cmd_of)" == navis-stub-1.5.3 ]] || fail "upgrade was rolled back"
+  [[ "$(stat -c %a "${APP}/lib/ro/f")" == 444 ]] || fail "the mode of a user's file changed"
   no_leftovers "read-only subdir"
 }
 c_restore_fails_keeps_old() { # R13
-  install_v 1.5.2; release 1.5.3
-  TEST_MV_FAIL=new,restore run --yes; want_fail "swap and restore both fail"
-  ls -d "${APP}".old.*/app >/dev/null 2>&1 || fail "the only copy of the old install was deleted"
-  [[ -f "$(ls -d "${APP}".old.*/app | head -1)/lib/libapp.so" ]] || fail "parked copy is damaged"
-  want_out 'navis\.old\.' "message says where the old copy is"
+  install_v 1.5.2; release 1.5.3; : > "${TEST_HITS}"
+  TEST_MV_FAIL=new,restore run --yes; want_fail "swap and restore both fail"; hit restore
+  [[ -f "${APP}/.navis-update/old/lib/libapp.so" ]] || fail "the only copy of the old lib folder was deleted"
+  want_out '\.navis-update/old' "message says where the old copy is"
+  release 1.5.4; run --yes; want_rc 0 "next run"; [[ "$(cmd_of)" == navis-stub-1.5.4 ]] || fail "next run did not recover"
 }
 c_uninstall_refuses_icon_dir() { # R14
   install_v 1.5.2; mkdir -p "${DATA}/icons/hicolor/256x256/apps"; echo other > "${DATA}/icons/hicolor/256x256/apps/other.png"
@@ -536,14 +797,35 @@ run_case "root / arch / glibc / missing libs refused" c_host_guards
 run_case "no tty and no --yes refuses" c_no_tty
 run_case "tty confirmation installs" c_tty_confirm
 run_case "reinstall keeps user data" c_reinstall
-run_case "failed swap-in restores the old copy" c_swap_in_fails
-run_case "R1 failed move-aside leaves the old install intact" c_move_aside_fails
+run_case "R1 any failed rename leaves the old install and the library intact" c_swap_fails
 run_case "R4 failed integrate on a fresh install leaves nothing behind" c_integrate_fails_fresh
 run_case "R4 failed integrate on an upgrade keeps the old install" c_integrate_fails_upgrade
 run_case "older local tarball warns but installs" c_older_tarball
 run_case "release below the baked-in floor refused even with --yes" c_floor_refuses_older
 run_case "release at or above the floor installs" c_floor_allows_equal_and_newer
-run_case "foreign app dir: --yes refused, n refused, interactive y replaces" c_foreign_app
+run_case "foreign app dir: --yes refused, n refused, interactive y keeps the other files" c_foreign_app
+run_case "foreign navis entry or file at the app path refused" c_foreign_navis
+run_case "N1 upgrade keeps the library in the app folder" c_data_upgrade
+run_case "N1 failed upgrade keeps the library" c_data_integrate_fails
+run_case "N1 uninstall and reinstall keep the library" c_data_uninstall
+run_case "N1 purge deletes only Navis's data in the app folder" c_data_purge
+run_case "N1 unused older install gets com.navis.app.navis" c_unused_old_install
+run_case "N1 whole app parked by an interrupted older run is put back" c_parked_whole_app
+run_case "N1 library parked by an interrupted older run is put back" c_parked_library
+run_case "N1 two libraries: neither is touched" c_two_libraries
+run_case "killed at any rename: the next run keeps every file, new and changed ones too" c_killed_then_updated
+run_case "killed at any rename: uninstall removes only the program" c_killed_then_uninstalled
+run_case "killed at any rename: a tarball unpacked over it stays whole" c_killed_then_unpacked
+run_case "a killed first install can be repeated or removed" c_killed_fresh
+run_case "files saved during an update are kept" c_files_saved_meanwhile
+run_case "the manifest that older scripts act on is gone" c_older_scripts
+run_case "uninstall does not follow links below data" c_uninstall_links
+run_case "no Navis in the folder: a file with a bundle's name is refused" c_foreign_files_in_the_way
+run_case "refused while Navis is running" c_running
+run_case "refused while another update is running" c_update_in_progress
+run_case "manifest key linuxBundle, linuxPortable only as a fallback" c_manifest_keys
+run_case "user file at the path of a new asset refused" c_user_file_in_the_way
+run_case "linked app folder" c_symlinked_app
 run_case "system package install is asked about" c_system_package
 run_case "R20 /opt/navis question asked on the tty" c_system_package_tty
 run_case "R20 relative HOME refused" c_relative_home

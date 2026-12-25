@@ -608,7 +608,6 @@ extension _NavisCrossfade on NavisAudioHandler {
       ).timeout(_playerControlTimeout);
       if (!stillWanted()) return;
 
-      final repeatingCurrent = _isRepeatOneCrossfade;
       listenersNeedRebinding = true;
       await _disposePlayerListeners();
       if (!stillWanted()) return;
@@ -623,11 +622,11 @@ extension _NavisCrossfade on NavisAudioHandler {
           _queueItems.replaceAt(handoffTargetIndex, incomingItem);
         }
       }
-      if (repeatingCurrent) {
-        // The queue occurrence is unchanged, but the incoming deck is a new
-        // play. Prewarming alone must never start a second scrobble session.
-        _updateScrobbleSession(null);
-      }
+      // The incoming deck is a new play, also when the queue entry is the same
+      // (Repeat One, or one song on Repeat All). Prewarming alone must never
+      // start a second scrobble session.
+      _updateScrobbleSession(null);
+      _restoredListen = null;
       _anomalies.expect('swap');
       _wirePlayerListeners();
       listenersNeedRebinding = false;

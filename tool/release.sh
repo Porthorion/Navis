@@ -1114,6 +1114,8 @@ if [[ "${PUBLISH_FORGEJO}" == "true" ]]; then
   for i in "${!ASSET_FILES[@]}"; do
     asset_file="${ASSET_FILES[$i]}"
     asset_name="${ASSET_NAMES[$i]}"
+    # 1.4.x finds it here by name, and its updater deletes the user's files.
+    [[ "${asset_name}" != *-linux.tar.gz ]] || continue
     echo "==> Uploading ${asset_name} to Forgejo..."
     curl -sf -X POST \
       "${FORGEJO_URL}/api/v1/repos/${FORGEJO_REPO}/releases/${RELEASE_ID}/assets?name=${asset_name}" \

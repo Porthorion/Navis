@@ -80,13 +80,13 @@ R="$(api POST /v1/diagnostics/update/check)"; echo "    $R"
 
 # Update payload: the running bundle plus a marker file.
 PKG="$ROOT/pkg"; mkdir -p "$PKG"
-mk_tar() { local v=$1; rm -rf "$PKG/b"; cp -a "$BUNDLE" "$PKG/b"; echo "$v" > "$PKG/b/R2_UPDATE_MARKER"; tar -czf "$PKG/navis-$v-linux.tar.gz" -C "$PKG/b" .; }
+mk_tar() { local v=$1; rm -rf "$PKG/b"; cp -a "$BUNDLE" "$PKG/b"; rm -f "$PKG/b/data/.navis-files"; echo "$v" > "$PKG/b/data/R2_UPDATE_MARKER"; tar -czf "$PKG/navis-$v-linux.tar.gz" -C "$PKG/b" .; }
 
 # 2. Valid release $V1 -> offered, verified download.
 mk_tar $V1
 ./tool/r2_publish.sh publish --tag=$V1 --channel=staging "$PKG/navis-$V1-linux.tar.gz" | tail -2
 R="$(api POST /v1/diagnostics/update/check)"; echo "    $R"
-[[ "$(field tag <<<"$R")" == "$V1" && "$(field signatureValid <<<"$R")" == "True" && "$(field assetKey <<<"$R")" == "linuxPortable" ]] && ok "signed manifest offers $V1 (linuxPortable)" || bad "offer: $R"
+[[ "$(field tag <<<"$R")" == "$V1" && "$(field signatureValid <<<"$R")" == "True" && "$(field assetKey <<<"$R")" == "linuxBundle" ]] && ok "signed manifest offers $V1 (linuxBundle)" || bad "offer: $R"
 R="$(api POST /v1/diagnostics/update/download)"; echo "    $R"
 AP="$(field artifactPath <<<"$R")"
 if [[ "$(field downloaded <<<"$R")" == "True" && -f "$AP" && "$(sha256sum < "$AP" | cut -d' ' -f1)" == "$(sha256sum < "$PKG/navis-$V1-linux.tar.gz" | cut -d' ' -f1)" ]]; then ok "download verified, bytes match"; else bad "download: $R"; fi
@@ -114,7 +114,8 @@ R="$(api POST /v1/diagnostics/update/check)"; echo "    $R"
 curl -s -o /dev/null "${S[@]}" -T "$PKG/good.json" -H 'Cache-Control: no-cache' "$B/channels/staging/manifest.json"
 mk_tar $V3
 ./tool/r2_publish.sh publish --tag=$V3 --channel=staging "$PKG/navis-$V3-linux.tar.gz" | tail -1
-rm -f "$BUNDLE/R2_UPDATE_MARKER"
+rm -f "$BUNDLE/data/R2_UPDATE_MARKER"
+echo mine > "$BUNDLE/USER_FILE"; echo mine > "$BUNDLE/lib/USER_FILE"
 OLD_PID=$APP_PID
 rm -f "$HANDSHAKE"
 R="$(api POST /v1/diagnostics/update/download '{"apply":true}')"; echo "    $R"
@@ -122,9 +123,11 @@ R="$(api POST /v1/diagnostics/update/download '{"apply":true}')"; echo "    $R"
 wait_handshake
 echo "    relaunched pid $APP_PID (old $OLD_PID)"
 [[ "$APP_PID" != "$OLD_PID" ]] && ok "app relaunched as a new process" || bad "same pid"
-[[ "$(cat "$BUNDLE/R2_UPDATE_MARKER" 2>/dev/null)" == "$V3" ]] && ok "install dir now holds the $V3 package" || bad "marker missing in $BUNDLE"
+[[ "$(cat "$BUNDLE/data/R2_UPDATE_MARKER" 2>/dev/null)" == "$V3" ]] && ok "install dir now holds the $V3 package" || bad "marker missing in $BUNDLE"
 [[ "$(readlink -f /proc/$APP_PID/exe)" == "$BUNDLE/navis" ]] && ok "relaunched from the swapped bundle" || bad "exe is $(readlink -f /proc/$APP_PID/exe)"
-[[ ! -e "$BUNDLE.backup" ]] && ok "backup cleaned up" || bad "backup left behind"
+[[ -f "$BUNDLE/USER_FILE" && -f "$BUNDLE/lib/USER_FILE" ]] && ok "files that are not Navis's kept" || bad "the update deleted other files"
+rm -f "$BUNDLE/USER_FILE" "$BUNDLE/lib/USER_FILE"
+[[ ! -e "$BUNDLE/.navis-update" ]] && ok "work folder cleaned up" || bad "work folder left behind"
 
 echo "==> $PASS passed, $FAIL failed"
 api POST /v1/shutdown >/dev/null
