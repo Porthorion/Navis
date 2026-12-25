@@ -941,6 +941,119 @@ void main() {
     });
   }
 
+  Future<void> seedUnsent(NavisDatabase database) async {
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 's1', title: 'Song'),
+    ]);
+    final now = DateTime.now();
+    await database.scrobbleDao.enqueue(
+      songId: 's1',
+      provider: 'listenbrainz',
+      submission: true,
+      sessionKey: 'k',
+      createdAt: now,
+      nextAttemptAt: now,
+      expiresAt: now,
+    );
+    await database.listenBrainzFeedbackDao.queueFeedback(
+      songId: 's1',
+      score: 1,
+      title: 'Song',
+      artist: 'Artist',
+    );
+  }
+
+  Future<(int, int)> unsent(_Harness h) async => (await h.tester.runAsync(
+    () async => (
+      await h.database.scrobbleDao.countEntries(),
+      (await h.database.listenBrainzFeedbackDao.getDueFeedback(
+        now: DateTime.now().add(const Duration(days: 1)),
+      )).length,
+    ),
+  ))!;
+
+  for (final (account, kept) in <(String?, int)>[
+    ('navis-user', 1),
+    ('someone-else', 0),
+    (null, 0),
+  ]) {
+    testWidgets(
+      'unsent listens and likes of $account after a new token: $kept',
+      (tester) async {
+        // What a rejected token leaves behind.
+        final h = await _pump(
+          tester,
+          credentialStore: _MemoryCredentialStore('old'),
+          listenBrainzClient: _FakeListenBrainzApiClient(valid: true),
+          seed: (dao) async {
+            await dao.updateListenBrainzScrobblingState(
+              enabled: false,
+              tokenValid: false,
+              userName: account,
+            );
+            await seedUnsent(dao.attachedDatabase);
+          },
+        );
+        await tester.scrollUntilVisible(
+          _textFieldWithLabel('User Token'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.enterText(_textFieldWithLabel('User Token'), 'token-1');
+        await h.tap(find.widgetWithText(FilledButton, 'Validate and Save'));
+
+        expect(await unsent(h), (kept, kept));
+      },
+    );
+  }
+
+  testWidgets('a mistyped token keeps the unsent listens and their account', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      listenBrainzClient: _FakeListenBrainzApiClient(valid: false),
+      seed: (dao) async {
+        await dao.updateListenBrainzScrobblingState(
+          tokenValid: false,
+          userName: 'navis-user',
+        );
+        await seedUnsent(dao.attachedDatabase);
+      },
+    );
+    await tester.scrollUntilVisible(
+      _textFieldWithLabel('User Token'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(_textFieldWithLabel('User Token'), 'bad');
+    await h.tap(find.widgetWithText(FilledButton, 'Validate and Save'));
+
+    expect(await unsent(h), (1, 1));
+    expect((await h.row()).listenBrainzUserName, 'navis-user');
+  });
+
+  testWidgets('disconnecting ListenBrainz drops the unsent listens and likes', (
+    tester,
+  ) async {
+    final h = await _pump(
+      tester,
+      credentialStore: _MemoryCredentialStore('token-1'),
+      seed: (dao) async {
+        await dao.updateListenBrainzScrobblingState(
+          enabled: true,
+          tokenValid: true,
+          userName: 'navis-user',
+        );
+        await seedUnsent(dao.attachedDatabase);
+      },
+    );
+    await h.tap(find.byTooltip('Clear').last);
+    await h.settle();
+
+    expect(await unsent(h), (0, 0));
+  });
+
   testWidgets('a rejected ListenBrainz token shows the error on the field', (
     tester,
   ) async {

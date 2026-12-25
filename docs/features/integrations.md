@@ -124,6 +124,22 @@ resolved track metadata so ListenBrainz events can flush after reconnect even
 if the library row changes. A rejected ListenBrainz token disables it until the
 user validates a new one.
 
+Unsent plays, likes and ratings do not expire with age; only now-playing updates
+do (2 hours). One exception: a play that the service itself keeps refusing (a
+deleted song, no permission, HTTP 400) is dropped after 48 refusals once it is
+7 days old. Unreachable servers, rejected passwords or tokens, rate limits and
+5xx answers never count, and a music server's refusal counts only while it also
+answers a ping (a proxy answers 404 for a stopped server). An unreachable service
+or a rejected password is tried once per pass, and each provider has its own
+batch, so neither holds back the other.
+
+Turning server scrobbling off deletes the server plays still waiting. A rejected
+ListenBrainz token keeps the waiting listens and likes and the account name;
+they are sent once a token of the same account is validated. They are deleted
+when a token of another (or unknown) account is stored, on disconnect, at
+sign-out, and, listens only, when the ListenBrainz scrobbling switch is turned
+off. Switching the service or all online services off keeps them.
+
 A listen is submitted once the position passes half of the song or four
 minutes. The player checks this on position ticks, because mobile players send
 no event between a buffered song's start and the next song. A loop, a restart or

@@ -204,6 +204,14 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Likes, ratings and plays not sent to your music server yet are kept by Sign Out (Keep Local Data), and plays are no longer dropped after a week offline.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A rejected ListenBrainz token no longer throws away the listens and likes still waiting to be sent.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
         type: ChangelogEntryType.fix,
       ),
@@ -286,6 +294,10 @@ const List<ChangelogVersion> changelogs = [
         'If an update of the .tar.gz or install script version fails, the version you had opens again.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'The message about a failed update can now be closed.',
+        type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
         'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',

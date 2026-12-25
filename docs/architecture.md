@@ -808,9 +808,9 @@ On macOS every `FlutterSecureStorage` uses the login keychain (`macOsLoginKeycha
 Drift stores the credential-free URL; active configs merge user info back in memory
 for HTTP and media Basic authentication, including Android background sync. Loads
 scrub legacy URLs once; signed-out profiles are scrubbed without restoring secrets.
-Both sign-out modes delete both keys. A full wipe also clears the ListenBrainz
-secure token, username, token-valid flag and scrobbling enablement through the
-existing store and targeted settings writer; keep-data sign-out retains them.
+Both sign-out modes delete both keys, and both clear the ListenBrainz secure
+token, username, token-valid flag and scrobbling enablement through the existing
+store and targeted settings writer.
 The auth store logs credential deletion failures and never throws, so sign-out
 always completes; the ListenBrainz token clear throws into teardown warning
 reporting only when the overwrite also fails. When a delete fails (for example
@@ -1002,7 +1002,11 @@ request during a wipe joins the wipe.
 Its ordering is API cancellation → awaited sync stop → sign-out fence of every
 sync lease → download stop → playback/radio session reset → transient
 UI/mix/timer reset → pending mutation/work cleanup → optional server-data/file
-reset → authentication invalidation in `finally`. Every step runs through one
+reset → authentication invalidation in `finally`. Keep-data sign-out holds the
+unsent likes and ratings (`star_sync_queue`) and server plays for the next
+sign-in of the same account, which also releases actions put off by a rejected
+password; unsent ListenBrainz listens and likes go with the token. A different
+account can only enter through the server-data reset, which empties all queues. Every step runs through one
 `attempt` helper that bounds it with a timeout (5 s for API cancel, UI reset and
 notification; 10 s for Android-worker cancel, playback reset and the ListenBrainz
 token; 20 s for downloads; 30 s for the sync cancel, the fence, each database
@@ -3796,8 +3800,8 @@ limiting (HTTP 429 and `X-RateLimit` budgets), and service unavailability
 validation responses and transport failures). Settings and onboarding share
 localized reason-specific copy, including the HTTP status when available.
 An unavailable response never clears credentials or changes token validity;
-the existing scrobble retry queue retains listens for later dispatch within
-its normal retention window. Requests keep the documented
+the existing scrobble retry queue retains listens without an age limit
+(see "Integrations and scrobbling" in `docs/features/integrations.md`). Requests keep the documented
 [`/1/validate-token` and `/1/submit-listens` paths](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html)
 and explicitly follow up to five same-origin redirects, preserving authorization,
 method and POST data on 307/308; cross-origin and HTTPS downgrade redirects
