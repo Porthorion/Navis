@@ -654,6 +654,9 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Edits waiting at the back of the queue lane for a load to finish.
   final Set<int> _requeuedQueueEdits = <int>{};
+
+  /// Queue edits asked for and not yet applied.
+  int _openQueueEdits = 0;
   final _seekLane = NavisSupersedingLane();
   final _playbackLane = _SerializationLane();
   final PlaybackNavigationIntent _navigationIntent = PlaybackNavigationIntent();
@@ -2759,7 +2762,11 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> removeAt(int index) {
     cancelSeekPreview();
+    final rows = _askedRows;
     return _enqueueQueueEdit((_) async {
+      final row = _rowOfAsked(rows, index);
+      if (row == null) return;
+      index = row;
       final head = _deferredHead.length;
       if (_queueUnheld) {
         if (index < 0 ||
@@ -2795,7 +2802,12 @@ class NavisAudioHandler extends BaseAudioHandler
         'to': newIndex,
       },
     );
+    final rows = _askedRows;
     return _enqueueQueueEdit((token) async {
+      final moving = _rowOfAsked(rows, oldIndex);
+      if (moving == null) return;
+      oldIndex = moving;
+      newIndex = _gapOfAsked(rows, newIndex);
       final head = _deferredHead.length;
       final total = head + _queueItems.length + _deferredTail.length;
       if (total == 0 ||

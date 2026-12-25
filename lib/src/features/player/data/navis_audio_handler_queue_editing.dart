@@ -306,6 +306,40 @@ extension _NavisQueueEditing on NavisAudioHandler {
     _afterQueueEdit(context: context);
   }
 
+  /// The queue an edit asked for now counts its rows in. Null behind an open
+  /// edit.
+  /// ponytail: then its rows are taken as they are; carry them through the
+  /// open edits if several made while songs are left out must all hold.
+  List<String>? get _askedRows =>
+      _openQueueEdits == 0 ? _logicalQueueIds : null;
+
+  /// Where the song on [row] of [asked] is, now that loading may have left
+  /// songs out. Null when it is one of them.
+  int? _rowOfAsked(List<String>? asked, int row) {
+    final now = _logicalQueueIds;
+    if (asked == null ||
+        now.length >= asked.length ||
+        row < 0 ||
+        row >= asked.length) {
+      return row;
+    }
+    final id = asked[row];
+    var copies = asked.take(row).where((other) => other == id).length;
+    for (var i = 0; i < now.length; i++) {
+      if (now[i] == id && copies-- == 0) return i;
+    }
+    return null;
+  }
+
+  /// Like [_rowOfAsked], for the place before the song on [row].
+  int _gapOfAsked(List<String>? asked, int row) {
+    if (asked == null || _logicalQueueIds.length >= asked.length) return row;
+    for (var i = row; i < asked.length; i++) {
+      if (_rowOfAsked(asked, i) case final at?) return at;
+    }
+    return _logicalQueueIds.length;
+  }
+
   /// Runs a queue edit in order behind other queue work. An edit that finds
   /// a replacement still loading (its owner was superseded by a navigation
   /// queued after this edit) waits for that once, so it applies to the
@@ -316,6 +350,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     Future<void> Function(OperationToken token) edit,
   ) {
     final done = Completer<void>();
+    _openQueueEdits++;
     final sequence = ++_queueEditSequence;
     var waitedForLoad = false;
     Future<void> attempt() async {
@@ -369,7 +404,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
 
     unawaited(attempt());
-    return done.future;
+    return done.future.whenComplete(() => _openQueueEdits--);
   }
 
   /// Moves the materialised songs from [from] onward back to the front of

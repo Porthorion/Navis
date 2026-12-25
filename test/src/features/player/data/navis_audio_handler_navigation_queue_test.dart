@@ -11787,6 +11787,34 @@ void main() {
               songs(count)..removeWhere(['song-0', 'song-3'].contains),
               'song-4',
             ),
+            (
+              'removing row 7',
+              () => h.removeAt(7),
+              songs(count)..removeWhere(['song-7', 'song-3'].contains),
+              'song-4',
+            ),
+            (
+              'removing the song that cannot load',
+              () => h.removeAt(3),
+              songs(count)..remove('song-3'),
+              'song-4',
+            ),
+            (
+              'moving row 7 to row 5',
+              () => h.reorderQueue(7, 5),
+              songs(count)
+                ..removeWhere(['song-7', 'song-3'].contains)
+                ..insert(4, 'song-7'),
+              'song-4',
+            ),
+            (
+              'moving row 0 to the end',
+              () => h.reorderQueue(0, count),
+              songs(count)
+                ..removeWhere(['song-0', 'song-3'].contains)
+                ..add('song-0'),
+              'song-4',
+            ),
           ]) {
         test('$name while Play looks for a song of a restored queue of $count '
             'that can load', () async {
