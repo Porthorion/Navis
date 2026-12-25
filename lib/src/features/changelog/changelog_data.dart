@@ -308,6 +308,10 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.linux},
       ),
       ChangelogEntry(
+        'The message about a failed update can now be closed.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
