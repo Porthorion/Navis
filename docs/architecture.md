@@ -2277,8 +2277,10 @@ target-selection rules.
     Enter in the field opens the first hit and Down moves focus to the first
     result row (`_searchResultsFocusNode`). On desktop, Ctrl/Cmd+F
     while the field is on screen (the Settings list root or the two-pane index)
-    focuses it through `settingsSearchFocusRequestProvider`; the shell's
-    `openQuickSearch` command routes it, behind the usual page-command guards.
+    scrolls the list back to it (keeping the typed text) and focuses it through
+    `settingsSearchFocusRequestProvider`; the shell's `openQuickSearch` command
+    routes it, behind the usual page-command guards. Under Now Playing, quick
+    search or the queue overlay it stays quick search.
     `settings_search_guard_test.dart` mounts
     every page (exhaustive switches over `SettingsPage`, `AppearancePage` and
     `IntegrationsPage`) and finds interactive controls by their semantics

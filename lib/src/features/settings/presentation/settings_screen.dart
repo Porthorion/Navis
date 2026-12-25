@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/equalizer/data/eq_platform_support.dart';
@@ -78,7 +80,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
     ref.listen(
       settingsSearchFocusRequestProvider,
-      (previous, next) => _searchFocus.requestFocus(),
+      (previous, next) => unawaited(
+        _focusSearchField(_scrollController, _fieldKey, _searchFocus),
+      ),
     );
     final l10n = AppLocalizations.of(context)!;
     final adaptiveContext = resolveAdaptiveContextFor(context);
@@ -703,6 +707,25 @@ void _scrollToTop(BuildContext context, ScrollController controller) {
   }
 }
 
+/// Brings the search field into view and focuses it (Ctrl/Cmd+F). The list
+/// drops a field that is scrolled far away, so focus is asked for only once the
+/// field is built again; a request on a detached node would fire later. The
+/// list jumps: during an animated scroll another surface could cover the field
+/// before it takes focus.
+Future<void> _focusSearchField(
+  ScrollController controller,
+  GlobalKey fieldKey,
+  FocusNode focus,
+) async {
+  final field = fieldKey.currentContext;
+  // The portrait dock's field is outside the list, which then stays put.
+  if (field == null || Scrollable.maybeOf(field) != null) {
+    if (controller.hasClients) controller.jumpTo(0);
+    await WidgetsBinding.instance.endOfFrame;
+  }
+  if (fieldKey.currentContext != null) focus.requestFocus();
+}
+
 /// Settings beside its pages: the category index on the left and the open page
 /// on the right, while the window is wide enough ([settingsTwoPane]). Below
 /// that it returns [child] untouched, so pages push full screen as before.
@@ -909,7 +932,9 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
     });
     ref.listen(
       settingsSearchFocusRequestProvider,
-      (previous, next) => _searchFocus.requestFocus(),
+      (previous, next) => unawaited(
+        _focusSearchField(_scrollController, _fieldKey, _searchFocus),
+      ),
     );
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
