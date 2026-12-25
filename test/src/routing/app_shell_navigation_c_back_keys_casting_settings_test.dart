@@ -5886,6 +5886,26 @@ void main() {
       expect(quickSearch, findsOneWidget);
     });
 
+    for (final cover in <String>['Now Playing', 'quick search']) {
+      testWidgets('leaves the field alone under $cover', (tester) async {
+        final container = await pumpDesktop(tester, const Size(1280, 800));
+        container.read(appRouterProvider).go(AppRoutes.library);
+        await tester.pumpAndSettle();
+        if (cover == 'quick search') await ctrlF(tester);
+        container.read(appRouterProvider).go(AppRoutes.settings);
+        await tester.pumpAndSettle();
+        if (cover == 'Now Playing') {
+          container.read(playerOverlayStackProvider.notifier).expand();
+          await tester.pumpAndSettle();
+        }
+
+        await ctrlF(tester);
+
+        expect(fieldFocused(tester), isFalse);
+        expect(quickSearch, findsOneWidget);
+      });
+    }
+
     testWidgets('does nothing under a root route or a dialog', (tester) async {
       final container = await pumpDesktop(tester, const Size(1280, 800));
       container.read(appRouterProvider).go(AppRoutes.settings);

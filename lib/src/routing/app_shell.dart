@@ -2077,7 +2077,10 @@ class _AppShellState extends ConsumerState<AppShell>
         case DesktopCommandAction.openQuickSearch:
           // Settings has its own search: with its field on screen (the list
           // root, or the index beside an open page) the shortcut focuses it.
-          if (navigationShell.currentIndex == ShellBranch.settings.index &&
+          // Now Playing and an open quick search cover the field.
+          if (!expanded &&
+              !_showQuickSearchOverlay &&
+              navigationShell.currentIndex == ShellBranch.settings.index &&
               (GoRouter.of(context).state.uri.path == AppRoutes.settings ||
                   settingsTwoPane(
                     desktopShell: adaptiveContext.useDesktopShell,
