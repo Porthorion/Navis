@@ -884,6 +884,7 @@ if [[ "${BUILD_LINUX}" == "true" ]]; then
     if [[ -n "${FLATPAK_ID:-}" ]]; then
       /usr/bin/flatpak-spawn --host --env=NAVIS_FLUTTER_SDK="${NAVIS_FLUTTER_SDK}" \
         --env=NAVIS_DEB_MAINTAINER="${NAVIS_DEB_MAINTAINER}" \
+        --env=NAVIS_APP_ID_SUFFIX="${NAVIS_APP_ID_SUFFIX:-}" --env=NAVIS_APP_NAME="${NAVIS_APP_NAME:-}" \
         -- "${SCRIPT_DIR}/linux/build_in_container.sh" "${linux_args[@]}"
     else
       "${SCRIPT_DIR}/linux/build_in_container.sh" "${linux_args[@]}"
@@ -1124,6 +1125,8 @@ if [[ "${PUBLISH_FORGEJO}" == "true" ]]; then
   for i in "${!ASSET_FILES[@]}"; do
     asset_file="${ASSET_FILES[$i]}"
     asset_name="${ASSET_NAMES[$i]}"
+    # 1.4.x finds it here by name, and its updater deletes the user's files.
+    [[ "${asset_name}" != *-linux.tar.gz ]] || continue
     echo "==> Uploading ${asset_name} to Forgejo..."
     curl -sf -X POST \
       "${FORGEJO_URL}/api/v1/repos/${FORGEJO_REPO}/releases/${RELEASE_ID}/assets?name=${asset_name}" \

@@ -153,6 +153,7 @@ void main() {
       addTearDown(database.close);
       final api = _Api();
       var removed = false;
+      when(api.getPlaylists).thenAnswer((_) async => []);
       when(() => api.getPlaylist('occurrences')).thenAnswer(
         (_) async => Playlist(
           id: 'occurrences',
@@ -207,6 +208,7 @@ void main() {
           songIds: ['middle', 'duplicate', 'duplicate'],
         ),
       ).thenAnswer((_) async {});
+      when(api.getPlaylists).thenAnswer((_) async => []);
       when(() => api.getPlaylist('occurrences')).thenAnswer(
         (_) async => const Playlist(
           id: 'occurrences',

@@ -26,3 +26,21 @@ final serverMixSeedAvailableProvider = FutureProvider.autoDispose
 bool serverMixSeedAvailable(WidgetRef ref, String seedSongId) =>
     ref.watch(serverMixSeedAvailableProvider(seedSongId)).asData?.value ??
     isServerAddressableSongId(seedSongId);
+
+/// The same answer for code outside a widget.
+Future<bool> readServerMixSeedAvailable(
+  ProviderContainer container,
+  String seedSongId,
+) async {
+  final subscription = container.listen(
+    serverMixSeedAvailableProvider(seedSongId).future,
+    (_, _) {},
+  );
+  try {
+    return await subscription.read();
+  } on Object {
+    return false;
+  } finally {
+    subscription.close();
+  }
+}

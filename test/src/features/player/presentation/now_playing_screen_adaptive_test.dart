@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart'
+    show InnerDragClaim, PlayerSheetInnerDrag;
 import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -22,8 +24,6 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
-import 'package:navis/src/features/casting/presentation/cast_availability.dart';
-import 'package:navis/src/features/casting/presentation/cast_playing_pill.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -37,10 +37,12 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
+import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
@@ -67,6 +69,7 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -118,7 +121,7 @@ class _SpyInstantMixNotifier extends InstantMixNotifier {
   final activations = <String>[];
 
   @override
-  Future<void> activate(String seedSongId) async {
+  Future<void> activate(String seedSongId, {bool automatic = false}) async {
     activations.add(seedSongId);
   }
 }
@@ -184,6 +187,7 @@ Future<void> _pumpNowPlaying(
   VoidCallback? onShowQueue,
   double? screenWidth,
   BackInterceptorSetter? onBackInterceptorChanged,
+  PlayerSheetInnerDrag? innerDrag,
 }) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -217,6 +221,7 @@ Future<void> _pumpNowPlaying(
                 onCollapse: onCollapse,
                 onShowQueue: onShowQueue,
                 onBackInterceptorChanged: onBackInterceptorChanged,
+                innerDrag: innerDrag,
               ),
             ),
           ),
@@ -1770,10 +1775,12 @@ void main() {
         find.ancestor(of: indicatorFinder, matching: find.byType(FilledButton)),
         findsOneWidget,
       );
-      final colors = Theme.of(tester.element(indicatorFinder)).colorScheme;
-      expect(indicator.color, colors.onPrimary);
+      final context = tester.element(indicatorFinder);
+      final colors = Theme.of(context).colorScheme;
+      final style = NavisColorStyleData.of(context);
+      expect(indicator.color, style.onPlayButtonFill(colors));
       expect(
-        _contrastRatio(indicator.color!, colors.primary),
+        _contrastRatio(indicator.color!, style.playButtonFill(colors)),
         greaterThanOrEqualTo(3),
       );
       await tester.pump(const Duration(milliseconds: 300));
@@ -2024,6 +2031,86 @@ void main() {
         skip: !sqliteAvailable,
       );
     }
+
+  group('Modern radio title block (#1320)', () {
+    const station =
+        'Coastline Community Radio 101.3 FM - Eclectic Mix, '
+        'Commercial-Free from the Pacific Northwest';
+    Future<void> pumpRadio(
+      WidgetTester tester,
+      RadioStationMetadata meta,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final container = _createContainer();
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          _songPlayback.copyWith(radioStation: meta);
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateNowPlayingLayout('coverFirst');
+      await _pumpNowPlaying(
+        tester,
+        container,
+        platform: TargetPlatform.android,
+      );
+      expect(tester.takeException(), isNull);
+    }
+
+    Finder byType(String name) =>
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == name);
+
+    testWidgets('a long station title wraps to two lines, 20 dp above the '
+        'transport', (tester) async {
+      await pumpRadio(
+        tester,
+        const RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: station,
+          streamUrl: 'https://example.com/radio',
+        ),
+      );
+      final title = tester.getRect(find.text(station));
+      // Two strut lines of 20 sp * 28/22; a one-line title would be half.
+      expect(title.height, closeTo(2 * 20 * 28 / 22, 1.5));
+      final block = tester.getRect(byType('_TrackInfo'));
+      final transport = tester.getRect(byType('_TransportControls'));
+      expect(transport.top - block.bottom, 20);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('no ICY metadata: the station name shows once, then LIVE', (
+      tester,
+    ) async {
+      await pumpRadio(
+        tester,
+        const RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Fixture FM',
+          streamUrl: 'https://example.com/radio',
+        ),
+      );
+      expect(find.text('Fixture FM'), findsOneWidget);
+      expect(find.text('LIVE'), findsOneWidget);
+      final block = tester.getRect(byType('_TrackInfo'));
+      final transport = tester.getRect(byType('_TransportControls'));
+      expect(transport.top - block.bottom, 20);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('ICY title without artist keeps the station as the artist', (
+      tester,
+    ) async {
+      await pumpRadio(
+        tester,
+        const RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Fixture FM',
+          streamUrl: 'https://example.com/radio',
+          nowPlayingTitle: 'Some Show',
+        ),
+      );
+      expect(find.text('Some Show'), findsOneWidget);
+      expect(find.text('Fixture FM'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+  });
 
   group('mobile settings sheet Sound section', () {
     Future<ProviderContainer> openSheet(
@@ -3392,12 +3479,25 @@ void main() {
       VoidCallback? onCollapse,
       bool casting = false,
       double bottomPadding = 0,
+      double topPadding = 0,
+      bool fullCover = false,
+      String cardEffect = 'shadow',
+      bool pushDown = false,
+      Brightness brightness = Brightness.light,
+      ThemeData? theme,
+      bool withCoverArt = false,
       List<Override> extra = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
-      if (bottomPadding > 0) {
-        tester.view.viewPadding = FakeViewPadding(bottom: bottomPadding);
-        tester.view.padding = FakeViewPadding(bottom: bottomPadding);
+      if (bottomPadding > 0 || topPadding > 0) {
+        tester.view.viewPadding = FakeViewPadding(
+          bottom: bottomPadding,
+          top: topPadding,
+        );
+        tester.view.padding = FakeViewPadding(
+          bottom: bottomPadding,
+          top: topPadding,
+        );
         addTearDown(tester.view.resetViewPadding);
         addTearDown(tester.view.resetPadding);
       }
@@ -3425,7 +3525,11 @@ void main() {
         overrides: <Override>[
           currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
           songByIdProvider.overrideWith(
-            (ref, id) => Stream<SongsTableData?>.value(song),
+            (ref, id) => Stream<SongsTableData?>.value(
+              withCoverArt
+                  ? song.copyWith(coverArt: const Value('cover-1'))
+                  : song,
+            ),
           ),
           playbackPositionProvider.overrideWith(
             (ref) => Stream<Duration>.value(_songPlayback.position),
@@ -3443,6 +3547,10 @@ void main() {
           .read(navisDatabaseProvider)
           .appSettingsDao
           .updateNowPlayingLayout(layout);
+      final settingsDao = container.read(navisDatabaseProvider).appSettingsDao;
+      await settingsDao.updateNowPlayingFullCover(enabled: fullCover);
+      await settingsDao.updateNowPlayingCardEffect(cardEffect);
+      await settingsDao.updateNowPlayingPushStatusBar(enabled: pushDown);
       await _pumpNowPlaying(
         tester,
         container,
@@ -3454,6 +3562,8 @@ void main() {
         textDirection: direction,
         onShowQueue: onShowQueue,
         onCollapse: onCollapse ?? _noopCollapse,
+        brightness: brightness,
+        theme: theme,
       );
       expect(tester.takeException(), isNull);
       return container;
@@ -3757,12 +3867,9 @@ void main() {
           ('coverFirst', Size(390, 844), 1.0, true),
           ('classic', Size(390, 844), 2.0, false),
           ('upNext', Size(390, 844), 2.0, false),
-          ('justTheMusic', Size(390, 844), 2.0, false),
           ('classic', Size(390, 844), 1.0, false),
           ('classic', Size(320, 568), 1.0, false),
           ('upNext', Size(390, 844), 1.0, false),
-          ('justTheMusic', Size(390, 844), 1.0, false),
-          ('justTheMusic', Size(320, 568), 1.0, false),
         ]) {
       testWidgets('LY1 $layout ${size.width.toInt()}x${size.height.toInt()} '
           'x$scale${plain ? ' plain' : ''}: lyrics end 12 dp above the title '
@@ -3813,13 +3920,10 @@ void main() {
       ('coverFirst', Size(390, 844)),
       ('classic', Size(390, 844)),
       ('upNext', Size(390, 844)),
-      ('justTheMusic', Size(390, 844)),
       ('classic', Size(834, 1194)),
       ('upNext', Size(834, 1194)),
-      ('justTheMusic', Size(834, 1194)),
       ('classic', Size(1280, 800)),
       ('upNext', Size(1280, 800)),
-      ('justTheMusic', Size(1280, 800)),
     ]) {
       testWidgets('LY1 $layout ${size.width.toInt()}x${size.height.toInt()}: '
           'the lyrics carry the shared alpha mask', (tester) async {
@@ -4003,6 +4107,14 @@ void main() {
       bool wide = false,
       bool cast = false,
       bool casting = false,
+      bool fullCover = false,
+      String cardEffect = 'shadow',
+      bool pushDown = false,
+      double topPadding = 0,
+      Brightness brightness = Brightness.light,
+      ThemeData? theme,
+      bool withCoverArt = false,
+      List<Override> extra = const <Override>[],
     }) async {
       await pump(
         tester,
@@ -4011,6 +4123,14 @@ void main() {
         wide: wide,
         cast: cast,
         casting: casting,
+        fullCover: fullCover,
+        cardEffect: cardEffect,
+        pushDown: pushDown,
+        topPadding: topPadding,
+        brightness: brightness,
+        theme: theme,
+        withCoverArt: withCoverArt,
+        extra: extra,
       );
       await expectLater(
         find.byType(NowPlayingScreen),
@@ -4065,6 +4185,431 @@ void main() {
         cast: true,
       );
     }, skip: !sqliteAvailable);
+
+    group('#1380 Full Cover and Push Status Bar Down', () {
+      final card = byKey('nowPlayingFullCoverCard');
+      final strip = byKey('nowPlayingStatusStrip');
+      final content = byKey('nowPlayingCoverFirstContent');
+      Future<void> toggle(
+        WidgetTester tester,
+        ProviderContainer container, {
+        bool? fullCover,
+        bool? pushDown,
+      }) async {
+        final dao = container.read(navisDatabaseProvider).appSettingsDao;
+        if (fullCover != null) {
+          await dao.updateNowPlayingFullCover(enabled: fullCover);
+        }
+        if (pushDown != null) {
+          await dao.updateNowPlayingPushStatusBar(enabled: pushDown);
+        }
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      // A sampled cover, so the Glow and the strip have a colour to take.
+      final sampled = <Override>[
+        coverArtImageSourceProvider.overrideWith((ref, key) async => null),
+        coverArtCacheManagerProvider.overrideWithValue(
+          FailingCoverCacheManager(),
+        ),
+        backgroundCoverColourFieldProvider.overrideWith(
+          (ref, key) async => CoverColourField(const <Color>[
+            Color(0xFFC03030),
+            Color(0xFFC03030),
+            Color(0xFFC03030),
+            Color(0xFF803030),
+            Color(0xFF803030),
+            Color(0xFF803030),
+            Color(0xFF401818),
+            Color(0xFF401818),
+            Color(0xFF401818),
+          ]),
+        ),
+      ];
+
+      // The rects Full Cover and the push-down must leave exactly as today.
+      List<Rect> controlRects(WidgetTester tester) => <Rect>[
+        // Vertical extent only: a long title scrolls sideways at 320 wide.
+        Rect.fromLTRB(
+          0,
+          tester.getRect(find.text('Midnight Drive').first).top,
+          0,
+          tester.getRect(find.text('Midnight Drive').first).bottom,
+        ),
+        tester.getRect(find.byTooltip('Pause')),
+        for (final k in actionKeys) tester.getRect(byKey(k)),
+      ];
+
+      for (final size in const <Size>[Size(390, 844), Size(320, 568)]) {
+        testWidgets(
+          '${size.width.toInt()}x${size.height.toInt()}: the card replaces '
+          'the banner, the controls do not move',
+          (tester) async {
+            final container = await pump(tester, size, topPadding: 24);
+            await toggle(tester, container); // let the entrance settle
+            await toggle(tester, container);
+            final before = controlRects(tester);
+            final bannerBand = tester.getRect(band);
+            expect(card, findsNothing);
+            await toggle(tester, container, fullCover: true);
+            expect(card, findsOneWidget);
+            expect(controlRects(tester), before);
+            expect(tester.getRect(band), bannerBand);
+            final cardRect = tester.getRect(card);
+            expect(cardRect.width, cardRect.height);
+            expect(
+              cardRect.left,
+              closeTo((size.width - cardRect.width) / 2, 0.5),
+            );
+            expect(cardRect.width, lessThanOrEqualTo(size.width - 32 + 0.5));
+            expect(cardRect.top, greaterThanOrEqualTo(24 + 28 + 24 - 0.5));
+            expect(
+              cardRect.bottom,
+              lessThanOrEqualTo(before.first.top - 24 + 0.5),
+            );
+            expect(
+              find.descendant(of: band, matching: find.byType(ShaderMask)),
+              findsNothing,
+            );
+            expect(tester.takeException(), isNull);
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+
+      testWidgets('the card is 358 dp on 390x844', (tester) async {
+        await pump(tester, const Size(390, 844), fullCover: true);
+        expect(tester.getSize(card).width, closeTo(358, 0.5));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('a very short phone falls back to the banner', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(320, 420),
+          topPadding: 24,
+          fullCover: true,
+        );
+        expect(card, findsNothing);
+        expect(band, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow draws the card too', (tester) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+        );
+        expect(card, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Full Cover off: no card on a tablet side form either', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(1280, 800),
+          wide: true,
+          cast: true,
+          fullCover: true,
+        );
+        expect(card, findsNothing);
+      }, skip: !sqliteAvailable);
+
+      for (final fullCover in const <bool>[false, true]) {
+        testWidgets(
+          'push-down (full cover $fullCover): the content starts at the '
+          'status bar inset, the controls do not move',
+          (tester) async {
+            const inset = 47.0;
+            final container = await pump(
+              tester,
+              const Size(390, 844),
+              topPadding: inset,
+              fullCover: fullCover,
+            );
+            final before = controlRects(tester);
+            expect(strip, findsNothing);
+            await toggle(tester, container, pushDown: true);
+            expect(tester.getRect(strip).top, 0);
+            expect(tester.getRect(strip).height, inset);
+            expect(tester.getRect(content).top, inset);
+            expect(tester.getRect(content).bottom, tester.getRect(band).bottom);
+            expect(controlRects(tester), before);
+            if (fullCover) {
+              expect(
+                tester.getRect(card).top,
+                greaterThanOrEqualTo(inset + 28 + 24 - 0.5),
+              );
+            }
+            expect(tester.takeException(), isNull);
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+
+      testWidgets('push-down needs no strip without a status bar inset', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844), pushDown: true);
+        expect(strip, findsNothing);
+      }, skip: !sqliteAvailable);
+
+      BoxDecoration cardDecoration(WidgetTester tester) =>
+          tester.widget<DecoratedBox>(card).decoration as BoxDecoration;
+
+      testWidgets('Shadow draws a black drop shadow behind the card', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final shadow = cardDecoration(tester).boxShadow!.single;
+        expect(shadow.color, const Color(0x59000000));
+        expect(shadow.blurRadius, 24);
+        expect(shadow.offset, const Offset(0, 8));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow draws a halo in the cover colour, not the shadow', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final glow = cardDecoration(tester).boxShadow!.single;
+        expect(glow.color, isNot(const Color(0x59000000)));
+        // The cover's reddish average, not black, at the glow's own alpha.
+        expect(glow.color.r, greaterThan(glow.color.b));
+        expect(glow.color.a, lessThan(0.56));
+        expect(glow.color.a, greaterThan(0.14));
+        expect(glow.blurRadius, inInclusiveRange(0, 32));
+        expect(glow.offset, Offset.zero);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('Glow without a sampled colour falls back to the Shadow', (
+        tester,
+      ) async {
+        // No cover art, so no colour field to take a glow from.
+        await pump(
+          tester,
+          const Size(390, 844),
+          fullCover: true,
+          cardEffect: 'glow',
+        );
+        final shadows = cardDecoration(tester).boxShadow!;
+        expect(shadows, hasLength(1));
+        expect(shadows.single.color, const Color(0x59000000));
+        expect(shadows.single.blurRadius, 24);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('the status strip is the cover top row darkened 60 percent', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        final colour = tester
+            .widget<ColoredBox>(
+              find
+                  .descendant(of: strip, matching: find.byType(ColoredBox))
+                  .first,
+            )
+            .color;
+        // The top row of the sampled field is 0xC03030; 40 percent of it.
+        expect(colour.r, closeTo(0xC0 / 255 * 0.4, 0.01));
+        expect(colour.g, closeTo(0x30 / 255 * 0.4, 0.01));
+        expect(colour.b, closeTo(0x30 / 255 * 0.4, 0.01));
+      }, skip: !sqliteAvailable);
+
+      testWidgets('the status bar icons follow the strip, not the theme', (
+        tester,
+      ) async {
+        AnnotatedRegion<SystemUiOverlayStyle> region() =>
+            tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+              find.descendant(
+                of: strip,
+                matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+              ),
+            );
+        // Light theme, dark strip: light icons (the app-wide style says dark).
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+          withCoverArt: true,
+          extra: sampled,
+        );
+        expect(region().value.statusBarIconBrightness, Brightness.light);
+        expect(region().value.statusBarBrightness, Brightness.dark);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('an unsampled strip is the theme surface, dark icons', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          topPadding: 47,
+          pushDown: true,
+        );
+        final style = tester
+            .widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+              find.descendant(
+                of: strip,
+                matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+              ),
+            )
+            .value;
+        expect(style.statusBarIconBrightness, Brightness.dark);
+        expect(style.statusBarBrightness, Brightness.light);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('radio: the card sits below the 56 dp top row', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          playback: radio,
+          cast: true,
+          topPadding: 24,
+          fullCover: true,
+        );
+        expect(card, findsOneWidget);
+        final rect = tester.getRect(card);
+        expect(rect.width, rect.height);
+        expect(rect.top, greaterThanOrEqualTo(24 + 56 + 24 - 0.5));
+        expect(
+          rect.bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.text('Night Drive FM').first).top - 24 + 0.5,
+          ),
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover oled', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_full_cover_oled',
+          const Size(390, 844),
+          fullCover: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+          // The OLED colours only: the app theme's fonts would depend on what
+          // an earlier test loaded.
+          theme: ThemeData(
+            brightness: Brightness.dark,
+            colorScheme: buildOledTheme(const Color(0xFF6750A4)).colorScheme,
+          ),
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover', (tester) async {
+        // Draw the real blurred shadow, not the harness's solid stand-in.
+        debugDisableShadows = false;
+        try {
+          await coverFirstGolden(
+            tester,
+            'now_playing_cover_first_phone_390x844_full_cover',
+            const Size(390, 844),
+            fullCover: true,
+            topPadding: 47,
+          );
+        } finally {
+          debugDisableShadows = true;
+        }
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover glow', (tester) async {
+        // Draw the real blurred shadow, not the harness's solid stand-in.
+        debugDisableShadows = false;
+        try {
+          await coverFirstGolden(
+            tester,
+            'now_playing_cover_first_phone_390x844_full_cover_glow',
+            const Size(390, 844),
+            fullCover: true,
+            cardEffect: 'glow',
+            topPadding: 47,
+            withCoverArt: true,
+            extra: sampled,
+          );
+        } finally {
+          debugDisableShadows = true;
+        }
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 push down', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_push_down',
+          const Size(390, 844),
+          pushDown: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover push down', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_full_cover_push_down',
+          const Size(390, 844),
+          fullCover: true,
+          pushDown: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden phone 390x844 full cover dark', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_phone_390x844_full_cover_dark',
+          const Size(390, 844),
+          fullCover: true,
+          topPadding: 47,
+          withCoverArt: true,
+          extra: sampled,
+          brightness: Brightness.dark,
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('golden tablet 834x1100 full cover', (tester) async {
+        await coverFirstGolden(
+          tester,
+          'now_playing_cover_first_834x1100_full_cover',
+          const Size(834, 1100),
+          wide: true,
+          cast: true,
+          fullCover: true,
+        );
+      }, skip: !sqliteAvailable);
+    });
   });
 
   group('N2c Up Next', () {
@@ -4139,7 +4684,6 @@ void main() {
     Finder row(int i) => byKey('nowPlayingUpNextRow-$i');
     final header = find.text('Up Next');
     final queueButton = byKey('nowPlayingUpNextQueueButton');
-    final castAction = byKey('nowPlayingCastAction');
     final play = find.descendant(
       of: find.byTooltip('Pause'),
       matching: find.byType(FilledButton),
@@ -4161,6 +4705,7 @@ void main() {
       Brightness brightness = Brightness.light,
       TextDirection? direction,
       ({String title, String artist})? playing,
+      PlayerSheetInnerDrag? innerDrag,
     }) async {
       // A second pump in one test unmounts the first tree; let Riverpod's
       // dispose timer fire before the test ends.
@@ -4229,6 +4774,7 @@ void main() {
         reduceMotion: reduceMotion,
         brightness: brightness,
         textDirection: direction,
+        innerDrag: innerDrag,
       );
       expect(tester.takeException(), isNull);
       return (container: container, spy: spy);
@@ -4544,29 +5090,6 @@ void main() {
         );
       }, skip: !sqliteAvailable);
 
-      testWidgets('(JTM) Just the Music on a touch tablet is unchanged: cast '
-          'stays in the row, no inline volume, no top-bar cast', (
-        tester,
-      ) async {
-        await pump(
-          tester,
-          const Size(1280, 800),
-          wide: true,
-          layout: 'justTheMusic',
-          cast: true,
-        );
-        expect(tester.takeException(), isNull);
-        expect(
-          find.descendant(
-            of: find.byType(NowPlayingActionRow),
-            matching: find.byType(CastButton),
-          ),
-          findsOneWidget,
-        );
-        expect(castAction, findsNothing);
-        expect(byKey('desktopMiniPlayerVolumeSlider'), findsNothing);
-      }, skip: !sqliteAvailable);
-
       testWidgets('951x669 foldable side form: no overflow, the controls '
           'keep their Classic size', (tester) async {
         await pump(
@@ -4819,11 +5342,7 @@ void main() {
         return bottom;
       }
 
-      for (final layout in const <String>[
-        'classic',
-        'coverFirst',
-        'justTheMusic',
-      ]) {
+      for (final layout in const <String>['classic', 'coverFirst']) {
         for (final (size, scale, casting, external)
             in <(Size, double, bool, bool)>[
               (const Size(390, 844), 1, false, false),
@@ -4876,17 +5395,8 @@ void main() {
 
       // A body too short to pay the panel (split screen): the sheet overlays
       // the remainder, never a RenderFlex overflow.
-      for (final layout in const <String>[
-        'classic',
-        'coverFirst',
-        'justTheMusic',
-      ]) {
-        // ponytail: Just the Music at 320 dp overflows at rest, before any peek
-        // (its controls column alone is taller); not E's to fix.
-        for (final size in <Size>[
-          const Size(390, 380),
-          if (layout != 'justTheMusic') const Size(390, 320),
-        ]) {
+      for (final layout in const <String>['classic', 'coverFirst']) {
+        for (final size in <Size>[const Size(390, 380), const Size(390, 320)]) {
           testWidgets('$layout ${size.width.toInt()}x${size.height.toInt()}: '
               'a body too short for the peek overflows nothing', (
             tester,
@@ -4964,10 +5474,9 @@ void main() {
       }, skip: !sqliteAvailable);
     });
 
-    // QP1 P2b-2: Cover First and Just the Music host it the same way.
+    // QP1 P2b-2: Cover First hosts it the same way.
     for (final (layout, file) in const <(String, String)>[
       ('coverFirst', 'now_playing_cover_first_phone_390x844_peek'),
-      ('justTheMusic', 'now_playing_just_the_music_phone_390x844_peek'),
     ]) {
       testWidgets('golden $file', (tester) async {
         await pump(tester, const Size(390, 844), layout: layout);
@@ -5109,8 +5618,71 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    // #1321: Classic pulls the queue sheet up exactly like Cover First (one
+    // sheet, one claim rule): an upward drag from the title, info or controls
+    // is the sheet's, the seek bar's own press stays the player's.
+    group('#1321 upward drag opens the queue on Classic and Cover First', () {
+      for (final layout in const <String>['classic', 'coverFirst']) {
+        testWidgets('$layout: a drag from the title or the transport is '
+            'claimed upward, the seek bar and the top are not', (tester) async {
+          final relay = PlayerSheetInnerDrag();
+          await pump(
+            tester,
+            const Size(390, 844),
+            layout: layout,
+            innerDrag: relay,
+          );
+          Offset at(Finder f) => tester.getCenter(f);
+          expect(
+            relay.probe!(at(byKey('nowPlayingTrackInfoSwitcher'))),
+            InnerDragClaim.upward,
+            reason: 'title',
+          );
+          expect(relay.probe!(at(play)), InnerDragClaim.upward);
+          expect(
+            relay.probe!(at(find.byType(NowPlayingSeekBar))),
+            InnerDragClaim.none,
+            reason: 'seek bar',
+          );
+          expect(
+            relay.probe!(const Offset(195, 30)),
+            InnerDragClaim.none,
+            reason: 'the top bar band',
+          );
+        }, skip: !sqliteAvailable);
+
+        // Starts on the title and the info row: the parts Classic did not claim
+        // before #1321 (it claimed only the transport and the action row).
+        for (final start in <String>[
+          'nowPlayingTrackInfoSwitcher',
+          // Cover First has no info row.
+          if (layout == 'classic') 'nowPlayingInfoSwitcher',
+        ]) {
+          testWidgets('$layout: an upward fling from $start opens the queue', (
+            tester,
+          ) async {
+            final relay = PlayerSheetInnerDrag();
+            final p = await pump(
+              tester,
+              const Size(390, 844),
+              layout: layout,
+              innerDrag: relay,
+            );
+            final from = tester.getCenter(byKey(start));
+            expect(relay.probe!(from), InnerDragClaim.upward);
+            relay.begin!();
+            relay.update!(-60);
+            await tester.pump();
+            relay.end!(-2500);
+            await settleSheet(tester);
+            expect(p.container.read(queueOverlayVisibleProvider), isTrue);
+          }, skip: !sqliteAvailable);
+        }
+      }
+    });
+
     // QU1 P2: at full the sheet owns the screen's top edge. The top bar (a
-    // second handle and the cast pill) leaves hit testing, semantics and focus,
+    // second handle) leaves hit testing, semantics and focus,
     // the sheet's own pill takes the band, and content clears the status bar.
     group('QU1 P2 full owns the top edge', () {
       const statusBar = 24.0;
@@ -5180,12 +5752,7 @@ void main() {
         return p.container;
       }
 
-      for (final layout in const <String>[
-        'classic',
-        'upNext',
-        'justTheMusic',
-        'coverFirst',
-      ]) {
+      for (final layout in const <String>['classic', 'upNext', 'coverFirst']) {
         testWidgets('$layout: the top bar is live at rest and gone at full', (
           tester,
         ) async {
@@ -5294,28 +5861,6 @@ void main() {
           );
         }, skip: !sqliteAvailable);
       }
-
-      testWidgets('Classic casting: the cast pill goes with the top bar', (
-        tester,
-      ) async {
-        final p = await pump(
-          tester,
-          const Size(390, 844),
-          layout: 'classic',
-          cast: true,
-          casting: true,
-        );
-        expect(
-          find.byType(CastPlayingPill).hitTestable(),
-          findsOneWidget,
-          reason: 'live at rest',
-        );
-        final stack = p.container.read(playerOverlayStackProvider.notifier);
-        stack.expand();
-        stack.showQueue();
-        await tester.pumpAndSettle();
-        expect(find.byType(CastPlayingPill).hitTestable(), findsNothing);
-      }, skip: !sqliteAvailable);
     });
 
     testWidgets('golden tablet 1280x800', (tester) async {
@@ -5371,851 +5916,6 @@ void main() {
     }
   });
 
-  // N2d: Just the Music (D2 = dispatch, bodies, surface and long-press; D3 =
-  // the settings-sheet quick row). Own pump because the N2b/N2c
-  // ones are local to their groups; the file-level helpers are reused.
-  group('N2d Just the Music', () {
-    const item = MediaItem(
-      id: 'song-1',
-      title: 'Midnight Drive',
-      artist: 'The Night Owls',
-      album: 'City Lights',
-    );
-    const song = SongsTableData(
-      id: 'song-1',
-      title: 'Midnight Drive',
-      artistName: 'The Night Owls',
-      albumName: 'City Lights',
-      suffix: 'flac',
-      bitRate: 900,
-      duration: 210,
-      isProvisional: false,
-      isExternal: false,
-    );
-    final radio = _songPlayback.copyWith(
-      radioStation: const RadioStationMetadata(
-        stationId: 'radio-1',
-        stationName: 'Night Drive FM',
-        streamUrl: 'https://example.com/radio',
-      ),
-    );
-    Finder byKey(String key) => find.byKey(ValueKey<String>(key));
-    // Bounded pumps: a long title scrolls forever (#569), so no pumpAndSettle.
-    Future<void> settle(WidgetTester tester) async {
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
-
-    final castAction = byKey('nowPlayingCastAction');
-    final row = find.byType(NowPlayingActionRow);
-    final rowCast = find.descendant(of: row, matching: find.byType(CastButton));
-    final rowEq = find.descendant(
-      of: row,
-      matching: byKey('nowPlayingEqualizerButton'),
-    );
-
-    FakeCastController livingRoom() {
-      final fake = FakeCastController();
-      addTearDown(fake.dispose);
-      fake.forceSession(
-        CastSessionState(
-          status: CastStatus.casting,
-          device: CastDevice(
-            id: 'lr',
-            name: 'Living Room',
-            kind: CastDeviceKind.upnp,
-            lastSeen: DateTime(2026),
-          ),
-          capabilities: const CastCapabilities(seek: true, volume: true),
-          volume: 0.4,
-          volumeStep: 5,
-          streamMode: CastStreamMode.proxy,
-          queueOnReceiver: false,
-        ),
-      );
-      return fake;
-    }
-
-    Future<ProviderContainer> pump(
-      WidgetTester tester,
-      Size size, {
-      String layout = 'justTheMusic',
-      PlaybackSnapshot? playback,
-      bool wide = false,
-      bool compactWideLandscape = false,
-      bool desktop = false,
-      bool cast = true,
-      bool casting = false,
-      bool eqSupported = true,
-      TextScaler? textScaler,
-      VoidCallback? onShowQueue,
-      List<Override> overrides = const <Override>[],
-      AppNoticeController? notices,
-      bool legacyMix = false,
-    }) async {
-      setAdaptiveTestViewport(tester, size);
-      final fake = casting ? livingRoom() : FakeCastController();
-      if (!casting) addTearDown(fake.dispose);
-      final container = _createContainer(
-        overrides: <Override>[
-          currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
-          songByIdProvider.overrideWith(
-            (ref, id) => Stream<SongsTableData?>.value(song),
-          ),
-          playbackPositionProvider.overrideWith(
-            (ref) => Stream<Duration>.value(_songPlayback.position),
-          ),
-          eqCapabilitiesProvider.overrideWithValue(
-            eqSupported ? EqCapabilities.available : EqCapabilities.unavailable,
-          ),
-          equalizerProvider.overrideWith(FakeEqController.new),
-          castingEnabledProvider.overrideWithValue(cast),
-          castControllerProvider.overrideWithValue(fake),
-          if (legacyMix) ...<Override>[
-            preferredMixModeProvider.overrideWithValue(
-              PreferredMixMode.legacyInstantMix,
-            ),
-          ],
-          ...overrides,
-        ],
-      );
-      container.read(nowPlayingTestPlaybackProvider.notifier).state =
-          playback ?? _songPlayback;
-      await container
-          .read(navisDatabaseProvider)
-          .appSettingsDao
-          .updateNowPlayingLayout(layout);
-      if (legacyMix) {
-        await tester.runAsync(
-          () => container
-              .read(settingsRepositoryProvider)
-              .setPreferredMixMode(PreferredMixMode.legacyInstantMix),
-        );
-      }
-      await _pumpNowPlaying(
-        tester,
-        container,
-        wideEmbeddedMode: wide,
-        compactWideLandscapeMode: compactWideLandscape,
-        desktopRuntime: desktop,
-        platform: desktop ? TargetPlatform.linux : TargetPlatform.android,
-        textScaler: textScaler,
-        onShowQueue: onShowQueue,
-        notices: notices,
-      );
-      expect(tester.takeException(), isNull);
-      return container;
-    }
-
-    final transportPlay = find.descendant(
-      of: find.byType(NowPlayingTransport),
-      matching: find.byType(FilledButton),
-    );
-    final cover = find.byWidgetPredicate(
-      (w) => w is CoverArtImage && w.shape == ArtworkShapeRole.nowPlaying,
-    );
-
-    /// What Classic can never satisfy (R1 #2): no chip, no top-bar cast, a
-    /// big Play, Previous and Next equal. `scaled` is the FittedBox case: only
-    /// relative sizes are asserted.
-    void expectQuiet(
-      WidgetTester tester, {
-      required bool tablet,
-      bool scaled = false,
-    }) {
-      expect(find.byType(NowPlayingInfoChip), findsNothing);
-      expect(castAction, findsNothing);
-      final play = tester.getSize(transportPlay);
-      final prev = tester.getSize(find.byTooltip('Previous'));
-      final next = tester.getSize(find.byTooltip('Next'));
-      expect(prev, next);
-      if (scaled) {
-        expect(play.width, greaterThan(prev.width));
-      } else {
-        expect(play.width, greaterThanOrEqualTo(tablet ? 96 : 88));
-        expect(play.height, play.width);
-      }
-    }
-
-    void expectOnScreen(WidgetTester tester, Size size, Finder f) {
-      final r = tester.getRect(f);
-      expect(r.left, greaterThanOrEqualTo(0));
-      expect(r.right, lessThanOrEqualTo(size.width));
-      expect(r.bottom, lessThanOrEqualTo(size.height));
-    }
-
-    group('D2 body', () {
-      testWidgets('(a) phone 390x844: cover, title alone and centred, seek, '
-          'big transport, quiet row with Like, nothing else', (tester) async {
-        await pump(tester, const Size(390, 844));
-        expectQuiet(tester, tablet: false);
-        for (final f in <Finder>[
-          cover,
-          find.text('Midnight Drive'),
-          byKey('nowPlayingLikeAction'),
-          byKey('nowPlayingSeekSlider'),
-          find.byTooltip('Pause'),
-          find.byTooltip('Previous'),
-          find.byTooltip('Next'),
-          byKey('nowPlayingQueueAction'),
-          byKey('nowPlayingLyricsAction'),
-          byKey('nowPlayingSettingsAction'),
-        ]) {
-          expect(f.hitTestable(), findsOneWidget);
-        }
-        // NP-o1: no Like beside the title; it is slot 2 of the row below.
-        expect(
-          tester.getCenter(find.text('Midnight Drive')).dx,
-          closeTo(195, 1),
-        );
-        expect(
-          tester.getCenter(byKey('nowPlayingLikeAction')).dy,
-          greaterThan(tester.getCenter(find.text('Midnight Drive')).dy),
-        );
-        for (final k in const [
-          'nowPlayingEqualizerButton',
-          'nowPlayingMixButton',
-          'nowPlayingSpeedButton',
-        ]) {
-          expect(
-            find.descendant(
-              of: find.byType(NowPlayingTransport),
-              matching: byKey(k),
-            ),
-            findsNothing,
-            reason: k,
-          );
-        }
-        expect(find.byTooltip('Repeat Off'), findsNothing);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(a) the cover follows Now Playing Art Shape', (
-        tester,
-      ) async {
-        final container = await pump(tester, const Size(390, 844));
-        await container
-            .read(navisDatabaseProvider)
-            .appSettingsDao
-            .updateNowPlayingArtShape('circle');
-        await tester.pump(const Duration(milliseconds: 300));
-        expectQuiet(tester, tablet: false);
-        final tile = tester.widget<Container>(
-          find.descendant(of: cover, matching: find.byType(Container)).first,
-        );
-        expect((tile.decoration! as BoxDecoration).shape, BoxShape.circle);
-      }, skip: !sqliteAvailable);
-
-      for (final (size, scale) in <(Size, double)>[
-        (const Size(320, 568), 1.0),
-        (const Size(360, 640), 1.3),
-        (const Size(375, 667), 1.3),
-        (const Size(430, 932), 1.0),
-        (const Size(320, 568), 2.0),
-      ]) {
-        testWidgets(
-          '(a) phone ${size.width.toInt()}x${size.height.toInt()} x$scale: no '
-          'overflow, cover >= floor, row on screen, not Classic',
-          (tester) async {
-            await pump(tester, size, textScaler: TextScaler.linear(scale));
-            expectQuiet(tester, tablet: false, scaled: scale >= 2);
-            // The cover takes what the controls leave and is hidden under 80.
-            if (scale >= 2) {
-              expect(cover, findsNothing);
-            } else {
-              expect(
-                tester.getSize(cover.first).shortestSide,
-                greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
-              );
-            }
-            expectOnScreen(tester, size, byKey('nowPlayingSettingsAction'));
-            expectOnScreen(tester, size, byKey('nowPlayingQueueAction'));
-          },
-          skip: !sqliteAvailable,
-        );
-      }
-
-      testWidgets('(b) phone, flag on: no top-bar cast; cast in the row', (
-        tester,
-      ) async {
-        await pump(tester, const Size(390, 844));
-        expect(castAction, findsNothing);
-        expect(rowCast, findsOneWidget);
-        // Cast, Queue, Like, Lyrics, Settings: Cast is slot 1 (owner
-        // 2026-12-11 overrides NP-o1 slot order).
-        expect(
-          tester.getCenter(rowCast).dx,
-          lessThan(tester.getCenter(byKey('nowPlayingQueueAction')).dx),
-        );
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(b) casting: the row cast glows with no device name, no '
-          'top pill', (tester) async {
-        await pump(tester, const Size(390, 844), casting: true);
-        expect(castAction, findsNothing);
-        expect(find.text('Living Room'), findsNothing);
-        expect(
-          find.descendant(
-            of: rowCast,
-            matching: find.byKey(const ValueKey<String>('castGlowIcon')),
-          ),
-          findsOneWidget,
-        );
-      }, skip: !sqliteAvailable);
-
-      for (final size in const <Size>[Size(390, 844), Size(320, 568)]) {
-        testWidgets('(c) radio ${size.width.toInt()}: Play + Stop, row = '
-            'Equalizer + Cast, no Like, seek or Settings', (tester) async {
-          await pump(tester, size, playback: radio);
-          expectOnlyPlayStop(tester);
-          expect(rowEq, findsOneWidget);
-          expect(rowCast, findsOneWidget);
-          // Cast first, then the Equalizer.
-          expect(
-            tester.getCenter(rowCast).dx,
-            lessThan(tester.getCenter(rowEq).dx),
-          );
-          expect(byKey('nowPlayingLikeAction'), findsNothing);
-          expect(byKey('nowPlayingSeekSlider'), findsNothing);
-          expect(byKey('nowPlayingSettingsAction'), findsNothing);
-          expect(find.byType(NowPlayingInfoChip), findsNothing);
-          expect(castAction, findsNothing);
-        }, skip: !sqliteAvailable);
-      }
-
-      testWidgets('(c) radio, cast off: the Equalizer alone collapses to the '
-          'centre', (tester) async {
-        await pump(tester, const Size(390, 844), playback: radio, cast: false);
-        expect(tester.takeException(), isNull);
-        expect(rowEq, findsOneWidget);
-        expect(tester.getCenter(rowEq).dx, closeTo(195, 1));
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(c) radio casting: the row Cast glows, no device name', (
-        tester,
-      ) async {
-        await pump(
-          tester,
-          const Size(390, 844),
-          playback: radio,
-          casting: true,
-        );
-        expect(find.text('Living Room'), findsNothing);
-        expect(
-          find.descendant(
-            of: rowCast,
-            matching: find.byKey(const ValueKey<String>('castGlowIcon')),
-          ),
-          findsOneWidget,
-        );
-        expect(castAction, findsNothing);
-      }, skip: !sqliteAvailable);
-
-      for (final (name, eqSupported, blocked) in <(String, bool, bool)>[
-        ('EQ unsupported', false, false),
-        ('Cast blocks EQ', true, true),
-      ]) {
-        testWidgets('(c) radio, $name: the row holds Cast only, centred', (
-          tester,
-        ) async {
-          await pump(
-            tester,
-            const Size(390, 844),
-            playback: radio,
-            eqSupported: eqSupported,
-            overrides: <Override>[
-              if (blocked)
-                castFeatureUnavailableProvider(CastFeature.eq)
-                    .overrideWithValue(true),
-            ],
-          );
-          expect(rowEq, findsNothing);
-          expect(rowCast, findsOneWidget);
-          expect(tester.getCenter(rowCast).dx, closeTo(195, 1));
-        }, skip: !sqliteAvailable);
-      }
-
-      testWidgets('(d) a long press on the title opens Track Info', (
-        tester,
-      ) async {
-        await pump(tester, const Size(390, 844));
-        expect(find.byType(MediaInfoView), findsNothing);
-        await tester.longPress(find.text('Midnight Drive'));
-        await settle(tester);
-        expect(find.byType(MediaInfoView), findsOneWidget);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(d) radio: a long press on the title does nothing', (
-        tester,
-      ) async {
-        await pump(tester, const Size(390, 844), playback: radio);
-        expectOnlyPlayStop(tester);
-        await tester.longPress(find.text('Night Drive FM').first);
-        await settle(tester);
-        expect(find.byType(MediaInfoView), findsNothing);
-        expect(find.byType(NowPlayingInfoChip), findsNothing);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(e) the Lyrics button swaps the cover for lyrics; the '
-          'controls stay put', (tester) async {
-        await pump(
-          tester,
-          const Size(390, 844),
-          overrides: <Override>[
-            lyricsProvider.overrideWith(
-              (ref, songId) async => const LyricsResolution(
-                lyrics: LyricsList(value: 'First line'),
-                source: LyricsSource.serverPlain,
-              ),
-            ),
-          ],
-        );
-        final before = tester.getRect(transportPlay);
-        expect(find.byType(PlaybackLyricsContent), findsNothing);
-        await tester.tap(byKey('nowPlayingLyricsAction'));
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.byType(PlaybackLyricsContent), findsOneWidget);
-        expect(tester.getRect(transportPlay), before);
-        expectQuiet(tester, tablet: false);
-      }, skip: !sqliteAvailable);
-
-      for (final (size, wide) in <(Size, bool)>[
-        (const Size(1280, 800), true),
-        (const Size(800, 1280), true),
-        (const Size(880, 800), true),
-        (const Size(951, 669), true),
-      ]) {
-        testWidgets(
-          '(f) tablet ${size.width.toInt()}x${size.height.toInt()}: column '
-          '<= 440, cover >= 120, big Play, no overflow',
-          (tester) async {
-            await pump(tester, size, wide: wide);
-            expectQuiet(tester, tablet: true);
-            expect(
-              tester.getSize(byKey('nowPlayingSeekSlider')).width,
-              lessThanOrEqualTo(440),
-            );
-            expect(
-              tester.getSize(cover.first).shortestSide,
-              greaterThanOrEqualTo(120),
-            );
-            expectOnScreen(tester, size, byKey('nowPlayingSettingsAction'));
-          },
-          skip: !sqliteAvailable,
-        );
-      }
-
-      testWidgets('(f) tablet 1280x800: swipe up on the body shows the queue', (
-        tester,
-      ) async {
-        var queue = 0;
-        await pump(
-          tester,
-          const Size(1280, 800),
-          wide: true,
-          onShowQueue: () => queue++,
-        );
-        expectQuiet(tester, tablet: true);
-        await tester.fling(
-          find.text('Midnight Drive'),
-          const Offset(0, -300),
-          1500,
-        );
-        await settle(tester);
-        expect(queue, 1);
-      }, skip: !sqliteAvailable);
-
-      for (final (name, desktop, compactWide, size)
-          in <(String, bool, bool, Size)>[
-            ('desktop runtime', true, false, Size(1280, 800)),
-            ('compact-wide landscape', false, true, Size(844, 390)),
-          ]) {
-        testWidgets('(g) $name renders Classic like the classic layout', (
-          tester,
-        ) async {
-          await pump(
-            tester,
-            size,
-            layout: 'classic',
-            desktop: desktop,
-            compactWideLandscape: compactWide,
-            wide: !desktop,
-          );
-          final chips = find.byType(NowPlayingInfoChip).evaluate().length;
-          final cast = castAction.evaluate().length;
-          final prev = find.byTooltip('Previous').evaluate().length;
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump(const Duration(seconds: 1));
-          await pump(
-            tester,
-            size,
-            desktop: desktop,
-            compactWideLandscape: compactWide,
-            wide: !desktop,
-          );
-          expect(find.byType(NowPlayingInfoChip).evaluate().length, chips);
-          expect(castAction.evaluate().length, cast);
-          expect(find.byTooltip('Previous').evaluate().length, prev);
-        }, skip: !sqliteAvailable);
-      }
-    });
-
-    group('D3 settings sheet', () {
-      final tiles = <String>[
-        for (final t in const ['eq', 'mix', 'repeat', 'speed'])
-          'nowPlayingQuickToggle-$t',
-      ];
-      Finder tile(String t) => byKey('nowPlayingQuickToggle-$t');
-
-      Future<ProviderContainer> openSheet(
-        WidgetTester tester, {
-        Size size = const Size(390, 844),
-        String layout = 'justTheMusic',
-        List<Override> overrides = const <Override>[],
-        TextScaler? textScaler,
-        bool eqSupported = true,
-        bool legacyMix = false,
-        PlaybackSnapshot? playback,
-        AppNoticeController? notices,
-      }) async {
-        final container = await pump(
-          tester,
-          size,
-          layout: layout,
-          overrides: overrides,
-          textScaler: textScaler,
-          eqSupported: eqSupported,
-          legacyMix: legacyMix,
-          playback: playback,
-          notices: notices,
-        );
-        await tester.tap(byKey('nowPlayingSettingsAction'));
-        await settle(tester);
-        expect(
-          byKey('nowPlayingSettingsSheet'),
-          findsOneWidget,
-          reason: 'sheet open',
-        );
-        return container;
-      }
-
-      testWidgets('(a) four tiles in order replace the Sound section', (
-        tester,
-      ) async {
-        await openSheet(tester);
-        final xs = <double>[
-          for (final t in tiles) tester.getCenter(byKey(t)).dx,
-        ];
-        expect(xs, hasLength(4));
-        for (var i = 1; i < xs.length; i++) {
-          expect(xs[i], greaterThan(xs[i - 1]));
-        }
-        expect(find.text('Sound'), findsNothing);
-        expect(find.byType(EqQuickCard), findsNothing);
-        expect(find.text('Rating'), findsOneWidget);
-        expect(find.text('Track Info'), findsOneWidget);
-        expect(find.textContaining('Go to'), findsWidgets);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(h) Classic at 320 keeps the Sound section, no tiles', (
-        tester,
-      ) async {
-        await openSheet(tester, size: const Size(320, 844), layout: 'classic');
-        expect(find.text('Sound'), findsOneWidget);
-        expect(find.byType(EqQuickCard), findsOneWidget);
-        for (final t in tiles) {
-          expect(byKey(t), findsNothing);
-        }
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(b) Repeat cycles off, all, one in place; the sheet stays '
-          'open', (tester) async {
-        late ProviderContainer container;
-        final modes = <AudioServiceRepeatMode>[];
-        final handler = _RepeatSpyHandler((mode) {
-          modes.add(mode);
-          container.read(nowPlayingTestPlaybackProvider.notifier).state =
-              _songPlayback.copyWith(repeatMode: mode);
-        });
-        container = await openSheet(
-          tester,
-          overrides: <Override>[
-            audioHandlerProvider.overrideWithValue(handler),
-          ],
-        );
-        expect(
-          find.descendant(
-            of: tile('repeat'),
-            matching: find.text('Repeat Off'),
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(tile('repeat'));
-        await settle(tester);
-        expect(modes, [AudioServiceRepeatMode.all]);
-        expect(
-          find.descendant(
-            of: tile('repeat'),
-            matching: find.text('Repeat All'),
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(tile('repeat'));
-        await settle(tester);
-        expect(modes.last, AudioServiceRepeatMode.one);
-        expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(c) Speed closes the sheet, then Speed & Pitch opens', (
-        tester,
-      ) async {
-        await openSheet(
-          tester,
-          overrides: <Override>[
-            audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
-          ],
-        );
-        await tester.tap(tile('speed'));
-        await settle(tester);
-        expect(byKey('nowPlayingSettingsSheet'), findsNothing);
-        expect(byKey('playbackAdjustmentQuickPanel'), findsOneWidget);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(c) Equalizer closes the sheet, then the EQ panel opens', (
-        tester,
-      ) async {
-        await openSheet(tester);
-        await tester.tap(tile('eq'));
-        await settle(tester);
-        expect(byKey('nowPlayingSettingsSheet'), findsNothing);
-        expect(byKey('equalizerQuickPanel'), findsOneWidget);
-      }, skip: !sqliteAvailable);
-
-      void expectDisabled(WidgetTester tester, String t) {
-        final node = tester.getSemantics(tile(t));
-        expect(
-          node.getSemanticsData().hint,
-          contains('Not available while casting'),
-        );
-        expect(
-          find.descendant(
-            of: tile(t),
-            matching: find.byTooltip('Not available while casting'),
-          ),
-          findsWidgets,
-        );
-      }
-
-      for (final (t, feature, panel) in <(String, CastFeature, String)>[
-        ('speed', CastFeature.speed, 'playbackAdjustmentQuickPanel'),
-        ('eq', CastFeature.eq, 'equalizerQuickPanel'),
-      ]) {
-        testWidgets('(d/e) cast blocks $t: disabled, same reason, tap inert', (
-          tester,
-        ) async {
-          final handle = tester.ensureSemantics();
-          await openSheet(
-            tester,
-            overrides: <Override>[
-              castFeatureUnavailableProvider(feature).overrideWithValue(true),
-              audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
-            ],
-          );
-          expectDisabled(tester, t);
-          await tester.tap(tile(t), warnIfMissed: false);
-          await settle(tester);
-          expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
-          expect(byKey(panel), findsNothing);
-          handle.dispose();
-        }, skip: !sqliteAvailable);
-      }
-
-      testWidgets('(f) casting, speed allowed and EQ blocked: speed enabled, '
-          'EQ disabled', (tester) async {
-        final handle = tester.ensureSemantics();
-        await openSheet(
-          tester,
-          overrides: <Override>[
-            castActiveProvider.overrideWithValue(true),
-            castFeatureUnavailableProvider(CastFeature.speed)
-                .overrideWithValue(false),
-            castFeatureUnavailableProvider(CastFeature.eq)
-                .overrideWithValue(true),
-            audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
-          ],
-        );
-        expectDisabled(tester, 'eq');
-        await tester.tap(tile('speed'));
-        await settle(tester);
-        expect(byKey('playbackAdjustmentQuickPanel'), findsOneWidget);
-        handle.dispose();
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(f2) EQ unsupported: disabled with the unsupported reason', (
-        tester,
-      ) async {
-        final handle = tester.ensureSemantics();
-        await openSheet(tester, eqSupported: false);
-        expect(
-          tester.getSemantics(tile('eq')).getSemanticsData().hint,
-          contains('unavailable'),
-        );
-        await tester.tap(tile('eq'), warnIfMissed: false);
-        await settle(tester);
-        expect(byKey('equalizerQuickPanel'), findsNothing);
-        handle.dispose();
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(f3) the sheet is open on a song and playback turns to '
-          'radio: the tiles go, nothing throws', (tester) async {
-        final container = await openSheet(tester);
-        expect(tile('eq'), findsOneWidget);
-        container.read(nowPlayingTestPlaybackProvider.notifier).state = radio;
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.pump(const Duration(milliseconds: 300));
-        for (final t in tiles) {
-          expect(byKey(t), findsNothing);
-        }
-        expect(tester.takeException(), isNull);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(g) Mix tile starts the mix from the current song', (
-        tester,
-      ) async {
-        final spy = _SpyInstantMixNotifier();
-        await openSheet(
-          tester,
-          legacyMix: true,
-          overrides: <Override>[instantMixProvider.overrideWith(() => spy)],
-        );
-        await tester.tap(tile('mix'));
-        await tester.pump();
-        expect(spy.activations, <String>['song-1']);
-      }, skip: !sqliteAvailable);
-
-      testWidgets('(g) Mix tile on a remote song shows no notice', (
-        tester,
-      ) async {
-        final spy = _SpyInstantMixNotifier();
-        final notices = AppNoticeController();
-        addTearDown(notices.dispose);
-        await openSheet(
-          tester,
-          legacyMix: true,
-          notices: notices,
-          playback: _songPlayback.copyWith(
-            queueSongIds: const <String>['ext-remote-1'],
-            currentSongId: 'ext-remote-1',
-          ),
-          overrides: <Override>[
-            instantMixProvider.overrideWith(() => spy),
-            subsonicApiProvider.overrideWithValue(
-              LibraryCopyApiClient(const {}),
-            ),
-          ],
-        );
-        // Dimmed but still focusable and tappable, with the reason as a hint.
-        final mixSemantics = tester.getSemantics(tile('mix'));
-        expect(mixSemantics.hasFlag(SemanticsFlag.isEnabled), isTrue);
-        expect(
-          mixSemantics.getSemanticsData().hasAction(SemanticsAction.tap),
-          isTrue,
-        );
-        expect(
-          mixSemantics.hint,
-          'Instant Mix requires a locally scanned track.',
-        );
-        await tester.tap(tile('mix'));
-        await tester.pump(const Duration(seconds: 7));
-        expect(spy.activations, isEmpty);
-        expect(notices.notice, isNull);
-      }, skip: !sqliteAvailable);
-
-      for (final scale in const <double>[1.3, 2]) {
-        testWidgets('(i) 320 x$scale text: no overflow, labels <= 2 lines', (
-          tester,
-        ) async {
-          await openSheet(
-            tester,
-            size: const Size(320, 844),
-            textScaler: TextScaler.linear(scale),
-          );
-          expect(tester.takeException(), isNull);
-          for (final t in tiles) {
-            expect(byKey(t), findsOneWidget);
-            final label = tester.renderObject<RenderParagraph>(
-              find.descendant(of: byKey(t), matching: find.byType(Text)).last,
-            );
-            final lines = TextPainter(
-              text: label.text,
-              textDirection: TextDirection.ltr,
-              textScaler: label.textScaler,
-            )..layout(maxWidth: label.size.width);
-            expect(lines.computeLineMetrics().length, lessThanOrEqualTo(2));
-            lines.dispose();
-          }
-        }, skip: !sqliteAvailable);
-      }
-
-      testWidgets('golden: the sheet with quick tiles, speed blocked', (
-        tester,
-      ) async {
-        await openSheet(
-          tester,
-          overrides: <Override>[
-            castFeatureUnavailableProvider(CastFeature.speed)
-                .overrideWithValue(true),
-          ],
-        );
-        expect(tile('speed'), findsOneWidget);
-        await expectLater(
-          find.byType(BottomSheet),
-          matchesGoldenFile(
-            'goldens/now_playing_settings_quick_toggles_390x844.png',
-          ),
-        );
-      }, skip: !sqliteAvailable);
-    });
-
-    // Goldens of the Just the Music bodies (phase 4).
-    for (final (name, size, opts) in <(String, Size, Map<String, Object?>)>[
-      ('now_playing_just_the_music_phone_390x844', const Size(390, 844), {}),
-      (
-        'now_playing_just_the_music_phone_390x844_radio',
-        const Size(390, 844),
-        {'radio': true},
-      ),
-      (
-        'now_playing_just_the_music_phone_390x844_casting',
-        const Size(390, 844),
-        {'casting': true},
-      ),
-      (
-        'now_playing_just_the_music_1280x800',
-        const Size(1280, 800),
-        {'wide': true},
-      ),
-      (
-        'now_playing_just_the_music_800x1280',
-        const Size(800, 1280),
-        {'wide': true},
-      ),
-    ]) {
-      testWidgets('golden $name', (tester) async {
-        await pump(
-          tester,
-          size,
-          playback: opts['radio'] == true ? radio : null,
-          wide: opts['wide'] == true,
-          casting: opts['casting'] == true,
-        );
-        await expectLater(
-          find.byType(NowPlayingScreen),
-          matchesGoldenFile('goldens/$name.png'),
-        );
-      }, skip: !sqliteAvailable);
-    }
-  });
   // N3 E4: the entrance on a real sheet. Never the plain pump: outside
   // a sheet `progressOf` is null and nothing is wrapped.
   group('N3 sheet-hosted entrance (E4)', () {
@@ -6322,7 +6022,7 @@ void main() {
       return progress;
     }
 
-    for (final layout in <String>['classic', 'coverFirst', 'justTheMusic']) {
+    for (final layout in <String>['classic', 'coverFirst']) {
       testWidgets('$layout 390x844: groups follow the sheet progress', (
         tester,
       ) async {
@@ -6363,8 +6063,8 @@ void main() {
           expect(o.opacity, lessThan(1));
         }
         await g.up();
-        // Fixed pumps, not pumpAndSettle: Just the Music's larger title
-        // overflows its row and the marquee repeats forever (#569).
+        // Fixed pumps, not pumpAndSettle: a long title's marquee repeats
+        // forever (#569).
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
         expect(progress.value, 1);
@@ -6438,7 +6138,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    for (final layout in <String>['classic', 'justTheMusic']) {
+    for (final layout in <String>['classic', 'coverFirst']) {
       testWidgets('$layout reduced: opacity fades, nothing moves or scales', (
         tester,
       ) async {
@@ -6662,31 +6362,6 @@ Finder _artGesture() => find
       (w) => w is GestureDetector && w.onHorizontalDragEnd != null,
     )
     .first;
-
-/// N2d: Play and Stop are the only transport buttons (radio, Just the Music).
-void expectOnlyPlayStop(WidgetTester tester) {
-  expect(find.byTooltip('Stop Radio'), findsOneWidget);
-  expect(find.byTooltip('Previous'), findsNothing);
-  expect(find.byTooltip('Next'), findsNothing);
-  final play = tester.getSize(
-    find.descendant(
-      of: find.byType(NowPlayingTransport),
-      matching: find.byType(FilledButton),
-    ),
-  );
-  expect(play.width, greaterThanOrEqualTo(88));
-}
-
-/// N2d: records the repeat mode the Repeat tile asks for.
-class _RepeatSpyHandler extends InertPlaybackHandler {
-  new(this.onSet);
-
-  final void Function(AudioServiceRepeatMode) onSet;
-
-  @override
-  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async =>
-      onSet(repeatMode);
-}
 
 // N4: lyrics mode on landscape large/xl touch windows (>= 1200 wide). Pump
 // sizes are screen sizes; the body is the screen less the insets and the 56 px
@@ -7055,12 +6730,7 @@ void _n4TouchLyricsGroup() {
         'in the top bar', (tester) async {
       const size = Size(1280, 800);
       Rect? classic;
-      for (final layout in <String>[
-        'classic',
-        'coverFirst',
-        'justTheMusic',
-        'upNext',
-      ]) {
+      for (final layout in <String>['classic', 'coverFirst', 'upNext']) {
         await pump(tester, size, layout: layout, cast: true);
         await toggle(tester);
         await tester.pump();

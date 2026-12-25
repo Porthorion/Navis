@@ -13,6 +13,7 @@ import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 import 'package:path/path.dart' as p;
@@ -114,8 +115,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
   );
 
   /// Saves general device settings. Appearance (including layout and Looks),
-  /// Home section order/visibility and setup release markers are targeted-only,
-  /// so stale screen snapshots cannot revert newer writes.
+  /// Home section order/visibility, the Android Auto layout and setup release
+  /// markers are targeted-only, so stale screen snapshots cannot revert newer
+  /// writes.
   ///
   /// The integration-owned columns
   /// (`updateCheckEnabled`, `useLrclib`, `legacyInstantMixEnabled`, the
@@ -133,6 +135,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     required bool scrobbleEnabled,
     required bool gaplessEnabled,
     bool fastSeekingEnabled = true,
+    bool lyricWhileSeeking = true,
+    bool lyricFollowSeeking = true,
+    bool largeSeekTime = true,
     bool prefetchNextOnMobileData = true,
     required bool skipSilenceEnabled,
     required bool showAlbumsPage,
@@ -191,6 +196,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         scrobbleEnabled: Value(scrobbleEnabled),
         gaplessEnabled: Value(gaplessEnabled),
         fastSeekingEnabled: Value(fastSeekingEnabled),
+        lyricWhileSeeking: Value(lyricWhileSeeking),
+        lyricFollowSeeking: Value(lyricFollowSeeking),
+        largeSeekTime: Value(largeSeekTime),
         prefetchNextOnMobileData: Value(prefetchNextOnMobileData),
         skipSilenceEnabled: Value(skipSilenceEnabled),
         showAlbumsPage: Value(showAlbumsPage),
@@ -334,6 +342,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         cachedPlaybackFirst: Value(false),
         gaplessEnabled: Value(true),
         fastSeekingEnabled: Value(true),
+        lyricWhileSeeking: Value(true),
+        lyricFollowSeeking: Value(true),
+        largeSeekTime: Value(true),
         prefetchNextOnMobileData: Value(true),
         skipSilenceEnabled: Value(false),
         crossfadeEnabled: Value(false),
@@ -836,9 +847,21 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             nowPlayingTitleAlign: snapshot.nowPlayingTitleAlign == null
                 ? const Value.absent()
                 : Value(snapshot.nowPlayingTitleAlign!),
+            nowPlayingFullCover: snapshot.nowPlayingFullCover == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingFullCover!),
+            nowPlayingCardEffect: snapshot.nowPlayingCardEffect == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingCardEffect!),
+            nowPlayingPushStatusBar: snapshot.nowPlayingPushStatusBar == null
+                ? const Value.absent()
+                : Value(snapshot.nowPlayingPushStatusBar!),
             lyricsModeStyle: snapshot.lyricsModeStyle == null
                 ? const Value.absent()
                 : Value(snapshot.lyricsModeStyle!),
+            waveformStyle: snapshot.waveformStyle == null
+                ? const Value.absent()
+                : Value(snapshot.waveformStyle!),
             updatedAt: Value(DateTime.now()),
           ),
         );
@@ -1132,6 +1155,73 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for the phone nav bar style.
+  Future<void> updateNavBarStyle(String style) {
+    return _writeSettings(AppSettingsTableCompanion(navBarStyle: Value(style)));
+  }
+
+  /// Targeted update for the merged nav and mini player separation.
+  Future<void> updatePlayerSeparation(String separation) {
+    return _writeSettings(
+      AppSettingsTableCompanion(playerSeparation: Value(separation)),
+    );
+  }
+
+  /// Targeted update for the phone nav bar's label mode.
+  Future<void> updateFloatingNavLabels(String labels) {
+    return _writeSettings(
+      AppSettingsTableCompanion(floatingNavLabels: Value(labels)),
+    );
+  }
+
+  /// Targeted update for Hide on Scroll.
+  Future<void> updateNavHideOnScroll(bool enabled) {
+    return _writeSettings(
+      AppSettingsTableCompanion(navHideOnScroll: Value(enabled)),
+    );
+  }
+
+  /// Targeted update for Show Remote Results in Search.
+  Future<void> updateShowRemoteSearchResults({required bool enabled}) {
+    return _writeSettings(
+      AppSettingsTableCompanion(showRemoteSearchResults: Value(enabled)),
+    );
+  }
+
+  Future<void> updateWaveformSeekBar(String mode) =>
+      _writeSettings(AppSettingsTableCompanion(waveformSeekBar: Value(mode)));
+
+  Future<void> updateWaveformStyle(String style) =>
+      _writeSettings(AppSettingsTableCompanion(waveformStyle: Value(style)));
+
+  Future<void> updateWaveformShowHandle({required bool enabled}) =>
+      _writeSettings(
+        AppSettingsTableCompanion(waveformShowHandle: Value(enabled)),
+      );
+
+  Future<void> updateWaveformDesktopBar({required bool enabled}) =>
+      _writeSettings(
+        AppSettingsTableCompanion(waveformDesktopBar: Value(enabled)),
+      );
+
+  /// Targeted update for the muted notice categories (comma-separated names).
+  Future<void> updateMutedNotices(String names) {
+    return _writeSettings(
+      AppSettingsTableCompanion(mutedNotices: Value(names)),
+    );
+  }
+
+  /// Mutes or unmutes one category atomically, so simultaneous switches
+  /// never overwrite each other.
+  Future<void> setNoticeMuted(String category, {required bool muted}) =>
+      transaction(() async {
+        final names = <String>{
+          ...?(await getSettings())?.mutedNotices.split(','),
+        }..remove('');
+        if (muted ? !names.add(category) : !names.remove(category)) return;
+        await updateMutedNotices(names.join(','));
+      });
+
   /// Targeted update for the mini player progress display.
   Future<void> updateMiniPlayerProgress(String progress) {
     return _writeSettings(
@@ -1175,6 +1265,32 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for the Modern Now Playing Full Cover card (#1380).
+  Future<void> updateNowPlayingFullCover({required bool enabled}) {
+    return _writeSettings(
+      AppSettingsTableCompanion(nowPlayingFullCover: Value(enabled)),
+    );
+  }
+
+  /// Targeted update for the Full Cover card effect; an unknown value is
+  /// stored as Shadow (see `NowPlayingCardEffect`).
+  Future<void> updateNowPlayingCardEffect(String value) {
+    return _writeSettings(
+      AppSettingsTableCompanion(
+        nowPlayingCardEffect: Value(
+          NowPlayingCardEffect.parse(value).storageKey,
+        ),
+      ),
+    );
+  }
+
+  /// Targeted update for pushing Modern Now Playing below the status bar.
+  Future<void> updateNowPlayingPushStatusBar({required bool enabled}) {
+    return _writeSettings(
+      AppSettingsTableCompanion(nowPlayingPushStatusBar: Value(enabled)),
+    );
+  }
+
   /// Opens the side panel on [tab], or closes it when that tab is the one
   /// open. Reads and writes in one transaction, so a second toggle sent before
   /// the settings stream re-emits still sees the first.
@@ -1208,6 +1324,19 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     return _writeSettings(
       AppSettingsTableCompanion(libraryPageOrder: Value(json)),
     );
+  }
+
+  /// Applies [change] to the stored Android Auto layout JSON (null = default)
+  /// in one transaction, so two quick taps cannot lose one.
+  Future<void> updateAndroidAutoLayout(
+    String? Function(String? current) change,
+  ) {
+    return transaction(() async {
+      final current = (await getSettings())?.androidAutoLayout;
+      await _writeSettings(
+        AppSettingsTableCompanion(androidAutoLayout: Value(change(current))),
+      );
+    });
   }
 
   /// Targeted update for desktop navigation sidebar style.
@@ -1346,10 +1475,18 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         IntegrationLegacyColumn.updateCheckEnabled => _writeSettings(
           AppSettingsTableCompanion(updateCheckEnabled: Value(enabled)),
         ),
-        IntegrationLegacyColumn.listenBrainzScrobblingEnabled => _writeSettings(
-          AppSettingsTableCompanion(
-            listenBrainzScrobblingEnabled: Value(enabled),
-          ),
+        IntegrationLegacyColumn.listenBrainzScrobblingEnabled => transaction(
+          () async {
+            await _writeSettings(
+              AppSettingsTableCompanion(
+                listenBrainzScrobblingEnabled: Value(enabled),
+              ),
+            );
+            // The user turned scrobbling off: the waiting listens go too.
+            if (!enabled) {
+              await attachedDatabase.scrobbleDao.clearProvider('listenbrainz');
+            }
+          },
         ),
       };
     }

@@ -615,7 +615,7 @@ void main() {
         'surfaceDepthDark': 0,
         'surfaceTintLight': 0,
         'surfaceTintDark': 0,
-        'controlColor': 'accent',
+        'controlColor': 'white',
         'selectedAppearanceLookId': null,
         'appearanceLookCount': 0,
         'albumArtShade': false,
@@ -624,11 +624,25 @@ void main() {
         'nowPlayingLayout': 'coverFirst',
         'miniPlayerStyle': 'floating',
         'miniPlayerProgress': 'ring',
+        'navBarStyle': 'floating',
+        'navHideOnScroll': false,
+        'playerSeparation': 'none',
+        'floatingNavLabels': 'labels',
+        'showRemoteSearchResults': true,
+        'remoteCatalogueSeen': false,
+        'mutedNotices': ['downloadComplete'],
         'desktopSidePanelOpen': false,
         'desktopSidePanelTab': 'queue',
         'desktopSidePanelStyle': 'docked',
         'lyricsModeStyle': 'coverStays',
         'nowPlayingTitleAlign': 'center',
+        'nowPlayingFullCover': false,
+        'nowPlayingCardEffect': 'shadow',
+        'nowPlayingPushStatusBar': false,
+        'waveformSeekBar': 'always',
+        'waveformStyle': 'bars',
+        'waveformShowHandle': false,
+        'waveformDesktopBar': false,
       });
       final observed = await fixture.get('/v1/presentation/appearance');
       expect(observed.body, changed.body);
@@ -1031,11 +1045,24 @@ void main() {
       'nowPlayingLayout': 'coverFirst',
       'miniPlayerStyle': 'floating',
       'miniPlayerProgress': 'ring',
+      'navBarStyle': 'floating',
+      'navHideOnScroll': false,
+      'playerSeparation': 'none',
+      'showRemoteSearchResults': true,
+      'remoteCatalogueSeen': false,
+      'mutedNotices': ['downloadComplete'],
       'desktopSidePanelOpen': false,
       'desktopSidePanelTab': 'queue',
       'desktopSidePanelStyle': 'docked',
       'lyricsModeStyle': 'coverStays',
       'nowPlayingTitleAlign': 'center',
+      'nowPlayingFullCover': false,
+      'nowPlayingCardEffect': 'shadow',
+      'nowPlayingPushStatusBar': false,
+      'waveformSeekBar': 'always',
+      'waveformStyle': 'bars',
+      'waveformShowHandle': false,
+      'waveformDesktopBar': false,
     };
     Future<void> expectLayout(Map<String, Object?> expected) async {
       final observed = (await fixture.get(path)).body;
@@ -1048,11 +1075,17 @@ void main() {
     for (final (key, values) in [
       ('nowPlayingLayout', AppSettingsModel.nowPlayingLayouts),
       ('miniPlayerStyle', AppSettingsModel.miniPlayerStyles),
+      ('navBarStyle', AppSettingsModel.navBarStyles),
+      ('playerSeparation', AppSettingsModel.playerSeparations),
+      ('floatingNavLabels', AppSettingsModel.floatingNavLabelModes),
       ('miniPlayerProgress', AppSettingsModel.miniPlayerProgressStyles),
       ('desktopSidePanelTab', AppSettingsModel.desktopSidePanelTabs),
       ('desktopSidePanelStyle', AppSettingsModel.desktopSidePanelStyles),
       ('lyricsModeStyle', AppSettingsModel.lyricsModeStyles),
       ('nowPlayingTitleAlign', AppSettingsModel.nowPlayingTitleAligns),
+      ('waveformSeekBar', AppSettingsModel.waveformSeekBarModes),
+      ('waveformStyle', AppSettingsModel.waveformStyles),
+      ('nowPlayingCardEffect', ['shadow', 'glow']),
     ]) {
       for (final value in values) {
         final changed = await fixture.post(path, {key: value});
@@ -1060,32 +1093,63 @@ void main() {
         expect(changed.body[key], value);
       }
     }
-    expect(AppSettingsModel.miniPlayerStyles, contains('dockedCompact'));
+    // The retired Docked Compact key is rejected by the allow-list.
+    expect(AppSettingsModel.miniPlayerStyles, isNot(contains('dockedCompact')));
     for (final open in [true, false]) {
       final changed = await fixture.post(path, {'desktopSidePanelOpen': open});
       expect(changed.statusCode, HttpStatus.ok);
       expect(changed.body['desktopSidePanelOpen'], open);
     }
+    final bools = await fixture.post(path, {
+      'waveformShowHandle': true,
+      'waveformDesktopBar': true,
+    });
+    expect(bools.statusCode, HttpStatus.ok);
+    await expectLayout({
+      'waveformShowHandle': true,
+      'waveformDesktopBar': true,
+    });
     final both = await fixture.post(path, {
       'nowPlayingLayout': 'upNext',
       'desktopSidePanelOpen': true,
       'desktopSidePanelTab': 'info',
+      'mutedNotices': ['backOnline', 'castingTips'],
+      'nowPlayingFullCover': true,
+      'nowPlayingPushStatusBar': true,
     });
     expect(both.statusCode, HttpStatus.ok);
     final stored = {
       'nowPlayingLayout': 'upNext',
-      'miniPlayerStyle': 'dockedCompact',
+      'miniPlayerStyle': 'docked',
       'miniPlayerProgress': 'off',
+      'navBarStyle': 'docked',
+      'navHideOnScroll': false,
+      'showRemoteSearchResults': true,
+      'mutedNotices': ['backOnline', 'castingTips'],
       'desktopSidePanelOpen': true,
       'desktopSidePanelTab': 'info',
       'desktopSidePanelStyle': 'floating',
       'lyricsModeStyle': 'immersive',
       'nowPlayingTitleAlign': 'start',
+      'nowPlayingFullCover': true,
+      'nowPlayingCardEffect': 'glow',
+      'nowPlayingPushStatusBar': true,
     };
     await expectLayout(stored);
     for (final invalid in <Map<String, Object?>>[
       {'miniPlayerStyle': 'Floating'},
       {'miniPlayerStyle': 'DockedCompact'},
+      {'miniPlayerStyle': 'dockedCompact'},
+      {'navBarStyle': 'hexagon'},
+      {'navBarStyle': 'capsule'},
+      {'floatingNavLabels': 'iconOnly'},
+      {'playerSeparation': 'glow'},
+      {'floatingNavLabels': 'words'},
+      {'navHideOnScroll': 'true'},
+      {'mutedNotices': 'backOnline'},
+      {
+        'mutedNotices': ['nonsense'],
+      },
       {'miniPlayerProgress': 'bar'},
       {'nowPlayingLayout': null},
       {'nowPlayingLayout': 1},
@@ -1096,9 +1160,16 @@ void main() {
       {'lyricsModeStyle': 1},
       {'nowPlayingTitleAlign': 'left'},
       {'nowPlayingTitleAlign': 1},
+      {'nowPlayingFullCover': 'yes'},
+      {'nowPlayingCardEffect': 'halo'},
+      {'nowPlayingPushStatusBar': 1},
+      {'waveformSeekBar': 'sometimes'},
+      {'waveformStyle': 'zigzag'},
+      {'waveformShowHandle': 'true'},
+      {'waveformDesktopBar': null},
       {'desktopSidePanelOpen': 'true'},
       {'desktopSidePanelOpen': null},
-      {'miniPlayerStyle': 'docked', 'nowPlayingLayout': 'sideways'},
+      {'miniPlayerStyle': 'compact', 'nowPlayingLayout': 'sideways'},
     ]) {
       final result = await fixture.post(path, invalid);
       expect(result.statusCode, HttpStatus.badRequest, reason: '$invalid');
@@ -1107,7 +1178,7 @@ void main() {
     await expectLayout(stored);
     final db = fixture.container.read(navisDatabaseProvider);
     final row = (await db.appSettingsDao.getSettings())!;
-    expect(row.miniPlayerStyle, 'dockedCompact');
+    expect(row.miniPlayerStyle, 'docked');
     expect(row.desktopSidePanelTab, 'info');
   });
 
@@ -3998,6 +4069,9 @@ void main() {
       final presentation = _MockPresentationController();
       when(() => presentation.togglePlaybackSetting(setting: 'scrobble'))
           .thenAnswer((_) async {});
+      when(
+        () => presentation.togglePlaybackSetting(setting: 'lyricWhileSeeking'),
+      ).thenAnswer((_) async {});
       final fixture = await _startFixture(
         SyncDiagnosticsMode.clone,
         presentationController: presentation,
@@ -4060,10 +4134,33 @@ void main() {
       expect(toggled.statusCode, HttpStatus.ok);
       verify(() => presentation.togglePlaybackSetting(setting: 'scrobble'))
           .called(1);
+      final lyricToggle = await fixture.post(
+        '/v1/presentation/playback-settings',
+        const {'toggle': 'lyricWhileSeeking'},
+      );
+      expect(lyricToggle.statusCode, HttpStatus.ok);
+      verify(
+        () => presentation.togglePlaybackSetting(setting: 'lyricWhileSeeking'),
+      ).called(1);
+      when(
+        () => presentation.togglePlaybackSetting(setting: 'lyricFollowSeeking'),
+      ).thenAnswer((_) async {});
+      final followToggle = await fixture.post(
+        '/v1/presentation/playback-settings',
+        const {'toggle': 'lyricFollowSeeking'},
+      );
+      expect(followToggle.statusCode, HttpStatus.ok);
+      verify(
+        () => presentation.togglePlaybackSetting(setting: 'lyricFollowSeeking'),
+      ).called(1);
       final observed = await fixture.get('/v1/presentation/playback-settings');
       expect(observed.body, {
         'scrobbleEnabled': false,
         'fastSeekingEnabled': true,
+        'lyricWhileSeeking': true,
+        'lyricFollowSeeking': true,
+        'largeSeekTime': true,
+        'androidAutoLayout': null,
         'backgroundSyncUnmeteredOnly': false,
         'listenBrainzTokenValid': true,
         'listenBrainzAccountStored': true,

@@ -151,11 +151,24 @@ Located in `lib/src/providers/app_providers.dart`:
     plugin's explicit base-service binding and foreground start to it. The plugin
     still delegates browse requests to the shared `NavisAudioHandler`.
   - `AutoMediaTreeService` builds the local database-backed browse tree. Its
-    four root tabs are Liked, Recent, Playlists, and Library, stored once per
-    service instance. Collection projections cap browse lists and liked songs
+    four root tabs are Liked, Recent, Playlists, and Library, built on each
+    browse from the stored layout (below). Collection projections cap browse lists and liked songs
     at 500 items; album and playlist tracks remain uncapped. Liked exposes
     quick-play actions plus liked songs/albums; Library contains Downloads
     when available, followed by Albums and Artists.
+  - **Tabs and rows (schema 142).** Settings > Interface > Android Auto
+    (`AndroidAutoSettingsScreen`, Android outside the desktop runtime) orders
+    the tabs and hides tabs and fixed rows. `AndroidAutoLayout` owns the ids
+    and the sanitiser for `app_settings.android_auto_layout`
+    (`from141To142`; JSON `tabs` and `hidden`, null is the default): unknown
+    ids are skipped, missing tabs appended, a group with everything hidden or
+    broken JSON reads as not hidden. The last tab and the last row of a tab
+    are locked. The tree reads the row from the DAO on each browse (Android
+    Auto can start the app cold) and falls back to the default on a failed
+    read; a tab whose remaining rows have nothing to show returns an empty
+    item. Hiding only changes browsing: media ids still resolve and play.
+    `AndroidAutoBrowseNotifier.followLayout` refreshes the root, Liked, Recent
+    and Library when the stored value changes.
   - Song browse IDs are opaque and retain album, playlist, liked, recent,
     or download context. `NavisAudioHandler` uses that context to build the
     expected collection queue while keeping raw Subsonic IDs in playback and
@@ -240,8 +253,11 @@ unique songs; a move that reorders the copies of a duplicated song can mark
 another copy until the handler publishes). `playFromIndex` during that window
 waits for the moves (`_reordersIdle`), then plays the tapped row's
 `queueRowKey` in the handler's order, or nothing if the queue was replaced. The queue
-sheet and screen turn Flutter's default drag handles off on desktop, where
-`QueueTrackRow` draws its own; phones keep long-press drag.
+sheet and screen turn Flutter's default drag handles off everywhere, where
+`QueueTrackRow` draws its own. Rows reorder only from that grip, never by a
+long press on the row. Desktop grips drag at once; touch grips are 48 dp and
+drag after a 170 ms hold (`_HoldDragStartListener`), so a flick that begins on
+one scrolls the list and a sideways flick does not swipe the row away.
 
 `QueueController.removeForUndo` removes a row through a serial lane
 (`_removalTail`, like `_recommendationCommitTail`), so rapid swipes run one at
@@ -457,6 +473,30 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   corrected retry to reuse its fully hydrated candidate. Promotion completes
   the durable broad work item in the same transaction, so a restart cannot
   repeat the catalog scan while independent auxiliary hydration is unfinished.
+- Schema v140 (`from139To140`) adds `parent_moves` and `albums.max_song_count`.
+  When a server song write (`upsertSongs`, album reconciliation) moves a song
+  off a liked or rated album or artist, or one with a queued like or rating,
+  the same transaction records `(parent_type, old_id, song_id, target_id)`. A
+  song removed or detached from such a parent (`retainOrRemoveServerSongs`, so
+  every caller) is recorded first, with an empty `target_id`: it left, where to
+  is unknown. A sync can list the rest of an album batches before the album the
+  other songs went to, so this is the only trace of them. A later move updates
+  the target, a return removes the row, remapping the old id forgets it, and
+  both sign-out modes clear the table. An empty target is never a destination:
+  the row only counts towards the old album's size, as not moved.
+  `settled` (default false) marks rows that are asleep: those with an empty
+  target, and album rows whose old album still listed songs, on a relink check
+  or a later listing, since that may be half of a retag. A parent whose rows are
+  all settled is not read at all (`idx_parent_moves_awake`): never asked about.
+  A song that leaves wakes it (a song already on the new
+  target was only re-pointed by a remap and does not, unless its row had no
+  target yet), and then all its rows count.
+  `max_song_count` is the largest song count ever stored for the album id,
+  liked or not, so a like set after most songs left is still compared with the
+  whole album. Every write of `song_count` calls `raiseMaxSongCounts`; a test
+  fails when a new write to `albums` appears.
+  Every successful run relinks from it, a promotion included; see
+  "Album/artist relinking" (#1454, #1477).
 - Schema-v57 promotion first classifies hidden candidate rows in resumable,
   adaptive keyset pages. The atomic visibility transaction then writes only
   inserted or changed rows once, streams unseen-song anti-joins, applies an
@@ -467,6 +507,21 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   Explicit relinks from recovery review run outside a promotion and delete
   immediately. Unchanged catalogs therefore avoid metadata rewrites and
   large in-memory ID collections.
+  An answer that leaves a like or a rating out says nothing about it, because
+  Subsonic omits both `starred` and `userRating` in more than one case.
+  `SnapshotWriteGuard` keeps the stored value, after the local journal and any
+  queued action. Likes are removed only through `getStarred2`. There is no list
+  of ratings, so a removal needs evidence: once an answer kind
+  (`getAlbum/song`, `getAlbumListPage/album`, ...) has carried a rating above 0
+  on this server (`libraryRatedAnswers` capability), a missing one there is
+  read as 0. Without that evidence it stays "not said", also across a library
+  reset: a server that omits ratings looks the same as one whose last rating
+  was removed elsewhere, so the stored rating is kept.
+  A song or album rating marks its row changed when it differs from the stored
+  one (0 and no rating both mean unrated), so ratings made in another client
+  arrive with the next snapshot or repair; a rating alone does not start one.
+  Albums reused from the local catalog instead of being listed again keep their
+  local song ratings.
 - Native Drift access uses WAL plus two pooled readers. Candidate collection
   and classification stay on the writer while an interactive read can proceed
   alongside a long catalog read, without a second `NavisDatabase` or candidate
@@ -506,7 +561,11 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   A lock timeout before the run starts (request bookkeeping or lease acquire) returns the same `leaseHeld` deferral with
   `failureCategory: 'databaseBusy'` and a one-minute `nextRetryAt`
   (`LibrarySyncState.needsBusyRetry`), so the controller arms the same quick
-  retry; a real lease conflict keeps the lease-expiry schedule. A lease release
+  retry; a real lease conflict keeps the lease-expiry schedule. A lease left by a
+  killed app is no conflict: foreground tokens start with a process id, and a
+  foreground run takes the lease over at once when that process has ended
+  (`SyncLeaseProcess`: always on phones; on desktop each process locks its own
+  byte of `<database>.sync-lock`, so two open windows leave each other alone). A lease release
   that hits a lock timeout is retried in the background (2, 5, 10 s) by owner
   token, so the retry is not blocked by our own stale lease. Once an attempt has
   begun, any error that escapes it closes the request and attempt as `failed`
@@ -569,8 +628,7 @@ list (header, drag handle) move the sheet even when the list is not at the top.
 
 **server_reachability_provider.dart**:
 - `serverReachabilityControllerProvider` - Server reachability state;
-  `retryNow()` backs the shell offline banner's Retry (see "Offline banner
-  and the top inset")
+  `retryNow()` backs the offline glyph's retry (see "Offline glyph")
 
 Reachability ignores failures from a replaced API client and immediately probes
 with the current client once. If that client is also replaced during the
@@ -580,8 +638,7 @@ The first current-client failure at startup or after being online keeps the
 state `checking`, without an offline notice, and schedules one retry after
 three seconds (`reachabilityQuickRetryIntervalProvider`). A second consecutive
 failure confirms `offline`; only then does `consecutiveFailureCount` start at
-one and the existing 30-second periodic retry begin. `showRetryBanner` remains
-true through counts one to three and becomes false at four. Connectivity
+one and the existing 30-second periodic retry begin. Connectivity
 notifications and manual retries preserve a confirmed outage and its retry
 count until a successful ping resets them. Pending results from a retired
 session or disposed controller are ignored.
@@ -649,6 +706,10 @@ reachable" when it was not contacted or showed another identity. Known limits: a
 same-type, same-version server on a foreign network, and a deliberate
 spoofer, still pass; a server upgraded while only the second address is
 reachable is refused until the primary has been seen again.
+
+The probe follows redirects of the primary address only (for example http to
+https), as the normal client does. A second address that redirects is
+unreachable: the redirect target was never compared with the fingerprint.
 
 Two more known limits of the sign-in and Settings address flows. If the
 outside address is unreachable at sign-in, it is saved unverified (no
@@ -764,6 +825,36 @@ header shows the tag too while it is new). Global search lists matching genres a
 from the local index, so they also work offline, and never when the page is
 hidden or a type filter is active; song results do not match on genre text.
 
+Downloaded page (1.5.4). `LibrarySection.downloaded` is the last Library page
+and is on by default. It has no settings column (the 1.5 line cannot change the
+schema): `sanitizeLibraryPageOrder` appends it to any saved order, and its off
+switch is the entry `!downloaded` (`hiddenDownloadedPageMarker`) kept in the
+stored `library_page_order` JSON, read by `showDownloadedPageProvider`. Every
+writer of the order goes through `encodeLibraryPageOrder`, so a reorder keeps
+the switch. `DownloadedTabContent` (`downloaded_tab.dart`) lists
+`permanentCachedTracksProvider` joined with `downloadRelatedSongsProvider`
+and the song menu (Delete Download lives there); a download whose song is
+retained after leaving the server (`serverDeletedAt`) shows and plays like any
+other. 1.6 chrome: the page builds its own toolbar, like `RadioTabContent`:
+`LibraryToolbar` on touch (rows on the fixed 16 inset) and `LibraryDesktopPage`
+(list capped at 1200 px) on desktop, with the search field, Play and Shuffle
+(`EntityActionBar`, icon circles on touch) as its actions. The always-on filter
+field is gone. The count line "214 songs · 6.2 GB" is the storage toggle
+(`onCountTap` / `countExpanded` of the toolbar, `LibraryCountLine`); the
+breakdown (format bar and legend from the page's own tracks, "X GB Free" from
+`downloadFreeBytesProvider` via `DownloadService.freeBytes`, link to Download
+Settings, opened with `?tab=settings`) is closed on every visit. An empty page
+hides the toolbar. Rows are `_DownloadedSongRow`: touch is the 64 px
+`AlbumListRow` layout (40 px cover, "Artist · FORMAT · size", `LibraryMoreButton`)
+with the playback marker; desktop is a `LibraryTableRow` table (Title, Artist,
+Album, Format, Size, Time; the more button on hover). Above the songs,
+"Downloading" reuses `DownloadQueueItemTile` (at most two rows plus "+ N More
+Waiting"; more than three running transfers collapse to one line, see
+`summarizeDownloading`); See All and that line open the Queue tab of Downloads.
+A "Songs" header separates the two lists only while both show. With nothing
+downloaded but a queue running, the Downloading section sits above the standard
+empty state with a Browse Albums action.
+
 ### Import Guidelines
 
 1. **Feature code should import from feature providers first**:
@@ -808,9 +899,9 @@ On macOS every `FlutterSecureStorage` uses the login keychain (`macOsLoginKeycha
 Drift stores the credential-free URL; active configs merge user info back in memory
 for HTTP and media Basic authentication, including Android background sync. Loads
 scrub legacy URLs once; signed-out profiles are scrubbed without restoring secrets.
-Both sign-out modes delete both keys. A full wipe also clears the ListenBrainz
-secure token, username, token-valid flag and scrobbling enablement through the
-existing store and targeted settings writer; keep-data sign-out retains them.
+Both sign-out modes delete both keys, and both clear the ListenBrainz secure
+token, username, token-valid flag and scrobbling enablement through the existing
+store and targeted settings writer.
 The auth store logs credential deletion failures and never throws, so sign-out
 always completes; the ListenBrainz token clear throws into teardown warning
 reporting only when the overwrite also fails. When a delete fails (for example
@@ -952,7 +1043,38 @@ and device policy permits a connection, rebuilds show preparing progress without
 Retry. Existing reachability and policy listeners resume the run automatically
 when online, or show the network wait after a confirmed outage or offline policy.
 Pending albums continue through eligible incremental
-checks. First setup owns catalog sync until readiness: startup, automatic
+checks.
+
+Every full-screen reason that erases the old library first (cache upgrade,
+manual reset, playback recovery) does so only when the device policy allows a
+connection, mobile data is agreed to and the server has just answered; until
+then nothing is deleted. The `online` status is not enough, because nothing asks
+an online server again until a request fails: the rebuild controller sends a
+new check right before the erase (skipped while the server is known to be
+offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
+upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
+erasing; the next epoch stamp removes it. A manual reset or playback recovery
+while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
+and keeps its own route.
+
+The router follows `cacheUpgradeGateProvider`, not
+`cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
+finished). A required cache upgrade holds the rebuild route unless no server
+answers and the old library is still whole: device offline, confirmed
+`offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
+Then the app opens with the old library, so downloads and cached songs play.
+Once opened, the rebuild route returns when the server is online, nothing has
+played for `cacheUpgradeIdleWaitProvider` (5 minutes), the connection is not
+metered and the server then answers `networkReconciliationProvider`. Without
+that answer, or on a metered connection, it waits the same time again; music
+restarts the wait and drops a running check. The next launch asks anew. After
+the erase the route stays, also across restarts, until a rebuild succeeds.
+While a cache upgrade is required or undecided, the app's own startup, sign-in
+catch-up and automatic checks stand down and resume after the rebuild. A manual
+sync and the Android background worker may still sync the old library, which
+the rebuild then replaces.
+
+First setup owns catalog sync until readiness: startup, automatic
 checks, and Android workers defer without arming or persisting a new automatic
 deadline. Android reports this as `deferredSetup`. Setup waits for any active
 catalog run and queued successor before reading the committed generation and
@@ -1003,7 +1125,11 @@ request during a wipe joins the wipe.
 Its ordering is API cancellation → awaited sync stop → sign-out fence of every
 sync lease → download stop → playback/radio session reset → transient
 UI/mix/timer reset → pending mutation/work cleanup → optional server-data/file
-reset → authentication invalidation in `finally`. Every step runs through one
+reset → authentication invalidation in `finally`. Keep-data sign-out holds the
+unsent likes and ratings (`star_sync_queue`) and server plays for the next
+sign-in of the same account, which also releases actions put off by a rejected
+password; unsent ListenBrainz listens and likes go with the token. A different
+account can only enter through the server-data reset, which empties all queues. Every step runs through one
 `attempt` helper that bounds it with a timeout (5 s for API cancel, UI reset and
 notification; 10 s for Android-worker cancel, playback reset and the ListenBrainz
 token; 20 s for downloads; 30 s for the sync cancel, the fence, each database
@@ -1269,7 +1395,7 @@ target-selection rules.
 - Now Playing Background (`now_playing_backdrop.dart`, `now_playing_artwork_background.dart`):
   `NowPlayingBackdrop` owns image resolution, tint prewarming, failure fallback
   and surface decoration for `NowPlayingScreen`, including the desktop stage.
-  Art-Tinted is the existing tint/gradient (solid under Flat). Plain is the
+  Tinted is the existing tint/gradient (solid under Flat). Plain is the
   theme `surface` (black in OLED). Artwork decodes the standard 600 px cover
   through the shared `coverArtImageProviderFor` source resolver at 96 px
   (`ResizeImage`). Permanent downloaded artwork works offline; connected
@@ -1303,7 +1429,7 @@ target-selection rules.
   The decode listener disposes every received image handle, including stale
   callbacks, and detaches once on success or failure. Failed source keys are
   remembered by the layer and reported after async preparation,
-  selecting Art-Tinted without retrying on position rebuilds. A new source or
+  selecting Tinted without retrying on position rebuilds. A new source or
   revision can resolve again. Flat has no blur, so
   Artwork falls back to the Flat solid tint (OLED + Flat stays black); radio or
   external art uses the same allowed-artwork path as the tint, and with no
@@ -1326,7 +1452,7 @@ target-selection rules.
   cap is hit and the title is under 3.0:1, `nowPlayingArtworkAccent` shifts the
   title colour from the accent toward `onSurface` until it reaches 3.0:1
   (delivered through `NowPlayingArtworkLayerScope.accent`) instead of raising
-  the veil. In OLED the Art-Tinted
+  the veil. In OLED the Tinted
   gradient's top colour is capped at HCT tone 10, and with OLED + Flat the
   Now Playing Background selector notes that Now Playing stays black.
 - Density is provided by `NavisDensityScope` (`navis_density_scope.dart`,
@@ -1394,7 +1520,7 @@ target-selection rules.
     `readRuntimeSettings`). It picks the repeat mode a NEW queue starts with:
     Start again from the top = Repeat All (the default, also for existing
     profiles), Stop = Repeat Off. The single hook is
-    `_applyNewQueueMode` (every replace, Android Auto load and in-place mix
+    `_newQueueModes` (every replace, Android Auto load and in-place mix
     start); the Repeat button, MPRIS, SMTC and Android Auto keep showing the
     real mode, and a per-queue Repeat One or Off does not carry to the next
     queue. Restores (app start, Android Auto resume), `inPlayOrder` reloads and
@@ -1580,7 +1706,7 @@ target-selection rules.
   - Schema 101 (unreleased) stores `color_vividness`,
     `surface_depth_light`, `surface_depth_dark`, `surface_tint_light` and
     `surface_tint_dark` with zero defaults, `control_color` TEXT (default
-    `accent`, alternative `white`), plus
+    `accent` until schema 135, then `white`; alternative `accent`), plus
     the `appearance_looks` JSON TEXT library (default `[]`) and nullable
     `selected_appearance_look_id`. Tuning presets and their selected id were
     removed from this unshipped schema; Looks are the only appearance preset
@@ -1636,6 +1762,8 @@ target-selection rules.
     grid-column override, density, artist list/grid view, Now Playing
     background, and (NPL1) the Now Playing layout, Title Alignment and Lyrics
     Style (`nowPlayingLayout`, `nowPlayingTitleAlign`, `lyricsModeStyle`;
+    #1380 adds `nowPlayingFullCover`, `nowPlayingCardEffect` and
+    `nowPlayingPushStatusBar` the same way, so 37 keys in all;
     starters leave them null, so applying a starter never changes them).
     Looks saved before NPL1 lack the three keys and leave them untouched. A
     baseline stored before NPL1 lacks them too, so the controller fills them
@@ -1920,25 +2048,33 @@ target-selection rules.
     then the key-carrying `matchingAppearanceLookId` rules decide. Update, Rename, Apply, Save, Delete and Undo keep the baseline in
     step (Undo restores the one it replaced); Delete of the baseline's Look
     drops it, so no bar shows for a deleted Look.
-  - `AppearanceLookStatusBar` shows whenever the values are on no Look
-    (`selectedLookId` null), pinned under the page by `AppearanceLookBarHost`
-    on Colors, Layout and Shape, so it stays on screen however far the
-    options scroll (the host also takes the mini-player dock slot while the
-    bar shows). It spans the page content width: label at the start and
-    actions at the end on one row from 640 dp inner width, stacked below that. It stands in
-    for the Colors row's Save button, so the page
-    never has two. Modified from a Look: "{name}* Modified"
-    (`appearanceLooksModifiedStatus`), Save to Look (saved Looks only),
-    Revert (the existing confirmed Discard, wired to
+  - `AppearanceLookPill` shows whenever the values are on no Look
+    (`selectedLookId` null): a 44 dp pill that `AppearanceLookBarHost` floats,
+    centred, 8 dp above the bottom dock (the pane's bottom edge with none) on
+    Colors, Layout and Shape. In the two-pane Settings it is centred in the
+    options column instead (at most `kSettingsPageMeasure`, less the preview
+    column and its gap: `sectionPreviewOptionsWidth`), never across the
+    preview. It takes no layout height; the host adds the
+    pill's height to the page's bottom padding so the last row scrolls clear
+    of it. Dot, the Look's name (ellipsis) and "Unsaved", then Discard (an X,
+    confirmed with "Discard changes?", wired to
     `AppearanceLooksController.revert`: it re-applies the stored baseline
     snapshot, so keys the Look does not carry come back too, and keeps that
-    baseline; without a baseline for that Look it falls back to `apply`) and
-    Save as New Look. A starter is built in, so its "Save" is a named copy:
-    the name dialog opens prefilled "Paper 2" (`nextAppearanceLookName`, the
-    first free number) and saving selects the copy. With no Look to come
-    from (Custom, or the Look was deleted, with values off the install defaults):
-    "Custom Appearance" and Save as
-    New Look. Nothing shows when the values match a Look again, nor while
+    baseline; without a baseline for that Look it falls back to `apply`),
+    Save and, for a saved Look only, a ⋮ with "Save as New Look…" (name
+    prefilled "{name} 2", `nextAppearanceLookName`). The shared
+    `presetEditedButtons` draws X and Save (the playback preset picker uses
+    it too; the Equalizer editor uses its `presetSaveButtons` core). Narrow windows and large text give the Look name at least 56 dp:
+    "Unsaved" goes first, then Save becomes a check icon (tooltip "Save").
+    A saved Look's Save writes it and shows a centred "Saved to
+    {name}" notice; every save as new (starter copy, Custom, the ⋮ item, the
+    Colors row) shows "Saved as {name}" (the notice controller is taken before
+    the write, because the pill leaves with the edit). A starter is built in, so its Save is a
+    named copy: the name dialog opens prefilled "Paper 2" and saving selects
+    the copy. With no Look to come from (Custom, or the Look was deleted, with
+    values off the install defaults) the pill reads "Custom" with Save only,
+    which opens the name dialog. The Colors "Save Current as New Look" row
+    shows only while the pill does not. Nothing shows when the values match a Look again, nor while
     the whole appearance is still the fresh-install defaults with no Look to
     come from (`AppearanceLooksState.atInstallDefaults`, which
     `appearanceLookBarShown` checks): the defaults match no Look, but the
@@ -1965,8 +2101,24 @@ target-selection rules.
     which has no mini player rows): Now Playing (Now Playing Layout, Lyrics
     Style on desktop, Now Playing Background; `NowPlayingLayoutPreviewStage`
     draws a phone schematic of the selected layout over the selected
-    background), Mini Player (style and progress; `MiniPlayerPreviewStage`
-    reuses the dock's own progress painters from `mini_dock_card.dart`),
+    background; with the Modern layout stored (`coverFirst`) on touch shells,
+    Show Full Cover, Card Effect (Shadow / Glow, only while Full Cover is on)
+    and Push Status Bar Down follow Title Alignment, #1380, and the stage
+    draws them from the live settings (#1405): Full Cover an inset card with
+    the Shadow or a Glow in the sample cover's colour, Push Status Bar Down a
+    status strip with the cover band below it, Title Alignment the title bars
+    centred or at the start; the three touch-shell options stay off on the
+    desktop shell. The seek row is the real `WaveformTrackShape` and
+    `PlayheadThumbShape` in a `Slider` on a fixed sample (bar count from
+    `kWaveformBarsPhone`) in the chosen Waveform Style, with or without the
+    handle, and the plain bar when Waveform Seek Bar is Off
+    or Performance Mode is on. Lyrics Style stays unpreviewed: it changes the
+    lyrics view, not this schematic), Navigation and Mini Player (phone only for the nav rows; both
+    sections share `MiniPlayerPreviewStage`, which on the phone draws the bottom
+    as the shell does from the live Nav Bar Style, Nav Bar Labels, Player
+    Separation, Mini Player Style and progress: the real `ShellNavBar`, the
+    dock's progress painters and `mergedDockSeparation` from
+    `mini_dock_card.dart`, and one merged object where the shell merges),
     Density (`DensityRowsPreviewStage`, rows at `NavisDensityData`) and
     Artwork (Artwork Size and Artist View Mode; `GridPreviewStage`). A search
     result into the page scrolls its row below the pinned band
@@ -2056,7 +2208,12 @@ target-selection rules.
     only while its category is listed (a disabled category, such as the
     casting-blocked Equalizer, drops its rows). `settingsSearchEntries`
     builds the index once per locale, platform flags and categories and
-    returns it as is until one changes. `searchSettings(query, entries,
+    returns it as is until one changes. On the desktop runtime (`mobileData`
+    false) `strings(l, desktop: true)` and `path(l, desktop: true)` give the
+    desktop wording: the cellular rows sit under Metered Connection, prefetch
+    says metered connection, Floating Shape is Mini Player Shape, Now Playing
+    Layout and Lyrics Style carry the wide-window note, and Full-Screen Lyrics
+    is not listed (the page does not build it either). `searchSettings(query, entries,
     lexicon:)` gives each entry the better of two scores. The whole query
     against title (+0), intents (+8) and path (+12) by `searchFieldScore`
     (`utils/search_text.dart`, shared with the library search and unchanged),
@@ -2250,7 +2407,7 @@ target-selection rules.
     `artworkBorderRadius`: rounded is 4 below 40 px, 8 below 96 px and 12
     otherwise, so row thumbnails and cards share one look. `ArtworkShapeRole`
     names the setting a surface follows (Artwork Shape for album, song and
-    playlist art, Cover Shape (`nowPlayingArtShape`, Now Playing only), Mini Player Art Shape
+    playlist art, Cover Shape (`nowPlayingArtShape`, Now Playing only), Floating Shape (the Mini Player Art Shape column)
     (`miniPlayerArtShape`, the mini player's cover and card in every style and
     the desktop Mini Player window), Artist Card Shape), and
     `artworkShapeProvider(role)` reads it. `CoverArtImage(shape: role)`
@@ -2337,15 +2494,73 @@ anchored popovers; `NavisTokens` no longer duplicates that shape value.
 `you_might_like_widgets.dart` (a part of `home_screen.dart`) renders the
 recommendation showcase.
 
-**Phones: a left-aligned shelf.** `AdaptiveLayoutClass.phoneCompact` shows
+**Where the albums come from.** `homeRandomAlbumShowcaseProvider` shows Smart
+picks first and fills the row (cap 12) from the earlier algorithm, which stays
+unchanged and runs as `_homeRandomAlbumShowcaseFallbackProvider` (liked
+discovery, server random, local shuffle). Smart picks apply only to the plain
+row (not Liked, Downloaded or offline) and only when qualified: the weekly
+ListenBrainz playlists feature and the `listenbrainz.smartYouMightLike`
+integration feature (Integrations > ListenBrainz, on when its key is absent)
+are on, the token is valid and at least `smartYmlMinPicks` (6) albums, library
+and remote together, survive filtering.
+`homeSmartYouMightLikeAlbumsProvider` reads only local data, so Home never
+waits for the network on it. The pure `pickSmartYouMightLikeAlbums`
+(`features/home/domain/smart_you_might_like.dart`) takes the cached
+weekly-exploration then weekly-jams tracks and groups them by release MBID
+(a track's `image` counts only when it is a UUID), else by
+`normalizeMetadataKeepingEdition(artist + album)`. Each group maps to a
+library album (the album of the song the weekly cache already matched, then
+`albums.releaseMbid`, then the normalized name), and groups on one album add
+up. The score is the number of recommended tracks; ties go to the earlier
+track. Starred albums, albums with a starred song and albums with
+`playCount >= 3 x songCount` drop out as already known. Groups with no library
+album are kept as `unmatched` (one group when the same album appears with and
+without a release MBID). The result persists as one extra `listenbrainz_weekly_cache` row (source patch
+`smart-you-might-like`, no schema change; the weekly loader ignores it) keyed
+by each weekly row's playlist id, matched count and fetch time plus the last
+library sync, so a new week, a rematch or a sync recomputes it.
+
+**Remote picks.** When the active server row has `remote_catalogue_seen`,
+Search's Show Remote Results is on and the Deezer service switch allows it,
+`homeSmartYouMightLikeAlbumsProvider` starts (unawaited, one run per build,
+cancelled when the build is disposed) a background resolution of the unmatched groups: one
+`DeezerCatalog.searchAlbums("artist album")` at a time (background priority,
+no quota retries), accepted only when
+`matchDeezerAlbum` finds an equal normalized artist and album (editions kept
+apart), otherwise dropped. Hits become `ext-deezer-album-<id>` albums
+(`HomeRandomShowcaseAlbum.fromSmartRemote`, `isExternal`, so cards carry the
+Remote chip and open the server's remote album with its name for the page's
+search). Answers, misses included, are written into the same cache row
+(`remote`, per group key, carried across recomputes) so Deezer is asked once
+per group, and only while the row still holds the run's key; a failed or
+cancelled search stops the run for a retry at the next rebuild. The
+provider rebuilds when a run lands; Home never waits for Deezer. There is no
+cap: `rankSmartYmlPicks` orders library and remote picks together by
+recommendation strength (library first on a tie). Turning Show Remote Results
+off hides cached remote picks again.
+
+**Liked discovery never blocks Home.** The earlier algorithm's liked-song
+discovery (`getSimilarSongs`) runs in the background behind
+`_likedDiscoveryCacheProvider` (in memory, per signed-in server): Home serves
+the last discovery, or the server-random and local fallbacks when there is
+none yet, and the row rebuilds when a refresh for the current shuffle seed
+finishes with enough results.
+
+**Phones: a left-aligned shelf.** Every phone view shows it: any
+non-desktop window with a shortest side under 600 dp
+(`AdaptiveContext.isPhoneFormFactor`: portrait, landscape, car displays and
+split-screen views, though a landscape width is classed as a tablet). The
+first card lines up with the section title in every one of them. It shows
 ~220 px cards (capped at 42% of the screen height) starting at the 16 px page
 inset, 12 px apart, with the next card peeking. Each card has its title,
 artist and "year • songs" (or playlist source credit) below it
 (`_ShowcaseCaption`, the same three fixed-height lines) and its own Play
 button; there are no page dots, no neighbour scale or dimming and no colour
 wash (`showcaseBackdrop` is false). Paging, loop, auto-advance and the
-height rules below are unchanged. The cover radius follows the cover-art
-shape setting.
+height rules below are unchanged (in landscape the cover is 42% of the screen
+height, so 164 px at 390 dp tall). Real tablets (shortest side >= 600 dp) keep
+the cover flow below; the desktop pager is separate. The cover radius follows
+the cover-art shape setting.
 
 **Tablets: a focused cover flow.**
 - **Cover size:** square and uncropped, 62% of the width, capped at 260 px
@@ -2853,7 +3068,7 @@ above the body: the drag handle at the centre, the cast button at the end, and
 on the rail host the collapse chevron at the start (mirrored in right-to-left).
 While casting the cast button is the same icon button with an accent glow and
 no device name (`NowPlayingCastAction`, reusing `CastButton`; the name lives in
-the "Playing on" pill and the tooltip). The bar is 56 dp tall when it
+the tooltip and semantics label, there is no pill above the cover). The bar is 56 dp tall when it
 holds the cast button or chevron and 18 dp otherwise. Cast leaves the action
 row wherever the top bar shows it; compact-wide and the desktop layouts keep it
 in the row.
@@ -2875,22 +3090,152 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `DragStartBehavior.down`, so the edge stays under the finger. The panel is an
   opaque `RepaintBoundary` with no opacity layer and takes hits wherever it is
   visible.
+- **Nav Bar Style rows (#1325).** Settings > Appearance > Layout > Navigation holds
+  Nav Bar Style (`navBarStyle`: Floating, Docked; #1418), Nav Bar Labels
+  (`floatingNavLabels`: Icon Only, Labels, Classic) and Hide on
+  Scroll (`navHideOnScroll`). All exist only on the phone bottom-nav shell
+  (`showsNavBarStyleRow`, search availability `phoneNav`); they are not in Looks.
+  `common_widgets/nav_bar_style.dart` holds the pure geometry (`navBarGeometry`:
+  Floating 64 dp, 12 dp from the sides and 8 dp above the gesture inset, 52 dp
+  Icon Only alone; Docked full width, 56 dp with Labels or Classic, 48 dp Icon
+  Only, no separation line) and `routing/shell_nav_bar.dart` builds the
+  bar from it. Classic is `onlyShowSelected`: icons, with the label of the
+  current page only (Labels is `alwaysShow`, Icon Only `alwaysHide` plus a dot).
+  `from136To137` rewrote the old styles: capsule to Floating, Slim to Docked
+  with Labels, Icon Only to Docked with Icon Only. The phone page runs under the bar (`_ScrollUnderInset` takes the bar
+  height plus the dock slot); Floating Shape sets the Floating bar's corners. The
+  shell hides the bar paint-only, never relaying out the page or changing
+  `_BottomNavInset`: the keyboard (`_KeyboardUp`) hides it at once and a
+  `UserScrollNotification` listener (vertical axis only, Hide on Scroll on, not
+  with `accessibleNavigation`) drives one local `AnimationController`
+  (`_navHide`, 200 ms, instant under `MotionPolicy.reduceMotion`) that
+  `_BottomNavReveal` merges with the player sheet progress and
+  `ExpandablePlayerSheet.bottomInsetGiven` uses to drop the collapsed mini
+  player to the gesture floor. Only the Docked bar slides down on scroll. The
+  Floating bar stays put and fades while its capsule closes into its own bottom
+  edge (`ShellNavBar.collapse` clips it), so no icon or label paints outside the
+  capsule. A location change (tab, push, pop), expanding the
+  player, the setting going off and reaching the page top show the bar again.
+  Android 3-button navigation (#1406): the system bar is transparent, so under
+  every phone bar the shell paints a page-colour band
+  (`_ThreeButtonBand`, `scaffoldBackgroundColor`) exactly the bottom
+  `viewPadding` high, between the page and the Floating bar/player; the Docked
+  bar paints its own inset over it while shown, so the band is what shows when
+  Hide on Scroll tucks it. `threeButtonBandHeight` (nav_bar_style.dart)
+  detects it: Android and `viewPadding.bottom` >= 32 dp (3-button bar 40 to
+  48 dp; 2-button and gesture handle 24 dp). The gesture inset is not used: it
+  includes mandatory system gestures (48 dp in 3-button and 2-button). iOS and
+  desktop get no band; tablets and rail layouts never ask (no Floating bar).
+- **Player Separation (#1325, schema 134).** `playerSeparation` (`none` default,
+  `divider`, `plate`; column `player_separation`, `from133To134`) sets how the merged
+  nav bar and mini player divide their two rows. Its row sits under Nav Bar Style and
+  exists only where the merge holds: phone bottom-nav shell, Floating nav
+  and a Floating or Compact mini player (#1389; `showsPlayerSeparationRow`, one gate next to
+  `showsNavBarStyleRow`; search availability `playerMerge`). Layout only, not in
+  Looks.
+- **Merged nav and mini player (#1325).** On a phone with the Floating nav and
+  a Floating or Compact mini player (#1389), `app_shell.dart` draws one surface
+  (`_MergedDockSurface`): the player row (64 dp Floating, 56 dp Compact, from
+  `miniDockGeometry(style, merged: true)`) above the nav row, split by `playerSeparation`. The layout
+  holds with nothing playing, where the surface is the nav-only capsule. The shell
+  owns `_dockPresence` (0..1, written by `_SlideUpPlayerTransition`) and the page
+  slot, veil and notices follow it. Hide on Scroll (`_navHide`) tucks the nav row and
+  keeps the player row at the object's bottom (with nothing playing the capsule
+  collapses to nothing where it is); the keyboard hides the whole object;
+  Reduce Motion makes arrival, departure and tuck instant. Tablet and desktop keep
+  the split bar and strip.
+- **Lyrics follow seeking (schema 139).** `PlaybackLyricsContent` takes Now
+  Playing's scrub listenable: during a drag the synced view shows the drag
+  target (jumping, over any manual-scroll hold). After release it shows
+  `pendingSeekPosition`, then the target until playback reports that line (at
+  most 1 s after the seek lands), so it never flicks back; a drag that ends
+  without a seek returns at once. `AppSettingsModel.lyricFollowSeeking`
+  (`lyric_follow_seeking`, default on, `from138To139`) turns it off. With it
+  on, lyrics shown beside the cover (stage, split panel) are the only copy of
+  the line: the scrub veil shows the time alone and the stage strip has no
+  bubble. Surfaces without a seek bar are unchanged.
+- **Large Seek Time (schema 141).** With lyrics open in place of the cover,
+  `NowPlayingSeekTime` (`now_playing_scrub_veil.dart`) fades the title, artist
+  and album block out and the drag target in, in the same box; release fades
+  back (instant under Reduce Motion). The time is hidden from semantics, the
+  title is not. `AppSettingsModel.largeSeekTime` (`large_seek_time`, default
+  on, `from140To141`) turns it off. Where the cover shows (the split panel,
+  the stage with room for it) the scrub veil already shows the time. The
+  Cover Stays stage in header mode (cover side under 240: a narrow or short
+  window, desktop or touch tablet) has no cover, so its title block takes the
+  time the same way; never two large times at once. The immersive stage has
+  neither this block nor a veiled cover and shows no large time.
+- **Lyric line while seeking (#1422, schema 138).** The synced lyric line at
+  the drag position shows under the seek time while scrubbing.
+  `AppSettingsModel.lyricWhileSeeking` (`lyric_while_seeking`, default on,
+  added by `from137To138`) is the row Settings > Playback > Lyrics > Show Lyric
+  Line While Seeking (also on desktop; searchable as `lyricWhileSeeking`,
+  saved by the Playback autosave, in the diagnostics `playback-settings` read
+  and toggle). `lyricsActiveLine` (next to `lyricsActiveLinePosition`, which
+  it builds on) returns the active `LyricLine`; `watchScrubLyric`
+  (`scrub_lyric_line.dart`) resolves the lyric for a song and position and
+  draws nothing for the setting off, loading or failed lyrics, instrumental
+  songs and unsynced lyrics; a gap line or the intro is a dim music note.
+  `ScrubLyricLine` is variant B: up to two lines at 17 sp w600, the height of
+  two lines reserved, a 130 ms cross-fade (`MotionPolicy.scrubLine`, instant
+  under reduced motion). The scrub veil (every layout, the Modern band and the
+  desktop stage) shows it under the 112 sp time via `songId`. Bars with no
+  veil show a `ScrubReadoutBubble` (time and line) over the thumb, placed by
+  `ScrubBubbleAnchor` in the `Overlay` so the bar's height does not change and
+  the bubble stays inside the window: the desktop player bar (only with a line
+  to show), the desktop Mini Player (always the time, as it had no readout)
+  and the lyrics-mode strip. The phone Mini Player cannot scrub.
+- **White controls by default (#1374, schema 135).** `control_color` now
+  defaults to `white` (`NavisControlColor.parse` falls back to it; Accent is
+  opt-in). `from134To135` runs `UPDATE app_settings SET control_color = 'white'
+  WHERE control_color = 'accent'` once, because a stored `accent` cannot tell
+  "never chose" from "chose Accent". The Controls choice (White | Accent) is the
+  `controlColorSelector` row in Settings > Appearance > Colors (Accent Color
+  band) and in setup's more options, searchable as `controlColor`; Fine-Tune
+  Colors no longer shows it, and its summary and Reset leave it alone. The
+  Looks presets keep their explicit control colours.
+- **Nav Bar Labels (#1325, schema 134; both styles since #1418, schema 137).**
+  `floatingNavLabels` (`labels` default, `icons`, `classic`; column
+  `floating_nav_labels`, added by `from133To134`, the name predates Docked) picks
+  what the tabs show. `navBarGeometry(style, iconsOnly:, merged:)`: Floating bar
+  64 dp with Labels or Classic, 52 dp Icon Only alone, 48 dp as the merged nav row
+  (object 64 + 48 = 112, tabs keep 48 dp targets); Docked 56 dp, 48 dp Icon Only.
+  The row shows for both styles on a phone (`showsNavBarStyleRow`). Layout only,
+  not in Looks.
 - **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
   Layout > Mini Player Style, phone and tablet form factors) picks the
   portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
   geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
-  no heart, 48 px hit targets), Docked today's full-width 64 px strip. Compact
-  is a switch on either placement (Settings shows Floating | Docked plus a
-  Compact switch); the stored key encodes the pair in the one text column:
-  `floating`, `compact` (Floating + Compact), `docked`, `dockedCompact`
-  (Docked + Compact, a 52 px strip with a 40 px cover; the rail's Docked strip
-  ignores Compact and stays 64). `MiniDockStyle.isDocked`, `isCompact` and
-  `MiniDockStyle.of(docked:, compact:)` read and build the pair; never compare
-  against a single value. An older build reads `dockedCompact` as Floating. The card
+  no heart, 48 px hit targets), Docked the 64 px full-width flat strip. Settings
+  shows Floating | Compact | Docked (#1393); the stored key is `floating`,
+  `compact` or `docked`. Docked does not go with the Floating phone
+  bar (it looks incomplete over it). Storage keeps the chosen value;
+  `AppSettingsModel.miniPlayerStyleFor` resolves it where it is drawn (shell,
+  Settings, previews, settings search): where `showsNavBarStyleRow` holds (the
+  phone bottom-nav shell) with `navBarStyle` `floating`, a `docked` choice draws
+  `floating` and the option is disabled with the reason. Tablets, desktop and
+  the side-strip layout have no such bar and draw Docked; a foldable switches
+  as its layout changes. Docked Compact left the choice in 1.6 (schema 130,
+  `from129To130`, also rewrote the then-retired `docked` to `floating`: that
+  migration is history, users re-pick Docked; `AppSettingsModel.
+  miniPlayerStyleFromStored` and the Look decoder map a stored `dockedCompact`
+  to `compact`). The desktop, rail and compact-wide strips are always flat
+  `MiniDockStyle.docked`. Docked is never merged with the nav bar (the merge
+  gate is Floating nav + Floating/Compact), sits on the bar, has no veil or halo,
+  and every Mini Player Progress style applies to it (Player Separation is
+  hidden). On the phone bar the page runs behind the strip and the bar like it
+  does for the cards (`_ScrollUnderInset` reports strip + bar + gesture inset as
+  bottom padding, no reserve row), so Hide on Scroll is paint only: the strip
+  drops with the bar, rests its controls on the gesture inset (home bar) and
+  `_DockedTuckFill` grows its fill down to the screen edge; the page is not laid
+  out again. Notices rest 8 above the strip in both states. Schema 130
+  also adds `nav_bar_style` (`floating` default, `docked`; schema 137 rewrote the
+  original `capsule`, `slim`, `iconOnly`) and
+  `nav_hide_on_scroll` (off); the diagnostics API reads and writes both. The card
   radius is the cover's own radius plus the 8 px inset, so it follows Mini
   Player Art Shape and stays concentric. Floating cards have a slot (76 / 68 px with
-  Compact) instead of Docked's reserve (64 px, 52 with Compact); with no navigation bar below (Android
+  Compact) instead of Docked's reserve (64 px); with no navigation bar below (Android
   side-strip layouts) the card also clears the system gesture area
   (`gestureFloor`, at least 24 px, less the view padding so the keyboard never
   changes the slot).
@@ -2901,14 +3246,22 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     animate and follows `showPlayer`, not the sheet progress. A paint-only
     `_DockVeil` sits above the page and below the player sheet: a page-colour
     shadow halo around the card (`dockHaloShadow`, one knob `kDockHalo`: about
-    80 % at the card edge, 0 about 20 px out) plus a solid strip in the gap
-    under the card. The halo hugs the real card, so it follows Compact, the
+    80 % at the card edge, 0 about 20 px out). Where the page runs behind the
+    bar (the phone's Docked bar) the gap under the card stays open
+    and the page shows through it (#1404, `pageUnderBar`); where the page ends
+    at the gap (tablet bottom bar, rail) a solid page-colour strip fills it.
+    The halo hugs the real card, so it follows Compact, the
     tablet card and the rail card, and it is paint only above the slot; the
     veil absorbs taps in the slot only (the card's gaps), so rows in the halo
     stay tappable. Settings and Search draw the same halo around their page
     card (`DockFieldCard`), and a list ending above it pads its end by
-    `kDockHaloReach`. Docked (64 px reserve, 52 with Compact) and desktop keep padding 0,
-    byte-identical.
+    `kDockHaloReach`. The tablet Docked strip (64 px reserve) and desktop keep
+    padding 0, byte-identical.
+    With Hide on Scroll the veil takes the bar's tuck whether or not the dock
+    is merged, so the halo sinks with the card instead of staying behind
+    (#1388). The unmerged card (Docked bar + floating or Compact card) gives up
+    only the bar: tucked, it, its halo and the notices rest above the system
+    bottom inset (3-button bar or gesture handle).
   - **Docked = one flat block (SM2 P3).** On Settings and Search the Docked and
     Docked + Compact strip merges with the page field the same way (`mergedDock`
     no longer needs scroll-under; the seam also drops the strip's own top
@@ -2916,7 +3269,8 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     `MiniDockCard(flat: true)`: the strip's fill (`dockedStripFill`, one tone on
     OLED), a hairline on top, no corners, halo or elevation, the field row
     padded 12 at the start, then a 16-inset divider while the strip is shown;
-    the strip stays its own row below the page (the shell reserve). Nothing
+    the strip stays its own row below the field (the phone strip is the
+    page's bottom padding, `DockFrame.bottom`; tablets keep the shell reserve). Nothing
     playing: the block alone on the nav bar. Keyboard: the strip folds (instant)
     and the block is the field bar on the keyboard.
   - **Tablets (S2c).** Bottom-nav tablets (600-839) and the touch rail (>= 840,
@@ -2964,17 +3318,21 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     callers (the row for a long-press, the ⋯ button for a tap): on a tablet
     they open the full sheet content as a 360 px popover, phones keep the
     sheet, and the desktop `anchor` Offset right-click menus are unchanged.
-  The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
-  card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
-  removed, so Now Playing is not remounted) lerps to full screen over the
-  `edgeFade` travel and drops to `Clip.none` once open. Tap and swipe belong
+  The sheet's `collapsedInsets` / `collapsedRadius` / `collapsedBelow` paint
+  the panel through a window shaped like the collapsed object (the whole sheet
+  for Docked); one stable `ClipRRect` (never inserted or removed, so Now
+  Playing is not remounted) lerps to full screen over the `edgeFade` travel and
+  drops to `Clip.none` once open. All four edges ease, the bottom included, so
+  the panel is already inside the object when it goes. For the merged object
+  `collapsedCard` draws its surface over the panel in the same window, fading
+  with the mini player (the panel itself stays opaque). Tap and swipe belong
   to the card only; a vertical drag from the gaps around it still expands.
   Progress (`miniPlayerProgress`, same row group, phone dock only; every
-  other strip keeps the Edge Line) is `MiniProgressStyle`: Ring around Play
-  (default), Edge Line (the 3 px bar inside the card's clip), Fill, Cover Ring
+  other strip keeps the Edge) is `MiniProgressStyle`: Play Ring
+  (default), Edge (the 3 px bar inside the card's clip), Fill, Cover
   or Off, all paint-only so the strip never changes size. A leaf
   `_MiniProgressPaint` watches `watchDisplayedPlaybackPosition`, so ticks
-  repaint it, never the strip. Radio draws nothing but Edge Line's buffering bar.
+  repaint it, never the strip. Radio draws nothing but Edge's buffering bar.
 - **Mini player motion.** `_SlideUpPlayerTransition` (bottom-sheet path only)
   arrives on the `showPlayer` false to true edge over `MotionPolicy.track`
   (240 ms; 120 ms reduced, the first token whose reduced value is a crossfade):
@@ -2993,20 +3351,19 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 - **No page layout, nav bar under the panel.** The shell extends the body
   behind the bottom navigation bar (`Scaffold.extendBody`) and keeps the page
   area clear of it with `_BottomNavInsetPadding`, so the page never resizes
-  while the sheet moves. Now Playing is on top of everything: the panel is as
-  wide as the screen and reaches its bottom edge, so from its first pixel of
-  travel it covers the bar's whole strip. The scaffold paints the bar above the
-  body, so `_BottomNavReveal` eases it with the same 15%: it slides down out of
-  sight and fades (a `FractionalTranslation` and an `Opacity` on the bar's own
-  layer, driven by the sheet progress) and slides back up as the panel lands. It
-  is non-hit-testable (`IgnorePointer`) and out of semantics
+  while the sheet moves. Open, Now Playing is on top of everything. The
+  scaffold paints the bar above the body, so `_BottomNavReveal` eases it with
+  the same 15%: the merged bar fades in place, the other bars also slide down
+  out of sight and back (an `Opacity` and a `FractionalTranslation` on the bar's
+  own layer, driven by the sheet progress). It is non-hit-testable
+  (`IgnorePointer`), not focusable (`ExcludeFocus`) and out of semantics
   (`ExcludeSemantics`) whenever the sheet is above collapsed, so taps and screen
   readers reach the panel. The shell passes progress on with a 0.001 dedupe that
   always lets 0 and 1 through: dropping the last sub-0.001 step of a settle left
   the bar hidden after Back. The bar keeps its layout size.
   Expanded, Now Playing is fullscreen and keeps its own bottom system inset
   (it reads the raw view padding, since the shell scope removes it from
-  `MediaQuery`). `test/src/routing/app_shell_navigation_test.dart` counts page
+  `MediaQuery`). `test/src/routing/app_shell_navigation_b_desktop_player_mini_rails_test.dart` counts page
   layouts during an expand, a collapse and finger drags, and checks hit
   testing and semantics of the bar, and that Back, predictive back, swipe,
   fling, a programmatic collapse, reduced motion and a quick re-open all end
@@ -3025,31 +3382,35 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 
 `AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
-in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
-Cover with What's Next, `classic` to Classic and every other value (garbage)
-to Cover First, the default. The desktop stage renders the stored layout
-as its four forms (see the desktop stage section); the desktop Mini Player
+in `now_playing_screen.dart` maps `coverFirst` to Modern (named Cover First
+before 1.6; the stored id is unchanged), `upNext` to Up Next,
+`classic` to Classic and every other value (garbage) to Modern, the default.
+The retired Just the Music (`justTheMusic`, removed in 1.6) is not in
+`AppSettingsModel.nowPlayingLayouts`, so `SettingsRepository` reads a stored
+one as Modern (the stored row is untouched until the user picks a layout); a
+Look saved with it applies Modern (`AppearanceSnapshot.fromJson`). The desktop stage renders
+the stored layout as its three forms (see the desktop stage section); the desktop Mini Player
 window, legacy desktop paths and the compact-wide landscape strip stay Classic.
-The settings row is visible on every platform; on desktop its Classic, Cover
-First and Cover with What's Next tiles use desktop subtitles
+The settings row is visible on every platform; on desktop its Classic, Modern
+and Up Next tiles use desktop subtitles
 (`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
-own sub per tile), not segments: four names clip on phones. Looks capture the
+own sub per tile), not segments: three names clip on phones. Looks capture the
 setting (NPL1; starters do not carry it).
 
 `AppSettings.nowPlayingTitleAlign` (`now_playing_title_align`; Appearance › Layout,
 Title Alignment, a Centred / Aligned segmented control right under the layout list)
-aligns the title block on the phone body in all four layouts: Aligned puts each
+aligns the title block on the phone body in all three layouts: Aligned puts each
 line at the edge of its own script (`NowPlayingTitleBlock.scriptAligned`: the
 title, the artist line and the album line, or the folded "Artist · Album" line,
 each by `firstStrongDirection` of its text, so an Arabic artist sits right under
 an English title, whatever the app locale; the tap target hugs the glyphs). The
 phone `buildTrackInfo` calls in `now_playing_screen.dart` pass `startAligned` and wrap
 the block in a full-width `SizedBox` (the switcher's `Stack` would otherwise centre
-a shrink-wrapped block). Just the Music's phone title stays full width. Tablet,
+a shrink-wrapped block). Tablet,
 the desktop stage (which already starts its lyrics-mode title at the cover edge),
 compact-wide and the Mini Player ignore it. Centred is the default.
 
-Cover First (phone, and touch tablets from 760 dp) draws the cover edge to edge
+Modern (phone, and touch tablets from 760 dp) draws the cover edge to edge
 under the status bar, ignoring the artwork shape (`NowPlayingCover.ignoreArtShape`).
 The top bar floats over the art with a white handle on a top scrim. The pure
 `nowPlayingCoverFirstGeometry` picks the side form (`w >= 1.25 h` and half the
@@ -3062,30 +3423,52 @@ the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
 (five buttons on slots 0, 2, 3, 4, 6 of the slot grid; cast shows the glowing icon while casting, no name under it); radio has no action row, so cast stays in the top bar. On the
 phone the band is capped by the page height (not its width) so the art fills
-down to the title, cropped at the sides. Cover First has no info chip (the cover stays unobstructed;
+down to the title, cropped at the sides. Two opt-in settings (#1380, stack form
+only; the tablet side form keeps its half-width bleed) change only the band's
+content, never `_CoverFirstStackDelegate`, so the title, seek bar, transport and
+actions keep today's rects. **Show Full Cover** (`nowPlayingFullCover`) swaps the
+bleed art for a centred square card on the usual backdrop (`_FullCoverCard`:
+`buildCurrentArt` with `ignoreArtShape`, 14 dp corners, no fade and no top
+scrim). `nowPlayingFullCoverSide` picks the side, `min(band width - 32, space
+above the title - top reserve - 48, 520)` (24 dp clear above and below), where the reserve is the status bar
+inset plus 28 dp (56 for radio and the tablet, whose top bar holds cast and
+chevron); the card is centred in that room, below 150 dp it returns null and the
+banner is drawn. **Card Effect** (`nowPlayingCardEffect`): Shadow is black 35 %,
+blur 24, y 8; Glow is a no-offset halo in the cover's average colour from the
+colour field (`backgroundCoverColourFieldProvider`), alpha
+`nowPlayingGlowAlpha(luminance)` falling from 0.55 to 0.15 as the cover
+lightens, blur `nowPlayingGlowBlur` capped at 32 and at the air under the card
+so it cannot reach the title; until the cover is sampled Glow draws the Shadow.
+**Push Status Bar Down** (`nowPlayingPushStatusBar`, banner and card): the band
+widget keeps its rect and puts `MediaQuery.paddingOf(context).top` of strip
+(`nowPlayingStatusStrip`) above its content (`nowPlayingCoverFirstContent`);
+the strip is `CoverColourField.topRowAverage` darkened 60 % toward black
+(`nowPlayingStatusStripColour`), the theme surface until sampled; lyrics in the
+band then clear 18 dp from the content top instead of inset + 18. The three
+keys are also readable and writable through the diagnostics settings endpoint.
+Modern has no info chip (the cover stays unobstructed;
 its info lives in Track Info, opened by holding the title); only the cast
 next-track hint keeps the info slot while casting rendered audio, and
 `NowPlayingPhoneLayout.compute(showInfoChip: false)` gives the freed height to
 the gaps.
 
-**Phone action row (NP-o1).** On the portrait phone the four layouts share one
+**Phone action row (NP-o1).** On the portrait phone the layouts share one
 row of five equal slots over the full body width, in order Cast, Queue, Like,
 Lyrics, Settings (owner 2026-12-11; `NowPlayingActionRow.phoneGrid`). With casting
 off the row collapses to four buttons spread evenly over the same span, Queue
-first, never an empty slot; radio in Just the Music shows Cast then Equalizer
-(a lone one is centred); Classic, Cover First and Up Next radio have no row. The
+first, never an empty slot; Classic, Modern and Up Next radio have no row. The
 grid is centred on the body's axis, so with Cast present Like sits under Play (the collapsed four-button row has no centre slot), and its outer slots sit under the transport's
 outer buttons: the transport row measures the distance after layout
 (`NowPlayingTransport.outerHalfSpan`, published like `quickActionsShown`) and
-the row reads it (Just the Music's quiet transport has no outer buttons and
-uses an outer inset of 48). The step is 56-73 dp. Cast moves out
+the row reads it (until it reports, the outer slots sit 48 dp from the edges).
+The step is 56-73 dp. Cast moves out
 of the phone top bar for songs (it stays there for radio). The row ends on the
-safe area; in Cover with What's Next it ends 14 dp above the peek, which
+safe area; in Up Next it ends 14 dp above the peek, which
 becomes header-only (and drops the info line) when the body is under 700 dp or
 no row fits above the cover floor.
 
-Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is retired on
-phones (QU1): `_NpLayout.parse` renders a stored `upNext` as Cover First on a
+Up Next (`upNext`, `now_playing_up_next.dart`) is retired on
+phones (QU1): `_NpLayout.parse` renders a stored `upNext` as Modern on a
 phone form factor and on a touch tablet whose body is narrower than 760 dp
 (`nowPlayingUpNextRetired`, one rule for the screen, the Appearance picker and
 its preview stage, which list three layouts there); a one-time step in
@@ -3094,8 +3477,8 @@ on a phone (a tablet or desktop install keeps it). Tablets wide enough (760 dp
 and up) and desktop keep the layout: Classic plus a list of the next songs
 under the controls, an "Up Next" header with a Queue button, then
 `QueueTrackTile` rows (title, artist, duration; tapping one calls `playFromIndex`,
-which for a casting session changes only the local logical index, the cast pill
-does not change). `nowPlayingUpNextIndexes` windows the rows from
+which for a casting session changes only the local logical index, the cast
+target does not change). `nowPlayingUpNextIndexes` windows the rows from
 `queuePlayingIndex` (not the null-while-disabled current index) in play order,
 wrapping on repeat all or group, and the panel keeps its height with "Nothing
 Up Next" at the end of the queue.
@@ -3127,8 +3510,12 @@ Full mounts the F2 queue list (`QueueUpNextList`): a History fold on top
 (reorderable by the grip, swipe to remove) and the repeat-all tail in one scroll
 view, under an "Up Next · n of N" header; the bottom bar is three equal buttons
 (Clear in the error colour). `QueueSheetDragTracker` owns the pull-down from the
-top edge. A pointer that lands on a live grip never drags the sheet
-(`queueGripMarker`, checked by `queueListAtTopAt`).
+top edge. A pointer that lands on a live grip never drags the sheet. Every
+live touch grip carries `queueGripMarker` (the F2 list, the tablet rows and
+unknown-track rows), checked by `queueListAtTopAt`, and by the tracker at
+pointer down, since a flick scrolls the grip away from that point. The tracker
+releases its reorder lock when the last pointer goes up or is cancelled,
+because a cancelled drag never calls `onReorderEnd`.
 
 Gestures: a drag settles by position or velocity (`_settle`). A slow release
 under halfway from Peek to Full settles at the Peek, a slow pull down from Peek
@@ -3149,9 +3536,9 @@ that hosts it runs full-bleed (a hit test stops at its parent's bounds, so a
 sheet bled up by paint alone would lose touches in the bled band): the
 screen's `Stack` puts the body in `Positioned.fill` with the top bar floating
 over it, and `_NowPlayingBody.topBarExtent` (status bar + bar) shifts Classic
-and Just the Music's column down by that much, with `MediaQuery`'s top
+and Up Next's column down by that much, with `MediaQuery`'s top
 padding removed there. The column keeps the constraints the `SafeArea` and bar
-gave it (the fit helpers and every rest golden see its height); Cover First
+gave it (the fit helpers and every rest golden see its height); Modern
 already drew under the bar. The sheet's `bodyHeight` is the full-bleed height
 (`_range` and `halfTop` grow by the extent). Inside the surface the top padding
 is `clamp(safeTop - sheetTopY, 0, safeTop)`, and an `AnnotatedRegion` sets the
@@ -3160,12 +3547,12 @@ the screen owns, like `halfFade`) rises 0 → 1 as the sheet covers the bar; the
 bar fades and, from the first overlap, leaves hit testing, semantics and focus.
 `withQueueSheet(body, claimRegions:, claimExclusions:)` in `now_playing_screen.dart`
 is the one way a phone body hosts it. A pull raises the sheet only from the
-body's controls: Classic the transport and action row, Cover First its whole
-controls block, Just the Music the bottom column and action row. The seek bar
-is excluded (`claimExclusions`: a vertical drag taking the gesture off a
-pressed slider would seek on its cancel), as are the cover and band, where a
-slow up-drag does nothing and a fling still opens the queue (the title block
-sits inside Cover First's and Just the Music's controls region and pulls). The
+body's controls. Classic and Modern share one default claim (the title
+block, transport and action row keys, so the box runs from the title to the
+icon row: #1321). The seek bar is excluded (`claimExclusions`: a vertical drag taking the
+gesture off a pressed slider would seek on its cancel), as are the cover and
+band, where a slow up-drag does nothing and a fling still opens the queue (the
+title block sits inside every layout's controls region and pulls). The
 system-edge strip and the 120 dp queue guard above it both use the larger of
 the view padding and the system gesture inset, never their sum. While the sheet
 is hidden the track title node offers a "Show Up Next" semantics action
@@ -3175,7 +3562,7 @@ semantics and focus.
 The sheet reports `onHostsQueueChanged` (post-frame) so `AppShell` sets
 `npOwnsQueue = hosts && expanded`: `_QueueOverlay` is not mounted then, the
 phone player drag is off while the queue is open, and `showQueueOnly` with Now
-Playing collapsed keeps the overlay. Radio, Classic and Cover First keep the
+Playing collapsed keeps the overlay. Radio, Classic and Modern keep the
 overlay; rotating to landscape closes the queue as before. While inline lyrics show
 on a phone layout (LY1), they fill a band from the drag handle (+18 dp) to
 `_lyricsBandGap` (12 dp) above the title block, 24 dp side margins, with the
@@ -3204,32 +3591,13 @@ start, so the Listener is the only swipe owner there; on tablets it is
 disabled when the host `GestureDetector` owns the swipe (wide embedded), so
 exactly one handler fires.
 
-Just the Music (`justTheMusic`, the Just the Music branch of
-`_NowPlayingBodyState.build`) shows the cover, the title with Like, the seek bar,
-three big transport buttons and a quiet bottom row. It has no
-`NowPlayingPhoneLayout` (that models Classic's info chip and re-tiers below
-620 dp): it reuses the Classic tablet stack pattern, a centred `Column` of a
-square cover (`Flexible`) over a `quietControls` block (`FittedBox(scaleDown)`
-in a `ConstrainedBox`, never a scroll view, so the swipe-down drag stays free),
-or on a wide touch body `nowPlayingWideGeometry` in side or stack form with the
-column capped at 440. The branch builds its own `_TransportControls(quiet:
-true)` and `_ActionRow(quiet: true)`; the shared transport and row used by
-the other layouts are unchanged. The quiet transport is Previous, a large Play
-(88/96) and Next; radio is Play and a Stop button. The quiet row is Cast,
-Queue, Lyrics and Settings on tablets (Like sits beside the title), laid out centred (radio: Cast, then
-Equalizer, only when supported and not cast-blocked), and Cast, hidden from the top bar in this layout
-on touch, glows while casting. On the desktop stage the row
-holds no Cast (the top bar's icon glows) and `NowPlayingActionRow`'s
-`trailing` volume ends the cluster (radio: Equalizer if supported, then the
-volume).
-The phone's Just the Music body is its own column (cover centred in the room
-above the pinned controls, hidden under 80 dp; the title alone and centred, no
-Like beside it) ending on the phone grid below. The sheet's Sound section is replaced by
-`_NowPlayingQuickToggles` (`now_playing_quick_toggles.dart`): Equalizer, Instant
-Mix, Repeat and Speed tiles. Equalizer and Speed read
+The sheet's Sound section is replaced by `_NowPlayingQuickToggles`
+(`now_playing_quick_toggles.dart`) where the transport has no EQ, Mix, Repeat
+or Speed buttons (the desktop stage's Immersive lyrics strip): Equalizer,
+Instant Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
-available while casting"; the tiles hide on radio. Holding the title opens Track
-Info (`showMediaInfo`, anchored to the line or body that opened it). The desktop Mini Player window and compact-wide strip
+available while casting"; the tiles hide on radio. Holding the Modern title
+opens Track Info (`showMediaInfo`, anchored to the line or body that opened it). The desktop Mini Player window and compact-wide strip
 stay Classic.
 
 ### Now Playing phone layout
@@ -3264,7 +3632,26 @@ layouts keep their own geometry. With cast available the phone top bar is
   above the artwork (lowering the composition toward the thumb) and 40% between
   artwork and title. Radio, which has no info line, seek bar or action row,
   shares the slack 40/30/30 above the artwork, between artwork and title, and
-  between title and transport.
+  between title and transport. Modern (Cover First) radio (#1320) instead
+  keeps a fixed 20 dp title to transport gap (`modernRadioAfterTitleRange`)
+  (the Cover First stack sizes the cover band from the controls, so no slack
+  sits between title and transport); its title block
+  (`radioFlow`) may wrap the station title to two lines and drops an artist
+  line that repeats the title (no ICY metadata), so the title block takes its
+  natural height and the cover band follows the controls.
+- **Scrub overlay (#1323).** `NowPlayingSeekBar` publishes the drag as a
+  `ValueNotifier<NowPlayingScrub?>` (`target`; the screen
+  owns it, like `quickActionsShown`). `NowPlayingScrubVeil`
+  (`now_playing_scrub_veil.dart`) listens on it over the art in every layout
+  (`buildCurrentArt`, and the Cover First band with a bottom inset for the
+  controls overlap): a dark veil and the target time at 112 sp (`h:mm:ss` from an hour;
+  `FittedBox` scales it down to the art; no delta pill), clipped to the art
+  shape, faded with `MotionPolicy.surface`
+  (instant under reduced motion) and hidden from semantics. The slider's
+  track and thumb grow while dragging, and reaching 0:00 or the end plays one
+  `slidersAndRulers` tick per arrival. Radio and the 48 dp thumbnail have no
+  veil, and it does not show while inline lyrics replace the art (no art to
+  dim).
 - **Small screens.** The artwork may shrink below its preferred 62% of the
   width (capped at 320 dp) down to 45% (120-200 dp). On short phones only, the
   info pager is dropped when the artwork would otherwise fall below the
@@ -3610,7 +3997,9 @@ marker alongside the authentication phase. A committed profile with any differen
 epoch (including newer or legacy 0–3 markers) is routed to
 `/library-rebuild?reason=cache-upgrade` before onboarding or the normal shell.
 A never-synced profile adopts the epoch and continues initial setup, using the
-same usable-catalog evidence as initial-login routing. Validated initial
+same usable-catalog evidence as initial-login routing. Nothing is stamped while
+nobody is signed in: a sign-out that keeps the data keeps a due or interrupted
+renewal for the next sign-in to that account. Validated initial
 catalog readiness stamps the epoch in its readiness transaction. Package-info
 errors or a five-second metadata timeout are logged and skip renewal without
 changing the stored marker; unreadable stored markers keep it pending.
@@ -3635,7 +4024,7 @@ install only records the marker. A failure is logged and retried next launch.
 It then runs `applyNowPlayingDefaultsOnce` (row 3, value 1006, same lifetime).
 In one transaction with the marker, a settings row that still holds
 `now_playing_layout = 'classic'` and `now_playing_background = 'tinted'` with
-no selected Look moves to `coverFirst` and `artwork`; any other combination,
+no selected Look moves to `coverFirst` (Modern) and `artwork`; any other combination,
 or a selected Look, is kept. The column defaults are `coverFirst` and
 `artwork`; `from123To124` pins `'classic'` for 1.5.x upgraders so this step is
 the only place that decides who moves.
@@ -4212,19 +4601,16 @@ beside the rail and above the window bottom), built by `AppShell` when
 set (`showDesktopStage`). Clicking any cover on the player bar opens it (the
 bar's Lyrics button opens it on lyrics, `_openDesktopStage({lyrics})`); the
 chevron, Esc and the Mini Player button close it. N5b renders the stored
-`nowPlayingLayout` as four forms, picked by `desktopStageForm` from the stage
+`nowPlayingLayout` as three forms, picked by `desktopStageForm` from the stage
 body's width (window minus sidebar and docked panel): Classic is Side by side
 (`desktopStageGeometry`: cover left, Classic column right; radio has no action
-row, so its volume row spans the column); Cover First is Backdrop (a centred
-cover, the controls in one centred group beneath); Cover with What's Next is
+row, so its volume row spans the column); Modern is Backdrop (a centred
+cover, the controls in one centred group beneath); Up Next is
 three columns (cover, controls, Up Next list of up to 10 rows) from 1400 px,
 Side by side with the list folded under the controls from 860 to 1399, and
 hidden for radio and while the Queue panel is shown
 (`NowPlayingScreen.upNextHidden`, set by `AppShell` for the docked or floating
-Queue tab); Just the Music is minimal (its own quiet branch; cast leads the
-top-right buttons, Cast then the panel and Mini Player buttons, and the volume
-ends the centred quiet row, a 156 x 44 box 32 dp after the last action, or the
-icon-only mute button when the column is narrower than the whole cluster). Any stage under 860 px wide stacks like Backdrop. The
+Queue tab). Any stage under 860 px wide stacks like Backdrop. The
 Mini Player window and legacy desktop paths stay Classic.
 
 Lyrics mode (N5c) is a mode of the stage, not an inline swap: the bar's Lyrics
@@ -4233,11 +4619,11 @@ Fullscreen Mode Lyrics setting is ignored there (the stage is already full) and
 radio never shows it (a song to radio change also clears the flag).
 `_StageLyricsSwitcher` crossfades the rest body out and the lyrics body in
 (`MotionPolicy.tint`, a 12 px rise, instant under Reduce Motion). One body
-serves all four stored layouts (no Up Next): `_desktopLyricsBody` places the
+serves every stored layout (no Up Next): `_desktopLyricsBody` places the
 lyrics, the cover and the title block from `desktopLyricsGeometry` in body
 pixels (the area under the 56 px top bar), the Classic rest cover coming from
 `desktopStageRestCoverRect`. Lyrics Style (`lyrics_mode_style`) picks the look.
-Cover Stays (default): the cover shrinks in place (8 px steps, 240 to 600, big
+Cover (default): the cover shrinks in place (8 px steps, 240 to 600, big
 from a 1400 px stage) with the title block and info chip under it, lyrics beside
 it and a 72 px strip (`DesktopPlaybackProgress.playerHeight`) with the transport,
 a seek bar with inline times, the actions and the volume; under a 912 px stage
@@ -4246,15 +4632,13 @@ lyrics over the Artwork backdrop (`NowPlayingBackdrop.forceArtwork`, reported
 by the body after the frame; the stored Background is never written) and an 80
 px strip with a 48 px cover, title, a centred quiet transport over the seek bar
 and the actions, so Settings opens with the quick toggles. Cast stays in the
-top bar in both styles (stored Just the Music shows it there while in lyrics
-mode). On touch (N4) the same body serves landscape windows where the side
+top bar in both styles. On touch (N4) the same body serves landscape windows where the side
 panel fits (`touchSidePanelFits`, 1200 px and wider, not portrait): the screen
 computes `touchLyricsMode` from the window, not the body: opening the 400 px
 Queue and Info panel keeps the mode and only narrows the body, which drops the
 cover for header mode under 912 px (880 at 1280) while a 976 px body (1376)
-keeps a 304 px cover. It passes it to `_NowPlayingBody` and every tablet return (Classic, Cover First,
-Just the Music) goes through `stageOut` with the swipe detector on the rest
-body only, so a drag scrolls the lyrics. Cover First reserves the status bar
+keeps a 304 px cover. It passes it to `_NowPlayingBody` and every tablet return (Classic, Modern) goes through `stageOut` with the swipe detector on the rest
+body only, so a drag scrolls the lyrics. Modern reserves the status bar
 and top bar above its lyrics body. The strip has no volume (hardware buttons
 own it) and its Queue action opens the host's panel; its actions are 48 px and its
 transport buttons at least 44 px. Fullscreen Mode Lyrics is
@@ -4316,26 +4700,52 @@ profile shows the "No Playlists Yet" row. The block only takes the room the
 destinations and inline Library sections leave over; it never counts toward
 `librarySectionsFit`, and a scrolling rail or too little room omits it.
 
-### Offline banner and the top inset
+### Offline glyph
 
-While the session's server is unreachable, every shell mode shows
-`ShellOfflineBanner` (`lib/src/routing/shell_offline_banner.dart`) above the
-tab pages. `ShellOfflineBannerFrame` owns the top inset while the banner is
-visible:
-- On Android, which runs edge to edge, the banner pads its content below the status bar. The banner itself is a transparent strip holding a `StatusCard` (a quiet-warning cloud-off glyph, the message, a Retry text action that shows a spinner (labelled "Retry" for screen readers) while the check runs, and a close button), and the 72 px `contentHeight` is the card's 56 px row plus its 8 px inset above and below.
-- The frame strips the top padding from the `MediaQuery` it hands to the pages.
+There is no offline banner and no top inset to manage. While a signed-in
+session's server is confirmed `offline` (never `checking`), `OfflineGlyph`
+(`lib/src/routing/offline_glyph.dart`) shows a cloud-off glyph. It is a fixed
+40 dp box (`OfflineGlyph.reserve`) that is always laid out and empty when
+online, so the glyph fading in or out never moves a title, icon or destination
+around it; headers reserve that 40 dp at the title's trailing end. The desktop
+sidebar holds it in its own 40 dp strip under the destination list (touch
+headers adopt it page by page).
 
-Pages keep using `SafeArea` and primary `AppBar`s as usual, and do not add the status bar height a second time. Only the content part of the banner animates. The status bar strip comes and goes together with the padding it replaces, so pages never jump by the status bar height. The `MediaQuery` wrapper is always present, so toggling the banner never rebuilds the pages.
+- Tap calls `ServerReachabilityController.retryNow()` (joins a running check;
+  the status stays `offline` until it finishes) with a spinner in place of the
+  icon, and opens the details card (`showDesktopAnchoredPopover`, 320 dp) if the
+  server is still unreachable. Taps during a retry are ignored. Long press,
+  secondary click, Shift+F10 and the context-menu key open the card directly;
+  semantics expose "Retry Connection" plus a "Show Offline Details" action.
+- `offlineArrivalProvider` is true for 2.6 s after each outage starts, so the
+  "Offline" label shows once per outage, not on every page that mounts a glyph.
+- The shell announces "Offline" to screen readers on `-> offline` and raises the
+  "Back Online" notice only on `offline -> online`; when that category is muted
+  it announces "Back Online" instead.
 
-The banner's Retry action calls `ServerReachabilityController.retryNow()`. That method:
-- checks the server at once, or joins a check that is already running;
-- leaves the status at `offline` until the check finishes, so the banner stays up while the check runs.
+### Notice categories and muting
 
-The banner's message is one line (`StatusCard.titleMaxLines: 1` ellipsizes it; the full text stays in the semantics label, and cards without the cap, such as the paused and folder-hold cards, wrap their title fully), the banner's text scale is capped at 2x (`ShellOfflineBanner.maxTextScale`) so its extent stays the constant 72 px the shell lays notices out by, and its close button tucks it away: `shellOfflineBannerDismissedProvider` (`ShellOfflineBannerDismissed`) holds a dismissed flag that shrinks the banner into a compact strip. The strip is the same `ShellOfflineBanner` at `compactHeight` (24 px, below the status bar): a full-width quiet-warning bar with a cloud-off icon and "Offline". It stays in layout, so content and notices sit below it and nothing floats on phone, rail or desktop. Tapping anywhere on it (a labelled button) clears the flag and grows the full banner back. The strip stays for the whole outage and goes away quietly when the server is confirmed online. The flag also turns on by itself when `showRetryBanner` becomes false after repeated failures (the former "Offline mode" strip is gone), and is reset only when the server is confirmed `online`, so `checking` cannot undo a dismissal and the next outage starts undismissed.
+Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
+(`app_notice.dart`); errors and action-needed notices stay uncategorised and
+always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
+category names, default `downloadComplete`, unknown names ignored on read;
+`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setNoticeMuted`).
+The shell copies the set into `AppNoticeController.muted`, the one place a
+muted notice is dropped.
+Settings > Notifications (`NotificationsSettingsScreen`, `SettingsPage.notifications`,
+Look & Feel row, searchable per toggle) has one switch per category, grouped
+Connection, Playback, Library And Downloads, App; each switch writes only its
+one category through `setNoticeMuted` (atomic, so quick toggles never overwrite).
 
-`ShellOfflineBannerScope` wraps the shell's `Scaffold` body and owns two animations: reveal and hide (`visible`), and the 72 px to 24 px size change (`compact`, the dismissed flag). Both jump under reduced motion. The banner cross-fades the full row and the strip while its height follows the size animation. The shell places `AppNoticeHost` through `ShellOfflineBannerExtentBuilder`, whose extent is the current height times the reveal, so a top-anchored notice stays 12 px below the banner or strip on every frame. On a phone with the bottom bar the notice instead rests 8 dp above the mini player card (the Docked strip, or the navigation bar when nothing plays) and keeps there while the keyboard is up; the expanded player anchors it at the top. While the keyboard is up the toast stays above it (the login screens, which do not resize, add the inset to the offset) and moves to the top only when the focused field overlaps its band, the toast height plus 16 dp above its resting edge. On desktop it rests 12 dp above the player bar. Horizontally it is always centred on the whole app window on every form factor, never on the page beside the sidebar, rail or docked side panel. Interrupted toggles and reduced motion are included, and a notice never moves over a banner that is still collapsing. The extent is the banner's one-line `contentHeight` (or the strip's `compactHeight`); the card's text scale is capped at 2x, so the banner never grows past it.
-
-The frame decides whether the banner is present from the animation's value, not from a `dismissed` status. A zero-length (reduced motion) animation updates its value before its status. A controller created already showing the banner never reports a jump straight to `dismissed`.
+In-app download notices come from `DownloadService.downloadNotices`
+(`DownloadNotice`, `downloadNoticeProvider`, listened in `AppShell` like
+`folderNotices`). A "N Songs Downloaded" notice (`downloadComplete`, muted by
+default) is emitted once per drained batch: when the last worker finishes, no
+item is still queued and at least one download finished since the last event.
+A final background failure (retries exhausted) emits a `downloadFailed` notice
+with the plain-language reason and a View action to the Downloads page; folder
+holds keep their own uncategorised folder notice. Android system notifications
+are unchanged and ignore the mute switches.
 
 ### AdaptiveContext
 
@@ -4515,7 +4925,7 @@ under them, and a radio, with no action row, keeps the volume on its own row.
 The tight window (`_DesktopMiniPlayerTightPlayback`) puts
 Play on the controls column axis with Previous (an empty slot for a radio),
 Next or Stop and More in equal slots, start-aligned metadata and 24 px gutters;
-its volume slider ends on the seek track's end. Both draw the cover in Mini Player Art Shape (`ArtworkShapeRole.miniPlayer`). Pin and
+its volume slider ends on the seek track's end. Both draw the cover in Floating Shape (`ArtworkShapeRole.miniPlayer`). Pin and
 Return are 32 px translucent discs in 40 px hit targets. A window-manager
 size below 560×360 is blocked and automatically restored to 720×405. A 400 ms
 settled resize across the Desktop boundary blocks the invalid surface and
@@ -4710,6 +5120,48 @@ failure preserves the remaining copy and fails opening rather than choosing an
 incomplete database. An existing support database wins and leaves legacy files
 untouched. No schema changes are involved.
 
+## Damaged database recovery
+
+SQLite code 11 (malformed) or 26 (not a database) is the only verdict that can
+send a person to repair, and only after a file check agrees. `isDatabaseCorruption`
+classifies an error; `checkDatabaseFile` (`database_damage.dart`) runs
+`PRAGMA integrity_check(1)` on a raw connection in an isolate and answers
+`damaged`, `clean` or `unknown` (busy, missing, unreadable, iOS before first
+unlock: never damage). `_ReopeningExecutor` retries a corrupt open once, then
+checks; a drift interceptor reports corruption from any statement, inside
+transactions too, with one deduplicated check and a ten minute cooldown after
+`clean` or `unknown`. A `damaged` verdict writes `<db>.damage`, closes the
+delegate and blocks the executor with `DatabaseDamagedException`;
+`NavisDatabase.damage` exposes it. A later launch re-verifies a marker once and
+drops it when the file is clean. The Android background worker defers while a
+marker exists.
+
+While damage is set, background paths stand down quietly (no notice, one
+info log per damage record, `databaseStandsDown` / `isDatabaseDamageError` in
+`database_damage.dart`): the library sync coordinator defers with plan reason
+`databaseDamaged` and the sync controller skips its startup, periodic and
+persisted-state reads; `DownloadService` starts no work and errors from its
+queue streams are ignored; the startup queue restore keeps the saved queue and
+reports `deferred_damage`. Each resumes when the damage clears (repair or a
+clean re-verify). The executor itself never swallows damage: it is what opens
+the repair page.
+
+While the database is blocked, `NavisApp` shows `DatabaseRepairScreen` before it
+watches any setting (default Navis theme, system locale). Repair
+(`DatabaseRepairController`) runs, in this order: `reverifyDamage()` (a `clean`
+file returns to the app with nothing destroyed; an inconclusive check offers a
+retry and destroys nothing), sign-out that keeps data, `repairDamagedFile()`,
+then a session refresh. The repair sets the old file and its sidecars aside as
+`<db>.corrupt[.N]` (forward-only and resumable: `.readopt` is written first, N
+is claimed by an exclusive create and recorded in `.damage`), opens a fresh
+schema on the same instance and only then drops `.damage`. A failure leaves the
+marker and the page offers Repair again. Repair Library whose reset hits
+corruption confirms damage and hands over to the same page instead of reporting
+`cacheResetFailed`. While `<db>.readopt` exists the download sweep and artwork
+prune are off; after the next complete catalog sync the default download folder
+is re-adopted (`DownloadService.readoptAfterRepair`) and files that match no
+song are kept as "Not on your server" rows. No schema change is involved.
+
 ## External integration policy
 
 External HTTP clients use a shared ASCII User-Agent containing the current
@@ -4781,8 +5233,8 @@ limiting (HTTP 429 and `X-RateLimit` budgets), and service unavailability
 validation responses and transport failures). Settings and onboarding share
 localized reason-specific copy, including the HTTP status when available.
 An unavailable response never clears credentials or changes token validity;
-the existing scrobble retry queue retains listens for later dispatch within
-its normal retention window. Requests keep the documented
+the existing scrobble retry queue retains listens without an age limit
+(see "Integrations and scrobbling" in `docs/features/integrations.md`). Requests keep the documented
 [`/1/validate-token` and `/1/submit-listens` paths](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html)
 and explicitly follow up to five same-origin redirects, preserving authorization,
 method and POST data on 307/308; cross-origin and HTTPS downgrade redirects
@@ -4818,7 +5270,9 @@ and Subsonic delivery continues independently.
   (`listenbrainz.scrobbling`). `legacyInstantMixEnabled` is no feature's switch
   any more: it is the Instant Mix mode column (`true` is Server Mix), and the
   Same Vibes source is the reserved JSON entry `sameVibes.source.lastfm`
-  (see `docs/features/integrations.md`). Only features without a column live in
+  and similar songs after a Search tap are switched off by the reserved entry
+  `sameVibes.fromSearch.off` (absent means on; see
+  `docs/features/integrations.md`). Only features without a column live in
   the JSON set, and a column-backed key found there is ignored. The migration also turns
   `listenbrainz.feedback` off for an install with a valid token and scrobbling
   off, which keeps the old coupling of feedback to the scrobbling switch; from
@@ -5464,10 +5918,16 @@ upgraders get each one next to its default neighbour.
   downloaded-ids load is an error with Retry, not a shimmer.
 - **Look.** Every section title is one style (`titleLarge`); list rows keep
   duration and a More button on touch; Quick Picks tiles are 164 x 56 with
-  flush art and titles on up to two lines; Genre and Radio tiles share `homeTileGradient` (six dark hues,
+  flush art and titles on up to two lines. A word never breaks across lines:
+  tiles widen until the built-in titles (Liked Songs, Downloaded) fit at the
+  text size, a longer word elsewhere scales the title to 85% at most and then
+  ellipsizes on one line, and Track Info's shortcut rows give the label its
+  longest word before the value (`textMinIntrinsicWidth`); Genre and Radio tiles share `homeTileGradient` (six dark hues,
   white text, any theme); the By Decade row scrolls the selected chip into
   view.
-- **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, up to three own
+- **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, Downloaded (only
+  while `showDownloadedPageProvider` is on; it opens the Downloaded Library
+  page, and switching the page off just hides the tile), up to three own
   playlists, then recently played albums, at most 8 tiles. It stays loading until
   every source of a page that is on has a value, errors if one failed, and hides
   under 4 tiles.
@@ -5651,9 +6111,8 @@ works like the weekly playlists. `homeTrendingProvider`
   means another client edited meanwhile and throws `PlaylistChangedException`
   without writing. Accepted limits, both only on a playlist that already has a
   hidden row: a network failure between the index call and the repair can leave
-  the wrong row deleted (once per hidden row), and the repair replace is a GET,
-  so a very large playlist (about 500+ songs behind Cloudflare) can fail it,
-  the same limit reorder has. Subsonic has no compare-and-set, so another
+  the wrong row deleted (once per hidden row), and a repair that has to go in
+  steps (below) stops there. Subsonic has no compare-and-set, so another
   client's edit landing inside the index call on such a playlist can also go
   wrong. If it removes a row above the chosen one, the repair restores that row.
   If the read-back is unrecognised, the wrongly removed row stays deleted.
@@ -5662,12 +6121,54 @@ works like the weekly playlists. `homeTrendingProvider`
   list held:
   none left removes nothing, and a different count throws
   `PlaylistChangedException` without writing, so a stale or repeated tap never
-  removes a copy the user kept. Reorder sends
-  the list the screen showed; inside the chain it re-reads the playlist and, if
-  that differs (an add or remove landed meanwhile), throws
+  removes a copy the user kept. A server can hide songs from `getPlaylist`
+  that its `getPlaylists` header still counts (Navidrome: files marked
+  missing), and a rewrite from the listed songs would delete them for good. So
+  reorder, removal and the rewrite of a kept upload compare the header count
+  with the listed count before writing; a higher one throws
+  `PlaylistUnavailableSongsException`, and the screen asks before repeating the
+  edit with `dropUnavailable`. No header row or count, or an equal one, edits as
+  before. An agreed removal rewrites the list without the chosen song instead
+  of removing by index, so the unlisted songs are gone and it is not asked
+  again. Navidrome 0.65 and later (from the server's current `ping` answer, not
+  the fingerprint saved at sign-in) counts removal indexes among listed songs
+  only, so removals there do not ask unless the repair rewrite is needed; it
+  then adds the wrongly removed song back (at the end) before asking. Reorder
+  sends the list the screen showed; inside the chain it re-reads the playlist
+  and, if that differs (an add or remove landed meanwhile), throws
   `PlaylistChangedException` without writing, so a stale list can never
   resurrect a removed song or drop an added one. Device playlists make the same
   check against the stored list in one transaction.
+- Long playlists: `createPlaylist` and `replacePlaylistSongs` send the whole song
+  list in one request. Proxies refuse long request lines (nginx and Apache by
+  default above 8 KB, about 260 Navidrome songs), so a query above 1,800
+  characters goes as a form-encoded POST when the server advertises OpenSubsonic
+  `formPost` (`ServerCapabilities.supportsFormPost`); only the auth parameters stay
+  in the URL, and a redirect is not followed because it would drop the body.
+  Without the extension the single GET is tried first, since it works on a direct
+  connection; a refused POST is also tried once as that GET. A 3xx or 4xx (not
+  401 or 429) without a Subsonic answer to such a long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
+  goes in steps (`_rewriteInSteps`), one song per request: add everything from the
+  first difference on at the end, read back, then remove the old rows by index,
+  last first. A failed request may have landed, so the list is read before it is
+  sent again (three tries, no sooner than a Retry-After asks). Every request reads
+  the live client, since a network or address switch replaces it, and an edit stops
+  when the account changed (`connectionIdentity`). The list never gets shorter than it was: a failure
+  while adding takes the added rows out again, one while removing leaves songs
+  twice, and both are reported. Steps need exact indexes, so they write nothing
+  when the header counts unlisted songs. A song the server answers error 70 for is
+  skipped if the playlist did not have it; a bare HTTP 404
+  (`SubsonicEndpointNotFoundException`) may come from the proxy alone and counts as
+  a failure. Save as
+  Playlist creates the playlist with the first 20 songs and adds the rest; on
+  failure it deletes the playlist again, unless the server answered the create
+  with one it already had. An upload keeps the short server playlist and the
+  device copy, and the next save completes it while the app keeps running (after a
+  restart it creates a new playlist). A lost answer to the first 20 songs, also a
+  proxy's 5xx, is resolved by looking for the new playlist. Whenever a playlist
+  stays short, or that search fails, `PlaylistPartlySavedException` makes the notice
+  "Saved on server: N of M songs"; playlist notices show also when the page the
+  change was started from is gone.
 - The phone song-actions sheet on the playlist detail screen
   (`_showSongActions`) is scrollable like `showSongContextMenu`:
   `isScrollControlled`, `useSafeArea`, a 0.85 x screen-height cap and a
@@ -5703,7 +6204,7 @@ works like the weekly playlists. `homeTrendingProvider`
   queue's "Save as playlist" still creates a server playlist only.
 - Library › Playlists shows each section under a `NavisSectionHeader` only when
   more than one section has rows (the retired `listenBrainzPlaylistDivider`).
-  Touch layouts put a `ListFilterField` (shared with Downloads) above the list;
+  Touch layouts put a `ListFilterField` above the list;
   desktop layouts use the Library type-to-filter query. Both match the
   displayed title case-insensitively, including the localized Trending Now
   title, and a filtered-empty list offers the clear action. Desktop versus touch
@@ -5716,11 +6217,19 @@ works like the weekly playlists. `homeTrendingProvider`
   snapshots the name and ordered song ids. Before creating, it snapshots server
   playlist ids through `getPlaylists`. The shared `ServerCreateRecovery` also
   handles radio moves: after a bodyless success or uncertain transport failure,
-  it resolves exactly one new id with the expected name. Existing same-name ids
-  never count. An ambiguous result or failed lookup preserves the device copy
-  and reports failure; retries in the same actions instance retain the original
-  ids and snapshot and resolve again without another create. A definite
-  Subsonic error propagates without recovery. Recovery state is session-local;
+  it resolves exactly one new id with the expected name that also passes the
+  caller's check against what was sent: a playlist must hold only snapshot songs
+  (fewer is a partial save; none only if the snapshot had none), list every song
+  its header counts and not belong to another user (one `getPlaylist` cannot
+  find or reads incompletely does not match); a station must have the sent
+  stream URL. Existing same-name ids never count. An ambiguous result or failed
+  lookup preserves the device copy and reports failure; retries in the same
+  actions instance retain the original ids and snapshot and resolve again. A
+  retry that finds no match creates again, since the earlier create may never
+  have reached the server (one still running after a receive timeout can then
+  leave a duplicate). A resolved playlist that `getPlaylist` reports as not
+  found is forgotten, so the next save creates it again. A definite Subsonic
+  error propagates without recovery. Recovery state is session-local;
   it does not survive replacement of the actions instance or app restart. An app
   kill after the server commits a create but before the local swap can therefore
   duplicate on retry; closing that ceiling requires persisting the pending create
@@ -5789,8 +6298,8 @@ any remaining slots, including when every candidate is short. Server random,
 liked discovery and local downloaded/liked/offline candidates reuse their
 existing song counts without additional API requests.
 
-**Hero items.** You Might Like shows library albums only
-(`HomeRandomShowcaseAlbum`; `HomeRandomShowcaseItem` stays `sealed` with that one
+**Hero items.** You Might Like shows library albums, plus the remote albums
+Smart You Might Like resolves (`HomeRandomShowcaseAlbum`; `HomeRandomShowcaseItem` stays `sealed` with that one
 subtype). Weekly ListenBrainz playlists and Trending Now live only in Made for
 You, with no fallback into the hero when Made for You is hidden. Only albums show
 Play in the hero.
@@ -5842,9 +6351,7 @@ The countdown pauses, keeping its remaining time, while the pointer hovers
 the toast, keyboard focus is on it, or a screen reader has focus on it; it
 resumes when the last of those lets go. The toast rises 12 dp while fading;
 under Reduce Motion it only fades (120 ms, no travel). A swipe dismisses it:
-sideways, down from the bottom, up from the top. The offline banner and its
-compact strip use `NavisTokens.quietWarningContainer` /
-`onQuietWarningContainer`; the sync-failed card, the full offline banner, the
+sideways, down from the bottom, up from the top. The sync-failed card, the
 Downloads paused card (Resume) and the download-folder hold card (Choose
 folder, Use App Storage) are `StatusCard`s (`common_widgets/status_card.dart`)
 on the mini-player surface (`miniDockFill`), with the warning accent only on
@@ -5882,6 +6389,106 @@ long press, right click or its menu button. A remote song not stored yet is
 stored as a provisional row first, as playing it would, so the menu's
 queue actions work and its album and artist open as remote pages through
 the server.
+
+### Show Remote Results
+
+Search can hide the server's remote-catalogue results (#1362). Schema 132 adds
+`app_settings.show_remote_search_results` (default on, `showRemoteSearchResultsProvider`,
+Settings > Home & Library > Search, searchable as `SettingsSearchItem.showRemoteResults`)
+and the per-server `server_config.remote_catalogue_seen` (never reset; set by
+`ServerDao.markRemoteCatalogueSeen` when any unfiltered `search3` answer holds a
+remote item, read by `remoteCatalogueSeenProvider`; the row shows only once it is
+true). `debouncedSearchProvider` and `searchLocalLibrary` (also the quick-search
+preview) drop remote items with `isExternalCatalogSource` before ranking, so
+`addLibraryArtistsDeezerFound` synthesises no `ext-deezer-artist-*`, and its
+output is filtered again for cached remote artist rows; with the switch off `search3` is asked for 3x the page
+(60) and the first 20 per type are kept. Diagnostics: `showRemoteSearchResults`
+in the settings endpoint (`remoteCatalogueSeen` read-only beside it).
+
+### Waveform seek bar data (#1359, phase 1)
+
+Schema 133 adds five `app_settings` columns: `waveform_seek_bar` (`always`, shown as On, |
+`off`, default `always`; #1391 retired `wifi`, which reads as `always` through
+`SettingsRepository._choice`, so no migration), `waveform_style` (`bars` | `mirrored` |
+`smooth`, default `bars`), `waveform_show_handle` (off), `waveform_stored_off_wifi` (retired
+by #1391: unread, unwritten, kept so no migration is needed) and `waveform_desktop_bar` (off). Only `waveformStyle` travels with a Look (older Looks
+without it leave the stored value alone). Diagnostics read and write the four live ones in the
+appearance endpoint. Peaks are 100 ms RMS and peak bytes (-60..0 dB mapped to 0..255,
+`waveform_peaks.dart`); `waveform_store.dart` keeps them in
+`<applicationSupport>/waveforms/<sha1(songId)>-<fileSize>-<format>.nwf` (format v1: `NWF1`,
+version, bucket ms, count, duration, song id, file size, format, byte pairs), written via
+`.tmp` and rename. `WaveformStore.reconcile` deletes files with no `complete`
+`cached_tracks` row; it does nothing when `cached_tracks` is empty or while a library
+reset or cache upgrade runs. `waveformSweepProvider` (listened by `AppShell`, signed in
+only) also keeps `currentWaveformProvider` alive, so the controller runs without a seek
+bar on screen. The diagnostics `waveform` entry reports `effective` and `state` plus the
+gate inputs (`eligible`, `casting`,
+`decodeAllowed`, `songId`, `downloadStatus`).
+
+Decoding (#1370): `decodeWaveform` asks Android's render engine or iOS's
+`ios/Runner/WaveformReader.swift` (channel `com.navis.app/waveform`, `peaks` and `cancel`) for
+bytes; desktop renders an 8 kHz WAV with libmpv and scans it. The iOS reader streams the file
+through `AVAssetReader` as s16 PCM at its own rate and channels, one song at a time on a utility
+queue, and never touches the audio session. AVFoundation goes by the file name, so a `.bin` or
+misnamed cache file is retried through a temporary link named after its first bytes. A file it still cannot open answers `unsupported`
+and the seek bar stays a line. All three use the bucket formula of `waveform_peaks.dart`.
+
+Backfill (#1371): `waveformBackfillProvider` (`WaveformBackfill`, started and kept alive by
+`waveformSweepProvider`) decodes peaks for complete permanent downloads that have none, one song at
+a time with a 500 ms gap, off the Now Playing controller's path. Allowed while signed in, mode not
+Off, supported platform, no Performance Mode, not casting and no reset or cache upgrade; it is not
+network-gated (a decode reads a local file) and not charging-gated. Passes start when the sweep
+finishes, when a `cached_tracks` change settles for 5 s, and when it becomes allowed or the
+controller goes idle; a trigger mid-pass queues one more pass. The controller wins: while it is
+waiting or decoding the backfill does not start a song, and a running backfill decode is cancelled
+(never marked failed) and retried. On iOS it also stops while the app is in the background, so a suspended read never counts as a failure. It also stops for the whole sign-out (`sessionTransitionProvider` not idle, as for the controller), because the wipe deletes rows and peaks before the config clears; a decode that ends then writes nothing. Verified keys are remembered per session so later passes (every play touches a row) only stat new keys. A failed decode or write is skipped for the session; a download deleted mid-decode is not written. A file written for
+the playing song shows when the controller next looks (song change). Diagnostics `waveform.backfill`
+reports `running`, `done`, `pending` of the current pass.
+
+Drawing (#1373): `WaveformTrackShape` draws a fixed bar count, whatever the width: 48 on a
+phone row (36 dp), 64 on tablet and desktop rows (44 dp) and the desktop bottom bar
+(`kWaveformBarsPhone` / `kWaveformBarsWide`, passed as `NowPlayingWaveform.bars`); bar width is 0.68
+of the pitch and a quiet bar is never thinner than wide. The unplayed colour is lifted or lowered in HCT tone (`colorWithMinContrast`, hue and
+chroma kept) until it reaches 3:1 (`kNonTextMinContrast`, WCAG 1.4.11) over the opaque `background` the
+caller passes: the veiled cover (`NowPlayingArtworkLayerScope.backdropOf`) or the surface on Now Playing, the bar colour on the
+desktop bottom bar and the surface in the Appearance preview. The played colour is never changed (#1421). `WaveformPeaks.barHeights` resamples the
+stored buckets to that count: each bar is the loudest bucket of its span as linear amplitude
+(10^(dB/20)), divided by the track's p95 (floored at -50 dB) and curved `^0.7`, so loudness
+differences show. When the p10..p98 spread is under 6 dB the bars map p10..p98 to 0.15..1.0
+instead, with a span under 3 dB treated as 3 dB so a flat master shows no fake structure. The appear (`MotionPolicy.waveformAppear`, 560 ms) is staggered left to right
+(`waveformBarRise`: bar x starts at x * 224 ms, rises 336 ms, ease-out cubic; the playhead morphs in
+during the first 40 %); Reduce Motion cross-fades in 200 ms (`stagger` off). Peaks decoded mid-song
+appear once; stored ones, and song changes, show at once.
+
+Settings UI (phase 5): Appearance > Layout > Now Playing holds Waveform Seek Bar (On / Off; no
+network gate, a decode reads the file on disk), Waveform Style and Show Seek Handle, which hide
+while Off (`waveformPlatformSupported` also gates them and the search availability); the desktop
+bottom-bar switch is in Settings > Desktop > Player Bar and follows the Appearance mode. With Performance Mode on the mode row shows the same "Off while
+Performance Mode is on" line as Dynamic Album Color and keeps the stored choice. All four rows
+are search items (`waveform*`, value readout in `settingsSearchValue`); only the style is a Look
+field, so `appearance_controls_audit_test.dart` lists it and no other waveform column.
+
+Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
+(`app_notice.dart`); errors and action-needed notices stay uncategorised and
+always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
+category names, default `downloadComplete`, unknown names ignored on read;
+`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setNoticeMuted`).
+The shell copies the set into `AppNoticeController.muted`, the one place a
+muted notice is dropped.
+Settings > Notifications (`NotificationsSettingsScreen`, `SettingsPage.notifications`,
+Look & Feel row, searchable per toggle) has one switch per category, grouped
+Connection, Playback, Library And Downloads, App; each switch writes only its
+one category through `setNoticeMuted` (atomic, so quick toggles never overwrite).
+
+In-app download notices come from `DownloadService.downloadNotices`
+(`DownloadNotice`, `downloadNoticeProvider`, listened in `AppShell` like
+`folderNotices`). A "N Songs Downloaded" notice (`downloadComplete`, muted by
+default) is emitted once per drained batch: when the last worker finishes, no
+item is still queued and at least one download finished since the last event.
+A final background failure (retries exhausted) emits a `downloadFailed` notice
+with the plain-language reason and a View action to the Downloads page; folder
+holds keep their own uncategorised folder notice. Android system notifications
+are unchanged and ignore the mute switches.
 
 ### Deezer in Search
 
@@ -5925,7 +6532,32 @@ top-songs track matcher (`pickBestArtistTopTrackMatch`, per source group,
 skipping karaoke, instrumental, tribute and cover versions the Deezer title
 does not name), every copy sharing the hit's rank; artists by
 `ext-deezer-artist-<id>` or loose name; albums by `ext-deezer-album-<id>` or
-title plus artist; Top Results show the on-server copy before a remote one. `search.deezer`
+title plus artist; Top Results show the on-server copy before a remote one. One
+exception to "only ranks": a Deezer artist hit naming a library artist the text
+search missed (`addLibraryArtistsDeezerFound`) adds that artist. Independently of
+Deezer, `searchArtistsLocal(includeInitials: true)` appends up to 5 library
+artists whose initials equal a one-word query of 3 to 10 characters
+(`artistInitials`, "cas" finds Cigarettes After Sex), derived at query time and
+ranked right after exact name matches and above prefix matches and
+popularity (the ranker's `initials` tier; popularity only orders inside it),
+with one exception, `promotedInitialsArtists` (`search_result_ranker.dart`, the
+one rule `rankSearchResult` and the Top Results hero share): an initials artist
+outranks an artist named exactly like the query unless that exact artist is
+starred, when the initials artist has Deezer fans (`SearchPopularity.artistFans`,
+from the matched hit's `nb_fan`) of at least 10,000 and 50x the exact artist's
+(an exact artist Deezer did not match counts as 0 fans), else, with no fans for
+the initials artist (offline, Deezer silent, or it is not among Deezer's hits,
+the real "cas" case), when its library `albumCount` is at least 3 and 3x the
+exact artist's. Search holds the local-only paint for `kSearchFirstPaintBudget`
+(400 ms) while the server and Deezer answer: an answer inside it is the first
+and only paint; a later one paints the local results first and then pins the
+first local artist (`pinFirstArtist`, and `pinnedHero` of `matchDeezerSearchHits`
+for the Top Results hero), so the answer never flips what is already shown.
+The same query also appends that artist's albums and songs
+(`searchAlbumsLocal`/`searchSongsLocal` with `includeInitials`), and the
+ranker puts any album or song whose artist name the query abbreviates in the
+same tier, below an exact title match. The server's `search3` is name-only, so
+initials are a library-DB match that the merged result keeps. `search.deezer`
 (Deezer's own time and hit counts) and `search.deezerRank` (how long Search
 waited and whether the answer was in time) spans on `IntegrationCallRecorder`
 measure the cap. The Search screen draws Top Results in
@@ -5942,9 +6574,12 @@ cache but reads the cover at the size the card shows (so the image cache serves 
 where the next-song prefetch rule (`nextSongPrefetchAllowed`) allows; a cover that
 failed is asked for again when the card is shown again. The hero art is inset 16 px in the
 card with its own shape, set by `CoverArtImage.shape`: round for an artist (Artist Card
-Shape), rounded for an album or song (Artwork Shape), 104 px for artist and album, 72 px
+Shape), rounded for an album or song (Artwork Shape), 104 px for artist and album, 88 px
 for a song and 64 px at text scale 2 or more; the rows' art follows the same settings at
-48 px. The hero art asks for `kCoverArtStandardSize`. Cards follow Corner Style.
+48 px. The hero art asks for `kCoverArtStandardSize`. Cards follow Corner Style. A song
+hero's text is a SONG overline, the title (two lines at most), the artist and the album
+with the duration (each one line, ellipsized; a missing artist or album leaves no gap, and
+the art stays on top); artist and album heroes and all rows keep the one-line subtitle.
 
 ## Update Checker
 
@@ -6043,13 +6678,15 @@ unsigned derived fields.
     or `dnf`, then relaunches. An EXIT trap removes the root copy. Artifact paths,
     hashes and package kind are positional arguments, never script interpolation.
   - **Linux AUR/unknown package owner:** `linuxPackageManaged` shows the system
-    package-manager instructions without downloading. Its offer uses `linuxPortable`
+    package-manager instructions without downloading. Its offer uses `linuxBundle`
     for version/notes. See [release-linux.md](release/release-linux.md).
   - **Linux portable / Windows portable:** extracts the archive to a staging
     subdirectory of the downloaded artifact's private work directory, writes a
     self-deleting shell/batch script inside that same work directory, launches it
-    detached, and exits. The script replaces the running bundle, relaunches the app, and
-    cleans up automatically.
+    detached, and exits. On Windows the script replaces the whole folder. On Linux it replaces only
+    the program's own files, by name, because the folder can hold the listener's files and
+    even the library; any failure restores and reopens the old app. Rules:
+    [release-linux.md](release/release-linux.md#updating-without-touching-the-users-files).
   - **macOS (`macosBundle`):** an app running from `/Volumes/...` or App
     Translocation is read-only, so the dialog asks the user to move Navis to
     Applications instead. Otherwise the zip is extracted with `ditto` and the staged
@@ -6106,7 +6743,7 @@ these hold; each failure is recorded as a reject reason and nothing is offered:
   `PackageInfo.buildNumber` (`version_not_newer`). Stable and manifests without
   `build` use semver alone; malformed build values reject as `malformed_payload`;
 - the platform's asset key exists (`missing_asset`). Keys are the `UpdateInstallMode`
-  names, with `linuxDeb-<arch>` (`amd64` or `arm64`) for Debian and
+  names, except that both `linuxPortable` and `linuxPackageManaged` read `linuxBundle`, with `linuxDeb-<arch>` (`amd64` or `arm64`) for Debian and
   `linuxRpm-<arch>` (`x86_64` or `aarch64`) for RPM. Packages never fall back
   across architectures or package families. Android's existing `com.navis.app/distribution`
   `getInstallSource` response includes `primaryAbi` from `Build.SUPPORTED_ABIS[0]`.
@@ -6158,7 +6795,8 @@ an apply error with Download Manually. Shipped builds fix the elevator to
 and is rejected by the release script.
 
 For other desktop modes, the service probes the target directory for write
-access. If the directory is not writable (e.g. app installed to
+access (on Linux also `lib` and `data`, which must be real folders, and the executable must
+still be called `navis`). If the check fails (e.g. app installed to
 `/Applications` by an admin user, or a read-only portable location), the update dialog
 shows a "Download Manually" prompt linking to the release notes page (or the website
 download page) instead of attempting
@@ -6166,8 +6804,10 @@ a doomed automatic update.
 
 ### Startup cleanup
 
-`UpdateService.cleanupStaledUpdates()` is called on every desktop app launch. It removes
-`.backup` directories next to the bundle and leftover `navis_update_*` directories
+`UpdateService.cleanupStaledUpdates()` is called on every desktop app launch. On Linux
+it removes the updater's own leftover `.navis-update` in the app folder (never one with an
+unfinished swap, and never a `*.backup` folder); on macOS, the leftover
+`.app.backup`. It also removes leftover `navis_update_*` directories
 under the same `getTemporaryDirectory()` base, including legacy staging directories.
 POSIX cleanup checks the directory owner against the current UID; Windows uses its
 per-user temp base. Cleanup skips symlinks, does not follow nested symlinks, and
@@ -6203,12 +6843,14 @@ Song-based **Server Mix** and **Same Vibes** (through Deezer or, with a user
 key, Last.fm) are the Instant Mix modes. The Settings › Integrations › Instant
 Mix picker chooses among them (`preferredMixModeProvider`); Server Mix is used
 when chosen or when neither source is allowed. Server Mix calls the standard Subsonic
-`getSimilarSongs2` endpoint, then the original `getSimilarSongs` when
+`getSimilarSongs2` endpoint (first `getSonicSimilarTracks`, AudioMuse, when
+the server advertises the OpenSubsonic `sonicSimilarity` extension; any error,
+404 or empty result falls back silently inside `SubsonicApiClient.getSimilarSongs2`,
+so Server Mix, the Same Vibes server top-up and Home discovery all use it), then the original `getSimilarSongs` when
 unsupported. The existing Navidrome `getInstantMix` endpoint is a final
 compatibility fallback only when both standard endpoints are unsupported.
-AudioMuse's installed Navidrome plugin answers the standard similarity calls
-through the server; the client neither calls AudioMuse directly nor attributes
-generic server results to it.
+Without the extension the client makes no sonic request and never attributes
+server results to AudioMuse.
 
 A mix starts from the song its caller chose, which need not be the one
 playing (Android Auto starts mixes from browsed songs): the first refill uses
@@ -6539,6 +7181,17 @@ Downloads also yield to a loading song: `downloadServiceProvider` listens to
 most 15 seconds once per track, and the pump restarts when loading ends or the
 bound passes. Running workers continue and live radio never holds downloads;
 the permanent download → rolling cache → stream order is unchanged.
+Android plays 16-bit through Media3's own `DefaultAudioSink` by default. Builds with `NAVIS_FLOAT_OUTPUT=true`
+(#1428) use a vendored copy (`NavisAudioSink`) that runs the Navis chain (Sonic, pitch, EQ) on float PCM; only a
+high-resolution source asks its decoder for float. A refused float output, or a float-labelled decoder buffer that is
+not float, switches to 16-bit natively and `_rebuildPlayerWithoutFloatOutput` rebuilds once (EQ kept).
+A DSP or float failure that arrives through the error stream rebuilds and reloads as `fill` work on the queue lane,
+so queue commands wait for it. Superseded by a newer command, the reload still loads the rebuilt player but does not
+itself start playback or publish the old current song, and it saves the queue only when it dropped songs and the newer
+command keeps that queue. An explicit Play pressed meanwhile still plays the old queue until the newer one loads.
+A queue load on a player that holds no sources yet, or whose rebuild volume write never landed, writes the level of
+the song it starts at before the load can sound, so a superseded load leaves that song at its own level.
+See `third_party/just_audio/NAVIS_CHANGES.md`.
 Native just_audio error fields and legacy stream errors share one recovery
 path; repeated native error data is deduplicated. Android captures ExoPlayer's
 current position before publishing an error and switching to idle, so recovery
@@ -6840,8 +7493,19 @@ the run that adds the column, copies `now_playing_art_shape` into it, so the
 mini player keeps the look it had. A re-run never overwrites a later choice.
 It is a Look field (`miniPlayerArtShape`, optional: an older Look without it
 leaves the current value alone), written by `updateMiniPlayerArtShape`; the
-Appearance › Layout Mini Player Art Shape row and the diagnostics
+Appearance › Layout Floating Shape row (Mini Player Shape on the desktop runtime, where it shapes only the separate Mini Player window) and the diagnostics
 `miniPlayerArtShape` key are its writers.
+
+Schema 136 (`from135To136`, guarded by `_columnExists`) adds the Modern Now
+Playing settings of #1380 to `app_settings`: `now_playing_full_cover` (false),
+`now_playing_card_effect` (`shadow`; `NowPlayingCardEffect`, `glow` is the other
+value, unknown values read as `shadow`) and `now_playing_push_status_bar`
+(false). No backfill. All three are Look keys. Written by
+`updateNowPlayingFullCover`, `updateNowPlayingCardEffect` and
+`updateNowPlayingPushStatusBar`; the Appearance › Layout rows (Modern layout
+and touch shells only; Card Effect only while Full Cover is on) are their
+writers, and each row is a Settings search item gated on the layout (Card
+Effect on Full Cover). The Modern stack band reads them (see the Modern layout above).
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds
 `app_settings.now_playing_title_align` (`center`; `start` is the other value,
@@ -7168,11 +7832,15 @@ backend range) select values in one tap. The chips sit in equal-width slots, so
 (`common_widgets/preset_picker.dart`): a full-width `NavisMenuPicker` pill ("Preset: Alpha ▾") over `PresetPickerEntry`
 values (Custom while `selectedId` is null and no `updateId` names an origin,
 else "{origin}*"; Normal, then saved presets; unsupported ones disabled with a
-tooltip) and a ⋮ menu to save as new, update, rename or delete (with
+tooltip) and a ⋮ menu to save as new, rename or delete (with
 confirmation) the current or originating preset (`updateId` and `manageId`).
-While edited and the origin is available, a Discard button beside the picker
-(text when wide, a restore icon with tooltip when tight, like the equalizer's)
-re-applies `updateId` through `onDiscard` after a confirmation. A long selected name wraps up to three lines instead of being
+While edited and the origin is available, the row reads picker, ✕, Save, ⋮
+(`presetEditedButtons`, shared with the Looks pill). ✕ discards: it
+re-applies `updateId` through `onDiscard` after a "Discard changes?"
+confirmation, and Save overwrites that origin through `onUpdate`. Where the
+row is tight (`PresetPicker` measures the Save label at the current text size
+and keeps the picker at least 144 dp) Save becomes a check icon with a "Save"
+tooltip (`presetEditedButtons(iconSave: true)`). A long selected name wraps up to three lines instead of being
 truncated. Speed & Pitch persists the origin in the existing
 `selected_playback_preset_id` column even while the values are Custom (the
 Looks convention): on load it is the origin when its values differ, and
@@ -7180,7 +7848,10 @@ editing back to its values selects it again. `PresetPickerLabels` carries every 
 async callbacks (`onSelect`, `onSaveNew`, `onUpdate`, `onRename`, `onDelete`)
 own persistence; `onSaveNew` and `onRename` return the error shown inline in
 the name dialog. The panel supplies the Speed and Pitch wording and
-`PlaybackAdjustmentController` calls. Its `TextEntryDialog` also serves exact
+`PlaybackAdjustmentController` calls. Each preset's icon (and the Custom
+entry's) shows what its values do: the gauge mirrored to point left when
+slower, the plain gauge when faster or unchanged, and a music note when only
+pitch changes; Normal keeps its reset icon. Its `TextEntryDialog` also serves exact
 entry, which allows two decimals and decimal commas, validated inline.
 
 Rulers move continuously under a fixed marker with ticks at 0.01 and labels at
@@ -7232,6 +7903,10 @@ newer previews. Legacy direct speed setters read the latest pair inside the
 handler lane. Both decks, recreation, source recovery and swaps preserve the
 pair and lock mode. Native failure rolls both values back; storage failure remains
 visible and retryable. Queue clearing does not reset adjustments.
+
+A Playback settings page that stays open (two-pane, or a tab left behind) shows
+any newer stored row while its form is clean, so setup's choices are not written
+over by the next switch; a pending edit or save wins.
 
 General settings saves omit controller-owned fields, preventing stale autosaves
 from overwriting adjustments. Schema v82 introduced pitch, user preset JSON and
@@ -7332,7 +8007,7 @@ Desktop volume follows a parallel local-settings path:
    - Android: `NavisEqualizerProcessor` multiplies each frame by the gain of
      the queue entry its samples belong to (`EqualizerDsp.GainRamp`, 20 ms
      ramps, cuts allowed, +12 dB max) after the EQ bank and before the 16-bit
-     clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
+     (or, for float input, full-scale) clamp, so it works with the EQ off and on. `NavisAudioRenderer` reads the
      entry's source-id tag in `onStreamChanged` and marks the sample boundary in
      `onOutputStreamOffsetUsChanged`; the key becomes current at the first
      flush after that event (at once if no input is queued), and a flush with no new key (a seek) keeps the
@@ -7752,7 +8427,7 @@ advancing.
 On Android, the vendored progressive source uses a
 `DefaultLoadErrorHandlingPolicy` override: an HTTP response with no sized
 request, valid `Content-Length`, or sized `Content-Range` returns
-`C.TIME_UNSET` from `getRetryDelayMsFor`. Media3 1.4.1 otherwise treats a
+`C.TIME_UNSET` from `getRetryDelayMsFor`. Media3 (checked on 1.4.1, not re-checked on 1.11.2) otherwise treats a
 progressive stream with unknown length and duration as live, retries from byte
 zero and replays the song (or the previous `timeOffset`). A fatal error reaches
 the existing handler recovery instead. Response headers come from
@@ -8020,6 +8695,23 @@ fetch the song again; a download ending with no file or no first chunk within
 `remoteLoad` opens it at once. `_syncSidecarRollingCache` and `_syncSidecarChain`
 never displace a download whose song is `_loadingSongId`. Natural gapless advance
 onto a song whose download is in flight is not covered.
+`_writeActiveVolume` takes no level. While a load has not landed (loading or a
+pending queue, and the loading song's source not in the player) the queue already
+names the next song, so it writes `_heldGain` (the ReplayGain factor last written
+for a landed song) times the user volume, ducked or not; only a write for a landed
+song raises it. Before each such write the factor is lowered to the song of the
+entry the player is on, as the old queue can still move by itself, and such a
+native index event writes once (not during a cross-fade). A radio item's factor
+is 1. A cross-fade writes the playing deck by the song on it, never by a waiting
+pick. Where a source can start to sound earlier (a queue apply, a
+navigation seek, a queue reload, the cross-fade swap) `_lowerHeldGain` folds that
+song's factor in, so later writes are lowered before that load, at the price of
+the old song being quieter for a moment. It changes the factor, not the player:
+a native song change (Next, a tapped queue row, Play during a held apply) can
+still sound above its level for a short moment. A queue reload after a timeout
+and an apply on an empty player also write the incoming song's level before the
+load (`_reloadingItem`). A superseded apply or seek writes the held level once
+before it ends (`_levelSupersededSource`).
 A queue move, removal or into-window insert that shifts the playing row sets
 `_reorderMetadataAnchor` (via `_anchorPlayingRow`) before the native edit, because
 the native index event follows the edit late; `_resolveCurrentQueueMetadata` passes
@@ -8040,9 +8732,9 @@ reports loading while the selected source is unready and retains native queue
 coordinates. Android notifications/lock screen/AVRCP and the existing MPRIS and
 SMTC media-item subscriptions receive the same publication as Now Playing,
 mini players and the desktop bar. A hung stop retires the deck and continues
-loading the selected song on the rebuilt player. Failed phase-1 loads realign
-the materialised queue and current item with an empty rebuilt player before
-recovery. Abandoned players receive independent fire-and-forget mute and pause
+loading the selected song on the rebuilt player. A failed phase-1 load clears
+the current item of an empty rebuilt player before recovery; the queue lists
+stay whole. Abandoned players receive independent fire-and-forget mute and pause
 requests before stop/dispose, so a hung cleanup cannot leave them playing.
 Stall watching, remote failure recovery and ReplayGain lookup wait while a
 selection is loading or a logical queue replacement is pending. Snapshot and
@@ -8060,10 +8752,86 @@ preserving duplicate occurrences when rows are missing during resolution.
 Eager queue loading and saved-queue restoration keep their separate contracts.
 If library rows are missing during ID resolution, Match Flow expansion, or a canonical
 reread, the selected occurrence is remapped past those missing rows; duplicate
-song occurrences keep their relative position. While phase 2 is loading, `PlaybackSnapshot.queueSongIds` can represent the pending logical
-queue rather than the prepared transport queue, with
-`hasPendingLogicalQueue == true`. Queue UIs should display those IDs but avoid
-remove, reorder, or play-index actions until the transport queue catches up.
+song occurrences keep their relative position. Until phase 1
+lists a replacement, `PlaybackSnapshot.queueSongIds` is the requested (pending)
+order. From then on, and before the player is given any source, the queue lists
+themselves hold that whole order: the start song (and an iOS preloaded next
+song) materialised, every other song deferred. Phase 2 moves each batch from the
+deferred head or tail into the materialised queue in the same step as its native
+call succeeds, songs before the start nearest first. Whatever stops a fill (a
+failed or newer command, Stop, a timeout) therefore leaves an ordinary partly
+released queue, and nothing has to be put back. Nothing cancellable runs between
+the listing and the first load (the loop mode is written once the load succeeded,
+and again when a cancelled load ends; only an empty player takes a volume write
+first). A batch that fails after a newer command drops none of its songs. After a
+failed first load the lists keep what the player still holds, so a kept iOS next
+song is not released twice. Exactly one queue is listed at any time: its songs,
+shuffle, unshuffled order, repeat, row and position. A replacement is held aside
+(its modes are only shown) until `_listQueue` lists it, so until then the old
+queue stays as it was, playing on. A replacement that fails before that, or is
+given up (Stop, app close), leaves the old queue with nothing to put back. The
+listing is final: from then on only the new queue exists and it is what gets
+saved. If its start song then fails to load natively, the whole new queue stays
+listed and saved on that row at 0:00 with its own modes, not playing; the player
+stays silent, and Play or a tap loads it. While the player does not hold a listed queue (that
+failure, or a restore whose load failed), a queue edit changes the lists only,
+with no native call or load: the start row follows its song (removing it takes
+the next row, or the previous one at the end), the result is saved, the media
+session publishes that row, and Play loads it. Removing the only song is Clear:
+the lists and the saved queue are emptied at once, before the player stops. A seek on such a queue is ignored: it never plays, skips or
+changes the row or the saved place. A load timeout keeps the listed queue too, and its recovery may
+advance to the next song.
+While a replacement is still coming, Next, Previous and a row tap select within
+it (while a one-song replacement resolves they act on the old queue and give the
+new one up), a shuffle press belongs to it and is dropped if it fails before
+listing, and a repeat press applies to both queues (also while a tapped song is
+being saved). Such a shuffle press waits while the new queue's rows are still
+being read. Android Auto's Resume Queue is a newer command too: it drops a
+replacement that is not listed yet and resumes the listed queue, and once a
+replacement is listed it is the one resumed; only with nothing listed (or a
+station on) is the saved queue read. Clear empties both; a
+station start gives the incoming one up and writes a pending save of the listed
+one first. A replacement whose songs are all unknown, or whose song rows cannot be
+read, is given up and the old queue stays; an empty one still clears. A start-up
+or prepare restore that a newer queue command overtakes lists nothing. A restored
+queue keeps its saved place while its source loads: until the load is applied,
+every save writes that place, and a load ended early (Stop, failure) leaves the
+queue unloaded at it, so Play resumes there; only a skip to another row starts
+that row at 0:00. The saved repeat mode applies before the load, so a press
+during it stays. A restore
+whose load fails or times out lists the saved queue unloaded again and keeps it
+on disk, so the next Play tries again and no other queue takes its place (a
+queue with no playable source still falls back to another). A save always
+describes the listed queue, never an incoming one. It writes the songs, not just
+the place, while a song save is pending, after a failed one, or when the listed
+ids differ from the last ones written; anything that clears the saved queue
+forgets those ids. Nothing schedules a save once closing began, and only the
+closing save then brings the saved songs up to date. Play also loads any listed
+queue over an empty player once the queue lane is idle, waiting for a stopped
+load that is still unwinding; a queue whose start song never loaded is loaded
+even while the lane is busy again (the load queues behind the edits). A restored queue that
+has not been played stays at its saved row and position until a newer queue
+lists its songs over it, and Next and Previous go from its row. While a queue's start song has not landed, a failed far jump puts
+it back on that queue's own row and saved place, and a tap or Next rebuilds the
+player around the target even if a stopped load left the songs in it. A far
+jump that fails under a newer queue which then fails too leaves the old queue
+listed on its row, and Play loads it anew from the start of that song, passing
+over offline songs, which leave the queue. A seek
+whose restored load fails leaves playback paused unless a newer Play or Pause
+came after it. A load that ends saves the row the player is on, and songs a
+stopped fill already added are published. Keep Current, a shuffle change and the
+next shuffle pass publish the final queue and schedule its save before the player
+is cut (`_cutPlayerTo`), so a save, newer command, failure or close during a
+native call finds every song, and released songs leave the deferred head only in
+the step that lists them in the player. A removal that landed still counts after
+a newer command: once a cut has begun, a tap on a removed row does nothing. A
+player that then does not hold the listed rows is loaded with them again. Keep
+Current that cancels a load which had not landed its start song loads the kept
+song when playback was asked for; a restored queue whose Play it cancels stays
+paused at its saved place.
+`hasPendingLogicalQueue` is true while the order is pending or a multi-song
+replacement loads; queue UIs should display the IDs but avoid remove, reorder,
+or play-index actions until the transport queue catches up.
 Player transport controls distinguish that background queue fill from an
 unready selected remote source. They also show remote buffering after the
 queue operation ends and show the pending target's metadata immediately. A ready
@@ -8095,6 +8863,23 @@ page of 32 is released with a single `addAudioSources` append; once more than
 48 played songs (`behind` 32 + `trimSlack` 16) pile up in a long queue, the
 oldest beyond 32 move to the head with one range removal. Releases and trims
 run as idle queue lane work and never cancel a user command.
+Clear queue empties all three lists at once, publishes the empty queue to the UI
+and media session and empties the saved queue without waiting for the player, so
+closing, a task removal or a hung native call cannot bring the cleared queue
+back; no restore reads the saved queue while that clear is still owed. A native
+edit that returns after it writes nothing. If a native call of the clear hangs,
+or a newer load overtakes it and lists no songs, that load's completion finishes
+clearing the player and the saved queue. A timeout reload that Clear overtakes
+writes no list, current song or save. An Add, Play Next or Keep Current that
+starts an empty queue plays, unless a Pause or Stop arrives after it: then the
+song is listed and silent. Known gap: a Stop while that song still resolves
+gives the load up, so it is silent but not listed.
+While a tapped song is still being saved, the queue stays the one before the
+tap: edits apply to it and seeks are ignored. Retaining the current song while
+its own one-song queue is still resolving or loading waits behind that load
+instead of superseding it, so the song is not loaded twice; if the load fails and
+the old queue returns, the retain fails. While the queue is still resolving, this
+wait applies only when the replacement supplied song rows, not ids alone.
 `PlaybackSnapshot.queueSongIds` always lists the whole logical queue, so the
 Queue UI shows and edits every song. Tapping a deferred song within 64 of the
 window (either side) releases through it, and a page more for Previous, then
@@ -8137,9 +8922,9 @@ without restarting it or resetting its playback position, then shuffles every
 other occurrence, including played songs and deferred head/tail entries, with
 `shuffledFromStart`. `_rearrangeQueue` retains the current native source and
 materialises only the usual window; the remaining shuffled entries stay
-deferred. Shuffle belongs to a queue, not to the app: `_applyNewQueueMode`,
+deferred. Shuffle belongs to a queue, not to the app: `_newQueueModes`,
 the single decision point for every new queue, takes the mode from the action
-that started it. Entity Shuffle (and Android Auto’s Shuffle liked) supplies its
+that started it, and `_listQueue` applies it. Entity Shuffle (and Android Auto’s Shuffle liked) supplies its
 play order with the optional `originalOrder` of the unshuffled IDs and turns
 shuffle on, including its persisted toggle state; the handler preserves the
 supplied order and never shuffles it twice. Every other start (Play, a song
@@ -8523,8 +9308,12 @@ contain elapsed milliseconds and source kind but no song ID, title, or URL.
 The handler owns audio-session interruptions and noisy-route pauses; all native
 players disable just_audio automatic interruption handling. An interruption
 resumes only if its captured transport generation is still current, so a user
-Pause or new selection during it is retained. System media-button toggles also
+Pause or new selection during it is retained. An interruption that iOS ends
+without `shouldResume` (reported as type `unknown`) pauses instead, which also
+drops a pending focus retry. System media-button toggles also
 use the interrupted play intent, so Pause during focus loss cannot become Play.
+On Android only the headset button and the play/pause key toggle; the explicit
+Play and Pause media keys call `play()` and `pause()`.
 Ducking and volume restoration have the same handler owner.
 
 Playback commands use prioritized intent. Play and pause bypass seek and queue
@@ -8560,7 +9349,13 @@ starts the handler before the gated UI subscribes to connectivity. If the
 current song still has no source (offline without a cached copy, or no
 session), the restore is deferred (`queueRestoreOutcome: deferred_auth`, with
 the resolver's reason in `queueRestoreDeferredReason`) and the saved queue is
-kept. `DeferredQueueRestoreController`, kept alive by the app shell, calls
+kept. A saved song the server lost (`server_deleted_at`) and no download can
+play is not such a case: `_goneSongIds` leaves it out before anything is listed
+or loaded, whatever the queue's length, and the restore starts at the current
+song or the next one left (from its beginning). Listing at startup only asks
+which songs are downloaded; the load also opens those files. The next save
+writes the shorter queue. `watchRecentlyPlayedSongs`, the fallback when no queue
+is left, leaves such songs out too. `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The
 retry restores paused, runs as queue-lane edit work that never supersedes a
@@ -8632,6 +9427,9 @@ seconds and the stream is linear.
 Movement restarts a 250 ms timer; a rest calls `previewSeek` without awaiting it
 or publishing preview state. Release still commits exactly one ordinary seek.
 Disposal and song/queue-occurrence changes clear both the timer and the preview.
+A change under a held drag also drops the gesture (`SeekDragPreview.drop`): its
+later moves and its release do nothing, so the next song is never seeked by the
+last one's drag.
 Keyboard, accessibility, lyrics and OS seek commands retain their existing path.
 
 `_seekPlan` and `_seekOffset` share the offset eligibility, Fast Seeking guard,
@@ -8887,7 +9685,7 @@ occurrence. One shared load deadline bounds the entire handoff preparation,
 including row lookup, source resolution and native queue edits. Failure restores
 the outgoing deck, and token checks reject late preparation results. A remote
 target keeps the ordinary single-deck transition and
-reports `crossfade.disabledReason=cellular`. Cellular gapless/preload policy is
+reports `crossfade.disabledReason=cellular`. Gapless ignores the network type; preload policy is
 unchanged; a setting-disabled fade reports `disabledReason=setting`.
 
 Long-song overrun guard: the pre-fade delay is computed at trigger time, so
@@ -8938,7 +9736,9 @@ next-entry and wrap rules.
 
 Queue edits do not wait for a fade, so the deck
 is checked by content, not length: before a fade the deck is loaded unless it
-holds exactly the materialised queue (song ids, canonical ids matching); an
+holds exactly the materialised queue (song ids, canonical ids matching) and is
+not idle (just_audio drops an errored deck to an idle shell that keeps its
+sequence); an
 edit that lands while it loads makes it load once more, and a second change
 degrades that transition to gapless (`prewarm_failed`). Prewarming has the
 load deadline; a timeout retires only the inactive deck so a late native load
@@ -9193,7 +9993,79 @@ collaborators does not read locale settings or open the database for localizatio
    expected song count exactly match. Explicit Repair Library always hydrates
    the remaining albums authoritatively instead of carrying their songs forward.
    New, changed, or incomplete albums remain on the authoritative `getAlbum`
-   fallback.
+   fallback. So does an album that a finished, complete index lists only in
+   part, even when its header did not change, up to half of the album budget
+   left and at most 2,000. Such an album that is unchanged and complete locally
+   is reused after all when its request fails (timeout, not found, forbidden)
+   or its answer is unusable; an authentication error still fails the run. A
+   complete index ended on an empty page and left none of the pending albums
+   out. One that failed, repeated a page, hit the page limit or visibly
+   stops short asks no extra albums: unchanged ones are reused.
+   Some servers keep an album's `songCount` at its old, higher number after a
+   song leaves it, so a snapshot or repair does not treat every short answer
+   as damage. The songs of a non-empty, otherwise valid `getAlbum` answer are
+   always added, also when it lists more or fewer than its `songCount`. A
+   short answer replaces the album's songs, which lets the removed ones be
+   relinked, listed as unavailable or deleted like any other absent song, only
+   when the previous promoted snapshot got the same set of song ids, or this
+   run's complete `search3` index lists exactly that set. An index, complete
+   or not, that lists a song the answer omits contradicts it: the answer is
+   then not believed, whatever the previous snapshot got, and is no evidence
+   for the next one. Until then the album stays incomplete and keeps its other
+   songs; a partial answer never takes a song another album's answer staged. A
+   song id that any `search3` page or `getAlbum` answer of the run listed,
+   under any album or none, is not removed by the run's stale-song pass.
+   A believed short answer is only held in memory while albums are asked. When
+   all of them were, the run first marks the candidate like one collected
+   mid-scan and then marks those albums complete, so a candidate with a
+   believed answer is never resumed: after a deferral, a hold, a failure, a
+   cancellation or the app being closed, the next run collects a fresh one.
+   A run that resumes an interrupted candidate (one stopped while asking)
+   believes no short answer; it adds the listed songs and keeps its answers as
+   evidence. A check that is always interrupted therefore heals only with an
+   uninterrupted snapshot or Repair Library. Delta runs add no evidence and
+   remove nothing on a short answer; a full answer to a delta or to opening the
+   album drops the album's evidence, so the next short answer counts as the
+   first one. A library with fewer pending albums
+   than the bulk search needs, and no stored bulk query, has no index, so the
+   change applies at the second snapshot: after the next server scan or a
+   Repair Library, not at a second Check for Updates. With a capped or
+   incomplete index, snapshots reuse an unchanged album, so the change applies
+   once Repair Library has asked it and a later snapshot or repair gets the
+   same answer. Empty answers stay incomplete. The evidence for the next
+   snapshot is `libraryShortAlbumAnswers` in the Navis capabilities namespace,
+   an album id to song-id hash map (at most 2,000 albums, short answers first)
+   that each promoted snapshot replaces; runs that do not promote leave it
+   alone, apart from the dropped entries above. An `index:` entry records what
+   a complete index listed for an album that then answered in full: while the
+   index lists the same ids, a snapshot
+   reuses the unchanged album instead of asking again, and the entry never
+   confirms a short answer. Album hydration and opening an album still reject
+   a short answer.
+   An album whose count stays too high, or whose short answer the index keeps
+   contradicting, costs one request in every snapshot; while its last answer is
+   not believed it is incomplete, so a delta run asks it too. Playing its artist
+   asks such an album once more as well, because it has fewer songs than its count.
+   Accepted limits:
+   - When the index lists none of the missing songs, a server that cuts an
+     answer at the same place twice is believed (owned songs are then kept and
+     listed, not deleted).
+   - A server whose `search3` still lists songs that are gone does not heal.
+   - A song that left an album and that the index never listed stays while the
+     index lists that album the same way, until Repair Library.
+   - A song that moved to an album whose `getAlbum` fails in the run that
+     removes it from the old one is treated as gone until that album answers,
+     as when the old count is right.
+   - A moved song named only by a later index page is not seen when every
+     pending album is complete before that page.
+   - A song still held under an album that the server removed goes with that
+     album, also when the run's index named it elsewhere without staging it.
+     The large-deletion guard and the dialog count it with that album, a
+     provisional song too. A song that is kept after all (a download, a like, or
+     any song of a liked or rated album kept for review) is still counted, so
+     the number can be a little high.
+   - A resumed run does not know what the interrupted one listed without
+     staging it.
    Hydration progress advances only after an album has been written and marked
    hydrated; albums merely observed in a bulk search page are not presented as
    complete. Library shows hydration progress only while a run is active.
@@ -9281,8 +10153,9 @@ collaborators does not read locale settings or open the database for localizatio
    restarts and the atomic apply boundary. After promotion, unavailable albums
    continue as targeted hydration instead of rerunning the broad snapshot. Large
    deletion candidates (over 10% of an entity type or over 500 songs) require
-   the same fingerprint twice. The stale-song count is calculated only after
-   candidate song collection/carry-forward; tracks belonging to an unresolved
+   the same removal set twice, or a confirmed set that has since shrunk. The
+   stale-song count is calculated only after candidate song
+   collection/carry-forward; tracks belonging to an unresolved
    candidate album are retained until authoritative detail hydration succeeds.
    That fingerprint and its server-missing count are durable; Settings exposes
    the count and requires an explicit Apply library repair confirmation before
@@ -9297,6 +10170,57 @@ collaborators does not read locale settings or open the database for localizatio
    absence candidate, not an immediate unstar. Only its second independent
    successful absence clears the local star; a returned server star or pending
    local mutation clears that candidate.
+   An album, artist or song the server moved to a new id is just as absent,
+   possibly before any catalog pass has seen the move. So before the second
+   absence clears such a like, something has to answer for it. An album or
+   artist clears only when the old id still lists songs (an artist: albums;
+   also none, when Navis stores no album for that artist and no awake
+   `parent_moves` row says its songs just moved, as with track-only
+   performers; not while the artist is marked `pendingRebuild`, as a library
+   reset is then why Navis has no albums). Where the songs went never vouches
+   for the old like.
+   A song's like clears only when `getAlbum` of its stored album lists that
+   song id without `starred`; listed with `starred`, not listed, album gone,
+   empty, error or no budget keeps the like. A song with no stored album is
+   asked with `getSong` and clears only when the answer has the same id and no
+   `starred` (finding the id alone proves nothing: a server may still answer
+   for a dead one). Liked songs of one album share one request, also with that
+   album's own like. Not found, empty, an error or no budget keeps the like;
+   after a full sync a deleted album or artist is listed in Unavailable Items
+   and no longer asked about. External ids clear without asking. A run asks at
+   most 20, taking parents and song groups in turn, starting with whichever
+   has waited longest, so neither crowds out the other, and starts none after
+   10 s or with under 5 s left of the run, within its request and album
+   budgets; those kept go to the back of the queue, and a lost connection ends
+   the checks. A confirmed clear drops its absence evidence, so a like that
+   returns needs two new absences. A song's confirmed clear is also journaled
+   like an unlike made in Navis (not for external ids), so a later relink of an
+   older copy does not bring the like back; like any song unliked in Navis, the
+   row is then retained silently (no Unavailable Items entry) rather than
+   deleted if the server later removes it. A kept song stays an ordinary row
+   under its old id until a full sync or album hydration relinks or retires
+   it. A liked song retired by hydration is listed after the next full catalog
+   comparison. Album
+   hydration rejects an album answer whose `songCount` differs from
+   the songs it lists; a full sync uses a shorter one once it is confirmed
+   (see the snapshot rules above).
+   Known limits:
+   - A server whose album listing still says `starred` after an unlike keeps
+     the like until it is removed in Navis.
+   - For a song that gets a new id, one Navis and any other client are enough
+     for an unlike to be undone. Navis remembers an unlike of the new id only
+     once it has seen that id liked and then confirmed it unliked here. An
+     unlike made before that, or a full sync or album open that relinks before
+     the second absence, lets the relink like the new id again. The same holds for a
+     second device that still holds the old id and never saw the new one
+     liked.
+   - On a server that moves the star to the new id, the old and the new entry
+     are both in Liked Songs until the relink.
+   - A backlog of gone likes delays a real unlike, at 20 checks per run.
+   - While a large deletion waits for confirmation, kept songs also stay on
+     their old rows.
+   - A song the index still lists under an album the server removed counts in
+     that large deletion, although the server still names it.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
    match. Proven aliases are applied to playback before provisional cleanup, so
@@ -9305,7 +10229,11 @@ collaborators does not read locale settings or open the database for localizatio
    The Navis Search presentation path merges cached and API results by ID and
    orders artists, albums, and songs by relevance tier, source preference, and
    stable input order. Source preference only breaks relevance ties: exact
-   remote results stay above weaker on-server matches. This ordering is not
+   remote results stay above weaker on-server matches. An artist whose name an
+   abbreviation query spells ("ratm") shares the prefix tier, behind Deezer
+   popularity and ahead of plain prefix matches (diagnostics label it
+   `initials`); for such a query Deezer's artist hit with no library row is added as
+   a remote `ext-deezer-artist-<id>` when the result already has remote items. This ordering is not
    applied globally to `search3`, synchronization, discovery, or identity
    matching.
    External-catalog provenance is an independent persisted property:
@@ -9506,7 +10434,8 @@ contract.
   automatic pass runs it at most once per 24 hours from the previous attempt
   (the work row's last transition; a clock that moved back counts as due), and
   a failed snapshot retries automatically at most once per 24 hours too, while
-  a manual check retries it at once. A failed or incomplete rescan snapshot is
+  a manual check retries it at once
+  (except on a server without a scan time, below). A failed or incomplete rescan snapshot is
   not a successful check and leaves the failure circuit alone. While a
   large-deletion candidate waits for confirmation no new snapshot is queued, so
   the retag in that candidate waits with the deletions. Installing the update
@@ -9515,7 +10444,35 @@ contract.
   `lastScan` records no token, and one without the endpoint is recorded once as
   unsupported; both keep the album verification rotation (16 albums per pass,
   7 days), and the one-request observation still runs before each eligible
-  manual or due automatic pass. Collection reads the token before it starts
+  manual or due automatic pass. Neither can say that the server rescanned, so
+  they get the same snapshot without a token: on every manual check, and, only
+  while the status reads idle, on a due automatic pass at most once per 24
+  hours. So every manual check there walks the whole catalog (without a usable
+  bulk song index, one request per album), and a manual check pressed while an
+  automatic snapshot runs starts a second walk after it. Two exceptions. After
+  a failed snapshot, a manual check inside its retry backoff runs the
+  incremental check instead, so a walk that keeps failing does not hide new
+  albums; checks spaced wider than the backoff try the walk again and fail. A
+  completed Repair Library that published its catalog counts towards the 24
+  hour limit; one that a scan deferred does not, and a snapshot already queued
+  before the Repair still runs once. A walk over one run budget continues on the following passes until it
+  finishes; the daily limit applies from there. Without any scan status a
+  running scan cannot be seen, so an automatic pass never queues it there,
+  though it does finish one that a manual check started (large removals are
+  still held, likes kept). The observation
+  answers which case it is (`TokenlessScan`), from the current read, so a
+  server that stops sending `lastScan` still gets the daily snapshot. Its work
+  row carries the stored token, or `tokenless`, as `evidenceVersion`: the same
+  metered rule applies, and a server that alternates between sending and
+  omitting `lastScan` does not change it. Without a token two idle reads whose
+  item `count` differs are a scan too. An interrupted scan snapshot without a
+  token resumes like any other candidate (24 hours from `candidateStartedAt`);
+  equal album pages can hide renamed song files, so a stale one may promote old
+  song ids, which the next snapshot repairs. When a scan defers the promotion
+  of a snapshot whose collection read idle without a token (a changed `count`,
+  or a scan running at the end), its pages are stored under the `scanning`
+  sentinel and collected again; Repair Library and first setup resume theirs,
+  and so does a snapshot that picks up a deferred Repair's candidate. Collection reads the token before it starts
   and promotion re-observes it: if a scan landed mid-collection the promotion
   waits, the ledger records `scanChangedDuringCollection` (with a per-server
   deferral streak in `libraryScanDeferralStreak`), and the candidate, stored
@@ -9531,7 +10488,17 @@ contract.
   (Subsonic code 0, 40 or 50, HTTP 404 or 501) reads as an unsupported endpoint like a
   missing one, so such a server promotes on every run (HTTP 429 and other 5xx
   stay unreadable, token or not, since a busy server mid-scan answers them); an
-  unsupported endpoint at both never blocks. Unreadable deferrals record
+  unsupported endpoint at both never blocks. The exception to both is the queued
+  automatic snapshot without a token: one that read idle without a token at
+  collection waits on any other end read, whatever the server sent before, and
+  on a server that never named a scan any other read at collection stops it
+  before a page is requested. (A server that once sent `lastScan` and whose
+  status cannot be read at either end follows the unreadable rule below, so its
+  third try promotes; large removals are held there too.) It waits
+  (`scanStatusNotIdle`) in its own streak (`libraryScanNotIdleStreak`), which
+  releases nothing and leaves the scan-churn streak alone; the longer of the two
+  streaks sets the backoff, then once a day. A run that began with a token
+  keeps the rules above. Unreadable deferrals record
   `scanStatusUnreadable` and count in their own streak
   (`libraryScanUnreadableStreak`), which leaves the scan-churn streak and the
   coordinator backoff alone. At the third one a final status read decides: a
@@ -9553,25 +10520,41 @@ contract.
   origin and `repairLibrary` intent. The engine applies it only on a full
   repair for the same server that resumes the held generation, when the
   confirmed generation, count and fingerprint equal the stored hold and the
-  recollected removal set still matches that fingerprint, after a check that
-  the candidate was not discarded since the run began. A matching removal set
-  alone confirms nothing: an automatic pass, a scan-triggered snapshot, a
+  recollected removal set has that fingerprint or contains only items the hold
+  listed, after a check that the candidate was not discarded since the run
+  began. A matching removal set alone confirms nothing: an automatic pass, a scan-triggered snapshot, a
   queued or failed snapshot row and Force rescan collect, find the hold and
   hold again. The coordinator therefore skips `catalogSnapshot` rows while a
-  hold waits and leaves them queued. If the removed set changed since the
-  dialog (even to another set of the same size at the same generation), or
-  another server, count or generation was confirmed, the run holds again and
-  the dialog asks again. The protection windows for local stars and ratings
+  hold waits and leaves them queued. If the recollected set has anything the
+  dialog's hold did not (even at the same size and generation), or another
+  server, count or generation was confirmed, the run holds again and the
+  dialog asks again. Items found again or relinked since the hold only shrink
+  the set, so one confirmation applies what is left. Its songs are those
+  without a staged row that the index no longer lists, and every one under an
+  album the server removed, listed or not, provisional ones included. Rows a
+  library reset kept (`pendingRebuild`) or already hidden (`confirmedMissing`)
+  are not in it. For that check the hold
+  also stores its artist, album and song ids, with the fingerprint, in one
+  `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
+  generation; never run, counted as pending or pruned). A new hold replaces
+  it; promotion, Discard, a run that drops the hold or starts another
+  generation, a library cache reset, a backend change and sign-out delete it.
+  Without a readable row of the confirmed fingerprint (a hold from an older
+  build, or after a cache reset) only the identical set applies. The protection windows for local stars and ratings
   and the `songs_verified_at` stamp begin when the confirming run started, not
   at the hold. If a scan lands during the confirming run itself, the hold is
-  kept (and visible from the start of a confirming run, so a failed or
-  cancelled press keeps it too) and the run is reported as deferred, so the
-  repair row is not completed. Nothing retries a deferred confirmation by
-  itself: automatic runs refuse a full repair, so only the user's next Repair
-  Library press confirms it (the dialog shows again and carries a new
-  confirmation), and that press releases the row at once (its short backoff
-  never delays it). Discard removes the held candidate together with that
-  server's queued or failed repair row; it is refused while a run holds the
+  kept and the run is reported as deferred, so the repair row is not
+  completed. The hold is also visible from the start of a confirming run, so a
+  press that fails or is cancelled before the large-deletion check keeps it.
+  One that stops after the check, during promotion, leaves the candidate
+  `ready` or `applying`: the card and Discard are gone, nothing is removed, and
+  the next run that collects the catalog holds again and asks again. Nothing
+  retries a deferred confirmation by itself: automatic runs refuse a full
+  repair, so only the user's next Repair Library press confirms it (the dialog
+  shows again and carries a new confirmation), and that press releases the row
+  at once (its short backoff never delays it). Discard removes the held
+  candidate together with that server's queued or failed repair row; it is
+  refused while a run holds the
   execution lease (the screen says so), and a run that finds its candidate
   discarded stops without restoring it. If the removal no longer applies when
   a scan lands mid-run, no hold or prompt is restored. When the status read
@@ -9657,9 +10640,11 @@ contract.
   retains (downloads of a rebuilt album) get a second pass in the same
   promotion, after the stale-song loop and before album/artist relinking, so
   they are relinked by the promoting sync rather than the next one. `remapSongIdentity` merges user state
-  with local precedence (a carried like keeps its original timestamp and is
-  re-queued to the server through `star_sync_queue`), transfers absence
-  evidence and local mutation journals. If the canonical song already has a
+  with local precedence (a carried like keeps its original timestamp; a carried
+  like or rating is queued for the server through `star_sync_queue`; see
+  "Album/artist relinking" for which write wins), drops the old id's
+  absence evidence (the new id needs two absences of its own before a like
+  clears) and transfers local mutation journals. If the canonical song already has a
   download-queue entry, remapping discards the old identity’s queue entries and
   keeps the canonical entry intact; otherwise it moves the old entries. The
   cache rows are read and the winner chosen inside the remap transaction: a
@@ -9683,11 +10668,11 @@ contract.
   deletion, and maps albums/artists only from a unique stable MBID on both
   sides or an unambiguous song-membership mapping with compatible metadata.
   Names compare case- and accent-folded (`foldSearchLetters`, the fold behind
-  SQL `navis_fold`); an empty name never matches. Two album-only tiers add
-  automatic matches (#709), each logging one debug line per match:
-  `membershipFullCoverage` applies a membership target whose name differs when
-  the old album's stored song count is at least 2, every one of those songs
-  relinked into the target, and the target's song count is within 2 of it;
+  SQL `navis_fold`); an empty name never matches. A membership target with
+  another name is only suggested, even when every song of the old album moved
+  there, because a compilation can hold the same recordings (#1555). One
+  album-only tier adds automatic matches (#709), logging one debug line per
+  match:
   `foldedName` (last tier, before `missingFromCatalog`) matches an old album
   that has no provisional songs left (it survives only through album-level
   user data) to a candidate that was not a live album before this promotion
@@ -9703,22 +10688,64 @@ contract.
   full syncs by the newest feed or incremental sync is deliberately not new,
   because a NULL `catalog_generation` does not prove it was never confirmed
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
+  `recordings` (#1500) only suggests, for an album renamed and moved, where
+  the album and every song got a new id. Before the promotion writes the new
+  songs (one that keeps its id moves to its new album then), the engine reads
+  the recording MBIDs (song `musicBrainzId`) of each stale album the user
+  liked, rated or has an action queued on. It needs that list whole (as many
+  songs as the stored song count), at least two songs, each with its own MBID.
+  An album fits when its songs are all staged, both its staged and server song
+  counts equal the old count and it holds every one of those MBIDs. An old
+  album that would be `missingFromCatalog` gets up to five fitting albums, new
+  or not, as Possible Replacements; the user's relink is what moves the like
+  and rating. The older tiers are unchanged and can still match on their own.
+  A server that sends no song MBIDs behaves as before. If the target's own
+  songs cannot be read in the run that removes the old ones, no later run can
+  suggest it.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
-  transfer star queue entries, absence evidence, and local mutations, merge
+  transfer star queue entries and local mutations, drop the old id's absence
+  evidence, merge
   favorites and ratings with local precedence, and record typed aliases.
+  A stored rating of 0 means unrated (Navidrome stores it for every unrated
+  album): it reads as no rating on both sides of a remap, so it neither blocks
+  a carried rating nor is queued as one.
+  Star and rating are decided separately, the same way for songs, albums and
+  artists (remote copies excepted). A write on the new ID wins while it is
+  still queued (unless the old ID queued a later one; on a same-second tie
+  the higher queue row ID is later), or when its `library_sync_local_mutations` row is newer than
+  everything on the old side (old `starred` time, journal row, queued action);
+  the old ID's queued action is then dropped and nothing is carried. Otherwise
+  a queued action on the old ID applies to the new row, unlike and rating
+  removal included. Otherwise a value already on the new row stays, and a
+  carried like or rating is queued for the server.
+  A carried value is not a user write: it is queued with the old side's own
+  time (the like's `starred` date; the rating's journal time, else the Unix
+  epoch), writes no journal row and gets a negative queue row ID, so it loses
+  ties and never replaces a rating already on a later target. Queued actions
+  that move are re-inserted with new row IDs and fresh retry state, so the
+  acknowledgement of a send still in flight for the old ID cannot delete them.
+  Journal rows are restamped at delivery, so a delivered write counts as of
+  its delivery time. Two known limits follow: an older action delivered late
+  can beat a newer one still queued on the other ID, and an old-ID change that
+  was already delivered can lose to a stale value the new row got from an
+  earlier snapshot.
   After an album remap, a library album that received remote copies (external
   provisional songs) is marked pending hydration so the targeted hydration
   drain and song identity pass remove copies the sync could not match (#707).
   A full-sync album upsert keeps such an album pending until the drain ran.
   Provisional songs with a like (`starred`) are never garbage collected.
-  Stale albums and artists the user liked themselves (#716; their own like
-  only: not a rating, not a liked song, never an external row,
+  Stale albums and artists the user liked (#716), albums they rated above 0 and
+  albums with a like or rating still queued, a removal included
+  (their own state only, not a liked song, never an external row,
   `LibrarySyncDao.userChosenIds(ownStateOnly: true)`) are kept by
   `preserveCachedLegacyRowsAsProvisional` as bare provisional rows
   (`chosenAlbumIds`/`chosenArtistIds`, no songs retained), so the reconciler
-  can move the like to a re-tagged album or artist even without downloads. An
-  unmatched one waits in review (the reconciler never reviews external rows).
+  can move the like or rating to a re-tagged album or artist even without
+  downloads. An unmatched one waits in review (the reconciler never reviews
+  external rows); one kept only for a queued action is not listed. An album
+  that returns under the same ID takes the server's value, also when that is
+  0 or nothing.
   Rows held for review (a pending or kept-for-later review row, one shared
   predicate `_heldForReviewSql`) keep their like: star reconciliation does not
   treat them as absence candidates (`getStarredIds(excludeUnavailable)`; other
@@ -9726,9 +10753,125 @@ contract.
   the server's unlike as before), and the liked lists leave a songless held
   album or artist out. Provisional collection spares a songless provisional
   album or artist that is starred, so an external liked album is no longer
-  collected while it is liked.
+  collected while it is liked, and a library album rated above 0 while its
+  review is pending or kept for later, or one while its like or rating is
+  still queued. A library reset or minor app update (`clearLibraryData`) keeps
+  songs with a pending or kept-for-later review, held (provisional) albums and
+  artists with one, and the songs the user chose (like, rating, own or local
+  playlist) whose album or artist has one, which also keeps that parent. A
+  canonical album or artist with no such song is dropped and fetched again,
+  unless it is liked or rated itself (below). It also keeps every hidden (server-deleted) song the user chose, with or without
+  an entry, so the next full catalog comparison can list it.
+  Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
+  the library.
+  It also drops any unfinished catalog comparison (`dropCandidates`): that was
+  made against the rows the reset deletes, so a resumed one would store nothing
+  it had classed as unchanged. A promotion that a reset overtook stops inside
+  its own transaction, one that a reset overtook while it was starting or
+  collecting stops too, and the required rebuild cancels and awaits a running
+  check before it resets (#1503).
+  Clean-up spares a kept-for-later song, and a rated song with a review of
+  its own or its album's or artist's.
+  A reset also keeps what was liked or rated and may be gone without Navis
+  having noticed (#1501): library songs and albums with a like or a rating,
+  and liked library artists. It marks the albums and artists that were live, or
+  wait in Unavailable Items, `catalog_availability = 'pendingRebuild'`. For an
+  artist the mark says why Navis has no albums, so an empty `getArtist` answer
+  does not clear its like. For an album it is needed because every
+  album that stood beside one looks new afterwards: a marked album is never
+  matched by `foldedName` (it still claims its matches), so a like cannot move
+  to a twin that was there all along (#1496), and clean-up spares a rated one.
+  A quick check leaves the mark; the next full promotion clears it after
+  reconciling, since every coexisting album is live again. So in that first
+  check a liked album with a new id and no song evidence waits in Unavailable
+  Items. Rows the reset kept (`pendingRebuild`) do not count in the
+  large-deletion guard: promotion keeps what the user owns as unavailable, and
+  a row that carries nothing of theirs is removed without asking.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
+  Incremental runs never see a complete candidate snapshot, so
+  `relinkMovedParents` works from `parent_moves` instead, after every
+  successful run. A promotion runs it too: its reconciler has no evidence for
+  songs that kept their id, and on a server that says when it last scanned
+  the first check after a scan is a promotion (#1477). It
+  first drops evidence whose old row is no longer liked, rated or queued, then
+  asks the server about each old id, whether or not song rows are left on it
+  (incremental sync keeps the rows of files the server deleted). An old id
+  that lists songs settles its rows (an artist that lists albums drops them);
+  one that answers empty keeps them and changes nothing. After a not-found, the replacement must
+  answer in the same run (a proxy's 404 looks like not-found). A transaction
+  then decides. For an album, a recorded song that sits on that replacement
+  locally but is missing from its live answer means our rows are stale, so
+  nothing is decided yet. Otherwise there must be one recorded target, no
+  recorded song now elsewhere, a live target row and an equal folded name (for
+  albums also more than half of the old size moved; rows left behind count as
+  not moved). The old size is the larger of `max_song_count` and the number of
+  rows on record. A renamed album is never carried from this evidence, as in
+  the full sync's reconciler. Its old row is only closed when nothing needs
+  carrying (#1477): besides the one target and more than half moved, the
+  server's answer for the target lists every recorded song and is starred, the
+  new row is liked here, the old album is not rated above 0 or the new row has
+  the same rating, and no like, unlike or rating is queued for the old id.
+  The remap then queues nothing. While only the local like is missing, nothing
+  is decided; the next starred sync brings it. A renamed artist is reviewed:
+  its star is not moved by the server. A later review of the same id that
+  names no candidate keeps the stored `candidate_json`, so a snapshot does not
+  erase a replacement an incremental run named. It then calls
+  `remapAlbumIdentity`/`remapArtistIdentity`, which also moves leftover rows. A
+  split or unproven move instead
+  lists a liked or rated old row with a `missingFromCatalog` review and drops
+  the evidence; a liked or rated one also turns provisional, so the review holds
+  the like or rating from then on. A closed review of the same id is replaced by a new
+  pending one; a review already open learns the replacement candidates if it
+  names no live one. "Possible replacements" offers and applies only a live
+  (not provisional) album or artist, and no removed song. A queued action alone is just dropped. Requests stay
+  within the run's remaining budget (two per parent plus a free slot for a
+  transport retry, order shuffled) and a lost connection ends the checks; what
+  does not fit, or cannot be asked, waits. Starred sync asks for the old id
+  itself before it clears a like, whatever the evidence says.
+- **Hidden songs are listed (#1481).** Album hydration and album deletion keep
+  such a song without writing a review row, and a promotion skips rows that are
+  already unavailable. So every run starts with `dropRecoveredSongEntries` and
+  ends (after all its albums and before the provisional garbage collection)
+  with `listHiddenChosenSongs`, which drops again. A library reset drops them
+  too: it is the last point that tells a live song from a held one (#1508).
+  A hidden library song is never left provisional, so a search or the queue
+  cannot revive it; rows an older build stored again that way are compared
+  like rows waiting for a rebuild, outside the large-deletion count (#1534). A drop takes missing-song
+  entries, closed and kept-for-later ones included, whose song is live again or
+  gone, so that a later loss is listed again (a row a library reset kept, not
+  yet reconfirmed, keeps its entry). A song that is revived and lost again with
+  neither a run's start nor its end in between keeps its old entry. A listed
+  song that is revived by opening its album and then hidden again by an
+  incremental run is listed again by the next full comparison. Only when the
+  run published a catalog comparison does the listing then add every
+  unavailable song the
+  user chose (`userChosenSongIds`) that has no review row, no complete
+  permanent download and no id in any answer of that run, including ones an
+  older build hid. An incremental check, or a full run that published nothing,
+  lists nothing: the local library is no proof of what the server holds (a new
+  copy may sit in an album not read yet), so the song stays hidden with its
+  like and the next full comparison relinks or lists it. As in the promotion,
+  an album that could not be read holds back no other song. Until listed, the
+  provisional clean-up spares a hidden rated song. The closed or kept-for-later
+  entry of a still unavailable song keeps its disposition. Known limit: a song
+  chosen only through a server playlist, which the server removed from that
+  playlist before the next full comparison, is no longer chosen and is not
+  listed. The listing runs once per run, never per album, so a song that moves
+  with the same id is not listed. Known limit: a starred sync, or a search,
+  may have stored the song's new copy as provisional metadata, which the
+  promotion's matching does not revisit for a song hidden earlier. The first
+  full comparison may then list the old song. The next one relinks it and
+  drops the entry only if that copy is the single match; otherwise the old
+  song stays listed. No like is lost: it stays stored on the old song until a
+  relink moves it to the copy. A matching pass widened to close this gap moved
+  likes to other editions, so there is none. A library reset keeps a hidden
+  chosen song
+  that is not listed yet (the upgrade reset runs before the first catalog
+  run); a hidden row is not made provisional. Album hydration or a canonical
+  catalog or playlist write (`upsertSongs`) that lists a hidden song again
+  clears both its tombstone and its `confirmedMissing` availability; a
+  provisional write (`upsertProvisionalSongs`) clears the tombstone only.
 - **Recovery review.** Pending entries (with evidence generation, reason, and
   saved metadata) surface in Sync Settings → Unavailable items
   (`/settings/unavailable-items`) for songs, albums, and artists with typed
@@ -9753,20 +10896,46 @@ contract.
   has (`server_deleted_at`) clear the like locally only
   (`StarSyncDao.clearSongLikesLocally`, with `itemType` for parents: the
   local-mutation journal is read only by the next sync's snapshot guard and
-  sends nothing) and drop the pending star deliveries of the row, while a live song queues the unstar as before. Sync
+  sends nothing) and drop the pending star deliveries of the row, while a held
+  song with no deletion mark queues the unstar. A song that may still be on the
+  server (live, waiting for its rebuild, or a hidden one that a search or the
+  queue stored again, #1534) keeps its like and is offered no Remove from Liked;
+  the rows are read again after the confirmation. Each album group's Remove All
+  covers the same rows. Sync
   evidence never overwrites a user disposition.
-  Only items the user chose are listed: starred, rated, or in a local or own
+  A song entry is always for a song the server no longer has, and its
+  replacements are live library songs: an `ambiguousMatch` is recorded under
+  each chosen old copy with the songs it could be (at most 25), never under the
+  live song (#1502, #1527). It is recorded after stale retention, so a copy
+  still `pendingRebuild`, of an album this check did not read, or listed by
+  this run's search gets none; the screen also refuses to move a
+  `pendingRebuild` song. Sync settings counts the entries the check recorded this
+  way and left pending. Every run drops song entries whose song is live
+  (older builds wrote such ones). The screen offers and applies only live
+  songs (Find match excludes provisional rows before its limit), and never
+  moves a live song away.
+  Albums and artists are checked the same way: one that is live again, or waits
+  for a rebuild, offers no Remove from Liked and is not moved to a replacement.
+  Both actions re-check inside the transaction that changes the rows, so no
+  sync slips in between (#1539).
+  Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is
   the promoted server's user), never external (`ext-`, `remote-`) rows and never songs kept only by history,
   queue, scrobbles, downloads or match flows (they are still retained,
   silently). Song rows are recorded after the late identity pass so relinked
   songs are never listed, and every remap deletes its own pending row.
+  Before it holds stale rows, a promotion drops the closed album and artist
+  reviews (`expireClosedParentReviews`) of items in its snapshot and of stale
+  ones still canonical, and a library reset drops those of items that are not
+  held, so a later loss is listed again; the review of one that stays gone, and
+  any "Keep for Later", stays.
   `autoResolveRecoveryReview` runs on every promotion and deletes pending rows
   (never a disposition, so an item that disappears again is listed again)
   whose id is live again (`missingFromCatalog` songs, and album and artist
-  rows of any reason; ambiguous song rows are exempt), that have an identity alias,
-  whose row is gone, or (missing-from-catalog rows) that no longer have a
+  rows of any reason), that have an identity alias
+  (an album or artist row only with nothing chosen left: a returned ID keeps
+  its old alias), whose row is gone, or (song and missing-from-catalog rows) that no longer have a
   user-chosen reference. Star-absence reconciliation skips songs retained with
   `server_deleted_at`, and clears their earlier absence records, so a liked unavailable song keeps
   its like and needs two fresh absences after it returns. The pass is chunked
@@ -10077,7 +11246,9 @@ download naming throws when all 100 collision candidates are occupied.
    referenced by those songs or albums. These five referencing tables cascade on
    song deletion; retaining the songs preserves listening history and pending
    submissions,
-   including retry metadata. Retained songs and parents become provisional.
+   including retry metadata. It also keeps every hidden song the user chose
+   (see Hidden songs are listed). Retained songs and parents become provisional,
+   hidden songs excepted.
    On-server songs awaiting reconfirmation also receive `pendingRebuild`
    catalog availability, excluding them from normal search even with queue or
    download references. This is distinct from isolated-404 suspicion, which
@@ -10330,7 +11501,11 @@ permanent-cache files are requeued when library metadata still permits a
 server download. Filesystem absence requires an explicit missing-path errno;
 `stat`/`exists` can hide access failures and do not authorize record removal.
 Permission and I/O failures retain permanent records, including local-only
-songs, and finish intents until storage returns. Startup repair completes
+songs, and finish intents until storage returns. Removing the download of a song
+the server lost deletes its row (`deleteLocalOnlySong`) only when nothing of the
+user hangs on it: a like, rating, play history, pending submission, saved-queue
+row, device or own server-playlist entry, or an open Unavailable Items entry
+keeps it, and the next published check lists a chosen one there. Startup repair completes
 before workers start. Deferred recovery belongs to the service lifecycle:
 teardown invalidates its generation and awaits it before server data can be
 cleared. Reconciliation checks the generation after
@@ -10724,7 +11899,12 @@ Coordinated runs own an async request scope shared with the Subsonic transport.
 Endpoint admission, actual retry attempts, byte counts, concurrency and elapsed
 limits belong to that scope; unrelated UI traffic is excluded. Automatic passes
 have a 30-second, 96-request, 32-album-detail and 32-MiB ceiling (three concurrent
-requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB;
+requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB,
+with 16 MiB per response. A playlist and the likes are one unpaged answer each
+(over 16 MiB from about 12,000 songs), so on unmetered networks their targets
+have 64 MiB per response, 256 MiB and three minutes; metered networks keep 16 and
+32 MiB. A playlist page with nothing stored whose answer stopped at a limit
+offers Retry, never "No Tracks";
 initial/repair snapshots, and the scan-triggered snapshot, have ten minutes and 512 MiB. Limits defer persisted work
 without discarding committed hydration batches. Long Retry-After responses are
 scheduled through durable retry state.
@@ -10812,7 +11992,7 @@ actions' validation, and "Save on Server" appears only to admins while the
 server radio list loaded (default off): when adding it picks the destination,
 when editing a device station it moves it (`save(moveToServer: true)` snapshots
 station ids, creates the server station, resolves exactly one new matching id
-through `getInternetRadioStations`, then compares the original device name,
+(name and stream URL) through `getInternetRadioStations`, then compares the original device name,
 stream URL and homepage in the deletion transaction). Concurrent edits preserve
 the device row and show "Station changed while saving; the device copy was kept";
 otherwise the row is deleted. The shared create recovery prevents concurrent creates and resolves uncertain outcomes on
@@ -10889,7 +12069,7 @@ quick-panel preset, the Playback preset, an EQ band's filter type) opens an
 app-style menu from `NavisMenuPicker` (`common_widgets/navis_menu_picker.dart`):
 a tonal "Sort: Name ▾" pill (or, `NavisMenuPickerStyle.field`, a 56 dp filled
 field), a `MenuAnchor` panel that scrolls past 320 dp and checks the current
-option, half-strength when disabled, read out as one button "Label: Value". A
+option (rows span the trigger width for `expand` and `field` pickers), half-strength when disabled, read out as one button "Label: Value". A
 choice that changes a *setting* opens the choice sheet instead
 (`showSettingsChoiceSheet`). Material `DropdownButton`/`DropdownMenu` are not
 used in `lib/` (`test/src/common_widgets/no_dropdown_pickers_test.dart`).

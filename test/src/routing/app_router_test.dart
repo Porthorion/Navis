@@ -15,6 +15,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/settings/presentation/android_auto_settings_screen.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -47,11 +48,12 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/routing/app_router.dart';
-import 'package:navis/src/routing/shell_offline_banner.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:navis/src/utils/connectivity.dart';
 
 import '../../helpers/test_database.dart';
 
@@ -680,6 +682,106 @@ void main() {
     },
   );
 
+  testWidgets('without a server an older cache epoch opens the app', (
+    tester,
+  ) async {
+    final reachability = _StaticReachabilityController(
+      const ServerReachabilityState(status: ServerReachabilityStatus.checking),
+    );
+    final container = await _createContainerWithDatabase(
+      appVersion: '1.6.0',
+      overrides: [
+        serverConfigStateProvider.overrideWithValue(
+          AsyncData(
+            ServerConfigModel(
+              id: 1,
+              url: 'https://example.com',
+              username: 'alice',
+              password: 'secret',
+              apiVersion: '1.16.1',
+              lastSynced: DateTime(2026, 8, 26),
+            ),
+          ),
+        ),
+        requiredLibraryRebuildControllerProvider(
+          RequiredLibraryRebuildReason.cacheUpgrade,
+        ).overrideWith(_StaticCacheUpgradeRebuildController.new),
+        librarySyncControllerProvider.overrideWith(
+          _StaticLibrarySyncController.new,
+        ),
+        serverReachabilityControllerProvider.overrideWith(() => reachability),
+        requiredLibraryRebuildControllerProvider(
+          RequiredLibraryRebuildReason.manualCacheReset,
+        ).overrideWith(_StaticCacheUpgradeRebuildController.new),
+        cacheUpgradeIdleWaitProvider.overrideWithValue(Duration.zero),
+        networkReconciliationProvider.overrideWithValue(
+          () async => (connected: true, serverReachable: true),
+        ),
+        syncNetworkPolicyProvider.overrideWithValue(
+          resolveSyncNetworkPolicy(
+            networkType: NetworkType.wifi,
+            nativeMetered: false,
+            backgroundSyncUnmeteredOnly: true,
+          ),
+        ),
+        homeRecentlyPlayedProvider.overrideWithValue(
+          const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
+        ),
+        homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
+        homeFrequentAlbumsProvider.overrideWithValue(
+          const AsyncData(<Album>[]),
+        ),
+        homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
+        artistInfoProvider.overrideWith((ref, artistId) async => null),
+      ],
+    );
+    await tester.runAsync(
+      () => container.read(cacheSystemUpgradeNeededProvider.future),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: _testApp),
+    );
+    await settle();
+    final router = container.read(appRouterProvider);
+    expect(router.state.matchedLocation, '/library-rebuild');
+
+    reachability.set(
+      const ServerReachabilityState(status: ServerReachabilityStatus.offline),
+    );
+    await settle();
+    expect(router.state.matchedLocation, AppRoutes.home);
+    expect(find.byType(RequiredLibraryRebuildScreen), findsNothing);
+
+    router.go(AppRoutes.library);
+    await settle();
+    expect(router.state.matchedLocation, AppRoutes.library);
+
+    reachability.set(
+      const ServerReachabilityState(status: ServerReachabilityStatus.online),
+    );
+    await settle();
+    expect(router.state.matchedLocation, '/library-rebuild');
+    expect(find.byType(RequiredLibraryRebuildScreen), findsOneWidget);
+
+    // A reset the user started is that renewal; it keeps its own route.
+    router.go(
+      requiredLibraryRebuildRoute(
+        RequiredLibraryRebuildReason.manualCacheReset,
+      ),
+    );
+    await settle();
+    expect(router.state.uri.queryParameters['reason'], 'manual-cache-reset');
+  });
+
   testWidgets('initial library build has priority over onboarding', (
     tester,
   ) async {
@@ -786,71 +888,22 @@ void main() {
     );
   });
 
-  testWidgets('shows offline banner when reachability is offline', (
-    tester,
-  ) async {
-    final container = await _createContainerWithDatabase(
-      overrides: [
-        serverConfigStateProvider.overrideWithValue(
-          const AsyncData(
-            ServerConfigModel(
-              url: 'https://example.com',
-              username: 'alice',
-              password: 'secret',
-              apiVersion: '1.16.1',
-            ),
-          ),
-        ),
-        serverReachabilityControllerProvider.overrideWith(
-          () => _StaticReachabilityController(
-            const ServerReachabilityState(
-              status: ServerReachabilityStatus.offline,
-            ),
-          ),
-        ),
-        librarySyncControllerProvider.overrideWith(
-          _StaticLibrarySyncController.new,
-        ),
-        homeRecentlyPlayedProvider.overrideWithValue(
-          const AsyncData(<SongsTableData>[]),
-        ),
-        radioStationsProvider.overrideWith(
-          (ref) async => const <InternetRadioStation>[],
-        ),
-        homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
-        homeFrequentAlbumsProvider.overrideWithValue(
-          const AsyncData(<Album>[]),
-        ),
-        homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
-        artistInfoProvider.overrideWith((ref, artistId) async => null),
-      ],
-    );
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(container: container, child: _testApp),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Offline. Retrying…'), findsOneWidget);
-  });
-
-  for (final (name, size, desktopRuntime, topInset)
-      in <(String, Size, bool, double)>[
-        ('phone', Size(400, 800), false, 24),
-        ('tablet rail', Size(1100, 800), false, 24),
-        ('desktop', Size(1100, 800), true, 0),
-      ]) {
-    testWidgets('offline banner owns the status bar inset on a $name', (
+  for (final (name, size, desktopRuntime) in <(String, Size, bool)>[
+    ('phone', Size(400, 800), false),
+    ('tablet rail', Size(1100, 800), false),
+    ('desktop', Size(1100, 800), true),
+  ]) {
+    testWidgets('offline leaves no banner and moves nothing on a $name', (
       tester,
     ) async {
       tester.view
         ..devicePixelRatio = 2
         ..physicalSize = size * 2
-        ..padding = FakeViewPadding(top: topInset * 2)
-        ..viewPadding = FakeViewPadding(top: topInset * 2);
+        ..padding = const FakeViewPadding(top: 48)
+        ..viewPadding = const FakeViewPadding(top: 48);
       addTearDown(tester.view.reset);
       final reachability = _StaticReachabilityController(
-        const ServerReachabilityState(status: ServerReachabilityStatus.offline),
+        const ServerReachabilityState(status: ServerReachabilityStatus.online),
       );
       final container = await _createContainerWithDatabase(
         overrides: [
@@ -887,7 +940,6 @@ void main() {
           artistInfoProvider.overrideWith((ref, artistId) async => null),
         ],
       );
-
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: _testApp),
       );
@@ -895,143 +947,60 @@ void main() {
       container.read(appRouterProvider).go(AppRoutes.library);
       await tester.pumpAndSettle();
 
-      final banner = find.byKey(ShellOfflineBanner.bannerKey);
-      expect(banner, findsOneWidget);
-      // The banner fills the status bar strip; its content sits below it.
-      expect(tester.getTopLeft(banner).dy, 0);
-      expect(
-        tester.getSize(banner).height,
-        topInset + ShellOfflineBanner.contentHeight,
-      );
-      expect(
-        tester.getTopLeft(find.text('Offline. Retrying…')).dy,
-        greaterThanOrEqualTo(topInset),
-      );
-      // The page starts right under the banner and does not add the status
-      // bar height a second time.
       final page = find
           .descendant(
             of: find.byType(StatefulNavigationShell),
             matching: find.byType(Scaffold),
           )
           .first;
-      expect(
-        tester.getTopLeft(page).dy,
-        // The desktop workspace keeps its own content margin.
-        desktopRuntime
-            ? greaterThanOrEqualTo(tester.getBottomLeft(banner).dy)
-            : tester.getBottomLeft(banner).dy,
+      final tiles = find.byWidgetPredicate(
+        (w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('railNavTile-'),
       );
-      expect(MediaQuery.paddingOf(tester.element(page)).top, 0);
-      if (name == 'phone') {
-        // Nothing sits above the Library title row: its 52px row starts right
-        // under the banner and centres the title picker.
-        expect(
-          tester
-              .getCenter(
-                find.byKey(const ValueKey<String>('libraryPagePickerButton')),
-              )
-              .dy,
-          tester.getBottomLeft(banner).dy + 26,
-        );
-      }
+      List<Rect> rects() => <Rect>[
+        tester.getRect(page),
+        for (final e in tiles.evaluate())
+          tester.getRect(find.byWidget(e.widget)),
+      ];
+      final online = rects();
+      expect(find.byKey(OfflineGlyph.glyphKey), findsNothing);
 
-      await tester.tap(find.byKey(ShellOfflineBanner.retryKey));
-      await tester.pumpAndSettle();
-      expect(reachability.retryCalls, 1);
-
-      // Dismissing shrinks the banner into an in-layout 24dp strip.
-      final strip = find.byKey(ShellOfflineBanner.stripKey);
-      expect(strip, findsNothing);
-      await tester.tap(find.byKey(ShellOfflineBanner.dismissKey));
-      for (var frame = 0; frame < 6; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await tester.pumpAndSettle();
-      expect(banner, findsOneWidget);
-      expect(strip, findsOneWidget);
-      expect(find.byKey(ShellOfflineBanner.retryKey), findsNothing);
-      expect(find.text('Offline'), findsOneWidget);
-      expect(
-        tester.getSize(banner).height,
-        topInset + ShellOfflineBanner.compactHeight,
-      );
-      expect(
-        MediaQuery.paddingOf(tester.element(page)).top,
-        0,
-        reason: 'the strip still owns the status bar inset',
-      );
-      expect(
-        tester.getTopLeft(page).dy,
-        desktopRuntime
-            ? greaterThanOrEqualTo(tester.getBottomLeft(banner).dy)
-            : tester.getBottomLeft(banner).dy,
-        reason: 'content starts right under the strip',
-      );
-
-      // Tapping the strip grows the full banner back.
-      await tester.tap(strip);
-      for (var frame = 0; frame < 6; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await tester.pumpAndSettle();
-      expect(strip, findsNothing);
-      expect(
-        tester.getSize(banner).height,
-        topInset + ShellOfflineBanner.contentHeight,
-      );
-      expect(find.byKey(ShellOfflineBanner.retryKey), findsOneWidget);
-
-      // Dismissed, then back online: the strip goes, and the next outage
-      // shows the full banner.
-      await tester.tap(find.byKey(ShellOfflineBanner.dismissKey));
-      await tester.pumpAndSettle();
-      expect(strip, findsOneWidget);
-      reachability.set(
-        const ServerReachabilityState(status: ServerReachabilityStatus.online),
-      );
-      await tester.pumpAndSettle();
-      expect(banner, findsNothing);
-      expect(strip, findsNothing);
       reachability.set(
         const ServerReachabilityState(status: ServerReachabilityStatus.offline),
       );
       await tester.pumpAndSettle();
-      expect(banner, findsOneWidget);
-      expect(strip, findsNothing);
-      expect(
-        tester.getSize(banner).height,
-        topInset + ShellOfflineBanner.contentHeight,
-      );
+      // No banner, and no destination or page moved by a pixel.
+      expect(find.text('Offline. Retrying…'), findsNothing);
+      expect(rects(), online);
+      // Offline shows exactly one glyph: in the sidebar or the page header.
+      expect(find.byKey(OfflineGlyph.glyphKey), findsOneWidget);
 
-      // Once the retry banner stops being offered it compacts by itself.
       reachability.set(
-        const ServerReachabilityState(
-          status: ServerReachabilityStatus.offline,
-          consecutiveFailureCount: 4,
-          showRetryBanner: false,
-        ),
+        const ServerReachabilityState(status: ServerReachabilityStatus.online),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      // Offline to online raises the Back Online notice; the glyph leaves in
+      // place.
+      expect(find.text('Back Online'), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(strip, findsOneWidget);
-      expect(
-        tester.getSize(banner).height,
-        topInset + ShellOfflineBanner.compactHeight,
-      );
+      expect(find.byKey(OfflineGlyph.glyphKey), findsNothing);
+      expect(rects(), online);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
     });
   }
 
-  testWidgets('app notices never sit over the offline banner as it goes', (
+  testWidgets('a muted Back Online shows no pill but is announced', (
     tester,
   ) async {
     tester.view
       ..devicePixelRatio = 2
-      ..physicalSize = const Size(400, 800) * 2
-      ..padding = const FakeViewPadding(top: 48)
-      ..viewPadding = const FakeViewPadding(top: 48);
+      ..physicalSize = const Size(400, 800) * 2;
     addTearDown(tester.view.reset);
     final reachability = _StaticReachabilityController(
-      const ServerReachabilityState(status: ServerReachabilityStatus.offline),
+      const ServerReachabilityState(status: ServerReachabilityStatus.online),
     );
     final container = await _createContainerWithDatabase(
       overrides: [
@@ -1043,6 +1012,13 @@ void main() {
               username: 'alice',
               password: 'secret',
               apiVersion: '1.16.1',
+            ),
+          ),
+        ),
+        appSettingsProvider.overrideWith(
+          (ref) => Stream.value(
+            const AppSettingsModel.defaults().copyWith(
+              mutedNotices: {AppNoticeCategory.backOnline},
             ),
           ),
         ),
@@ -1068,44 +1044,22 @@ void main() {
       UncontrolledProviderScope(container: container, child: _testApp),
     );
     await tester.pumpAndSettle();
-
-    container
-        .read(appNoticeDiagnosticsProvider.notifier)
-        .show(message: 'Notice under the banner', level: AppNoticeLevel.info);
-    await tester.pumpAndSettle();
-    final banner = find.byKey(ShellOfflineBanner.bannerKey);
-    final notice = find.text('Notice under the banner');
-    expect(notice, findsOneWidget);
-    expect(
-      tester.getTopLeft(notice).dy,
-      greaterThan(tester.getBottomLeft(banner).dy),
+    reachability.set(
+      const ServerReachabilityState(status: ServerReachabilityStatus.offline),
     );
-
+    await tester.pumpAndSettle();
+    tester.takeAnnouncements();
     reachability.set(
       const ServerReachabilityState(status: ServerReachabilityStatus.online),
     );
     await tester.pump();
-    var collapsingFrames = 0;
-    for (var frame = 0; frame < 12; frame++) {
-      await tester.pump(const Duration(milliseconds: 16));
-      if (banner.evaluate().isEmpty) {
-        break;
-      }
-      collapsingFrames++;
-      expect(
-        tester.getTopLeft(notice).dy,
-        greaterThan(tester.getBottomLeft(banner).dy),
-        reason: 'frame $frame of the collapse',
-      );
-    }
-    expect(collapsingFrames, greaterThan(3));
-    await tester.pumpAndSettle();
-    expect(banner, findsNothing);
-    // On a phone it rests at the bottom, 8 above the navigation bar, so the
-    // banner's collapse never moves it.
-    final navTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
-    expect(tester.getBottomLeft(notice).dy, lessThanOrEqualTo(navTop - 8));
-    expect(tester.getBottomLeft(notice).dy, greaterThan(navTop - 8 - 48));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Back Online'), findsNothing);
+    expect(
+      tester.takeAnnouncements(),
+      contains(isAccessibilityAnnouncement('Back Online')),
+    );
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('app notices rest above the bottom nav', (tester) async {
@@ -1119,7 +1073,6 @@ void main() {
       const ServerReachabilityState(
         status: ServerReachabilityStatus.offline,
         consecutiveFailureCount: 4,
-        showRetryBanner: false,
       ),
     );
     final container = await _createContainerWithDatabase(
@@ -1158,21 +1111,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final strip = find.byKey(ShellOfflineBanner.stripKey);
-    expect(strip, findsOneWidget);
     container
         .read(appNoticeDiagnosticsProvider.notifier)
         .show(message: 'Notice under the strip', level: AppNoticeLevel.info);
     await tester.pumpAndSettle();
     final notice = find.text('Notice under the strip');
     expect(notice, findsOneWidget);
-    expect(
-      tester.getTopLeft(notice).dy,
-      greaterThanOrEqualTo(tester.getBottomLeft(strip).dy),
-    );
     final navTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
     expect(tester.getBottomLeft(notice).dy, lessThanOrEqualTo(navTop - 8));
     expect(tester.getBottomLeft(notice).dy, greaterThan(navTop - 8 - 48));
+    // Lets the offline arrival label's timer run out.
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('supports route params for detail pages', (tester) async {
@@ -1423,6 +1372,18 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(router.state.matchedLocation, IntegrationsPage.deezer.location);
+
+      // The Android Auto page exists on Android only.
+      router.go(SettingsPage.androidAuto.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, AppRoutes.settings);
+      expect(find.byType(AndroidAutoSettingsScreen), findsNothing);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      router.go(SettingsPage.androidAuto.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, SettingsPage.androidAuto.location);
       debugDefaultTargetPlatformOverride = null;
 
       await tester.pump(const Duration(milliseconds: 500));

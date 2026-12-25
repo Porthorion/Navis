@@ -112,6 +112,14 @@ class CacheDao extends DatabaseAccessor<NavisDatabase>
     return query.getSingleOrNull();
   }
 
+  /// One row, live: the waveform controller follows the playing song's row
+  /// (a rolling download completing mid-song) without the whole-list streams.
+  Stream<CachedTracksTableData?> watchCachedTrack(String songId) =>
+      (select(cachedTracksTable)
+            ..where((table) => table.songId.equals(songId))
+            ..limit(1))
+          .watchSingleOrNull();
+
   Future<int> getRollingTotalBytes() async {
     final aggregate = cachedTracksTable.fileSize.sum();
     final query = selectOnly(cachedTracksTable)

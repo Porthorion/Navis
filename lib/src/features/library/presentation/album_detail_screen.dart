@@ -63,6 +63,7 @@ import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// An album's page. An album the library does not hold yet, or a remote
 /// (`ext-…`) album without tracks, is fetched from the server first: the page
@@ -416,6 +417,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
               actions: toolbarOwnsActions
                   ? const <Widget>[]
                   : <Widget>[
+                      const OfflineGlyph(),
                       if (showsAlbum && showSearch && !_searching)
                         IconButton(
                           tooltip: searchTooltip,
@@ -1494,6 +1496,15 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     ),
                                   ),
                             actions: <Widget>[
+                              _heroDisc(
+                                OfflineGlyph(
+                                  iconColor: Color.lerp(
+                                    Colors.white,
+                                    Theme.of(context).colorScheme.onSurface,
+                                    _headerProgress,
+                                  ),
+                                ),
+                              ),
                               if (showSearch && !_searching)
                                 _buildAnimatedNavButton(
                                   icon: Icons.search,
@@ -2052,6 +2063,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     // Optimistic success feedback — the action is non-blocking now.
     showAppNotice(
       context,
+      category: AppNoticeCategory.addedToQueue,
       message: l10n.librarySongPlayNextQueued(song.title),
       level: AppNoticeLevel.success,
     );
@@ -2110,6 +2122,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                       // Optimistic success feedback.
                       showAppNotice(
                         this.context,
+                        category: AppNoticeCategory.addedToQueue,
                         message: l10n.librarySongAddedToQueue(song.title),
                         level: AppNoticeLevel.success,
                       );
@@ -2350,6 +2363,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
             );
         showAppNotice(
           context,
+          category: AppNoticeCategory.addedToQueue,
           message: l10n.librarySongAddedToQueue(song.title),
           level: AppNoticeLevel.success,
         );
@@ -2747,6 +2761,20 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     }
     return items;
   }
+
+  /// The nav buttons' scrim disc (same alpha), fitted inside [child]'s own
+  /// box so the layout does not change. Only drawn while the glyph shows.
+  Widget _heroDisc(Widget child) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(
+        alpha: (OfflineGlyphScope.maybeOf(context)?.offline ?? false)
+            ? 0.35 * (1.0 - _headerProgress)
+            : 0,
+      ),
+      shape: BoxShape.circle,
+    ),
+    child: child,
+  );
 
   /// A circular nav button used in the mobile SliverAppBar leading/actions slots.
   /// Colors animate with scroll: white over art (expanded) → onSurface over

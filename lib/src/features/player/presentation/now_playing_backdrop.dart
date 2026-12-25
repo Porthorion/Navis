@@ -200,9 +200,13 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
       coverArtId: coverArtId,
       artUrl: artUrl,
     );
-    if (mounted && _extractedCoverArtId == cacheKey && warmedTint != null) {
-      setState(() => _artTintColor = warmedTint);
-    }
+    if (!mounted || _extractedCoverArtId != cacheKey) return;
+    // A colourless cover has no tint: drop the previous cover's tint rather
+    // than keep showing it (#1377).
+    setState(() {
+      _artTintColor = warmedTint;
+      if (warmedTint == null) _lastStableTintColor = null;
+    });
   }
 
   Widget _withArtworkBackground({

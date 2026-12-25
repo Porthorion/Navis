@@ -57,7 +57,10 @@ class _SyncController extends LibrarySyncController {
     bool requireFresh = false,
   }) async {
     targets.add(target);
-    return const LibrarySyncState.idle();
+    return const LibrarySyncState(
+      status: LibrarySyncStatus.succeeded,
+      stage: LibrarySyncStage.completed,
+    );
   }
 }
 

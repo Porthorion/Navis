@@ -136,6 +136,40 @@ void main() {
     await db.close();
   });
 
+  for (final failing in [false, true]) {
+    test('a remap during a ${failing ? 'failing' : 'successful'} send '
+        'still delivers to the new id', () async {
+      await db.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 's2', title: 'Song'),
+      ]);
+      await db.starSyncDao.setStarred(
+        itemId: 's',
+        itemType: 'song',
+        liked: false,
+      );
+      errorCode = failing ? 0 : null;
+      responseGate = Completer<void>();
+      final delivery = dispatcher.flush();
+      while (requests.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      await db.songIdentityDao.remapSongIdentity(
+        oldSongId: 's',
+        canonicalSongId: 's2',
+        matchReason: 'test',
+      );
+      responseGate!.complete();
+      await delivery;
+
+      expect(requests.map((r) => r.queryParameters['id']), ['s', 's2']);
+      expect(
+        await db.starSyncDao.getPendingActions(),
+        hasLength(failing ? 1 : 0),
+      );
+    });
+  }
+
   test('remote copy ids are never sent; the cleanup owns them', () async {
     await db.starSyncDao.queueStarAction(
       itemId: 'ext-deezer-song-9',

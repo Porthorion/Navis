@@ -403,6 +403,42 @@ void main() {
     expect(row.listenBrainzScrobblingEnabled, isTrue);
   });
 
+  for (final (account, kept) in [('navis-user', 1), ('someone-else', 0)]) {
+    testWidgets('a new token leaves $kept waiting listens of $account', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        listenBrainzClient: _FakeListenBrainzApiClient(valid: true),
+        seed: (dao) async {
+          await dao.updateListenBrainzScrobblingState(
+            tokenValid: false,
+            userName: account,
+          );
+          final database = dao.attachedDatabase;
+          await database.libraryDao.upsertSongs([
+            SongsTableCompanion.insert(id: 's1', title: 'Song'),
+          ]);
+          final now = DateTime.now();
+          await database.scrobbleDao.enqueue(
+            songId: 's1',
+            provider: 'listenbrainz',
+            submission: true,
+            sessionKey: 'k',
+            createdAt: now,
+            nextAttemptAt: now,
+            expiresAt: now,
+          );
+        },
+      );
+      await tester.enterText(h.token, 'token-1');
+      await h.tap(find.text('Validate and Connect'));
+
+      expect(h.credentials.listenBrainzToken, 'token-1');
+      expect(await tester.runAsync(h.database.scrobbleDao.countEntries), kept);
+    }, skip: !sqliteAvailable);
+  }
+
   testWidgets('with Online services stored off, nothing can be checked yet', (
     tester,
   ) async {

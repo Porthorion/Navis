@@ -916,6 +916,60 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  group('a lease left by a killed app (#1593)', () {
+    final now = DateTime.utc(2026, 8, 12, 10);
+
+    Future<bool> acquire(String token, {String? abandoned}) =>
+        database.librarySyncDao.acquireExecutionLease(
+          serverId: 1,
+          ownerToken: token,
+          ownerKind: 'foreground',
+          now: now,
+          ttl: const Duration(minutes: 10),
+          abandonedToken: abandoned,
+        );
+
+    test('is taken over by name and its work requeued', () async {
+      expect(await acquire('aa:1'), isTrue);
+      await database.librarySyncDao.enqueueWork(
+        serverId: 1,
+        kind: 'catalogSnapshot',
+        priority: 20,
+        now: now,
+      );
+      final work = (await database.librarySyncDao.getRunnableWork(
+        serverId: 1,
+        now: now,
+      )).single;
+      await database.librarySyncDao.markRunning(work.id, now: now);
+
+      expect(await acquire('bb:1', abandoned: 'aa:1'), isTrue);
+      expect(
+        (await database.librarySyncDao.getExecutionLease(1))?.ownerToken,
+        'bb:1',
+      );
+      final resumed = await database.librarySyncDao.getRunnableWork(
+        serverId: 1,
+        now: now,
+      );
+      expect(resumed.single.status, 'queued');
+      expect(
+        await database.librarySyncDao.heartbeatExecutionLease(
+          serverId: 1,
+          ownerToken: 'aa:1',
+          now: now,
+          ttl: const Duration(minutes: 10),
+        ),
+        isFalse,
+      );
+    }, skip: !sqliteAvailable);
+
+    test('is left alone when another run took it over meanwhile', () async {
+      expect(await acquire('cc:1'), isTrue);
+      expect(await acquire('bb:1', abandoned: 'aa:1'), isFalse);
+    }, skip: !sqliteAvailable);
+  });
+
   group('sign-out fence', () {
     final now = DateTime.utc(2026, 8, 12, 10);
 

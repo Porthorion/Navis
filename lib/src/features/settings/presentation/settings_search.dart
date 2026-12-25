@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, listEquals;
 import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -41,6 +42,14 @@ enum SettingsRowAvailability {
   /// compact-wide landscape strip.
   touchDock,
 
+  /// Nav Bar Style, Nav Bar Labels and Hide on Scroll: only the phone
+  /// bottom-nav shell.
+  phoneNav,
+
+  /// Player Separation: only where the nav bar and mini player merge (phone,
+  /// Floating nav, Floating or Compact mini player; [showsPlayerSeparationRow]).
+  playerMerge,
+
   /// Lyrics Style: the desktop runtime and touch tablets that can show lyrics
   /// mode.
   lyricsStage,
@@ -48,32 +57,60 @@ enum SettingsRowAvailability {
   /// Fast Seeking: only where the audio backend supports it.
   fastSeek,
 
-  /// Download on Wi-Fi Only: only where downloads can use mobile data (not on
-  /// the desktop runtime).
+  /// Download on Wi-Fi Only and Full-Screen Lyrics: not on the desktop
+  /// runtime (no mobile data; the desktop stage and Mini Player ignore the
+  /// toggle). The desktop runtime also words the cellular rows as metered.
   mobileData,
 
   /// The custom download folder's own controls: not on iOS, where the page
   /// shows a static Files-app tile instead.
   customFolder,
 
+  /// The waveform seek bar rows: wherever a waveform can be decoded.
+  waveform,
+
   /// Cast Devices and its options: only while casting is enabled.
-  casting;
+  casting,
+
+  /// Update Available notification: not where the update UI is hidden
+  /// (App Store and TestFlight iOS builds).
+  updateUi,
+
+  /// Android Auto: only Android outside the desktop runtime
+  /// ([showsAndroidAutoRow]).
+  android,
+
+  /// Show Remote Results: only once a search on this server returned a
+  /// remote item.
+  remoteCatalogue;
 
   bool isAvailable({
     required bool touchDock,
     required bool desktop,
+    bool phoneNav = true,
+    bool playerMerge = true,
     bool casting = true,
     bool fastSeek = true,
+    bool waveform = true,
     bool mobileData = true,
     bool customFolder = true,
+    bool updateUi = true,
+    bool remoteCatalogue = false,
+    bool android = false,
   }) => switch (this) {
     always => true,
     SettingsRowAvailability.touchDock => touchDock,
+    SettingsRowAvailability.phoneNav => phoneNav,
+    SettingsRowAvailability.playerMerge => playerMerge,
     lyricsStage => desktop,
     SettingsRowAvailability.casting => casting,
     SettingsRowAvailability.fastSeek => fastSeek,
+    SettingsRowAvailability.waveform => waveform,
     SettingsRowAvailability.mobileData => mobileData,
     SettingsRowAvailability.customFolder => customFolder,
+    SettingsRowAvailability.updateUi => updateUi,
+    SettingsRowAvailability.remoteCatalogue => remoteCatalogue,
+    SettingsRowAvailability.android => android,
   };
 }
 
@@ -124,6 +161,9 @@ enum SettingsSearchItem {
     parent: streamingQuality,
     availability: SettingsRowAvailability.fastSeek,
   ),
+  lyricWhileSeeking(SettingsPage.playback),
+  lyricFollowSeeking(SettingsPage.playback),
+  largeSeekTime(SettingsPage.playback),
   castDevices(
     SettingsPage.playback,
     parent: streamingQuality,
@@ -160,7 +200,10 @@ enum SettingsSearchItem {
     parent: castDevices,
     availability: SettingsRowAvailability.casting,
   ),
-  lyrics(SettingsPage.playback),
+  lyrics(
+    SettingsPage.playback,
+    availability: SettingsRowAvailability.mobileData,
+  ),
   experimental(SettingsPage.playback),
   resetPlayback(SettingsPage.playback),
   eqPreset(SettingsPage.equalizer),
@@ -197,6 +240,7 @@ enum SettingsSearchItem {
   ),
   removeAllDownloads(SettingsPage.downloads),
   scrobbling(SettingsPage.integrations),
+  sameVibesFromSearch(SettingsPage.integrations),
   syncMobileData(SettingsPage.sync),
   syncLibraryNow(SettingsPage.sync),
   syncInterval(SettingsPage.sync),
@@ -214,6 +258,7 @@ enum SettingsSearchItem {
   resetLibraryCache(SettingsPage.cache, parent: resetCache),
   themeMode(SettingsPage.appearance, appearancePage: AppearancePage.colors),
   colorScheme(SettingsPage.appearance, appearancePage: AppearancePage.colors),
+  controlColor(SettingsPage.appearance, appearancePage: AppearancePage.colors),
   artworkSize(SettingsPage.appearance, appearancePage: AppearancePage.layout),
   artistView(SettingsPage.appearance, appearancePage: AppearancePage.layout),
   nowPlayingLayout(
@@ -225,10 +270,65 @@ enum SettingsSearchItem {
     appearancePage: AppearancePage.layout,
     availability: SettingsRowAvailability.touchDock,
   ),
+  nowPlayingFullCover(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    gate: nowPlayingLayout,
+    availability: SettingsRowAvailability.touchDock,
+  ),
+  nowPlayingCardEffect(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    gate: nowPlayingFullCover,
+    availability: SettingsRowAvailability.touchDock,
+  ),
+  nowPlayingPushStatusBar(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    gate: nowPlayingLayout,
+    availability: SettingsRowAvailability.touchDock,
+  ),
   lyricsModeStyle(
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
     availability: SettingsRowAvailability.lyricsStage,
+  ),
+  waveformSeekBar(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.waveform,
+  ),
+  waveformStyle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.waveform,
+    gate: waveformSeekBar,
+  ),
+  waveformShowHandle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.waveform,
+    gate: waveformSeekBar,
+  ),
+  navBarStyle(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.phoneNav,
+  ),
+  navHideOnScroll(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.phoneNav,
+  ),
+  playerSeparation(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.playerMerge,
+  ),
+  floatingNavLabels(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.layout,
+    availability: SettingsRowAvailability.phoneNav,
   ),
   miniPlayerStyle(
     SettingsPage.appearance,
@@ -244,9 +344,29 @@ enum SettingsSearchItem {
     SettingsPage.appearance,
     appearancePage: AppearancePage.layout,
   ),
+  cornerStyle(SettingsPage.appearance, appearancePage: AppearancePage.shape),
+  nowPlayingArtShape(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.shape,
+  ),
+  coverArtShape(SettingsPage.appearance, appearancePage: AppearancePage.shape),
+  artistCardShape(
+    SettingsPage.appearance,
+    appearancePage: AppearancePage.shape,
+  ),
+  flatSurfaces(SettingsPage.appearance, appearancePage: AppearancePage.shape),
   performanceMode(SettingsPage.appearance),
   libraryPages(SettingsPage.interface, kind: SettingsSearchKind.section),
   keepVersions(SettingsPage.interface),
+  androidAuto(
+    SettingsPage.interface,
+    kind: SettingsSearchKind.link,
+    availability: SettingsRowAvailability.android,
+  ),
+  showRemoteResults(
+    SettingsPage.interface,
+    availability: SettingsRowAvailability.remoteCatalogue,
+  ),
   hapticsMaster(SettingsPage.haptics),
   hapticsPlayerGestures(SettingsPage.haptics),
   hapticsPlaybackButtons(SettingsPage.haptics),
@@ -254,11 +374,30 @@ enum SettingsSearchItem {
   hapticsSwitches(SettingsPage.haptics),
   hapticsLists(SettingsPage.haptics),
   hapticsLikes(SettingsPage.haptics),
+  notificationsBackOnline(SettingsPage.notifications),
+  notificationsAddedToQueue(SettingsPage.notifications),
+  notificationsCastingTips(
+    SettingsPage.notifications,
+    availability: SettingsRowAvailability.casting,
+  ),
+  notificationsDownloadQueued(SettingsPage.notifications),
+  notificationsDownloadComplete(SettingsPage.notifications),
+  notificationsDownloadFailed(SettingsPage.notifications),
+  notificationsPlaylistCreated(SettingsPage.notifications),
+  notificationsLookApplied(SettingsPage.notifications),
+  notificationsUpdateAvailable(
+    SettingsPage.notifications,
+    availability: SettingsRowAvailability.updateUi,
+  ),
   miniPlayer(SettingsPage.desktop),
   keepOnTop(SettingsPage.desktop),
   navbar(SettingsPage.desktop, kind: SettingsSearchKind.section),
+  desktopNavbarStyle(SettingsPage.desktop, parent: navbar),
+  desktopNavbarAutohide(SettingsPage.desktop, parent: navbar),
   sidePanelStyle(SettingsPage.desktop, kind: SettingsSearchKind.section),
+  desktopPanelStyle(SettingsPage.desktop, parent: sidePanelStyle),
   keyboardShortcuts(SettingsPage.desktop, kind: SettingsSearchKind.link),
+  waveformDesktopBar(SettingsPage.desktop),
   shortcutPlayPause(SettingsPage.shortcuts, parent: keyboardShortcuts),
   shortcutPrevious(SettingsPage.shortcuts, parent: keyboardShortcuts),
   shortcutNext(SettingsPage.shortcuts, parent: keyboardShortcuts),
@@ -309,24 +448,27 @@ enum SettingsSearchItem {
 
   /// The index-screen category this row belongs to; a row is searchable only
   /// while its category is listed there (so platform gating is shared).
-  SettingsPage get category =>
-      page == SettingsPage.shortcuts ? SettingsPage.desktop : page;
+  SettingsPage get category => switch (page) {
+    SettingsPage.shortcuts => SettingsPage.desktop,
+    SettingsPage.androidAuto => SettingsPage.interface,
+    _ => page,
+  };
 
   /// Breadcrumb of the page levels above this row: Page › Sub-page ›
   /// parents › section. The separator is ‹ in right-to-left locales. Titles
   /// reuse the page and row strings, so a renamed row renames its path.
   /// [leaf] adds one more crumb (a generated entry's name).
-  String path(AppLocalizations l, {String? leaf}) {
+  String path(AppLocalizations l, {String? leaf, bool desktop = false}) {
     final sep = Bidi.isRtlLanguage(l.localeName) ? ' ‹ ' : ' › ';
-    return <String>[..._crumbs(l), ?leaf].join(sep);
+    return <String>[..._crumbs(l, desktop), ?leaf].join(sep);
   }
 
-  List<String> _crumbs(AppLocalizations l) {
+  List<String> _crumbs(AppLocalizations l, bool desktop) {
     final parent = this.parent;
     return <String>[
       if (parent != null) ...<String>[
-        ...parent._crumbs(l),
-        parent.strings(l).title,
+        ...parent._crumbs(l, desktop),
+        parent.strings(l, desktop: desktop).title,
       ] else ...<String>[
         settingsPageTitle(page, l),
         if (appearancePage case final sub?)
@@ -336,7 +478,7 @@ enum SettingsSearchItem {
             AppearancePage.shape => l.appearanceShapeTitle,
           },
       ],
-      ?strings(l).section,
+      ?strings(l, desktop: desktop).section,
     ];
   }
 
@@ -352,7 +494,7 @@ enum SettingsSearchItem {
     List<String>? options,
     String? section,
   })
-  strings(AppLocalizations l) {
+  strings(AppLocalizations l, {bool desktop = false}) {
     final shortcuts = l.settingsDesktopShortcutsTitle;
     return switch (this) {
       serverConnection => (
@@ -412,7 +554,9 @@ enum SettingsSearchItem {
         section: null,
       ),
       prefetchNext => (
-        title: l.playbackSettingsPrefetchNextTitle,
+        title: desktop
+            ? l.playbackSettingsPrefetchNextMeteredTitle
+            : l.playbackSettingsPrefetchNextTitle,
         helper: null,
         intents: l.settingsSearchKeywordsPrefetchNext,
         options: null,
@@ -468,14 +612,18 @@ enum SettingsSearchItem {
         helper: null,
         intents: l.settingsSearchKeywordsCellularBitrate,
         options: playbackQualityLabels(l),
-        section: l.playbackSettingsCellularSectionTitle,
+        section: desktop
+            ? l.playbackSettingsMeteredSectionTitle
+            : l.playbackSettingsCellularSectionTitle,
       ),
       cellularFormat => (
         title: l.playbackSettingsCellularFormatLabel,
         helper: null,
         intents: l.settingsSearchKeywordsAudioFormat,
         options: playbackFormatLabels(l),
-        section: l.playbackSettingsCellularSectionTitle,
+        section: desktop
+            ? l.playbackSettingsMeteredSectionTitle
+            : l.playbackSettingsCellularSectionTitle,
       ),
       loudness => (
         title: l.playbackSettingsLoudnessLabel,
@@ -652,6 +800,27 @@ enum SettingsSearchItem {
         options: null,
         section: null,
       ),
+      lyricWhileSeeking => (
+        title: l.playbackSettingsLyricWhileSeekingTitle,
+        helper: l.playbackSettingsLyricWhileSeekingSubtitle,
+        intents: l.settingsSearchKeywordsLyricWhileSeeking,
+        options: null,
+        section: l.playbackSettingsLyricsSectionTitle,
+      ),
+      lyricFollowSeeking => (
+        title: l.playbackSettingsLyricFollowSeekingTitle,
+        helper: l.playbackSettingsLyricFollowSeekingSubtitle,
+        intents: l.settingsSearchKeywordsLyricFollowSeeking,
+        options: null,
+        section: l.playbackSettingsLyricsSectionTitle,
+      ),
+      largeSeekTime => (
+        title: l.playbackSettingsLargeSeekTimeTitle,
+        helper: l.playbackSettingsLargeSeekTimeSubtitle,
+        intents: l.settingsSearchKeywordsLargeSeekTime,
+        options: null,
+        section: l.playbackSettingsLyricsSectionTitle,
+      ),
       lyrics => (
         title: l.playbackSettingsFullscreenLyricsTitle,
         helper: null,
@@ -665,6 +834,13 @@ enum SettingsSearchItem {
         intents: l.settingsSearchKeywordsScrobbling,
         options: null,
         section: l.integrationsGroupListeningHistory,
+      ),
+      sameVibesFromSearch => (
+        title: l.integrationsSameVibesFromSearchTitle,
+        helper: l.integrationsSameVibesFromSearchSubtitle,
+        intents: l.settingsSearchKeywordsSameVibesFromSearch,
+        options: null,
+        section: l.integrationsGroupNavis,
       ),
       syncMobileData => (
         title: l.syncSettingsBackgroundUnmeteredOnlyLabel,
@@ -708,6 +884,13 @@ enum SettingsSearchItem {
         options: null,
         section: l.appearanceSectionColor,
       ),
+      controlColor => (
+        title: l.appearanceColorTuningControls,
+        helper: null,
+        intents: l.settingsSearchKeywordsControlColor,
+        options: null,
+        section: l.appearanceSectionColor,
+      ),
       artworkSize => (
         title: l.appearanceArtworkSizeLabel,
         helper: null,
@@ -724,7 +907,7 @@ enum SettingsSearchItem {
       ),
       nowPlayingLayout => (
         title: l.appearanceNowPlayingLayoutLabel,
-        helper: null,
+        helper: desktop ? l.appearanceDesktopWideNote : null,
         intents: l.settingsSearchKeywordsNowPlayingLayout,
         options: null,
         section: null,
@@ -736,10 +919,90 @@ enum SettingsSearchItem {
         options: null,
         section: null,
       ),
+      nowPlayingFullCover => (
+        title: l.appearanceNowPlayingFullCoverLabel,
+        helper: l.appearanceNowPlayingFullCoverSub,
+        intents: l.settingsSearchKeywordsNowPlayingFullCover,
+        options: null,
+        section: null,
+      ),
+      nowPlayingCardEffect => (
+        title: l.appearanceNowPlayingCardEffect,
+        helper: null,
+        intents: l.settingsSearchKeywordsNowPlayingCardEffect,
+        options: [
+          l.appearanceNowPlayingCardEffectShadow,
+          l.appearanceNowPlayingCardEffectGlow,
+        ],
+        section: null,
+      ),
+      nowPlayingPushStatusBar => (
+        title: l.appearanceNowPlayingPushStatusBarLabel,
+        helper: l.appearanceNowPlayingPushStatusBarSub,
+        intents: l.settingsSearchKeywordsNowPlayingPushStatusBar,
+        options: null,
+        section: null,
+      ),
       lyricsModeStyle => (
         title: l.appearanceLyricsModeStyleLabel,
-        helper: null,
+        helper: desktop ? l.appearanceDesktopWideNote : null,
         intents: l.settingsSearchKeywordsLyricsModeStyle,
+        options: null,
+        section: null,
+      ),
+      waveformSeekBar => (
+        title: l.appearanceWaveformSeekBarLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      waveformStyle => (
+        title: l.appearanceWaveformStyleLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      waveformShowHandle => (
+        title: l.appearanceWaveformShowHandleLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      waveformDesktopBar => (
+        title: l.desktopWaveformBarLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsWaveform,
+        options: null,
+        section: null,
+      ),
+      playerSeparation => (
+        title: l.appearancePlayerSeparationLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsPlayerSeparation,
+        options: null,
+        section: null,
+      ),
+      floatingNavLabels => (
+        title: l.appearanceFloatingNavLabelsLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsFloatingNavLabels,
+        options: null,
+        section: null,
+      ),
+      navBarStyle => (
+        title: l.appearanceNavBarStyleLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsNavBarStyle,
+        options: null,
+        section: null,
+      ),
+      navHideOnScroll => (
+        title: l.appearanceNavHideOnScrollLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsNavHideOnScroll,
         options: null,
         section: null,
       ),
@@ -758,9 +1021,46 @@ enum SettingsSearchItem {
         section: null,
       ),
       miniPlayerArtShape => (
-        title: l.appearanceMiniPlayerArtShapeLabel,
+        title: desktop
+            ? l.appearanceMiniPlayerArtShapeDesktopLabel
+            : l.appearanceMiniPlayerArtShapeLabel,
         helper: null,
         intents: l.settingsSearchKeywordsMiniPlayerArtShape,
+        options: null,
+        section: null,
+      ),
+      cornerStyle => (
+        title: l.appearanceCornerStyleLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsCornerStyle,
+        options: null,
+        section: null,
+      ),
+      nowPlayingArtShape => (
+        title: l.appearanceNpArtShapeLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsNowPlayingArtShape,
+        options: null,
+        section: null,
+      ),
+      coverArtShape => (
+        title: l.appearanceCoverArtShapeSubLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsCoverArtShape,
+        options: null,
+        section: null,
+      ),
+      artistCardShape => (
+        title: l.appearanceArtistCardShapeLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsArtistCardShape,
+        options: null,
+        section: null,
+      ),
+      flatSurfaces => (
+        title: l.appearanceFlatSurfacesLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsFlatSurfaces,
         options: null,
         section: null,
       ),
@@ -784,6 +1084,20 @@ enum SettingsSearchItem {
         intents: l.settingsSearchKeywordsKeepVersions,
         options: null,
         section: l.interfaceSongTitlesHeading,
+      ),
+      androidAuto => (
+        title: l.settingsAndroidAutoTitle,
+        helper: l.settingsAndroidAutoSubtitle,
+        intents: l.settingsSearchKeywordsAndroidAuto,
+        options: null,
+        section: null,
+      ),
+      showRemoteResults => (
+        title: l.searchShowRemoteResultsLabel,
+        helper: null,
+        intents: l.settingsSearchKeywordsShowRemoteResults,
+        options: null,
+        section: l.interfaceSearchHeading,
       ),
       hapticsMaster => (
         title: l.hapticsMasterTitle,
@@ -834,6 +1148,69 @@ enum SettingsSearchItem {
         options: null,
         section: null,
       ),
+      notificationsBackOnline => (
+        title: l.notificationsBackOnlineTitle,
+        helper: l.notificationsBackOnlineSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsAddedToQueue => (
+        title: l.notificationsAddedToQueueTitle,
+        helper: l.notificationsAddedToQueueSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsCastingTips => (
+        title: l.notificationsCastingTipsTitle,
+        helper: l.notificationsCastingTipsSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsDownloadQueued => (
+        title: l.notificationsDownloadQueuedTitle,
+        helper: l.notificationsDownloadQueuedSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsDownloadComplete => (
+        title: l.notificationsDownloadCompleteTitle,
+        helper: l.notificationsDownloadCompleteSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsDownloadFailed => (
+        title: l.notificationsDownloadFailedTitle,
+        helper: l.notificationsDownloadFailedSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsPlaylistCreated => (
+        title: l.notificationsPlaylistCreatedTitle,
+        helper: l.notificationsPlaylistCreatedSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsLookApplied => (
+        title: l.notificationsLookAppliedTitle,
+        helper: l.notificationsLookAppliedSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
+      notificationsUpdateAvailable => (
+        title: l.notificationsUpdateAvailableTitle,
+        helper: l.notificationsUpdateAvailableSubtitle,
+        intents: null,
+        options: null,
+        section: null,
+      ),
       miniPlayer => (
         title: l.desktopMiniPlayerTitle,
         helper: null,
@@ -854,6 +1231,30 @@ enum SettingsSearchItem {
         intents: l.settingsSearchKeywordsNavbar,
         options: null,
         section: null,
+      ),
+      desktopNavbarStyle => (
+        title: l.desktopNavbarStyleLabel,
+        helper: l.desktopNavbarStyleSub,
+        intents: l.settingsSearchKeywordsNavbar,
+        options: [l.desktopNavbarStyleDefault, l.desktopNavbarStyleIcons],
+        section: l.desktopNavbarSectionLabel,
+      ),
+      desktopNavbarAutohide => (
+        title: l.desktopNavbarAutohideLabel,
+        helper: l.desktopNavbarAutohideSub,
+        intents: l.settingsSearchKeywordsNavbarAutohide,
+        options: null,
+        section: l.desktopNavbarSectionLabel,
+      ),
+      desktopPanelStyle => (
+        title: l.desktopSidePanelStyleLabel,
+        helper: l.desktopSidePanelStyleSub,
+        intents: l.settingsSearchKeywordsSidePanelStyle,
+        options: [
+          l.desktopSidePanelStyleDocked,
+          l.desktopSidePanelStyleFloating,
+        ],
+        section: l.desktopSidePanelSectionLabel,
       ),
       sidePanelStyle => (
         title: l.desktopSidePanelSectionLabel,
@@ -950,7 +1351,9 @@ enum SettingsSearchItem {
       ),
       crossfadeEnable => (
         title: l.playbackSettingsCrossfadeEnableTitle,
-        helper: l.playbackSettingsCrossfadeEnableSubtitle,
+        helper: desktop
+            ? l.playbackSettingsCrossfadeEnableMeteredSubtitle
+            : l.playbackSettingsCrossfadeEnableSubtitle,
         intents: l.settingsSearchKeywordsCrossfadeEnable,
         options: null,
         section: null,
@@ -1085,6 +1488,8 @@ String settingsPageTitle(SettingsPage page, AppLocalizations l) =>
       SettingsPage.equalizer => l.eqTitle,
       SettingsPage.appearance => l.settingsAppearanceTitle,
       SettingsPage.interface => l.settingsInterfaceTitle,
+      SettingsPage.androidAuto => l.settingsAndroidAutoTitle,
+      SettingsPage.notifications => l.notificationsSettingsTitle,
       SettingsPage.haptics => l.hapticsTitle,
       SettingsPage.about => l.aboutTitle,
       SettingsPage.desktop => l.desktopSettingsTitle,
@@ -1098,8 +1503,10 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
     switch (page) {
       SettingsPage.appearance => l.settingsSearchKeywordsAppearance,
       SettingsPage.interface => l.settingsSearchKeywordsInterface,
+      SettingsPage.androidAuto => l.settingsSearchKeywordsAndroidAuto,
       SettingsPage.cache => l.settingsSearchKeywordsCache,
       SettingsPage.equalizer => l.settingsSearchKeywordsEqualizer,
+      SettingsPage.notifications => l.settingsSearchKeywordsNotifications,
       _ => null,
     };
 
@@ -1118,21 +1525,33 @@ List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
   bool touchDock = true,
+  bool phoneNav = true,
+  bool playerMerge = true,
   bool desktop = false,
   bool casting = true,
   bool fastSeek = true,
+  bool waveform = true,
   bool mobileData = true,
   bool customFolder = true,
+  bool updateUi = true,
+  bool remoteCatalogue = false,
+  bool android = false,
   List<EqPreset> savedEqPresets = const <EqPreset>[],
 }) {
   final key = <Object?>[
     l.localeName,
     touchDock,
+    phoneNav,
+    playerMerge,
     desktop,
     casting,
     fastSeek,
+    waveform,
     mobileData,
     customFolder,
+    updateUi,
+    remoteCatalogue,
+    android,
     for (final p in savedEqPresets) ...<Object?>[p.id, p.name],
     for (final c in categories) ...<Object?>[
       c.page,
@@ -1149,21 +1568,27 @@ List<SettingsSearchEntry> settingsSearchEntries(
     for (final item in SettingsSearchItem.values)
       if (item.availability.isAvailable(
         touchDock: touchDock,
+        phoneNav: phoneNav,
+        playerMerge: playerMerge,
         desktop: desktop,
         casting: casting,
         fastSeek: fastSeek,
+        waveform: waveform,
         mobileData: mobileData,
         customFolder: customFolder,
+        updateUi: updateUi,
+        remoteCatalogue: remoteCatalogue,
+        android: android,
       ))
         if (categories.where((c) => c.page == item.category).firstOrNull
             case final category?)
           () {
-            final strings = item.strings(l);
+            final strings = item.strings(l, desktop: !mobileData);
             return SettingsSearchEntry(
               title: strings.title,
               icon: category.icon,
               item: item,
-              path: item.path(l),
+              path: item.path(l, desktop: !mobileData),
               keywords: strings.intents,
               helper: strings.helper,
               options: strings.options,
@@ -1192,6 +1617,11 @@ List<SettingsSearchEntry> settingsSearchEntries(
 
 ({List<Object?> key, List<SettingsSearchEntry> entries})? _entriesCache;
 
+/// Whether the Android Auto row and page exist.
+bool showsAndroidAutoRow(BuildContext context) =>
+    defaultTargetPlatform == TargetPlatform.android &&
+    !resolveAdaptiveContextFor(context).desktopRuntime;
+
 /// Whether the Mini Player Style row exists: every touch layout with a dock
 /// card reads it (phone and tablet); the desktop shell and the compact-wide
 /// landscape strip ignore the setting.
@@ -1199,6 +1629,30 @@ bool showsMiniPlayerStyleRow(BuildContext context) {
   final adaptive = resolveAdaptiveContextFor(context);
   return !adaptive.useDesktopShell && !adaptive.useCompactWideLandscape;
 }
+
+/// Whether the Nav Bar Style, Nav Bar Labels and Hide on Scroll rows exist: only the phone
+/// bottom-nav shell draws the styled bar (bottom-nav tablets keep theirs).
+bool showsNavBarStyleRow(BuildContext context) {
+  final adaptive = resolveAdaptiveContextFor(context);
+  return adaptive.isPhoneFormFactor &&
+      !adaptive.useDesktopShell &&
+      !adaptive.useRailNavigation &&
+      // The side strip hosts the navigation there: no bottom bar.
+      adaptive.adaptiveShellMode != AdaptiveShellMode.sideStripNav;
+}
+
+/// Whether the nav bar and mini player merge into one floating object
+/// (#1325, #1389): phone bottom-nav shell, Floating nav and a Floating
+/// or Compact mini player. Player Separation exists only then, and the merged layout reads the
+/// same gate.
+bool showsPlayerSeparationRow(
+  BuildContext context, {
+  required String navBarStyle,
+  required String miniPlayerStyle,
+}) =>
+    showsNavBarStyleRow(context) &&
+    navBarStyle == 'floating' &&
+    (miniPlayerStyle == 'floating' || miniPlayerStyle == 'compact');
 
 /// Whether the Lyrics Style row exists: the desktop runtime's Now Playing
 /// stage and touch tablets that can turn to lyrics mode (N4) apply it. Not the
@@ -1277,7 +1731,29 @@ String? settingsSearchValue(
           ? null
           : label(crossfadeTypeOptions(l), s.crossfadeType),
     SettingsSearchItem.cachedPlayback => onOff(on: s.cachedPlaybackFirst),
+    SettingsSearchItem.lyricWhileSeeking => onOff(on: s.lyricWhileSeeking),
+    SettingsSearchItem.lyricFollowSeeking => onOff(on: s.lyricFollowSeeking),
+    SettingsSearchItem.largeSeekTime => onOff(on: s.largeSeekTime),
     SettingsSearchItem.prefetchNext => onOff(on: s.prefetchNextOnMobileData),
+    SettingsSearchItem.waveformSeekBar => label([
+      ('always', l.appearanceWaveformModeOn),
+      ('off', l.appearanceWaveformModeOff),
+    ], s.waveformSeekBar),
+    SettingsSearchItem.waveformStyle =>
+      s.waveformSeekBar == 'off'
+          ? null
+          : label([
+              ('bars', l.appearanceWaveformStyleBars),
+              ('mirrored', l.appearanceWaveformStyleMirrored),
+              ('smooth', l.appearanceWaveformStyleSmooth),
+            ], s.waveformStyle),
+    SettingsSearchItem.waveformShowHandle =>
+      s.waveformSeekBar == 'off' ? null : onOff(on: s.waveformShowHandle),
+    SettingsSearchItem.waveformDesktopBar => onOff(on: s.waveformDesktopBar),
+    SettingsSearchItem.nowPlayingFullCover => onOff(on: s.nowPlayingFullCover),
+    SettingsSearchItem.nowPlayingPushStatusBar => onOff(
+      on: s.nowPlayingPushStatusBar,
+    ),
     _ => null,
   };
 }

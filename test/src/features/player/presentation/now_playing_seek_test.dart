@@ -2,12 +2,15 @@ import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -15,8 +18,11 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_scrub_veil.dart';
+import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
+import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/format_utils.dart';
 
@@ -89,6 +95,21 @@ CastSessionState _casting({required bool seek}) => CastSessionState(
   queueOnReceiver: false,
 );
 
+final _syncedLyrics = LyricsResolution(
+  source: LyricsSource.serverSynced,
+  lyrics: LyricsList(
+    structuredLyrics: [
+      StructuredLyrics(
+        synced: true,
+        line: [LyricLine(start: 0, value: 'the long road home')],
+      ),
+    ],
+  ),
+);
+const _plainLyrics = LyricsResolution(
+  source: LyricsSource.serverPlain,
+  lyrics: LyricsList(value: 'plain words'),
+);
 final _sliderKey = find.byKey(const ValueKey<String>('nowPlayingSeekSlider'));
 
 Slider _slider(WidgetTester tester) => tester.widget<Slider>(_sliderKey);
@@ -107,6 +128,11 @@ class _Rig {
       emitNowPlayingPlayback(container, snapshot);
 }
 
+int _bars(WidgetTester tester) =>
+    (SliderTheme.of(tester.element(_sliderKey)).trackShape!
+            as WaveformTrackShape)
+        .bars;
+
 Future<_Rig> _pump(
   WidgetTester tester, {
   PlaybackSnapshot playback = _playback,
@@ -114,6 +140,16 @@ Future<_Rig> _pump(
   FakeCastController? cast,
   bool castingEnabled = false,
   bool desktop = false,
+  String layout = 'classic',
+  String waveform = 'off',
+  LyricsResolution? lyrics,
+  bool lyricWhileSeeking = true,
+  bool largeSeekTime = true,
+  bool showLyrics = false,
+  bool compactWide = false,
+  bool miniPlayer = false,
+  String titleAlign = 'center',
+  double textScale = 1,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final handler = _Handler();
@@ -126,6 +162,7 @@ Future<_Rig> _pump(
   final fake = cast ?? FakeCastController();
   addTearDown(fake.dispose);
   final container = createNowPlayingContainer(
+    plainSeekLine: false,
     overrides: [
       audioHandlerProvider.overrideWithValue(handler),
       playbackPositionProvider.overrideWith((ref) => position.stream),
@@ -149,13 +186,19 @@ Future<_Rig> _pump(
       appSettingsProvider.overrideWithValue(
         AsyncData(
           AppSettingsModel.defaults().copyWith(
-            nowPlayingLayout: 'classic',
+            nowPlayingLayout: layout,
+            waveformSeekBar: waveform,
+            lyricWhileSeeking: lyricWhileSeeking,
+            largeSeekTime: largeSeekTime,
+            nowPlayingTitleAlign: titleAlign,
             nowPlayingBackground: NowPlayingBackground.tinted,
           ),
         ),
       ),
       castingEnabledProvider.overrideWithValue(castingEnabled),
       castControllerProvider.overrideWithValue(fake),
+      if (lyrics != null)
+        lyricsProvider.overrideWith((ref, id) async => lyrics),
     ],
   );
   emitNowPlayingPlayback(container, playback);
@@ -166,6 +209,11 @@ Future<_Rig> _pump(
         theme: ThemeData(platform: TargetPlatform.android),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         // N2a: touch Classic has no fullscreen lyrics page; desktop split does.
         home: desktop
             ? AdaptiveContextScope(
@@ -176,7 +224,14 @@ Future<_Rig> _pump(
                 ),
                 child: Scaffold(body: NowPlayingScreen(onCollapse: () {})),
               )
-            : Scaffold(body: NowPlayingScreen(onCollapse: () {})),
+            : Scaffold(
+                body: NowPlayingScreen(
+                  onCollapse: () {},
+                  initialShowLyrics: showLyrics,
+                  compactWideLandscapeMode: compactWide,
+                  miniPlayerWindow: miniPlayer,
+                ),
+              ),
       ),
     ),
   );
@@ -205,7 +260,7 @@ void main() {
     expect(dragged, isNot(42000));
     expect(
       find.text(formatDuration(Duration(milliseconds: dragged.round()))),
-      findsOneWidget,
+      findsWidgets, // the elapsed label and the scrub overlay's time
       reason: 'the elapsed label follows the drag',
     );
     expect(find.text('0:42'), findsNothing);
@@ -230,14 +285,64 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(rig.handler.previews, hasLength(1));
     expect(rig.handler.cancels, 0);
+    final veilFinder = find.byKey(
+      const ValueKey<String>('nowPlayingScrubVeil'),
+    );
+    expect(veilFinder, findsOneWidget);
 
     rig.emit(_playback.copyWith(currentSongId: 'song-2', currentIndex: 1));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(rig.handler.cancels, 1);
+    expect(veilFinder, findsNothing, reason: 'the veil clears on track change');
     expect(_slider(tester).value, 42000);
     expect(find.text('0:42'), findsOneWidget);
+
+    // The finger is still down: it moves on and lifts over the new song.
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(veilFinder, findsNothing);
+    expect(_slider(tester).value, 42000);
+    await drag.up();
+    await tester.pump();
+    expect(rig.handler.previews, hasLength(1));
+    expect(rig.handler.seeks, isEmpty);
+
+    // The next touch is a normal one again.
+    await tester.tap(_sliderKey);
+    await tester.pump();
+    expect(rig.handler.seeks, hasLength(1));
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a drag cancelled after a song change does not seek, and an '
+      'arrow key still does', (tester) async {
+    final rig = await _pump(tester);
+    final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump();
+    rig.emit(_playback.copyWith(currentSongId: 'song-2', currentIndex: 1));
+    await tester.pumpAndSettle();
     await drag.cancel();
+    await tester.pump();
+    expect(rig.handler.seeks, isEmpty);
+
+    // Another song change while nothing is held, then the keyboard.
+    rig.emit(_playback);
+    await tester.pumpAndSettle();
+    tester
+        .widget<FocusableActionDetector>(
+          find.descendant(
+            of: _sliderKey,
+            matching: find.byType(FocusableActionDetector),
+          ),
+        )
+        .focusNode!
+        .requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(rig.handler.seeks, hasLength(1));
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
@@ -357,4 +462,403 @@ void main() {
     expect(rig.handler.skipNextCalls, 1);
     expect(await spy.take(tester), ['firm']);
   }, skip: !sqliteAvailable);
+
+  group('scrub overlay (#1323)', () {
+    final veil = find.byKey(const ValueKey<String>('nowPlayingScrubVeil'));
+    final time = find.byKey(const ValueKey<String>('nowPlayingScrubTime'));
+
+    for (final layout in const <String>['classic', 'coverFirst']) {
+      testWidgets('$layout: dragging shows the target time large, no delta, '
+          'release fades them out', (tester) async {
+        await _pump(tester, layout: layout);
+        expect(veil, findsNothing);
+
+        final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        final target = Duration(milliseconds: _slider(tester).value.round());
+        expect(target, greaterThan(const Duration(seconds: 42)));
+        expect(veil, findsOneWidget);
+        expect(tester.widget<Text>(time).data, formatDuration(target));
+        // 112 sp (2.5x of 45), scaled to fit; the +/- pill is gone.
+        expect(tester.widget<Text>(time).style?.fontSize, closeTo(112, 1));
+        expect(
+          find.ancestor(of: time, matching: find.byType(FittedBox)),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('nowPlayingScrubDelta')),
+          findsNothing,
+        );
+        // The painted text (FittedBox-scaled) stays inside the veil.
+        final shown =
+            tester.getBottomRight(time).dx - tester.getTopLeft(time).dx;
+        expect(shown, lessThanOrEqualTo(tester.getSize(veil).width));
+
+        await drag.moveBy(const Offset(-200, 0));
+        await tester.pump();
+        expect(tester.widget<Text>(time).data, isNot(formatDuration(target)));
+
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(veil, findsNothing);
+        expect(time, findsNothing);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final layout in const <String>['classic', 'coverFirst']) {
+      testWidgets('$layout: the veil shows the lyric line under the time and '
+          'a gap shows a music note (#1422)', (tester) async {
+        await _pump(tester, layout: layout, lyrics: _syncedLyrics);
+        final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        await tester.pump();
+        final target = Duration(milliseconds: _slider(tester).value.round());
+        expect(target, greaterThan(const Duration(seconds: 42)));
+        // Everything in the fixture lyrics is one line from 0:00.
+        final line = find.descendant(
+          of: veil,
+          matching: find.byKey(const ValueKey<String>('scrubLyricLine')),
+        );
+        expect(line, findsOneWidget);
+        expect(tester.widget<Text>(line).data, 'the long road home');
+        expect(
+          tester.getTopLeft(line).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(time).dy - 1),
+        );
+        // The veil's time still fits (the 1.3 text-scale test covers h:mm:ss).
+        expect(tester.takeException(), isNull);
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(line, findsNothing);
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final (name, lyrics, enabled) in [
+      ('the setting off', _syncedLyrics, false),
+      ('plain lyrics', _plainLyrics, true),
+    ]) {
+      testWidgets('the veil draws no line with $name (#1422)', (tester) async {
+        await _pump(tester, lyrics: lyrics, lyricWhileSeeking: enabled);
+        final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+        await drag.moveBy(const Offset(60, 0));
+        await tester.pump();
+        await tester.pump();
+        expect(veil, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('scrubLyricLine')),
+          findsNothing,
+        );
+        await drag.up();
+        await tester.pumpAndSettle();
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('the waveform row is 36 dp on a phone, from the gate alone', (
+      tester,
+    ) async {
+      await _pump(tester, waveform: 'always');
+      expect(tester.getSize(_sliderKey).height, 36);
+      expect(_bars(tester), 48);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the waveform row is 44 dp on desktop', (tester) async {
+      await _pump(
+        tester,
+        waveform: 'always',
+        desktop: true,
+        size: const Size(1440, 900),
+      );
+      expect(tester.getSize(_sliderKey).height, 44);
+      expect(_bars(tester), 64);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a tablet row is 44 dp with 64 bars', (tester) async {
+      await _pump(tester, waveform: 'always', size: const Size(820, 1180));
+      expect(tester.getSize(_sliderKey).height, 44);
+      expect(_bars(tester), 64);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the slider thickens while dragging', (tester) async {
+      await _pump(tester);
+      double track() => SliderTheme.of(tester.element(_sliderKey)).trackHeight!;
+      expect(track(), 4);
+      final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+      await drag.moveBy(const Offset(60, 0));
+      await tester.pump();
+      expect(track(), 8);
+      await drag.up();
+      await tester.pump();
+      expect(track(), 4);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a boundary tick fires once per arrival at 0:00 and the end', (
+      tester,
+    ) async {
+      await _pump(tester);
+      final spy = HapticsSpy.install(tester);
+      // No real-async wait (HapticsSpy.take): it lets the connectivity stream
+      // subscribe and fail in this harness.
+      Future<List<String>> takeKinds() async {
+        await tester.pump();
+        final taken = List<String>.of(spy.kinds);
+        spy.kinds.clear();
+        return taken;
+      }
+
+      final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      expect(await takeKinds(), isEmpty, reason: 'mid-track: no tick');
+
+      await drag.moveBy(const Offset(-600, 0));
+      await tester.pump();
+      expect(_slider(tester).value, 0);
+      expect(await takeKinds(), ['tick']);
+
+      await drag.moveBy(const Offset(-20, 0));
+      await tester.pump();
+      expect(await takeKinds(), isEmpty, reason: 'still at 0:00');
+
+      await drag.moveBy(const Offset(1200, 0));
+      await tester.pump();
+      expect(_slider(tester).value, _slider(tester).max);
+      expect(await takeKinds(), ['tick']);
+
+      await drag.up();
+      await tester.pump();
+    }, skip: !sqliteAvailable);
+  });
+
+  group('large seek time with lyrics open', () {
+    final time = find.byKey(const ValueKey<String>('nowPlayingSeekTime'));
+    final block = find.byKey(const ValueKey<String>('nowPlayingSeekTimeTitle'));
+    double titleOpacity(WidgetTester tester) =>
+        tester.widget<AnimatedOpacity>(block).opacity;
+
+    Future<TestGesture> drag(WidgetTester tester) async {
+      final gesture = await tester.startGesture(tester.getCenter(_sliderKey));
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      return gesture;
+    }
+
+    String target(WidgetTester tester) =>
+        formatDuration(Duration(milliseconds: _slider(tester).value.round()));
+
+    for (final (name, layout, size) in <(String, String, Size)>[
+      ('Classic', 'classic', const Size(390, 844)),
+      ('Cover First', 'coverFirst', const Size(390, 844)),
+      ('compact wide', 'classic', const Size(844, 390)),
+    ]) {
+      testWidgets('$name: replaces the title in place, back on release', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        await _pump(
+          tester,
+          layout: layout,
+          size: size,
+          compactWide: name == 'compact wide',
+          showLyrics: true,
+          lyrics: _syncedLyrics,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          find.byKey(
+            const ValueKey<String>('compactWideNowPlayingTrackInfoSwitcher'),
+          ),
+          name == 'compact wide' ? findsOneWidget : findsNothing,
+        );
+        expect(time, findsNothing);
+        final titleRect = tester.getRect(block);
+        final sliderRect = tester.getRect(_sliderKey);
+
+        final gesture = await drag(tester);
+        expect(tester.widget<Text>(time).data, target(tester));
+        expect(titleOpacity(tester), 0);
+        expect(tester.getRect(block), titleRect, reason: 'no layout shift');
+        expect(tester.getRect(_sliderKey), sliderRect);
+        expect(find.semantics.byLabel(RegExp('Midnight Drive')), findsWidgets);
+        expect(
+          find.ancestor(of: time, matching: find.byType(ExcludeSemantics)),
+          findsWidgets,
+        );
+
+        await gesture.up();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(time, findsNothing);
+        expect(titleOpacity(tester), 1);
+        expect(tester.takeException(), isNull);
+        semantics.dispose();
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('artwork showing or setting off: unchanged', (tester) async {
+      for (final (showLyrics, setting, wide) in [
+        (false, true, false),
+        (true, false, false),
+        (false, true, true),
+        (true, false, true),
+      ]) {
+        await _pump(
+          tester,
+          size: wide ? const Size(844, 390) : const Size(390, 844),
+          compactWide: wide,
+          showLyrics: showLyrics,
+          largeSeekTime: setting,
+          lyrics: _syncedLyrics,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        final gesture = await drag(tester);
+        expect(time, findsNothing);
+        expect(titleOpacity(tester), 1);
+        await gesture.up();
+        await tester.pumpWidget(const SizedBox());
+      }
+    }, skip: !sqliteAvailable);
+
+    for (final (name, wide) in [('phone', false), ('mini player', true)]) {
+      testWidgets('$name start-aligned title: the time starts with it', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          size: wide ? const Size(844, 390) : const Size(390, 844),
+          compactWide: wide,
+          miniPlayer: wide,
+          titleAlign: wide ? 'center' : 'start',
+          showLyrics: true,
+          lyrics: _syncedLyrics,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        final gesture = await drag(tester);
+        expect(
+          tester.getTopLeft(time).dx,
+          closeTo(tester.getTopLeft(block).dx, 0.5),
+        );
+        await gesture.up();
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('lyrics closed mid-drag: time gone, title back', (
+      tester,
+    ) async {
+      await _pump(tester, showLyrics: true, lyrics: _syncedLyrics);
+      await tester.pump(const Duration(seconds: 1));
+      final gesture = await drag(tester);
+      expect(time, findsOneWidget);
+      // A second finger: the first still holds the seek bar.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('nowPlayingLyricsAction')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(time, findsNothing);
+      expect(titleOpacity(tester), 1);
+      await gesture.up();
+    }, skip: !sqliteAvailable);
+
+    testWidgets('a cancelled drag and a song change bring the title back', (
+      tester,
+    ) async {
+      final rig = await _pump(tester, showLyrics: true, lyrics: _syncedLyrics);
+      await tester.pump(const Duration(seconds: 1));
+      final cancelled = await drag(tester);
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(time, findsNothing);
+      expect(titleOpacity(tester), 1);
+
+      await drag(tester);
+      expect(time, findsOneWidget);
+      rig.emit(_playback.copyWith(currentSongId: 'song-2', currentIndex: 1));
+      await tester.pumpAndSettle();
+      expect(time, findsNothing);
+      expect(titleOpacity(tester), 1);
+    }, skip: !sqliteAvailable);
+
+    // On the widget alone: the whole screen under Reduce Motion trips the
+    // info chip's zero-length AnimatedSize in this harness.
+    testWidgets('reduce motion swaps without a fade', (tester) async {
+      final scrub = ValueNotifier<NowPlayingScrub?>(null);
+      addTearDown(scrub.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: Center(
+            child: NowPlayingSeekTime(
+              scrub: scrub,
+              enabled: true,
+              child: const SizedBox(height: 80, child: Text('title')),
+            ),
+          ),
+        ),
+      );
+      scrub.value = (target: const Duration(seconds: 3));
+      await tester.pump();
+      expect(tester.widget<AnimatedOpacity>(block).duration, Duration.zero);
+      expect(time, findsOneWidget);
+      scrub.value = null;
+      await tester.pump();
+      await tester.pump();
+      expect(time, findsNothing);
+    });
+
+    testWidgets('a start-aligned block gets a start-aligned time', (
+      tester,
+    ) async {
+      final scrub = ValueNotifier<NowPlayingScrub?>((
+        target: const Duration(seconds: 3),
+      ));
+      addTearDown(scrub.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: 300,
+              child: NowPlayingSeekTime(
+                scrub: scrub,
+                enabled: true,
+                startAligned: true,
+                child: const SizedBox(height: 80),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(time).dx,
+        tester.getTopLeft(find.byType(NowPlayingSeekTime)).dx,
+      );
+    });
+
+    testWidgets('an hour-long time fits at large text', (tester) async {
+      await _pump(
+        tester,
+        showLyrics: true,
+        textScale: 2,
+        size: const Size(360, 740),
+        lyrics: _syncedLyrics,
+        playback: _playback.copyWith(duration: const Duration(hours: 3)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final gesture = await drag(tester);
+      expect(tester.widget<Text>(time).data, matches(r'^\d:\d\d:\d\d$'));
+      final box = tester.getRect(block);
+      final shown = tester.getRect(time);
+      expect(shown.width, lessThanOrEqualTo(box.width + 0.5));
+      expect(shown.height, lessThanOrEqualTo(box.height + 0.5));
+      expect(tester.takeException(), isNull);
+      await gesture.up();
+    }, skip: !sqliteAvailable);
+  });
 }

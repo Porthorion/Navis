@@ -162,6 +162,23 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
   bool _suppressActivationSeedSnapshot = false;
   RecommendationSession? _session;
 
+  /// True during the first refill of a mix the app started by itself: a
+  /// failure ends it without an error and leaves the queue alone (#1035).
+  bool _quietStart = false;
+
+  SameVibesState _failed(SameVibesError error) => _quietStart
+      ? const SameVibesState.inactive()
+      : SameVibesState(error: error);
+
+  /// The queue as it is now, when the start only appends to it. A start the
+  /// app made never retains: the queue already is the tapped song, or holds
+  /// what the user did since, and a retain would cancel an edit still running
+  /// and reset repeat and shuffle (#1035). Null for a start by hand.
+  PlaybackSnapshot? _queueToKeep() => _quietStart
+      ? ref.read(audioHandlerProvider)?.snapshot ??
+            ref.read(playerStateProvider)
+      : null;
+
   @override
   SameVibesState build() {
     ref.listen<PlaybackSnapshot>(playerStateProvider, _onSnapshotChanged);
@@ -190,7 +207,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     return const SameVibesState.inactive();
   }
 
-  Future<void> activate(String seedSongId) async {
+  Future<void> activate(String seedSongId, {bool automatic = false}) async {
     final normalizedSeedSongId = seedSongId.trim();
     if (normalizedSeedSongId.isEmpty) {
       return;
@@ -205,6 +222,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         .read(recommendationSessionProvider.notifier)
         .start(RecommendationMode.sameVibes, seedId: normalizedSeedSongId);
     _session = session;
+    _quietStart = automatic;
     // After `start`: a superseded mix's listener runs deactivate() inside it,
     // which clears the anchor.
     _anchorId = normalizedSeedSongId;
@@ -235,6 +253,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
       // A newer activation owns the flag now.
       if (identical(_session, session)) {
         _activationInProgress = false;
+        _quietStart = false;
         // A failed first refill ends the mix without deactivate().
         if (!state.active) {
           _positionSub?.close();
@@ -280,6 +299,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     _mixSongKeys = null;
     _resetPlayedThrough();
     _activationInProgress = false;
+    _quietStart = false;
     _suppressActivationSeedSnapshot = false;
     state = const SameVibesState.inactive();
   }
@@ -475,12 +495,15 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         AppLogger.debug(
           'SameVibes diagnostics: refill aborted (subsonic api unavailable)',
         );
-        state = state.copyWith(refilling: false);
+        state = _quietStart
+            ? const SameVibesState.inactive()
+            : state.copyWith(refilling: false);
         return;
       }
 
-      // The first refill keeps only the seed in the queue (it retains the
-      // seed before appending), so only the seed counts as already queued.
+      // A start by hand keeps only the seed in the queue (it retains the
+      // seed before appending), so only the seed counts as already queued. A
+      // start that only appends filters the live queue below instead.
       // Blocking the whole old queue made starting over from a song whose
       // previous mix was still queued insert nothing.
       final queueSongIds = isInitial
@@ -536,7 +559,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         _retryTimer?.cancel();
         _retryTimer = null;
         _nextRefillAllowedAt = _now().add(_kRetryBackoffBase);
-        state = const SameVibesState(error: SameVibesError.networkError);
+        state = _failed(SameVibesError.networkError);
         _reportFailed(session, SameVibesError.networkError);
       }
 
@@ -546,8 +569,8 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
       Future<bool> flush(List<Song> chunk) async {
         if (!alive()) return false;
         var songs = chunk;
-        // The first chunk of an initial run sees the old queue, which the
-        // retain below replaces; every other chunk sees the live one.
+        // The first chunk of an initial run is settled against the queue
+        // below; every other chunk filters the live one here.
         if (!isInitial || seedRetained) {
           final live =
               ref.read(audioHandlerProvider)?.snapshot.queueSongIds ??
@@ -560,7 +583,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
           songs = songs.where((s) => !liveIds.contains(s.id.trim())).toList();
         }
         if (songs.isEmpty) return true;
-        final ordered = spaceByArtist<Song>(
+        var ordered = spaceByArtist<Song>(
           songs,
           artistOf: _artistKey,
           count: songs.length,
@@ -581,14 +604,26 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
             seedUnloadable = true;
             return false;
           }
-          initialQueueChangeAttempted = true;
-          await queue.retainCurrentAsQueue(normalizedSeedSongId);
+          final kept = _queueToKeep();
+          if (kept == null) {
+            initialQueueChangeAttempted = true;
+            await queue.retainCurrentAsQueue(normalizedSeedSongId);
+          } else if (kept.isRadioMode || kept.queueSongIds.isEmpty) {
+            deactivate();
+            return false;
+          } else {
+            // Append after what is there, without repeating it.
+            ordered = ordered
+                .where((s) => !kept.queueSongIds.contains(s.id.trim()))
+                .toList();
+          }
           seedRetained = true;
           if (!_isCurrent(session)) return false;
         }
         final result = await queue.appendRecommendationTracks(
           ordered,
           expandMatchFlows: false,
+          onlyOntoQueue: _quietStart,
           isCurrent: () =>
               ref.mounted &&
               ref.read(recommendationSessionProvider.notifier).owns(session),
@@ -883,7 +918,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
           }
           if (fillUnsupported) {
             if (!_isCurrent(session)) return;
-            state = const SameVibesState(error: SameVibesError.unsupported);
+            state = _failed(SameVibesError.unsupported);
             _reportFailed(session, SameVibesError.unsupported);
             return;
           }
@@ -939,7 +974,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         if (terminalError != null) {
           _retryTimer?.cancel();
           _retryTimer = null;
-          state = SameVibesState(error: terminalError);
+          state = _failed(terminalError);
           ref
               .read(recommendationSessionProvider.notifier)
               .report(
@@ -956,7 +991,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
           _retryTimer?.cancel();
           _retryTimer = null;
           _nextRefillAllowedAt = _now().add(_kRetryBackoffBase);
-          state = const SameVibesState(error: SameVibesError.networkError);
+          state = _failed(SameVibesError.networkError);
           _reportFailed(session, SameVibesError.networkError);
           return;
         }
@@ -1074,7 +1109,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         _retryTimer?.cancel();
         _retryTimer = null;
         _nextRefillAllowedAt = _now().add(_kRetryBackoffBase);
-        state = const SameVibesState(error: SameVibesError.networkError);
+        state = _failed(SameVibesError.networkError);
         _reportFailed(session, SameVibesError.networkError);
         return;
       }
@@ -1100,7 +1135,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         _retryTimer?.cancel();
         _retryTimer = null;
         _nextRefillAllowedAt = _now().add(_kRetryBackoffBase);
-        state = const SameVibesState(error: SameVibesError.networkError);
+        state = _failed(SameVibesError.networkError);
         _reportFailed(session, SameVibesError.networkError);
         return;
       }

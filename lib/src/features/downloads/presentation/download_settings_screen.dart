@@ -36,6 +36,7 @@ import 'package:navis/src/features/settings/presentation/appearance_layout.dart'
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// iOS keeps permanent downloads in the app's Documents folder, which the
 /// Files app shows. There is no folder to choose (no security-scoped
@@ -541,6 +542,7 @@ class _DownloadSettingsScreenState
     }
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(

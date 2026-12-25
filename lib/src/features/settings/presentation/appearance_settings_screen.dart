@@ -1,4 +1,6 @@
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
+    show waveformPlatformSupported;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:async';
@@ -10,6 +12,7 @@ import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/color_namer.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -45,6 +48,7 @@ import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 /// Settings > Appearance: [page] null is the root listing Colors, Layout and
 /// Shape; a page shows that page's controls. The page comes from the
@@ -73,6 +77,7 @@ class AppearanceSettingsScreen extends ConsumerWidget {
     final inPaneRoot = page == null && settingsInPane(context);
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !isDesktop && !inPaneRoot,
         leading: isDesktop && !inPaneRoot
             ? IconButton(
@@ -233,9 +238,9 @@ class _PerformanceModeOption extends ConsumerWidget {
   }
 }
 
-/// Mini Player Style: Floating or Docked, plus a Compact switch for either.
-/// [value] and [onChanged] carry the stored [MiniDockStyle] key.
-class _MiniPlayerStyleOption extends StatelessWidget {
+/// Nav Bar Style: Floating or Docked. The sub-line is the selected style's
+/// description.
+class _NavBarStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
   final String value;
@@ -244,43 +249,165 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final sub = switch (value) {
+      'docked' => l10n.appearanceNavBarStyleDockedSub,
+      _ => l10n.appearanceNavBarStyleFloatingSub,
+    };
+    return AppearanceChoiceSection(
+      title: l10n.appearanceNavBarStyleLabel,
+      description: '${l10n.appearanceNavBarStyleSub} $sub',
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('navBarStyleSelector'),
+        value: AppSettingsModel.navBarStyles.contains(value)
+            ? value
+            : 'floating',
+        segments: <(String, String, Widget?)>[
+          ('floating', l10n.appearanceNavBarStyleFloating, null),
+          ('docked', l10n.appearanceNavBarStyleDocked, null),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+/// Nav Bar Labels (both styles): Icon Only, Labels or Classic.
+class _FloatingNavLabelsOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceFloatingNavLabelsLabel,
+      description: l10n.appearanceFloatingNavLabelsSub,
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('floatingNavLabelsSelector'),
+        value: AppSettingsModel.floatingNavLabelModes.contains(value)
+            ? value
+            : 'labels',
+        segments: <(String, String, Widget?)>[
+          ('icons', l10n.appearanceFloatingNavLabelsIcons, null),
+          ('labels', l10n.appearanceFloatingNavLabelsLabels, null),
+          ('classic', l10n.appearanceFloatingNavLabelsClassic, null),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+/// Player Separation: how the merged nav bar and mini player rows divide.
+class _PlayerSeparationOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearancePlayerSeparationLabel,
+      description: l10n.appearancePlayerSeparationSub,
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('playerSeparationSelector'),
+        value: AppSettingsModel.playerSeparations.contains(value)
+            ? value
+            : 'none',
+        segments: <(String, String, Widget?)>[
+          ('divider', l10n.appearancePlayerSeparationDivider, null),
+          ('plate', l10n.appearancePlayerSeparationPlate, null),
+          ('none', l10n.appearancePlayerSeparationNone, null),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+/// Mini Player Style: Floating, Compact or Docked. [value] is the drawn
+/// [MiniDockStyle] key, [onChanged] stores one.
+class _MiniPlayerStyleOption extends StatelessWidget {
+  const new({
+    required this.value,
+    required this.dockedAllowed,
+    required this.onChanged,
+  });
+
+  final String value;
+
+  /// False under the Floating phone nav bar: the strip needs the Docked one.
+  final bool dockedAllowed;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final style = MiniDockStyle.fromKey(value);
-    final sub = style.isDocked
-        ? l10n.appearanceMiniPlayerStyleDockedSub
-        : l10n.appearanceMiniPlayerStyleFloatingSub;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        AppearanceChoiceSection(
-          title: l10n.appearanceMiniPlayerStyleLabel,
-          description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
-          insetSelector: false,
-          selector: FullWidthSegments(
-            selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
-            value: style.isDocked ? 'docked' : 'floating',
-            segments: <(String, String, Widget?)>[
-              ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
-              ('docked', l10n.appearanceMiniPlayerStyleDocked, null),
-            ],
-            onChanged: (placement) => onChanged(
-              MiniDockStyle.of(
-                docked: placement == 'docked',
-                compact: style.isCompact,
-              ).name,
-            ),
+    final sub = switch (style) {
+      MiniDockStyle.compact => l10n.appearanceMiniPlayerStyleCompactSub,
+      MiniDockStyle.docked => l10n.appearanceMiniPlayerStyleDockedSub,
+      MiniDockStyle.floating => l10n.appearanceMiniPlayerStyleFloatingSub,
+    };
+    return AppearanceChoiceSection(
+      title: l10n.appearanceMiniPlayerStyleLabel,
+      description: <String>[
+        l10n.appearanceMiniPlayerStyleSub,
+        sub,
+        if (!dockedAllowed) l10n.appearanceMiniPlayerStyleDockedNeedsNavBar,
+      ].join(' '),
+      insetSelector: false,
+      selector: FullWidthSegments(
+        selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
+        value: style.name,
+        disabled: <String>{if (!dockedAllowed) 'docked'},
+        segments: <(String, String, Widget?)>[
+          ('floating', l10n.appearanceMiniPlayerStyleFloating, null),
+          ('compact', l10n.appearanceMiniPlayerStyleCompact, null),
+          ('docked', l10n.appearanceMiniPlayerStyleDocked, null),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+/// Card Effect (Modern Now Playing, Full Cover on): Shadow or Glow.
+class _NowPlayingCardEffectOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final NowPlayingCardEffect value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceNowPlayingCardEffect,
+      selector: SegmentedButton<String>(
+        key: const ValueKey<String>('nowPlayingCardEffectSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          ButtonSegment<String>(
+            value: NowPlayingCardEffect.shadow.storageKey,
+            label: Text(l10n.appearanceNowPlayingCardEffectShadow),
           ),
-        ),
-        NavisSwitchListTile(
-          key: const ValueKey<String>('miniPlayerCompactSwitch'),
-          contentPadding: appearanceSwitchPadding(context),
-          title: Text(l10n.appearanceMiniPlayerStyleCompact),
-          subtitle: Text(l10n.appearanceMiniPlayerStyleCompactSub),
-          value: style.isCompact,
-          onChanged: (compact) => onChanged(
-            MiniDockStyle.of(docked: style.isDocked, compact: compact).name,
+          ButtonSegment<String>(
+            value: NowPlayingCardEffect.glow.storageKey,
+            label: Text(l10n.appearanceNowPlayingCardEffectGlow),
           ),
-        ),
-      ],
+        ],
+        selected: <String>{value.storageKey},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
     );
   }
 }
@@ -327,7 +454,7 @@ class _NowPlayingTitleAlignOption extends StatelessWidget {
   }
 }
 
-/// Lyrics Style (desktop): Cover Stays or Immersive.
+/// Lyrics Style (desktop): Cover or Immersive.
 class _LyricsModeStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -348,7 +475,8 @@ class _LyricsModeStyleOption extends StatelessWidget {
         );
     return AppearanceChoiceSection(
       title: l10n.appearanceLyricsModeStyleLabel,
-      description: '${l10n.appearanceLyricsModeStyleSub} $sub',
+      description:
+          '${l10n.appearanceLyricsModeStyleSub} $sub${isDesktopRuntime ? ' ${l10n.appearanceDesktopWideNote}' : ''}',
       selector: SegmentedButton<String>(
         key: const ValueKey<String>('lyricsModeStyleSelector'),
         showSelectedIcon: false,
@@ -372,16 +500,91 @@ class _LyricsModeStyleOption extends StatelessWidget {
   }
 }
 
+/// Waveform Seek Bar: On or Off. Performance Mode turns the waveform off
+/// without touching the stored choice.
+class _WaveformSeekBarOption extends StatelessWidget {
+  const new({
+    required this.value,
+    required this.performanceActive,
+    required this.onChanged,
+  });
+
+  final String value;
+  final bool performanceActive;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceWaveformSeekBarLabel,
+      description: performanceActive
+          ? l10n.appearanceDynamicAlbumColorPerformanceSub
+          : l10n.appearanceWaveformSeekBarSub,
+      selector: SegmentedButton<String>(
+        key: const ValueKey<String>('waveformSeekBarSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          for (final (key, text) in <(String, String)>[
+            ('always', l10n.appearanceWaveformModeOn),
+            ('off', l10n.appearanceWaveformModeOff),
+          ])
+            ButtonSegment<String>(
+              value: key,
+              label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        selected: <String>{value},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
+    );
+  }
+}
+
+/// Waveform Style: Bars, Mirrored or Smooth. Travels with a Look.
+class _WaveformStyleOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceWaveformStyleLabel,
+      selector: SegmentedButton<String>(
+        key: const ValueKey<String>('waveformStyleSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          for (final (key, text) in <(String, String)>[
+            ('bars', l10n.appearanceWaveformStyleBars),
+            ('mirrored', l10n.appearanceWaveformStyleMirrored),
+            ('smooth', l10n.appearanceWaveformStyleSmooth),
+          ])
+            ButtonSegment<String>(
+              value: key,
+              label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        selected: <String>{value},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
+    );
+  }
+}
+
 /// Now Playing layouts the screen can render.
 const List<String> _builtNowPlayingLayouts = <String>[
   'classic',
   'coverFirst',
   'upNext',
-  'justTheMusic',
 ];
 
-/// Now Playing Layout: Classic, Cover First, Cover with What's Next or Just
-/// the Music.
+/// Now Playing Layout: Classic, Modern (stored as `coverFirst`) or Cover with
+/// What's Next.
 class _NowPlayingLayoutOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -392,7 +595,7 @@ class _NowPlayingLayoutOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final adaptive = resolveAdaptiveContextFor(context);
-    final desktop = adaptive.desktopRuntime;
+    final desktop = isDesktopRuntime;
     // Cover with What's Next is retired where the phone-style body runs (QU1): three layouts there.
     final layouts = <String>[
       for (final key in _builtNowPlayingLayouts)
@@ -414,10 +617,10 @@ class _NowPlayingLayoutOption extends StatelessWidget {
             : l10n.appearanceNowPlayingLayoutClassicSub,
       ),
       'coverFirst': (
-        l10n.appearanceNowPlayingLayoutCoverFirst,
+        l10n.appearanceNowPlayingLayoutModern,
         desktop
-            ? l10n.appearanceNowPlayingLayoutCoverFirstSubDesktop
-            : l10n.appearanceNowPlayingLayoutCoverFirstSub,
+            ? l10n.appearanceNowPlayingLayoutModernSubDesktop
+            : l10n.appearanceNowPlayingLayoutModernSub,
       ),
       'upNext': (
         l10n.appearanceNowPlayingLayoutUpNext,
@@ -425,14 +628,12 @@ class _NowPlayingLayoutOption extends StatelessWidget {
             ? l10n.appearanceNowPlayingLayoutUpNextSubDesktop
             : l10n.appearanceNowPlayingLayoutUpNextSub,
       ),
-      'justTheMusic': (
-        l10n.appearanceNowPlayingLayoutJustTheMusic,
-        l10n.appearanceNowPlayingLayoutJustTheMusicSub,
-      ),
     };
     return AppearanceChoiceSection(
       title: l10n.appearanceNowPlayingLayoutLabel,
-      description: l10n.appearanceNowPlayingLayoutSub,
+      description: desktop
+          ? '${l10n.appearanceNowPlayingLayoutSub} ${l10n.appearanceDesktopWideNote}'
+          : l10n.appearanceNowPlayingLayoutSub,
       selector: RadioGroup<String>(
         key: const ValueKey<String>('nowPlayingLayoutSelector'),
         groupValue: shown,
@@ -452,7 +653,7 @@ class _NowPlayingLayoutOption extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(copy[key]!.$2),
-                          Text(l10n.appearanceNowPlayingLayoutCoverFirstHint),
+                          Text(l10n.appearanceNowPlayingLayoutModernHint),
                         ],
                       )
                     : Text(copy[key]!.$2),
@@ -542,16 +743,12 @@ class _AppearancePageBody extends ConsumerWidget {
         // The preview column takes the whole page column.
         fill: true,
         child: AppearanceLookBarHost(
-          child: Builder(
-            builder: (context) => SectionPreviewScrollView(
-              sections: sections,
-              // The band is decided as if the Look bar were absent.
-              extraBodyHeight: AppearanceLookBarReserve.of(context),
-              // A search result opens at its row: build every section to find it.
-              scrollCacheExtent: focus != null
-                  ? const ScrollCacheExtent.pixels(20000)
-                  : null,
-            ),
+          child: SectionPreviewScrollView(
+            sections: sections,
+            // A search result opens at its row: build every section to find it.
+            scrollCacheExtent: focus != null
+                ? const ScrollCacheExtent.pixels(20000)
+                : null,
           ),
         ),
       ),
@@ -732,6 +929,10 @@ class _AppearancePageBody extends ConsumerWidget {
               }
             },
           ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.controlColor,
+            child: options.build(AppearanceOptionKind.controlColor),
+          ),
         ],
       ),
       PreviewSection(
@@ -785,7 +986,30 @@ class _AppearancePageBody extends ConsumerWidget {
   ) {
     final _AppearanceValues(:l10n, :theme, :options) = values;
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
+    final waveformMode = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.waveformSeekBar ?? 'always',
+      ),
+    );
     final miniPlayer = showsMiniPlayerStyleRow(context);
+    final phoneNavBar = showsNavBarStyleRow(context);
+    final miniPlayerStyle = ref.watch(
+      appSettingsProvider.select(
+        (s) =>
+            s.asData?.value.miniPlayerStyleFor(phoneNavBar: phoneNavBar) ??
+            'floating',
+      ),
+    );
+    final nowPlayingLayout = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
+      ),
+    );
+    final fullCover = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.nowPlayingFullCover ?? false,
+      ),
+    );
 
     return <PreviewSection>[
       PreviewSection(
@@ -795,14 +1019,55 @@ class _AppearancePageBody extends ConsumerWidget {
           SettingsSearchTarget(
             item: SettingsSearchItem.nowPlayingLayout,
             child: _NowPlayingLayoutOption(
-              value: ref.watch(
-                appSettingsProvider.select(
-                  (s) => s.asData?.value.nowPlayingLayout ?? 'coverFirst',
-                ),
-              ),
+              value: nowPlayingLayout,
               onChanged: dao.updateNowPlayingLayout,
             ),
           ),
+          // Modern only, on the shells that stack the cover over the title.
+          if (miniPlayer && nowPlayingLayout == 'coverFirst') ...<Widget>[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.nowPlayingFullCover,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('nowPlayingFullCoverSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.appearanceNowPlayingFullCoverLabel),
+                subtitle: Text(l10n.appearanceNowPlayingFullCoverSub),
+                value: fullCover,
+                onChanged: (enabled) =>
+                    dao.updateNowPlayingFullCover(enabled: enabled),
+              ),
+            ),
+            if (fullCover)
+              SettingsSearchTarget(
+                item: SettingsSearchItem.nowPlayingCardEffect,
+                child: _NowPlayingCardEffectOption(
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) =>
+                          s.asData?.value.nowPlayingCardEffect ??
+                          NowPlayingCardEffect.shadow,
+                    ),
+                  ),
+                  onChanged: dao.updateNowPlayingCardEffect,
+                ),
+              ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.nowPlayingPushStatusBar,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('nowPlayingPushStatusBarSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.appearanceNowPlayingPushStatusBarLabel),
+                subtitle: Text(l10n.appearanceNowPlayingPushStatusBarSub),
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.nowPlayingPushStatusBar ?? false,
+                  ),
+                ),
+                onChanged: (enabled) =>
+                    dao.updateNowPlayingPushStatusBar(enabled: enabled),
+              ),
+            ),
+          ],
           // The phone player reads it; the desktop shell has no phone body.
           if (showsMiniPlayerStyleRow(context))
             SettingsSearchTarget(
@@ -828,11 +1093,119 @@ class _AppearancePageBody extends ConsumerWidget {
                 onChanged: dao.updateLyricsModeStyle,
               ),
             ),
+          if (waveformPlatformSupported) ...[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.waveformSeekBar,
+              child: _WaveformSeekBarOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.waveformSeekBar ?? 'always',
+                  ),
+                ),
+                performanceActive: ref.watch(performanceModeActiveProvider),
+                onChanged: dao.updateWaveformSeekBar,
+              ),
+            ),
+            if (waveformMode != 'off') ...[
+              SettingsSearchTarget(
+                item: SettingsSearchItem.waveformStyle,
+                child: _WaveformStyleOption(
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.waveformStyle ?? 'bars',
+                    ),
+                  ),
+                  onChanged: dao.updateWaveformStyle,
+                ),
+              ),
+              SettingsSearchTarget(
+                item: SettingsSearchItem.waveformShowHandle,
+                child: NavisSwitchListTile(
+                  key: const ValueKey<String>('waveformShowHandleSwitch'),
+                  contentPadding: appearanceSwitchPadding(context),
+                  title: Text(l10n.appearanceWaveformShowHandleLabel),
+                  subtitle: Text(l10n.appearanceWaveformShowHandleSub),
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.waveformShowHandle ?? false,
+                    ),
+                  ),
+                  onChanged: (enabled) =>
+                      dao.updateWaveformShowHandle(enabled: enabled),
+                ),
+              ),
+            ],
+          ],
           ...options.buildAll(const <AppearanceOptionKind>[
             AppearanceOptionKind.nowPlayingBackground,
           ]),
         ],
       ),
+      // The styled bottom bar exists on the phone shell only.
+      if (phoneNavBar)
+        PreviewSection(
+          label: l10n.appearanceNavigationCaption,
+          stage: const MiniPlayerPreviewStage(),
+          children: <Widget>[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.navBarStyle,
+              child: _NavBarStyleOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.navBarStyle ?? 'floating',
+                  ),
+                ),
+                onChanged: dao.updateNavBarStyle,
+              ),
+            ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.floatingNavLabels,
+              child: _FloatingNavLabelsOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.floatingNavLabels ?? 'labels',
+                  ),
+                ),
+                onChanged: dao.updateFloatingNavLabels,
+              ),
+            ),
+            if (showsPlayerSeparationRow(
+              context,
+              navBarStyle: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.navBarStyle ?? 'floating',
+                ),
+              ),
+              miniPlayerStyle: miniPlayerStyle,
+            ))
+              SettingsSearchTarget(
+                item: SettingsSearchItem.playerSeparation,
+                child: _PlayerSeparationOption(
+                  value: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.playerSeparation ?? 'none',
+                    ),
+                  ),
+                  onChanged: dao.updatePlayerSeparation,
+                ),
+              ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.navHideOnScroll,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('navHideOnScrollSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.appearanceNavHideOnScrollLabel),
+                subtitle: Text(l10n.appearanceNavHideOnScrollSub),
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.navHideOnScroll ?? false,
+                  ),
+                ),
+                onChanged: dao.updateNavHideOnScroll,
+              ),
+            ),
+          ],
+        ),
       // Style and Progress belong to the touch dock; the art shape is also
       // read by the desktop Mini Player window.
       PreviewSection(
@@ -843,11 +1216,14 @@ class _AppearancePageBody extends ConsumerWidget {
             SettingsSearchTarget(
               item: SettingsSearchItem.miniPlayerStyle,
               child: _MiniPlayerStyleOption(
-                value: ref.watch(
-                  appSettingsProvider.select(
-                    (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
-                  ),
-                ),
+                value: miniPlayerStyle,
+                dockedAllowed:
+                    !phoneNavBar ||
+                    ref.watch(
+                      appSettingsProvider.select(
+                        (s) => s.asData?.value.navBarStyle == 'docked',
+                      ),
+                    ),
                 onChanged: dao.updateMiniPlayerStyle,
               ),
             ),
@@ -869,8 +1245,12 @@ class _AppearancePageBody extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: _artShapeRows(
                 context,
-                label: l10n.appearanceMiniPlayerArtShapeLabel,
-                sub: l10n.appearanceMiniPlayerArtShapeSub,
+                label: isDesktopRuntime
+                    ? l10n.appearanceMiniPlayerArtShapeDesktopLabel
+                    : l10n.appearanceMiniPlayerArtShapeLabel,
+                sub: isDesktopRuntime
+                    ? l10n.appearanceMiniPlayerArtShapeDesktopSub
+                    : l10n.appearanceMiniPlayerArtShapeSub,
                 value: ref.watch(miniPlayerArtShapeProvider),
                 onChanged: dao.updateMiniPlayerArtShape,
               ),
@@ -964,6 +1344,7 @@ class _AppearancePageBody extends ConsumerWidget {
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
 
     PreviewSection artSection({
+      required SettingsSearchItem item,
       required String label,
       required String sub,
       required Widget stage,
@@ -973,14 +1354,22 @@ class _AppearancePageBody extends ConsumerWidget {
     }) => PreviewSection(
       label: label,
       stage: stage,
-      children: _artShapeRows(
-        context,
-        label: label,
-        sub: sub,
-        value: value,
-        includeCircle: includeCircle,
-        onChanged: onChanged,
-      ),
+      children: <Widget>[
+        SettingsSearchTarget(
+          item: item,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _artShapeRows(
+              context,
+              label: label,
+              sub: sub,
+              value: value,
+              includeCircle: includeCircle,
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+      ],
     );
 
     return <PreviewSection>[
@@ -988,19 +1377,29 @@ class _AppearancePageBody extends ConsumerWidget {
         label: l10n.appearanceCornerStyleLabel,
         stage: const ShapesPreviewStage(),
         children: <Widget>[
-          ...options.buildAll(const <AppearanceOptionKind>[
-            AppearanceOptionKind.cornerStyle,
-          ]),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.cornerStyle,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: options.buildAll(const <AppearanceOptionKind>[
+                AppearanceOptionKind.cornerStyle,
+              ]),
+            ),
+          ),
         ],
       ),
       artSection(
+        item: SettingsSearchItem.nowPlayingArtShape,
         label: l10n.appearanceNpArtShapeLabel,
-        sub: l10n.appearanceNpArtShapeSub,
+        sub: isDesktopRuntime
+            ? l10n.appearanceNpArtShapeDesktopSub
+            : l10n.appearanceNpArtShapeSub,
         stage: const NowPlayingArtPreviewStage(),
         value: ref.watch(nowPlayingArtShapeProvider),
         onChanged: dao.updateNowPlayingArtShape,
       ),
       artSection(
+        item: SettingsSearchItem.coverArtShape,
         label: l10n.appearanceCoverArtShapeSubLabel,
         sub: l10n.appearanceCoverArtShapeSub,
         stage: const ArtGridPreviewStage(),
@@ -1009,6 +1408,7 @@ class _AppearancePageBody extends ConsumerWidget {
         onChanged: dao.updateCoverArtShape,
       ),
       artSection(
+        item: SettingsSearchItem.artistCardShape,
         label: l10n.appearanceArtistCardShapeLabel,
         sub: l10n.appearanceArtistCardShapeSub,
         stage: const ArtGridPreviewStage(),
@@ -1019,9 +1419,15 @@ class _AppearancePageBody extends ConsumerWidget {
         label: l10n.appearanceFlatSurfacesLabel,
         stage: const FlatPreviewStage(),
         children: <Widget>[
-          ...options.buildAll(const <AppearanceOptionKind>[
-            AppearanceOptionKind.flatSurfaces,
-          ]),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.flatSurfaces,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: options.buildAll(const <AppearanceOptionKind>[
+                AppearanceOptionKind.flatSurfaces,
+              ]),
+            ),
+          ),
           const SizedBox(height: NavisSpace.xs),
         ],
       ),
@@ -1144,6 +1550,12 @@ _AppearanceValues _appearanceValues(BuildContext context, WidgetRef ref) {
       final db = ref.read(navisDatabaseProvider);
       await db.appSettingsDao.updateNowPlayingBackground(background.storageKey);
     },
+    controlColor: tuningState.tuning.controls,
+    onControlColorChanged: (controls) => unawaited(
+      ref
+          .read(colorTuningControllerProvider.notifier)
+          .commit(tuningState.tuning.copyWith(controls: controls)),
+    ),
     colorTuning: tuningState.tuning,
     onOpenColorTuning: (anchor) => unawaited(_openColorTuning(anchor, ref)),
     previewBrightness: previewBrightness,

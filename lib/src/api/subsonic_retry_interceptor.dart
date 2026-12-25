@@ -122,6 +122,7 @@ class SubsonicRetryInterceptor extends Interceptor {
           'getScanStatus.view',
           'getSimilarSongs.view',
           'getSimilarSongs2.view',
+          'getSonicSimilarTracks.view',
           'getSong.view',
           'getStarred2.view',
         }.contains(endpoint);

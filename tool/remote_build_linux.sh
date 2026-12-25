@@ -76,6 +76,14 @@ if [[ ! "${CAST_RECEIVER_APP_ID}" =~ ^[A-Za-z0-9_-]*$ ]]; then
   exit 1
 fi
 
+# Navis Dev identity (release.sh --channel=dev exports these); both are interpolated into the remote command.
+APP_ID_SUFFIX="${NAVIS_APP_ID_SUFFIX:-}"
+APP_NAME="${NAVIS_APP_NAME:-}"
+if [[ ! "${APP_ID_SUFFIX}" =~ ^(\.[a-z][a-z0-9_]*)?$ || ! "${APP_NAME}" =~ ^[A-Za-z0-9\ ._-]*$ ]]; then
+  echo "[remote-linux] NAVIS_APP_ID_SUFFIX or NAVIS_APP_NAME has unsupported characters" >&2
+  exit 1
+fi
+
 for tool in ssh scp tar; do
   if ! command -v "${tool}" >/dev/null 2>&1; then
     echo "[remote-linux] Missing required tool: ${tool}" >&2
@@ -108,6 +116,9 @@ version="$4"
 asset_prefix="$5"
 update_channel="$6"
 cast_receiver_app_id="${7:-}"
+# The container build reads the Navis Dev identity from its environment.
+if [[ -n "${8:-}" ]]; then export NAVIS_APP_ID_SUFFIX="$8"; fi
+if [[ -n "${9:-}" ]]; then export NAVIS_APP_NAME="$9"; fi
 
 archive_path="${base_dir}/${archive_name}"
 workspace_dir="${base_dir}/workspace"
@@ -149,7 +160,7 @@ scp "${REMOTE_SCRIPT}" "${SSH_TARGET}:${REMOTE_DIR}/navis_remote_linux_build.sh"
 
 printf '[remote-linux] Running remote build...\n'
 ssh "${SSH_TARGET}" \
-  "bash '${REMOTE_DIR}/navis_remote_linux_build.sh' '${REMOTE_DIR}' 'source.tgz' '${PACKAGE_MODE}' '${VERSION}' '${ASSET_PREFIX}' '${UPDATE_CHANNEL}' '${CAST_RECEIVER_APP_ID}'"
+  "bash '${REMOTE_DIR}/navis_remote_linux_build.sh' '${REMOTE_DIR}' 'source.tgz' '${PACKAGE_MODE}' '${VERSION}' '${ASSET_PREFIX}' '${UPDATE_CHANNEL}' '${CAST_RECEIVER_APP_ID}' '${APP_ID_SUFFIX}' '${APP_NAME}'"
 
 asset_names="$(ssh "${SSH_TARGET}" "cat '${REMOTE_DIR}/asset_name.txt'")"
 [[ -n "${asset_names}" ]] || { echo '[remote-linux] No artifacts returned' >&2; exit 1; }

@@ -195,6 +195,7 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
     this.dockStyle = MiniDockStyle.docked,
     this.progressStyle = MiniProgressStyle.edgeLine,
     this.gestureFloor = 0,
+    this.merged = false,
     this.wide = false,
   });
 
@@ -234,6 +235,10 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
 
   /// Extra bottom clearance of a floating card (see [miniDockGeometry]).
   final double gestureFloor;
+
+  /// The player row of the merged nav + player object (#1325): no margin
+  /// above or below the card, the object's surface surrounds it.
+  final bool merged;
 
   @override
   ConsumerState<_MiniPlayerStrip> createState() => _MiniPlayerStripState();
@@ -347,21 +352,11 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         !isRadio &&
         !widget.wide &&
         !flattenWideStyle;
-    // The phone Docked + Compact strip (the rail Docked one ignores Compact).
-    final dockedCompact = widget.dockStyle.isCompact && !flattenWideStyle;
     // The strip's background runs edge to edge; its buttons stay clear of a
     // right system strip. The Cover Ring's outer edge sits at the 12 page
     // margin: its box overshoots the cover by [_kCoverRingOvershoot].
     final dockedPadding =
-        EdgeInsets.fromLTRB(
-          12,
-          // Compact: 1 + the 48 px row + the 3 px bar or spacer = the 52 px
-          // reserve (the top border paints over the first px, it takes no
-          // room).
-          dockedCompact ? 1 : 7,
-          4 + rightSystemInsetFor(context),
-          dockedCompact ? 0 : 6,
-        ).add(
+        EdgeInsets.fromLTRB(12, 7, 4 + rightSystemInsetFor(context), 6).add(
           EdgeInsetsDirectional.only(
             start: dockedPhoneRing ? _kCoverRingOvershoot : 0,
           ),
@@ -568,10 +563,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                               children: <Widget>[
                                 Padding(
                                   padding: dockedPadding,
-                                  child: _portraitRow(
-                                    context,
-                                    compact: dockedCompact,
-                                  ),
+                                  child: _portraitRow(context, compact: false),
                                 ),
                                 if (!flattenWideStyle &&
                                     widget.progressStyle ==
@@ -617,6 +609,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
           widget.dockStyle,
           gestureFloor: widget.gestureFloor,
           paneWidth: widget.wide ? box.maxWidth : null,
+          merged: widget.merged,
         );
         return Padding(
           padding: EdgeInsets.fromLTRB(
@@ -992,10 +985,23 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
 /// opacity change and drops all travel; the tree is the same either way, so
 /// the cover and Now Playing are never remounted.
 class _SlideUpPlayerTransition extends StatefulWidget {
-  const new({required this.showPlayer, required this.child});
+  const new({
+    required this.showPlayer,
+    required this.child,
+    this.presence,
+    this.slide = true,
+  });
 
   final bool showPlayer;
   final Widget child;
+
+  /// Mirrors the arrival (0 away, 1 here) for the merged object (#1325), whose
+  /// surface, page slot and veil grow with it. Written from the ticker only.
+  final ValueNotifier<double>? presence;
+
+  /// False in the merged object: the player row rises from behind the nav row
+  /// instead (see `_MergedRise`), so the host adds no travel.
+  final bool slide;
 
   @override
   State<_SlideUpPlayerTransition> createState() =>
@@ -1029,18 +1035,27 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
       reverseCurve: Easing.emphasizedAccelerate,
     );
     _controller.addStatusListener(_handleAnimationStatus);
+    _controller.addListener(_publish);
     if (widget.showPlayer) {
       _controller.value = 1.0;
       _presentedChild = widget.child;
     }
   }
 
+  void _publish() => widget.presence?.value = _controller.value;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncDuration();
+  }
+
+  void _syncDuration() {
     final motion = MotionPolicy.of(context);
     _reduce = motion.reduceMotion;
-    _controller.duration = _controller.reverseDuration = motion.track;
+    // The merged object's height moves at once under Reduce Motion.
+    _controller.duration = _controller.reverseDuration =
+        !widget.slide && _reduce ? Duration.zero : motion.track;
   }
 
   void _handleAnimationStatus(AnimationStatus status) {
@@ -1058,6 +1073,7 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
   @override
   void didUpdateWidget(_SlideUpPlayerTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.slide != oldWidget.slide) _syncDuration();
     if (widget.showPlayer) {
       _presentedChild = widget.child;
       if (!oldWidget.showPlayer) {
@@ -1073,6 +1089,7 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
   @override
   void dispose() {
     _controller.removeStatusListener(_handleAnimationStatus);
+    _controller.removeListener(_publish);
     _arrival.dispose();
     _controller.dispose();
     super.dispose();
@@ -1097,7 +1114,10 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
             child: FadeTransition(
               opacity: _arrival,
               child: Transform.translate(
-                offset: Offset(0, _reduce ? 0 : _travel * (1 - _arrival.value)),
+                offset: Offset(
+                  0,
+                  _reduce || !widget.slide ? 0 : _travel * (1 - _arrival.value),
+                ),
                 child: _MiniArrival(
                   animation: arriving ? _controller : kAlwaysCompleteAnimation,
                   child: child,
@@ -1322,16 +1342,11 @@ class _MiniRadioArt extends ConsumerWidget {
   }
 
   Widget _placeholder() {
-    return Container(
+    return CoverArtImage(
+      coverArtId: null,
       width: size,
       height: size,
-      color: colorScheme.primaryContainer,
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.radio,
-        size: size * 0.5,
-        color: colorScheme.onPrimaryContainer,
-      ),
+      placeholderIcon: Icons.radio,
     );
   }
 }

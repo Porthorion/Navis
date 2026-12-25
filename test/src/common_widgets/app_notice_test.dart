@@ -30,6 +30,29 @@ void main() {
     expect(controller.notice, isNull);
   });
 
+  test('a muted category is dropped; uncategorised notices always show', () {
+    final controller = AppNoticeController();
+    addTearDown(controller.dispose);
+    controller.muted = {AppNoticeCategory.downloadComplete};
+    controller.show(
+      message: 'Done',
+      category: AppNoticeCategory.downloadComplete,
+    );
+    expect(controller.notice, isNull);
+    controller.show(
+      message: 'Queued',
+      category: AppNoticeCategory.addedToQueue,
+    );
+    expect(controller.notice?.message, 'Queued');
+    controller.show(message: 'Failed', level: AppNoticeLevel.error);
+    expect(controller.notice?.message, 'Failed');
+    controller.muted = AppNoticeCategory.values.toSet();
+    controller.show(message: 'Plain');
+    controller.dismiss();
+    controller.show(message: 'Plain');
+    expect(controller.notice?.message, 'Plain');
+  });
+
   test(
     'raw ScaffoldMessenger calls are blocked outside app_notice.dart',
     () async {

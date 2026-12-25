@@ -11,6 +11,13 @@ extension _NavisQueueEditing on NavisAudioHandler {
     required String context,
   }) async {
     if (entries.isEmpty) return const <String>[];
+    if (_queueUnheld) {
+      await _editUnheld(context, (queued, row) {
+        queued.addAll(entries);
+        return row;
+      });
+      return const <String>[];
+    }
     if (_deferredTail.isNotEmpty) {
       _deferredTail.addAll(entries);
       _afterQueueEdit(context: context);
@@ -64,13 +71,18 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// Inserts prepared songs at materialised index [at] with one native call
   /// (and one mirror call on an in-sync crossfade deck). A successful native
   /// call is always committed. When the batch fails, songs are inserted one by
-  /// one and the failing ones skipped. Returns the songs that were inserted.
+  /// one and the failing ones skipped. Returns the songs that were inserted. An
+  /// anchor for the playing row is left on the row it really has.
   Future<List<_PreparedQueueItem>> _applyMaterialisedInsert(
     List<_PreparedQueueItem> prepared, {
     required int at,
     required String operation,
     // The repair mirrors its twin itself, after the Dart queue is final.
     bool mirrorDeck = true,
+    // Runs in the same step as prepared[from] and every song after it are
+    // listed, or skipped as failed. With it the one-by-one fallback goes last
+    // song first, so what is listed stays in order behind what is not yet.
+    void Function(int from)? onListed,
   }) async {
     final inactiveDeck = _crossfadePlayer;
     final deckInSync =
@@ -107,6 +119,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final inserted = <_PreparedQueueItem>[];
     try {
       await apply(at, prepared);
+      onListed?.call(0);
       _queueItems.insertAll(at, prepared.map((item) => item.mediaItem));
       inserted.addAll(prepared);
     } on PlaybackLoadTimeoutException {
@@ -118,21 +131,31 @@ extension _NavisQueueEditing on NavisAudioHandler {
         '$operation failed for ${prepared.length} songs; inserting them one '
         'by one. $error',
       );
+      final backwards = onListed != null;
       var index = at;
-      for (final item in prepared) {
+      for (var n = 0; n < prepared.length; n++) {
+        final i = backwards ? prepared.length - 1 - n : n;
+        final item = prepared[i];
+        var failed = false;
         try {
           await apply(index, <_PreparedQueueItem>[item]);
         } on PlaybackLoadTimeoutException {
           rethrow;
-        } on Object {
+        } on Object catch (error) {
+          // Cancelled is not a failed song: it must not leave its caller.
+          if (backwards && error is OperationCancelledException) rethrow;
           _lastFailedSongId = item.song.id;
-          continue;
+          failed = true;
         }
+        onListed?.call(i);
+        if (failed) continue;
         _queueItems.insert(index, item.mediaItem);
-        inserted.add(item);
-        index++;
+        inserted.insert(backwards ? 0 : inserted.length, item);
+        if (!backwards) index++;
       }
     }
+    // Songs that failed did not move the playing row.
+    if (_reorderMetadataAnchor != null) _anchorPlayingRow((row) => row);
     // Register before the (bounded) deck mirror: the native insert is final.
     _observeLockCacheForPrepared(inserted);
     if (deckInSync && mirrorDeck && inserted.isNotEmpty) {
@@ -187,11 +210,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       seek.queueIndex = _logicalCurrentIndex;
     }
     // An edit may have emptied the deferred tail, which re-enables repeat-all.
-    unawaited(
-      _syncNativeLoopMode().catchError((Object error) {
-        AppLogger.debug('Repeat mode sync after "$context" failed: $error');
-      }),
-    );
+    _resyncLoopMode(context);
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
     _syncSidecarChain();
     // An index event emitted during the native edit may have been deferred
@@ -207,6 +226,87 @@ extension _NavisQueueEditing on NavisAudioHandler {
     _scheduleQueueItemsPersistence(context: context);
     _broadcastPlaybackState();
     _emitSnapshot();
+  }
+
+  /// The player does not hold the listed queue (its start song never loaded,
+  /// or a restored one failed to): an edit changes the lists only, no native
+  /// call, and Play loads the result.
+  bool get _queueUnheld => _unlandedRow != null || _restoredQueueIndex != null;
+
+  /// Applies an edit to an unheld queue. [change] edits [entries], the queue
+  /// in logical order, and returns where the start row [row] went. The start
+  /// row stays materialised for the load.
+  Future<void> _editUnheld(
+    String context,
+    int Function(List<_DeferredQueueEntry> entries, int row) change,
+  ) async {
+    final entries = _logicalQueueEntries();
+    final row = _unlandedRow ?? _logicalIndexOf(_restoredQueueIndex)!;
+    final startId = entries[row].id;
+    final start = change(entries, row);
+    if (entries.isEmpty) {
+      // Removing the only song is Clear.
+      _emptyListedQueue();
+      await _clearQueueInternal(
+        persist: true,
+        generation: _activeLoadGeneration,
+      );
+      return;
+    }
+    final head = math.min(_deferredHead.length, start);
+    final end = math.min(
+      entries.length,
+      math.max(
+        start + 1,
+        head +
+            _queueItems.length +
+            (_deferredTail.isEmpty ? _queueWindow.page : 0),
+      ),
+    );
+    final known = <String, MediaItem>{
+      for (final item in _queueItems) item.id: item,
+    };
+    final clears = _queueClears;
+    final rows = await _rowsForDeferredEntries([
+      for (final entry in entries.sublist(head, end))
+        if (!known.containsKey(entry.id)) entry,
+    ]);
+    // Clear empties the lists outside the lane: nothing of them comes back.
+    if (clears != _queueClears) return;
+    for (final row in rows.nonNulls) {
+      _rememberRemoteRow(row);
+      known[row.id] = _mediaItemForSong(row);
+    }
+    final items = <MediaItem>[];
+    var at = start - head;
+    for (var i = head; i < end; i++) {
+      final item = known[entries[i].id];
+      if (item != null) {
+        items.add(item);
+      } else if (i < start) {
+        at--;
+      }
+    }
+    if (items.isEmpty) return;
+    at = at.clamp(0, items.length - 1);
+    if (entries[start].id != startId) _restoredQueuePosition = Duration.zero;
+    if (_restoredQueueIndex != null) {
+      _restoredQueueIndex = at;
+    } else {
+      _unlandedRow = head + at;
+    }
+    _queueItems
+      ..clear()
+      ..addAll(items);
+    _deferredHead
+      ..clear()
+      ..addAll(entries.sublist(0, head));
+    _deferredTail
+      ..clear()
+      ..addAll(entries.sublist(end));
+    // A tapped song that is being saved stays the shown one.
+    if (!_isLoading) _setCurrentMediaItem(_queueItems[at]);
+    _afterQueueEdit(context: context);
   }
 
   /// Runs a queue edit in order behind other queue work. An edit that finds
@@ -228,7 +328,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
       try {
         await _queueLane.enqueue((token) async {
           await _ready;
-          if (prepareSources) await _prepareRestoredQueueInLane(token);
+          if (prepareSources) {
+            await _prepareRestoredQueueForEdit(token);
+          }
           // A replacement cancelled this edit while it waited above; attempt()
           // already settled it, so requeueing would leak its sequence.
           if (token.isCancelled) return;
@@ -236,7 +338,10 @@ extension _NavisQueueEditing on NavisAudioHandler {
             (earlier) => earlier < sequence,
           );
           if (behindWaitingEdit ||
-              (!waitedForLoad && _pendingLogicalQueueSongIds != null)) {
+              (!waitedForLoad &&
+                  (_pendingLogicalQueueSongIds != null ||
+                      // Listed, but its first song has not reached the player.
+                      (_isLoading && !_sequenceMatchesQueue(_player))))) {
             if (!behindWaitingEdit) waitedForLoad = true;
             _requeuedQueueEdits.add(sequence);
             requeue = true;
@@ -344,6 +449,90 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
   }
 
+  /// Leaves the player only its rows [from]..[to], with [head] and [tail]
+  /// listed around them. The final lists, the snapshot and the save come
+  /// first, in one step: whatever overtakes, fails, hangs or closes during a
+  /// removal finds the whole queue. A player that then does not hold the
+  /// listed rows is loaded with them again. Timeouts and cancellations are
+  /// rethrown.
+  Future<void> _cutPlayerTo(
+    int from,
+    int to, {
+    required List<_DeferredQueueEntry> head,
+    required List<_DeferredQueueEntry> tail,
+    required OperationToken token,
+    required String context,
+  }) async {
+    final generation = _activeLoadGeneration;
+    final length = _queueItems.length;
+    // The row the playing song has after the cut; null when it is cut away.
+    int? landing(int row) => row >= from && row < to ? row - from : null;
+    final playing = _playingRow();
+    final row = playing == null ? null : landing(playing);
+    final capture = (
+      index: row ?? 0,
+      position: row == null ? Duration.zero : _player.position,
+      playing: _player.playing,
+    );
+    _anchorPlayingRow(landing, steps: true);
+    final kept = _queueItems.sublist(from, to);
+    _queueItems
+      ..clear()
+      ..addAll(kept);
+    _deferredHead
+      ..clear()
+      ..addAll(head);
+    _deferredTail
+      ..clear()
+      ..addAll(tail);
+    _scheduleQueueItemsPersistence(context: context);
+    _broadcastPlaybackState();
+    _emitSnapshot();
+    try {
+      await _syncNativeLoopMode();
+      if (to < length) {
+        await _removeQueueSourceRange(
+          to,
+          length,
+          generation: generation,
+          operation: '$context remove after',
+        );
+      }
+      // A removal that hung on the second deck rebuilt both players on the
+      // final list: the old rows must not cut that one again.
+      if (from > 0 && !_sequenceMatchesQueue(_player)) {
+        await _removeQueueSourceRange(
+          0,
+          from,
+          generation: generation,
+          operation: '$context remove before',
+        );
+      }
+      // The second deck swallows a removal that hung under a newer command,
+      // after both players were emptied.
+      if (_queueItems.isNotEmpty && _player.sequence.isEmpty) {
+        await _reloadQueueAfterTimeout(capture, token: token);
+      }
+    } on Object catch (error, stackTrace) {
+      // A timeout under a newer command leaves the player empty. Clear
+      // empties the list, so nothing is loaded then.
+      if (_queueItems.isNotEmpty && !_sequenceMatchesQueue(_player)) {
+        await _reloadQueueAfterTimeout(capture, token: token);
+      }
+      if (error is PlaybackLoadTimeoutException ||
+          error is OperationCancelledException) {
+        rethrow;
+      }
+      AppLogger.warning('$context cut failed: $error\n$stackTrace');
+    } finally {
+      // A recovery under a newer command loads without starting; one that
+      // then does nothing must not leave the song stopped.
+      if (capture.playing && _requestedPlaying && !_player.playing) {
+        unawaited(_playWithFocusRecovery());
+      }
+    }
+  }
+
   Future<void> _removeQueueSourceRange(
     int start,
     int end, {
@@ -356,6 +545,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
       action: () => _player.removeAudioSourceRange(start, end),
       songId: '$start-$end',
       timeout: _playerResetTimeout,
+      // Callers edit the lists first: a removal that landed must count.
+      cancelAfterSuccess: false,
       reloadQueueOnTimeout: true,
     );
     final inactiveDeck = _crossfadePlayer;
@@ -366,6 +557,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       await _runTimedPlayerOperation(
         generation: generation,
         operation: '$operation inactive',
+        cancelAfterSuccess: false,
         action: () => inactiveDeck.removeAudioSourceRange(start, end),
         songId: '$start-$end',
         timeout: _playerResetTimeout,
@@ -812,7 +1004,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
 
     for (var index = 0; index < _queueItems.length; index++) {
-      _queueItems.replaceAt(index, remap(_queueItems[index]));
+      _replaceQueueItem(index, remap(_queueItems[index]));
     }
     // Deferred entries too, head and tail, even when they carry a remote row:
     // a retired id would fail every queue save (the row is gone). A canonical
@@ -873,7 +1065,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       final gains = navisResolvedPlaybackExtras(song: row)
         ..removeWhere((key, _) => !key.startsWith('replayGain'));
       if (gains.entries.every((e) => item.extras?[e.key] == e.value)) continue;
-      _queueItems.replaceAt(
+      _replaceQueueItem(
         i,
         item.copyWith(extras: <String, Object?>{...?item.extras, ...gains}),
       );

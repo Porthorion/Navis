@@ -27,11 +27,13 @@ import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
+import 'package:navis/src/features/settings/presentation/android_auto_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/cache_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/notifications_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/privacy_screen.dart';
@@ -120,6 +122,18 @@ final _unindexed = <String, Map<String, String>>{
     'Show and Order Sections':
         'unmigrated control, becomes an entry in SS1 P5c',
   },
+  'androidAuto': {
+    '<unlabelled>': 'drag handles and switches of the data-driven tab rows',
+    'Shuffle Liked': 'data-driven tab or row switch; the page is indexed',
+    'Instant Mix': 'data-driven tab or row switch; the page is indexed',
+    'Instant Radio': 'data-driven tab or row switch; the page is indexed',
+    'Songs': 'data-driven tab or row switch; the page is indexed',
+    'Albums': 'data-driven tab or row switch; the page is indexed',
+    'Resume Queue': 'data-driven tab or row switch; the page is indexed',
+    'Recently Played': 'data-driven tab or row switch; the page is indexed',
+    'Downloads': 'data-driven tab or row switch; the page is indexed',
+    'Artists': 'data-driven tab or row switch; the page is indexed',
+  },
   'haptics': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5c',
     'Notifications': 'heading above the indexed haptics switches',
@@ -142,12 +156,7 @@ final _unindexed = <String, Map<String, String>>{
     'Online Services': 'unmigrated control, becomes an entry in SS1 P5d',
     'Open Integrations': 'unmigrated control, becomes an entry in SS1 P5d',
   },
-  'desktop': {
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5d',
-    'Collapse Sidebar': 'option or heading under an indexed Desktop row',
-    'Navigation Style': 'option or heading under an indexed Desktop row',
-    'Panel Style': 'option or heading under an indexed Desktop row',
-  },
+  'desktop': {},
   'shortcuts': {
     'Alt+Arrow Left': 'unmigrated control, becomes an entry in SS1 P5d',
     'Alt+Arrow Right': 'unmigrated control, becomes an entry in SS1 P5d',
@@ -223,7 +232,7 @@ final _unindexed = <String, Map<String, String>>{
     'Yellow': 'unmigrated control, becomes an entry in SS1 P5b',
   },
   'layout': {
-    'Art-Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
     'Artwork': 'unmigrated control, becomes an entry in SS1 P5b',
     'Auto': 'Theme Mode choices; the test font (Ahem) is too wide for the segments, so the radio fallback shows them',
     'Comfortable': 'unmigrated control, becomes an entry in SS1 P5b',
@@ -234,12 +243,13 @@ final _unindexed = <String, Map<String, String>>{
     'List': 'unmigrated control, becomes an entry in SS1 P5b',
     'Medium': 'unmigrated control, becomes an entry in SS1 P5b',
     'Mini Player': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Navigation': 'section label of the Nav Bar Style rows, which are entries',
     'Now Playing': 'unmigrated control, becomes an entry in SS1 P5b',
     'Plain': 'unmigrated control, becomes an entry in SS1 P5b',
     'Small': 'unmigrated control, becomes an entry in SS1 P5b',
   },
   'layout-desktop': {
-    'Art-Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Tinted': 'unmigrated control, becomes an entry in SS1 P5b',
     'Artwork': 'unmigrated control, becomes an entry in SS1 P5b',
     'Auto': 'Theme Mode choices; the test font (Ahem) is too wide for the segments, so the radio fallback shows them',
     'Comfortable': 'unmigrated control, becomes an entry in SS1 P5b',
@@ -255,17 +265,11 @@ final _unindexed = <String, Map<String, String>>{
     'Small': 'unmigrated control, becomes an entry in SS1 P5b',
   },
   'shape': {
-    '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Artist Card Art': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Circle': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Corner Style': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Cover Shape': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Flat Surfaces': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Library & Carousel Art': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Pill': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Rounded': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Soft': 'unmigrated control, becomes an entry in SS1 P5b',
-    'Square': 'unmigrated control, becomes an entry in SS1 P5b',
+    'Artist Card Art': 'section tab of the page\'s preview list: jumps to its section, not a setting',
+    'Corner Style': 'section tab of the page\'s preview list: jumps to its section, not a setting',
+    'Cover Shape': 'section tab of the page\'s preview list: jumps to its section, not a setting',
+    'Flat Surfaces': 'section tab of the page\'s preview list: jumps to its section, not a setting',
+    'Library & Carousel Art': 'section tab of the page\'s preview list: jumps to its section, not a setting',
   },
   'integrations-deezer': {
     '<unlabelled>': 'unmigrated control, becomes an entry in SS1 P5c',
@@ -304,6 +308,7 @@ final _unindexed = <String, Map<String, String>>{
     'Scrobbling':
         'link row to the Scrobbling entry, which now lives in Integrations',
     'Show': 'unmigrated control, becomes an entry in SS1 P5c',
+    'Smart You Might Like': 'unmigrated control, becomes an entry in SS1 P5c',
     'Use ListenBrainz • Needs a verified ListenBrainz token.':
         'unmigrated control, becomes an entry in SS1 P5c',
     'User Token': 'unmigrated control, becomes an entry in SS1 P5c',
@@ -365,8 +370,12 @@ Set<String> _shownTexts(Element root) {
 /// it wraps, or (Haptics master) its on/off state.
 Set<String> _acceptableTitles(SettingsSearchItem item) {
   final strings = item.strings(_l10n);
+  // The desktop runtime words a few rows differently (the guard may run on
+  // either, whatever the page case's platform override says).
+  final desktop = item.strings(_l10n, desktop: true);
   return {
     strings.title,
+    desktop.title,
     ?strings.section,
     if (item == SettingsSearchItem.hapticsMaster) ...[
       _l10n.hapticsMasterOn,
@@ -500,8 +509,19 @@ List<_PageCase> _settingsCases(SettingsPage page) => switch (page) {
   SettingsPage.interface => [
     _case(page.name, page.location, (f) => InterfaceSettingsScreen(focus: f)),
   ],
+  SettingsPage.androidAuto => [
+    _case(page.name, page.location, (f) => AndroidAutoSettingsScreen(focus: f)),
+  ],
   SettingsPage.haptics => [
     _case(page.name, page.location, (f) => HapticsSettingsScreen(focus: f)),
+  ],
+  SettingsPage.notifications => [
+    _case(
+      page.name,
+      page.location,
+      (f) => NotificationsSettingsScreen(focus: f),
+      extra: [castingEnabledProvider.overrideWithValue(true)],
+    ),
   ],
   SettingsPage.about => [
     _case(page.name, page.location, (f) => AboutScreen(focus: f)),
@@ -649,7 +669,10 @@ void main() {
           i.location == page.location &&
           i.availability.isAvailable(
             touchDock: !page.desktop,
+            phoneNav: !page.desktop,
+            playerMerge: !page.desktop,
             desktop: page.desktop,
+            android: !page.desktop,
           ),
     );
     testWidgets('${page.name}: items mount and controls are covered', (
@@ -674,6 +697,8 @@ void main() {
               i != SettingsSearchItem.fastSeeking &&
               // Wi-Fi Only Downloads is built off the desktop runtime only.
               i != SettingsSearchItem.wifiOnlyDownloads &&
+              // Full-Screen Lyrics is likewise built off the desktop runtime only.
+              i != SettingsSearchItem.lyrics &&
               // Advanced is built open only for a focus on one of its rows
               // (the test below).
               i.parent != SettingsSearchItem.downloadsAdvanced,

@@ -9,6 +9,7 @@ class NavisMenuOption<T> {
     required this.value,
     required this.label,
     this.icon,
+    this.mirrorIcon = false,
     this.enabled = true,
     this.disabledReason,
     this.key,
@@ -20,6 +21,9 @@ class NavisMenuOption<T> {
   /// Leading icon of the menu row (and of the trigger while selected, when the
   /// picker has no icon of its own).
   final IconData? icon;
+
+  /// Draws [icon] flipped left to right.
+  final bool mirrorIcon;
 
   /// A disabled option stays listed, with a block icon whose tooltip is
   /// [disabledReason].
@@ -121,7 +125,7 @@ class NavisMenuPicker<T> extends StatelessWidget {
               ),
             ),
             menuChildren: <Widget>[
-              for (final option in options) _item(context, option),
+              for (final option in options) _item(context, option, anchorWidth),
             ],
             builder: (context, controller, _) {
               void toggle() =>
@@ -150,12 +154,23 @@ class NavisMenuPicker<T> extends StatelessWidget {
     );
   }
 
-  Widget _item(BuildContext context, NavisMenuOption<T> option) {
+  Widget _leadingIcon(IconData data, {required bool mirror, Color? color}) {
+    final glyph = Icon(data, size: 20, color: color);
+    return mirror ? Transform.flip(flipX: true, child: glyph) : glyph;
+  }
+
+  Widget _item(
+    BuildContext context,
+    NavisMenuOption<T> option,
+    double? minWidth,
+  ) {
     final colors = Theme.of(context).colorScheme;
     final selected = option.value == value;
     return MenuItemButton(
       key: option.key,
-      leadingIcon: option.icon == null ? null : Icon(option.icon, size: 20),
+      leadingIcon: option.icon == null
+          ? null
+          : _leadingIcon(option.icon!, mirror: option.mirrorIcon),
       trailingIcon: selected
           ? const Icon(Icons.check, size: 20)
           : option.enabled
@@ -164,12 +179,18 @@ class NavisMenuPicker<T> extends StatelessWidget {
               message: option.disabledReason ?? '',
               child: const Icon(Icons.block, size: 18),
             ),
-      style: selected
-          ? ButtonStyle(
-              foregroundColor: WidgetStatePropertyAll<Color>(colors.primary),
-              iconColor: WidgetStatePropertyAll<Color>(colors.primary),
-            )
-          : null,
+      // Rows span the menu, so the whole width is a tap target.
+      style: ButtonStyle(
+        minimumSize: minWidth == null
+            ? null
+            : WidgetStatePropertyAll<Size>(Size(minWidth, 48)),
+        foregroundColor: selected
+            ? WidgetStatePropertyAll<Color>(colors.primary)
+            : null,
+        iconColor: selected
+            ? WidgetStatePropertyAll<Color>(colors.primary)
+            : null,
+      ),
       onPressed: option.enabled ? () => onSelected(option.value) : null,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 280),
@@ -264,7 +285,11 @@ class NavisMenuPicker<T> extends StatelessWidget {
                   : MainAxisSize.min,
               children: <Widget>[
                 if (leading != null && !field) ...<Widget>[
-                  Icon(leading, size: 20, color: colors.primary),
+                  _leadingIcon(
+                    leading,
+                    color: colors.primary,
+                    mirror: icon == null && (_selected?.mirrorIcon ?? false),
+                  ),
                   const SizedBox(width: NavisSpace.sm),
                 ],
                 if (expand || field)

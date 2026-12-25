@@ -11,6 +11,7 @@ import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
@@ -56,7 +57,11 @@ void main() {
       miniPlayerProgress: 'fill',
       nowPlayingLayout: 'upNext',
       nowPlayingTitleAlign: 'start',
+      nowPlayingFullCover: true,
+      nowPlayingCardEffect: NowPlayingCardEffect.glow,
+      nowPlayingPushStatusBar: true,
       lyricsModeStyle: 'immersive',
+      waveformStyle: 'smooth',
       keepTitleVersionVisible: false,
       appLocale: 'en',
       homeRecommendationsAutoAdvance: true,
@@ -69,7 +74,7 @@ void main() {
     final original = AppearanceSnapshot.capture(await repository.getSettings());
     expect(
       original.toJson().length,
-      33,
+      37,
     ); // Every Look setting; tuning is Custom.
     await dao.applyAppearanceSnapshot(
       AppearanceSnapshot.capture(const AppSettingsModel.defaults()),
@@ -86,7 +91,11 @@ void main() {
     expect(AppearanceSnapshot.capture(restored), original);
     expect(restored.nowPlayingLayout, 'upNext');
     expect(restored.nowPlayingTitleAlign, 'start');
+    expect(restored.nowPlayingFullCover, isTrue);
+    expect(restored.nowPlayingCardEffect, NowPlayingCardEffect.glow);
+    expect(restored.nowPlayingPushStatusBar, isTrue);
     expect(restored.lyricsModeStyle, 'immersive');
+    expect(restored.waveformStyle, 'smooth');
     // Song Titles lives on the Interface page, not in a Look.
     expect(original.toJson().containsKey('keepTitleVersionVisible'), isFalse);
     expect(restored.keepTitleVersionVisible, isTrue);
@@ -123,7 +132,7 @@ void main() {
       selectedLookId: 'plain',
       looksJson: jsonEncode([plainLook(snapshot).toJson()]),
     );
-    await dao.updateMiniPlayerStyle('docked');
+    await dao.updateMiniPlayerStyle('compact');
     await dao.updateNowPlayingLayout('coverFirst');
     await dao.updateMiniPlayerProgress('fill');
     await dao.updateDesktopSidePanel(open: true, tab: 'info');
@@ -171,15 +180,38 @@ void main() {
         .getSettings();
     final after = await applyLook(database, {
       ...AppearanceSnapshot.capture(before).toJson(),
-      'nowPlayingLayout': 'justTheMusic',
+      'nowPlayingLayout': 'classic',
       'nowPlayingTitleAlign': 'start',
+      'nowPlayingFullCover': true,
+      'nowPlayingCardEffect': 'glow',
+      'nowPlayingPushStatusBar': true,
       'lyricsModeStyle': 'coverStays',
     });
-    expect(after.nowPlayingLayout, 'justTheMusic');
+    expect(after.nowPlayingLayout, 'classic');
     expect(after.nowPlayingTitleAlign, 'start');
+    expect(after.nowPlayingFullCover, isTrue);
+    expect(after.nowPlayingCardEffect, NowPlayingCardEffect.glow);
+    expect(after.nowPlayingPushStatusBar, isTrue);
     expect(after.lyricsModeStyle, 'coverStays');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);
+
+  test(
+    'a Look saved with the retired Just the Music layout applies Modern',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final before = await SettingsRepository(database.appSettingsDao)
+          .getSettings();
+      await database.appSettingsDao.updateNowPlayingLayout('classic');
+      final after = await applyLook(database, {
+        ...AppearanceSnapshot.capture(before).toJson(),
+        'nowPlayingLayout': 'justTheMusic',
+      });
+      expect(after.nowPlayingLayout, 'coverFirst');
+    },
+    skip: !sqliteAvailable,
+  );
 
   test('applying a Look without the mini player or Now Playing keys keeps '
       'the stored values', () async {
@@ -193,11 +225,48 @@ void main() {
     nowPlayingKeys.forEach(captured.remove);
     final after = await applyLook(database, captured);
     expect(after.themeMode, 'light');
-    expect(after.miniPlayerStyle, 'docked');
+    expect(after.miniPlayerStyle, 'compact');
     expect(after.miniPlayerProgress, 'fill');
     expect(after.nowPlayingLayout, 'coverFirst');
     expect(after.lyricsModeStyle, 'immersive');
     expect(matchingAppearanceLookId(after), 'plain');
+  }, skip: !sqliteAvailable);
+
+  test('a Look carries only the waveform style; older Looks leave it alone, '
+      'the other waveform settings never travel', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final dao = database.appSettingsDao;
+    await dao.getSettings();
+    await dao.updateWaveformStyle('smooth');
+    await dao.updateWaveformSeekBar('always');
+    await dao.updateWaveformShowHandle(enabled: true);
+    final before = await SettingsRepository(dao).getSettings();
+    final captured = AppearanceSnapshot.capture(before).toJson();
+    expect(captured['waveformStyle'], 'smooth');
+    for (final key in [
+      'waveformSeekBar',
+      'waveformShowHandle',
+      'waveformDesktopBar',
+    ]) {
+      expect(captured.containsKey(key), isFalse, reason: key);
+    }
+    // An old snapshot (no key) and an unknown value keep the stored style.
+    for (final raw in <Object?>[null, 'zigzag', 1]) {
+      final old = {...captured}..remove('waveformStyle');
+      final after = await applyLook(database, {
+        ...old,
+        if (raw != null) 'waveformStyle': raw,
+      });
+      expect(after.waveformStyle, 'smooth', reason: '$raw');
+    }
+    final applied = await applyLook(database, {
+      ...captured,
+      'waveformStyle': 'mirrored',
+    });
+    expect(applied.waveformStyle, 'mirrored');
+    expect(applied.waveformSeekBar, 'always');
+    expect(applied.waveformShowHandle, isTrue);
   }, skip: !sqliteAvailable);
 
   test('legacy queue and menu keys in a saved Look are ignored', () async {

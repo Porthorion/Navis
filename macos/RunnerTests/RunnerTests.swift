@@ -116,7 +116,8 @@ class RunnerTests: XCTestCase {
     let terminated = expectation(description: "terminate")
     window.terminate = { terminated.fulfill() }
     window.close()
-    wait(for: [terminated], timeout: 2)
+    // The first test runs while the app still starts; a busy CI runner needs longer than 2 s.
+    wait(for: [terminated], timeout: 15)
   }
 
   func testHidingTheWindowDoesNotTerminate() {

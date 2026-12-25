@@ -58,11 +58,14 @@ The decoded payload:
 Asset keys are based on the `UpdateInstallMode` names: `androidApk`,
 `androidApk-arm64-v8a`, `androidApk-armeabi-v7a`, `androidApk-x86_64`,
 `windowsInstaller`, `windowsPortable`, `macosBundle`, `iosSideload`, `linuxDeb-amd64`,
-`linuxDeb-arm64`, `linuxRpm-x86_64` and `linuxPortable`. Starting with 1.5.1,
+`linuxDeb-arm64`, `linuxRpm-x86_64` and `linuxBundle`. Starting with 1.5.1,
 `linuxRpm` selects the matching RPM architecture key for in-app installation
 through dnf. A missing package architecture is never replaced with a Debian
-asset. AUR/unknown owners use `linuxPortable` for notes and update through
-their package manager. See [release-linux.md](release-linux.md). The stable
+asset. Portable installs and AUR/unknown owners use `linuxBundle`; the latter only for
+notes, and update through their package manager. Releases up to 1.5.5 published the tarball as
+`linuxPortable`. That key must not come back on any channel, because the updater of those versions
+deletes the user's files; `r2_publish.sh` never writes it and renames it when it
+completes an older manifest of the same tag. See [release-linux.md](release-linux.md#updating-without-touching-the-users-files). The stable
 unsigned sideload IPA (`navis-<tag>-ios-sideload.ipa`) is published under
 `iosSideload`. The iOS sideload build selects only that key, verifies its URL,
 size and digest like any asset, and then links to the GitHub release page: iOS
@@ -238,7 +241,7 @@ Uploads use the S3 API through `curl --aws-sigv4`, so no AWS CLI or rclone is
 needed. The settings live in the git-ignored `tool/release.env`; see
 `tool/release.env.example`.
 
-## Navis Dev APK releases
+## Navis Dev releases (Android APK and Linux bundle)
 
 From the Linux coordinator with Android release signing configured and the R2
 settings in `tool/release.env`, run:
@@ -253,8 +256,25 @@ Both commands build an arm64, release-signed `.dev` sidecar through
 debug info. Dry-run does the local build, validates the APK package/version and
 release certificate, signs the planned manifest, and performs read-only R2
 checks. It prints `DRY-RUN PUT`, `DRY-RUN VERIFY` and `DRY-RUN DELETE` operations;
-it does not upload or delete. The final line prints the APK download URL.
+it does not upload or delete. The last two lines print the APK and Linux download URLs.
 Release signing is required even in dry-run; debug signing is refused.
+
+After the APK, the script builds the Linux x64 Navis Dev bundle with
+`dev_app.sh linux-bundle` (the Ubuntu container of
+[release-linux.md](release-linux.md); it needs Docker and about 6 GiB of RAM and
+adds several minutes). The bundle uses the same version name, build number and
+dev defines, the `.dev` Linux identity (`com.navis.app.navis.dev`) and its own
+bundle dir `build/dev-releases/linux-bundle`, so the stable launcher's
+`build/linux/x64/release/bundle` is never replaced. The tarball is renamed
+`Navis-Dev-<version>-<build>-linux.tar.gz`, which `r2_publish.sh` files under the
+`linuxPortable` manifest key. Before any remote write the script checks that the
+tarball holds `data/com.navis.app.navis.dev.desktop`, that the runner binary
+carries the dev id and that `data/flutter_assets/version.json` matches the
+version and build; a mismatch or missing file stops the release. APK and tarball
+go out in one `r2_publish.sh` call: one manifest, one tag, one prune of the
+previous tag. The Linux app then self-updates from this manifest like the
+phone does (`linuxPortable` install mode, see
+[../platforms/linux-navis-dev.md](../platforms/linux-navis-dev.md)).
 
 The version name remains the semver from `pubspec.yaml`. `dev_build_number.py`
 allocates `max(10,500,000 + seconds since 2026-01-01 00:00:00 UTC, previous + 1)`.
@@ -272,7 +292,7 @@ run competing publishers on other hosts.
 Each build uses `v<version>-dev.<build>` as its R2 tag and
 `Navis-Dev-<version>-<build>-arm64.apk` as its immutable asset name. No Git tag or
 pubspec change is made. Symbols stay under
-`~/.cache/navis/dev-releases/<tag>/symbols`; the APK stays in `build/dev-releases/`.
+`~/.cache/navis/dev-releases/<tag>/symbols` (Linux ones in `.../symbols/linux`); the APK and tarball stay in `build/dev-releases/`.
 `r2_publish.sh` infers the signed `build` from the unique tag, or accepts
 `--build=<int>` (which must agree with the tag). Dev and staging accept
 `v<version>-dev.<build>` and `v<version>-staging.<build>`; stable tags stay strictly
@@ -344,6 +364,10 @@ staging objects afterwards.
 1.4.x installs keep polling
 `https://git.porthorion.com/api/v1/repos/khalifa/Navis/releases` and download
 1.5.0 from there. That endpoint and the 1.5.0 asset downloads must stay
-readable without signing in until 1.4.x installs are gone. Before making the
+readable without signing in until 1.4.x installs are gone. The exception is
+`navis-v1.5.0-linux.tar.gz`: it must not be on that release, because the updater of
+1.4.x deletes everything else in the app folder when it applies it (see
+[release-linux.md](release-linux.md#updating-without-touching-the-users-files)).
+`release.sh --forgejo` leaves the Linux tarball out. Before making the
 repository private, move the releases to a public releases-only repository at
 the same path, or serve compatible JSON from a proxy.

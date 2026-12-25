@@ -65,6 +65,7 @@ void main() {
         'listenbrainz.scrobbling',
         'listenbrainz.feedback',
         'listenbrainz.weeklyPlaylists',
+        'listenbrainz.smartYouMightLike',
         'lrclib.lyrics',
         'updates.automatic',
         'autoeq.catalogue',
@@ -152,6 +153,16 @@ void main() {
       final policy = _policy(disabledJson: '["$sameVibesLastFmSettingsKey"]');
       expect(policy.disabledKeys, isEmpty);
       expect(isIntegrationKey(sameVibesLastFmSettingsKey), isFalse);
+    });
+
+    test('the Search tap switch is kept by the parser, on by default', () {
+      expect(sameVibesFromSearchEnabled(null), isTrue);
+      expect(sameVibesFromSearchEnabled('[]'), isTrue);
+      final off = '["$sameVibesFromSearchOffSettingsKey"]';
+      expect(sameVibesFromSearchEnabled(off), isFalse);
+      // It never disables an integration and is stripped from the policy.
+      expect(_policy(disabledJson: off).disabledKeys, isEmpty);
+      expect(isIntegrationKey(sameVibesFromSearchOffSettingsKey), isFalse);
     });
 
     test('isIntegrationKey allows service and feature keys only', () {

@@ -135,6 +135,92 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('preset icons show slower, faster or pitch only', (tester) async {
+    const presets = <(String, PlaybackAdjustments, IconData, bool)>[
+      ('Slow', PlaybackAdjustments(speed: 0.8), Icons.speed, true),
+      ('Fast', PlaybackAdjustments(speed: 1.2), Icons.speed, false),
+      ('Up', PlaybackAdjustments(pitchSemitones: 3), Icons.music_note, false),
+      (
+        'Slow and high',
+        PlaybackAdjustments(speed: 0.7, pitchSemitones: 3),
+        Icons.speed,
+        true,
+      ),
+      (
+        'Fast and low',
+        PlaybackAdjustments(speed: 1.3, pitchSemitones: -3),
+        Icons.speed,
+        false,
+      ),
+      ('Rounded', PlaybackAdjustments(speed: 1 - 1e-12), Icons.speed, false),
+    ];
+    final container = await mount(
+      tester,
+      settings: AsyncData(
+        const AppSettingsModel.defaults().copyWith(
+          playbackPresets: [
+            for (final (name, values, _, _) in presets)
+              PlaybackPreset(id: name, name: name, values: values),
+          ],
+        ),
+      ),
+    );
+    final dropdown = find.byKey(const ValueKey('playbackPresetDropdown'));
+    void expectIcon(Finder within, IconData icon, {bool mirrored = false}) {
+      final found = find.descendant(of: within, matching: find.byIcon(icon));
+      expect(found, findsOneWidget);
+      final flips = tester
+          .widgetList<Transform>(
+            find.ancestor(of: found, matching: find.byType(Transform)),
+          )
+          .where((t) => t.transform.entry(0, 0) == -1);
+      expect(flips, hasLength(mirrored ? 1 : 0));
+    }
+
+    Finder row(String label) => find.widgetWithText(MenuItemButton, label);
+
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    expectIcon(row('Normal'), Icons.restart_alt);
+    for (final (name, _, icon, mirrored) in presets) {
+      expectIcon(row(name), icon, mirrored: mirrored);
+    }
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    expectIcon(dropdown, Icons.restart_alt);
+    for (final (name, _, icon, mirrored) in presets) {
+      await choosePreset(tester, name);
+      expectIcon(dropdown, icon, mirrored: mirrored);
+    }
+
+    // Unsaved values: the closed pill and the Custom row follow them.
+    const custom = <(PlaybackAdjustments, IconData, bool)>[
+      (PlaybackAdjustments(speed: 0.9), Icons.speed, true),
+      (PlaybackAdjustments(speed: 1.1), Icons.speed, false),
+      (PlaybackAdjustments(pitchSemitones: -2), Icons.music_note, false),
+      (PlaybackAdjustments(speed: 0.9, pitchSemitones: 2), Icons.speed, true),
+    ];
+    final controller = container.read(playbackAdjustmentsProvider.notifier);
+    for (final (values, icon, mirrored) in custom) {
+      await controller.setValues(values);
+      await tester.pumpAndSettle();
+      expectIcon(dropdown, icon, mirrored: mirrored);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      expectIcon(
+        find
+            .byWidgetPredicate(
+              (w) => w is MenuItemButton && w.leadingIcon != null,
+            )
+            .first,
+        icon,
+        mirrored: mirrored,
+      );
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('unsupported saved presets can still be deleted', (tester) async {
     final container = await mount(
       tester,
@@ -302,7 +388,9 @@ void main() {
           .speed,
       1.1,
     );
-    await presetAction(tester, 'playbackPresetUpdate');
+    // The edited row's Save overwrites the preset.
+    await tester.tap(find.byKey(const ValueKey('playbackPresetUpdate')));
+    await tester.pumpAndSettle();
     expect(
       container
           .read(playbackAdjustmentsProvider)
@@ -604,8 +692,18 @@ void main() {
     expect(presetText(tester), 'Fast*');
     final discard = find.byKey(const ValueKey('playbackPresetDiscard'));
     expect(discard, findsOneWidget);
+    // [X] [Save] [⋮]: Save is on the row, the menu keeps the rest.
+    expect(find.byKey(const ValueKey('playbackPresetUpdate')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('playbackPresetActions')));
+    await tester.pumpAndSettle();
+    expect(find.text('Save as New…'), findsOneWidget);
+    expect(find.widgetWithText(MenuItemButton, 'Save'), findsNothing);
+    expect(find.widgetWithText(MenuItemButton, 'Discard'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
     await tester.tap(discard);
     await tester.pumpAndSettle();
+    expect(find.text('Discard changes?'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('playbackPresetDiscardConfirm')),
     );

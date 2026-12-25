@@ -13,8 +13,6 @@ import 'package:navis/src/features/playlists/presentation/create_playlist_dialog
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider;
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
-import 'package:navis/src/routing/desktop_layout.dart'
-    show resolveAdaptiveContextFor;
 
 class QueueScreen extends ConsumerWidget {
   const new({super.key});
@@ -65,9 +63,8 @@ class QueueScreen extends ConsumerWidget {
                       const EdgeInsets.only(bottom: 80) +
                       EdgeInsets.only(bottom: dockInset),
                   itemCount: queueIds.length,
-                  // The row draws its own handle on desktop; phones keep long-press drag.
-                  buildDefaultDragHandles: !resolveAdaptiveContextFor(context)
-                      .desktopRuntime,
+                  // Rows drag from their own grip only, never by a long press.
+                  buildDefaultDragHandles: false,
                   onReorderStart: (_) =>
                       NavisHaptics.dragStart(HapticCategory.listsAndMenus),
                   onReorderEnd: (_) =>

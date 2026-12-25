@@ -107,6 +107,7 @@ Future<void> _showUpdateNotice(
     final updateService = ref.read(updateServiceProvider);
     showAppNotice(
       context,
+      category: AppNoticeCategory.updateAvailable,
       message: l10n.updateAvailableNotice,
       level: AppNoticeLevel.info,
       duration: const Duration(seconds: 6),

@@ -20,6 +20,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -27,6 +28,7 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/features/library/presentation/genre_providers.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -84,6 +86,8 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/routing/app_routes.dart';
+
+import '../../../../helpers/offline_glyph_harness.dart';
 
 /// An empty artwork cache. The real manager opens a sqflite repository on
 /// macOS that cannot be closed before its open completes, and fake-time
@@ -602,6 +606,7 @@ Future<void> _pumpHomeWithSyncState(
   LibrarySyncState syncState,
   NavisDatabase database, {
   ThemeData? theme,
+  List<Override> extraOverrides = const <Override>[],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -613,9 +618,11 @@ Future<void> _pumpHomeWithSyncState(
           ),
           ..._emptyShelfOverrides(),
           connectivityProvider.overrideWith((ref) => const Stream.empty()),
-          serverConfigStateProvider.overrideWithValue(
-            const AsyncData<ServerConfigModel?>(null),
-          ),
+          // extraOverrides may sign in (a provider is overridden once).
+          if (extraOverrides.isEmpty)
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData<ServerConfigModel?>(null),
+            ),
           subsonicApiProvider.overrideWithValue(null),
           librarySyncControllerProvider.overrideWith(
             () => _FixedLibrarySyncController(syncState),
@@ -644,6 +651,7 @@ Future<void> _pumpHomeWithSyncState(
           likedAlbumsRecentProvider.overrideWithValue(
             const AsyncData(<AlbumsTableData>[]),
           ),
+          ...extraOverrides,
         ],
       ),
       child: MaterialApp(
@@ -652,7 +660,7 @@ Future<void> _pumpHomeWithSyncState(
         theme: testTheme(theme),
         builder: (ctx, child) => MediaQuery(
           data: MediaQuery.of(ctx).copyWith(disableAnimations: true),
-          child: child!,
+          child: OfflineGlyphScopeHost(child: child!),
         ),
         home: const HomeScreen(),
       ),
@@ -1090,6 +1098,45 @@ void main() {
   tearDownAll(() async {
     await database.close();
   });
+
+  for (final (name, size, headerKey, rowKey)
+      in <(String, Size, String, String)>[
+        (
+          'phone',
+          const Size(390, 844),
+          'homePhoneHeaderRow',
+          'homeMobileActionRow',
+        ),
+        (
+          'compact wide',
+          const Size(844, 390),
+          'homeCompactWideHeaderRow',
+          'homeCompactWideActionRow',
+        ),
+      ])
+    testWidgets('offline glyph never moves the Home header ($name)', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, size);
+      await _pumpHomeWithSyncState(
+        tester,
+        const LibrarySyncState.idle(),
+        database,
+        extraOverrides: offlineGlyphOverrides,
+      );
+      await expectOfflineGlyphMovesNothing(
+        tester,
+        title: find.byKey(ValueKey<String>(headerKey)),
+        action: find.byKey(ValueKey<String>(rowKey)),
+      );
+      expectOfflineGlyphBesideAction(
+        tester,
+        find.descendant(
+          of: find.byKey(ValueKey<String>(rowKey)),
+          matching: find.byType(IconButton),
+        ),
+      );
+    });
 
   for (final size in dockProbeSizes)
     testWidgets('Home pads for the floating dock @${size.width.toInt()}', (
@@ -2232,6 +2279,40 @@ void main() {
       expect(find.byType(NavisSectionHeader), findsNothing);
       expect(find.byType(EmptyState), findsNothing);
     });
+
+    testWidgets(
+      'phone track sections mark permanent downloads like the Library list',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 1400));
+        await _pumpHomeWithAppSettings(
+          tester,
+          database: database,
+          appSettings: const AppSettingsModel.defaults().copyWith(
+            homeSectionOrder: threeSections,
+            homeSectionsHidden: _hiddenExcept(threeSections),
+          ),
+          homeLikedSongs: songs,
+          likedSongs: songs,
+          mostPlayedSongs: songs,
+          recentlyPlayedSongs: songs,
+          overrides: <Override>[
+            songDownloadStateProvider.overrideWith(
+              (ref, songId) => songId == 'rhythm-1'
+                  ? const SongDownloadState(
+                      status: SongDownloadStatus.downloaded,
+                    )
+                  : SongDownloadState.none,
+            ),
+          ],
+        );
+
+        // One downloaded song in each of the three sections: the same glyph
+        // the Library list draws, and nothing on the other rows.
+        expect(find.byType(SongDownloadStatusGlyph), findsNWidgets(9));
+        expect(find.byIcon(Icons.download_for_offline), findsNWidgets(3));
+        expect(find.byType(SongDownloadStatusIcon), findsNothing);
+      },
+    );
 
     testWidgets('gaps are 32 within a group and 48 across groups', (
       tester,
@@ -3932,6 +4013,104 @@ void main() {
       });
     });
 
+    group('every phone view uses the shelf', () {
+      final carousel = find.byKey(
+        const ValueKey<String>('home-random-hero-carousel'),
+      );
+      Finder covers() =>
+          find.descendant(of: carousel, matching: find.byType(CoverArtImage));
+      final dots = find.byWidgetPredicate(
+        (w) => w is AnimatedContainer && w.constraints?.maxWidth == 16,
+      );
+
+      Future<void> pumpAt(WidgetTester tester, Size size) async {
+        setAdaptiveTestViewport(tester, size);
+        await _pumpRandomSectionHome(
+          tester,
+          database: database,
+          nativeTouch: true,
+          overrides: overridesFor(),
+          randomAlbums: albumsFor('Midnight Drive', 'The Night Owls'),
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      // Landscape phones, car displays and split-screen phone-sized views.
+      for (final size in const <Size>[
+        Size(844, 390),
+        Size(932, 430),
+        Size(640, 500),
+        Size(1000, 560),
+      ]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()}: shelf, '
+            'no dots, no wash', (tester) async {
+          await pumpAt(tester, size);
+          expect(find.byKey(washKey), findsNothing);
+          expect(find.byType(Wrap), findsNothing);
+          expect(dots, findsNothing);
+          // Flat shelf: the neighbour is not scaled down, captions sit below.
+          expect(
+            tester.getSize(covers().at(1)),
+            tester.getSize(covers().first),
+          );
+          final info = find.byKey(const ValueKey<String>('home-showcase-info'));
+          expect(
+            tester.getRect(info).top,
+            greaterThan(tester.getRect(covers().first).bottom),
+          );
+          expect(
+            find.descendant(of: carousel, matching: find.byType(IconButton)),
+            findsWidgets,
+          );
+        });
+      }
+
+      for (final size in const <Size>[
+        Size(390, 844),
+        Size(844, 390),
+        Size(932, 430),
+        Size(640, 500),
+        Size(1000, 560),
+      ]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()}: the first '
+            'card lines up with the title', (tester) async {
+          await pumpAt(tester, size);
+          expect(
+            tester.getTopLeft(covers().first).dx,
+            tester.getTopLeft(find.text('You Might Like')).dx,
+          );
+        });
+      }
+
+      testWidgets('932x430 with 59 dp side insets: no overflow, card stays '
+          'on the title and clear of the right inset', (tester) async {
+        final padding = FakeViewPadding(left: 59, right: 59);
+        tester.view.padding = padding;
+        tester.view.viewPadding = padding;
+        addTearDown(() {
+          tester.view.resetPadding();
+          tester.view.resetViewPadding();
+        });
+        await pumpAt(tester, const Size(932, 430));
+        expect(
+          tester.getTopLeft(covers().first).dx,
+          tester.getTopLeft(find.text('You Might Like')).dx,
+        );
+        // The rail owns the left inset; no card is drawn under the right one.
+        expect(
+          tester.getRect(covers().first).right,
+          lessThanOrEqualTo(932 - 59),
+        );
+      });
+
+      testWidgets('a real tablet (1280x800) keeps the coverflow', (
+        tester,
+      ) async {
+        await pumpAt(tester, const Size(1280, 800));
+        expect(find.byKey(washKey), findsOneWidget);
+      });
+    });
+
     testWidgets('toggling Flat keeps the desktop pager on its page', (
       tester,
     ) async {
@@ -4053,12 +4232,6 @@ void main() {
         expectCoversTitleAndPage(tester, size);
       });
 
-      testWidgets('short landscape: past the rail-side inset', (tester) async {
-        const size = Size(844, 390);
-        await pumpAt(tester, size, nativeTouch: true);
-        expectCoversTitleAndPage(tester, size);
-      });
-
       // A page edge beside a bare system inset fades into the page colour; an
       // edge beside a different surface (sidebar, rail, card) stays hard.
       const fadeLeft = ValueKey<String>('home-showcase-fade-left');
@@ -4077,33 +4250,6 @@ void main() {
           tester.view.resetViewPadding();
         });
       }
-
-      testWidgets('compact landscape: fades towards the right notch band', (
-        tester,
-      ) async {
-        const size = Size(932, 430);
-        setSideInsets(tester, left: 59, right: 59);
-        await pumpAt(tester, size, nativeTouch: true);
-        // The rail is on the left, so only the right edge borders the band.
-        expect(find.byKey(fadeLeft), findsNothing);
-        final fade = tester.getRect(find.byKey(fadeRight));
-        expect(fade.width, closeTo(40, 0.01));
-        expect(fade.right, greaterThanOrEqualTo(size.width));
-        final gradient =
-            (tester
-                            .widget<DecoratedBox>(
-                              find.descendant(
-                                of: find.byKey(fadeRight),
-                                matching: find.byType(DecoratedBox),
-                              ),
-                            )
-                            .decoration
-                        as BoxDecoration)
-                    .gradient!
-                as LinearGradient;
-        expect(gradient.colors.first.a, 0);
-        expect(gradient.colors.last.a, 1);
-      });
 
       testWidgets('no inset: no side fade', (tester) async {
         await pumpAt(tester, const Size(932, 430), nativeTouch: true);
@@ -6143,6 +6289,7 @@ void main() {
       Duration lastPlayedAgo = const Duration(hours: 3),
       TextDirection? direction,
       NavisShapeData? shape,
+      Widget Function(BuildContext, Widget)? wrapHome,
     }) async {
       setAdaptiveTestViewport(tester, size);
       await _pumpHomeWithAppSettings(
@@ -6150,10 +6297,12 @@ void main() {
         database: database,
         lastPlayedAgo: lastPlayedAgo,
         shape: shape,
-        wrapHome: direction == null
-            ? null
-            : (context, home) =>
-                  Directionality(textDirection: direction, child: home),
+        wrapHome:
+            wrapHome ??
+            (direction == null
+                ? null
+                : (context, home) =>
+                      Directionality(textDirection: direction, child: home)),
         appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
           homeSectionOrder: order,
           homeSectionsHidden: _hiddenExcept(order),
@@ -6335,7 +6484,16 @@ void main() {
     testWidgets('Quick Picks tiles are 164 x 56 with flush art', (
       tester,
     ) async {
-      await pump(tester, played: albums(9), order: const <String>[qp]);
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        // Ahem makes 'Downloaded' widen every tile; see
+        // quick_picks_word_fit_test.dart for the real-font widths.
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
+      );
 
       final tile = tester.getSize(pick('album', 'a2'));
       expect(tile, const Size(164, 56));
@@ -6354,8 +6512,9 @@ void main() {
     // and the chip's own clip draws the outer corners.
     group('Quick Picks art is flush with the chip', () {
       const kinds = <(String, String)>[
-        ('album', 'a4'),
+        ('album', 'a3'),
         ('liked', 'songs'),
+        ('downloaded', 'downloaded'),
         ('playlist', 'p1'),
         ('playlist', 'p2'),
         ('playlist', 'p3'),
@@ -6523,6 +6682,9 @@ void main() {
         tester,
         played: albums(4),
         order: const <String>[qp],
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
         size: const Size(412, 915),
       );
       expect(tester.takeException(), isNull);
@@ -6545,6 +6707,11 @@ void main() {
         tester,
         played: albums(9),
         order: const <String>[qp],
+        // Ahem makes 'Downloaded' widen every tile; see
+        // quick_picks_word_fit_test.dart for the real-font widths.
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
         size: const Size(412, 915),
       );
       expect(tester.getSize(pick('album', 'a1')).width, 164);
@@ -6566,7 +6733,8 @@ void main() {
     });
 
     // Test font is Ahem (every glyph 14 px wide): 'Blue Sky' is two lines in
-    // the 88 px title column, a longer word would break mid-word.
+    // the 88 px title column. A word never breaks: it scales down to 85%,
+    // then ellipsizes on one line.
     group('Quick Picks titles use two lines', () {
       Future<void> pumpNamed(
         WidgetTester tester,
@@ -6580,6 +6748,11 @@ void main() {
             for (var i = 2; i <= 9; i++) album('a$i'),
           ],
           order: const <String>[qp],
+          // Ahem makes 'Downloaded' widen every tile; see
+          // quick_picks_word_fit_test.dart for the real-font widths.
+          settings: const AppSettingsModel.defaults().copyWith(
+            libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+          ),
           size: const Size(320, 844),
           textScaler: TextScaler.linear(scale),
         );
@@ -6624,7 +6797,32 @@ void main() {
         });
       }
 
-      testWidgets('a 60-char single word ellipsizes after two lines at 2.0', (
+      testWidgets('a single word a little too wide scales down on one line', (
+        tester,
+      ) async {
+        await pumpNamed(tester, 'Abcdefg');
+
+        final title = tester.renderObject<RenderParagraph>(titleOf('Abcdefg'));
+        expect(title.didExceedMaxLines, isFalse);
+        expect(title.size.height, lessThan(30));
+        expect(tester.getRect(titleOf('Abcdefg')).width, closeTo(88, 0.5));
+      });
+
+      testWidgets('a word too wide at 85% ellipsizes without breaking', (
+        tester,
+      ) async {
+        await pumpNamed(tester, 'Abcdefghij');
+
+        expect(tester.widget<Text>(titleOf('Abcdefghij')).maxLines, 1);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(titleOf('Abcdefghij'))
+              .didExceedMaxLines,
+          isTrue,
+        );
+      });
+
+      testWidgets('a 60-char single word ellipsizes on one line at 2.0', (
         tester,
       ) async {
         final long = 'W' * 60;
@@ -6887,12 +7085,66 @@ void main() {
     testWidgets('Quick Picks with fewer than four tiles hides whole', (
       tester,
     ) async {
-      // Three albums after the Jump Back In one is removed.
-      await pump(tester, played: albums(4));
+      // Three albums after the Jump Back In one is removed (Downloaded, off
+      // here, would make the fourth).
+      await pump(
+        tester,
+        played: albums(4),
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
+      );
 
       expect(find.byKey(const ValueKey<String>('home-gap-$qp')), findsNothing);
       expect(anyPick(), findsNothing);
       expect(find.text('Quick Picks'), findsNothing);
+    });
+
+    testWidgets('Quick Picks offers Downloaded and it opens that page', (
+      tester,
+    ) async {
+      final router = _RecordingRouter();
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        size: const Size(1400, 1000),
+        wrapHome: (context, home) =>
+            InheritedGoRouter(goRouter: router, child: home),
+      );
+
+      expect(pick('downloaded', 'downloaded'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: pick('downloaded', 'downloaded'),
+          matching: find.text('Downloaded'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(pick('downloaded', 'downloaded'));
+      await tester.pumpAndSettle();
+
+      expect(router.went, <String>[
+        AppRoutes.librarySection(LibrarySection.downloaded.name),
+      ]);
+    });
+
+    testWidgets('Quick Picks leaves out Downloaded while its page is off', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        settings: const AppSettingsModel.defaults().copyWith(
+          libraryPageOrder: const <String>[hiddenDownloadedPageMarker],
+        ),
+        size: const Size(1400, 1000),
+      );
+
+      expect(pick('downloaded', 'downloaded'), findsNothing);
+      expect(anyPick(), findsNWidgets(8));
     });
 
     testWidgets(
@@ -8590,6 +8842,10 @@ void main() {
 /// Records the locations Home pushes; nothing else of the router is used.
 class _RecordingRouter implements GoRouter {
   final pushed = <String>[];
+  final went = <String>[];
+
+  @override
+  void go(String location, {Object? extra}) => went.add(location);
 
   @override
   Future<T?> push<T extends Object?>(String location, {Object? extra}) {

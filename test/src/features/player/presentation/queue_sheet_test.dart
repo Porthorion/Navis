@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kLongPressTimeout;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
@@ -175,6 +176,11 @@ Future<_QueueSpyController> _pumpQueueSheet(
   return queueSpy;
 }
 
+/// Every reorder start listener, the touch grip's delayed subclass included.
+final Finder _reorderListeners = find.byWidgetPredicate(
+  (widget) => widget is ReorderableDragStartListener,
+);
+
 void main() {
   for (final (oldIndex, itemIndex, insertionIndex) in [
     (0, 2, 3),
@@ -315,7 +321,7 @@ void main() {
     expect(find.text('Track song-1'), findsOneWidget);
     expect(find.text('Track song-2'), findsOneWidget);
     expect(find.text('Track song-3'), findsOneWidget);
-    expect(find.byType(ReorderableDragStartListener), findsNothing);
+    expect(_reorderListeners, findsNothing);
 
     await tester.tap(find.text('Track song-2'));
     await tester.drag(find.text('Track song-3'), const Offset(-300, 0));
@@ -1382,41 +1388,6 @@ void main() {
         expect(h.queue.first, 'f');
       }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-      // Sheet: the F2 list's grips (queue_up_next_list_test).
-      if (screen)
-        testWidgets('phone $surface: a long-press drag still reorders', (
-          tester,
-        ) async {
-          final h = await _pumpRemovable(
-            tester,
-            ids: const ['a', 'b', 'c', 'd', 'e', 'f'],
-            playing: 'f',
-            gateReorder: true,
-            screen: screen,
-          );
-          h.reorderGate.complete();
-          final start = tester.getCenter(find.text('Track f'));
-          final gesture = await tester.startGesture(start);
-          await tester.pump(const Duration(milliseconds: 700));
-          final dy = tester.getTopLeft(find.text('Track a')).dy - 20 - start.dy;
-          for (var i = 1; i <= 10; i++) {
-            await gesture.moveTo(start + Offset(0, dy * i / 10));
-            await tester.pump(const Duration(milliseconds: 16));
-          }
-          await gesture.up();
-          await tester.pumpAndSettle();
-          expect(h.queue.first, 'f');
-        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-    }
-  });
-
-  group('reorder drag handles', () {
-    for (final screen in [false, true]) {
-      final surface = screen ? 'screen' : 'sheet';
-      // The row's own handle: drag_indicator in the compact sheet row,
-      // drag_handle in the screen row. Flutter's default one is drag_handle.
-      final own = screen ? Icons.drag_handle : Icons.drag_indicator_rounded;
-
       testWidgets('desktop $surface rows show exactly one drag handle', (
         tester,
       ) async {
@@ -1426,17 +1397,79 @@ void main() {
         expect(find.byType(ReorderableDragStartListener), findsNWidgets(3));
       }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-      // Sheet: the F2 list's grips (queue_up_next_list_test).
-      if (screen)
-        testWidgets('phone $surface rows still drag by long press', (
-          tester,
-        ) async {
-          await _pumpRemovable(tester, screen: screen);
-          expect(
-            find.byType(ReorderableDelayedDragStartListener),
-            findsNWidgets(3),
+      for (final textScale in <double>[1, 1.5]) {
+        testWidgets('phone $surface: an unknown track row moves by its grip, '
+            'which fits the row (text $textScale)', (tester) async {
+          final h = await _pumpRemovable(
+            tester,
+            screen: screen,
+            gateReorder: true,
+            unknown: 'b',
+            textScale: textScale,
           );
+          h.reorderGate.complete();
+          final tile = find.widgetWithText(ListTile, 'Unknown track');
+          final grip = find.descendant(of: tile, matching: find.byIcon(own));
+          final slot = tester.getRect(tile);
+          final target = tester.getRect(
+            find.ancestor(of: grip, matching: find.byType(MetaData)).first,
+          );
+          expect(target.height, 48);
+          expect(target.top, greaterThanOrEqualTo(slot.top));
+          expect(target.bottom, lessThanOrEqualTo(slot.bottom));
+          await _holdDrag(tester, grip, Offset(0, slot.height * 1.5));
+          await tester.pumpAndSettle();
+          expect(h.queue, ['a', 'c', 'b']);
         }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+      }
+
+      testWidgets('desktop $surface: an unknown track row has no grip', (
+        tester,
+      ) async {
+        await _pumpRemovable(
+          tester,
+          desktop: true,
+          screen: screen,
+          unknown: 'b',
+        );
+        expect(find.byIcon(own), findsNWidgets(2));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+      // Sheet: the F2 list's grips (queue_up_next_list_test).
+      if (screen) {
+        testWidgets('phone $surface rows reorder from the grip only, after a '
+            'hold', (tester) async {
+          final h = await _pumpRemovable(
+            tester,
+            screen: screen,
+            gateReorder: true,
+          );
+          h.reorderGate.complete();
+          final row = find.byType(MarqueeText).first;
+          final hold = await tester.startGesture(tester.getCenter(row));
+          await tester.pump(kLongPressTimeout * 2);
+          await hold.moveBy(const Offset(0, 100));
+          await tester.pump();
+          await hold.up();
+          await tester.pumpAndSettle();
+          expect(h.queue, ['a', 'b', 'c']);
+
+          final grip = find.byIcon(own).first;
+          await tester.fling(grip, const Offset(0, 150), 1000);
+          await tester.pumpAndSettle();
+          expect(h.queue, ['a', 'b', 'c']);
+          expect(
+            tester.getSize(
+              find.ancestor(of: grip, matching: find.byType(SizedBox)).first,
+            ),
+            const Size(48, 48),
+          );
+
+          await _holdDrag(tester, grip, const Offset(0, 100));
+          await tester.pumpAndSettle();
+          expect(h.queue.first, 'b');
+        }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+      }
     }
   });
 }
@@ -1470,6 +1503,17 @@ class _Removable {
 
 /// A real [QueueController] over a handler that really drops the id from the
 /// published queue, so the rows behave as in the app.
+/// A touch grip drag: a short hold, then the move.
+Future<void> _holdDrag(WidgetTester tester, Finder grip, Offset by) async {
+  final gesture = await tester.startGesture(tester.getCenter(grip));
+  await tester.pump(const Duration(milliseconds: 200));
+  for (var i = 0; i < 10; i++) {
+    await gesture.moveBy(by / 10);
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+  await gesture.up();
+}
+
 Future<_Removable> _pumpRemovable(
   WidgetTester tester, {
   List<String> ids = const ['a', 'b', 'c'],
@@ -1484,6 +1528,7 @@ Future<_Removable> _pumpRemovable(
   bool pendingLogicalQueue = false,
   String? playing,
   bool gateReorder = false,
+  String? unknown,
   double textScale = 1,
   double width = 390,
   ValueChanged<bool>? onLock,
@@ -1567,7 +1612,8 @@ Future<_Removable> _pumpRemovable(
         const AsyncData(AppSettingsModel.defaults()),
       ),
       songByIdProvider.overrideWith(
-        (ref, id) => Stream.value(_song(id, 'Track $id')),
+        (ref, id) =>
+            Stream.value(id == unknown ? null : _song(id, 'Track $id')),
       ),
     ],
   );

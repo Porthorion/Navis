@@ -1,6 +1,8 @@
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsRole;
 import 'package:flutter/services.dart'
@@ -12,6 +14,7 @@ import 'package:navis/src/common_widgets/new_feature_tag.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
+import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
@@ -80,7 +83,10 @@ void main() {
   setUp(() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     seenOptions.clear();
+    // Phone wording unless a test opts into the desktop runtime.
+    debugDesktopRuntimeOverride = false;
   });
+  tearDown(() => debugDesktopRuntimeOverride = null);
 
   // Two-pane Settings with room hands the page a preview column.
   Widget screen(
@@ -125,8 +131,16 @@ void main() {
     bool settle = true,
     NowPlayingBackground? nowPlayingBackground,
     String? miniPlayerStyle,
+    String? navBarStyle,
+    bool? navHideOnScroll,
+    String? playerSeparation,
+    String? floatingNavLabels,
+    String? waveformSeekBar,
+    String? waveformStyle,
+    bool performanceActive = false,
     String? nowPlayingLayout,
     String? lyricsModeStyle,
+    bool nowPlayingFullCover = false,
     bool flatSurfaces = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool albumArtShade = false,
@@ -154,8 +168,15 @@ void main() {
       // Pre-1.6 look unless a test asks otherwise (TI1-a).
       nowPlayingBackground: nowPlayingBackground ?? NowPlayingBackground.tinted,
       miniPlayerStyle: miniPlayerStyle,
+      navBarStyle: navBarStyle,
+      navHideOnScroll: navHideOnScroll,
+      playerSeparation: playerSeparation,
+      floatingNavLabels: floatingNavLabels,
+      waveformSeekBar: waveformSeekBar,
+      waveformStyle: waveformStyle,
       nowPlayingLayout: nowPlayingLayout ?? 'classic',
       lyricsModeStyle: lyricsModeStyle,
+      nowPlayingFullCover: nowPlayingFullCover,
       flatSurfaces: flatSurfaces,
       flatAreas: flatAreas,
       albumArtShade: albumArtShade,
@@ -171,7 +192,7 @@ void main() {
       autoLightLookId: autoLightLookId,
       autoDarkLookId: autoDarkLookId,
     );
-    // No Look status bar under the page unless the test saved Looks itself.
+    // No Look pill over the page unless the test saved Looks itself.
     final settings = looks.isEmpty && !noSavedLooks
         ? withMatchingAppearanceLook(base)
         : base;
@@ -181,6 +202,8 @@ void main() {
         overrides: <Override>[
           appSettingsProvider.overrideWithValue(AsyncData(settings)),
           if (now != null) nowProvider.overrideWithValue(now),
+          if (performanceActive)
+            performanceModeActiveProvider.overrideWithValue(true),
           // Schedule timing has provider coverage; this UI harness has no app
           // container lifecycle to own the production boundary timer.
           effectiveColorStyleProvider.overrideWithValue(
@@ -586,7 +609,7 @@ void main() {
     final small = find.widgetWithText(ChoiceChip, 'Small');
     await tester.scrollUntilVisible(
       small,
-      200,
+      400,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
@@ -1116,11 +1139,11 @@ void main() {
       });
     }
 
-    testWidgets('Layout (four) and Shape (five) keep dashes at 320 dp', (
+    testWidgets('Layout and Shape (five each) keep dashes at 320 dp', (
       tester,
     ) async {
       for (final (page, count) in <(AppearancePage, int)>[
-        (AppearancePage.layout, 4),
+        (AppearancePage.layout, 5),
         (AppearancePage.shape, 5),
       ]) {
         setAdaptiveTestViewport(tester, const Size(320, 640));
@@ -2443,6 +2466,41 @@ void main() {
       });
     });
   });
+  group('desktop wording on the Layout page (#1397)', () {
+    const note = 'Applies to Now Playing in a wide window.';
+    for (final desktop in [true, false]) {
+      testWidgets('${desktop ? 'desktop' : 'phone'}: notes and Mini Player '
+          'Shape name', (tester) async {
+        debugDesktopRuntimeOverride = desktop;
+        addTearDown(() => debugDesktopRuntimeOverride = null);
+        final size = desktop ? const Size(1280, 4000) : const Size(390, 4000);
+        setAdaptiveTestViewport(tester, size);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: desktop,
+            viewportSize: size,
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        // One note on Now Playing Layout, one on Lyrics Style (desktop only).
+        expect(
+          find.textContaining(note, findRichText: true),
+          desktop ? findsNWidgets(2) : findsNothing,
+        );
+        expect(
+          find.text('Mini Player Shape'),
+          desktop ? findsWidgets : findsNothing,
+        );
+        expect(
+          find.text('Floating Shape'),
+          desktop ? findsNothing : findsWidgets,
+        );
+      });
+    }
+  });
+
   group('Now Playing Layout row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(
@@ -2451,7 +2509,7 @@ void main() {
 
     Finder tile(String v) =>
         find.byKey(ValueKey<String>('nowPlayingLayout-$v'));
-    const order = ['classic', 'coverFirst', 'upNext', 'justTheMusic'];
+    const order = ['classic', 'coverFirst', 'upNext'];
 
     Future<void> tapAndRead(
       WidgetTester tester,
@@ -2476,7 +2534,7 @@ void main() {
       expect(stored!.nowPlayingLayout, expected);
     }
 
-    testWidgets('a phone shows three radio tiles, Classic selected', (
+    testWidgets('a phone shows two radio tiles, Classic selected', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
@@ -2492,7 +2550,7 @@ void main() {
             .widgetList<RadioListTile<String>>(tiles)
             .map((t) => t.value)
             .toList(),
-        ['classic', 'coverFirst', 'justTheMusic'],
+        ['classic', 'coverFirst'],
       );
       expect(tester.widget<RadioGroup<String>>(selector).groupValue, 'classic');
     });
@@ -2501,7 +2559,7 @@ void main() {
       ('a tablet', const Size(834, 1800)),
       ('the desktop', const Size(1400, 1800)),
     ]) {
-      testWidgets('$name shows four radio tiles in order', (tester) async {
+      testWidgets('$name shows three radio tiles in order', (tester) async {
         setAdaptiveTestViewport(tester, size);
         await pumpAppearance(tester, page: AppearancePage.layout);
         final tiles = find.descendant(
@@ -2518,16 +2576,12 @@ void main() {
       });
     }
 
-    testWidgets('tapping Cover First writes coverFirst', (tester) async {
+    testWidgets('tapping Modern writes coverFirst', (tester) async {
       await tapAndRead(tester, 'coverFirst', 'coverFirst');
     });
 
-    testWidgets("tapping Cover with What's Next writes upNext", (tester) async {
+    testWidgets("tapping Up Next writes upNext", (tester) async {
       await tapAndRead(tester, 'upNext', 'upNext', size: const Size(834, 1800));
-    });
-
-    testWidgets('tapping Just the Music writes justTheMusic', (tester) async {
-      await tapAndRead(tester, 'justTheMusic', 'justTheMusic');
     });
 
     testWidgets('a stored upNext is selected, its sub is on its own tile', (
@@ -2550,7 +2604,7 @@ void main() {
       );
     });
 
-    testWidgets('a stored upNext on a phone shows Cover First selected', (
+    testWidgets('a stored upNext on a phone shows Modern selected', (
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
@@ -2566,7 +2620,7 @@ void main() {
       );
     });
 
-    testWidgets('a stored upNext on a 744x1133 tablet shows Cover First '
+    testWidgets('a stored upNext on a 744x1133 tablet shows Modern '
         'selected (the screen renders the phone body there)', (tester) async {
       setAdaptiveTestViewport(tester, const Size(744, 1133));
       await pumpAppearance(
@@ -2581,39 +2635,20 @@ void main() {
       );
     });
 
-    testWidgets('a stored justTheMusic is selected and its sub names what '
-        'moved', (tester) async {
+    testWidgets('a stored justTheMusic (retired) shows Modern selected', (
+      tester,
+    ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
         nowPlayingLayout: 'justTheMusic',
       );
-      expect(selector, findsOneWidget);
+      expect(tile('justTheMusic'), findsNothing);
       expect(
         tester.widget<RadioGroup<String>>(selector).groupValue,
-        'justTheMusic',
+        'coverFirst',
       );
-      final sub = find.descendant(
-        of: tile('justTheMusic'),
-        matching: find.textContaining('hold the title for track info'),
-      );
-      expect(sub, findsOneWidget);
-      for (final word in const [
-        'Equalizer',
-        'Instant Mix',
-        'Repeat',
-        'Speed',
-      ]) {
-        expect(
-          find.descendant(
-            of: tile('justTheMusic'),
-            matching: find.textContaining(word),
-          ),
-          findsOneWidget,
-          reason: word,
-        );
-      }
     });
 
     for (final scale in <double>[1.3, 2.0]) {
@@ -2635,8 +2670,7 @@ void main() {
         expect(tester.takeException(), isNull);
         final titles = <String>[
           l10n.appearanceNowPlayingLayoutClassic,
-          l10n.appearanceNowPlayingLayoutCoverFirst,
-          l10n.appearanceNowPlayingLayoutJustTheMusic,
+          l10n.appearanceNowPlayingLayoutModern,
         ];
         // A phone has no Cover with What's Next (QU1).
         for (final (i, v) in order.where((v) => v != 'upNext').indexed) {
@@ -2662,6 +2696,7 @@ void main() {
     testWidgets(
       'desktop Layout shows the Now Playing Layout row with desktop subs',
       (tester) async {
+        debugDesktopRuntimeOverride = true;
         setAdaptiveTestViewport(tester, const Size(1280, 1400));
         await pumpAppearance(
           tester,
@@ -2736,6 +2771,77 @@ void main() {
     });
   });
 
+  group('Full Cover rows (#1380)', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final fullCover = find.byKey(
+      const ValueKey<String>('nowPlayingFullCoverSwitch'),
+    );
+    final effect = find.byKey(
+      const ValueKey<String>('nowPlayingCardEffectSelector'),
+    );
+    final pushDown = find.byKey(
+      const ValueKey<String>('nowPlayingPushStatusBarSwitch'),
+    );
+
+    testWidgets('only the Modern layout shows them', (tester) async {
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(fullCover, findsNothing);
+      expect(effect, findsNothing);
+      expect(pushDown, findsNothing);
+    });
+
+    testWidgets('Full Cover and Push Status Bar Down write their own '
+        'settings; Card Effect waits for Full Cover', (tester) async {
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'coverFirst',
+      );
+      expect(find.text(l10n.appearanceNowPlayingFullCoverLabel), findsOne);
+      expect(find.text(l10n.appearanceNowPlayingPushStatusBarLabel), findsOne);
+      expect(effect, findsNothing);
+      for (final toggle in [fullCover, pushDown]) {
+        await tester.tap(toggle);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingFullCover, isTrue);
+      expect(stored.nowPlayingPushStatusBar, isTrue);
+      expect(stored.nowPlayingCardEffect, 'shadow');
+    });
+
+    testWidgets('with Full Cover on, Card Effect offers Shadow and Glow', (
+      tester,
+    ) async {
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'coverFirst',
+        nowPlayingFullCover: true,
+      );
+      final button = tester.widget<SegmentedButton<String>>(effect);
+      expect(button.segments.map((s) => s.value), ['shadow', 'glow']);
+      expect(button.selected, {'shadow'});
+      await tester.tap(
+        find.descendant(
+          of: effect,
+          matching: find.text(l10n.appearanceNowPlayingCardEffectGlow),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingCardEffect, 'glow');
+    });
+  });
+
   group('Lyrics Style row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(
@@ -2745,6 +2851,7 @@ void main() {
     testWidgets('desktop shows two segments under Now Playing Layout', (
       tester,
     ) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -2852,6 +2959,336 @@ void main() {
     });
   });
 
+  group('Waveform group', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final modeSelector = find.byKey(
+      const ValueKey<String>('waveformSeekBarSelector'),
+    );
+    final styleSelector = find.byKey(
+      const ValueKey<String>('waveformStyleSelector'),
+    );
+    final handleSwitch = find.byKey(
+      const ValueKey<String>('waveformShowHandleSwitch'),
+    );
+
+    Future<dynamic> stored(WidgetTester tester, ProviderContainer c) async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      return tester.runAsync(
+        c.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+    }
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester, {
+      String? mode,
+      bool performanceActive = false,
+    }) {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      return pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        waveformSeekBar: mode,
+        performanceActive: performanceActive,
+      );
+    }
+
+    testWidgets('defaults: On, Bars, handle off', (tester) async {
+      await pump(tester);
+      expect(tester.widget<SegmentedButton<String>>(modeSelector).selected, {
+        'always',
+      });
+      expect(tester.widget<SegmentedButton<String>>(styleSelector).selected, {
+        'bars',
+      });
+      bool on(Finder f) => tester
+          .widget<Switch>(find.descendant(of: f, matching: find.byType(Switch)))
+          .value;
+      expect(on(handleSwitch), isFalse);
+    });
+
+    testWidgets('Off writes off without a dialog', (tester) async {
+      final c = await pump(tester);
+      await tester.tap(
+        find.descendant(
+          of: modeSelector,
+          matching: find.text(l10n.appearanceWaveformModeOff),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect((await stored(tester, c))!.waveformSeekBar, 'off');
+    });
+
+    testWidgets('On writes always without a dialog', (tester) async {
+      final c = await pump(tester, mode: 'off');
+      await tester.tap(
+        find.descendant(
+          of: modeSelector,
+          matching: find.text(l10n.appearanceWaveformModeOn),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect((await stored(tester, c))!.waveformSeekBar, 'always');
+    });
+
+    testWidgets('Off hides the style and handle rows', (tester) async {
+      await pump(tester, mode: 'off');
+      expect(modeSelector, findsOneWidget);
+      expect(styleSelector, findsNothing);
+      expect(handleSwitch, findsNothing);
+    });
+
+    testWidgets('iOS has the waveform rows', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        await pump(tester);
+        expect(modeSelector, findsOneWidget);
+        expect(styleSelector, findsOneWidget);
+        expect(handleSwitch, findsOneWidget);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('Mirrored writes the style', (tester) async {
+      final c = await pump(tester);
+      await tester.tap(
+        find.descendant(
+          of: styleSelector,
+          matching: find.text(l10n.appearanceWaveformStyleMirrored),
+        ),
+      );
+      await tester.pump();
+      expect((await stored(tester, c))!.waveformStyle, 'mirrored');
+    });
+
+    testWidgets('the handle switch writes', (tester) async {
+      final c = await pump(tester);
+      await tester.tap(handleSwitch);
+      await tester.pump();
+      expect((await stored(tester, c))!.waveformShowHandle, isTrue);
+    });
+
+    testWidgets('Performance Mode says so and keeps the stored choice', (
+      tester,
+    ) async {
+      final c = await pump(tester, mode: 'always', performanceActive: true);
+      expect(
+        find.text(l10n.appearanceDynamicAlbumColorPerformanceSub),
+        findsOneWidget,
+      );
+      expect((await stored(tester, c))!.waveformSeekBar, isNot('off'));
+      expect(tester.widget<SegmentedButton<String>>(modeSelector).selected, {
+        'always',
+      });
+    });
+  });
+
+  group('Navigation group', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final selector = find.byKey(const ValueKey<String>('navBarStyleSelector'));
+    final hideSwitch = find.byKey(
+      const ValueKey<String>('navHideOnScrollSwitch'),
+    );
+    final separation = find.byKey(
+      const ValueKey<String>('playerSeparationSelector'),
+    );
+    final navLabels = find.byKey(
+      const ValueKey<String>('floatingNavLabelsSelector'),
+    );
+
+    Future<dynamic> stored(WidgetTester tester, ProviderContainer c) async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      return tester.runAsync(
+        c.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+    }
+
+    testWidgets('phone: two segments, Floating selected, '
+        'description under the label', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(find.text(l10n.appearanceNavBarStyleLabel), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(selector);
+      expect(button.segments.map((s) => s.value), ['floating', 'docked']);
+      expect(button.selected, {'floating'});
+      expect(
+        find.textContaining(l10n.appearanceNavBarStyleFloatingSub),
+        findsOneWidget,
+      );
+      expect(hideSwitch, findsOneWidget);
+      expect(
+        tester
+            .widget<Switch>(
+              find.descendant(of: hideSwitch, matching: find.byType(Switch)),
+            )
+            .value,
+        isFalse,
+      );
+    });
+
+    testWidgets('the description follows the stored style', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        navBarStyle: 'docked',
+      );
+      expect(
+        find.textContaining(l10n.appearanceNavBarStyleDockedSub),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('tapping Docked writes docked', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2400));
+      final c = await pumpAppearance(tester, page: AppearancePage.layout);
+      await tester.tap(
+        find.descendant(of: selector, matching: find.text('Docked')),
+      );
+      await tester.pump();
+      expect((await stored(tester, c))!.navBarStyle, 'docked');
+    });
+
+    testWidgets('the Hide on Scroll switch writes', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2400));
+      final c = await pumpAppearance(tester, page: AppearancePage.layout);
+      await tester.tap(hideSwitch);
+      await tester.pump();
+      expect((await stored(tester, c))!.navHideOnScroll, isTrue);
+    });
+
+    for (final (name, size) in <(String, Size)>[
+      ('tablet portrait', Size(800, 1280)),
+      ('tablet landscape', Size(1194, 834)),
+      ('desktop', Size(1280, 800)),
+      ('compact wide', Size(844, 390)),
+    ]) {
+      testWidgets('$name: the rows are absent', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: name == 'desktop',
+            viewportSize: size,
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        expect(selector, findsNothing);
+        expect(hideSwitch, findsNothing);
+        expect(separation, findsNothing);
+        expect(navLabels, findsNothing);
+        expect(
+          find.text(l10n.appearanceNavBarStyleLabel, skipOffstage: false),
+          findsNothing,
+        );
+      });
+    }
+
+    testWidgets(
+      'phone, Floating nav and mini player: Player Separation is Divider, '
+      'Plate, None with None selected',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(tester, page: AppearancePage.layout);
+        expect(find.text(l10n.appearancePlayerSeparationLabel), findsOneWidget);
+        final button = tester.widget<SegmentedButton<String>>(separation);
+        expect(button.segments.map((s) => s.value), [
+          'divider',
+          'plate',
+          'none',
+        ]);
+        expect(button.selected, {'none'});
+      },
+    );
+
+    for (final (name, nav, mini) in <(String, String, String)>[
+      ('Docked nav', 'docked', 'floating'),
+    ]) {
+      testWidgets('$name: Player Separation is absent', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          navBarStyle: nav,
+          miniPlayerStyle: mini,
+        );
+        expect(selector, findsOneWidget);
+        expect(separation, findsNothing);
+      });
+    }
+
+    testWidgets('Compact mini player + Floating nav: Player Separation shows', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        navBarStyle: 'floating',
+        miniPlayerStyle: 'compact',
+      );
+      expect(separation, findsOneWidget);
+    });
+
+    for (final nav in <String>['floating', 'docked']) {
+      testWidgets('$nav: Nav Bar Labels is Icon Only, Labels, Classic with '
+          'Labels selected', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          navBarStyle: nav,
+          miniPlayerStyle: 'compact',
+        );
+        expect(
+          find.text(l10n.appearanceFloatingNavLabelsLabel),
+          findsOneWidget,
+        );
+        final button = tester.widget<SegmentedButton<String>>(navLabels);
+        expect(button.segments.map((s) => s.value), [
+          'icons',
+          'labels',
+          'classic',
+        ]);
+        expect(button.selected, {'labels'});
+      });
+    }
+
+    for (final (label, key) in <(String, String)>[
+      ('Icon Only', 'icons'),
+      ('Classic', 'classic'),
+    ]) {
+      testWidgets('tapping $label writes $key', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        final c = await pumpAppearance(tester, page: AppearancePage.layout);
+        await tester.tap(
+          find.descendant(of: navLabels, matching: find.text(label)),
+        );
+        await tester.pump();
+        expect((await stored(tester, c))!.floatingNavLabels, key);
+      });
+    }
+
+    testWidgets('tapping Plate writes plate', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 2800));
+      final c = await pumpAppearance(tester, page: AppearancePage.layout);
+      await tester.tap(
+        find.descendant(of: separation, matching: find.text('Plate')),
+      );
+      await tester.pump();
+      expect((await stored(tester, c))!.playerSeparation, 'plate');
+    });
+  });
+
   group('Mini Player Style row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(
@@ -2876,100 +3313,106 @@ void main() {
       return row!.miniPlayerStyle;
     }
 
-    testWidgets('phone Layout shows two segments and the Compact switch', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
-      await pumpAppearance(tester, page: AppearancePage.layout);
-      expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
-      final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments.map((s) => s.value), ['floating', 'docked']);
-      expect(button.selected, {'floating'});
-      expect(
-        find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
-        findsOneWidget,
-      );
-      expect(tester.widget<SwitchListTile>(compactSwitch).value, isFalse);
-      expect(find.text(l10n.appearanceMiniPlayerStyleCompact), findsOneWidget);
-      expect(
-        find.text(l10n.appearanceMiniPlayerStyleCompactSub),
-        findsOneWidget,
-      );
-      expect(
-        l10n.appearanceMiniPlayerStyleCompactSub,
-        'A slimmer player: cover, title and play.',
-      );
-    });
+    testWidgets(
+      'phone Layout shows three segments, Floating, Compact and Docked',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(tester, page: AppearancePage.layout);
+        expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
+        final button = tester.widget<SegmentedButton<String>>(selector);
+        expect(button.segments.map((s) => s.value), [
+          'floating',
+          'compact',
+          'docked',
+        ]);
+        expect(button.selected, {'floating'});
+        expect(
+          find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
+          findsOneWidget,
+        );
+        expect(compactSwitch, findsNothing);
+      },
+    );
 
-    testWidgets('a stored compact reads as Floating plus the switch on', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
-      await pumpAppearance(
+    for (final (nav, allowed) in <(String, bool)>[
+      ('floating', false),
+      ('docked', true),
+    ]) {
+      testWidgets('phone, $nav bar: stored Docked, enabled is $allowed', (
         tester,
-        page: AppearancePage.layout,
-        miniPlayerStyle: 'compact',
-      );
-      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
-        'floating',
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          miniPlayerStyle: 'docked',
+          navBarStyle: nav,
+        );
+        final button = tester.widget<SegmentedButton<String>>(selector);
+        expect(
+          button.segments.singleWhere((s) => s.value == 'docked').enabled,
+          allowed,
+        );
+        expect(button.selected, {allowed ? 'docked' : 'floating'});
+        expect(
+          find.textContaining(l10n.appearanceMiniPlayerStyleDockedNeedsNavBar),
+          allowed ? findsNothing : findsOneWidget,
+        );
+        // Player Separation follows the style that is drawn.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SettingsSearchTarget &&
+                w.item == SettingsSearchItem.playerSeparation,
+          ),
+          allowed ? findsNothing : findsOneWidget,
+        );
       });
-      expect(tester.widget<SwitchListTile>(compactSwitch).value, isTrue);
-      expect(
-        find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
-        findsOneWidget,
-      );
-    });
+    }
 
-    testWidgets('a stored dockedCompact reads as Docked plus the switch on', (
-      tester,
-    ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1400));
-      await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-        miniPlayerStyle: 'dockedCompact',
-      );
-      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
-        'docked',
+    // Legacy keys are mapped by the repository, so only these reach the UI.
+    for (final (stored, selected) in <(String, String)>[
+      ('docked', 'docked'),
+      ('compact', 'compact'),
+      ('floating', 'floating'),
+    ]) {
+      testWidgets('a stored $stored selects $selected', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          miniPlayerStyle: stored,
+          navBarStyle: 'docked',
+        );
+        expect(tester.widget<SegmentedButton<String>>(selector).selected, {
+          selected,
+        });
       });
-      expect(tester.widget<SwitchListTile>(compactSwitch).value, isTrue);
-      expect(
-        find.textContaining(l10n.appearanceMiniPlayerStyleDockedSub),
-        findsOneWidget,
-      );
-    });
+    }
 
-    // (stored style, tapped control, key written): the segments move the
-    // placement and keep Compact; the switch flips Compact and keeps the
-    // placement.
     for (final (from, tap, to) in <(String, String, String)>[
+      ('floating', 'compact', 'compact'),
+      ('compact', 'floating', 'floating'),
       ('floating', 'docked', 'docked'),
-      ('floating', 'switch', 'compact'),
-      ('docked', 'floating', 'floating'),
-      ('docked', 'switch', 'dockedCompact'),
-      ('compact', 'docked', 'dockedCompact'),
-      ('compact', 'switch', 'floating'),
-      ('dockedCompact', 'floating', 'compact'),
-      ('dockedCompact', 'switch', 'docked'),
+      ('docked', 'compact', 'compact'),
     ]) {
       testWidgets('$from: tapping $tap writes $to', (tester) async {
-        setAdaptiveTestViewport(tester, const Size(390, 2400));
+        setAdaptiveTestViewport(tester, const Size(390, 2800));
         final container = await pumpAppearance(
           tester,
           page: AppearancePage.layout,
           miniPlayerStyle: from,
+          navBarStyle: 'docked',
         );
         await tester.tap(
-          tap == 'switch'
-              ? compactSwitch
-              : find.descendant(
-                  of: selector,
-                  matching: find.text(
-                    tap == 'docked'
-                        ? l10n.appearanceMiniPlayerStyleDocked
-                        : l10n.appearanceMiniPlayerStyleFloating,
-                  ),
-                ),
+          find.descendant(
+            of: selector,
+            matching: find.text(switch (tap) {
+              'compact' => l10n.appearanceMiniPlayerStyleCompact,
+              'docked' => l10n.appearanceMiniPlayerStyleDocked,
+              _ => l10n.appearanceMiniPlayerStyleFloating,
+            }),
+          ),
         );
         expect(await storedStyle(tester, container), to);
       });
@@ -2982,7 +3425,7 @@ void main() {
     testWidgets('Progress row: five radios, Ring selected on a fresh DB', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      setAdaptiveTestViewport(tester, const Size(390, 3600));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceMiniPlayerProgressLabel), findsOneWidget);
       expect(
@@ -3000,12 +3443,15 @@ void main() {
         l10n.appearanceMiniPlayerProgressCoverRing,
         l10n.appearanceMiniPlayerProgressOff,
       ]) {
-        expect(find.text(copy), findsOneWidget);
+        expect(
+          find.descendant(of: progress, matching: find.text(copy)),
+          findsOneWidget,
+        );
       }
     });
 
     testWidgets('tapping Fill writes it', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 2600));
+      setAdaptiveTestViewport(tester, const Size(390, 3600));
       final container = await pumpAppearance(
         tester,
         page: AppearancePage.layout,
@@ -3023,6 +3469,7 @@ void main() {
     });
 
     testWidgets('desktop Layout has no Mini Player rows', (tester) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -3038,10 +3485,10 @@ void main() {
       expect(progress, findsNothing);
     });
 
-    testWidgets('tablet Layout (800x1200) shows the style and progress rows', (
+    testWidgets('tablet Layout (800x2400) shows the style and progress rows', (
       tester,
     ) async {
-      setAdaptiveTestViewport(tester, const Size(800, 1200));
+      setAdaptiveTestViewport(tester, const Size(800, 2400));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(selector, findsOneWidget);
       expect(progress, findsOneWidget);
@@ -3060,6 +3507,18 @@ void main() {
       await pumpAppearance(tester, page: AppearancePage.shape);
       expect(find.text('Cover Shape'), findsOneWidget);
       expect(find.text(l10n.appearanceNpArtShapeSub), findsOneWidget);
+      expect(find.textContaining('Mini Player Shape'), findsNothing);
+    });
+
+    testWidgets('desktop Shape sub points at Mini Player Shape', (
+      tester,
+    ) async {
+      debugDesktopRuntimeOverride = true;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      expect(find.text(l10n.appearanceNpArtShapeDesktopSub), findsOneWidget);
+      expect(find.textContaining('Floating Shape'), findsNothing);
     });
   });
 
@@ -3082,17 +3541,19 @@ void main() {
         section.label,
     ];
 
-    testWidgets('a phone has four sections in order', (tester) async {
+    testWidgets('a phone has five sections in order', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 844));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(sectionLabels(tester), <String>[
         l10n.appearanceSectionNowPlaying,
+        l10n.appearanceNavigationCaption,
         l10n.appearanceMiniPlayerCaption,
         l10n.appearanceDensityLabel,
         l10n.appearanceSectionArtwork,
       ]);
       expect(sectionLabels(tester), <String>[
         'Now Playing',
+        'Navigation',
         'Mini Player',
         'Density',
         'Artwork',
@@ -3103,6 +3564,7 @@ void main() {
     testWidgets('desktop has four sections and the Lyrics Style row', (
       tester,
     ) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
@@ -3149,13 +3611,13 @@ void main() {
       expect(
         find.descendant(
           of: coverFirst,
-          matching: find.text(l10n.appearanceNowPlayingLayoutCoverFirstHint),
+          matching: find.text(l10n.appearanceNowPlayingLayoutModernHint),
         ),
         findsOneWidget,
       );
       // The hint is the tile's second line, not repeated in the first.
       expect(
-        find.text(l10n.appearanceNowPlayingLayoutCoverFirstSub),
+        find.text(l10n.appearanceNowPlayingLayoutModernSub),
         findsOneWidget,
       );
       final dao = container.read(navisDatabaseProvider).appSettingsDao;
@@ -3172,7 +3634,7 @@ void main() {
 
     for (final width in <double>[360, 320]) {
       testWidgets('Mini Player Style is one line at $width dp', (tester) async {
-        setAdaptiveTestViewport(tester, Size(width, 1800));
+        setAdaptiveTestViewport(tester, Size(width, 2200));
         await tester.runAsync(
           (FontLoader(
             'TestInter',
@@ -3187,7 +3649,7 @@ void main() {
           of: miniStyle,
           matching: find.byType(Text),
         );
-        expect(texts, findsNWidgets(2));
+        expect(texts, findsNWidgets(3));
         for (final text in texts.evaluate()) {
           final paragraph = tester.renderObject<RenderParagraph>(
             find.byWidget(text.widget),
@@ -3282,7 +3744,7 @@ void main() {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(tester, page: AppearancePage.layout);
       final tops = <double>[
-        for (final key in <String>['classic', 'coverFirst', 'justTheMusic'])
+        for (final key in <String>['classic', 'coverFirst'])
           tester
               .getTopLeft(find.byKey(ValueKey<String>('nowPlayingLayout-$key')))
               .dy,
@@ -3293,8 +3755,8 @@ void main() {
           of: find.byKey(const ValueKey<String>('nowPlayingLayoutSelector')),
           matching: find.byType(RadioListTile<String>),
         ),
-        findsNWidgets(3),
-        reason: 'one group holds the three phone layouts',
+        findsNWidgets(2),
+        reason: 'one group holds the two phone layouts',
       );
     });
 
@@ -3417,6 +3879,7 @@ void main() {
     });
 
     testWidgets('golden: desktop preview column, dark', (tester) async {
+      debugDesktopRuntimeOverride = true;
       setAdaptiveTestViewport(tester, const Size(1280, 800));
       await pumpAppearance(
         tester,

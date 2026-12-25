@@ -121,7 +121,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 3.47.5 is the minimum and active 3.47.x baseline in tool/bootstrap.sh.
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: 3.47.5
@@ -187,7 +187,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: 3.47.5
@@ -236,7 +236,7 @@ jobs:
       # The runner image ships the SDK with licenses accepted; setup-android's
       # cmdline-tools 22 license step fails non-interactively.
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'platforms;android-37.0' > /dev/null
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: 3.47.5
@@ -254,6 +254,14 @@ jobs:
       - run: ./tool/equalizer_native_test.sh
       - run: ./tool/android_repeat_runner_test.sh
       - run: ./tool/android_repeat_native_test.sh
+      # Release-only AGP check: fails when a module's compileSdk is below what a
+      # dependency needs (#1451). The unqualified name covers every plugin
+      # module; the app has flavors, so its task is named. Needs the gradlew the
+      # step above provides. No release signing: nothing is packaged.
+      - run: ./gradlew checkReleaseAarMetadata :app:checkSideloadReleaseAarMetadata --no-daemon --console=plain
+        working-directory: android
+        env:
+          NAVIS_ALLOW_DEBUG_SIGNED_RELEASE: '1'
 
   # The macOS-hosted job (id `ios` is required by the `ci` aggregate). Proves
   # the iOS project compiles (Swift plugins, the vendored just_audio Darwin
@@ -269,7 +277,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: 3.47.5
@@ -308,7 +316,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
           flutter-version: 3.47.5

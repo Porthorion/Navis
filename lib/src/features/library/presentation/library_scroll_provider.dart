@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,7 +23,15 @@ final libraryScrollToTopRequestProvider =
       _LibraryScrollToTopNotifier.new,
     );
 
-enum LibrarySection { albums, liked, artists, genres, playlists, radio }
+enum LibrarySection {
+  albums,
+  liked,
+  artists,
+  genres,
+  playlists,
+  radio,
+  downloaded,
+}
 
 /// The page's name, as the Library header, its picker and Settings show it.
 String librarySectionLabel(AppLocalizations l10n, LibrarySection section) =>
@@ -33,6 +42,7 @@ String librarySectionLabel(AppLocalizations l10n, LibrarySection section) =>
       LibrarySection.genres => l10n.libraryTabGenres,
       LibrarySection.playlists => l10n.navPlaylists,
       LibrarySection.radio => l10n.navRadio,
+      LibrarySection.downloaded => l10n.downloadsTabDownloaded,
     };
 
 /// The page's icon in the picker and the Settings preview.
@@ -43,6 +53,7 @@ IconData librarySectionIcon(LibrarySection section) => switch (section) {
   LibrarySection.genres => Icons.sell_outlined,
   LibrarySection.playlists => Icons.queue_music_outlined,
   LibrarySection.radio => Icons.radio_outlined,
+  LibrarySection.downloaded => Icons.download_done_outlined,
 };
 
 const List<LibrarySection> defaultLibraryPageOrder = <LibrarySection>[
@@ -52,6 +63,7 @@ const List<LibrarySection> defaultLibraryPageOrder = <LibrarySection>[
   LibrarySection.genres,
   LibrarySection.playlists,
   LibrarySection.radio,
+  LibrarySection.downloaded,
 ];
 
 LibrarySection? librarySectionFromId(String id) {
@@ -62,6 +74,25 @@ LibrarySection? librarySectionFromId(String id) {
   }
   return null;
 }
+
+/// Entry in the stored page order that switches the Downloaded page off.
+/// The page has no setting column of its own (the 1.5 line cannot change the
+/// schema), so its switch rides in the order list. Unknown ids are ignored by
+/// [sanitizeLibraryPageOrder], so older builds skip it.
+const String hiddenDownloadedPageMarker = '!downloaded';
+
+bool isDownloadedPageHidden(List<String>? persistedOrder) =>
+    persistedOrder?.contains(hiddenDownloadedPageMarker) ?? false;
+
+/// The JSON stored for [order]; every writer of the order goes through here
+/// so a reorder never drops the Downloaded switch.
+String encodeLibraryPageOrder(
+  List<LibrarySection> order, {
+  required bool downloadedHidden,
+}) => jsonEncode(<String>[
+  for (final section in order) section.name,
+  if (downloadedHidden) hiddenDownloadedPageMarker,
+]);
 
 List<LibrarySection> sanitizeLibraryPageOrder(List<String>? persistedOrder) {
   final seen = <LibrarySection>{};
@@ -94,6 +125,7 @@ List<LibrarySection> visibleLibrarySections({
   required bool showGenres,
   required bool showPlaylists,
   required bool showRadio,
+  bool showDownloaded = true,
 }) {
   return orderedSections
       .where((section) {
@@ -104,6 +136,7 @@ List<LibrarySection> visibleLibrarySections({
           LibrarySection.genres => showGenres,
           LibrarySection.playlists => showPlaylists,
           LibrarySection.radio => showRadio,
+          LibrarySection.downloaded => showDownloaded,
         };
       })
       .toList(growable: false);

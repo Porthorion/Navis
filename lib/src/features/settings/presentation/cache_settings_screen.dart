@@ -29,6 +29,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart'
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class CacheSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -280,7 +281,18 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
         .toSet()
         .toList(growable: false);
 
-    if (coverArtIds.isEmpty) return;
+    if (coverArtIds.isEmpty || !mounted) return;
+
+    if (ref.read(syncNetworkPolicyProvider).isMetered) {
+      final l10n = AppLocalizations.of(context)!;
+      final confirmed = await showConfirmDialog(
+        context,
+        title: l10n.cacheSettingsPrecacheMeteredConfirmTitle,
+        message: l10n.cacheSettingsPrecacheMeteredConfirmBody,
+        confirmLabel: l10n.cacheSettingsPrecacheMeteredConfirmAction,
+      );
+      if (!confirmed || !mounted) return;
+    }
 
     setState(() {
       _isCaching = true;
@@ -352,6 +364,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(

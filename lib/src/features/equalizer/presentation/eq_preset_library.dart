@@ -25,12 +25,13 @@ Future<String?> eqPromptName(BuildContext context, String initial) =>
       builder: (_) => EqNameDialog(initial: initial),
     );
 
-/// Saves the current curve (or [preset], a duplicate) under a new name.
+/// Saves the current curve (or [preset], a duplicate) under a new name; the
+/// saved preset, or null when cancelled or refused.
 ///
 /// [host] is the long-lived owner (the Equalizer page): the commit applies
 /// while it is mounted even if [context] was rebuilt elsewhere or its dialog closed under
 /// the name prompt. Defaults to [context].
-Future<void> eqSaveAs(
+Future<EqPreset?> eqSaveAs(
   BuildContext context,
   WidgetRef ref, {
   EqPreset? preset,
@@ -46,9 +47,12 @@ Future<void> eqSaveAs(
           l10n.eqCustom,
     ),
   );
-  if (name != null && (host ?? context).mounted) {
-    await controller.saveAs(name, imported: preset, activate: preset == null);
-  }
+  if (name == null || !(host ?? context).mounted) return null;
+  return await controller.saveAs(
+    name,
+    imported: preset,
+    activate: preset == null,
+  );
 }
 
 /// Shows on [context]'s own notices while it is mounted (so a dialog's own

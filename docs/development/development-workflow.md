@@ -1221,19 +1221,25 @@ targeted production DAO methods. The same endpoint also accepts `themeMode`
 `density` (comfortable/compact). `flatAreas` is an integer mask 0–7;
 `albumArtShade`, `albumArtColoredShade` and `keepTitleVersionVisible` are
 booleans. The layout settings are `nowPlayingLayout`
-(classic/coverFirst/upNext/justTheMusic), `miniPlayerStyle`
-(floating/docked/compact/dockedCompact: `compact` is Floating plus Compact,
-`dockedCompact` Docked plus Compact; drives the phone dock card, including
-through this endpoint, so runtime checks can flip it), `miniPlayerProgress`
+(classic/coverFirst (Modern)/upNext), `miniPlayerStyle`
+(floating/compact/docked; the retired `dockedCompact` is rejected here;
+drives the phone dock card, including through this endpoint, so runtime checks
+can flip it; `docked` is stored and read back as sent, but a phone only draws it
+when `navBarStyle` is `docked` too), `navBarStyle` (floating/docked; the phone bottom nav bar)
+`playerSeparation` (none/divider/plate; merged nav and mini player rows), `floatingNavLabels` (labels/icons/classic; the phone nav bar's tab labels), and `navHideOnScroll` (boolean; the phone bar hides on scroll down), `mutedNotices`
+(list of notice category names, e.g. `backOnline`; those notices stay silent), `miniPlayerProgress`
 (ring/edgeLine/fill/coverRing/off), `desktopSidePanelOpen` (boolean) and
 `desktopSidePanelTab` (queue/info) and `desktopSidePanelStyle`
 (docked/floating; floating makes the desktop queue and info panel an overlay at
 every width), `lyricsModeStyle` (coverStays/immersive; the desktop stage's
 lyrics mode, desktop only), `nowPlayingTitleAlign` (center/start; the phone
-Now Playing title alignment). Colour tuning uses
+Now Playing title alignment), `nowPlayingFullCover` and
+`nowPlayingPushStatusBar` (booleans; the Modern phone player's Full Cover card
+and Push Status Bar Down strip) and `nowPlayingCardEffect` (shadow/glow; the
+Full Cover card's halo). Colour tuning uses
 `colorVividness`, `surfaceDepthLight` and `surfaceDepthDark` (integers
 −5…+5, default 0), `surfaceTintLight` / `surfaceTintDark` (integers
-0…5, default 0), and `controlColor` (`accent` or `white`, default `accent`).
+0…5, default 0), and `controlColor` (`accent` or `white`, default `white` from schema 135).
 All are returned by GET and accepted by POST; invalid values/types or unknown
 keys reject the complete request before writes. Omitted axes retain their
 values and targeted writes use `updateColorTuning`. The old branch-only `surfaceDepth` key is rejected.
@@ -1480,8 +1486,8 @@ screen (a targeted write), then Fast Seeking on Playback (the full-row
 autosave), and requires Scrobbling to keep its Integrations value and the three
 seeded settings to survive both writes and a clean restart. The authenticated
 clone-only `GET/POST /v1/presentation/playback-settings` endpoint accepts
-exactly one `toggle`, `scrobble` or `fastSeeking`, which invokes the keyed
-production switch's own callback; it returns only Scrobbling, Fast Seeking, unmetered-only
+exactly one `toggle`, `scrobble`, `fastSeeking`, `lyricWhileSeeking`, `lyricFollowSeeking` or `largeSeekTime`, which
+invokes the production switch's own callback; it returns only Scrobbling, Fast Seeking, Lyric While Seeking, Lyrics Follow Seeking, Large Seek Time, the read-only Android Auto layout, unmetered-only
 sync, ListenBrainz token validity, whether an account name is stored (never the
 name), and the persisted desktop volume. Primary certification rejects both
 methods. The scenario also requires that neither the desktop volume write nor

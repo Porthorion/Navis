@@ -67,7 +67,7 @@ void main() {
   }) async {
     setAdaptiveTestViewport(
       tester,
-      size ?? (desktop ? const Size(1280, 800) : const Size(390, 1500)),
+      size ?? (desktop ? const Size(1280, 800) : const Size(390, 1700)),
     );
     database = createTestDatabase();
     await tester.runAsync(() async {

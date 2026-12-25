@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
@@ -31,7 +33,9 @@ import 'package:navis/src/features/playlists/presentation/playlist_detail_screen
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/notifications_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/android_auto_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
 import 'package:navis/src/features/settings/presentation/cache_settings_screen.dart';
@@ -167,6 +171,9 @@ class _IosRoute<T> extends PageRoute<T> with CupertinoRouteTransitionMixin<T> {
 String? _desktopOnlyRedirect(BuildContext context, GoRouterState state) =>
     isDesktopRuntime ? null : AppRoutes.settings;
 
+String? _androidOnlyRedirect(BuildContext context, GoRouterState state) =>
+    defaultTargetPlatform == TargetPlatform.android ? null : AppRoutes.settings;
+
 /// Haptics settings are not reachable on desktop, where haptics are silent.
 String? _mobileOnlyRedirect(BuildContext context, GoRouterState state) =>
     isDesktopRuntime ? AppRoutes.settings : null;
@@ -194,19 +201,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     onboardingRequired.value = next;
   });
   ref.onDispose(onboardingRequired.dispose);
-  final cacheSystemUpgradeRequired = ValueNotifier<bool?>(
-    ref.read(cacheSystemUpgradeRequiredProvider),
+  final cacheUpgradeGate = ValueNotifier<bool?>(
+    ref.read(cacheUpgradeGateProvider),
   );
-  ref.listen<bool?>(cacheSystemUpgradeRequiredProvider, (_, next) {
-    cacheSystemUpgradeRequired.value = next;
+  ref.listen<bool?>(cacheUpgradeGateProvider, (_, next) {
+    cacheUpgradeGate.value = next;
   });
-  ref.onDispose(cacheSystemUpgradeRequired.dispose);
+  ref.onDispose(cacheUpgradeGate.dispose);
 
   return GoRouter(
     initialLocation: AppRoutes.login,
     refreshListenable: Listenable.merge(<Listenable>[
       sessionPhase,
-      cacheSystemUpgradeRequired,
+      cacheUpgradeGate,
       onboardingRequired,
     ]),
     errorBuilder: (context, state) => const RouteNotFoundScreen(),
@@ -218,10 +225,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           state.uri.queryParameters[AppRoutes.onboardingReviewParam] == '1';
       final hasHomeWarmupEligibility =
           state.uri.queryParameters['homeWarmupEligible'] == '1';
+      final rebuildReason = state.matchedLocation == AppRoutes.libraryRebuild
+          ? RequiredLibraryRebuildReason.parse(
+              state.uri.queryParameters['reason'],
+            )
+          : null;
       final isCacheUpgradeRoute =
-          state.matchedLocation == AppRoutes.libraryRebuild &&
-          state.uri.queryParameters['reason'] ==
-              RequiredLibraryRebuildReason.cacheUpgrade.routeValue;
+          rebuildReason == RequiredLibraryRebuildReason.cacheUpgrade;
       if (sessionPhase.value == SessionRoutePhase.loading) {
         return null; // still loading
       }
@@ -230,10 +240,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return isLoginRoute ? null : AppRoutes.login;
       }
 
-      if (cacheSystemUpgradeRequired.value == null) {
+      if (cacheUpgradeGate.value == null) {
         return null;
       }
-      if (cacheSystemUpgradeRequired.value == true) {
+      if (cacheUpgradeGate.value == true) {
+        // A reset the user started is the renewal too; a second route would
+        // stop it and erase again.
+        if (rebuildReason == RequiredLibraryRebuildReason.manualCacheReset ||
+            rebuildReason == RequiredLibraryRebuildReason.playbackRecovery) {
+          return null;
+        }
         final shouldCarryHomeWarmup = onboardingRequired.value == true;
         final target = requiredLibraryRebuildRoute(
           RequiredLibraryRebuildReason.cacheUpgrade,
@@ -276,7 +292,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         SessionRoutePhase.ready =>
           (isLoginRoute ||
                   isInitialSyncRoute ||
-                  (isOnboardingRoute && !isOnboardingReview))
+                  (isOnboardingRoute && !isOnboardingReview) ||
+                  // Still required, but the gate opened: no server answers.
+                  (isCacheUpgradeRoute &&
+                      ref.read(cacheSystemUpgradeRequiredProvider) == true))
               ? AppRoutes.home
               : null,
         SessionRoutePhase.loading => null,
@@ -715,6 +734,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         focusOpt: _settingsOpt(state),
                       ),
                     ),
+                    routes: [
+                      GoRoute(
+                        path: AppRoutes.androidAutoSegment,
+                        redirect: _androidOnlyRedirect,
+                        pageBuilder: (context, state) => buildSlideFadePage(
+                          context: context,
+                          key: state.pageKey,
+                          child: AndroidAutoSettingsScreen(
+                            focus: _settingsFocus(state),
+                            focusOpt: _settingsOpt(state),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   GoRoute(
                     path: AppRoutes.settingsAboutSegment,
@@ -758,6 +791,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         ),
                       ),
                     ],
+                  ),
+                  GoRoute(
+                    path: AppRoutes.settingsNotificationsSegment,
+                    pageBuilder: (context, state) => buildSlideFadePage(
+                      context: context,
+                      key: state.pageKey,
+                      child: NotificationsSettingsScreen(
+                        focus: _settingsFocus(state),
+                        focusOpt: _settingsOpt(state),
+                      ),
+                    ),
                   ),
                   GoRoute(
                     path: AppRoutes.settingsHapticsSegment,

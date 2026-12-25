@@ -19,6 +19,7 @@ import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -1500,6 +1501,55 @@ void main() {
         },
       );
     }
+
+    test(
+      'a stored Android Auto layout reaches the car, hidden rows play',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'navis-auto-layout-',
+        );
+        final (handler, _, database) = await createHandler(
+          directory,
+          3,
+          withAppSettings: true,
+          seed: (database) async {
+            await database.libraryDao.setEntityStarred(
+              'song',
+              'song-0',
+              DateTime(2026),
+            );
+          },
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        final refresh = handler
+            .subscribeToChildren(AutoMediaRoot.root)
+            .skip(1)
+            .first;
+        await pumpEventQueue();
+        await database.appSettingsDao.updateAndroidAutoLayout(
+          (_) => jsonEncode({
+            'tabs': [AutoMediaRoot.library],
+            'hidden': [AutoMediaRoot.liked, AutoMediaRoot.shuffleLiked],
+          }),
+        );
+        await refresh.timeout(const Duration(seconds: 5));
+        expect(
+          (await handler.getChildren(AutoMediaRoot.root)).map((i) => i.id),
+          [
+            AutoMediaRoot.library,
+            AutoMediaRoot.recent,
+            AutoMediaRoot.playlists,
+          ],
+        );
+        await handler.prepareFromMediaId(AutoMediaRoot.shuffleLiked);
+        await settleQueue(handler);
+        expect(handler.snapshot.queueSongIds, ['song-0']);
+      },
+    );
 
     for (final (type, root, order) in [
       (AutoMediaContextType.downloads, AutoMediaRoot.downloads, [2, 1, 0]),
@@ -5141,6 +5191,147 @@ void main() {
       await pumpEventQueue(times: 100);
       expect(player.sourceLoads, greaterThan(loads));
       expectNeutral(player);
+    });
+
+    test(
+      'a radio start refused float output reconnects once on 16-bit (#1428)',
+      () async {
+        final directory = Directory.systemTemp.createTempSync('radio-float-');
+        final (handler, player, database) = await createHandler(
+          directory,
+          0,
+          reconcileNetwork: () async =>
+              (connected: true, serverReachable: true),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          directory.deleteSync(recursive: true);
+        });
+        handler.debugAndroidRuntime = true;
+        handler.debugFloatOutputEnabled = true;
+        await handler.playRadioStream(
+          stationId: 'a',
+          stationName: 'A',
+          streamUrl: station,
+        );
+        final loads = player.sourceLoads;
+        player
+          ..state = ProcessingState.idle
+          ..isPlaying = false;
+        player.playbackEvents.add(
+          PlaybackEvent(
+            processingState: ProcessingState.idle,
+            errorCode: 5001,
+            errorMessage:
+                'MediaCodecAudioRenderer error [navis:float-output-init]',
+          ),
+        );
+        await pumpEventQueue(times: 100);
+        expect(player.sourceLoads, greaterThan(loads), reason: 'one reconnect');
+        expect(handler.debugFloatOutputEnabled, isFalse);
+      },
+    );
+
+    group('a radio start refused float output at apply (#1428)', () {
+      final refused = PlayerException(
+        5001,
+        'MediaCodecAudioRenderer error [navis:float-output-init]',
+        0,
+      );
+
+      Future<(NavisAudioHandler, ControllableAudioPlayer)> start({
+        required int failures,
+        Object? error,
+        bool emitsEvent = false,
+      }) async {
+        final directory = Directory.systemTemp.createTempSync('radio-float-');
+        final (handler, player, database) = await createHandler(
+          directory,
+          0,
+          reconcileNetwork: () async =>
+              (connected: true, serverReachable: true),
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          directory.deleteSync(recursive: true);
+        });
+        handler.debugAndroidRuntime = true;
+        handler.debugFloatOutputEnabled = true;
+        player
+          ..loadErrorAfterApply = error ?? refused
+          ..loadErrorAfterApplyRepeats = failures - 1
+          ..loadErrorEmitsEvent = emitsEvent;
+        return (handler, player);
+      }
+
+      Future<void> play(NavisAudioHandler handler) => handler.playRadioStream(
+        stationId: 'a',
+        stationName: 'A',
+        streamUrl: station,
+      );
+
+      test('plays after one 16-bit retry in the same start', () async {
+        final (handler, player) = await start(failures: 1);
+        await play(handler);
+        await pumpEventQueue(times: 100);
+        expect(player.loadErrorsThrown, 1);
+        expect(player.sourceLoads, 2, reason: 'one retry');
+        expect(handler.debugFloatOutputEnabled, isFalse);
+        expect(handler.mediaItem.value?.id, 'radio:a');
+      });
+
+      test(
+        'a stream error for the same failure adds no second reconnect',
+        () async {
+          final (handler, player) = await start(failures: 1, emitsEvent: true);
+          await play(handler);
+          await pumpEventQueue(times: 100);
+          expect(player.sourceLoads, 2, reason: 'one retry in total');
+          expect(handler.mediaItem.value?.id, 'radio:a');
+        },
+      );
+
+      test('a stale refusal event after the retry keeps the station', () async {
+        final (handler, player) = await start(failures: 1);
+        await play(handler);
+        await pumpEventQueue(times: 100);
+        player.playbackEvents.add(
+          PlaybackEvent(
+            processingState: ProcessingState.idle,
+            errorCode: 5001,
+            errorMessage:
+                'MediaCodecAudioRenderer error [navis:float-output-init]',
+          ),
+        );
+        await pumpEventQueue(times: 100);
+        expect(handler.mediaItem.value?.id, 'radio:a');
+        expect(player.sourceLoads, 2);
+      });
+
+      test('a second refusal takes the unavailable path', () async {
+        final (handler, player) = await start(failures: 2, emitsEvent: true);
+        await expectLater(
+          play(handler),
+          throwsA(isA<RadioPlaybackUnavailableException>()),
+        );
+        await pumpEventQueue(times: 100);
+        expect(player.loadErrorsThrown, 2);
+      });
+
+      test('another failure is not retried', () async {
+        final (handler, player) = await start(
+          failures: 1,
+          error: StateError('station down'),
+        );
+        await expectLater(
+          play(handler),
+          throwsA(isA<RadioPlaybackUnavailableException>()),
+        );
+        expect(player.loadErrorsThrown, 1);
+        expect(handler.debugFloatOutputEnabled, isTrue);
+      });
     });
   });
 

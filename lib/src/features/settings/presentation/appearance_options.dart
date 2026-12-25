@@ -547,6 +547,42 @@ class FlatAreasOption extends StatelessWidget {
   }
 }
 
+/// Controls: White (default) or Accent fills for Play, sliders and selected
+/// controls. Shared by Color settings and setup.
+class ControlColorOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged, super.key});
+
+  final NavisControlColor value;
+  final ValueChanged<NavisControlColor> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceColorTuningControls,
+      description: l10n.appearanceColorTuningControlsHint,
+      insetSelector: false,
+      selector: FullWidthSegments<NavisControlColor>(
+        selectorKey: const ValueKey<String>('controlColorSelector'),
+        value: value,
+        segments: <(NavisControlColor, String, Widget?)>[
+          (
+            NavisControlColor.white,
+            l10n.appearanceColorTuningControlsWhite,
+            null,
+          ),
+          (
+            NavisControlColor.accent,
+            l10n.appearanceColorTuningControlsAccent,
+            null,
+          ),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 /// Fine-Tune Colors: one row, like its neighbours, whose subtitle sums up the
 /// current tuning and which opens the panel with the rulers.
 /// Shared by Themes settings and setup.
@@ -912,7 +948,7 @@ class AppearanceChoiceSection extends StatelessWidget {
   }
 }
 
-/// Now Playing Background: Art-Tinted, Artwork or Plain, with a description
+/// Now Playing Background: Tinted, Artwork or Plain, with a description
 /// of the selected look. Shared by Themes settings and setup.
 class NowPlayingBackgroundOption extends StatelessWidget {
   const new({
@@ -1107,6 +1143,7 @@ class CornerStyleOption extends StatelessWidget {
 /// which a test pins.
 enum AppearanceOptionKind {
   oledForAuto(SetupHighlight.oledForAuto),
+  controlColor(null),
   colorTuning(SetupHighlight.colorTuning),
   nightSchedule(SetupHighlight.nightSchedule),
   flatSurfaces(SetupHighlight.flatSurfaces),
@@ -1146,6 +1183,8 @@ class AppearanceOptionSet {
     required this.onDensityChanged,
     required this.nowPlayingBackground,
     required this.onNowPlayingBackgroundChanged,
+    required this.controlColor,
+    required this.onControlColorChanged,
     required this.colorTuning,
     required this.onOpenColorTuning,
     required this.previewBrightness,
@@ -1177,6 +1216,10 @@ class AppearanceOptionSet {
   final NowPlayingBackground nowPlayingBackground;
   final ValueChanged<NowPlayingBackground> onNowPlayingBackgroundChanged;
 
+  /// White or Accent fills for Play, sliders and selected controls.
+  final NavisControlColor controlColor;
+  final ValueChanged<NavisControlColor> onControlColorChanged;
+
   /// The saved (or drafted) Fine-Tune Colors values for the row's summary.
   final ColorTuning colorTuning;
 
@@ -1207,6 +1250,10 @@ class AppearanceOptionSet {
           adornment: adornment,
           onChanged: onOledForAutoChanged,
         ),
+      ),
+      AppearanceOptionKind.controlColor => ControlColorOption(
+        value: controlColor,
+        onChanged: onControlColorChanged,
       ),
       AppearanceOptionKind.colorTuning => _tagged(
         SetupHighlight.colorTuning,
@@ -1352,10 +1399,14 @@ class FullWidthSegments<T> extends StatelessWidget {
     this.selectorKey,
     this.iconWidth = 18,
     this.fallback,
+    this.disabled = const {},
     super.key,
   });
 
   final List<(T value, String label, Widget? icon)> segments;
+
+  /// Segments shown greyed out and not tappable.
+  final Set<T> disabled;
 
   /// Key of the [SegmentedButton], for tests and search targets.
   final Key? selectorKey;
@@ -1413,6 +1464,7 @@ class FullWidthSegments<T> extends StatelessWidget {
               for (final e in segments)
                 ButtonSegment<T>(
                   value: e.$1,
+                  enabled: !disabled.contains(e.$1),
                   label: Text(
                     e.$2,
                     maxLines: 1,

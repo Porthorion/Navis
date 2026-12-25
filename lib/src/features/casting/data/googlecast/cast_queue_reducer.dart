@@ -7,19 +7,11 @@ import 'package:navis/src/features/player/data/remote_transport.dart';
 /// only when the transport already learned it from a reply; usually the
 /// reducer learns it from the `items` of a later status.
 class CastQueueEntry {
-  const new({
-    required this.token,
-    required this.contentId,
-    this.itemId,
-    this.rendered = false,
-  });
+  const new({required this.token, required this.contentId, this.itemId});
 
   final int token;
   final String contentId;
   final int? itemId;
-
-  /// A Navis-rendered WAV: its failure is a [RemoteLoadRefused], not terminal.
-  final bool rendered;
 }
 
 /// What the reducer asks for besides the events the player consumes.
@@ -510,12 +502,12 @@ class CastQueueReducer {
     }
   }
 
-  /// The current item failed: terminal, except for a rendered WAV that never
-  /// started, which the deck retries as passthrough (once per token, no
-  /// [_done]). An error after it started is a real failure.
+  /// The current item failed. One that never started is refused (once per
+  /// token, no [_done]): the receiver could not fetch or decode it, the deck
+  /// retries or skips it. An error after it started is terminal.
   List<CastQueueOutput> _failCurrent() {
     final current = _current!;
-    if (!current.rendered || _startedToken == current.token) {
+    if (_startedToken == current.token) {
       return _finish(const RemoteFailed());
     }
     if (_refusedToken == current.token) return const [];

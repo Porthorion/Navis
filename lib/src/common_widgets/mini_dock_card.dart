@@ -8,7 +8,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 const double kMiniDockInset = 8;
 
 /// How the phone mini player sits above the navigation bar. The stored key is
-/// one of `AppSettingsModel.miniPlayerStyles`.
+/// one of `AppSettingsModel.miniPlayerStyles` (floating, compact or docked).
 enum MiniDockStyle {
   /// A rounded card that floats above the navigation bar.
   floating,
@@ -17,22 +17,14 @@ enum MiniDockStyle {
   docked,
 
   /// A slimmer floating card: cover, title and play.
-  compact,
+  compact;
 
-  /// A slimmer full-width strip (52 px): cover, title and play.
-  dockedCompact;
+  /// Sits full width on the navigation bar: a phone Mini Player Style choice,
+  /// also used by desktop, rail and compact-wide strips.
+  bool get isDocked => this == docked;
 
-  /// Sits full width on the navigation bar ([docked] or [dockedCompact]).
-  bool get isDocked => this == docked || this == dockedCompact;
-
-  /// The slimmer variant ([compact] or [dockedCompact]).
-  bool get isCompact => this == compact || this == dockedCompact;
-
-  /// The style for a placement and a Compact switch.
-  static MiniDockStyle of({required bool docked, required bool compact}) =>
-      docked
-      ? (compact ? dockedCompact : MiniDockStyle.docked)
-      : (compact ? MiniDockStyle.compact : floating);
+  /// The slimmer floating card.
+  bool get isCompact => this == compact;
 
   /// The style stored under [key]; an unknown key reads as [floating].
   static MiniDockStyle fromKey(String key) =>
@@ -57,28 +49,30 @@ const double kTabletDockMaxWidth = 760;
 /// floating card needs where no navigation bar covers the system gesture
 /// area; docked ignores it. A non-null [paneWidth] is a tablet (wide) card:
 /// taller, 16 px above the bar and at most [kTabletDockMaxWidth] wide,
-/// centred in the pane.
+/// centred in the pane. [merged] is the player row of the merged nav + player
+/// object (#1325): the same card with no margin above or below, because the
+/// object's own surface surrounds it.
 MiniDockGeometry miniDockGeometry(
   MiniDockStyle style, {
   double gestureFloor = 0,
   double? paneWidth,
+  bool merged = false,
 }) {
   final compact = style.isCompact;
   if (style.isDocked) {
-    final height = compact ? 52.0 : 64.0;
     return (
-      cardHeight: height,
-      coverExtent: compact ? 40 : 48,
+      cardHeight: 64,
+      coverExtent: 48,
       side: 0,
       top: 0,
       bottom: 0,
-      slotHeight: height,
+      slotHeight: 64,
     );
   }
   final wide = paneWidth != null;
   final card = compact ? 56.0 : (wide ? 72.0 : 64.0);
-  const top = 4.0;
-  final bottom = math.max<double>(wide ? 16 : 8, gestureFloor);
+  final top = merged ? 0.0 : 4.0;
+  final bottom = merged ? 0.0 : math.max<double>(wide ? 16 : 8, gestureFloor);
   return (
     cardHeight: card,
     coverExtent: compact ? 40 : (wide ? 56 : 48),
@@ -153,6 +147,7 @@ class MiniDockCard extends StatelessWidget {
     required this.radius,
     required this.child,
     this.flat = false,
+    this.shadow = true,
     super.key,
   });
 
@@ -162,6 +157,9 @@ class MiniDockCard extends StatelessWidget {
   /// The Docked page block: full width, no corners, no shadow, the strip's
   /// fill and a hairline on top ([dockedStripFill]).
   final bool flat;
+
+  /// Off for a copy laid over an already raised card: two shadows would add up.
+  final bool shadow;
 
   @override
   Widget build(BuildContext context) {
@@ -189,7 +187,7 @@ class MiniDockCard extends StatelessWidget {
     }
     return Material(
       color: miniDockFill(context),
-      elevation: oled || style.flatSurfaces ? 0 : 3,
+      elevation: !shadow || oled || style.flatSurfaces ? 0 : 3,
       shadowColor: cs.shadow,
       shape: RoundedRectangleBorder(
         borderRadius: shape,
@@ -202,6 +200,44 @@ class MiniDockCard extends StatelessWidget {
     );
   }
 }
+
+/// What Player Separation draws inside the merged nav + player object
+/// (#1325), as children of a [Stack] the size of the object: `plate` is a
+/// tonal plate inset in the [playerRow] (dp tall), `divider` a hairline under
+/// it that fades with [both] (0..1, how much of the two rows shows), `none`
+/// nothing. [radius] is the object's corner radius. The shell and the
+/// Appearance preview share it.
+List<Widget> mergedDockSeparation(
+  ColorScheme cs, {
+  required String separation,
+  required double radius,
+  required double playerRow,
+  double both = 1,
+}) => <Widget>[
+  if (separation == 'plate')
+    Positioned(
+      key: const ValueKey<String>('mergedDockPlate'),
+      left: 4,
+      right: 4,
+      top: 4,
+      height: math.max(0, playerRow - 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.onSurface.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(math.max(radius - 4, 0)),
+        ),
+      ),
+    ),
+  if (separation == 'divider' && both > 0)
+    Positioned(
+      key: const ValueKey<String>('mergedDockDivider'),
+      left: radius,
+      right: radius,
+      top: playerRow - 0.5,
+      height: 1,
+      child: ColoredBox(color: cs.outlineVariant.withValues(alpha: 0.5 * both)),
+    ),
+];
 
 /// Where the phone mini player shows the song position. The stored key is one
 /// of `AppSettingsModel.miniPlayerProgressStyles`.

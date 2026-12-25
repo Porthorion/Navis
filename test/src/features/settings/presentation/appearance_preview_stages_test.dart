@@ -15,6 +15,7 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/common_widgets/nav_bar_style.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
@@ -24,8 +25,11 @@ import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
+import 'package:navis/src/features/player/presentation/waveform_track_shape.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/routing/shell_nav_bar.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
@@ -58,6 +62,7 @@ void main() {
     bool flat = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool reduced = false,
+    double textScale = 1,
     List<Override> overrides = const <Override>[],
   }) async {
     await tester.pumpWidget(
@@ -83,7 +88,10 @@ void main() {
             ),
           ),
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: reduced,
+              textScaler: TextScaler.linear(textScale),
+            ),
             child: child!,
           ),
           home: Scaffold(
@@ -464,7 +472,7 @@ void main() {
       expect(tester.getCenter(painter<MiniProgressRingPainter>()), cover);
     });
 
-    testWidgets('floating, docked and compact differ in shape', (tester) async {
+    testWidgets('floating and compact differ in shape', (tester) async {
       double ratio() {
         final card = tester.getSize(find.byType(MiniDockCard));
         return card.height / card.width;
@@ -474,9 +482,6 @@ void main() {
       expect(ratio(), closeTo(64 / 200, 0.001));
       await pumpMini(tester, style: 'compact', progress: 'off');
       expect(ratio(), closeTo(56 / 200, 0.001));
-      await pumpMini(tester, style: 'docked', progress: 'off');
-      expect(find.byType(MiniDockCard), findsNothing);
-      expect(find.text('Docked'), findsOneWidget);
     });
 
     testWidgets('a change fades unless Reduce Motion is on', (tester) async {
@@ -492,6 +497,235 @@ void main() {
       expect(fade(), Duration.zero);
       await pumpMini(tester, reduced: false);
       expect(fade(), isNot(Duration.zero));
+    });
+  });
+
+  // #1405: the Navigation and Mini Player sections draw the phone's bottom as
+  // the shell does, from the live settings.
+  group('Phone bottom stage', () {
+    Future<void> pumpBottom(
+      WidgetTester tester, {
+      String nav = 'floating',
+      String labels = 'labels',
+      String separation = 'none',
+      String mini = 'floating',
+      String progress = 'off',
+      Size viewport = const Size(390, 844),
+    }) {
+      setAdaptiveTestViewport(tester, viewport);
+      return pumpStage(
+        tester,
+        const MiniPlayerPreviewStage(),
+        reduced: true,
+        overrides: <Override>[
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                navBarStyle: nav,
+                floatingNavLabels: labels,
+                playerSeparation: separation,
+                miniPlayerStyle: mini,
+                miniPlayerProgress: progress,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final bar = find.byType(ShellNavBar);
+    // Only the Floating bar draws a card of its own around the bar.
+    final floatingCard = find.descendant(
+      of: bar,
+      matching: find.byType(MiniDockCard),
+    );
+    ShellNavBar drawnBar(WidgetTester tester) =>
+        tester.widget<ShellNavBar>(bar);
+    final dot = find.byKey(const ValueKey<String>('navIconOnlyDot'));
+    final plate = find.byKey(const ValueKey<String>('mergedDockPlate'));
+    final divider = find.byKey(const ValueKey<String>('mergedDockDivider'));
+    final merged = find.byKey(const ValueKey<String>('phoneBottomMerged'));
+    NavigationDestinationLabelBehavior labelBehavior(WidgetTester tester) =>
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior!;
+    const shown = NavigationDestinationLabelBehavior.alwaysShow;
+    const hidden = NavigationDestinationLabelBehavior.alwaysHide;
+    const selectedOnly = NavigationDestinationLabelBehavior.onlyShowSelected;
+
+    testWidgets('only the phone draws a nav bar', (tester) async {
+      await pumpBottom(tester);
+      expect(bar, findsOneWidget);
+      await pumpBottom(tester, viewport: const Size(1280, 800));
+      expect(bar, findsNothing);
+      expect(find.byType(MiniDockCard), findsOneWidget);
+    });
+
+    testWidgets('Nav Bar Style: each value draws its own bar', (tester) async {
+      await pumpBottom(tester, nav: 'docked', mini: 'docked');
+      expect(drawnBar(tester).style, NavBarStyle.docked);
+      expect(dot, findsNothing);
+      expect(labelBehavior(tester), shown);
+      expect(tester.getSize(find.byType(NavigationBar)).height, 56);
+      expect(floatingCard, findsNothing);
+
+      await pumpBottom(tester, nav: 'floating', mini: 'docked');
+      expect(drawnBar(tester).style, NavBarStyle.floating);
+      expect(labelBehavior(tester), shown);
+      expect(floatingCard, findsOneWidget);
+      // The Floating bar is inset from both sides of the phone.
+      final floating = tester.getRect(floatingCard);
+      final screen = tester.getRect(find.byType(ShellNavBar));
+      expect(
+        floating.left - screen.left,
+        closeTo(12 * floating.width / 264, 1),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Nav Bar Labels: icon only, labels or classic, both styles', (
+      tester,
+    ) async {
+      for (final nav in <String>['floating', 'docked']) {
+        await pumpBottom(tester, nav: nav, labels: 'labels');
+        expect(labelBehavior(tester), shown, reason: nav);
+        expect(dot, findsNothing, reason: nav);
+        expect(drawnBar(tester).labels, 'labels', reason: nav);
+        final withLabels = tester.getSize(bar).height;
+
+        await pumpBottom(tester, nav: nav, labels: 'icons');
+        expect(labelBehavior(tester), hidden, reason: nav);
+        expect(dot, findsOneWidget, reason: nav);
+        expect(drawnBar(tester).labels, 'icons', reason: nav);
+        expect(tester.getSize(bar).height, lessThan(withLabels), reason: nav);
+
+        await pumpBottom(tester, nav: nav, labels: 'classic');
+        expect(labelBehavior(tester), selectedOnly, reason: nav);
+        expect(dot, findsNothing, reason: nav);
+        expect(tester.getSize(bar).height, withLabels, reason: nav);
+      }
+    });
+
+    testWidgets('Player Separation: divider, plate or none inside one '
+        'object', (tester) async {
+      await pumpBottom(tester, separation: 'none');
+      expect(merged, findsOneWidget);
+      expect(plate, findsNothing);
+      expect(divider, findsNothing);
+
+      await pumpBottom(tester, separation: 'divider');
+      expect(divider, findsOneWidget);
+      expect(plate, findsNothing);
+
+      await pumpBottom(tester, separation: 'plate');
+      expect(plate, findsOneWidget);
+      expect(divider, findsNothing);
+
+      // The divider sits where the rows meet: the player row above the bar.
+      await pumpBottom(tester, separation: 'divider');
+      expect(
+        tester.getRect(divider).top,
+        closeTo(tester.getRect(find.byType(NavigationBar)).top, 1),
+      );
+
+      // Compact merges too; the shell gives the player row 56 dp then.
+      await pumpBottom(tester, separation: 'plate', mini: 'compact');
+      expect(merged, findsOneWidget);
+      expect(plate, findsOneWidget);
+    });
+
+    testWidgets('no merged object (and no separation) unless the shell '
+        'merges', (tester) async {
+      for (final (nav, mini) in <(String, String)>[
+        ('docked', 'floating'),
+        ('docked', 'compact'),
+      ]) {
+        await pumpBottom(tester, nav: nav, mini: mini, separation: 'plate');
+        expect(merged, findsNothing, reason: '$nav + $mini');
+        expect(plate, findsNothing, reason: '$nav + $mini');
+        expect(divider, findsNothing, reason: '$nav + $mini');
+      }
+    });
+
+    testWidgets('Mini Player Style: floating card, compact card, docked '
+        'strip', (tester) async {
+      MiniDockCard playerCard() => tester.widget<MiniDockCard>(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+
+      await pumpBottom(tester, nav: 'docked', mini: 'floating');
+      expect(playerCard().flat, isFalse);
+      final floating = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+
+      await pumpBottom(tester, nav: 'docked', mini: 'compact');
+      expect(playerCard().flat, isFalse);
+      final compact = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+      expect(compact.height, lessThan(floating.height));
+      expect(compact.width, floating.width);
+
+      await pumpBottom(tester, nav: 'docked', mini: 'docked');
+      expect(playerCard().flat, isTrue);
+      final docked = tester.getSize(
+        find.ancestor(
+          of: find.byIcon(Icons.play_arrow),
+          matching: find.byType(MiniDockCard),
+        ),
+      );
+      // A strip runs edge to edge, the cards leave the side margins.
+      expect(docked.width, greaterThan(floating.width));
+      expect(docked.width, tester.getSize(bar).width);
+    });
+
+    testWidgets('the progress mark is kept in every bottom', (tester) async {
+      for (final (nav, mini) in <(String, String)>[
+        ('floating', 'floating'),
+        ('docked', 'compact'),
+        ('docked', 'docked'),
+      ]) {
+        await pumpBottom(tester, nav: nav, mini: mini, progress: 'ring');
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is MiniProgressRingPainter,
+          ),
+          findsOneWidget,
+          reason: '$nav + $mini',
+        );
+      }
+    });
+
+    testWidgets('every combination builds without overflow', (tester) async {
+      for (final nav in AppSettingsModel.navBarStyles) {
+        for (final labels in AppSettingsModel.floatingNavLabelModes) {
+          for (final separation in AppSettingsModel.playerSeparations) {
+            for (final mini in AppSettingsModel.miniPlayerStyles) {
+              await pumpBottom(
+                tester,
+                nav: nav,
+                labels: labels,
+                separation: separation,
+                mini: mini,
+                progress: 'edgeLine',
+              );
+              expect(
+                tester.takeException(),
+                isNull,
+                reason: '$nav $labels $separation $mini',
+              );
+            }
+          }
+        }
+      }
     });
   });
 
@@ -525,9 +759,8 @@ void main() {
     ) async {
       const names = <String, String>{
         'classic': 'Classic',
-        'coverFirst': 'Cover First',
-        'upNext': "Cover with What's Next",
-        'justTheMusic': 'Just the Music',
+        'coverFirst': 'Modern',
+        'upNext': "Up Next",
       };
       for (final MapEntry(:key, :value) in names.entries) {
         await pumpLayout(tester, layout: key);
@@ -537,8 +770,8 @@ void main() {
       }
     });
 
-    testWidgets('layouts differ: Cover First fills the width, Just the Music '
-        'has no seek bar, What\'s Next adds rows', (tester) async {
+    testWidgets('layouts differ: Modern fills the width, What\'s Next adds '
+        'rows', (tester) async {
       Size cover() => tester.getSize(sampleCover().first);
       Size phone(String layout) => tester.getSize(schematic(layout));
       await pumpLayout(tester, layout: 'classic');
@@ -548,21 +781,24 @@ void main() {
       expect(cover().width, greaterThan(classicCover));
       await pumpLayout(tester, layout: 'upNext');
       expect(sampleCover(), findsNWidgets(3));
-      await pumpLayout(tester, layout: 'justTheMusic');
-      expect(sampleCover(), findsOneWidget);
     });
 
-    testWidgets('a phone draws a stored upNext as Cover First', (tester) async {
+    testWidgets('a phone draws a stored upNext as Modern', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 844));
       await pumpLayout(tester, layout: 'upNext');
-      expect(find.text('Cover First'), findsOneWidget);
+      expect(find.text('Modern'), findsOneWidget);
       expect(schematic('coverFirst'), findsOneWidget);
       expect(schematic('upNext'), findsNothing);
     });
 
-    testWidgets('an unknown stored layout draws Cover First', (tester) async {
+    testWidgets('a retired or unknown stored layout draws Modern', (
+      tester,
+    ) async {
+      await pumpLayout(tester, layout: 'justTheMusic');
+      expect(find.text('Modern'), findsOneWidget);
+      expect(schematic('coverFirst'), findsOneWidget);
       await pumpLayout(tester, layout: 'sideways');
-      expect(find.text('Cover First'), findsOneWidget);
+      expect(find.text('Modern'), findsOneWidget);
       expect(schematic('coverFirst'), findsOneWidget);
     });
 
@@ -597,6 +833,232 @@ void main() {
       expect(fade(), Duration.zero);
       await pumpLayout(tester, reduced: false);
       expect(fade(), isNot(Duration.zero));
+    });
+  });
+
+  group('Now Playing options stage (#1405)', () {
+    Future<void> pumpOptions(
+      WidgetTester tester, {
+      String layout = 'coverFirst',
+      String waveformSeekBar = 'always',
+      String waveformStyle = 'bars',
+      bool handle = false,
+      String titleAlign = 'center',
+      bool fullCover = false,
+      NowPlayingCardEffect effect = NowPlayingCardEffect.shadow,
+      bool pushDown = false,
+      Size viewport = const Size(390, 844),
+      double textScale = 1,
+    }) {
+      setAdaptiveTestViewport(tester, viewport);
+      return pumpStage(
+        tester,
+        const NowPlayingLayoutPreviewStage(),
+        reduced: true,
+        textScale: textScale,
+        overrides: <Override>[
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                nowPlayingLayout: layout,
+                waveformSeekBar: waveformSeekBar,
+                waveformStyle: waveformStyle,
+                waveformShowHandle: handle,
+                nowPlayingTitleAlign: titleAlign,
+                nowPlayingFullCover: fullCover,
+                nowPlayingCardEffect: effect,
+                nowPlayingPushStatusBar: pushDown,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final seekLine = find.byKey(const ValueKey<String>('nowPlayingLayoutSeek'));
+    final slider = find.descendant(of: seekLine, matching: find.byType(Slider));
+    SliderThemeData sliderTheme(WidgetTester tester) =>
+        SliderTheme.of(tester.element(slider));
+    WaveformTrackShape track(WidgetTester tester) =>
+        sliderTheme(tester).trackShape! as WaveformTrackShape;
+    final card = find.byKey(
+      const ValueKey<String>('nowPlayingLayoutFullCoverCard'),
+    );
+    final strip = find.byKey(
+      const ValueKey<String>('nowPlayingLayoutStatusStrip'),
+    );
+    final modernCover = find.descendant(
+      of: find.byKey(const ValueKey<String>('nowPlayingLayoutCoverBand')),
+      matching: sampleCover(),
+    );
+    Finder phone() => find.byKey(
+      const ValueKey<String>('nowPlayingLayoutSchematic-coverFirst'),
+    );
+
+    testWidgets('Waveform Seek Bar: On draws the real waveform shape, Off a '
+        'plain bar', (tester) async {
+      await pumpOptions(tester);
+      expect(slider, findsOneWidget);
+      expect(track(tester).peaks, isNotNull);
+      expect(track(tester).bars, kWaveformBarsPhone);
+      await pumpOptions(tester, waveformSeekBar: 'off');
+      expect(slider, findsNothing);
+      expect(seekLine, findsOneWidget);
+    });
+
+    testWidgets('Waveform Style: each value reaches the track', (tester) async {
+      for (final style in const ['bars', 'mirrored', 'smooth']) {
+        await pumpOptions(tester, waveformStyle: style);
+        expect(track(tester).style, style);
+      }
+    });
+
+    testWidgets('Show Seek Handle shows or hides the playhead', (tester) async {
+      await pumpOptions(tester, handle: true);
+      expect(sliderTheme(tester).thumbShape, isA<PlayheadThumbShape>());
+      await pumpOptions(tester);
+      expect(sliderTheme(tester).thumbShape, SliderComponentShape.noThumb);
+    });
+
+    testWidgets('the waveform row is taller than the plain bar', (
+      tester,
+    ) async {
+      await pumpOptions(tester);
+      final wave = tester.getSize(seekLine).height;
+      await pumpOptions(tester, waveformSeekBar: 'off');
+      expect(wave, greaterThan(tester.getSize(seekLine).height));
+    });
+
+    testWidgets('Title Alignment: Aligned moves the title bars to the start', (
+      tester,
+    ) async {
+      final title = find.byKey(const ValueKey<String>('nowPlayingLayoutTitle'));
+      double gap() =>
+          tester.getTopLeft(title).dx - tester.getTopLeft(phone()).dx;
+      double bar() => tester
+          .getTopLeft(
+            find.descendant(of: title, matching: find.byType(Container)).first,
+          )
+          .dx;
+      await pumpOptions(tester);
+      final centred = bar() - tester.getTopLeft(title).dx;
+      expect(centred, greaterThan(0));
+      await pumpOptions(tester, titleAlign: 'start');
+      expect(bar() - tester.getTopLeft(title).dx, 0);
+      expect(gap(), greaterThan(0));
+    });
+
+    testWidgets('Show Full Cover: the cover becomes an inset card', (
+      tester,
+    ) async {
+      await pumpOptions(tester);
+      expect(card, findsNothing);
+      final edgeToEdge = tester.getSize(modernCover.first).width;
+      await pumpOptions(tester, fullCover: true);
+      expect(card, findsOneWidget);
+      expect(tester.getSize(modernCover.first).width, lessThan(edgeToEdge));
+    });
+
+    testWidgets('Card Effect: Shadow is black, Glow takes the cover colour', (
+      tester,
+    ) async {
+      BoxShadow shadow() =>
+          (tester.widget<DecoratedBox>(card).decoration as BoxDecoration)
+              .boxShadow!
+              .single;
+      await pumpOptions(tester, fullCover: true);
+      expect(shadow().color.withValues(alpha: 1), const Color(0xFF000000));
+      expect(shadow().offset, isNot(Offset.zero));
+      final shadowBlur = shadow().blurRadius;
+      await pumpOptions(
+        tester,
+        fullCover: true,
+        effect: NowPlayingCardEffect.glow,
+      );
+      expect(
+        shadow().color.withValues(alpha: 1),
+        isNot(const Color(0xFF000000)),
+      );
+      expect(shadow().offset, Offset.zero);
+      expect(shadow().blurRadius, isNot(shadowBlur));
+    });
+
+    testWidgets('Card Effect shows nothing without Show Full Cover', (
+      tester,
+    ) async {
+      await pumpOptions(tester, effect: NowPlayingCardEffect.glow);
+      expect(card, findsNothing);
+    });
+
+    testWidgets(
+      'Push Status Bar Down: a strip, and the cover starts below it',
+      (tester) async {
+        await pumpOptions(tester);
+        expect(strip, findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('nowPlayingLayoutStatusBar')),
+          findsOneWidget,
+        );
+        final top = tester.getTopLeft(modernCover.first).dy;
+        await pumpOptions(tester, pushDown: true);
+        expect(strip, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('nowPlayingLayoutStatusBar')),
+          findsOneWidget,
+        );
+        final stripBottom = tester.getBottomLeft(strip).dy;
+        expect(
+          tester.getTopLeft(modernCover.first).dy,
+          greaterThanOrEqualTo(stripBottom),
+        );
+        expect(tester.getTopLeft(modernCover.first).dy, greaterThan(top));
+      },
+    );
+
+    testWidgets('Modern-only options leave Classic alone', (tester) async {
+      await pumpOptions(
+        tester,
+        layout: 'classic',
+        fullCover: true,
+        pushDown: true,
+      );
+      expect(card, findsNothing);
+      expect(strip, findsNothing);
+    });
+
+    testWidgets('the desktop column ignores the phone-only options', (
+      tester,
+    ) async {
+      await pumpOptions(
+        tester,
+        viewport: const Size(1280, 800),
+        fullCover: true,
+        pushDown: true,
+        titleAlign: 'start',
+      );
+      expect(card, findsNothing);
+      expect(strip, findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('nowPlayingLayoutStatusBar')),
+        findsNothing,
+      );
+      // The waveform is an app-wide setting: the desktop draws it too.
+      expect(slider, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a 2x text scale keeps the schematic size', (tester) async {
+      await pumpOptions(tester, fullCover: true, pushDown: true, handle: true);
+      final normal = tester.getSize(phone());
+      await pumpOptions(
+        tester,
+        fullCover: true,
+        pushDown: true,
+        handle: true,
+        textScale: 2,
+      );
+      expect(tester.getSize(phone()), normal);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -1165,35 +1627,37 @@ void main() {
         expect((tray.decoration as BoxDecoration).border, isNull);
       });
 
-      testWidgets('all six pages on: six rows, six dashes, Albums first', (
-        tester,
-      ) async {
-        await pumpLibrary(tester, (_) async {});
-        expect(rows(tester), <String>[
-          'albums',
-          'liked',
-          'artists',
-          'genres',
-          'playlists',
-          'radio',
-        ]);
-        expect(dashes(tester), hasLength(6));
-        expect(
-          tester
-              .widget<Text>(
-                find.byKey(const ValueKey<String>('libraryStageTitle')),
-              )
-              .data,
-          l10n.libraryTabAlbums,
-        );
-        // The first dash is the accent, twice as long.
-        final widths = dashes(tester)
-            .map((d) => d.constraints?.maxWidth)
-            .toList();
-        expect(widths, <double>[16, 8, 8, 8, 8, 8]);
-        // A count shows where the provider has one, none where it is null.
-        expect(find.text('42'), findsOneWidget);
-      });
+      testWidgets(
+        'all seven pages on: seven rows, seven dashes, Albums first',
+        (tester) async {
+          await pumpLibrary(tester, (_) async {});
+          expect(rows(tester), <String>[
+            'albums',
+            'liked',
+            'artists',
+            'genres',
+            'playlists',
+            'radio',
+            'downloaded',
+          ]);
+          expect(dashes(tester), hasLength(7));
+          expect(
+            tester
+                .widget<Text>(
+                  find.byKey(const ValueKey<String>('libraryStageTitle')),
+                )
+                .data,
+            l10n.libraryTabAlbums,
+          );
+          // The first dash is the accent, twice as long.
+          final widths = dashes(tester)
+              .map((d) => d.constraints?.maxWidth)
+              .toList();
+          expect(widths, <double>[16, 8, 8, 8, 8, 8, 8]);
+          // A count shows where the provider has one, none where it is null.
+          expect(find.text('42'), findsOneWidget);
+        },
+      );
 
       testWidgets('Genres off, then Radio off: the rows and dashes follow', (
         tester,
@@ -1202,9 +1666,9 @@ void main() {
           tester,
           (dao) => dao.updateShowGenresPage(enabled: false),
         );
-        expect(rows(tester), hasLength(5));
+        expect(rows(tester), hasLength(6));
         expect(rows(tester), isNot(contains('genres')));
-        expect(dashes(tester), hasLength(5));
+        expect(dashes(tester), hasLength(6));
         await pumpLibrary(tester, (dao) async {
           await dao.updateShowGenresPage(enabled: false);
           await dao.updateShowRadioPage(enabled: false);
@@ -1214,6 +1678,7 @@ void main() {
           'liked',
           'artists',
           'playlists',
+          'downloaded',
         ]);
       });
 
@@ -1251,6 +1716,12 @@ void main() {
           await dao.updateShowGenresPage(enabled: false);
           await dao.updateShowPlaylistsPage(enabled: false);
           await dao.updateShowRadioPage(enabled: false);
+          await dao.updateLibraryPageOrder(
+            encodeLibraryPageOrder(
+              defaultLibraryPageOrder,
+              downloadedHidden: true,
+            ),
+          );
         });
         expect(rows(tester), <String>['albums']);
         expect(dashes(tester), hasLength(1));

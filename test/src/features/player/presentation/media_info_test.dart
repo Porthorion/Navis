@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -704,6 +705,32 @@ void main() {
       expect(find.text('Quality'), findsNothing);
       expectNoOverflow(tester);
     });
+
+    for (final (size, scale) in <(Size, double)>[
+      (const Size(360, 800), 1),
+      (const Size(360, 800), 1.2),
+      (const Size(412, 915), 1),
+      (const Size(412, 915), 1.2),
+    ]) {
+      testWidgets('a one-word label never breaks beside a long value '
+          '(${size.width} dp, scale $scale)', (tester) async {
+        await pump(
+          tester,
+          desktop: false,
+          size: size,
+          textScale: scale,
+          snapshot: queue,
+          replayGain: gain,
+        );
+        final label = tester.renderObject<RenderParagraph>(row('ReplayGain'));
+        final boxes = label.getBoxesForSelection(
+          const TextSelection(baseOffset: 0, extentOffset: 10),
+        );
+        expect(boxes.map((b) => b.top.round()).toSet(), hasLength(1));
+        expect(label.didExceedMaxLines, isFalse);
+        expectNoOverflow(tester);
+      });
+    }
 
     testWidgets('tapping an opening row pops the sheet, then runs the '
         'caller closure', (tester) async {

@@ -1,8 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:navis/src/features/casting/casting_providers.dart';
-import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
@@ -86,7 +84,6 @@ void main() {
   final transport = find.byType(NowPlayingTransport);
   final peek = find.byType(NowPlayingUpNextPeek);
   final title = find.text('Midnight Drive');
-  final eq = _key('nowPlayingEqualizerButton');
   final volume = _key('desktopMiniPlayerVolumeSlider');
 
   group('N5b desktop stage forms', () {
@@ -149,35 +146,6 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
-    testWidgets('(f5) justTheMusic at 1040x744: minimal, cast in the top bar '
-        '(NP-o2), the volume ends the action row', (tester) async {
-      await pump(tester, const Size(1040, 744), 'justTheMusic', cast: true);
-      expect(tester.takeException(), isNull);
-      expect(eq, findsNothing);
-      expect(_key('nowPlayingMixButton'), findsNothing);
-      expect(_key('nowPlayingSpeedButton'), findsNothing);
-      expect(_key('nowPlayingLikeAction'), findsOneWidget);
-      expect(volume, findsOneWidget);
-      // Q9: the top bar's cast (keyed) is the only one; none in the row.
-      expect(_key('nowPlayingCastAction'), findsOneWidget);
-      expect(find.byType(CastButton), findsOneWidget);
-      expect(tester.getRect(_key('nowPlayingCastAction')).top, lessThan(60));
-      expect(
-        tester.getRect(volume).center.dy,
-        closeTo(tester.getRect(_key('nowPlayingLyricsAction')).center.dy, 1),
-      );
-    }, skip: !sqliteAvailable);
-
-    testWidgets('(f6) justTheMusic: a vertical drag does not collapse', (
-      tester,
-    ) async {
-      await pump(tester, const Size(1040, 744), 'justTheMusic');
-      expect(eq, findsNothing);
-      await tester.drag(cover, const Offset(0, 200));
-      await tester.pump(const Duration(seconds: 1));
-      expect(collapsed, 0);
-    }, skip: !sqliteAvailable);
-
     testWidgets('(f7) radio + upNext at 1680: no list, Side by side', (
       tester,
     ) async {
@@ -206,29 +174,8 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
-    // The radio quiet row (EQ + cast) once overflowed by 4 px at the end.
-    for (final cast in const <bool>[false, true]) {
-      testWidgets('(f10) justTheMusic radio, EQ supported, cast $cast at '
-          '1280x800: the quiet row fits', (tester) async {
-        await pump(
-          tester,
-          const Size(1280, 800),
-          'justTheMusic',
-          cast: cast,
-          playback: _queued.copyWith(radioStation: stageRadioStation),
-        );
-        expect(tester.takeException(), isNull);
-        expect(eq, findsOneWidget);
-      }, skip: !sqliteAvailable);
-    }
-
-    // 727 < 860: Classic, Backdrop and upNext all stack; minimal has no EQ.
-    for (final layout in const <String>[
-      'classic',
-      'coverFirst',
-      'upNext',
-      'justTheMusic',
-    ]) {
+    // 727 < 860: Classic, Backdrop and upNext all stack.
+    for (final layout in const <String>['classic', 'coverFirst', 'upNext']) {
       testWidgets('(f9) $layout at text scale 2.0, 727x544: no exception', (
         tester,
       ) async {
@@ -240,20 +187,16 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         expect(transport, findsOneWidget);
-        if (layout == 'justTheMusic') {
-          expect(eq, findsNothing);
-        } else {
-          expect(
-            tester.getRect(title).top,
-            greaterThanOrEqualTo(tester.getRect(cover).bottom - 1),
-          );
-        }
+        expect(
+          tester.getRect(title).top,
+          greaterThanOrEqualTo(tester.getRect(cover).bottom - 1),
+        );
       }, skip: !sqliteAvailable);
     }
   });
-  // NP-o2 (Q9, Q10): the minimal stage keeps cast in the top bar, leftmost of
-  // [Cast, panel, mini], and the volume ends the centred quiet cluster.
-  group('NP-o2 minimal stage cast and inline volume', () {
+  // NP-o2 (Q9): the stage keeps cast in the top bar, leftmost of
+  // [Cast, panel, mini].
+  group('NP-o2 stage cast', () {
     const trailing = <Widget>[
       IconButton(
         key: ValueKey<String>('desktopStageSidePanelButton'),
@@ -269,15 +212,12 @@ void main() {
     final castAction = find.byType(NowPlayingCastAction);
     final panel = _key('desktopStageSidePanelButton');
     final mini = _key('desktopStageMiniPlayerButton');
-    final lyrics = _key('nowPlayingLyricsAction');
-    final queue = _key('nowPlayingQueueAction');
-    final settings = _key('nowPlayingSettingsAction');
     final castInRow = find.descendant(
       of: find.byType(NowPlayingActionRow),
       matching: find.byType(CastButton),
     );
 
-    for (final layout in const <String>['justTheMusic', 'coverFirst']) {
+    for (final layout in const <String>['coverFirst']) {
       testWidgets('(c1) $layout: Cast, panel, mini in one top-right row, '
           'none in the action row', (tester) async {
         await pump(
@@ -316,163 +256,6 @@ void main() {
         );
         // Flush with the end edge (8 dp inset, mini after the panel).
         expect(tester.getRect(mini).right, closeTo(1280 - 8, 12));
-      }, skip: !sqliteAvailable);
-    }
-
-    testWidgets('(c3) the top bar comes first in the tab order: Cast before '
-        'the panel and mini buttons before the body', (tester) async {
-      await pump(
-        tester,
-        const Size(1280, 800),
-        'justTheMusic',
-        cast: true,
-        topBarTrailing: trailing,
-      );
-      final order = <Finder>[castAction, panel, mini, queue];
-      // Reading order: the same y then increasing x, then the body below.
-      final tops = [for (final f in order) tester.getRect(f).center];
-      expect(tops[0].dx, lessThan(tops[1].dx));
-      expect(tops[1].dx, lessThan(tops[2].dx));
-      expect(tops[2].dy, lessThan(tops[3].dy));
-    }, skip: !sqliteAvailable);
-
-    testWidgets('(v1) 1280x800: the volume ends the row of Lyrics, 156 wide, '
-        'the cluster centred, no full-width volume row', (tester) async {
-      await pump(tester, const Size(1280, 800), 'justTheMusic', cast: true);
-      expect(tester.takeException(), isNull);
-      final v = tester.getRect(volume);
-      expect(v.width, closeTo(156, 0.5));
-      expect(v.height, closeTo(44, 0.5));
-      expect(v.center.dy, closeTo(tester.getRect(lyrics).center.dy, 1));
-      expect(v.left, greaterThan(tester.getRect(settings).right));
-      final cluster = tester.getRect(queue).left;
-      expect((cluster + v.right) / 2, closeTo(1280 / 2, 1));
-      // Not the old full-width row under the actions.
-      expect(v.width, lessThan(200));
-    }, skip: !sqliteAvailable);
-
-    // 800 wide, and 560 (an 800 window less a 240 sidebar): the column is
-    // min(560, stage - 96), still wide enough for the whole cluster.
-    for (final w in const <double>[800, 560]) {
-      testWidgets('(v2) ${w.toInt()}x600 stage: no overflow, the cluster '
-          'centred', (tester) async {
-        await pump(tester, Size(w, 600), 'justTheMusic');
-        expect(tester.takeException(), isNull);
-        final v = tester.getRect(volume);
-        expect(v.width, closeTo(156, 0.5));
-        expect(tester.widget(volume), isNot(isA<IconButton>()));
-        expect((tester.getRect(queue).left + v.right) / 2, closeTo(w / 2, 1));
-        expect(v.center.dy, closeTo(tester.getRect(lyrics).center.dy, 1));
-      }, skip: !sqliteAvailable);
-    }
-
-    // 470 gives a 374 px column: the transport fits (it needs ~360) but the
-    // three buttons, two gaps and the 156 px volume (396) do not.
-    testWidgets('(v3) a narrow column (stage 470): the icon-only mute '
-        'button, no slider', (tester) async {
-      await pump(tester, const Size(470, 700), 'justTheMusic');
-      expect(tester.takeException(), isNull);
-      expect(volume, findsOneWidget);
-      expect(tester.widget(volume), isA<IconButton>());
-      expect(
-        find.descendant(of: volume, matching: find.byType(Slider)),
-        findsNothing,
-      );
-      expect(
-        tester.getRect(volume).center.dy,
-        closeTo(tester.getRect(lyrics).center.dy, 1),
-      );
-    }, skip: !sqliteAvailable);
-
-    testWidgets('(v4) RTL: the cluster mirrors, the volume at the end', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        const Size(1280, 800),
-        'justTheMusic',
-        direction: TextDirection.rtl,
-      );
-      expect(tester.takeException(), isNull);
-      final v = tester.getRect(volume);
-      expect(v.right, lessThan(tester.getRect(settings).left));
-      expect(v.center.dy, closeTo(tester.getRect(lyrics).center.dy, 1));
-    }, skip: !sqliteAvailable);
-
-    testWidgets('(v5) radio minimal: EQ then volume in one row, no overflow', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        const Size(1280, 800),
-        'justTheMusic',
-        playback: _queued.copyWith(radioStation: stageRadioStation),
-      );
-      expect(tester.takeException(), isNull);
-      expect(eq, findsOneWidget);
-      expect(volume, findsOneWidget);
-      expect(
-        tester.getRect(volume).center.dy,
-        closeTo(tester.getRect(eq).center.dy, 1),
-      );
-      expect(
-        tester.getRect(volume).left,
-        greaterThan(tester.getRect(eq).right),
-      );
-    }, skip: !sqliteAvailable);
-
-    testWidgets('(v6) radio minimal with EQ unsupported: the volume still '
-        'shows, centred', (tester) async {
-      await pump(
-        tester,
-        const Size(1280, 800),
-        'justTheMusic',
-        eqSupported: false,
-        playback: _queued.copyWith(radioStation: stageRadioStation),
-      );
-      expect(tester.takeException(), isNull);
-      expect(eq, findsNothing);
-      expect(volume, findsOneWidget);
-      expect(tester.getRect(volume).center.dx, closeTo(640, 1));
-    }, skip: !sqliteAvailable);
-
-    for (final iconOnly in const <bool>[false, true]) {
-      testWidgets('(v7) casting, ${iconOnly ? 'icon-only' : 'slider'}: the '
-          'inline volume drives the device, mute included', (tester) async {
-        final c = await pump(
-          tester,
-          iconOnly ? const Size(470, 700) : const Size(1280, 800),
-          'justTheMusic',
-          casting: true,
-        );
-        expect(tester.takeException(), isNull);
-        final fake = c.read(castControllerProvider) as FakeCastController;
-        expect(fake.session.volume, 0.4);
-        expect(
-          tester.widget(volume),
-          iconOnly ? isA<IconButton>() : isA<SizedBox>(),
-        );
-        final mute = iconOnly
-            ? volume
-            : find
-                  .descendant(of: volume, matching: find.byType(IconButton))
-                  .first;
-        await tester.tap(mute);
-        await tester.pump();
-        expect(fake.session.volume, 0);
-        // The top bar's cast icon glows and names no device; the row has none.
-        expect(castInRow, findsNothing);
-        expect(
-          find.descendant(of: castAction, matching: find.byType(Text)),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: castAction,
-            matching: find.byKey(const ValueKey<String>('castGlowIcon')),
-          ),
-          findsOneWidget,
-        );
       }, skip: !sqliteAvailable);
     }
   });

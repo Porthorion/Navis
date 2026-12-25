@@ -360,7 +360,7 @@ Tint 0 skips the tint conversion entirely. All six steps are tested for
 monotonicity: near-white warm hues may need a little extra tone headroom
 at Tint 1 to avoid losing baseline chroma when the hue changes.
 
-Controls chooses Accent (default) or White without changing plain icon
+Controls chooses White (default from 1.6.0, #1374; Accent before) or Accent without changing plain icon
 ink. White uses a solid white Play with tone-35 accent glyphs, and white
 composited over the page for secondary controls: 50% in Light to retain
 more of the page tint, 80% in Dark/OLED to keep secondary glyph contrast

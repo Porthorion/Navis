@@ -433,7 +433,7 @@ void main() {
     tester,
   ) async {
     final container = await mount(tester, size: _desktop, desktop: true);
-    expect(find.text('Save as New'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
     final controller = container.read(equalizerProvider.notifier);
     await controller.saveAs('Studio monitors');
     await tester.pumpAndSettle();
@@ -445,8 +445,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('eq-number-done')));
     await tester.pumpAndSettle();
     expect(find.text('Studio monitors*'), findsOneWidget);
-    expect(find.text('Save Changes'), findsOneWidget);
-    await tester.tap(find.text('Save Changes'));
+    expect(find.text('Save'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('eq-save')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('eq-save')), findsNothing);
     expect(

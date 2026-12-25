@@ -5,7 +5,9 @@ import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:rxdart/rxdart.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, visibleForTesting;
+import 'package:navis/src/database/database_damage.dart';
 
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 
@@ -730,6 +732,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   ProcessingState state = ProcessingState.idle;
   bool isPlaying = false;
   bool disposed = false;
+  int disposeCount = 0;
 
   String? get audibleSongId =>
       isPlaying && !disposed && state != ProcessingState.idle && index != null
@@ -767,6 +770,12 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   /// The position at each play() call.
   final List<Duration> playedFrom = <Duration>[];
+
+  /// The song under the index at each play() call.
+  final List<String?> playedSongs = <String?>[];
+
+  /// The last volume written before each load (null: still at the default).
+  final List<double?> volumesAtLoad = <double?>[];
   bool nativePositionFrozen = false;
 
   /// A load swaps the sequence under the old item's index, position and ready
@@ -849,6 +858,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   List<int>? hungLoadBudget;
   Set<AudioSource>? claimedSources;
   Completer<void>? replacementLoadGate;
+  Completer<void>? replacementVolumeHold;
   Completer<void>? stopGate;
   int stopGateFrom = 0;
   bool Function()? pauseGateWhen;
@@ -886,6 +896,9 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   bool resetBufferedOnAdvance = false;
   Completer<void>? loadGate;
   Completer<void>? loadEntered;
+
+  /// Holds the next load after it succeeded, before it returns.
+  Completer<void>? loadedGate;
   StateError? blockedLoadError;
   Completer<void>? appendGate;
   Completer<void>? appendEntered;
@@ -919,6 +932,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   /// A native failure, kept until the next load as on Android.
   int? errorCode;
+  String errorText = 'Source error';
 
   /// Loads succeed and then fail at once, as a stream that drops.
   bool failAfterLoad = false;
@@ -932,7 +946,17 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   /// How many more Plays fail that way after the current one; the song's
   /// loads keep succeeding until the last.
   int failOnPlayRepeats = 0;
-  StateError? loadErrorAfterApply;
+  Object? loadErrorAfterApply;
+
+  /// More loads that fail with [loadErrorAfterApply] after the current one.
+  int loadErrorAfterApplyRepeats = 0;
+
+  /// Loads that failed with [loadErrorAfterApply] so far.
+  int loadErrorsThrown = 0;
+
+  /// A [PlayerException] load error also reaches the event stream first, as
+  /// native reports a failed sink (#1428).
+  bool loadErrorEmitsEvent = false;
 
   @override
   PlaybackEvent get playbackEvent => PlaybackEvent(
@@ -945,18 +969,29 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     duration: duration,
     currentIndex: index,
     errorCode: errorCode,
-    errorMessage: errorCode == null ? null : 'Source error',
+    errorMessage: errorCode == null ? null : errorText,
   );
 
   @override
-  Stream<PlaybackEvent> get playbackEventStream =>
-      playbackEvents.stream.doOnCancel(() async {
-        final gate = listenerCancelGate;
-        if (gate == null) return;
-        listenerCancelGate = null;
-        listenerCancelEntered?.complete();
-        await gate.future;
-      });
+  Stream<PlaybackEvent> get playbackEventStream {
+    // Single-subscription, so [listenerCancelGate] really holds the canceller:
+    // a broadcast stream does not hand back the cancel's future.
+    final events = StreamController<PlaybackEvent>(sync: true);
+    final source = playbackEvents.stream.listen(
+      events.add,
+      onError: events.addError,
+      onDone: events.close,
+    );
+    events.onCancel = () async {
+      await source.cancel();
+      final gate = listenerCancelGate;
+      if (gate == null) return;
+      listenerCancelGate = null;
+      listenerCancelEntered?.complete();
+      await gate.future;
+    };
+    return events.stream;
+  }
 
   @override
   Stream<int?> get currentIndexStream => indexEvents.stream;
@@ -1346,8 +1381,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
   Completer<void>? pauseGate;
   Completer<void>? pauseEntered;
 
+  void Function()? onPause;
   @override
   Future<void> pause() async {
+    onPause?.call();
     simulatedPosition = position;
     isPlaying = false;
     emitPlayerEvent();
@@ -1379,7 +1416,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     // Like a native player after an error: Play neither re-prepares nor
     // plays the failed source.
     if (state == ProcessingState.idle && errorCode != null) return;
-    if (!isPlaying) playedFrom.add(position);
+    if (!isPlaying) {
+      playedSongs.add(index == null ? null : sourceIds.elementAtOrNull(index!));
+      playedFrom.add(position);
+    }
     positionUpdatedAt = DateTime.now();
     isPlaying = true;
     emitPlayerEvent();
@@ -1453,6 +1493,7 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     final priorState = state;
     final source = sources.isEmpty ? null : sources[initialIndex ?? 0];
     _logGains('load', sources);
+    if (sources.isNotEmpty) volumesAtLoad.add(appliedVolumes.lastOrNull);
     sourceLoads++;
     final claimed = claimedSources;
     if (claimed != null && source != null && !claimed.add(source)) {
@@ -1541,9 +1582,24 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     // A reload after a failure reports its error-free state, as native does.
     if (clearedError && errorCode == null) playbackEvents.add(playbackEvent);
     if (loadErrorAfterApply case final error?) {
-      loadErrorAfterApply = null;
+      loadErrorsThrown++;
+      if (loadErrorAfterApplyRepeats > 0) {
+        loadErrorAfterApplyRepeats--;
+      } else {
+        loadErrorAfterApply = null;
+      }
       state = ProcessingState.idle;
+      if (loadErrorEmitsEvent && error is PlayerException) {
+        errorCode = error.code;
+        errorText = error.message ?? "";
+        playbackEvents.add(playbackEvent);
+      }
       throw error;
+    }
+    if (loadedGate case final held?) {
+      loadedGate = null;
+      loadEntered?.complete();
+      await held.future;
     }
     return const Duration(minutes: 3);
   });
@@ -1704,8 +1760,10 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
 
   @override
   Future<void> dispose() async {
+    disposeCount++;
     disposed = true;
     isPlaying = false;
+    if (hang.contains('dispose')) await _hangIf('dispose');
     await positionPlayer?.dispose();
     await icyEvents?.close();
     if (!keepStreamsAfterDispose) {
@@ -1886,6 +1944,7 @@ Future<(NavisAudioHandler, ControllableAudioPlayer, NavisDatabase)>
 createHandler(
   Directory directory,
   int count, {
+  bool withAppSettings = false,
   bool crossfade = false,
   bool fastSeeking = true,
   RollingCacheSidecarDownloader? sidecarDownloader,
@@ -1936,6 +1995,7 @@ createHandler(
   NavisDatabase? sharedDatabase,
   LibraryDao Function(NavisDatabase)? createLibraryDao,
   PlayQueueDao Function(NavisDatabase)? createPlayQueueDao,
+  ValueListenable<DatabaseDamage?>? damage,
   HistoryDao Function(NavisDatabase)? createHistoryDao,
   // Songs stream from a server, with desktop sidecar caching.
   Future<NetworkReconciliation> Function()? reconcileNetwork,
@@ -2023,6 +2083,7 @@ createHandler(
   );
   final resolver = wrapResolver?.call(baseResolver) ?? baseResolver;
   NavisAudioHandler buildHandler() => NavisAudioHandler(
+    damage: damage,
     reconcileNetwork: reconcileNetwork,
     checkDeviceConnected: checkDeviceConnected,
     recoveredNetwork: recoveredNetwork,
@@ -2043,6 +2104,7 @@ createHandler(
     readRadioPlaybackAllowed: readRadioPlaybackAllowed,
     readRadioArtworkAllowed: readRadioArtworkAllowed,
     libraryDao: createLibraryDao?.call(database) ?? database.libraryDao,
+    appSettingsDao: withAppSettings ? database.appSettingsDao : null,
     playlistDao: database.playlistDao,
     playQueueDao: createPlayQueueDao?.call(database) ?? database.playQueueDao,
     matchFlowDao: database.matchFlowDao,
@@ -2111,6 +2173,7 @@ createHandler(
                 rebuilt
                   ..claimedSources = player.claimedSources
                   ..loadGate = player.replacementLoadGate
+                  ..volumeHold = player.replacementVolumeHold
                   ..gateNonEmptyLoadsOnly = true;
                 if (hungLoadSongs != null) {
                   rebuilt.hungLoadSongs = hungLoadSongs;

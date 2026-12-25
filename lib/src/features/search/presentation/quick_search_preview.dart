@@ -11,8 +11,8 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/database/daos/library_dao.dart' show GenreSummary;
 import 'package:navis/src/database/navis_database.dart' show PlaylistsTableData;
-import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/radio_playback.dart';
+import 'package:navis/src/features/search/presentation/play_search_song.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/navigation_service.dart';
@@ -80,7 +80,7 @@ void openQuickSearchHit(BuildContext context, WidgetRef ref, Object hit) {
         artistName: hit.artist,
       );
     case Song():
-      unawaited(ref.read(queueProvider.notifier).replaceWithSongs(<Song>[hit]));
+      unawaited(playSearchSong(ref.container, hit));
     case PlaylistsTableData():
       NavService.openPlaylistDetail(context, ref, hit.id);
     case InternetRadioStation():

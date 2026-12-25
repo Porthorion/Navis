@@ -220,6 +220,243 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Ctrl/Cmd+F in Settings jumps to the Settings search field instead of opening the global quick search.',
         type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs later, when the server is back, nothing is playing and you are not on mobile data.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Navis no longer stays offline after you add a second address when your first address redirects, for example from http to https.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'If Android refuses the playback notification when music starts from a headset or car, Navis now tries again while it plays, so the notification comes back once Android allows it, for example after you open the app.',
+        type: ChangelogEntryType.fix,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        'An open Playback settings page now shows choices made elsewhere, such as in setup, instead of writing its old values back over them on the next change.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Android Auto no longer keeps showing an old error message after music plays again, and a search that finds nothing no longer shows the current song as stopped.',
+        type: ChangelogEntryType.fix,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        'The seek bar no longer jumps back to the time of the old song while the next one opens, and removing the last song in the queue no longer leaves its time behind.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'Tapping a tab in the bottom navigation bar on a phone or tablet no longer flashes a shape behind its icon.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'The waveform seek bar works on iPhone and iPad.',
+        type: ChangelogEntryType.newFeature,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'The Downloads screen no longer overflows at large text sizes while the download folder notice shows: the notice scrolls when space is short.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Radio stations without artwork now show the same quiet tile as songs without a cover, instead of a bright one in Dark and OLED.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Closing Now Playing on a phone or tablet now shrinks it into the mini player and navigation bar, instead of the card and bar appearing all at once at the end. Opening it grows out of them the same way.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs you have downloaded now show the same download mark in every song list on a phone or tablet: Home sections such as Liked Tracks and Most Played, Genre pages and Search results join the Library, Liked and playlist lists. Songs that are only in the temporary cache stay unmarked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Dragging the seek bar now shows the lyric line at that position when the song has synced lyrics: under the big time on the Now Playing art, and in a bubble over the seek bar on the desktop player bar, the desktop Mini Player and in lyrics mode. Instrumental breaks show a music note. Turn it off in Settings > Playback > Lyrics > Show Lyric Line While Seeking.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Synced lyrics on screen now follow the seek bar while you drag it, and stay at the new position when you let go. Turn it off in Settings > Playback > Lyrics > Lyrics Follow Seeking.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'With lyrics open in Now Playing, dragging the seek bar shows the time in large digits in place of the title. Turn it off in Settings > Playback > Lyrics > Large Seek Time.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Choose which tabs and rows Android Auto shows, and the order of the tabs, in Settings > Interface > Android Auto. Some cars need a reconnect to show the change.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'The phone navigation bar now has two settings in Settings > Appearance > Layout > Navigation: Nav Bar Style, Floating or Docked, and Nav Bar Labels, Icon Only, Labels or Classic (icons with only the current page labelled). Docked replaces the Slim Bar and Icon Only styles and is shorter, with no line above it; your old choice carries over.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Words such as Downloaded on a Home Quick Picks tile, or ReplayGain in Track Info, no longer break across two lines on a phone.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On a phone or tablet, the queue reorders only from the drag grip after a short hold, so scrolling no longer moves songs by accident. Long-pressing a row no longer picks it up.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On a phone with the Docked navigation bar, the mini player card no longer drops onto the Android system buttons or the home indicator when Hide on Scroll hides the bar.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Quick Picks on Home now has a Downloaded tile, right after Liked Songs, that opens your downloads. It appears only while the Downloaded page is on in Settings, Home & Library.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'You Might Like on Home now looks the same on a phone turned sideways or in car mode as in portrait: a left-aligned row of cards with the title and artist below and a Play button on each, without the page dots and colour wash that only tablets keep.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'The preview at the top of each Appearance section now shows what your settings do: Navigation and Mini Player draw the real bottom of the app (Nav Bar Style, Nav Bar Labels, Player Separation and Mini Player Style), and Now Playing draws the waveform seek bar in its style with or without the handle, Title Alignment, Show Full Cover with its Shadow or Glow, and Push Status Bar Down.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The Top Result card for a song in Search now shows the artist: a small SONG label, the title on up to two lines, the artist, then the album with the duration, and the cover is a little larger.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Search no longer reshuffles after it shows: the first artist and the Top result stay put when the server and Deezer answer late, and a well-known artist you abbreviate (CAS for Cigarettes After Sex) now leads an obscure artist literally named CAS, unless that one is starred.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'The Floating mini player no longer sits on a black strip over the Slim Bar and Icon Only navigation styles: the card hovers above the bar and the page shows in the gap.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'With Hide on Scroll on, the Floating bar now closes into itself: its icons stay put and fade inside the shrinking bar instead of sliding down the screen.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'The Docked mini player is back in Settings > Appearance > Layout, next to Floating and Compact: a full-width strip sitting right on the navigation bar. On phones it goes with the Docked Nav Bar: with the Floating bar it is greyed out and the player floats, and a Docked choice comes back with the Docked bar. With Hide on Scroll the strip and the page slide down together with the bar.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Settings on desktop now say what they do: the mobile-data rows read Metered Connection, Floating Shape is Mini Player Shape, Now Playing Layout and Lyrics Style note that they apply to a wide window, Full-Screen Lyrics is hidden because desktop ignores it, and Settings search follows what each page shows, including Navigation Style, Collapse Sidebar and Panel Style.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Cross-Fade gets the next song ready in advance again after an earlier one failed to load for a fade.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Settings now match what they do: Gapless Playback stays on over mobile data when you turn it on, Cross-Fade and Play Cached Copies say how they behave on mobile data, Pre-Cache All Album Art asks before downloading on mobile data, and the Casting Tips and Update Available notification switches only show where they apply.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'The Compact mini player now joins the Floating Capsule bar the same way the Floating one does: one piece with the player row above the tabs, and Player Separation applies to it too.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The waveform seek bar now shows loudness: quiet intros read low and choruses tall, instead of every song looking like a flat wall. Waveform Seek Bar is simply On or Off now (it never used data), and the style and handle options hide when it is Off.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Shorter option names in Settings > Appearance: Floating, Slim and Icon Only for the Nav Bar Style, Up Next for the Now Playing layout, Tinted for the Now Playing background, Play Ring, Edge, Fill and Cover for the Mini Player progress, Cover for Lyrics Style, and Bars and Smooth for the Waveform Style. Searching the old names still finds them.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Searching an artist\'s initials, such as "rhcp", now puts that artist first, followed by its albums and songs, instead of ranking below other matches.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The Equalizer editor saves like Looks now. Edits show a cross to discard them, a Save button and a menu with Save as New, and saving says "Saved to" the preset name.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Saving a Look or a speed preset is simpler. Changes now show a small Save pill with a cross to discard them, a Save button and a menu for Save as New Look. Saving over a Look says "Saved to" its name, and a new copy starts with a name like "Paper 2". Speed & Pitch presets get the same cross and Save next to their menu.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Two new Modern player options, both off by default (Settings > Look & Feel > Appearance > Layout > Now Playing). Show Full Cover shows the whole cover as a centred card with rounded corners instead of the cropped banner; once it is on, Card Effect appears and gives the card a soft Shadow or a Glow in the cover\'s colour. On a very short phone the card shrinks, and below a small size the banner comes back. Push Status Bar Down starts the cover below the clock and battery, over a darkened strip in the cover\'s top colour. The title, seek bar and buttons stay exactly where they are.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Grey, black and white covers no longer give the app a blue accent: with Dynamic Accent on, art without a real colour now keeps your chosen colour.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'With Hide on Scroll on, the floating mini player\'s shadow now slides away with it instead of staying behind.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Controls are white by default. Play, sliders and selected controls now use white instead of your accent color, and everyone is switched to White once on update. To get Accent back, choose it under Controls in Settings > Look & Feel > Appearance > Colors; the Controls choice moved there from Fine-Tune Colors.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Smart You Might Like: with a ListenBrainz account and Weekly Playlists on, Home\'s You Might Like now starts with albums from your weekly playlists, strongest first, leaving out albums you have liked, have a liked song on, or have played a lot. Albums your server lacks can appear too, marked Remote, when your server has a remote catalogue, Show Remote Results is on and Deezer is allowed. Switch it off in Settings > Integrations > ListenBrainz > Smart You Might Like. Home no longer waits for the server\'s similar-song suggestions either: it shows the last ones at once and swaps in fresh ones when they arrive.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Now Playing no longer shows a "Playing on" pill above the cover while you cast, so the cover sits where it does when you are not casting. The glowing cast button is the indicator, and its label still names the device for screen readers.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The waveform seek bar now draws a fixed set of bars, and they grow in one after another from left to right (a short fade with Reduce Motion on). While you drag the seek bar the time over the cover is bigger, and the plus/minus change pill is gone.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The waveform seek bar now has more, finer bars: 48 on a phone and 64 on a tablet or desktop (it was 32 and 48), so the shape of the song reads in more detail.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'On the waveform seek bar, the bars ahead of the playhead no longer fade into a grey or light background: they now keep enough contrast with whatever is behind them, while the played bars stay as they were.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'The seek bar can now draw the song as a waveform. Songs that are downloaded or cached get it automatically (or never, with Waveform Seek Bar set to Off in Settings > Look & Feel > Appearance > Layout > Now Playing), in Rounded Bars, Mirrored or Smooth RMS, with an optional seek handle. The style travels with your Looks. Performance Mode turns it off, and on desktop the bottom player bar can show it too (Settings > Desktop). Downloaded songs get their waveform in the background, even when you are offline.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Show Remote Results in Settings > Home & Library > Search hides the songs, albums and artists a server adds from its remote catalogue (an Octo-Fiesta setup, say) from Search and the quick search preview. It is on by default and only appears once a search on your server has returned a remote result.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'The offline banner is gone. A small cloud-off glyph now sits at the end of each page header (beside Settings on desktop) while the server is unreachable: tap it to retry, long press for details. Nothing moves when it appears, and a short Back Online notice confirms the return.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Settings > Look & Feel > Notifications lets you turn each routine in-app notice on or off, including the new Download Complete ("3 Songs Downloaded", off by default) and Download Failed notices.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Nav Bar Style in Settings > Appearance > Layout gives the phone bottom bar three looks: Icon Only, Slim Bar and the new Floating Capsule, which is the default and floats over the page. Hide on Scroll hides the bar as you scroll down and brings it back as you scroll up, and the mini player drops to the bottom edge with it. The bar and mini player also step aside while the keyboard is up. Mini Player Art Shape is now Floating Shape and shapes the capsule too. Docked and Docked Compact mini players are retired and become Floating and Compact.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'On phones the Floating Capsule bar and the Floating mini player now merge into one piece: the player sits above the tabs and they slide, hide and appear together. Player Separation in Settings > Appearance > Layout > Navigation sets how the two rows divide: None (default), a Divider line or a Plate behind the player. With Hide on Scroll on, scrolling down tucks the tabs away and the player stays. Floating Nav Labels lets the capsule show icons only, with a small dot under the active tab.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The Downloaded page matches the other Library pages: Play, Shuffle and search sit in the toolbar, the count line (songs and size) opens the storage breakdown with the free space, rows use the same layout as Albums, and desktop shows a table with Format, Size and Time, with a More button on hover.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Dragging the seek bar in the player dims the cover and shows the time you are moving to over it, with how far that is from where you started. The bar and its thumb grow while you drag, and you feel a tick at 0:00 and at the end.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Radio in the Modern player keeps the station title right above the controls, lets a long title wrap to two lines and shows the station name once when a stream sends no track info.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The Speed & Pitch preset menu opens as wide as the picker, so every preset is a wide tap target.',
+        type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
         'Settings search understands typos, plurals and related words, ignores filler words and matches several words across a setting\'s name, helper text and synonyms.',
@@ -323,6 +560,13 @@ const List<ChangelogVersion> changelogs = [
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},
       ),
       ChangelogEntry(
+        'With Android\'s three-button navigation, the page no longer scrolls '
+        'visibly behind the back, home and recents buttons: a band in the page '
+        'colour sits there while the Floating Capsule floats above it.',
+        type: ChangelogEntryType.improvement,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
         'Home is more consistent: one title style for every section, track '
         'rows with a More button, larger Jump Back In and Quick Picks art, '
         'steadier Genre and Radio tiles, a By Decade row that opens on the '
@@ -331,11 +575,17 @@ const List<ChangelogVersion> changelogs = [
         'row of cards with titles below on phones.',
       ),
       ChangelogEntry(
-        'The player opens in Cover First with an Artwork background on new '
+        'The player opens in Modern with an Artwork background on new '
         'installs. If you never changed the player layout or background, '
         'updating moves you to them once; change either in Settings, '
         'Appearance. Anyone who picked their own, or has a Look selected, '
         'keeps it.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Speed & Pitch preset icons show what each preset does: the gauge '
+        'points left for slower and right for faster, and a music note marks '
+        'a change of pitch only.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
@@ -434,8 +684,9 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Phones: one queue sheet from peek to full. Swiping up from the '
-        'controls on Classic, Cover First and Just the Music, or tapping '
-        'Queue, raises it; History folds and the playing song stays pinned. '
+        'title, info row or controls on Classic and Modern, or tapping Queue, '
+        'raises it; History '
+        'folds and the playing song stays pinned. '
         'Screen readers get a Show Up Next action.',
         type: ChangelogEntryType.improvement,
       ),
@@ -535,7 +786,7 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'On phones, Now Playing has one row of five actions (Queue, Like, '
         'Lyrics, Cast and Settings) that sits on the bottom edge in every '
-        'layout; Just the Music keeps its title centred with Like in the row.',
+        'layout.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
@@ -555,18 +806,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'New Cover First layout for Now Playing: the album art fills the top '
+        'New Modern layout for Now Playing: the album art fills the top '
         'of the screen. Pick it in Appearance › Layout.',
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
         'New Cover with What\'s Next layout for tablets and desktop: see the '
         'next songs under the controls and tap one to play it.',
-        type: ChangelogEntryType.newFeature,
-      ),
-      ChangelogEntry(
-        'New Just the Music layout: just the cover and big controls; '
-        'Equalizer, Instant Mix, Repeat and Speed sit at the top of Settings.',
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
@@ -667,7 +913,7 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'The desktop Now Playing screen now follows the Layout setting in '
         'Appearance: a big centred cover, three columns with the next songs '
-        'beside it, or just the music.',
+        'beside it.',
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,
       ),
@@ -688,6 +934,10 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Shape settings show a live preview of each section, with a section list to jump between them',
         type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Fixed songs disappearing from the queue when playback was interrupted, stopped or could not load while Navis was still adding the rest of the queue.',
+        type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
         'Haptics settings open with a status card and group their switches '
@@ -743,6 +993,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'After a song or station that could not start, a paused player now stays paused.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Switching radio stations while the previous one is dropping or stopping no longer leaves the app stuck loading or silent.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Home is calmer: sections group with more space between them, empty '
         'sections hide, and Instant Radio is quieter.',
         type: ChangelogEntryType.improvement,
@@ -777,7 +1035,261 @@ const List<ChangelogVersion> changelogs = [
         'Items has a Remove All button for each album.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Removing the download of a song that is no longer on your server keeps its like, rating and listening history, and lists it in Unavailable Items',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
+        type: ChangelogEntryType.fix,
+      ),
     ],
+  ),
+  ChangelogVersion(
+    version: '1.5.6',
+    summary:
+        'Steadier volume with ReplayGain, Pause is kept while a radio station '
+        'starts, and removed or renamed music is noticed on more servers.',
+    entries: [
+      ChangelogEntry(
+        'Reordering or removing songs in a server playlist no longer silently deletes songs the server cannot list at the moment: Navis asks first.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Save on Server works again after a dropped connection without restarting Navis, and no longer takes over another playlist or radio station with the same name.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Likes, ratings and plays not sent to your music server yet are kept by Sign Out (Keep Local Data), and plays are no longer dropped after a week offline.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A rejected ListenBrainz token no longer throws away the listens and likes still waiting to be sent.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Likes and ratings are no longer lost on servers that leave them out of some of their answers.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Resetting the library cache keeps the likes and ratings of songs, albums and artists that have left the server and lists them in Unavailable Items, and a like no longer moves to another album with the same name.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        "Music no longer starts by itself after another app's audio ends when the system says it should stay paused.",
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'The pitch and Pitch Lock you set are no longer lost each time Navis starts.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'A song that left the server during a library reset no longer gets stuck, neither playable nor listed in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Resetting the library cache while a library check was unfinished no longer leaves the library empty.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs you play to the end are now scrobbled even when nothing else happens during the song. Before, many full plays never reached your server or ListenBrainz.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'A song on repeat is scrobbled each time you hear it, and reopening the app in the second half of a song no longer scrobbles that song twice.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A song that starts by itself and is skipped after a few seconds is no longer scrobbled.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'Unavailable Items no longer lists a song that is still in your '
+        'library, and nothing chosen there can remove or unlike a song, album '
+        'or artist that is still there.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Approving a large library removal no longer asks a second time when some of the items were found again in the meantime.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'The number shown before a large library removal now counts every song it takes away, including songs the server still names under a removed album.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A liked or rated album that left the server no longer passes its like to an album with another name, such as a compilation. Unavailable Items suggests the new album instead, also for a renamed one whose songs have the same recording tags.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Renaming a liked album no longer leaves an entry in Unavailable Items when the new album is already liked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On servers that do not say when they last scanned, Sync Library Now notices music that was removed or renamed. A liked or rated album that was renamed waits in Unavailable Items, unless your server already moved its like and rating.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pause pressed while a radio station is starting is now kept, instead of the station playing anyway. Pausing right after tapping a song no longer leaves it stuck on loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Turning shuffle on or off while a song is paused no longer jumps to 0:00.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'Updating Navis from the .tar.gz or the install script now replaces only the program. Before, an update could delete your library, your downloads and other files in the same folder.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'Uninstalling with the install script no longer deletes your library and downloads when they are in the same folder as the program.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'If an update of the .tar.gz or install script version fails, the version you had opens again.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'The message about a failed update can now be closed.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
+      ),
+      ChangelogEntry(
+        'Choosing or rescanning a download folder that holds FLAC files no longer crashes the app on Android 12 and older.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        'A separate Pause key on a headset, car or other device no longer starts paused music, and a Play key no longer pauses music that is playing.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
+    version: '1.5.5',
+    summary:
+        'Navis 1.5.5 takes better care of your likes and ratings when music '
+        'changes on the server, and lists liked or rated songs that disappear '
+        'in Unavailable Items. Tap a song in Search and similar songs follow '
+        'it, unless you turn that off.',
+    entries: [
+      ChangelogEntry(
+        'Tap a song in Search and similar songs follow it, using your Instant Mix choice. Turn this off with Same Vibes From Search in Settings > Integrations.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Searching the initials of an artist, such as "ratm", now ranks that artist higher. If your server also offers music outside your library, Deezer search can find artists you do not have yet this way, such as "nin" for Nine Inch Nails.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Liked and rated songs that disappear from their album are now listed in Unavailable Items after the next full library check.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs that were moved or removed from an album usually no longer stay behind when the server still reports the old song count. In some libraries this takes until after the next server scan, or up to two Repair Library runs.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked and rated items waiting in Unavailable Items are no longer lost when an app update or a library reset rebuilds your library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Ratings given or changed in another app now reach Navis with the next full library check, including Repair Library.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked songs that get a new ID on the server now keep their like until Navis finds the new copy.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A library check no longer fails when a new or changed album belongs to an artist that was still waiting to be checked.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When a library check finds that a rated album is gone from the server, its rating moves to the album that replaced it, or the album waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Liked and rated albums and liked artists that get a new ID on the server now keep their like or rating after a regular library check. When Navis cannot tell which one replaced it, the like or rating waits in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When Navis moves a song, album or artist to its new ID on the server, your latest like or rating now stays: an unlike or removed rating is no longer undone, and a carried-over rating is sent to the server.',
+        type: ChangelogEntryType.fix,
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
+  ),
+  ChangelogVersion(
+    version: '1.5.4',
+    summary:
+        'Navis 1.5.4 adds a Downloaded page in the Library, finds artists by '
+        'their initials in search, and can use your server\'s sonic '
+        'similarity (AudioMuse) for Server Mix, Same Vibes and Home '
+        'recommendations. It also repairs a damaged library database instead '
+        'of failing to start, and fixes '
+        'pitch changes dulling the sound on Android.',
+    entries: [
+      ChangelogEntry(
+        'New Downloaded page in the Library: see every song you have '
+        'downloaded, play or shuffle them all, watch downloads in progress, '
+        'and open a storage breakdown by format. Turn it off or move it in '
+        'Settings > Appearance > Page Visibility',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Search finds artists by their initials, such as "rhcp" for Red Hot '
+        'Chili Peppers. With Deezer search on, library artists that Deezer '
+        'names differently are found too',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'If your server offers sonic similarity (AudioMuse), Server Mix, '
+        'Same Vibes and Home recommendations use it to pick songs that sound '
+        'alike. Same Vibes still uses Deezer by default, and Navis falls back '
+        'quietly when the server cannot answer',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'If the library database on your device is damaged, Navis now shows '
+        'a repair page instead of failing to start. Repair keeps the damaged '
+        'file aside, asks you to sign in again and picks your downloads back up',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Changing the pitch no longer dulls the treble or adds harsh '
+        'distortion',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+    ],
+    specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
   ChangelogVersion(
     version: '1.5.3',

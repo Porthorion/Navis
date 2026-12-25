@@ -1,0 +1,46 @@
+name: Retry Mac runner
+
+# GitHub is short of Mac runners: a job no runner picks up in 15 minutes is
+# cancelled with no step run, which fails CI without saying anything about the
+# code. This asks again, up to 4 times. Any real failure is left alone.
+#
+# GitHub reads `workflow_run` workflows from the default branch only, so an edit
+# here takes effect once it is on main, and then covers every branch.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 5 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          # `ci` only sums up the others, so its own failure does not count.
+          verdict="$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
+            [.jobs[] | select(.name != "ci")] |
+            if any(.conclusion == "failure" or .conclusion == "timed_out") then "real failure"
+            elif any(.conclusion == "cancelled" and (.steps | length) == 0 and any(.labels[]; startswith("macos"))) then "no runner"
+            else "other" end')"
+          echo "attempt $ATTEMPT: $verdict"
+          [ "$verdict" = "no runner" ] || exit 0
+          # Rerunning an older run would cancel the newer one on its branch.
+          newest="$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" -f branch="$BRANCH" -f event="$EVENT" -f per_page=1 --jq '.workflow_runs[0].id')"
+          if [ "$newest" != "$RUN" ]; then echo "$BRANCH has a newer run"; exit 0; fi
+          gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"

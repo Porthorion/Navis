@@ -317,6 +317,16 @@ class _PlaybackAdjustmentPanelState
     );
   }
 
+  /// What a preset does, as an icon and whether to mirror it: the gauge points
+  /// left when slower and right when faster; a note marks pitch alone.
+  (IconData, bool) _adjustmentIcon(PlaybackAdjustments values) {
+    if ((values.speed - 1).abs() > 1e-10) {
+      return (Icons.speed, values.speed < 1);
+    }
+    final pitched = values.pitchSemitones.abs() > 1e-10;
+    return (pitched ? Icons.music_note : Icons.speed, false);
+  }
+
   /// Preset menu pill plus an actions menu. A pill stays compact however
   /// many presets exist; managing them acts on the current preset (or the one
   /// being edited) instead of a separate picker.
@@ -331,9 +341,12 @@ class _PlaybackAdjustmentPanelState
         .firstOrNull;
     final target =
         data.presets.where((p) => p.id == selected).firstOrNull ?? origin;
+    final (customIcon, mirrorCustomIcon) = _adjustmentIcon(data.values);
     return PresetPicker(
       keyPrefix: 'playbackPreset',
       icon: Icons.speed,
+      customIcon: customIcon,
+      mirrorCustomIcon: mirrorCustomIcon,
       enabled: !data.pending,
       selectedId: selected,
       entries: [
@@ -346,6 +359,8 @@ class _PlaybackAdjustmentPanelState
           PresetPickerEntry(
             id: preset.id,
             label: preset.name,
+            icon: _adjustmentIcon(preset.values).$1,
+            mirrorIcon: _adjustmentIcon(preset.values).$2,
             // Casting ignores pitch, so a pitched preset still applies its
             // speed; only the speed has to fit the cast range.
             enabled: ref.watch(castActiveProvider)
@@ -363,7 +378,6 @@ class _PlaybackAdjustmentPanelState
         custom: l10n.playbackPresetCustom,
         actions: l10n.playbackPresetActions,
         saveNew: l10n.playbackPresetSaveNew,
-        update: l10n.playbackPresetUpdateNamed,
         rename: l10n.playbackPresetRenameNamed,
         delete: l10n.playbackPresetDeleteNamed,
         deleteConfirm: l10n.playbackPresetDeleteConfirm,
@@ -372,8 +386,8 @@ class _PlaybackAdjustmentPanelState
         cancel: l10n.playbackAdjustmentCancel,
         save: l10n.playbackAdjustmentSave,
         deleteAction: l10n.playbackPresetDelete,
-        discard: l10n.eqDiscardChanges,
-        discardShort: l10n.eqDiscard,
+        discard: l10n.eqDiscard,
+        discardTitle: l10n.presetDiscardTitle,
         discardConfirm: l10n.presetDiscardConfirm,
       ),
       onSelect: (id) {

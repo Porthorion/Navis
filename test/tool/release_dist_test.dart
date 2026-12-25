@@ -575,7 +575,9 @@ fi
         (line) => line.startsWith('r2:publish'),
       );
       final uploads = calls.where((line) => line.startsWith('curl:'));
-      expect(uploads, hasLength(stagedAssets.length + 2));
+      // One to create the Forgejo release, one per asset and one more; Forgejo
+      // never gets the Linux tarball.
+      expect(uploads, hasLength(stagedAssets.length + 1));
       final sums = await File(p.join(fixture.path, 'published-sums'))
           .readAsLines();
       expect(sums, hasLength(stagedAssets.length));
@@ -584,7 +586,7 @@ fi
         expect(publish, contains(path));
         expect(
           uploads.any((line) => line.contains('attachment=@$path')),
-          isTrue,
+          !name.endsWith('-linux.tar.gz'),
         );
         expect(File(path).existsSync(), isTrue);
         final checksum = await Process.run('/usr/bin/sha256sum', [path]);

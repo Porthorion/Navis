@@ -22,6 +22,17 @@ extension _NavisCrossfade on NavisAudioHandler {
       identical(_player, _crossfadeOutgoing?.deck) &&
       _player.currentIndex == _crossfadeTargetIndex;
 
+  /// The song on the playing deck during a fade: the outgoing one, or after
+  /// the decks swap the incoming one. Not the resolved one, which can already
+  /// name a waiting pick.
+  MediaItem? get _fadingDeckItem {
+    final outgoing = _crossfadeOutgoing;
+    if (outgoing != null && identical(_player, outgoing.deck)) {
+      return outgoing.from.mediaItem;
+    }
+    return _nativeItemAt(_player.currentIndex);
+  }
+
   /// Silences the outgoing deck and brings the incoming one to full volume
   /// before the hand-over awaits anything: the outgoing deck is playing the
   /// next song, and the early hand-over stopped the ramp mid-way.
@@ -44,6 +55,9 @@ extension _NavisCrossfade on NavisAudioHandler {
   /// outgoing song stays at its end until the hand-over.
   Duration get _transportPosition => _outgoingAdvancedMidFade
       ? _effectivePlaybackDuration(_crossfadeOutgoing!.from.mediaItem)
+      : _unlandedRow != null
+      // A restored queue's saved place; zero for a new one.
+      ? _restoredQueuePosition
       : _player.position;
 
   /// Returns the effective queue index of the next track, accounting for
@@ -377,11 +391,7 @@ extension _NavisCrossfade on NavisAudioHandler {
 
         await applyVolume(cfPlayer, _queueItems[nextIndex], progress);
         if (!_isCrossfadeSessionActive(sessionToken, nextIndex)) return;
-        await applyVolume(
-          _player,
-          _resolveCurrentQueueMetadata().mediaItem,
-          1 - progress,
-        );
+        await applyVolume(_player, _fadingDeckItem, 1 - progress);
         if (!_isCrossfadeSessionActive(sessionToken, nextIndex)) return;
         if (progress >= 1) {
           timer.cancel();
@@ -586,9 +596,10 @@ extension _NavisCrossfade on NavisAudioHandler {
       final incomingPlayer = cfPlayer;
       final shouldKeepPlaying =
           outgoingPlayer.playing || incomingPlayer.playing;
-      final mainTargetVolume = _replayGainVolumeFor(
-        _queueItems.elementAtOrNull(handoffTargetIndex ?? _queueItems.length),
+      final incoming = _queueItems.elementAtOrNull(
+        handoffTargetIndex ?? _queueItems.length,
       );
+      final mainTargetVolume = _replayGainVolumeFor(incoming);
       await _setVolumeIfChanged(
         incomingPlayer,
         mainTargetVolume,
@@ -600,11 +611,12 @@ extension _NavisCrossfade on NavisAudioHandler {
       ).timeout(_playerControlTimeout);
       if (!stillWanted()) return;
 
-      final repeatingCurrent = _isRepeatOneCrossfade;
       listenersNeedRebinding = true;
       await _disposePlayerListeners();
       if (!stillWanted()) return;
       _player = incomingPlayer;
+      // A Next or Previous may still be waiting for the queue lane.
+      _lowerHeldGain(incoming);
       _crossfadePlayer = outgoingPlayer;
       _crossfadeIndexSuppressed = false;
       if (_crossfadeLocalOnlyDeck && handoffTargetIndex != null) {
@@ -613,11 +625,11 @@ extension _NavisCrossfade on NavisAudioHandler {
           _queueItems.replaceAt(handoffTargetIndex, incomingItem);
         }
       }
-      if (repeatingCurrent) {
-        // The queue occurrence is unchanged, but the incoming deck is a new
-        // play. Prewarming alone must never start a second scrobble session.
-        _updateScrobbleSession(null);
-      }
+      // The incoming deck is a new play, also when the queue entry is the same
+      // (Repeat One, or one song on Repeat All). Prewarming alone must never
+      // start a second scrobble session.
+      _updateScrobbleSession(null);
+      _restoredListen = null;
       _anomalies.expect('swap');
       _wirePlayerListeners();
       listenersNeedRebinding = false;
@@ -754,9 +766,7 @@ extension _NavisCrossfade on NavisAudioHandler {
 
     // Restore the main player's volume to the user-requested level.
     unawaited(
-      _writeActiveVolume(
-        _replayGainVolumeFor(_resolveCurrentQueueMetadata().mediaItem),
-      ).catchError((Object error, StackTrace stack) {
+      _writeActiveVolume().catchError((Object error, StackTrace stack) {
         _crossfadeLastFailure = 'restore_volume_failed:${error.runtimeType}';
         AppLogger.warning('Cross-fade volume restore failed: $error\n$stack');
       }),
@@ -799,6 +809,8 @@ extension _NavisCrossfade on NavisAudioHandler {
         allowStreaming: false,
       );
       final incoming = _mediaItemForSong(song, source: source);
+      // A new deck is at full volume: mute it before it holds a song.
+      await _setVolumeIfChanged(player, 0);
       await player.setAudioSources([
         _withReplayGain(
           source.asClonedAudioSource(tag: incoming),
@@ -845,7 +857,10 @@ extension _NavisCrossfade on NavisAudioHandler {
     NavisPlayer player, {
     required int initialIndex,
   }) async {
-    if (_sequenceMatchesQueue(player)) return;
+    if (player.processingState != ProcessingState.idle &&
+        _sequenceMatchesQueue(player)) {
+      return;
+    }
     for (var attempt = 0; ; attempt++) {
       final structure = _queueItems.structureRevision;
       await _loadInactiveDeck(player, initialIndex: initialIndex);
@@ -898,6 +913,8 @@ extension _NavisCrossfade on NavisAudioHandler {
           ),
         )
         .toList(growable: false);
+    // A new deck is at full volume: mute it before it holds a song.
+    await _setVolumeIfChanged(player, 0);
     try {
       await player.setAudioSources(
         inactiveSources,

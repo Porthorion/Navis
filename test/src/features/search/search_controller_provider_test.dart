@@ -164,6 +164,8 @@ class _FakeDeezerCatalog extends DeezerCatalog {
     String query, {
     int limit = DeezerCatalog.searchLimit,
     CancelToken? cancelToken,
+    bool background = false,
+    bool retryQuota = true,
   }) => _answer('albums:$query', const <DeezerAlbum>[], cancelToken);
 }
 
@@ -223,6 +225,19 @@ Future<void> _waitForEmissions(
   }
 }
 
+/// Waits for the settled state (server and Deezer answered, or failed). With
+/// a fast server it is the only emission: the local results paint first only
+/// when the answer takes past [kSearchFirstPaintBudget].
+Future<void> _waitForSettled(List<SearchResultsState> emissions) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (emissions.isEmpty || emissions.last.isWaitingForApi) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Search never settled (${emissions.length} emissions).');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
 ProviderSubscription<AsyncValue<SearchResultsState?>> _listenToSearch(
   ProviderContainer container,
   List<SearchResultsState> emissions,
@@ -252,9 +267,14 @@ class _GatedLibraryDao extends LibraryDao {
   Future<List<ArtistsTableData>> searchArtistsLocal(
     String query, {
     int limit = 20,
+    bool includeInitials = false,
   }) async {
     await artistsGate.future;
-    return await super.searchArtistsLocal(query, limit: limit);
+    return await super.searchArtistsLocal(
+      query,
+      limit: limit,
+      includeInitials: includeInitials,
+    );
   }
 
   @override
@@ -361,6 +381,155 @@ void main() {
   );
 
   group('debouncedSearchProvider', () {
+    group('first paint keeps its first artist (#1408)', () {
+      // Local order is Cache Artist, then Cache Beta; Deezer prefers Beta.
+      Future<
+        ({List<SearchResultsState> emissions, ProviderContainer container})
+      >
+      run({
+        Duration serverDelay = Duration.zero,
+        SearchResult3 server = const SearchResult3(),
+        bool serverFails = false,
+        bool localArtists = true,
+        Completer<void>? deezerGate,
+      }) async {
+        final database = createTestDatabase();
+        if (localArtists) {
+          await _insertArtist(database, id: 'a', name: 'Cache Artist');
+          await _insertArtist(database, id: 'b', name: 'Cache Beta');
+        }
+        final container = _createContainer(
+          database,
+          policy: const IntegrationPolicy(),
+          api: _FakeSearchApiClient((_) async {
+            await Future<void>.delayed(serverDelay);
+            if (serverFails) throw StateError('server down');
+            return server;
+          }),
+          overrides: <Override>[
+            deezerCatalogProvider.overrideWithValue(
+              _FakeDeezerCatalog(
+                artists: const [DeezerArtist(id: 1, name: 'Cache Beta')],
+                gate: deezerGate,
+              ),
+            ),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+        });
+        final emissions = <SearchResultsState>[];
+        final subscription = _listenToSearch(container, emissions);
+        addTearDown(subscription.close);
+        container.read(searchQueryProvider.notifier).submit('Cache');
+        return (emissions: emissions, container: container);
+      }
+
+      List<String> artistIds(SearchResultsState state) => [
+        for (final artist in state.result.artists) artist.id,
+      ];
+
+      test(
+        'a pass 2 that lands after the first paint cannot flip it',
+        () async {
+          if (!sqliteAvailable) return;
+          final shown = await run(
+            serverDelay: const Duration(milliseconds: 600),
+          );
+          await _waitForSettled(shown.emissions);
+          final first = shown.emissions.first;
+          final last = shown.emissions.last;
+          expect(first.isWaitingForApi, isTrue);
+          expect(artistIds(first).first, 'a');
+          expect(last.isWaitingForApi, isFalse);
+          expect(artistIds(last).first, 'a');
+          expect(
+            (last.topResults.first as TopArtistResult).artist.id,
+            'a',
+            reason: 'the hero is the artist already shown first',
+          );
+        },
+      );
+
+      test('a pass 2 inside the first paint is the first paint', () async {
+        if (!sqliteAvailable) return;
+        final shown = await run(serverDelay: Duration.zero);
+        await _waitForEmissions(shown.emissions, 1);
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        expect(shown.emissions, hasLength(1));
+        expect(shown.emissions.single.isWaitingForApi, isFalse);
+        expect(artistIds(shown.emissions.single).first, 'b');
+        expect(
+          (shown.emissions.single.topResults.first as TopArtistResult)
+              .artist
+              .id,
+          'b',
+        );
+      });
+      test('a fast server with a Deezer answer past the cap keeps the first '
+          'artist and shows no Top Results', () async {
+        if (!sqliteAvailable) return;
+        final gate = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        // 100 ms + the 350 ms Deezer cap lands just past the 400 ms budget.
+        final shown = await run(
+          serverDelay: const Duration(milliseconds: 100),
+          server: const SearchResult3(
+            artists: [Artist(id: 'x', name: 'Cache')],
+          ),
+          deezerGate: gate,
+        );
+        await _waitForSettled(shown.emissions);
+        expect(shown.emissions, hasLength(2));
+        expect(shown.emissions.first.isWaitingForApi, isTrue);
+        final last = shown.emissions.last;
+        expect(last.topResults, isEmpty);
+        // The server's exact "Cache" would lead; the shown first stays first.
+        expect(artistIds(last).first, 'a');
+        expect(artistIds(last), containsAll(<String>['a', 'b', 'x']));
+      });
+
+      test('pass 1 without artists pins nothing: pass 2 order and hero '
+          'are used', () async {
+        if (!sqliteAvailable) return;
+        final shown = await run(
+          serverDelay: const Duration(milliseconds: 600),
+          localArtists: false,
+          server: const SearchResult3(
+            artists: [
+              Artist(id: 'c', name: 'Cache Artist'),
+              Artist(id: 'd', name: 'Cache Beta'),
+            ],
+          ),
+        );
+        await _waitForSettled(shown.emissions);
+        expect(artistIds(shown.emissions.first), isEmpty);
+        final last = shown.emissions.last;
+        expect(artistIds(last).first, 'd');
+        expect((last.topResults.first as TopArtistResult).artist.id, 'd');
+      });
+
+      test(
+        'a server failure after the first paint keeps the local results',
+        () async {
+          if (!sqliteAvailable) return;
+          final shown = await run(
+            serverDelay: const Duration(milliseconds: 600),
+            serverFails: true,
+          );
+          await _waitForSettled(shown.emissions);
+          expect(shown.emissions, hasLength(2));
+          expect(shown.emissions.first.isWaitingForApi, isTrue);
+          final last = shown.emissions.last;
+          expect(last.remoteSearchFailed, isTrue);
+          expect(artistIds(last), ['a', 'b']);
+        },
+      );
+    });
+
     group('Deezer ranking', () {
       const allowed = IntegrationPolicy();
       const karaokeAndAdele = SearchResult3(
@@ -388,8 +557,10 @@ void main() {
         bool online = true,
         SearchResultType? filter,
         SearchResult3 server = karaokeAndAdele,
+        Future<void> Function(NavisDatabase database)? seed,
       }) async {
         final database = createTestDatabase();
+        await seed?.call(database);
         final recorder = IntegrationCallRecorder();
         final container = _createContainer(
           database,
@@ -439,7 +610,7 @@ void main() {
             ),
           );
           run.container.read(searchQueryProvider.notifier).submit('Hello');
-          await _waitForEmissions(run.emissions, 2);
+          await _waitForSettled(run.emissions);
           // The artist ranks first at Deezer, but only the song is named Hello;
           // an unrelated artist is not a tile for it.
           expect(
@@ -472,7 +643,7 @@ void main() {
         ];
         final all = await start(_FakeDeezerCatalog(tracks: tracks));
         all.container.read(searchQueryProvider.notifier).submit('Hello');
-        await _waitForEmissions(all.emissions, 2);
+        await _waitForSettled(all.emissions);
         expect(all.emissions.last.topResults, hasLength(1));
 
         final songs = await start(
@@ -480,7 +651,7 @@ void main() {
           filter: SearchResultType.songs,
         );
         songs.container.read(searchQueryProvider.notifier).submit('Hello');
-        await _waitForEmissions(songs.emissions, 2);
+        await _waitForSettled(songs.emissions);
         expect(
           [
             for (final top in songs.emissions.last.topResults)
@@ -498,17 +669,18 @@ void main() {
           final run = await start(catalog);
 
           run.container.read(searchQueryProvider.notifier).submit('Hello');
-          await _waitForEmissions(run.emissions, 2);
+          await _waitForSettled(run.emissions);
 
-          expect(run.emissions.first.isWaitingForApi, isTrue);
-          expect(run.emissions.first.topResults, isEmpty);
-          final ranked = run.emissions.last;
+          // Inside the first-paint budget: the ranked answer is the only paint.
+          expect(run.emissions, hasLength(1));
+          final ranked = run.emissions.single;
+          expect(ranked.isWaitingForApi, isFalse);
           expect(songIds(ranked), <String>['adele', 'karaoke']);
           expect(ranked.topResults, hasLength(1));
           expect((ranked.topResults.single as TopSongResult).song.id, 'adele');
           // Never reshuffles afterwards.
           await Future<void>.delayed(const Duration(milliseconds: 500));
-          expect(run.emissions, hasLength(2));
+          expect(run.emissions, hasLength(1));
           expect(catalog.calls, <String>[
             'artists:Hello',
             'albums:Hello',
@@ -530,14 +702,14 @@ void main() {
           final run = await start(catalog);
 
           run.container.read(searchQueryProvider.notifier).submit('Hello');
-          await _waitForEmissions(run.emissions, 2);
+          await _waitForSettled(run.emissions);
           expect(songIds(run.emissions.last), <String>['karaoke', 'adele']);
           expect(run.emissions.last.topResults, isEmpty);
           expect(run.emissions.last.isWaitingForApi, isFalse);
 
           gate.complete();
           await Future<void>.delayed(const Duration(milliseconds: 200));
-          expect(run.emissions, hasLength(2));
+          expect(run.emissions, hasLength(1));
         },
       );
 
@@ -549,7 +721,7 @@ void main() {
           final run = await start(catalog);
 
           run.container.read(searchQueryProvider.notifier).submit('Hello');
-          await _waitForEmissions(run.emissions, 2);
+          await _waitForSettled(run.emissions);
 
           expect(songIds(run.emissions.last), <String>['karaoke', 'adele']);
           expect(run.emissions.last.topResults, isEmpty);
@@ -564,14 +736,13 @@ void main() {
         final run = await start(catalog);
 
         run.container.read(searchQueryProvider.notifier).submit('Hello');
-        await _waitForEmissions(run.emissions, 1);
         while (catalog.calls.length < 3) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
         run.container.read(searchQueryProvider.notifier).submit('Hello world');
-        // The local-only emissions of both queries, then the final one after
-        // the cap: 'Hello' never reaches it.
-        await _waitForEmissions(run.emissions, 3);
+        // Only the final emission of 'Hello world' (after the cap): 'Hello'
+        // never reaches one.
+        await _waitForSettled(run.emissions);
 
         expect(
           catalog.tokens.take(3).every((t) => t?.isCancelled ?? false),
@@ -579,7 +750,7 @@ void main() {
         );
         gate.complete();
         await Future<void>.delayed(const Duration(milliseconds: 300));
-        expect(run.emissions, hasLength(3));
+        expect(run.emissions, hasLength(1));
         expect(run.emissions.last.topResults, isEmpty);
       });
 
@@ -601,7 +772,7 @@ void main() {
             final catalog = _FakeDeezerCatalog(tracks: [adeleHello]);
             final run = await start(catalog, policy: policy);
             run.container.read(searchQueryProvider.notifier).submit('Hello');
-            await _waitForEmissions(run.emissions, 2);
+            await _waitForSettled(run.emissions);
             expect(catalog.calls, isEmpty, reason: '$policy');
             expect(songIds(run.emissions.last), <String>['karaoke', 'adele']);
             expect(run.emissions.last.topResults, isEmpty);
@@ -609,6 +780,35 @@ void main() {
           }
         },
       );
+
+      Future<List<String>> artistIdsFor(IntegrationPolicy policy) async {
+        final run = await start(
+          _FakeDeezerCatalog(
+            artists: const [DeezerArtist(id: 5, name: 'Beyoncé')],
+          ),
+          policy: policy,
+          server: const SearchResult3(),
+          seed: (db) => _insertArtist(db, id: 'bey', name: 'Beyoncé'),
+        );
+        run.container.read(searchQueryProvider.notifier).submit('queen bee');
+        await _waitForSettled(run.emissions);
+        return [for (final a in run.emissions.last.result.artists) a.id];
+      }
+
+      test('Deezer on adds the library artist it names', () async {
+        if (!sqliteAvailable) return;
+        expect(await artistIdsFor(allowed), ['bey']);
+      });
+
+      test('Deezer off leaves the result unchanged', () async {
+        if (!sqliteAvailable) return;
+        expect(
+          await artistIdsFor(
+            const IntegrationPolicy(disabledKeys: {'deezer.searchRanking'}),
+          ),
+          isEmpty,
+        );
+      });
 
       test('offline sends nothing to Deezer', () async {
         if (!sqliteAvailable) return;
@@ -637,7 +837,7 @@ void main() {
             ),
           );
           run.container.read(searchQueryProvider.notifier).submit('Hello');
-          await _waitForEmissions(run.emissions, 2);
+          await _waitForSettled(run.emissions);
 
           expect(catalog.calls, <String>['tracks:Hello']);
           expect(run.emissions.last.topResults.single, isA<TopSongResult>());
@@ -645,7 +845,7 @@ void main() {
           run.container
               .read(searchFilterProvider.notifier)
               .select(SearchResultType.playlists);
-          await _waitForEmissions(run.emissions, 3);
+          await _waitForEmissions(run.emissions, 2);
           expect(
             catalog.calls,
             hasLength(1),
@@ -685,7 +885,7 @@ void main() {
           artists: <Artist>[Artist(id: 'remote-artist', name: 'Cache Remote')],
         ),
       );
-      await _waitForEmissions(emissions, 2);
+      await _waitForSettled(emissions);
 
       expect(emissions.last.result.artists.map((artist) => artist.id), <String>[
         'local-artist',
@@ -742,7 +942,7 @@ void main() {
       addTearDown(subscription.close);
 
       container.read(searchQueryProvider.notifier).submit('Cache');
-      await _waitForEmissions(emissions, 2);
+      await _waitForSettled(emissions);
 
       final result = emissions.last.result;
       expect(result.artists.map((artist) => artist.id), <String>[
@@ -787,7 +987,7 @@ void main() {
       addTearDown(subscription.close);
 
       container.read(searchQueryProvider.notifier).submit('Cache');
-      await _waitForEmissions(emissions, 2);
+      await _waitForSettled(emissions);
 
       expect(emissions.last.result.artists.map((artist) => artist.id), <String>[
         'artist-local',
@@ -830,7 +1030,7 @@ void main() {
         final subscription = _listenToSearch(container, emissions);
         addTearDown(subscription.close);
         container.read(searchQueryProvider.notifier).submit('Aurora');
-        await _waitForEmissions(emissions, 2);
+        await _waitForSettled(emissions);
 
         expect(
           emissions.last.result.artists.map((artist) => artist.id),
@@ -922,7 +1122,7 @@ void main() {
 
           container.read(searchFilterProvider.notifier).select(scenario.filter);
           container.read(searchQueryProvider.notifier).submit('Cache');
-          await _waitForEmissions(emissions, 2);
+          await _waitForSettled(emissions);
 
           final result = emissions.last.result;
           expect(
@@ -1004,7 +1204,7 @@ void main() {
       addTearDown(subscription.close);
 
       container.read(searchQueryProvider.notifier).submit('Cache');
-      await _waitForEmissions(emissions, 2);
+      await _waitForSettled(emissions);
 
       expect(emissions.last.result.artists.single.id, 'local-fallback');
       expect(emissions.last.isWaitingForApi, isFalse);
@@ -1034,7 +1234,7 @@ void main() {
         addTearDown(subscription.close);
 
         container.read(searchQueryProvider.notifier).submit('Unmatched query');
-        await _waitForEmissions(emissions, 2);
+        await _waitForSettled(emissions);
 
         final result = emissions.last;
         expect(result.isWaitingForApi, isFalse);
@@ -1044,5 +1244,275 @@ void main() {
         expect(result.result.songs, isEmpty);
       },
     );
+
+    group('Show Remote Results (#1362)', () {
+      const mixed = SearchResult3(
+        artists: <Artist>[
+          Artist(id: 'ar-local', name: 'Cache Band'),
+          Artist(id: 'ar-ext', name: 'Cache Remote', isExternal: true),
+        ],
+        albums: <Album>[
+          Album(id: 'al-local', name: 'Cache Album'),
+          Album(id: 'ext-deezer-album-1', name: 'Cache Remote Album'),
+        ],
+        songs: <Song>[
+          Song(id: 'so-local', title: 'Cache Song'),
+          Song(id: 'remote-9', title: 'Cache Remote Song'),
+          Song(id: 'so-flagged', title: 'Cache Flagged', isExternal: true),
+        ],
+      );
+
+      Future<
+        ({
+          NavisDatabase database,
+          ProviderContainer container,
+          List<SearchResultsState> emissions,
+          List<_Search3Call> calls,
+        })
+      >
+      start({
+        required bool show,
+        SearchResult3 server = mixed,
+        SearchResultType? filter,
+        String query = 'Cache',
+        IntegrationPolicy policy = const IntegrationPolicy.denyAll(),
+        _FakeDeezerCatalog? catalog,
+        Future<void> Function(NavisDatabase database)? seed,
+      }) async {
+        final database = createTestDatabase();
+        await database.serverDao.saveServer(
+          ServerConfigTableCompanion.insert(
+            url: 'https://example.com',
+            username: 'alice',
+            apiVersion: '1.16.1',
+          ),
+        );
+        await database.appSettingsDao.updateShowRemoteSearchResults(
+          enabled: show,
+        );
+        await seed?.call(database);
+        final calls = <_Search3Call>[];
+        final container = _createContainer(
+          database,
+          policy: policy,
+          api: _FakeSearchApiClient((call) async {
+            calls.add(call);
+            return server;
+          }),
+          overrides: <Override>[
+            if (catalog != null)
+              deezerCatalogProvider.overrideWithValue(catalog),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+        });
+        final emissions = <SearchResultsState>[];
+        final subscription = _listenToSearch(container, emissions);
+        addTearDown(subscription.close);
+        if (filter != null) {
+          container.read(searchFilterProvider.notifier).select(filter);
+        }
+        // The stored switch is loaded before typing, as in the app.
+        final settings = container.listen(appSettingsProvider, (_, _) {});
+        addTearDown(settings.close);
+        await container.read(appSettingsProvider.future);
+        container.read(searchQueryProvider.notifier).submit(query);
+        await _waitForSettled(emissions);
+        return (
+          database: database,
+          container: container,
+          emissions: emissions,
+          calls: calls,
+        );
+      }
+
+      List<String> ids(SearchResult3 r) => [
+        ...r.artists.map((a) => a.id),
+        ...r.albums.map((a) => a.id),
+        ...r.songs.map((s) => s.id),
+      ];
+
+      test('off hides remote artists, albums and songs, keeps local', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(
+          show: false,
+          seed: (db) =>
+              _insertSong(db, id: 'cached-song', title: 'Cache Cached'),
+        );
+        expect(
+          ids(run.emissions.last.result),
+          unorderedEquals(<String>[
+            'ar-local',
+            'al-local',
+            'cached-song',
+            'so-local',
+          ]),
+        );
+      });
+
+      test('on leaves every result in place', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(show: true);
+        expect(ids(run.emissions.last.result), hasLength(7));
+      });
+
+      test(
+        'off with an ext- id and no isExternal flag is still hidden',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(
+            show: false,
+            server: const SearchResult3(
+              albums: <Album>[
+                Album(id: 'ext-deezer-album-1', name: 'Cache A'),
+                Album(id: 'al-local', name: 'Cache B'),
+              ],
+            ),
+          );
+          expect(ids(run.emissions.last.result), <String>['al-local']);
+        },
+      );
+
+      test('a remote row stored in the local library is hidden too', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(
+          show: false,
+          server: const SearchResult3(),
+          seed: (db) async {
+            await db
+                .into(db.songsTable)
+                .insert(
+                  SongsTableCompanion.insert(
+                    id: 'ext-deezer-song-5',
+                    title: 'Cache Stored Remote',
+                    isExternal: const Value(true),
+                  ),
+                );
+          },
+        );
+        expect(run.emissions.last.result.songs, isEmpty);
+      });
+
+      test(
+        'off asks for a larger page and still returns 20 per type',
+        () async {
+          if (!sqliteAvailable) return;
+          final many = SearchResult3(
+            songs: <Song>[
+              for (var i = 0; i < 30; i++)
+                Song(id: 'ext-s$i', title: 'Cache Remote $i'),
+              for (var i = 0; i < 30; i++)
+                Song(id: 'so$i', title: 'Cache Local $i'),
+            ],
+          );
+          final off = await start(show: false, server: many);
+          expect(off.calls.single.songCount, 60);
+          expect(off.calls.single.artistCount, 60);
+          expect(off.emissions.last.result.songs, hasLength(20));
+          expect(
+            off.emissions.last.result.songs.every((s) => s.id.startsWith('so')),
+            isTrue,
+          );
+        },
+      );
+
+      test('on keeps asking for 20', () async {
+        if (!sqliteAvailable) return;
+        final on = await start(show: true);
+        expect(on.calls.single.songCount, 20);
+      });
+
+      test(
+        'off with Deezer hits adds no remote artist, no remote top result',
+        () async {
+          if (!sqliteAvailable) return;
+          const onlyRemote = SearchResult3(
+            songs: <Song>[
+              Song(id: 'ext-deezer-song-1', title: 'Nine', isExternal: true),
+            ],
+          );
+          final catalog = _FakeDeezerCatalog(
+            artists: const [DeezerArtist(id: 77, name: 'Nine Inch Nails')],
+          );
+          final run = await start(
+            show: false,
+            server: onlyRemote,
+            query: 'nin',
+            policy: const IntegrationPolicy(),
+            catalog: catalog,
+          );
+          expect(ids(run.emissions.last.result), isEmpty);
+          expect(run.emissions.last.topResults, isEmpty);
+        },
+      );
+
+      test(
+        'off hides a cached remote artist that a Deezer hit would re-add',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(
+            show: false,
+            server: const SearchResult3(
+              songs: <Song>[Song(id: 'so-local', title: 'Zzq Song')],
+            ),
+            query: 'zzq',
+            policy: const IntegrationPolicy(),
+            catalog: _FakeDeezerCatalog(
+              artists: const [DeezerArtist(id: 77, name: 'Zzyzx Remote Band')],
+            ),
+            seed: (db) => db
+                .into(db.artistsTable)
+                .insert(
+                  ArtistsTableCompanion.insert(
+                    id: 'ext-deezer-artist-77',
+                    name: 'Zzyzx Remote Band',
+                    isExternal: const Value(true),
+                  ),
+                ),
+          );
+          expect(run.emissions.last.result.artists, isEmpty);
+          expect(run.emissions.last.topResults, isEmpty);
+        },
+      );
+
+      test('Artists filter is filtered as well', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(show: false, filter: SearchResultType.artists);
+        expect(ids(run.emissions.last.result), <String>['ar-local']);
+      });
+
+      test(
+        'a result with a remote item sets the seen flag, even when off',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(show: false);
+          final row = await run.database.serverDao.getActiveServer();
+          expect(row!.remoteCatalogueSeen, isTrue);
+        },
+      );
+
+      test('an all-local result leaves the seen flag alone', () async {
+        if (!sqliteAvailable) return;
+        final run = await start(
+          show: true,
+          server: const SearchResult3(
+            songs: <Song>[Song(id: 'so-local', title: 'Cache Song')],
+          ),
+        );
+        final row = await run.database.serverDao.getActiveServer();
+        expect(row!.remoteCatalogueSeen, isFalse);
+        final sub = run.container.listen(
+          remoteCatalogueSeenProvider,
+          (_, _) {},
+        );
+        addTearDown(sub.close);
+        expect(
+          await run.container.read(remoteCatalogueSeenProvider.future),
+          isFalse,
+        );
+      });
+    });
   });
 }

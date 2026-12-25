@@ -38,6 +38,7 @@ import 'package:navis/src/features/settings/presentation/appearance_layout.dart'
 import 'package:navis/src/features/settings/presentation/settings_option_lists.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class PlaybackSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -69,6 +70,9 @@ class _PlaybackSettingsScreenState
   bool _cachedPlaybackFirst = false;
   bool _gaplessEnabled = true;
   bool _fastSeekingEnabled = true;
+  bool _lyricWhileSeeking = true;
+  bool _lyricFollowSeeking = true;
+  bool _largeSeekTime = true;
   bool _prefetchNextOnMobileData = true;
   bool _fullscreenModeLyrics = false;
   bool _albumQueueEnabled = false;
@@ -104,6 +108,9 @@ class _PlaybackSettingsScreenState
   SettingsRepository? _saveRepository;
   NavisPlaybackHandler? _saveHandler;
   String _lastSavedSignature = '';
+
+  /// The last stored row the form showed or a save here replaced.
+  AppSettingsModel? _shownSettings;
   Timer? _autosaveDebounce;
   Completer<void>? _autosaveDone;
 
@@ -113,16 +120,25 @@ class _PlaybackSettingsScreenState
     final settingsAsync = ref.watch(appSettingsProvider);
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
 
+    // Setup and other writers change the row behind an open page. Show it,
+    // unless an edit or a save here is still on its way, which wins.
     settingsAsync.whenData((settings) {
-      if (_didHydrateForm) {
+      if (identical(settings, _shownSettings) ||
+          (_didHydrateForm &&
+              (_isSaving ||
+                  _isAutoSaving ||
+                  _untaggedPreview != null ||
+                  _formSignature() != _lastSavedSignature))) {
         return;
       }
+      _shownSettings = settings;
       _didHydrateForm = true;
       _hydrate(settings);
     });
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
         leading: desktopMode && !settingsInPane(context)
             ? IconButton(
@@ -163,6 +179,61 @@ class _PlaybackSettingsScreenState
     final columnCount = settingsColumnCount(context);
     final twoColumns = columnCount >= 2;
     final threeColumns = columnCount == 3;
+
+    List<Widget> lyricsSection() => <Widget>[
+      _heading(l10n.playbackSettingsLyricsSectionTitle),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.lyricWhileSeeking,
+        child: NavisSwitchListTile(
+          contentPadding: _rowPadding,
+          value: _lyricWhileSeeking,
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _lyricWhileSeeking = value),
+          title: Text(l10n.playbackSettingsLyricWhileSeekingTitle),
+          subtitle: Text(l10n.playbackSettingsLyricWhileSeekingSubtitle),
+        ),
+      ),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.lyricFollowSeeking,
+        child: NavisSwitchListTile(
+          contentPadding: _rowPadding,
+          value: _lyricFollowSeeking,
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _lyricFollowSeeking = value),
+          title: Text(l10n.playbackSettingsLyricFollowSeekingTitle),
+          subtitle: Text(l10n.playbackSettingsLyricFollowSeekingSubtitle),
+        ),
+      ),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.largeSeekTime,
+        child: NavisSwitchListTile(
+          contentPadding: _rowPadding,
+          value: _largeSeekTime,
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _largeSeekTime = value),
+          title: Text(l10n.playbackSettingsLargeSeekTimeTitle),
+          subtitle: Text(l10n.playbackSettingsLargeSeekTimeSubtitle),
+        ),
+      ),
+      // The desktop stage and Mini Player ignore the toggle.
+      if (!isDesktopRuntime) ...[
+        SettingsSearchTarget(
+          item: SettingsSearchItem.lyrics,
+          child: NavisSwitchListTile(
+            contentPadding: _rowPadding,
+            value: _fullscreenModeLyrics,
+            onChanged: _isSaving
+                ? null
+                : (value) => setState(() => _fullscreenModeLyrics = value),
+            title: Text(l10n.playbackSettingsFullscreenLyricsTitle),
+            subtitle: Text(l10n.playbackSettingsFullscreenLyricsSubtitle),
+          ),
+        ),
+      ],
+    ];
 
     // The scope keeps the Loudness "New" tag up for the whole visit.
     return SettingsFocusScope(
@@ -292,6 +363,8 @@ class _PlaybackSettingsScreenState
                                   subtitle: Text(
                                     castNoCrossfade
                                         ? l10n.castNotAvailableWhileCasting
+                                        : isDesktopRuntime
+                                        ? l10n.playbackSettingsCrossfadeEnableMeteredSubtitle
                                         : l10n.playbackSettingsCrossfadeEnableSubtitle,
                                   ),
                                 ),
@@ -350,9 +423,10 @@ class _PlaybackSettingsScreenState
                             ],
                           ),
                         ),
-                      // Three columns: Sound + Queue + Transitions | Volume +
-                      // Speed | Streaming + Lyrics + the rest. Two columns:
+                      // Three columns: Sound + Queue + Transitions + Lyrics |
+                      // Volume + Speed | Streaming and the rest. Two columns:
                       // everything before Speed | Speed and the rest.
+                      if (threeColumns) ...lyricsSection(),
                       const SettingsColumnBreak(
                         columns: <int>{3},
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -519,7 +593,11 @@ class _PlaybackSettingsScreenState
                         _wifiFormat,
                         (value) => _wifiFormat = value,
                       ),
-                      _subheading(l10n.playbackSettingsCellularSectionTitle),
+                      _subheading(
+                        isDesktopRuntime
+                            ? l10n.playbackSettingsMeteredSectionTitle
+                            : l10n.playbackSettingsCellularSectionTitle,
+                      ),
                       _bitrateRow(
                         l10n,
                         SettingsSearchItem.cellularBitrate,
@@ -549,7 +627,9 @@ class _PlaybackSettingsScreenState
                                 ),
                           title: Text(l10n.playbackSettingsCachedFirstTitle),
                           subtitle: Text(
-                            l10n.playbackSettingsCachedFirstSubtitle,
+                            isDesktopRuntime
+                                ? l10n.playbackSettingsCachedFirstMeteredSubtitle
+                                : l10n.playbackSettingsCachedFirstSubtitle,
                           ),
                         ),
                       ),
@@ -561,9 +641,15 @@ class _PlaybackSettingsScreenState
                           onChanged: _isSaving
                               ? null
                               : _setPrefetchNextOnMobileData,
-                          title: Text(l10n.playbackSettingsPrefetchNextTitle),
+                          title: Text(
+                            isDesktopRuntime
+                                ? l10n.playbackSettingsPrefetchNextMeteredTitle
+                                : l10n.playbackSettingsPrefetchNextTitle,
+                          ),
                           subtitle: Text(
-                            l10n.playbackSettingsPrefetchNextSubtitle,
+                            isDesktopRuntime
+                                ? l10n.playbackSettingsPrefetchNextMeteredSubtitle
+                                : l10n.playbackSettingsPrefetchNextSubtitle,
                           ),
                         ),
                       ),
@@ -588,25 +674,7 @@ class _PlaybackSettingsScreenState
                         padding: _rowPadding,
                         child: CastKnownDevicesSection(),
                       ),
-                      _heading(l10n.playbackSettingsLyricsSectionTitle),
-                      SettingsSearchTarget(
-                        item: SettingsSearchItem.lyrics,
-                        child: NavisSwitchListTile(
-                          contentPadding: _rowPadding,
-                          value: _fullscreenModeLyrics,
-                          onChanged: _isSaving
-                              ? null
-                              : (value) => setState(
-                                  () => _fullscreenModeLyrics = value,
-                                ),
-                          title: Text(
-                            l10n.playbackSettingsFullscreenLyricsTitle,
-                          ),
-                          subtitle: Text(
-                            l10n.playbackSettingsFullscreenLyricsSubtitle,
-                          ),
-                        ),
-                      ),
+                      if (!threeColumns) ...lyricsSection(),
                       // Scrobbling lives in Integrations: Playback's autosave
                       // writes the whole row, so it must not hold the value.
                       ListTile(
@@ -1011,6 +1079,9 @@ class _PlaybackSettingsScreenState
     _cachedPlaybackFirst = settings.cachedPlaybackFirst;
     _gaplessEnabled = settings.gaplessEnabled || settings.crossfadeEnabled;
     _fastSeekingEnabled = settings.fastSeekingEnabled;
+    _lyricWhileSeeking = settings.lyricWhileSeeking;
+    _lyricFollowSeeking = settings.lyricFollowSeeking;
+    _largeSeekTime = settings.largeSeekTime;
     _prefetchNextOnMobileData = settings.prefetchNextOnMobileData;
     _fullscreenModeLyrics = settings.skipSilenceEnabled;
     _albumQueueEnabled = settings.albumQueueEnabled;
@@ -1054,6 +1125,9 @@ class _PlaybackSettingsScreenState
       _cachedPlaybackFirst,
       _gaplessEnabled,
       _fastSeekingEnabled,
+      _lyricWhileSeeking,
+      _lyricFollowSeeking,
+      _largeSeekTime,
       _prefetchNextOnMobileData,
       _fullscreenModeLyrics,
 
@@ -1113,6 +1187,9 @@ class _PlaybackSettingsScreenState
         cachedPlaybackFirst: _cachedPlaybackFirst,
         gaplessEnabled: _gaplessEnabled || _crossfadeEnabled,
         fastSeekingEnabled: _fastSeekingEnabled,
+        lyricWhileSeeking: _lyricWhileSeeking,
+        lyricFollowSeeking: _lyricFollowSeeking,
+        largeSeekTime: _largeSeekTime,
         prefetchNextOnMobileData: _prefetchNextOnMobileData,
         skipSilenceEnabled: _fullscreenModeLyrics,
         crossfadeEnabled: _crossfadeEnabled,
@@ -1129,6 +1206,10 @@ class _PlaybackSettingsScreenState
         likedQueueEnabled: _likedQueueEnabled,
       );
       await repository.saveSettings(settings);
+      // A row received before this save is older than the form.
+      if (mounted && !_disposing) {
+        _shownSettings = ref.read(appSettingsProvider).asData?.value;
+      }
       await _saveHandler?.applyRuntimeSettings();
       _lastSavedSignature = signature;
     } on Object catch (error) {
@@ -1170,7 +1251,9 @@ class _PlaybackSettingsScreenState
       final confirmed = await showConfirmDialog(
         context,
         title: l10n.playbackSettingsPrefetchNextOffTitle,
-        message: l10n.playbackSettingsPrefetchNextOffMessage,
+        message: isDesktopRuntime
+            ? l10n.playbackSettingsPrefetchNextOffMeteredMessage
+            : l10n.playbackSettingsPrefetchNextOffMessage,
         confirmLabel: l10n.playbackSettingsPrefetchNextOffConfirm,
       );
       if (!confirmed || !mounted) return;
@@ -1222,6 +1305,7 @@ class _PlaybackSettingsScreenState
         return;
       }
       setState(() {
+        _shownSettings = ref.read(appSettingsProvider).asData?.value;
         _hydrate(persisted);
       });
     } on Object {

@@ -173,7 +173,7 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
         itemId,
         value,
       );
-      await _queue(
+      await queueAction(
         itemId: itemId,
         itemType: itemType,
         operation: 'rating',
@@ -193,7 +193,7 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
         !const ['star', 'unstar'].contains(action)) {
       throw ArgumentError('Invalid star operation');
     }
-    return _queue(
+    return queueAction(
       itemId: itemId,
       itemType: itemType,
       operation: 'star',
@@ -201,13 +201,30 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  Future<void> _queue({
+  /// Replaces the queued action of one field, without a journal row. A
+  /// [carried] value (an identity remap copying what the old row already held)
+  /// is not a user write: its row id is negative, so it loses a same-second
+  /// tie against a real write, whose ids are positive.
+  Future<void> queueAction({
     required String itemId,
     required String itemType,
     required String operation,
     required String action,
+    DateTime? queuedAt,
+    bool carried = false,
   }) {
     return transaction(() async {
+      // Below the clock's negative as well as every row: an id whose send may
+      // still be in flight must not be handed out again.
+      final id = carried
+          ? (await customSelect(
+              'SELECT MIN(COALESCE(MIN(id), 0), ?) - 1 AS id '
+              'FROM star_sync_queue',
+              variables: [
+                Variable.withInt(-DateTime.now().microsecondsSinceEpoch),
+              ],
+            ).getSingle()).read<int>('id')
+          : null;
       await (delete(starSyncQueueTable)..where(
             (t) =>
                 t.itemId.equals(itemId) &
@@ -217,11 +234,12 @@ class StarSyncDao extends DatabaseAccessor<NavisDatabase>
           .go();
       await into(starSyncQueueTable).insert(
         StarSyncQueueTableCompanion.insert(
+          id: Value.absentIfNull(id),
           itemId: itemId,
           itemType: itemType,
           action: action,
           operation: Value(operation),
-          queuedAt: DateTime.now(),
+          queuedAt: queuedAt ?? DateTime.now(),
         ),
       );
     });

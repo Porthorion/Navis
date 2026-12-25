@@ -84,6 +84,7 @@ CoverArtHttpFileService createSystemArtworkFileService({
 
 Future<NavisPlaybackHandler> initNavisAudioHandler({
   required LibraryDao libraryDao,
+  required AppSettingsDao appSettingsDao,
   required PlaylistDao playlistDao,
   required PlayQueueDao playQueueDao,
   required MatchFlowDao matchFlowDao,
@@ -98,6 +99,7 @@ Future<NavisPlaybackHandler> initNavisAudioHandler({
   required ListenBrainzFeedbackService listenBrainzFeedbackService,
   required PlaybackRuntimeSettings Function() readRuntimeSettings,
   required StarSyncDao starSyncDao,
+  ValueListenable<DatabaseDamage?>? damage,
   Future<NetworkReconciliation> Function()? reconcileNetwork,
   Future<bool> Function()? checkDeviceConnected,
   Stream<void>? recoveredNetwork,
@@ -130,6 +132,7 @@ Future<NavisPlaybackHandler> initNavisAudioHandler({
 
   NavisAudioHandler createBaseHandler() {
     return NavisAudioHandler(
+      appSettingsDao: appSettingsDao,
       reconcileNetwork: reconcileNetwork,
       checkDeviceConnected: checkDeviceConnected,
       recoveredNetwork: recoveredNetwork,
@@ -147,6 +150,7 @@ Future<NavisPlaybackHandler> initNavisAudioHandler({
       listenBrainzFeedbackService: listenBrainzFeedbackService,
       readRuntimeSettings: readRuntimeSettings,
       starSyncDao: starSyncDao,
+      damage: damage,
       initialVolume: initialVolume,
       reportNetworkUsage: reportNetworkUsage,
       readPermanentArtwork: readPermanentArtwork,

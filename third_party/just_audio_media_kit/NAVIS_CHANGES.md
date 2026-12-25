@@ -62,3 +62,26 @@ chain mpv really runs (`MediaKitPlayer.limiterSupported`,
 `JustAudioMediaKit.replayGainLimiterSupported`).
 The hook callback of `configureReplayGainFilter` now does the write itself.
 
+A playlist index change does not by itself mean a new song: shuffle, inserts and
+moves shift the playing file to another row. The playlist listener takes the
+position from mpv's `time-pos` (`nativePosition`, now synchronous, so no zero
+goes out first) and keeps the buffered position. It resets both, as before,
+while the media is opening, when mpv has no `time-pos`, and once media_kit
+reports the queue completed (removing the playing last row announces the new
+index while mpv still holds the removed file).
+
+A jump, or a removal of the playing row, makes the events describe the next song
+at once: position at the jump's target (or 0:00), no buffer, no duration
+(`_leaveFile`). mpv still reports on the old file until it opens the next one,
+up to about 0.2 s, and media_kit keeps the row index when a middle row goes. So
+the adapter notes the entry's own mpv id (`playlist/N/id`, `nativeEntryId`) and
+drops position, buffer, duration and seek reports until mpv plays an entry with
+another id (`_stillLeaving`); after the last row that never happens. An id, not
+the file, so a song queued twice starts over.
+A playlist event no longer clears the duration: only a new song does. After a
+move, and for a song as long as the last one (media_kit does not repeat the
+value), it is read from mpv (`nativeDuration`), never from media_kit's state,
+which keeps the last song's.
+`_currentMedia` accepts an index past the end of the list, which media_kit
+shows for a moment during a bulk removal, and -1.
+Property reads return null while the player has no mpv handle yet.

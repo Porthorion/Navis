@@ -101,3 +101,22 @@ class NavisSlider extends StatelessWidget {
     );
   }
 }
+
+/// The track rect a [Slider] under [base] lays out in [box] (the slider's own
+/// render box): the thumb sits at `left + value * width`, mirrored in RTL.
+/// Fills the defaults [Slider] fills in itself, so an ambient theme with no
+/// shapes still gives the real rect.
+Rect sliderTrackRect(RenderBox box, SliderThemeData base) {
+  final theme = base.copyWith(
+    trackHeight: base.trackHeight ?? 4,
+    thumbShape: base.thumbShape ?? const RoundSliderThumbShape(),
+    overlayShape: base.overlayShape ?? const RoundSliderOverlayShape(),
+  );
+  return (theme.trackShape ?? const RoundedRectSliderTrackShape())
+      .getPreferredRect(
+        parentBox: box,
+        sliderTheme: theme,
+        isEnabled: true,
+        isDiscrete: false,
+      );
+}

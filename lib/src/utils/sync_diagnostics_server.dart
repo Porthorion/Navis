@@ -1,3 +1,4 @@
+import 'package:navis/src/features/player/data/waveform/waveform_providers.dart';
 import 'package:navis/src/features/settings/data/recent_logs_report.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
@@ -34,7 +35,9 @@ import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/settings/domain/now_playing_card_effect.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -878,11 +881,24 @@ class SyncDiagnosticsServer {
           final nowPlayingLayout = body['nowPlayingLayout'];
           final miniPlayerStyle = body['miniPlayerStyle'];
           final miniPlayerProgress = body['miniPlayerProgress'];
+          final navBarStyle = body['navBarStyle'];
+          final navHideOnScroll = body['navHideOnScroll'];
+          final playerSeparation = body['playerSeparation'];
+          final floatingNavLabels = body['floatingNavLabels'];
+          final showRemoteSearchResults = body['showRemoteSearchResults'];
+          final mutedNotices = body['mutedNotices'];
           final sidePanelOpen = body['desktopSidePanelOpen'];
           final sidePanelTab = body['desktopSidePanelTab'];
           final sidePanelStyle = body['desktopSidePanelStyle'];
           final lyricsStyle = body['lyricsModeStyle'];
           final titleAlign = body['nowPlayingTitleAlign'];
+          final fullCover = body['nowPlayingFullCover'];
+          final cardEffect = body['nowPlayingCardEffect'];
+          final pushStatusBar = body['nowPlayingPushStatusBar'];
+          final waveformSeekBar = body['waveformSeekBar'];
+          final waveformStyle = body['waveformStyle'];
+          final waveformShowHandle = body['waveformShowHandle'];
+          final waveformDesktopBar = body['waveformDesktopBar'];
           final choices = <String, Iterable<String>>{
             'themeMode': ['system', 'light', 'dark', 'oled'],
             'colorStyle': NavisColorStyle.values.map(
@@ -897,10 +913,18 @@ class SyncDiagnosticsServer {
             'nowPlayingLayout': AppSettingsModel.nowPlayingLayouts,
             'miniPlayerStyle': AppSettingsModel.miniPlayerStyles,
             'miniPlayerProgress': AppSettingsModel.miniPlayerProgressStyles,
+            'navBarStyle': AppSettingsModel.navBarStyles,
+            'playerSeparation': AppSettingsModel.playerSeparations,
+            'floatingNavLabels': AppSettingsModel.floatingNavLabelModes,
             'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
             'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
             'nowPlayingTitleAlign': AppSettingsModel.nowPlayingTitleAligns,
+            'nowPlayingCardEffect': NowPlayingCardEffect.values.map(
+              (value) => value.storageKey,
+            ),
+            'waveformSeekBar': AppSettingsModel.waveformSeekBarModes,
+            'waveformStyle': AppSettingsModel.waveformStyles,
           };
           for (final entry in choices.entries) {
             if (body.containsKey(entry.key) &&
@@ -916,10 +940,23 @@ class SyncDiagnosticsServer {
             'albumArtColoredShade',
             'keepTitleVersionVisible',
             'desktopSidePanelOpen',
+            'navHideOnScroll',
+            'showRemoteSearchResults',
+            'waveformShowHandle',
+            'waveformDesktopBar',
+            'nowPlayingFullCover',
+            'nowPlayingPushStatusBar',
           ]) {
             if (body.containsKey(key) && body[key] is! bool) {
               throw const FormatException();
             }
+          }
+          if (body.containsKey('mutedNotices') &&
+              (mutedNotices is! List ||
+                  mutedNotices.any(
+                    (n) => !AppNoticeCategory.values.any((c) => c.name == n),
+                  ))) {
+            throw const FormatException();
           }
           for (final key in [
             'colorVividness',
@@ -1028,11 +1065,24 @@ class SyncDiagnosticsServer {
                   'nowPlayingLayout',
                   'miniPlayerStyle',
                   'miniPlayerProgress',
+                  'navBarStyle',
+                  'navHideOnScroll',
+                  'playerSeparation',
+                  'floatingNavLabels',
+                  'showRemoteSearchResults',
+                  'mutedNotices',
                   'desktopSidePanelOpen',
                   'desktopSidePanelTab',
                   'desktopSidePanelStyle',
                   'lyricsModeStyle',
                   'nowPlayingTitleAlign',
+                  'nowPlayingFullCover',
+                  'nowPlayingCardEffect',
+                  'nowPlayingPushStatusBar',
+                  'waveformSeekBar',
+                  'waveformStyle',
+                  'waveformShowHandle',
+                  'waveformDesktopBar',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
                   'homeRecommendationsIntervalSeconds',
@@ -1147,6 +1197,38 @@ class SyncDiagnosticsServer {
           if (miniPlayerStyle is String) {
             await dao.updateMiniPlayerStyle(miniPlayerStyle);
           }
+          if (navBarStyle is String) {
+            await dao.updateNavBarStyle(navBarStyle);
+          }
+          if (playerSeparation is String) {
+            await dao.updatePlayerSeparation(playerSeparation);
+          }
+          if (floatingNavLabels is String) {
+            await dao.updateFloatingNavLabels(floatingNavLabels);
+          }
+          if (navHideOnScroll is bool) {
+            await dao.updateNavHideOnScroll(navHideOnScroll);
+          }
+          if (waveformSeekBar is String) {
+            await dao.updateWaveformSeekBar(waveformSeekBar);
+          }
+          if (waveformStyle is String) {
+            await dao.updateWaveformStyle(waveformStyle);
+          }
+          if (waveformShowHandle is bool) {
+            await dao.updateWaveformShowHandle(enabled: waveformShowHandle);
+          }
+          if (waveformDesktopBar is bool) {
+            await dao.updateWaveformDesktopBar(enabled: waveformDesktopBar);
+          }
+          if (showRemoteSearchResults is bool) {
+            await dao.updateShowRemoteSearchResults(
+              enabled: showRemoteSearchResults,
+            );
+          }
+          if (mutedNotices is List) {
+            await dao.updateMutedNotices(mutedNotices.join(','));
+          }
           if (miniPlayerProgress is String) {
             await dao.updateMiniPlayerProgress(miniPlayerProgress);
           }
@@ -1164,6 +1246,15 @@ class SyncDiagnosticsServer {
           }
           if (titleAlign is String) {
             await dao.updateNowPlayingTitleAlign(titleAlign);
+          }
+          if (fullCover is bool) {
+            await dao.updateNowPlayingFullCover(enabled: fullCover);
+          }
+          if (cardEffect is String) {
+            await dao.updateNowPlayingCardEffect(cardEffect);
+          }
+          if (pushStatusBar is bool) {
+            await dao.updateNowPlayingPushStatusBar(enabled: pushStatusBar);
           }
           if (coverShape is String) await dao.updateCoverArtShape(coverShape);
           if (nowPlayingShape is String) {
@@ -1195,6 +1286,13 @@ class SyncDiagnosticsServer {
         final model = await _container
             .read(settingsRepositoryProvider)
             .getSettings();
+        final remoteCatalogueSeen =
+            (await _container
+                    .read(navisDatabaseProvider)
+                    .serverDao
+                    .getActiveServer())
+                ?.remoteCatalogueSeen ??
+            false;
         await _respond(request, HttpStatus.ok, <String, Object?>{
           'themeMode': settings?.themeMode ?? 'dark',
           'colorStyle': settings?.colorStyle ?? 'neutral',
@@ -1231,7 +1329,7 @@ class SyncDiagnosticsServer {
           'surfaceDepthDark': settings?.surfaceDepthDark ?? 0,
           'surfaceTintLight': settings?.surfaceTintLight ?? 0,
           'surfaceTintDark': settings?.surfaceTintDark ?? 0,
-          'controlColor': settings?.controlColor ?? 'accent',
+          'controlColor': settings?.controlColor ?? 'white',
           'selectedAppearanceLookId': matchingAppearanceLookId(model),
           'appearanceLookCount': model.appearanceLooks.length,
           'albumArtShade': settings?.albumArtShade ?? false,
@@ -1258,11 +1356,25 @@ class SyncDiagnosticsServer {
           'nowPlayingLayout': model.nowPlayingLayout,
           'miniPlayerStyle': model.miniPlayerStyle,
           'miniPlayerProgress': model.miniPlayerProgress,
+          'navBarStyle': model.navBarStyle,
+          'navHideOnScroll': model.navHideOnScroll,
+          'playerSeparation': model.playerSeparation,
+          'floatingNavLabels': model.floatingNavLabels,
+          'showRemoteSearchResults': model.showRemoteSearchResults,
+          'remoteCatalogueSeen': remoteCatalogueSeen,
+          'mutedNotices': [for (final c in model.mutedNotices) c.name],
           'desktopSidePanelOpen': model.desktopSidePanelOpen,
           'desktopSidePanelTab': model.desktopSidePanelTab,
           'desktopSidePanelStyle': model.desktopSidePanelStyle,
           'lyricsModeStyle': model.lyricsModeStyle,
           'nowPlayingTitleAlign': model.nowPlayingTitleAlign,
+          'nowPlayingFullCover': model.nowPlayingFullCover,
+          'nowPlayingCardEffect': model.nowPlayingCardEffect.storageKey,
+          'nowPlayingPushStatusBar': model.nowPlayingPushStatusBar,
+          'waveformSeekBar': model.waveformSeekBar,
+          'waveformStyle': model.waveformStyle,
+          'waveformShowHandle': model.waveformShowHandle,
+          'waveformDesktopBar': model.waveformDesktopBar,
         });
         return;
       }
@@ -1374,6 +1486,10 @@ class SyncDiagnosticsServer {
         await _respond(request, HttpStatus.ok, <String, Object?>{
           'scrobbleEnabled': settings?.scrobbleEnabled ?? true,
           'fastSeekingEnabled': settings?.fastSeekingEnabled ?? true,
+          'lyricWhileSeeking': settings?.lyricWhileSeeking ?? true,
+          'lyricFollowSeeking': settings?.lyricFollowSeeking ?? true,
+          'largeSeekTime': settings?.largeSeekTime ?? true,
+          'androidAutoLayout': settings?.androidAutoLayout,
           'backgroundSyncUnmeteredOnly':
               settings?.backgroundSyncUnmeteredOnly ?? true,
           'listenBrainzTokenValid': settings?.listenBrainzTokenValid ?? false,
@@ -4643,9 +4759,7 @@ class SyncDiagnosticsServer {
     final rollingCache = _container.read(rollingCacheActivityProvider);
     final persistedQueue = await database.playQueueDao.watchQueueItems().first;
     final downloadQueue = await database.downloadQueueDao.watchQueue().first;
-    final pendingWork = await database
-        .select(database.librarySyncWorkTable)
-        .get();
+    final syncWork = await database.librarySyncDao.countReportedWork();
     final sync = _reportedSyncState();
     final phase = _container.read(sessionRoutePhaseProvider);
     final setup = requiredLibraryRebuildControllerProvider(
@@ -4666,7 +4780,7 @@ class SyncDiagnosticsServer {
         'memoryPlayback': playback.queueSongIds.length,
         'persistedPlayback': persistedQueue.length,
         'downloads': downloadQueue.length,
-        'syncWork': pendingWork.length,
+        'syncWork': syncWork,
       },
       'activity': <String, bool>{
         'playing': playback.playing,
@@ -5034,6 +5148,7 @@ class SyncDiagnosticsServer {
     try {
       final state = await completer.future.timeout(const Duration(seconds: 15));
       final result = state.result;
+      final initialsArtists = initialsArtistIds(result.artists, query);
       _presentationSearchSongs = <String, Song>{
         for (final song in result.songs) song.id: song,
       };
@@ -5049,6 +5164,7 @@ class SyncDiagnosticsServer {
               label: artist.name,
               apiIsExternal: artist.isExternal,
               query: query,
+              tier: artistRelevanceTier,
             ),
         ],
         'albums': <Map<String, Object?>>[
@@ -5058,6 +5174,12 @@ class SyncDiagnosticsServer {
               label: album.name,
               apiIsExternal: album.isExternal,
               query: query,
+              tier: (label, query) => titleRelevanceTier(
+                label,
+                album.artistId,
+                query,
+                initialsArtists,
+              ),
             ),
         ],
         'songs': <Map<String, Object?>>[
@@ -5067,6 +5189,12 @@ class SyncDiagnosticsServer {
               label: song.title,
               apiIsExternal: song.isExternal,
               query: query,
+              tier: (label, query) => titleRelevanceTier(
+                label,
+                song.artistId,
+                query,
+                initialsArtists,
+              ),
             ),
         ],
         'playlists': <Map<String, Object?>>[
@@ -5116,12 +5244,13 @@ class SyncDiagnosticsServer {
     required String label,
     required bool? apiIsExternal,
     required String query,
+    required SearchRelevanceTier Function(String, String) tier,
   }) {
     final source = classifyCatalogSource(id: id, apiIsExternal: apiIsExternal);
     return <String, Object?>{
       'id': id,
       'source': source == CatalogSource.external ? 'remote' : 'onServer',
-      'relevance': searchRelevanceTier(label, query).name,
+      'relevance': tier(label, query).name,
     };
   }
 
@@ -5539,6 +5668,7 @@ class SyncDiagnosticsServer {
         'songId': playback?.currentSongId,
         'loadFailures': _playbackFailureCount,
       },
+      'waveform': _container.read(waveformDiagnosticsProvider),
     };
   }
 
@@ -5781,6 +5911,9 @@ class SyncDiagnosticsServer {
       'disabled': parseDisabledIntegrationKeys(
         settings.disabledIntegrations,
       ).toList()..sort(),
+      'sameVibesFromSearch': sameVibesFromSearchEnabled(
+        settings.disabledIntegrations,
+      ),
       'noticeDismissed': settings.integrationsNoticeDismissed,
       'setupHighlightsSeen': settings.setupHighlightsSeen.toList(),
       'setupHighlightsSeenRelease': settings.setupHighlightsSeenRelease,
@@ -5954,6 +6087,9 @@ class SyncDiagnosticsServer {
       );
       phaseSamples.add(elapsed);
       _trimSamples(phaseSamples);
+    } on DatabaseDamagedException {
+      // The repair page is showing; there is nothing to sample.
+      return;
     } finally {
       eventLoopTimer.cancel();
       _canaryRunning = false;

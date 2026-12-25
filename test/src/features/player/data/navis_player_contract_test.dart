@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
@@ -14,7 +17,7 @@ import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/utils/constants.dart';
 
 import 'navis_audio_handler_navigation_harness.dart'
-    show ControllableAudioPlayer, createHandler;
+    show ControllableAudioPlayer, createHandler, fade, until;
 
 /// Scripts what the "native side" of a player under test reports, so the
 /// handler-consumed semantics can be checked without a real backend.
@@ -281,10 +284,24 @@ class _Native extends platform.JustAudioPlatform {
   late _NativePlayer player;
   bool failLoad = false;
 
+  /// Loads that fail as a dead source does.
+  int failLoads = 0;
+
+  /// Loads, plays and volumes, as `what#player`.
+  final players = <_NativePlayer>[];
+  final log = <String>[];
+
+  /// The ReplayGain levels of each load's sources.
+  final loadedGains = <List<double?>>[];
+
   @override
   Future<platform.AudioPlayerPlatform> init(
     platform.InitRequest request,
-  ) async => player = _NativePlayer(request.id, this);
+  ) async {
+    player = _NativePlayer(request.id, this, players.length);
+    players.add(player);
+    return player;
+  }
 
   @override
   Future<platform.DisposeAllPlayersResponse> disposeAllPlayers(
@@ -298,8 +315,9 @@ class _Native extends platform.JustAudioPlatform {
 }
 
 class _NativePlayer extends platform.AudioPlayerPlatform {
-  _NativePlayer(super.id, this._owner);
+  _NativePlayer(super.id, this._owner, this.number);
   final _Native _owner;
+  final int number;
   final events = StreamController<platform.PlaybackEventMessage>.broadcast();
 
   @override
@@ -324,8 +342,42 @@ class _NativePlayer extends platform.AudioPlayerPlatform {
     ),
   );
 
+  int? _index;
+
+  /// AudioPlayer.java's error: one event that leaves the player idle.
+  void fail() => events.add(
+    platform.PlaybackEventMessage(
+      processingState: platform.ProcessingStateMessage.idle,
+      updateTime: DateTime.now(),
+      updatePosition: Duration.zero,
+      bufferedPosition: Duration.zero,
+      duration: null,
+      icyMetadata: null,
+      currentIndex: _index,
+      androidAudioSessionId: null,
+      errorCode: 2000,
+      errorMessage: 'Source error',
+    ),
+  );
+
   @override
   Future<platform.LoadResponse> load(platform.LoadRequest request) async {
+    _owner.log.add('load#$number@${request.initialIndex}');
+    final queue =
+        request.audioSourceMessage as platform.ConcatenatingAudioSourceMessage;
+    _owner.loadedGains.add([
+      for (final source in queue.children)
+        if (source is platform.UriAudioSourceMessage) source.replayGainDb,
+    ]);
+    // As AudioPlayer.java: buffering first, the result a turn later.
+    _index = request.initialIndex ?? 0;
+    emit(_index, ProcessingState.loading, Duration.zero, null);
+    await Future<void>.delayed(Duration.zero);
+    if (_owner.failLoads > 0) {
+      _owner.failLoads--;
+      fail();
+      throw PlatformException(code: '2000', message: 'Source error');
+    }
     if (_owner.failLoad) {
       _owner.failLoad = false;
       throw PlatformException(code: '0', message: 'source error');
@@ -335,8 +387,10 @@ class _NativePlayer extends platform.AudioPlayerPlatform {
   }
 
   @override
-  Future<platform.PlayResponse> play(platform.PlayRequest request) async =>
-      platform.PlayResponse();
+  Future<platform.PlayResponse> play(platform.PlayRequest request) async {
+    _owner.log.add('play#$number');
+    return platform.PlayResponse();
+  }
 
   @override
   Future<platform.PauseResponse> pause(platform.PauseRequest request) async =>
@@ -365,7 +419,19 @@ class _NativePlayer extends platform.AudioPlayerPlatform {
   @override
   Future<platform.SetVolumeResponse> setVolume(
     platform.SetVolumeRequest request,
-  ) async => platform.SetVolumeResponse();
+  ) async {
+    _owner.log.add('vol#$number=${request.volume}');
+    return platform.SetVolumeResponse();
+  }
+
+  @override
+  Future<platform.SeekResponse> seek(platform.SeekRequest request) async =>
+      platform.SeekResponse();
+
+  @override
+  Future<platform.SetPitchResponse> setPitch(
+    platform.SetPitchRequest request,
+  ) async => platform.SetPitchResponse();
 
   @override
   Future<platform.SetSpeedResponse> setSpeed(
@@ -428,6 +494,120 @@ void main() {
           }) => native.player.emit(index, state, position, duration),
           failNextLoad: () => native.failLoad = true,
         ),
+      );
+    });
+
+    // just_audio turns an errored player into an idle shell that keeps its
+    // sequence; only a real deck over a platform shows it (#1458).
+    group('idle cross-fade deck', () {
+      late _Native native;
+      setUpAll(() => AudioServicePlatform.instance = NoOpAudioService());
+      setUp(() {
+        native = _Native();
+        final previous = platform.JustAudioPlatform.instance;
+        platform.JustAudioPlatform.instance = native;
+        addTearDown(() => platform.JustAudioPlatform.instance = previous);
+      });
+
+      Future<(NavisAudioHandler, ControllableAudioPlayer)> fading({
+        String Function()? replayGainMode,
+      }) async {
+        final directory = await Directory.systemTemp.createTemp('navis-idle-');
+        final (handler, player, database) = await createHandler(
+          directory,
+          4,
+          crossfade: true,
+          crossfadeDeckFactory: () =>
+              LocalNavisPlayer(activateAudioSession: (_) async => true),
+          replayGainInPipeline: replayGainMode == null ? null : true,
+          readReplayGainMode: replayGainMode,
+          equalizerCapabilities: replayGainMode == null
+              ? null
+              : EqCapabilities.available,
+          seed: (db) async {
+            await db
+                .update(db.songsTable)
+                .write(
+                  const SongsTableCompanion(replayGainTrackGain: Value(-10)),
+                );
+          },
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        await handler.replaceQueue([
+          for (var i = 0; i < 4; i++) 'song-$i',
+        ], expandMatchFlows: false);
+        return (handler, player);
+      }
+
+      Future<void> expectPreloadedNextFade(
+        NavisAudioHandler handler,
+        ControllableAudioPlayer player,
+      ) async {
+        native.log.clear();
+        player.moveTo(1);
+        await pumpEventQueue();
+        await handler.debugStartCrossfade();
+        final deck = handler.debugInactiveDeck!;
+        expect(deck.processingState, ProcessingState.ready);
+        expect(deck.currentIndex, 2);
+        // The platform play is not awaited by the fade start.
+        await until(() => native.log.any((l) => l.startsWith('play')));
+        final load = native.log.indexWhere((l) => l.startsWith('load'));
+        final play = native.log.indexWhere((l) => l.startsWith('play'));
+        expect(load, greaterThanOrEqualTo(0));
+        expect(load, lessThan(play), reason: '${native.log}');
+        expect(
+          native.log.take(load).lastWhere((l) => l.startsWith('vol')),
+          endsWith('=0.0'),
+          reason: '${native.log}',
+        );
+      }
+
+      test(
+        'a deck that failed mid-fade is loaded before the next one',
+        () async {
+          final (handler, player) = await fading();
+          await handler.debugStartCrossfade();
+          await until(() => native.log.any((l) => l.startsWith('play')));
+          native.players.last.fail();
+          await pumpEventQueue();
+          await handler.pause(); // ends the fade without its fallback timer
+          await handler.play();
+          expect(fade(handler)['active'], isFalse);
+          await expectPreloadedNextFade(handler, player);
+        },
+      );
+
+      test('the reload carries ReplayGain turned on since the error', () async {
+        var mode = 'off';
+        final (handler, player) = await fading(replayGainMode: () => mode);
+        await handler.debugStartCrossfade();
+        await until(() => native.log.any((l) => l.startsWith('play')));
+        native.players.last.fail();
+        await pumpEventQueue();
+        await handler.pause();
+        await handler.play();
+        mode = 'track';
+        await handler.applyRuntimeSettings();
+        await pumpEventQueue();
+        native.loadedGains.clear();
+        await expectPreloadedNextFade(handler, player);
+        expect(native.loadedGains.single, everyElement(-10));
+      });
+
+      test(
+        'a deck whose loads failed is loaded before the next fade',
+        () async {
+          final (handler, player) = await fading();
+          native.failLoads = 2;
+          await handler.debugStartCrossfade();
+          await until(() => fade(handler)['active'] == false);
+          await expectPreloadedNextFade(handler, player);
+        },
       );
     });
 

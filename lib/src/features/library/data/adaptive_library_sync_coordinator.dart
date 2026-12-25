@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:convert/convert.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
@@ -12,6 +13,7 @@ import 'package:navis/src/features/library/data/sync_attempt_recorder.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/data/library_sync_planner.dart';
+import 'package:navis/src/features/library/data/sync_lease_process.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/sync_run_contract.dart';
@@ -168,6 +170,39 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     return hex.encode(bytes);
   }
 
+  /// Marks the foreground app's lease tokens with its process.
+  @visibleForTesting
+  late SyncLeaseProcess leaseProcess = SyncLeaseProcess(_readDatabasePath);
+
+  Future<String> _readDatabasePath() async {
+    final row = await _database
+        .customSelect(
+          "SELECT file FROM pragma_database_list WHERE name = 'main'",
+        )
+        .getSingle();
+    return row.read<String>('file');
+  }
+
+  /// Acquires the lease, also from an app process that was killed while it
+  /// held it; a process that still runs keeps it.
+  Future<bool> _acquireLease(int serverId, String ownerToken) async {
+    Future<bool> acquire({String? abandonedToken}) =>
+        _database.librarySyncDao.acquireExecutionLease(
+          serverId: serverId,
+          ownerToken: ownerToken,
+          ownerKind: _executionOwnerKind,
+          now: _now(),
+          ttl: _executionLeaseTtl,
+          abandonedToken: abandonedToken,
+        );
+    if (await acquire()) return true;
+    if (_executionOwnerKind != 'foreground') return false;
+    final holder = await _database.librarySyncDao.getExecutionLease(serverId);
+    return holder?.ownerKind == 'foreground' &&
+        await leaseProcess.isGone(holder!.ownerToken) &&
+        await acquire(abandonedToken: holder.ownerToken);
+  }
+
   SyncNetworkPolicy get _syncPolicy {
     final reader = _readSyncNetworkPolicy;
     if (reader != null) {
@@ -203,6 +238,10 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     Iterable<String> priorityAlbumIds = const <String>[],
     LibrarySyncProgressCallback? onProgress,
   }) async {
+    // Damaged database: the repair page owns it; no work, no failure record.
+    if (databaseStandsDown(_database.damage, 'library sync')) {
+      return databaseDamageDeferral;
+    }
     final cancellationGeneration = _cancellationGeneration;
     final LibrarySyncState result;
     try {
@@ -215,6 +254,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       // Another engine's long transaction (a worker promotion) held the writer
       // lock past the busy wait on any write of this request: contention, not
       // a sync failure.
+      if (databaseStandsDown(_database.damage, 'library sync', error)) {
+        return databaseDamageDeferral;
+      }
       if (!isDatabaseLockTimeout(error)) rethrow;
       return _busyDeferral();
     }
@@ -422,15 +464,17 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 LibrarySyncStateTableCompanion(
                   serverId: Value(serverId),
                   providerFingerprint: Value(providerFingerprint),
+                  // Never written back as read: a library reset may have
+                  // dropped the candidate since (#1503).
                   candidateGeneration: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateGeneration),
+                      : const Value.absent(),
                   candidateStatus: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateStatus),
+                      : const Value.absent(),
                   candidateStartedAt: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateStartedAt),
+                      : const Value.absent(),
                 ),
               );
             }
@@ -1436,16 +1480,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     required Future<T> Function({required bool busy}) unavailable,
     bool heartbeat = false,
   }) async {
-    final ownerToken = _newLeaseToken();
+    final String ownerToken;
     final bool acquired;
     try {
-      acquired = await _database.librarySyncDao.acquireExecutionLease(
-        serverId: serverId,
-        ownerToken: ownerToken,
-        ownerKind: _executionOwnerKind,
-        now: _now(),
-        ttl: _executionLeaseTtl,
-      );
+      ownerToken = _executionOwnerKind == 'foreground'
+          ? await leaseProcess.mark(_newLeaseToken())
+          : _newLeaseToken();
+      acquired = await _acquireLease(serverId, ownerToken);
     } on Object catch (error) {
       // Another engine's long transaction (a worker promotion) holds the
       // writer lock: that is lease contention, not a sync failure.
@@ -1604,8 +1645,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         SyncEndpoint.album,
       },
       LibrarySyncPlanKind.targetedHydration => switch (request.target.kind) {
+        // Artist, album and song: an unlike of one is checked before it
+        // clears.
         LibrarySyncTargetKind.starred => const <SyncEndpoint>{
           SyncEndpoint.starred,
+          SyncEndpoint.artist,
+          SyncEndpoint.album,
+          SyncEndpoint.song,
         },
         LibrarySyncTargetKind.playlistHeaders => const <SyncEndpoint>{
           SyncEndpoint.playlists,
@@ -1673,6 +1719,19 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         requests: boundedRequests,
         duration: boundedDuration,
       ),
+      // One unpaged answer holds every entry, over 16 MiB from about 12,000
+      // songs: allow what a snapshot page may be. A small one costs the same.
+      LibrarySyncPlanKind.targetedHydration
+          when request.target.kind == LibrarySyncTargetKind.playlist ||
+              request.target.kind == LibrarySyncTargetKind.starred =>
+        (
+          pages: 0,
+          albums: boundedAlbums,
+          responseBytes: 64 * 1024 * 1024,
+          totalBytes: 256 * 1024 * 1024,
+          requests: boundedRequests,
+          duration: const Duration(minutes: 3),
+        ),
       LibrarySyncPlanKind.targetedHydration => (
         pages: 0,
         albums: boundedAlbums,
@@ -1860,7 +1919,28 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     if (!scanSnapshotWorkDue(work: existing, now: now, manual: manual)) {
       return;
     }
-    await _executor.observeServerScan(serverId);
+    final read = await _executor.observeServerScan(serverId);
+    // Servers without a scan time only.
+    if (read != TokenlessScan.none) {
+      // The user's retry of a failed walk stays incremental until the backoff
+      // ends: a walk that keeps failing would hide new albums.
+      if (existing?.status == 'failed' &&
+          existing!.notBefore?.isAfter(now) == true) {
+        return;
+      }
+      final repair = await _database.librarySyncDao.getWork(
+        serverId: serverId,
+        kind: LibrarySyncPlanKind.fullRepair.name,
+      );
+      // A Repair that a scan deferred also completes its row, but leaves its
+      // candidate collecting: nothing was published, so it does not count.
+      if (!manual &&
+          persisted.candidateStatus != 'collecting' &&
+          repair?.status == 'completed' &&
+          !scanSnapshotAttemptStale(repair!, now)) {
+        return;
+      }
+    }
     final observation = await _database.librarySyncDao.getScanObservation(
       serverId,
     );
@@ -1869,20 +1949,26 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       work: existing,
       now: now,
       manual: manual,
+      // Without a scan status a running scan cannot be seen, so that server
+      // gets the snapshot only when the user asks.
+      tokenless:
+          read == TokenlessScan.idle ||
+          (manual && read == TokenlessScan.unsupported),
     )) {
       return;
     }
     // Not _enqueueCatalogFollowUp: that clears the retry backoff, which an
-    // automatic pass must leave alone. The scan token is the evidence version.
-    // Evidence merging keeps the previous checkpoint, so an automatic pass
-    // overwrites a stale manual provenance instead of inheriting it.
+    // automatic pass must leave alone. The scan token is the evidence version;
+    // a server that stops sending it keeps the stored one, since a changed
+    // value releases the backoff. Evidence merging keeps the previous
+    // checkpoint, so an automatic pass overwrites a stale manual provenance instead of inheriting it.
     await _database.librarySyncDao.enqueueWork(
       serverId: serverId,
       kind: LibrarySyncPlanKind.catalogSnapshot.name,
       // Above a manual delta (60), which an older leftover row would win by
       // creation order; below repair (80) and interaction work (100).
       priority: 70,
-      evidenceVersion: observation!.observedToken,
+      evidenceVersion: observation?.observedToken ?? 'tokenless',
       reactivateTerminal: true,
       releaseCooldown: manual,
       checkpointJson: _workCheckpoint(request) ?? '{"intent":null}',
@@ -2144,8 +2230,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     );
   }
 
-  /// The server's consecutive scan-churn deferrals, which the engine records
-  /// next to its other verification evidence; it paces the retry backoff.
+  /// The server's consecutive scan-churn or waiting-for-idle deferrals (the
+  /// longer streak), which the engine records next to its other verification
+  /// evidence; it paces the retry backoff.
   Future<int> _scanDeferralStreak(int serverId) async {
     try {
       final config = await (_database.select(
@@ -2153,8 +2240,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       )..where((row) => row.id.equals(serverId))).getSingleOrNull();
       final root = jsonDecode(config?.capabilities ?? '');
       final navis = root is Map ? root['navis'] : null;
-      final value = navis is Map ? navis['libraryScanDeferralStreak'] : null;
-      return int.tryParse('${value ?? ''}') ?? 1;
+      int streak(String key) =>
+          int.tryParse('${(navis is Map ? navis[key] : null) ?? ''}') ?? 0;
+      final longest = max(
+        streak('libraryScanDeferralStreak'),
+        streak('libraryScanNotIdleStreak'),
+      );
+      return longest == 0 ? 1 : longest;
     } on FormatException {
       return 1;
     }

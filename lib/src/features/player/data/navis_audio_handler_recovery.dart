@@ -95,7 +95,7 @@ extension _NavisRecovery on NavisAudioHandler {
   bool get _visiblePlaying =>
       _pendingSeek == null && _prematureTranscodeDeparture == null
       ? navisVisiblePlaying(
-          playerPlaying: _player.playing,
+          playerPlaying: _player.playing && !_clearedEmpty,
           queueFinished: _queueFinished,
         )
       : _requestedPlaying;
@@ -1687,7 +1687,8 @@ extension _NavisRecovery on NavisAudioHandler {
       if (left < delay) delay = left.isNegative ? Duration.zero : left;
     }
     _networkRetryTimer = Timer(delay, () {
-      _networkRetries++;
+      // A station waiting for a load has not failed another attempt.
+      if (_pendingRadioRecovery == null || !_isLoading) _networkRetries++;
       _retryNetworkPlayback();
     });
   }

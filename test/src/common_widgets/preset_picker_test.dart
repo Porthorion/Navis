@@ -7,7 +7,6 @@ const _labels = PresetPickerLabels(
   custom: 'Custom',
   actions: 'Preset actions',
   saveNew: 'Save as new',
-  update: _update,
   rename: _rename,
   delete: _delete,
   deleteConfirm: _confirm,
@@ -16,12 +15,11 @@ const _labels = PresetPickerLabels(
   cancel: 'Cancel',
   save: 'Save',
   deleteAction: 'Delete',
-  discard: 'Discard Changes',
-  discardShort: 'Discard',
+  discard: 'Discard',
+  discardTitle: 'Discard changes?',
   discardConfirm: _discard,
 );
 
-String _update(String name) => 'Update "$name"';
 String _rename(String name) => 'Rename "$name"…';
 String _delete(String name) => 'Delete "$name"';
 String _confirm(String name) => 'Delete "$name"?';
@@ -138,24 +136,38 @@ void main() {
       expect(shown(tester), 'Alpha');
     });
 
-    testWidgets('a visible Discard shows only while edited and asks first', (
+    testWidgets('an edited preset shows [X] [Save] and the menu, in order', (
       tester,
     ) async {
       await pump(tester, selectedId: 'a', updateId: 'a');
       expect(_key('Discard'), findsNothing);
+      expect(_key('Update'), findsNothing);
       await pump(tester, updateId: 'a', withDiscard: false);
       await tester.pumpAndSettle();
       expect(_key('Discard'), findsNothing);
-      // No origin: nothing to go back to.
+      expect(_key('Update'), findsOneWidget);
+      // No origin: nothing to go back to or save over.
       await pump(tester);
       await tester.pumpAndSettle();
       expect(_key('Discard'), findsNothing);
+      expect(_key('Update'), findsNothing);
 
       await pump(tester, updateId: 'a');
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, 'Discard'), findsOneWidget);
+      expect(find.widgetWithIcon(IconButton, Icons.close), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Save'), findsOneWidget);
+      final x = tester.getCenter(_key('Discard')).dx;
+      final save = tester.getCenter(_key('Update')).dx;
+      final more = tester.getCenter(_key('Actions')).dx;
+      expect(x, lessThan(save));
+      expect(save, lessThan(more));
+    });
+
+    testWidgets('Discard asks "Discard changes?" first', (tester) async {
+      await pump(tester, updateId: 'a');
       await tester.tap(_key('Discard'));
       await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
       expect(find.text('Back to "Alpha"?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -168,16 +180,47 @@ void main() {
       expect(calls, ['discard a']);
     });
 
-    testWidgets('Discard becomes an icon button when space is tight', (
+    testWidgets('Save overwrites the origin preset', (tester) async {
+      await pump(tester, updateId: 'a', manageId: 'a');
+      await tester.tap(_key('Update'));
+      await tester.pumpAndSettle();
+      expect(calls, ['update a']);
+    });
+
+    testWidgets('the buttons fit at 360 px and twice the text size', (
       tester,
     ) async {
-      await pump(tester, updateId: 'a', width: 320);
+      await pump(tester, updateId: 'a', width: 360, textScale: 2);
       await tester.pumpAndSettle();
-      expect(find.widgetWithIcon(IconButton, Icons.restore), findsOneWidget);
-      expect(find.widgetWithText(TextButton, 'Discard'), findsNothing);
-      await tester.tap(_key('Discard'));
+      expect(tester.takeException(), isNull);
+      expect(_key('Discard'), findsOneWidget);
+      expect(_key('Update'), findsOneWidget);
+    });
+
+    for (final (width, scale) in <(double, double)>[(320, 2), (280, 2)]) {
+      testWidgets('Save shrinks to an icon so the menu keeps its width at '
+          '${width.toInt()} px, text x${scale.toInt()}', (tester) async {
+        await pump(tester, updateId: 'a', width: width, textScale: scale);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
+        final save = _key('Update');
+        expect(save, findsOneWidget);
+        expect(
+          find.descendant(of: save, matching: find.byIcon(Icons.check)),
+          findsOneWidget,
+        );
+        expect(tester.getSize(_key('Dropdown')).width, greaterThan(100));
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(calls, ['update a']);
+      });
+    }
+
+    testWidgets('Save keeps its label where it fits', (tester) async {
+      await pump(tester, updateId: 'a', width: 360);
       await tester.pumpAndSettle();
-      expect(find.text('Back to "Alpha"?'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Save'), findsOneWidget);
     });
 
     testWidgets('Discard is hidden when the origin is unavailable', (
@@ -224,6 +267,22 @@ void main() {
   });
 
   group('menu pill', () {
+    for (final width in <double>[360, 800]) {
+      testWidgets('the menu and its rows span the pill at $width px', (
+        tester,
+      ) async {
+        await pump(tester, selectedId: 'a', width: width);
+        await tester.tap(_key('Dropdown'));
+        await tester.pumpAndSettle();
+        final pill = tester.getRect(_key('Dropdown'));
+        final row = tester.getRect(
+          find.widgetWithText(MenuItemButton, 'Alpha'),
+        );
+        expect(row.width, closeTo(pill.width, 1));
+        expect(row.left, closeTo(pill.left, 1));
+      });
+    }
+
     testWidgets('lists Custom only while nothing is selected', (tester) async {
       await pump(tester);
       expect(shown(tester), 'Custom');
@@ -365,21 +424,11 @@ void main() {
     testWidgets('names the preset each action targets', (tester) async {
       await pump(tester, selectedId: 'none', updateId: 'a', manageId: 'a');
       await openMenu(tester);
-      expect(find.text('Update "Alpha"'), findsOneWidget);
+      expect(find.text('Save as new…'), findsOneWidget);
       expect(find.text('Rename "Alpha"…'), findsOneWidget);
       expect(find.text('Delete "Alpha"'), findsOneWidget);
-    });
-
-    testWidgets('Update needs both a target and a callback', (tester) async {
-      await pump(tester, updateId: 'a', withUpdate: false);
-      await openMenu(tester);
-      expect(_key('Update'), findsNothing);
-    });
-
-    testWidgets('Update overwrites the origin preset', (tester) async {
-      await pump(tester, updateId: 'a', manageId: 'a');
-      await menuAction(tester, 'Update');
-      expect(calls, ['update a']);
+      // Save and Discard live on the row, not in the menu.
+      expect(find.widgetWithText(MenuItemButton, 'Save'), findsNothing);
     });
   });
 

@@ -355,7 +355,12 @@ Future<void> _showDesktopAlbumContextMenu(
 
 void _showQueueActionToast(BuildContext context, String message) {
   AppNoticeMessenger.of(context).clearSnackBars();
-  showAppNotice(context, message: message, level: AppNoticeLevel.success);
+  showAppNotice(
+    context,
+    message: message,
+    level: AppNoticeLevel.success,
+    category: AppNoticeCategory.addedToQueue,
+  );
 }
 
 Future<void> _downloadAlbumFromMenu(
@@ -376,6 +381,7 @@ Future<void> _downloadAlbumFromMenu(
   final l10n = AppLocalizations.of(context)!;
   showAppNotice(
     context,
+    category: AppNoticeCategory.downloadQueued,
     message: downloadQueuedNotice(
       l10n,
       l10n.downloadAlbumQueued(count),

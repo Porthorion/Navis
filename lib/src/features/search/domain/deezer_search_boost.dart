@@ -77,6 +77,7 @@ DeezerSearchBoost matchDeezerSearchHits({
   required DeezerSearchHits hits,
   String query = '',
   bool onePerKind = false,
+  Artist? pinnedHero,
 }) {
   final top = <_Match>[];
 
@@ -86,6 +87,7 @@ DeezerSearchBoost matchDeezerSearchHits({
     (artist) => artist.isExternal,
   );
   final artistRanks = <String, int>{};
+  final artistFans = <String, int>{};
   final seenArtists = <String>{};
   for (final (position, hit) in hits.artists.indexed) {
     final matches = [
@@ -100,6 +102,8 @@ DeezerSearchBoost matchDeezerSearchHits({
     ];
     for (final artist in matches) {
       artistRanks.putIfAbsent(artist.id, () => position);
+      final fans = hit.fanCount;
+      if (fans != null) artistFans.putIfAbsent(artist.id, () => fans);
     }
     if (matches.isNotEmpty && seenArtists.add(matches.first.id)) {
       top.add((
@@ -167,14 +171,29 @@ DeezerSearchBoost matchDeezerSearchHits({
     final byPosition = a.position.compareTo(b.position);
     return byPosition != 0 ? byPosition : a.type.compareTo(b.type);
   });
+  final popularity = SearchPopularity(
+    artists: artistRanks,
+    albums: albumRanks,
+    songs: songRanks,
+    artistFans: artistFans,
+  );
   return DeezerSearchBoost(
-    popularity: SearchPopularity(
-      artists: artistRanks,
-      albums: albumRanks,
-      songs: songRanks,
-    ),
+    popularity: popularity,
     topResults: onePerKind
-        ? _topResultsOfAllKinds(result, top, normalizeMetadata(query))
+        ? _topResultsOfAllKinds(
+            result,
+            top,
+            normalizeMetadata(query),
+            // The artist ordering's own rule, so hero and list agree.
+            promoted: promotedInitialsArtist(
+              result.artists,
+              query,
+              popularity: popularity,
+            ),
+            pinned: result.artists
+                .where((artist) => artist.id == pinnedHero?.id)
+                .firstOrNull,
+          )
         : [for (final entry in top.take(kMaxTopResults)) entry.item],
   );
 }
@@ -193,6 +212,13 @@ typedef _Match = ({int position, int type, SearchTopResult item, Object hit});
 /// then the server's exact items decide, a song first. Otherwise the best hit
 /// of any kind, one named like the query first, then Deezer order.
 ///
+/// Two overrides follow the choice, both only for an artist hero. [pinned] is
+/// the artist Search already showed first: it takes the hero slot (its
+/// relatives still come from [top]); a song or album hero is left alone.
+/// Otherwise an exact-named artist hero gives way to [promoted], the initials
+/// artist that outranks it by [promotedInitialsArtists] ("CAS" shows
+/// Cigarettes After Sex, though Deezer's answer holds only the artist CAS).
+///
 /// The others relate to the hero: a song's artist and album, an artist's top
 /// song and album, an album's artist and top song. A song's or album's
 /// artist and album that [result] lacks are built from the ids the song
@@ -200,8 +226,10 @@ typedef _Match = ({int position, int type, SearchTopResult item, Object hit});
 List<SearchTopResult> _topResultsOfAllKinds(
   SearchResult3 result,
   List<_Match> top,
-  String wanted,
-) {
+  String wanted, {
+  Artist? promoted,
+  Artist? pinned,
+}) {
   if (top.isEmpty) return const <SearchTopResult>[];
   bool exact(SearchTopResult item) =>
       wanted.isNotEmpty && normalizeMetadata(_nameOf(item)) == wanted;
@@ -233,6 +261,15 @@ List<SearchTopResult> _topResultsOfAllKinds(
         : pool.whereType<TopSongResult>().firstOrNull ?? pool.firstOrNull;
   }
   hero ??= _bestHit(top, exact);
+  // Only an artist hero is overridden: pass 1 never showed a hero, so a song
+  // or album hero has nothing to protect.
+  if (hero is TopArtistResult) {
+    if (pinned != null) {
+      hero = TopArtistResult(pinned);
+    } else if (promoted != null && exact(hero)) {
+      hero = TopArtistResult(promoted);
+    }
+  }
 
   final seen = <String>{};
   return [

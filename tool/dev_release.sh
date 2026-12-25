@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build, publish and retain only the current Navis Dev arm64 APK on R2.
+# Build, publish and retain only the current Navis Dev arm64 APK and Linux x64
+# portable bundle on R2 (one release, one manifest, same build number).
 # Usage: ./tool/dev_release.sh [--dry-run]
 # Dry-run builds/signs locally and prints the remote PUT/VERIFY/DELETE plan.
 set -euo pipefail
@@ -72,6 +73,34 @@ ACTUAL_CERT="$("${TOOLS_DIR}/apksigner" verify --print-certs "${APK}" \
 [[ -n "${EXPECTED_CERT}" && "${EXPECTED_CERT}" == "${ACTUAL_CERT}" ]] || {
   echo "Error: dev APK release signer mismatch." >&2; exit 1;
 }
+
+# Linux x64 Navis Dev bundle, built in the Ubuntu container into its own bundle
+# dir (never build/linux/x64/release/bundle, which the stable launcher runs).
+# The name makes r2_publish.sh file it under the linuxBundle manifest key, so
+# the Linux Navis Dev self-updates from the same dev manifest as the phone.
+LINUX_TAR="build/dev-releases/Navis-Dev-${VERSION}-${BUILD}-linux.tar.gz"
+LINUX_SYMBOLS="${PWD}/build/dev-releases/${TAG}/symbols-linux"
+rm -rf "${LINUX_TAR}" "navis-dev-v${VERSION}-linux.tar.gz" "${LINUX_SYMBOLS}"
+echo "==> Building the Linux bundle for ${TAG}"
+NAVIS_APP_ID_SUFFIX=.dev NAVIS_APP_NAME='Navis Dev' \
+  "${SCRIPT_DIR}/dev_app.sh" linux-bundle --version="v${VERSION}" "--build-name=${VERSION}" \
+  "--build-number=${BUILD}" "--split-debug-info=${LINUX_SYMBOLS}"
+[[ -f "navis-dev-v${VERSION}-linux.tar.gz" ]] || {
+  echo "Error: the Linux build produced no navis-dev-v${VERSION}-linux.tar.gz." >&2; exit 1;
+}
+mv "navis-dev-v${VERSION}-linux.tar.gz" "${LINUX_TAR}"
+if [[ -d "${LINUX_SYMBOLS}" ]]; then rm -rf "${SYMBOLS_DIR}/linux"; mv "${LINUX_SYMBOLS}" "${SYMBOLS_DIR}/linux"; fi
+rmdir "build/dev-releases/${TAG}" 2>/dev/null || true
+# Like the APK metadata check: the bundle must be Navis Dev for this build.
+LINUX_CHECK="$(mktemp -d)"
+trap 'rm -rf "${LINUX_CHECK}"' EXIT
+LINUX_ID=com.navis.app.navis.dev
+tar -xzf "${LINUX_TAR}" -C "${LINUX_CHECK}" "./navis" "./data/${LINUX_ID}.desktop" ./data/flutter_assets/version.json 2>/dev/null \
+  && grep -qaF "${LINUX_ID}" "${LINUX_CHECK}/navis" \
+  && [[ "$(jq -r '"\(.version) \(.build_number)"' "${LINUX_CHECK}/data/flutter_assets/version.json")" == "${VERSION} ${BUILD}" ]] || {
+  echo "Error: Linux bundle identity/version does not match the dev release plan (${LINUX_ID}, ${VERSION}+${BUILD})." >&2; exit 1;
+}
 "${SCRIPT_DIR}/r2_publish.sh" publish --tag="${TAG}" --channel=dev --build="${BUILD}" \
-  --prune-previous "${PUBLISH_ARGS[@]}" "${APK}"
+  --prune-previous "${PUBLISH_ARGS[@]}" "${APK}" "${LINUX_TAR}"
 echo "APK download URL: https://downloads.porthorion.com/${R2_PREFIX:-navis}/releases/${TAG}/$(basename "${APK}")"
+echo "Linux download URL: https://downloads.porthorion.com/${R2_PREFIX:-navis}/releases/${TAG}/$(basename "${LINUX_TAR}")"

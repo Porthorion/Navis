@@ -36,6 +36,7 @@ mixin _$SongIdentityDaoMixin on DatabaseAccessor<NavisDatabase> {
       attachedDatabase.starSyncQueueTable;
   $ListenBrainzWeeklyCacheTableTable get listenBrainzWeeklyCacheTable =>
       attachedDatabase.listenBrainzWeeklyCacheTable;
+  $ParentMoveTableTable get parentMoveTable => attachedDatabase.parentMoveTable;
   SongIdentityDaoManager get managers => SongIdentityDaoManager(this);
 }
 
@@ -129,5 +130,10 @@ class SongIdentityDaoManager {
       $$ListenBrainzWeeklyCacheTableTableTableManager(
         _db.attachedDatabase,
         _db.listenBrainzWeeklyCacheTable,
+      );
+  $$ParentMoveTableTableTableManager get parentMoveTable =>
+      $$ParentMoveTableTableTableManager(
+        _db.attachedDatabase,
+        _db.parentMoveTable,
       );
 }

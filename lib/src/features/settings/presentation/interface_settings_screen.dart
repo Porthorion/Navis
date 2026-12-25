@@ -18,6 +18,8 @@ import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
+import 'package:navis/src/features/search/presentation/search_controller_provider.dart'
+    show remoteCatalogueSeenProvider;
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
@@ -29,7 +31,9 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/features/settings/presentation/settings_reorder_list.dart';
 import 'package:navis/src/features/settings/presentation/settings_choice_sheet.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class InterfaceSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, this.focusOpt, super.key});
@@ -204,7 +208,8 @@ class _InterfaceSettingsScreenState
                   case LibrarySection.artists ||
                       LibrarySection.albums ||
                       LibrarySection.liked ||
-                      LibrarySection.playlists:
+                      LibrarySection.playlists ||
+                      LibrarySection.downloaded:
                     await dao.updateShowArtistsPage(enabled: true);
                 }
               },
@@ -276,7 +281,10 @@ class _InterfaceSettingsScreenState
             onReorder: (newOrder) async {
               final db = ref.read(navisDatabaseProvider);
               await db.appSettingsDao.updateLibraryPageOrder(
-                jsonEncode(newOrder.map((section) => section.name).toList()),
+                encodeLibraryPageOrder(
+                  newOrder,
+                  downloadedHidden: !ref.read(showDownloadedPageProvider),
+                ),
               );
             },
             onToggleVisibility: (section, {required visible}) async {
@@ -302,9 +310,34 @@ class _InterfaceSettingsScreenState
                   );
                 case LibrarySection.radio:
                   await db.appSettingsDao.updateShowRadioPage(enabled: visible);
+                case LibrarySection.downloaded:
+                  // No column of its own: the switch is stored with the page
+                  // order.
+                  await db.appSettingsDao.updateLibraryPageOrder(
+                    encodeLibraryPageOrder(
+                      libraryPageOrder,
+                      downloadedHidden: !visible,
+                    ),
+                  );
               }
             },
           ),
+          if (showsAndroidAutoRow(context))
+            SettingsSearchTarget(
+              item: SettingsSearchItem.androidAuto,
+              child: ListTile(
+                contentPadding: appearanceSwitchPadding(context),
+                leading: const Icon(Icons.directions_car_outlined),
+                title: Text(l10n.settingsAndroidAutoTitle),
+                subtitle: Text(l10n.settingsAndroidAutoSubtitle),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => NavService.openSettingsPage(
+                  context,
+                  ref,
+                  SettingsPage.androidAuto,
+                ),
+              ),
+            ),
           if (languageControlVisible) ...[
             LanguageSelector(
               appLocale: appLocale,
@@ -317,10 +350,37 @@ class _InterfaceSettingsScreenState
           ],
         ],
       ),
+      // Offered once a search on this server has returned a remote item.
+      if (ref.watch(remoteCatalogueSeenProvider).asData?.value ?? false)
+        PreviewSection(
+          label: l10n.interfaceSearchHeading,
+          stage: const SongTitlesPreviewStage(),
+          children: <Widget>[
+            AppearanceHeading(
+              title: l10n.interfaceSearchHeading,
+              level: AppearanceHeadingLevel.section,
+            ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.showRemoteResults,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('showRemoteResultsSwitch'),
+                contentPadding: appearanceSwitchPadding(context),
+                title: Text(l10n.searchShowRemoteResultsLabel),
+                subtitle: Text(l10n.searchShowRemoteResultsSub),
+                value: ref.watch(showRemoteSearchResultsProvider),
+                onChanged: (enabled) => ref
+                    .read(navisDatabaseProvider)
+                    .appSettingsDao
+                    .updateShowRemoteSearchResults(enabled: enabled),
+              ),
+            ),
+          ],
+        ),
     ];
 
     return Scaffold(
       appBar: AppBar(
+        actions: const <Widget>[OfflineGlyph()],
         automaticallyImplyLeading: !isDesktop && !settingsInPane(context),
         leading: isDesktop && !settingsInPane(context)
             ? IconButton(
@@ -606,11 +666,7 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
   }
 }
 
-/// Library Tabs rows share one height: a two-line subtitle (the phone case)
-/// makes a ListTile 80, and the one-line ones and Albums are held to it.
-const double _libraryTabRowHeight = 80;
-
-class _LibraryPageReorder extends StatefulWidget {
+class _LibraryPageReorder extends StatelessWidget {
   const new({
     required this.order,
     required this.visibleSections,
@@ -627,27 +683,6 @@ class _LibraryPageReorder extends StatefulWidget {
   final void Function(LibrarySection section, {required bool visible})
   onToggleVisibility;
 
-  @override
-  State<_LibraryPageReorder> createState() => _LibraryPageReorderState();
-}
-
-class _LibraryPageReorderState extends State<_LibraryPageReorder> {
-  late List<LibrarySection> _localOrder;
-
-  @override
-  void initState() {
-    super.initState();
-    _localOrder = List<LibrarySection>.from(widget.order);
-  }
-
-  @override
-  void didUpdateWidget(covariant _LibraryPageReorder oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.order != widget.order) {
-      _localOrder = List<LibrarySection>.from(widget.order);
-    }
-  }
-
   String? _sectionSubtitle(LibrarySection section, AppLocalizations l10n) {
     return switch (section) {
       LibrarySection.albums => null,
@@ -656,6 +691,7 @@ class _LibraryPageReorderState extends State<_LibraryPageReorder> {
       LibrarySection.genres => l10n.appearanceShowGenresPageSubtitle,
       LibrarySection.playlists => l10n.appearanceShowPlaylistsPageSubtitle,
       LibrarySection.radio => l10n.appearanceShowRadioPageSubtitle,
+      LibrarySection.downloaded => l10n.appearanceShowDownloadedPageSubtitle,
     };
   }
 
@@ -664,24 +700,12 @@ class _LibraryPageReorderState extends State<_LibraryPageReorder> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
 
-    return ReorderableListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      buildDefaultDragHandles: false,
-      itemCount: _localOrder.length,
-      onReorderStart: (_) =>
-          NavisHaptics.dragStart(HapticCategory.listsAndMenus),
-      onReorderEnd: (_) => NavisHaptics.dragEnd(HapticCategory.listsAndMenus),
-      onReorderItem: (oldIndex, newIndex) {
-        setState(() {
-          final item = _localOrder.removeAt(oldIndex);
-          _localOrder.insert(newIndex, item);
-        });
-        widget.onReorder(_localOrder);
-      },
-      itemBuilder: (context, index) {
-        final section = _localOrder[index];
-        final visible = widget.visibleSections.contains(section);
+    return SettingsReorderList<LibrarySection>(
+      order: order,
+      rowKey: (section) => ValueKey<String>('library-page-${section.name}'),
+      onReorder: onReorder,
+      row: (context, section) {
+        final visible = visibleSections.contains(section);
         final label = librarySectionLabel(l10n, section);
         final titleStyle = !visible
             ? theme.textTheme.bodyLarge?.copyWith(
@@ -689,33 +713,18 @@ class _LibraryPageReorderState extends State<_LibraryPageReorder> {
               )
             : null;
         final subtitle = _sectionSubtitle(section, l10n);
-        return Material(
-          key: ValueKey<String>('library-page-${section.name}'),
-          borderRadius: NavisShapeData.of(context).mdAll,
-          // primaryContainer is near-black in dark themes, so tint the accent.
-          color: widget.highlighted == section
-              ? theme.colorScheme.primary.withValues(alpha: 0.22)
-              : Colors.transparent,
-          child: ListTile(
-            minTileHeight: _libraryTabRowHeight,
-            leading: ReorderableDragStartListener(
-              index: index,
-              child: const Icon(Icons.drag_handle),
-            ),
-            title: section == LibrarySection.genres
-                ? HighlightedAppearanceOption(
-                    highlight: SetupHighlight.genresPage,
-                    builder: (context, adornment) =>
-                        titleWithAdornment(label, adornment, style: titleStyle),
-                  )
-                : Text(label, style: titleStyle),
-            subtitle: subtitle == null ? null : Text(subtitle),
-            trailing: NavisSwitch(
-              value: visible,
-              onChanged: (enabled) =>
-                  widget.onToggleVisibility(section, visible: enabled),
-            ),
-          ),
+        return (
+          title: section == LibrarySection.genres
+              ? HighlightedAppearanceOption(
+                  highlight: SetupHighlight.genresPage,
+                  builder: (context, adornment) =>
+                      titleWithAdornment(label, adornment, style: titleStyle),
+                )
+              : Text(label, style: titleStyle),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          value: visible,
+          onChanged: (enabled) => onToggleVisibility(section, visible: enabled),
+          highlighted: highlighted == section,
         );
       },
     );

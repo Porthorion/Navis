@@ -38,6 +38,29 @@ void main() {
       expect(rows, hasLength(1));
     }, skip: !sqliteAvailable);
 
+    test('recently played songs leave out what can no longer play', () async {
+      await database.customStatement(
+        'INSERT INTO songs (id, title, server_deleted_at) VALUES '
+        "('gone', 'Gone', 1), ('downloaded', 'Downloaded', 1)",
+      );
+      await database.customStatement(
+        'INSERT INTO play_history (song_id, played_at) VALUES '
+        "('song-1', 1), ('gone', 3), ('downloaded', 2)",
+      );
+      await database.customStatement(
+        'INSERT INTO cached_tracks (song_id, file_path, file_size, format, '
+        'cache_type, download_status, last_accessed_at) VALUES '
+        "('downloaded', '/d.mp3', 3, 'mp3', 'permanent', 'complete', 1)",
+      );
+
+      final songs = await database.historyDao.watchRecentlyPlayedSongs().first;
+      expect(songs.map((song) => song.id), ['downloaded', 'song-1']);
+      expect(
+        await database.select(database.playHistoryTable).get(),
+        hasLength(3),
+      );
+    }, skip: !sqliteAvailable);
+
     test(
       'watchAlbumLastPlayedAt returns the newest play across the album',
       () async {

@@ -151,7 +151,7 @@ and seek bars and lyrics tap-to-seek. The phone mini-bar shows no casting conten
 connected icon or spinner and no cast button: the strip reads exactly as when
 not casting; the picker opens from Now Playing), while every other `CastButton` (Now Playing, desktop bar) glows in
 the accent while casting and never shows the device name next to it; the
-tooltip and semantics still say "Casting to {device}". `CastButton` is disabled with "This
+tooltip and semantics still say "Casting to {device}" (Now Playing has no "Playing on" pill above the cover). `CastButton` is disabled with "This
 station can't be cast" while an HLS or playlist station (or any station on iOS) plays and
 nothing is cast.
 
@@ -163,30 +163,70 @@ set holds until the receiver reports a new volume or 2 s pass, so the slider
 does not snap back. While connecting it shows the local volume, disabled; with
 no receiver volume control the slider and mute button are disabled with
 "Volume is set on {device}". `castRestoreVolumeProvider` keeps the pre-mute
-level for all of them and resets when casting ends or the device changes.
+level for all of them, lowered when the receiver is heard at a quieter one above
+0 (also with no volume control on screen), and resets when casting ends or the
+device changes.
+Disabled controls show no percentage: the level is not known.
 
 On Android the hardware volume keys drive the renderer while casting
 (`bindRemoteVolumeKeys` in `casting_providers.dart`): with a volume-capable
 renderer the media session reports remote playback (absolute, 0..100) through
 `OutputSwitchingHandler.setRemoteVolume`, and a key press becomes
 `setVolume` / `stepVolume` (the device's volume step). A fixed-volume renderer
-leaves the keys on the phone. `UpnpCastController.setVolume` is single-flight:
-a burst of presses writes the first level, then only the latest target, and
-`stepVolume` counts from that target. On Android 11+ the same state is
-also published as a system media route (`AndroidCastRoute`, channel
-`com.navis.app/cast_route`; updated before the session reports remote), so the
-system output chip shows the renderer's name (Android 11+ stock SystemUI; OEM
-SystemUIs may differ) and the system volume slider drives the renderer. The
-provider is `SELF_SCAN_ONLY`, so the system binds it only while the app holds
-an active-scan `MediaRouter2` route callback, registered for the length of a
-cast. The system dialog's Stop calls `disconnect`; picking "This phone" there
-is unproven and not claimed. A fixed-volume renderer publishes no route, and
-Android 10 and older keep the generic label. iOS hardware volume keys do not drive a cast
-renderer (no public API; not planned).
+leaves the keys on the phone. `UpnpCastController` writes one volume at a time
+(`_pumpVolume`); what is asked for meanwhile, a level or key presses, becomes
+the next write.
 
-On the phone info chip, tapping cycles pages and holding "Playing on {device}"
-opens the picker; when casting starts the chip jumps to that page. In the wide
-grid a click or hold on the cell opens the picker.
+A press never counts from an assumed or stale level. Google Cast pushes its
+level. A UPnP renderer has no volume events here and can be moved by its own
+remote or another app, so it is read before every write; a press whose read
+fails writes nothing, a level asked for (slider, mute) waits 300 ms for it at
+most, or for the read a press before it already waits on (one that gets no
+answer ends after 3 s, 6 s while the renderer's description is not cached). The
+level it reports is not always where it is going (it lags, ramps, or rounds a
+small step back), so one pure rule, `castVolumeBase` (`cast_volume_base.dart`),
+picks the level that presses count from and the controls show:
+
+- the level last written, for 5 s while the renderer reports a louder one, for
+  2 s while it reports a quieter one, and as long as its report did not move at
+  all and is within 0.1 (a coarse range);
+- otherwise the reported level.
+
+A press down also never counts from above the reported level. What cannot be
+told apart mostly ends quieter: after its remote turned it up within 5 s of a
+write, a press counts from the written level. Two cases end louder on a press
+up, which counts from the written level although the remote was used: down
+within 2 s of the write (looks like a ramp, or like the late echo of a quieter
+level Navis wrote on the way), and to the very level reported before, within
+0.1 (looks like a coarse range); a small turn down read in the first case lasts
+the same way until the level moves again. A write that failed
+(`RemoteTransport.setVolume` throws) is never the level: it is forgotten and
+the renderer, Google Cast included, is asked where it is.
+
+Between presses the level is read every 5 s and when the app resumes (plain
+UPnP) or comes with the topology poll (a Sonos group); a read that a press or
+write overlapped is dropped. A volume that cannot be read at connect (two tries)
+leaves `capabilities.volume` false, with the slider disabled and the keys on the
+phone, until a poll reads it. Unmute without a level to restore sets one step.
+`cast_volume_simulation_test.dart` checks all this with random presses on
+simulated renderers.
+
+On Android 11+ the same state is also published as a system media route
+(`AndroidCastRoute`, channel `com.navis.app/cast_route`; updated before the
+session reports remote), so the system output chip shows the renderer's name
+(Android 11+ stock SystemUI; OEM SystemUIs may differ) and the system volume
+slider drives the renderer. The provider is `SELF_SCAN_ONLY`, so the system
+binds it only while the app holds an active-scan `MediaRouter2` route callback,
+registered for the length of a cast. The system dialog's Stop calls
+`disconnect`; picking "This phone" there is unproven and not claimed. A
+fixed-volume renderer publishes no route, and Android 10 and older keep the
+generic label. iOS hardware volume keys do not drive a cast renderer (no public
+API; not planned).
+
+On phone, the glowing cast button is the only casting indicator and opens the
+picker. In the wide grid the info chip has a "Playing on {device}" page; when
+casting starts it jumps to that page, and a click or hold on the cell opens the
+picker.
 
 ## API keys
 
@@ -316,7 +356,8 @@ pill (Flutter clips each segment to a rectangle).
   next 10 s or more before the end) stores `supports_set_next = false`, and the
   track after is then loaded by hand. A stall watchdog (10 s, 15 s after a load
   or advance; two recoveries, forgiven after 30 s of progress) re-sets the URI
-  and seeks back; the third stall is `RemoteFailed` and hands playback back.
+  and seeks back; the third stall of a song that did play (or of a station) is `RemoteFailed` and hands playback back,
+  of a song that never moved it is a refusal (see Unplayable songs).
   A station judged by nothing but PLAYING is also recovered when the relay
   served it no bytes for 15 s after PLAYING (the media server counts bytes per
   entry; no forgiveness until bytes move); a Stop is followed by a 1 s settle
@@ -335,6 +376,22 @@ pill (Flutter clips each segment to a rectangle).
   SID, stale and duplicate SEQs ignored, a NOTIFY that beats the SUBSCRIBE
   answer is held for 2 s. When GENA gives up, or the `poll_only` flag is set,
   polling alone drives the session (1 s while live, 5 s idle).
+- **Unplayable songs** (all transports): one song the renderer cannot fetch or decode is skipped like local playback
+  skips it (no notice, a log line `Remote cannot play ...: skip n/2`); the cast, the queue and the saved position stay.
+  The transport raises `RemoteLoadRefused(token, kind)` while the renderer still answers: Cast LOAD_FAILED or IDLE ERROR,
+  a UPnP rejection (or 501) of SetAVTransportURI or Play, an unrequested STOPPED, or a stall past the recoveries (about
+  50 s), each only for an entry that never raised `RemoteStarted`. On UPnP that event needs PLAYING **and** a position
+  that moved (PLAYING alone when the renderer reports no position): a renderer that got a 404 can say PLAYING at 0:00
+  forever. The deck (`RemoteNavisPlayer`) first plays a rendered entry again as passthrough, then goes to the next song.
+  Two songs in a row at most (`_maxSkips`, the local `_maxAutoFailovers`; a renderer that moves on by itself counts too);
+  the third (a wedged renderer: after about 2.5 min), the last song of the queue and a station end the cast as
+  `RemoteFailed` does, and the hand-back goes to the first song of that run at the position it was to start from (`handBackPoint`). A start or a user's pick
+  resets the count, Repeat One tries the same song again up to the cap. A song that did start is never skipped; no answer,
+  701, a lost link, another sender, and a stop while paused or found after the app returned to the foreground, before PLAYING was seen again (the song may have
+  ended unseen; not one loaded since) keep the hand-back. Now playing, history and scrobbles wait for `RemoteStarted` or `RemoteEnded` (a song that
+  ended while the app slept shows no start; UPnP raises `RemoteStarted` with that stop), so a skipped song is never counted.
+  Known limit: Stop on a UPnP renderer within 1-2 s of a gapless change, before a moving position was seen, reads as
+  unplayable and starts the next song.
 - **Hand-back**: a failure, a lost media-server session or a takeover by
   another controller returns playback to the local deck at the last known
   position, paused, with one `HandedBackAfterFailure` notice. Sign-out stops the
@@ -344,7 +401,7 @@ pill (Flutter clips each segment to a rectangle).
   real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,
   `_stall` 10 s, `_stallAfterLoad` 15 s, `_maxRecoveries` 2,
   `_recoveryForgiven` 30 s, `_stopSettle` 1 s (`upnp_transport.dart`); the controller's stop cap
-  (1 s) and Wi-Fi lock refresh (5 min). SOAP calls are capped at 3 s except `SetAVTransportURI`, which UPnP renderers
+  (1 s), lock refresh (5 min) and lock release of a paused cast (12 min). SOAP calls are capped at 3 s except `SetAVTransportURI`, which UPnP renderers
   get 20 s (`rendererLoadTimeout`: a TV fetches the proxied URL before it answers; Sonos keeps 3 s). The deck caps
   control calls (play, pause, seek, setNext, stop) at 3 s and a load at 45 s (a backstop, logged), and a skip, stop or
   retry stops waiting for a running load at once; a play, pause, seek or setNext queued before it is dropped.
@@ -510,7 +567,8 @@ the items and never hands back, and an item the receiver still cannot name is as
 - **Superseding:** after `loaded`, every status at or below the highest `mediaSessionId` seen before it belongs to the old
   media and is dropped; nothing (takeover, end, failure, state, position) counts until a status carrying this load's items
   is adopted (`loadAcknowledged`). A `LOAD_FAILED` fails the load by `requestId`, unless it names the queued next, which
-  reports IDLE ERROR once it is current.
+  reports IDLE ERROR once it is current. A failure of an entry that never played is `RemoteLoadRefused` (once per
+  token, not terminal), of one that did `RemoteFailed`.
 - **Advance:** a flip to the queued next, or to a next a newer `setNext` replaced (up to `replacedNextCap`), advances once;
   INTERRUPTED and LOAD_CANCELLED caused by our own load are ignored.
 - **FINISHED asks first:** a churning receiver reports IDLE FINISHED before it flips, so with a next (or a replaced next)
@@ -536,7 +594,8 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   FINISHED pending that would reload or hand back after a Wi-Fi blip): the rejoin's GET_STATUS asks again.
 - **Load:** `QUEUE_LOAD [current, next]` (`startIndex 0`, no top-level autoplay, per-item `autoplay`, `customData {navis,
   s}`, metadata type 3, contentType pinned by the served extension). `load` returns on the first BUFFERING of the new
-  items (usually before the reply); LOAD_FAILED fails it, and with no acknowledgement after 10 s one GET_STATUS decides
+  items (usually before the reply); LOAD_FAILED refuses it (`RemoteLoadRefused`; no
+  `setNext` is sent until the next `load`), and with no acknowledgement after 10 s one GET_STATUS decides
   between success and `RemoteFailed`. The first load asks GET_STATUS first so the old media's ids are stale.
 - **Deck:** a stop or skip reaches the transport at once, not after a slow load (see the UPnP tunables above).
 - **Latest wins:** `load` bumps a generation at call time; a lane op of an older generation sends nothing. A command
@@ -724,7 +783,8 @@ member of the group may fetch a track right after a hand-over).
   on the coordinator; each set takes a `SnapshotGroupVolume` first so the rooms
   keep their proportions, skipped while a drag goes on and the last set is under
   3 s old); each room has its own `RenderingControl` volume (`session.members`). A
-  room reporting `GetOutputFixed` has no adjustable volume. Speaker play mode and
+  room reporting `GetOutputFixed` has no adjustable volume, nor has a room whose
+  volume was never read, until a poll reads it. Speaker play mode and
   crossfade are set to normal/off at connect and written back on hand-back.
 - **Radio.** A station is sent as `x-rincon-mp3radio://host:port/path` pointing
   at the relay with a broadcast DIDL item. Only MP3 and AAC stations work: the
@@ -850,10 +910,14 @@ and swallowed, never thrown into the host. `MainActivity.kt` holds one process
 wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, which Android 14+ maps
 to low-latency; tag `navis:cast`, not reference counted, as media3's
 `WifiLockManager` does), so acquire and release are idempotent. Only the session
-close releases it: the audio_service engine is cached, so a cast outlives the
+close, or 12 minutes without play (below), releases it: the audio_service engine is cached, so a cast outlives the
 activity and `cleanUpFlutterEngine` drops only the discovery multicast lock. The CPU wake lock times out after 10
-minutes and every `acquireCastWifiLock` call re-arms it, so the controller must
-re-acquire periodically while casting (B7a). Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
+minutes and every `acquireCastWifiLock` call re-arms it, so the controller
+re-acquires every 5 min while casting (B7a). `_syncLocks` ties that to play state: a proxied cast that sits paused (a paused station too) or
+ended for `_unlockAfter` (12 min in one go) stops the refresh and calls `releaseLocks` (`onSessionClosed`); the cast, the
+notification and the volume keys stay. Play on the phone or in the notification, and a PLAYING or TRANSITIONING report,
+take the locks again at once. A play from the renderer's own remote after the release is seen only when the network or the user wakes the phone,
+hence the long grace; until then its proxied stream may stall. A playing or buffering cast never lets go. Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
 (`WAKE_LOCK` was already declared) and the foreground service type stays
 `mediaPlayback`. Whether a session survives screen-off on a real phone is a
 pre-production check on hardware, not something the emulator proves (it only

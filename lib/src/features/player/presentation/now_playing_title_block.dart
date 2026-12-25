@@ -54,6 +54,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     this.scriptAligned = false,
     this.plainTitle = false,
     this.showAlbum = true,
+    this.radioFlow = false,
   });
 
   final String title;
@@ -62,7 +63,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
   final bool compact;
   final VoidCallback? onTitleTap;
 
-  /// Holding the title (Just the Music: opens the track info). Announced to
+  /// Holding the title (Modern: opens the track info). Announced to
   /// screen readers as a hint and a custom action; null changes nothing.
   final Future<void> Function()? onTitleLongPress;
 
@@ -94,14 +95,20 @@ class NowPlayingTitleBlock extends StatelessWidget {
   final bool scriptAligned;
 
   /// The title keeps the plain text colour instead of the accent. A [phone]
-  /// layout implies it (the boards draw the phone title white); Just the Music
-  /// has no phone layout, so it sets this; tablet and desktop keep the accent.
+  /// layout implies it (the boards draw the phone title white); a phone-style
+  /// title without a [phone] layout sets this; tablet and desktop keep the
+  /// accent.
   final bool plainTitle;
 
   /// False drops the album line (title and artist only). Without a [phone]
   /// layout the two lines then have a fixed height (a forced strut), so a
   /// script with taller fallback metrics (Arabic, CJK) cannot grow the block.
   final bool showAlbum;
+
+  /// Modern radio (#1320): the title may wrap to two lines and an artist line
+  /// that repeats the title (no ICY metadata: both are the station name) is
+  /// dropped. The block then takes its natural height.
+  final bool radioFlow;
 
   /// A fixed-line strut for [style]: its font at its theme line height.
   static StrutStyle _fixedStrut(TextStyle style) => StrutStyle.fromTextStyle(
@@ -148,6 +155,8 @@ class NowPlayingTitleBlock extends StatelessWidget {
         : phone?.artistStrut(artistStyle!);
     final albumStrut = phone?.albumStrut(albumStyle!);
     final textAlign = startAligned ? TextAlign.start : TextAlign.center;
+    final dropArtist =
+        radioFlow && (links == null || links.isEmpty) && artist == title;
     final perLine = startAligned && scriptAligned;
     final ambient = Directionality.of(context);
     // A line that follows its own script: the ambient direction is replaced
@@ -191,6 +200,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
                   title,
                   style: titleStyle!,
                   strutStyle: titleStrut,
+                  maxLines: radioFlow ? 2 : 1,
                   // Repeats for as long as Now Playing is shown (#569); the
                   // artist and album lines below rest after a few passes.
                   textAlign: textAlign,
@@ -209,7 +219,9 @@ class NowPlayingTitleBlock extends StatelessWidget {
           ),
           SizedBox(height: titleGap),
         ],
-        if (links != null && links.isNotEmpty && phone != null)
+        if (dropArtist)
+          const SizedBox.shrink()
+        else if (links != null && links.isNotEmpty && phone != null)
           lineOf(
             links.map((l) => l.name).join(', '),
             Row(
@@ -315,7 +327,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
             ),
           ),
         if (!foldAlbum && showAlbum) ...<Widget>[
-          SizedBox(height: albumGap),
+          SizedBox(height: dropArtist ? 0 : albumGap),
           lineOf(
             album,
             GestureDetector(

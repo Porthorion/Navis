@@ -150,4 +150,21 @@ void main() {
     expect(field.bottomRowAverage.g, closeTo((1 + 1 + 0) / 3, 0.01));
     expect(field.bottomRowAverage.b, closeTo((0 + 1 + 1) / 3, 0.01));
   });
+
+  test('topRowAverage averages the three top cells', () {
+    final field = CoverColourField(cells);
+    final expected = [for (final c in cells.take(3)) c];
+    expect(
+      field.topRowAverage.r,
+      closeTo(expected.fold<double>(0, (a, c) => a + c.r) / 3, 0.01),
+    );
+    expect(
+      field.topRowAverage.g,
+      closeTo(expected.fold<double>(0, (a, c) => a + c.g) / 3, 0.01),
+    );
+    expect(
+      field.topRowAverage.b,
+      closeTo(expected.fold<double>(0, (a, c) => a + c.b) / 3, 0.01),
+    );
+  });
 }

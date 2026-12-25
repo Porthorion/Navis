@@ -16,6 +16,7 @@ import 'package:navis/src/features/library/domain/sync_run_contract.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
 import '../../../../helpers/library_sync_fakes.dart';
+import '../../../../helpers/library_sync_plan.dart';
 import '../../../../helpers/stub_library_sync_engine.dart';
 import '../../../../helpers/test_database.dart';
 
@@ -45,7 +46,8 @@ class _ProbeLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   @override
-  Future<void> observeServerScan(int serverId) async {}
+  Future<TokenlessScan> observeServerScan(int serverId) async =>
+      TokenlessScan.none;
 
   @override
   Future<LibrarySyncState> executeSyncPlan(
@@ -148,6 +150,42 @@ List<String> _targetedCalls(StubSyncPlanExecutor executor) => [
 ];
 
 void main() {
+  test("the starred budget allows getSong, and no other target's does", () {
+    bool allowsGetSong(LibrarySyncPlanKind kind, LibrarySyncTarget target) =>
+        syncPlanForTest(kind, target: target).budget.allowedEndpoints.any(
+          (endpoint) => endpoint.requestNames.contains('getSong'),
+        );
+
+    expect(
+      allowsGetSong(
+        LibrarySyncPlanKind.targetedHydration,
+        const LibrarySyncTarget.starred(),
+      ),
+      isTrue,
+    );
+    for (final target in const [
+      LibrarySyncTarget.catalog(),
+      LibrarySyncTarget.artist('a'),
+      LibrarySyncTarget.album('b'),
+      LibrarySyncTarget.playlist('p'),
+      LibrarySyncTarget.playlistHeaders(),
+    ]) {
+      expect(
+        allowsGetSong(LibrarySyncPlanKind.targetedHydration, target),
+        isFalse,
+        reason: target.kind.name,
+      );
+    }
+    for (final kind in LibrarySyncPlanKind.values) {
+      if (kind == LibrarySyncPlanKind.targetedHydration) continue;
+      expect(
+        allowsGetSong(kind, const LibrarySyncTarget.catalog()),
+        isFalse,
+        reason: kind.name,
+      );
+    }
+  });
+
   late NavisDatabase database;
   late ServerConfigRepository repository;
   late AdaptiveLibrarySyncCoordinator coordinator;

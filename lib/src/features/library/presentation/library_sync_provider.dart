@@ -5,7 +5,9 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/utils/latest_value_throttle.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/database_repair/database_repair_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -357,6 +359,9 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   final _configGate = DeferredListenerGate();
   bool _startupSyncSuppressed = false;
 
+  /// An automatic pass stood down for a cache renewal; it runs afterwards.
+  bool _heldForCacheRenewal = false;
+
   /// A keep-data sign-in asked for one immediate Check for updates. Memory
   /// only: an app restart never sets it and so keeps the saved deadline.
   bool _catchUpAfterSignIn = false;
@@ -541,6 +546,22 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         _scheduleStartupSync();
       }
     });
+    // A repaired (or re-verified clean) database lets the paused startup pass
+    // run; until then every automatic path stands down quietly.
+    ref.listen<DatabaseDamage?>(databaseDamageProvider, (previous, next) {
+      if (previous == null || next != null) return;
+      // The damage deferral said "later"; the repair is that later.
+      if (state.status == LibrarySyncStatus.deferred &&
+          state.planReason == 'databaseDamaged') {
+        state = LibrarySyncState.idle(
+          lastSyncedAt: state.lastSyncedAt,
+          freshness: state.freshness,
+        );
+      }
+      final config = ref.read(serverConfigStateProvider).asData?.value;
+      if (config != null) _trackSyncStateTask(_loadPersistedSyncState(config));
+      _scheduleStartupSync();
+    });
     ref.listen<LibrarySyncEngine?>(librarySyncEngineProvider, (previous, next) {
       // A session can become visible before its credential-backed API client
       // is ready. Do not strand the shell's startup pass in that brief gap;
@@ -565,12 +586,25 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     );
   }
 
+  /// Damaged database: automatic work stands down; the repair page owns it.
+  bool _standDownForDamage([Object? error]) =>
+      ref.mounted &&
+      databaseStandsDown(
+        ref.read(navisDatabaseProvider).damage,
+        'library sync',
+        error,
+      );
+
   Future<LibrarySyncState> syncIfStale() {
+    if (_standDownForDamage()) return Future.value(databaseDamageDeferral);
     final active = _activeAutomaticCheck;
     if (active != null) {
       return active;
     }
-    final task = _runAutomaticCheckIfDue();
+    final task = _runAutomaticCheckIfDue().onError<Object>((error, stack) {
+      if (_standDownForDamage(error)) return databaseDamageDeferral;
+      Error.throwWithStackTrace(error, stack);
+    });
     _activeAutomaticCheck = task;
     return task.whenComplete(() {
       if (identical(_activeAutomaticCheck, task)) {
@@ -751,6 +785,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// ends a Sync Library Now. A held lease and a busy lock retry instead.
   bool _finishesCatchUp(LibrarySyncState r) =>
       r.planReason != 'leaseHeld' &&
+      // The repair page ends the damage; the catch-up then still has to run.
+      r.planReason != databaseDamageDeferral.planReason &&
       (r.status == LibrarySyncStatus.succeeded ||
           r.status == LibrarySyncStatus.partial ||
           r.status == LibrarySyncStatus.skipped ||
@@ -1164,7 +1200,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
             return;
           }
           state = state.copyWith(pendingWorkCount: count);
-        });
+        }, onError: _onBacklogError);
     _pendingHydrationCountSub = database.libraryDao
         .watchPendingHydrationAlbums()
         .listen((count) {
@@ -1174,7 +1210,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
             return;
           }
           state = state.copyWith(pendingHydrationCount: count);
-        });
+        }, onError: _onBacklogError);
+  }
+
+  void _onBacklogError(Object error, StackTrace stack) {
+    if (!_standDownForDamage(error)) Error.throwWithStackTrace(error, stack);
   }
 
   void _cancelBacklogWatchers() {
@@ -1189,14 +1229,21 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     bool schedule = true,
   }) async {
     final serverId = config.id;
-    if (serverId == null) {
+    if (serverId == null || _standDownForDamage()) {
       return;
     }
     final generation = _sessionGeneration;
     final database = ref.read(navisDatabaseProvider);
     _watchBacklogCounts(database, serverId);
-    final persisted = await database.librarySyncDao.getOrCreateState(serverId);
-    final pending = await database.librarySyncDao.countPendingWork(serverId);
+    final LibrarySyncStateTableData persisted;
+    final int pending;
+    try {
+      persisted = await database.librarySyncDao.getOrCreateState(serverId);
+      pending = await database.librarySyncDao.countPendingWork(serverId);
+    } on Object catch (error) {
+      if (_standDownForDamage(error)) return;
+      rethrow;
+    }
     if (!ref.mounted ||
         _startupSyncSuppressed ||
         generation != _sessionGeneration) {
@@ -1260,11 +1307,17 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   }
 
   void _scheduleStartupSync() {
-    if (_startupSyncSuppressed || _startupSyncTask != null) {
+    if (_startupSyncSuppressed ||
+        _startupSyncTask != null ||
+        _standDownForDamage()) {
       return;
     }
     final epoch = _startupSyncEpoch;
-    final task = _maybeRunStartupSync(epoch);
+    final task = _maybeRunStartupSync(epoch).onError<Object>((error, stack) {
+      if (!_standDownForDamage(error)) {
+        Error.throwWithStackTrace(error, stack);
+      }
+    });
     _startupSyncTask = task;
     unawaited(
       task.whenComplete(() {
@@ -1322,6 +1375,12 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // Leave the startup fingerprint unfinished so readiness can resume it.
     if (setupPending) {
       _catchUpAfterSignIn = false;
+      return;
+    }
+    if (await _holdForCacheRenewal() ||
+        !ref.mounted ||
+        _startupSyncSuppressed ||
+        epoch != _startupSyncEpoch) {
       return;
     }
 
@@ -1477,6 +1536,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (!ref.mounted || _startupSyncSuppressed || await _setupPending()) {
       return state;
     }
+    if (await _holdForCacheRenewal() ||
+        !ref.mounted ||
+        _startupSyncSuppressed) {
+      return state;
+    }
     // A pending sign-in catch-up is the next sync; an automatic run started
     // now would make it queue behind that run.
     if (_catchUpAfterSignIn) {
@@ -1542,6 +1606,32 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           item.kind != LibrarySyncPlanKind.fullRepair.name &&
           item.priority >= 60,
     );
+  }
+
+  /// A required cache renewal replaces the whole library, so no automatic sync
+  /// runs on the old one, also while the app is open without a server. Waits for
+  /// the decision, which itself waits for any sync started meanwhile. Reads at
+  /// call time only: that decision reads this controller, so listening to it
+  /// would be a circular dependency.
+  Future<bool> _holdForCacheRenewal() async {
+    if (ref.read(cacheSystemUpgradeRequiredProvider) == null) {
+      try {
+        await ref.read(cacheSystemUpgradeNeededProvider.future);
+      } on Object {
+        // The provider below turns a failed check into a required renewal.
+      }
+      if (!ref.mounted) return true;
+    }
+    return _heldForCacheRenewal =
+        ref.read(cacheSystemUpgradeRequiredProvider) == true;
+  }
+
+  /// Runs the automatic pass that stood down for a cache renewal, now done.
+  void resumeAfterCacheRenewal() {
+    if (!_heldForCacheRenewal) return;
+    _heldForCacheRenewal = false;
+    _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
+    _scheduleStartupSync();
   }
 
   Future<bool> _setupPending() async {
@@ -1761,7 +1851,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // The last run in the chain must leave a final status: runs publish
     // nothing while a successor is queued, and a throw or early return skips
     // their own terminal publish (#890).
-    void finish(LibrarySyncStatus status, {bool failed = false}) {
+    void finish(
+      LibrarySyncStatus status, {
+      bool failed = false,
+      bool damaged = false,
+    }) {
       if (!identical(_activeCatalogSync, task)) return;
       _activeCatalogSync = null;
       _activeCatalogSyncPriority = null;
@@ -1772,6 +1866,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         completedAt: DateTime.now(),
         failureCategory: failed ? 'sync' : null,
         errorMessage: failed ? librarySyncFailureMessage : null,
+        planReason: damaged ? databaseDamageDeferral.planReason : null,
+        clearPlanKind: damaged,
       );
       unawaited(ref.read(librarySyncNotifierProvider).dismissProgress());
     }
@@ -1782,6 +1878,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         return result;
       },
       onError: (Object error, StackTrace stack) {
+        // The damage surfacing mid-run is a stand-down, not a failed sync.
+        if (_standDownForDamage(error)) {
+          finish(LibrarySyncStatus.deferred, damaged: true);
+          return databaseDamageDeferral;
+        }
         finish(LibrarySyncStatus.failed, failed: true);
         Error.throwWithStackTrace(error, stack);
       },
@@ -1832,6 +1933,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     required SyncRunOrigin repairOrigin,
     HeldDeletionConfirmation? confirmation,
   }) async {
+    if (_standDownForDamage()) return databaseDamageDeferral;
     final engine = ref.read(librarySyncEngineProvider);
     final notifier = ref.read(librarySyncNotifierProvider);
     final generation = _sessionGeneration;
@@ -1924,6 +2026,19 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // has reset this controller for the next session: do not overwrite it.
     if (!ref.mounted || generation != _sessionGeneration) {
       return result;
+    }
+    // Damage landed during the run: publish the stand-down before any further
+    // database read, which would throw.
+    if (result.planReason == databaseDamageDeferral.planReason) {
+      state = state.copyWith(
+        status: LibrarySyncStatus.deferred,
+        stage: LibrarySyncStage.completed,
+        planReason: result.planReason,
+        clearPlanKind: true,
+        clearErrorMessage: true,
+      );
+      unawaited(notifier.dismissProgress());
+      return databaseDamageDeferral;
     }
     if (completingSetup &&
         (isCompletedInitialSyncRun(result) ||
@@ -2461,7 +2576,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
 
   void _schedulePeriodicSync(int minutes, {DateTime? at}) {
     _cancelPeriodicSync();
-    if (_startupSyncSuppressed) return;
+    // A damaged database re-arms from the repair's clear (see build).
+    if (_startupSyncSuppressed || _standDownForDamage()) return;
     final epoch = _automaticScheduleEpoch;
     _trackSyncStateTask(_armAutomaticCheckTimer(minutes, epoch, at: at));
   }
@@ -2525,6 +2641,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       _schedulePeriodicSync(minutes);
       return;
     }
+    if (_standDownForDamage()) return;
     if (!ref.mounted || _startupSyncSuppressed || await _setupPending()) {
       return;
     }

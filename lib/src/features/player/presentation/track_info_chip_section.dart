@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart'
@@ -35,7 +38,8 @@ const double _inlineStarsWidth = 4 * _starPitch + kMinInteractiveDimension;
 const double _starInset = (kMinInteractiveDimension - _starIcon) / 2;
 // The editor's bigger stars sit on their own line, a normal 48 dp apart.
 const double _editorStarIcon = 28;
-// The card's value text never takes more than this share of the row.
+// The card's value text never takes more than this share of the row, nor the
+// room the label's longest word needs.
 const double _valueShare = 0.55;
 // From this text scale the value stacks under its label.
 const double _stackScale = 1.25;
@@ -137,8 +141,26 @@ class _ShortcutRow extends StatelessWidget {
       page.value,
       style: theme.textTheme.bodyMedium?.copyWith(color: muted),
       textAlign: stacked ? TextAlign.start : TextAlign.end,
-      maxLines: 2,
+      maxLines: stacked ? 2 : 3,
       overflow: TextOverflow.ellipsis,
+    );
+    // The label column keeps room for its longest word; the value takes the
+    // rest and wraps.
+    final valueMaxWidth = math.max<double>(
+      0,
+      math.min(
+        width * _valueShare,
+        width -
+            2 * _gutter -
+            _iconSlot -
+            NavisSpace.xs -
+            _chevronSlot -
+            textMinIntrinsicWidth(
+              context,
+              page.semanticLabel,
+              theme.textTheme.bodyLarge!,
+            ).ceilToDouble(),
+      ),
     );
     final label = Text(
       page.semanticLabel,
@@ -177,7 +199,7 @@ class _ShortcutRow extends StatelessWidget {
                 if (!stacked) ...<Widget>[
                   const SizedBox(width: NavisSpace.xs),
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: width * _valueShare),
+                    constraints: BoxConstraints(maxWidth: valueMaxWidth),
                     child: value,
                   ),
                 ],

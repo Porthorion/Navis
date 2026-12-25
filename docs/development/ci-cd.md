@@ -7,12 +7,15 @@ Releases are built and published locally with `tool/release.sh`; `tool/check.sh`
 - `static`: bootstrap, format check, `build_runner build` followed by a diff check (committed generated code must be current), analyze and the dead-code check.
 - `test`: four parallel shards that skip `build_runner` because generated code is committed. Shards are file-based: `tool/test_shards.sh 4 <index>` ranks every `*_test.dart` by line count and deals whole files round-robin, and the job runs `flutter test <those files>`. `flutter test --shard-index` splits test cases, so every shard still loaded and compiled nearly all 640 files, which dominated the run time. Each shard fails the job on an empty file list, on test failures or a runner shutdown crash, and on the blocking app warnings in `assert_no_blocking_warnings` (`tool/lib/check_test_log.sh`).
 - `native`: prepares JDK 21, Android SDK 37 and Flutter's Android artifacts, then
-  runs the pure native fixtures and the repeat bridge runner/contract. It uses
+  runs the pure native fixtures and the repeat bridge runner/contract, then
+  `./gradlew checkReleaseAarMetadata :app:checkSideloadReleaseAarMetadata`, which
+  fails when any Android module's `compileSdk` is below what a dependency needs
+  (nothing is packaged, so it sets `NAVIS_ALLOW_DEBUG_SIGNED_RELEASE=1`). It uses
   [setup-java](https://github.com/actions/setup-java) and the runner image's
   preinstalled Android SDK (`sdkmanager` adds platform 37); the job has a
   15-minute deadline and requires no emulator or secrets.
 - `tooling`: the playback harness and validation gate Python suites, Bash syntax checks, and the shard script self-test plus `tool/test_shards.sh --check 4` (every test file lands in exactly one non-empty bucket; see [Playback tooling](#playback-tooling-and-final-fixture-evidence)).
-- `ios`: on `macos-latest` (free for this public repository), bootstrap then `flutter build ios --simulator --debug` with a 45-minute deadline. It proves the iOS project, its SwiftPM plugins and the vendored Darwin audio code compile. The simulator build is used because it needs no signing or provisioning and is the same build the simulator runtime loop runs; a device or release build (`--release --no-codesign`) adds only the device slice and ahead-of-time compile, which only a local release build exercises today. The job also runs what needs a Mac, which no Ubuntu job can: the pitch-stage C test (`NAVIS_NATIVE_C_ONLY=1 ./tool/equalizer_native_test.sh`), `flutter test test/src/features/settings/data/macos_update_test.dart` (its "running new app without a marker" test is skipped off macOS; targeted file only, because the full suite has macOS-local failures and golden diffs), `./tool/libmpv_fetch_macos_test.sh`, and `xcodebuild test` for the `Runner` scheme (the `macos/RunnerTests` XCTests: dock menu, controls menu, last-window close/quit). The Runner is the XCTest host, so the step first runs `flutter build macos --debug --config-only` (Flutter ephemeral files and `pod install`; CocoaPods ships on the runner image) and builds ad-hoc signed (`CODE_SIGN_IDENTITY=-`, no team or secrets). To run it locally: `flutter build macos --debug --config-only`, then the same `xcodebuild test` command as the workflow (see `.github/workflows/ci.yml`). It uses no secrets.
+- `ios`: on `macos-latest` (free for this public repository), bootstrap then `flutter build ios --simulator --debug` with a 45-minute deadline. It proves the iOS project, its SwiftPM plugins and the vendored Darwin audio code compile. The simulator build is used because it needs no signing or provisioning and is the same build the simulator runtime loop runs; a device or release build (`--release --no-codesign`) adds only the device slice and ahead-of-time compile, which only a local release build exercises today. The job also runs what needs a Mac, which no Ubuntu job can: the pitch-stage C test (`NAVIS_NATIVE_C_ONLY=1 ./tool/equalizer_native_test.sh`), `flutter test test/src/features/settings/data/macos_update_test.dart` (its "running new app without a marker" test is skipped off macOS; targeted file only, because the full suite has macOS-local failures and golden diffs), `./tool/libmpv_fetch_macos_test.sh`, and `xcodebuild test` for the `Runner` scheme (the `macos/RunnerTests` XCTests: dock menu, controls menu, last-window close/quit). The Runner is the XCTest host, so the step first runs `flutter build macos --debug --config-only` (Flutter ephemeral files and `pod install`; CocoaPods ships on the runner image) and builds ad-hoc signed (`CODE_SIGN_IDENTITY=-`, no team or secrets). To run it locally: `flutter build macos --debug --config-only`, then the same `xcodebuild test` command as the workflow (see `.github/workflows/ci.yml`). It uses no secrets. When GitHub has no Mac runner free for 15 minutes it cancels this job with no step run and the run fails; `.github/workflows/retry-mac-runner.yml` then reruns the failed jobs of that run, up to four times. It never retries a real failure or a run that a newer one on the branch has replaced, and GitHub runs it from the copy on `main`.
 - `windows`: on `windows-latest` (45-minute deadline), `flutter pub get` then `flutter build windows --debug`, which compiles the Windows runner and the Rust SMTC plugin through cargokit. `tool/bootstrap.sh` is not used (it needs `python3` and only resolves dev dependencies). It runs when `changes` reports `windows=true`: a pull request touching `windows/`, `third_party/`, `pubspec.yaml`, `pubspec.lock`, `tool/libmpv` or `.github/workflows/`, or any non-docs push (also when the tested-tree skip applies). A diff error counts as true.
 - `tested-tree`: pull requests only; records the tested tree for the skip above. It is not part of `ci`, and a failed upload only costs a full run on push.
 - `ci`: waits for `changes`, the five heavy jobs and `windows`. With `code=true` every heavy job must have succeeded; with `code=false` every one must have been skipped; `windows` must have succeeded or been skipped according to `windows=true|false`; anything cancelled, failed or unexpected fails it. This is the one status to require in branch protection ([git-workflow.md](git-workflow.md#github-settings)).
@@ -95,6 +98,8 @@ remote builds no longer seed the obsolete media_kit archive. Run
 checks (downloads are simulated). Also run with
 `-DDOWNLOAD_SOURCE="$PWD/linux/CMakeLists.txt"` for the Linux downloader and
 `cmake -P tool/libmpv_bundle_test.cmake` for extraction, install and opt-out.
+`cmake -P tool/linux_identity_test.cmake` checks the Linux app-identity block
+(`NAVIS_APP_ID_SUFFIX`: stable id by default, `.dev` Navis Dev, bad suffixes refused).
 Linux release packaging uses the bundled LGPL libmpv rather than a system-mpv
 Debian dependency; both packaging paths keep PulseAudio and ALSA loader
 dependencies. The separate `tool/libmpv/` recipe publishes binaries and source
@@ -119,7 +124,9 @@ Checks performed (in order, fail-fast):
 1. `/tmp` disk-space preflight
 2. Flutter test-log guard fixtures (`tool/check_test_log_test.sh`), test shard
    assignment (`tool/test_shards_test.sh`) and Linux
-   desktop-entry installer (`tool/linux_desktop_entry_test.sh`)
+   desktop-entry installer (`tool/linux_desktop_entry_test.sh`, which also covers the container and
+   SSH build identity guards), the runner's sidecar dir isolation (`tool/linux_runner_dirs_test.sh`), and, on Linux, the Navis Dev
+   installer (`tool/dev_install_linux_test.sh`, isolated `HOME`, fake curl)
 3. Native equalizer response/PCM (Android JVM and the Darwin C DSP, which needs
    a C compiler and is skipped with a message without one) and progressive HTTP
    retry/repeat fixtures (`tool/equalizer_native_test.sh`), Android repeat runner contract
@@ -723,11 +730,12 @@ retried with `./tool/r2_publish.sh publish --tag=<tag> --channel=<channel> --not
 Stable release tags must be plain `vX.Y.Z`; dev/staging also accept
 `vX.Y.Z-<channel>.<build>`. Other suffixes such as `-beta.1` remain rejected.
 `tool/dev_release.sh [--dry-run]` builds a release-signed arm64
-Navis Dev sidecar, publishes its unique build and cleans the previous unique dev
+Navis Dev sidecar and the Linux x64 Navis Dev bundle (container build, own bundle
+dir), publishes both in one unique build and cleans the previous unique dev
 tag after verification. It reuses `dev_app.sh` and `r2_publish.sh`; symbols stay
 in `~/.cache/navis/dev-releases/`. Build numbering and deletion guards are in
 [release-r2.md](../release/release-r2.md). `tool/check.sh` runs `tool/dev_release_test.sh`
-using fake build tools and S3, without a build, launch or remote operation.
+using fake build tools, a fake container build and S3, without a build, launch or remote operation.
 `r2_publish.sh` refuses to replace a release file whose content differs,
 so a given tag is published once with all its files.
 

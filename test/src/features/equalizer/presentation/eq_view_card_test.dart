@@ -197,8 +197,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('eq-save')), findsOneWidget);
     expect(
-      find.text('Save as New').evaluate().isNotEmpty ||
-          find.byTooltip('Save as New').evaluate().isNotEmpty,
+      find.text('Save').evaluate().isNotEmpty ||
+          find.byTooltip('Save').evaluate().isNotEmpty,
       isTrue,
     );
   }, skip: !sqliteAvailable);

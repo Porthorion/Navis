@@ -424,10 +424,14 @@ class QueueController extends Notifier<List<String>> {
 
   /// Serializes recommendation appends and checks session ownership again
   /// immediately before the handler's queue operation.
+  ///
+  /// With [onlyOntoQueue] nothing is added when the edits ahead of this one
+  /// left no queue or a station: an append to an empty queue starts playing.
   Future<RecommendationQueueResult> appendRecommendationTracks(
     List<Song> songs, {
     bool expandMatchFlows = false,
     bool Function()? isCurrent,
+    bool onlyOntoQueue = false,
   }) async {
     final normalizedSongs = songs
         .map((song) {
@@ -457,10 +461,16 @@ class QueueController extends Notifier<List<String>> {
         await handler.addToQueue(
           ids,
           expandMatchFlows: expandMatchFlows,
-          onQueueEditStart: () => before = handler.snapshot.queueSongIds,
+          onQueueEditStart: () {
+            before = handler.snapshot.queueSongIds;
+            if (onlyOntoQueue &&
+                (before.isEmpty || handler.snapshot.isRadioMode)) {
+              throw OperationCancelledException();
+            }
+          },
         );
       } on OperationCancelledException {
-        // A queue replacement discarded the append: nothing was inserted.
+        // The append was discarded: nothing was inserted.
         return const RecommendationQueueResult(<String>[]);
       }
       final after = handler.snapshot.queueSongIds;

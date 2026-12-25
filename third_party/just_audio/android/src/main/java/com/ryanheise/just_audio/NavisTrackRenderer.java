@@ -65,6 +65,8 @@ public final class NavisTrackRenderer {
         public String code = "ok", detail, decoder, mime;
         public int sampleRate, channels, encoderDelay, encoderPadding;
         public long frames, limitedFrames, wallMs;
+        /** peaks jobs only: (rms, peak) byte pairs, one per 100 ms bucket. */
+        public byte[] peaks;
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -79,6 +81,7 @@ public final class NavisTrackRenderer {
             m.put("encoderPadding", encoderPadding);
             m.put("limitedFrames", limitedFrames);
             m.put("wallMs", wallMs);
+            if (peaks != null) m.put("peaks", peaks);
             return m;
         }
     }
@@ -92,9 +95,20 @@ public final class NavisTrackRenderer {
         final AudioProcessingPipeline pipeline;
         final NavisEqualizerProcessor eq;
         final AudioProcessor.AudioFormat out;
+        /** peaks of s16 input: nothing to convert, and an all-inactive pipeline consumes no input. */
+        final boolean passthrough;
 
-        Chain(AudioProcessor.AudioFormat in, Request req, AudioProcessor tap)
+        Chain(AudioProcessor.AudioFormat in, Request req, AudioProcessor tap, boolean peaksOnly)
                 throws AudioProcessor.UnhandledAudioFormatException {
+            if (peaksOnly) { // identity: only the s16 conversion, no speed, ReplayGain or EQ
+                eq = null;
+                passthrough = in.encoding == C.ENCODING_PCM_16BIT;
+                pipeline = new AudioProcessingPipeline(ImmutableList.of(new ToInt16PcmAudioProcessor()));
+                out = pipeline.configure(in);
+                pipeline.flush();
+                return;
+            }
+            passthrough = false;
             SonicAudioProcessor sonic = new SonicAudioProcessor();
             sonic.setSpeed(req.speed);
             sonic.setPitch(1f);
@@ -133,23 +147,45 @@ public final class NavisTrackRenderer {
         t.setDaemon(true);
         return t;
     });
+    // Waveform peaks (#1359): one slow background thread of their own, so a cast render never queues behind one.
+    private final ExecutorService peaksPool;
     /** Tests only: a processor placed first in the pipeline, to see what reaches queueInput. */
     AudioProcessor tap;
 
     NavisTrackRenderer(SourceFactory factory, LongSupplier clockMs, IntSupplier thermalStatus) {
+        this(factory, clockMs, thermalStatus, r -> {
+            Thread t = new Thread(r, "navis-peaks");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    /** [peaksThreads] makes the one peaks thread (the app lowers its priority). */
+    NavisTrackRenderer(SourceFactory factory, LongSupplier clockMs, IntSupplier thermalStatus,
+            java.util.concurrent.ThreadFactory peaksThreads) {
         this.factory = factory;
         this.clockMs = clockMs;
         this.thermalStatus = thermalStatus;
+        this.peaksPool = Executors.newSingleThreadExecutor(peaksThreads);
     }
 
     /** Runs [request] on the pool; [done] gets the result on a pool thread, after the source is released. */
     void start(String id, Request request, Consumer<Result> done) {
+        run(pool, id, request, false, done);
+    }
+
+    /** Waveform peaks of [request].input (out unused) on the peaks thread; same contract as [start]. */
+    void startPeaks(String id, Request request, Consumer<Result> done) {
+        run(peaksPool, id, request, true, done);
+    }
+
+    private void run(ExecutorService pool, String id, Request request, boolean peaks, Consumer<Result> done) {
         AtomicBoolean cancel = new AtomicBoolean();
         jobs.put(id, cancel);
         Runnable job = () -> {
             Result r;
             try {
-                r = render(request, cancel);
+                r = render(request, cancel, peaks);
             } catch (Throwable e) { // render maps every Exception; this is an Error, still answer Dart
                 r = new Result();
                 r.code = "codec";
@@ -178,10 +214,19 @@ public final class NavisTrackRenderer {
     void dispose() {
         for (AtomicBoolean c : jobs.values()) c.set(true);
         pool.shutdown();
+        peaksPool.shutdown();
     }
 
     /** Renders on the calling thread. Never throws; unless it returns ok, no file is left at req.out. */
     Result render(Request req, AtomicBoolean cancel) {
+        return render(req, cancel, false);
+    }
+
+    /**
+     * [peaks]: no WAV, no speed/RG/EQ and no rate or channel limit; the s16 output is bucketed per 100 ms
+     * into [Result.peaks] (the Dart WaveformPeaks byte formula) instead of written.
+     */
+    Result render(Request req, AtomicBoolean cancel, boolean peaks) {
         long t0 = clockMs.getAsLong();
         Result r = new Result();
         PcmSource src = null;
@@ -198,15 +243,19 @@ public final class NavisTrackRenderer {
             r.decoder = in.decoder;
             r.encoderDelay = in.encoderDelay;
             r.encoderPadding = in.encoderPadding;
-            String ff = NavisRenderPlan.failFast(in.sampleRate, in.channels);
+            String ff = peaks ? null : NavisRenderPlan.failFast(in.sampleRate, in.channels);
             if (ff != null) return fail(r, ff, null, t0);
             int[] trim = NavisRenderPlan.trim(in.mime, in.encoderDelay, in.encoderPadding);
 
-            raf = new RandomAccessFile(req.out, "rw");
-            created = true;
-            raf.setLength(0);
-            FileChannel ch = raf.getChannel();
-            ch.position(44); // the header is written last
+            FileChannel ch = null;
+            if (!peaks) {
+                raf = new RandomAccessFile(req.out, "rw");
+                created = true;
+                raf.setLength(0);
+                ch = raf.getChannel();
+                ch.position(44); // the header is written last
+            }
+            PeakBucketer pk = null;
 
             Chain chain = null;
             AudioProcessor.AudioFormat cur = null;
@@ -228,10 +277,13 @@ public final class NavisTrackRenderer {
                             if (e.sampleRate == cur.sampleRate && e.channels == cur.channelCount && e.encoding == cur.encoding) break; // same format again: nothing changed
                             return fail(r, "format", "PCM format changed after output", t0);
                         }
-                        String ff2 = NavisRenderPlan.failFast(e.sampleRate, e.channels);
+                        String ff2 = peaks ? null : NavisRenderPlan.failFast(e.sampleRate, e.channels);
                         if (ff2 != null) return fail(r, ff2, "decoder output " + e.sampleRate + " Hz " + e.channels + " ch", t0);
+                        // PeakBucketer.add never advances over zero channels.
+                        if (peaks && e.channels <= 0) return fail(r, "format", "no channels", t0);
                         cur = new AudioProcessor.AudioFormat(e.sampleRate, e.channels, e.encoding);
-                        chain = new Chain(cur, req, tap);
+                        chain = new Chain(cur, req, tap, peaks);
+                        if (peaks) pk = new PeakBucketer(chain.out.channelCount, chain.out.sampleRate);
                         int frame = Util.getPcmFrameSize(e.encoding, e.channels);
                         trimmer = new NavisRenderPlan.Trimmer((long) trim[0] * frame, (long) trim[1] * frame);
                         r.sampleRate = e.sampleRate;
@@ -242,24 +294,30 @@ public final class NavisTrackRenderer {
                     default: { // DATA
                         if (chain == null) return fail(r, "format", "output before a PCM format", t0);
                         started |= e.data.hasRemaining();
-                        dataBytes += push(chain, trimmer.feed(e.data), ch);
+                        dataBytes += push(chain, trimmer.feed(e.data), ch, pk);
                         lastProgress = clockMs.getAsLong();
                         if (e.last) break loop;
                     }
                 }
             }
             if (chain == null) return fail(r, "empty", "no output", t0);
-            dataBytes += push(chain, trimmer.finish(), ch);
+            dataBytes += push(chain, trimmer.finish(), ch, pk);
             chain.pipeline.queueEndOfStream();
-            dataBytes += drain(chain, ch);
+            dataBytes += drain(chain, ch, pk);
             if (chain.out.encoding != C.ENCODING_PCM_16BIT) {
                 return fail(r, "format", "pipeline output encoding " + chain.out.encoding, t0);
             }
             r.channels = chain.out.channelCount;
             r.sampleRate = chain.out.sampleRate;
             r.frames = dataBytes / (2L * r.channels);
-            r.limitedFrames = ((Number) chain.eq.state().get("limitedFrames")).longValue();
+            if (chain.eq != null) r.limitedFrames = ((Number) chain.eq.state().get("limitedFrames")).longValue();
             if (r.frames == 0) return fail(r, "empty", "zero frames", t0);
+            if (pk != null) {
+                r.peaks = pk.finish();
+                r.wallMs = clockMs.getAsLong() - t0;
+                ok = true;
+                return r;
+            }
             ch.position(0);
             ch.write(NavisRenderPlan.wavHeader(r.sampleRate, r.channels, dataBytes));
             r.wallMs = clockMs.getAsLong() - t0;
@@ -300,13 +358,18 @@ public final class NavisTrackRenderer {
     }
 
     /** Each decoder buffer reaches queueInput whole; the output is drained after every one. */
-    private static long push(Chain chain, List<ByteBuffer> buffers, FileChannel ch) throws IOException {
+    private static long push(Chain chain, List<ByteBuffer> buffers, FileChannel ch, PeakBucketer pk) throws IOException {
         long written = 0;
         for (ByteBuffer b : buffers) {
+            if (chain.passthrough) {
+                written += b.remaining();
+                pk.add(b);
+                continue;
+            }
             while (b.hasRemaining()) {
                 int before = b.remaining();
                 chain.pipeline.queueInput(b);
-                long w = drain(chain, ch);
+                long w = drain(chain, ch, pk);
                 written += w;
                 if (b.remaining() == before && w == 0) throw new IOException("pipeline made no progress");
             }
@@ -314,13 +377,14 @@ public final class NavisTrackRenderer {
         return written;
     }
 
-    private static long drain(Chain chain, FileChannel ch) throws IOException {
+    private static long drain(Chain chain, FileChannel ch, PeakBucketer pk) throws IOException {
         long n = 0;
         while (true) {
             ByteBuffer o = chain.pipeline.getOutput();
             if (!o.hasRemaining()) return n;
             n += o.remaining();
-            while (o.hasRemaining()) ch.write(o);
+            if (pk != null) pk.add(o);
+            else while (o.hasRemaining()) ch.write(o);
         }
     }
 }

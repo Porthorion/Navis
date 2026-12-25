@@ -537,18 +537,19 @@ class PlaybackSourceResolver {
     }
   }
 
-  static bool _isSafLocator(CachedTracksTableData track) =>
+  /// A cached file the app reads through a `content:` URI (Android SAF).
+  static bool isSafLocator(CachedTracksTableData track) =>
       track.storageKind == 'androidSaf' ||
       track.filePath.startsWith('content://');
 
   Future<bool> _cachedLocatorExists(CachedTracksTableData track) =>
-      _isSafLocator(track)
+      isSafLocator(track)
       ? _safStorage.exists(track.filePath)
       // Keep metadata access asynchronous so storage latency cannot stall UI.
       // ignore: avoid_slow_async_io
       : File(track.filePath).exists();
 
-  Uri _cachedLocatorUri(CachedTracksTableData track) => _isSafLocator(track)
+  Uri _cachedLocatorUri(CachedTracksTableData track) => isSafLocator(track)
       ? Uri.parse(track.filePath)
       : File(track.filePath).uri;
 

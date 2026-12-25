@@ -293,10 +293,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your library is ready. A few items are still syncing in the background.';
 
   @override
-  String get serverOfflineBanner => 'Offline. Retrying…';
+  String get serverOfflineChip => 'Offline';
 
   @override
-  String get serverOfflineChip => 'Offline';
+  String get serverBackOnline => 'Back Online';
+
+  @override
+  String get offlineGlyphRetry => 'Retry Connection';
+
+  @override
+  String get offlineGlyphShowDetails => 'Show Offline Details';
+
+  @override
+  String get offlineCardBody =>
+      'Showing downloads and saved music. Navis keeps retrying.';
+
+  @override
+  String offlineCardLastOnline(String time) {
+    return 'Last online $time';
+  }
+
+  @override
+  String get offlineCardRetry => 'Retry';
+
+  @override
+  String get offlineCardViewDownloads => 'View Downloads';
 
   @override
   String get batteryOptimizationPromptTitle => 'Keep Background Sync Alive';
@@ -386,6 +407,98 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hapticsSubtitle => 'Vibration for taps and gestures.';
+
+  @override
+  String get notificationsSettingsTitle => 'Notifications';
+
+  @override
+  String get notificationsSettingsSubtitle => 'Choose which messages appear';
+
+  @override
+  String get notificationsGroupConnection => 'Connection';
+
+  @override
+  String get notificationsGroupPlayback => 'Playback';
+
+  @override
+  String get notificationsGroupLibraryDownloads => 'Library And Downloads';
+
+  @override
+  String get notificationsGroupApp => 'App';
+
+  @override
+  String get notificationsLoadError =>
+      'Notification settings could not be loaded.';
+
+  @override
+  String get notificationsSaveError =>
+      'Notification settings could not be saved.';
+
+  @override
+  String get settingsSearchKeywordsNotifications =>
+      'notifications messages toasts alerts mute pop-ups notices';
+
+  @override
+  String get notificationsBackOnlineTitle => 'Back Online';
+
+  @override
+  String get notificationsBackOnlineSubtitle =>
+      'Brief message when the server is reachable again.';
+
+  @override
+  String get notificationsAddedToQueueTitle => 'Added To Queue';
+
+  @override
+  String get notificationsAddedToQueueSubtitle =>
+      'Confirms Add To Queue and Play Next.';
+
+  @override
+  String get notificationsCastingTipsTitle => 'Casting Tips';
+
+  @override
+  String get notificationsCastingTipsSubtitle =>
+      'Setup hints when you cast, such as Sonos proxy or keeping the app open.';
+
+  @override
+  String get notificationsDownloadQueuedTitle => 'Download Queued';
+
+  @override
+  String get notificationsDownloadQueuedSubtitle =>
+      'Confirms a download or re-download was added.';
+
+  @override
+  String get notificationsDownloadCompleteTitle => 'Download Complete';
+
+  @override
+  String get notificationsDownloadCompleteSubtitle =>
+      'One message when a batch of downloads finishes.';
+
+  @override
+  String get notificationsDownloadFailedTitle => 'Download Failed';
+
+  @override
+  String get notificationsDownloadFailedSubtitle =>
+      'When a background download cannot finish.';
+
+  @override
+  String get notificationsPlaylistCreatedTitle => 'Playlist Created';
+
+  @override
+  String get notificationsPlaylistCreatedSubtitle => 'Confirms a new playlist.';
+
+  @override
+  String get notificationsLookAppliedTitle => 'Look Applied';
+
+  @override
+  String get notificationsLookAppliedSubtitle =>
+      'Confirms an appearance preset was applied.';
+
+  @override
+  String get notificationsUpdateAvailableTitle => 'Update Available';
+
+  @override
+  String get notificationsUpdateAvailableSubtitle =>
+      'When a new Navis version is ready.';
 
   @override
   String get hapticsMasterTitle => 'Haptics';
@@ -554,6 +667,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'listenbrainz lastfm history listens';
 
   @override
+  String get settingsSearchKeywordsSameVibesFromSearch =>
+      'instant mix similar songs autoplay tap search result queue radio';
+
+  @override
   String get settingsSearchKeywordsSyncMobileData =>
       'stop using mobile data cellular data usage wifi metered battery background';
 
@@ -574,15 +691,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'colour accent palette seed preset tuning';
 
   @override
+  String get settingsSearchKeywordsControlColor =>
+      'controls white accent play button slider buttons colour';
+
+  @override
   String get settingsSearchKeywordsArtworkSize => 'grid covers density';
 
   @override
   String get settingsSearchKeywordsNowPlayingLayout =>
-      'layout, cover, full screen, player, now playing';
+      'layout, cover, full screen, player, now playing up next cover with what\'s next';
 
   @override
   String get settingsSearchKeywordsNowPlayingTitleAlign =>
       'title left aligned centred center song name artist player now playing';
+
+  @override
+  String get settingsSearchKeywordsNowPlayingFullCover =>
+      'full cover card whole artwork square player now playing modern';
+
+  @override
+  String get settingsSearchKeywordsNowPlayingCardEffect =>
+      'card effect shadow glow cover artwork drop shadow player now playing';
+
+  @override
+  String get settingsSearchKeywordsNowPlayingPushStatusBar =>
+      'push status bar down notch top inset safe area player now playing modern';
 
   @override
   String get settingsSearchKeywordsLyricsModeStyle =>
@@ -597,12 +730,98 @@ class AppLocalizationsEn extends AppLocalizations {
       'dock floating docked compact mini player';
 
   @override
+  String get settingsSearchKeywordsPlayerSeparation =>
+      'merged mini player nav bar divider plate none line separator floating capsule';
+
+  @override
+  String get settingsSearchKeywordsFloatingNavLabels =>
+      'navigation bar labels icon only classic icons text tabs dot floating docked';
+
+  @override
+  String get settingsSearchKeywordsNavBarStyle =>
+      'navigation bar tabs bottom floating docked style capsule slim bar icon only';
+
+  @override
+  String get settingsSearchKeywordsWaveform =>
+      'waveform peaks seek bar scrub audio wave bars mirrored smooth rms playhead handle rounded bars';
+
+  @override
+  String get settingsSearchKeywordsNavHideOnScroll =>
+      'hide navigation bar scroll auto hide tabs';
+
+  @override
   String get settingsSearchKeywordsMiniPlayerArtShape =>
-      'mini player cover art shape square rounded circle corners';
+      'floating shape capsule mini player cover art shape square rounded circle corners';
 
   @override
   String get settingsSearchKeywordsMiniPlayerProgress =>
-      'progress ring edge line fill cover position bar mini player';
+      'progress ring edge line fill cover position bar mini player ring around play cover ring edge line';
+
+  @override
+  String get settingsAndroidAutoTitle => 'Android Auto';
+
+  @override
+  String get settingsAndroidAutoSubtitle => 'Choose Tabs and Rows in the Car';
+
+  @override
+  String get settingsSearchKeywordsAndroidAuto =>
+      'android auto car tabs rows reorder hide show driving';
+
+  @override
+  String get androidAutoTabsHeading => 'Tabs';
+
+  @override
+  String get androidAutoTabLiked => 'Liked';
+
+  @override
+  String get androidAutoTabRecent => 'Recent';
+
+  @override
+  String get androidAutoTabPlaylists => 'Playlists';
+
+  @override
+  String get androidAutoTabLibrary => 'Library';
+
+  @override
+  String get androidAutoRowShuffleLiked => 'Shuffle Liked';
+
+  @override
+  String get androidAutoRowInstantMix => 'Instant Mix';
+
+  @override
+  String get androidAutoRowInstantRadio => 'Instant Radio';
+
+  @override
+  String get androidAutoRowSongs => 'Songs';
+
+  @override
+  String get androidAutoRowAlbums => 'Albums';
+
+  @override
+  String get androidAutoRowResumeQueue => 'Resume Queue';
+
+  @override
+  String get androidAutoRowRecentlyPlayed => 'Recently Played';
+
+  @override
+  String get androidAutoRowDownloads => 'Downloads';
+
+  @override
+  String get androidAutoRowArtists => 'Artists';
+
+  @override
+  String get androidAutoKeepOneTab => 'Keep at least one tab on';
+
+  @override
+  String get androidAutoKeepOneRow => 'Keep at least one row on';
+
+  @override
+  String get androidAutoLoadError =>
+      'Android Auto settings could not be loaded.';
+
+  @override
+  String get androidAutoSaveError =>
+      'Android Auto settings could not be saved.';
 
   @override
   String get settingsSearchKeywordsLibraryPages =>
@@ -624,6 +843,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSearchKeywordsNavbar => 'sidebar rail autohide navigation';
+
+  @override
+  String get settingsSearchKeywordsNavbarAutohide =>
+      'autohide auto hide collapse sidebar rail navigation nav bar icons';
 
   @override
   String get settingsSearchKeywordsSidePanelStyle =>
@@ -1529,12 +1752,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playbackSettingsCellularFormatLabel => 'Preferred Format';
 
   @override
+  String get playbackSettingsMeteredSectionTitle => 'Metered Connection';
+
+  @override
   String get playbackSettingsCachedFirstTitle =>
       'Play Cached Copies at Any Quality';
 
   @override
   String get playbackSettingsCachedFirstSubtitle =>
-      'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device.';
+      'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On mobile data a cached copy is always preferred.';
+
+  @override
+  String get playbackSettingsCachedFirstMeteredSubtitle =>
+      'Use a song already cached on this device even if its quality differs from your streaming setting. Downloads always play from your device. On a metered connection a cached copy is always preferred.';
 
   @override
   String get playbackSettingsScrobbleTitle => 'Enable Scrobbling';
@@ -1551,6 +1781,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'Seeking ahead in a lossless song that is still downloading plays a high-quality compressed stream right away. Lossless returns on the next play.';
 
   @override
+  String get playbackSettingsLyricWhileSeekingTitle =>
+      'Show Lyric Line While Seeking';
+
+  @override
+  String get playbackSettingsLyricWhileSeekingSubtitle =>
+      'Dragging the seek bar shows the lyric line at that position, when the song has synced lyrics.';
+
+  @override
+  String get playbackSettingsLyricFollowSeekingTitle => 'Lyrics Follow Seeking';
+
+  @override
+  String get playbackSettingsLyricFollowSeekingSubtitle =>
+      'Dragging the seek bar moves synced lyrics on screen to that position.';
+
+  @override
+  String get playbackSettingsLargeSeekTimeTitle => 'Large Seek Time';
+
+  @override
+  String get playbackSettingsLargeSeekTimeSubtitle =>
+      'With lyrics open, dragging the seek bar shows the time in place of the title.';
+
+  @override
   String get playbackSettingsPrefetchNextTitle =>
       'Prefetch the next song on mobile data';
 
@@ -1559,11 +1811,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Download the next song ahead of time even on mobile data or a metered connection, so the song change is seamless.';
 
   @override
+  String get playbackSettingsPrefetchNextMeteredTitle =>
+      'Prefetch the next song on a metered connection';
+
+  @override
+  String get playbackSettingsPrefetchNextMeteredSubtitle =>
+      'Download the next song ahead of time even on a metered connection, so the song change is seamless.';
+
+  @override
   String get playbackSettingsPrefetchNextOffTitle => 'Turn off prefetching?';
 
   @override
   String get playbackSettingsPrefetchNextOffMessage =>
       'Playback will feel worse on mobile data: the next song starts slower, and seeking right after a song change may wait on the network.';
+
+  @override
+  String get playbackSettingsPrefetchNextOffMeteredMessage =>
+      'Playback will feel worse on a metered connection: the next song starts slower, and seeking right after a song change may wait on the network.';
 
   @override
   String get playbackSettingsPrefetchNextOffConfirm => 'Turn off';
@@ -1602,7 +1866,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playbackSettingsCrossfadeEnableSubtitle =>
-      'Smoothly blend the end of one track into the start of the next.';
+      'Smoothly blend the end of one track into the start of the next. On mobile data it only blends into downloaded or cached songs.';
+
+  @override
+  String get playbackSettingsCrossfadeEnableMeteredSubtitle =>
+      'Smoothly blend the end of one track into the start of the next. On a metered connection it only blends into downloaded or cached songs.';
 
   @override
   String playbackSettingsCrossfadeDurationLabel(int seconds) {
@@ -2416,6 +2684,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Lets Instant Mix find similar songs through Last.fm when you choose it under Instant Mix.';
 
   @override
+  String get integrationsSameVibesFromSearchTitle => 'Same Vibes From Search';
+
+  @override
+  String get integrationsSameVibesFromSearchSubtitle =>
+      'Tap a song in Search to play it and fill the queue with similar songs.';
+
+  @override
   String get integrationsMixModeTitle => 'Instant Mix';
 
   @override
@@ -2471,6 +2746,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get integrationsFeatureListenBrainzWeeklyPlaylistsSubtitle =>
       'Your weekly ListenBrainz playlists on Home and in Library.';
+
+  @override
+  String get integrationsFeatureListenBrainzSmartYouMightLikeTitle =>
+      'Smart You Might Like';
+
+  @override
+  String get integrationsFeatureListenBrainzSmartYouMightLikeSubtitle =>
+      'Fills You Might Like on Home with albums from your weekly playlists, minus the ones you already know.';
+
+  @override
+  String get integrationsFeatureListenBrainzSmartYouMightLikeNeeds =>
+      'Needs a ListenBrainz account with weekly playlists';
 
   @override
   String get integrationsFeatureLrclibLyricsTitle => 'Synced Lyrics';
@@ -3741,9 +4028,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchShowAll => 'Show All';
 
   @override
-  String get searchShowLess => 'Show Less';
-
-  @override
   String searchAlbumCount(int count) {
     final intl.NumberFormat countNumberFormat =
         intl.NumberFormat.decimalPattern(localeName);
@@ -3965,6 +4249,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playlistDetailReorderFailed => 'Failed to reorder tracks';
+
+  @override
+  String get playlistUnavailableSongsTitle => 'Songs Are Unavailable';
+
+  @override
+  String playlistUnavailableSongsMessage(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count songs in this playlist are unavailable on the server. Saving this change removes them from the playlist for good.',
+      one: '1 song in this playlist is unavailable on the server. Saving this change removes it from the playlist for good.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get playlistUnavailableSongsAction => 'Remove and Save';
 
   @override
   String get addToPlaylistTitle => 'Add to Playlist';
@@ -4269,6 +4571,83 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsRemoveAction => 'Remove Download';
 
   @override
+  String get databaseRepairTitle => 'Navis Needs to Repair Itself';
+
+  @override
+  String get databaseRepairIntro =>
+      'Something went wrong with the information Navis keeps on this device, and it can\'t be fixed in place. Navis can rebuild it for you.';
+
+  @override
+  String get databaseRepairListHeading => 'Repairing Will:';
+
+  @override
+  String get databaseRepairStepLibrary =>
+      'Reload your library from your server';
+
+  @override
+  String get databaseRepairStepSettings =>
+      'Reset your settings, including the equaliser, to the defaults';
+
+  @override
+  String get databaseRepairStepHistory =>
+      'Clear your play queue, recent history and searches on this device';
+
+  @override
+  String get databaseRepairStepSignIn =>
+      'Ask you to sign in again, and to reconnect ListenBrainz or Last.fm if you use them';
+
+  @override
+  String get databaseRepairStepLocal =>
+      'Remove playlists and radio stations you kept only on this device';
+
+  @override
+  String get databaseRepairServerSafe =>
+      'Your music, server playlists, favourites and play counts are safe on your server. Plays and favourites from offline listening that hadn\'t reached it yet may be lost.';
+
+  @override
+  String get databaseRepairDownloads =>
+      'Your downloads stay on this device. After your library reloads, Navis matches them to your library again. Any it can\'t match stay in Downloads marked \"Not on your server\", with the details Navis can read from the file, and they still play. You can remove them there.';
+
+  @override
+  String get databaseRepairCustomFolder =>
+      'If you chose your own downloads folder, choose it again in Settings › Downloads.';
+
+  @override
+  String get databaseRepairBackupDesktop =>
+      'The damaged copy is kept as a backup in the data folder.';
+
+  @override
+  String get databaseRepairBackupMobile =>
+      'The damaged copy is kept as a backup.';
+
+  @override
+  String get databaseRepairAction => 'Repair';
+
+  @override
+  String get databaseRepairRepairing => 'Repairing…';
+
+  @override
+  String get databaseRepairGetHelp => 'Get Help';
+
+  @override
+  String get databaseRepairGetHelpCaptionDesktop =>
+      'Get help: copies the error details and opens the data folder';
+
+  @override
+  String get databaseRepairGetHelpCaptionMobile =>
+      'Get help: copies the error details';
+
+  @override
+  String get databaseRepairDetailsCopied => 'Details copied';
+
+  @override
+  String get databaseRepairFailed =>
+      'Navis couldn\'t finish the repair. Close any other Navis windows and try again.';
+
+  @override
+  String get downloadsNotOnServerBadge => 'Not on your server';
+
+  @override
   String get downloadsOpenFolderAction => 'Open Downloaded Folder';
 
   @override
@@ -4477,6 +4856,66 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String downloadsCustomFolderError(String message) {
     return 'Could not update download folder: $message';
+  }
+
+  @override
+  String get libraryDownloadedFilterHint => 'Filter downloaded music...';
+
+  @override
+  String get libraryDownloadedSongsTitle => 'Songs';
+
+  @override
+  String libraryDownloadedStorageToggle(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count songs',
+      one: '1 song',
+    );
+    return '$_temp0 · $size';
+  }
+
+  @override
+  String libraryDownloadedStorageUsed(String size) {
+    return '$size Used';
+  }
+
+  @override
+  String libraryDownloadedStorageFree(String size) {
+    return '$size Free';
+  }
+
+  @override
+  String libraryDownloadedStorageFormat(String format, String size, int count) {
+    return '$format $size · $count';
+  }
+
+  @override
+  String get libraryDownloadedStorageSettings => 'Download Settings';
+
+  @override
+  String get libraryDownloadedDownloadingTitle => 'Downloading';
+
+  @override
+  String libraryDownloadedMoreWaiting(int count) {
+    return '+ $count More Waiting';
+  }
+
+  @override
+  String libraryDownloadedDownloadingSummary(int count, int percent) {
+    return 'Downloading $count · $percent%';
+  }
+
+  @override
+  String get libraryDownloadedEmptyTitle => 'Download Your First Track';
+
+  @override
+  String get libraryDownloadedEmptySubtitle =>
+      'Tap the download icon on any song or album. Downloaded music plays without a connection.';
+
+  @override
+  String libraryDownloadedBrowse(String section) {
+    return 'Browse $section';
   }
 
   @override
@@ -4725,9 +5164,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get appearanceColorTuningSummaryWhiteControls => 'White controls';
-
-  @override
   String get appearanceLooksLabel => 'Looks';
 
   @override
@@ -4743,24 +5179,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceLooksSaveNew => 'Save Current as New Look';
 
   @override
-  String appearanceLooksModifiedStatus(String name) {
-    return '$name* Modified';
+  String get appearanceLooksUnsaved => 'Unsaved';
+
+  @override
+  String appearanceLooksSaved(String name) {
+    return 'Saved to $name';
   }
 
   @override
-  String get appearanceLooksCustomStatus => 'Custom Appearance';
-
-  @override
-  String get appearanceLooksSave => 'Save';
-
-  @override
-  String get appearanceLooksSaveToLook => 'Save to Look';
+  String appearanceLooksSavedAs(String name) {
+    return 'Saved as $name';
+  }
 
   @override
   String get appearanceLooksSaveAsNew => 'Save as New Look';
-
-  @override
-  String get appearanceLooksRevert => 'Revert';
 
   @override
   String get appearanceLooksName => 'Look Name';
@@ -4774,17 +5206,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get presetDiscardTitle => 'Discard changes?';
+
+  @override
   String presetDiscardConfirm(String name) {
     return 'Discard your changes and go back to “$name”?';
   }
 
   @override
   String get appearancePresetCustom => 'Custom';
-
-  @override
-  String appearancePresetUpdateNamed(String name) {
-    return 'Update “$name”';
-  }
 
   @override
   String appearancePresetRenameNamed(String name) {
@@ -4903,7 +5333,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceNowPlayingBackgroundLabel => 'Now Playing Background';
 
   @override
-  String get appearanceNowPlayingBackgroundTinted => 'Art-Tinted';
+  String get appearanceNowPlayingBackgroundTinted => 'Tinted';
 
   @override
   String get appearanceNowPlayingBackgroundArtwork => 'Artwork';
@@ -5579,6 +6009,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Show the Radio tab in the Library screen.';
 
   @override
+  String get appearanceShowDownloadedPageSubtitle =>
+      'Show the Downloaded tab in the Library screen.';
+
+  @override
   String get appearanceShowPlaylistsPageSubtitle =>
       'Show the Playlists tab in the Library screen.';
 
@@ -5614,14 +6048,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNpArtShapeSub =>
-      'Changes the cover on Now Playing. The mini player has its own Art Shape in Layout.';
+      'Changes the cover on Now Playing. The floating nav and player have their own Floating Shape in Layout.';
 
   @override
-  String get appearanceMiniPlayerArtShapeLabel => 'Mini Player Art Shape';
+  String get appearanceNpArtShapeDesktopSub =>
+      'Changes the cover on Now Playing. The separate Mini Player window has its own Mini Player Shape in Layout.';
+
+  @override
+  String get appearanceMiniPlayerArtShapeLabel => 'Floating Shape';
 
   @override
   String get appearanceMiniPlayerArtShapeSub =>
-      'Changes the cover in the mini player, and its card follows it.';
+      'Shape of the floating nav and player.';
+
+  @override
+  String get appearanceMiniPlayerArtShapeDesktopLabel => 'Mini Player Shape';
+
+  @override
+  String get appearanceMiniPlayerArtShapeDesktopSub =>
+      'Shape of the cover in the separate Mini Player window.';
+
+  @override
+  String get appearanceDesktopWideNote =>
+      'Applies to Now Playing in a wide window.';
 
   @override
   String get appearanceCoverArtShapeSub =>
@@ -5652,18 +6101,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Framed cover above the controls.';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirst => 'Cover First';
+  String get appearanceNowPlayingLayoutModern => 'Modern';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirstSub =>
+  String get appearanceNowPlayingLayoutModernSub =>
       'The cover fills the top of the screen. Artwork shape does not apply.';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirstHint =>
+  String get appearanceNowPlayingLayoutModernHint =>
       'Looks best with Background set to Artwork.';
 
   @override
-  String get appearanceNowPlayingLayoutUpNext => 'Cover with What\'s Next';
+  String get appearanceNowPlayingLayoutUpNext => 'Up Next';
 
   @override
   String get appearanceNowPlayingLayoutUpNextSub =>
@@ -5674,19 +6123,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cover beside the controls.';
 
   @override
-  String get appearanceNowPlayingLayoutCoverFirstSubDesktop =>
+  String get appearanceNowPlayingLayoutModernSubDesktop =>
       'A big centred cover with the controls beneath.';
 
   @override
   String get appearanceNowPlayingLayoutUpNextSubDesktop =>
       'Classic, with the next songs beside it on wide windows and under the controls otherwise.';
-
-  @override
-  String get appearanceNowPlayingLayoutJustTheMusic => 'Just the Music';
-
-  @override
-  String get appearanceNowPlayingLayoutJustTheMusicSub =>
-      'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.';
 
   @override
   String get appearanceNowPlayingTitleAlign => 'Title Alignment';
@@ -5698,6 +6140,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceNowPlayingTitleAlignStart => 'Aligned';
 
   @override
+  String get appearanceNowPlayingFullCoverLabel => 'Show Full Cover';
+
+  @override
+  String get appearanceNowPlayingFullCoverSub =>
+      'The whole cover as a card instead of filling the top of the screen.';
+
+  @override
+  String get appearanceNowPlayingCardEffect => 'Card Effect';
+
+  @override
+  String get appearanceNowPlayingCardEffectShadow => 'Shadow';
+
+  @override
+  String get appearanceNowPlayingCardEffectGlow => 'Glow';
+
+  @override
+  String get appearanceNowPlayingPushStatusBarLabel => 'Push Status Bar Down';
+
+  @override
+  String get appearanceNowPlayingPushStatusBarSub =>
+      'Starts the player below the status bar.';
+
+  @override
   String get appearanceLyricsModeStyleLabel => 'Lyrics Style';
 
   @override
@@ -5705,7 +6170,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'How Now Playing looks when you turn on Lyrics.';
 
   @override
-  String get appearanceLyricsModeStyleCoverStays => 'Cover Stays';
+  String get appearanceLyricsModeStyleCoverStays => 'Cover';
 
   @override
   String get appearanceLyricsModeStyleImmersive => 'Immersive';
@@ -5723,21 +6188,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceMiniPlayerStyleSub =>
-      'The player above the navigation bar. Its card always fits around the cover.';
+      'The player above the nav bar. Its card always fits around the cover.';
 
   @override
   String get appearanceMiniPlayerStyleFloating => 'Floating';
 
   @override
   String get appearanceMiniPlayerStyleFloatingSub =>
-      'A rounded card that floats above the navigation bar.';
-
-  @override
-  String get appearanceMiniPlayerStyleDocked => 'Docked';
-
-  @override
-  String get appearanceMiniPlayerStyleDockedSub =>
-      'A full-width strip, sitting on the navigation bar.';
+      'A rounded card that floats above the nav bar.';
 
   @override
   String get appearanceMiniPlayerStyleCompact => 'Compact';
@@ -5747,6 +6205,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'A slimmer player: cover, title and play.';
 
   @override
+  String get appearanceMiniPlayerStyleDocked => 'Docked';
+
+  @override
+  String get appearanceMiniPlayerStyleDockedSub =>
+      'A full-width strip, sitting on the navigation bar.';
+
+  @override
+  String get appearanceMiniPlayerStyleDockedNeedsNavBar =>
+      'Docked needs the Docked Nav Bar.';
+
+  @override
   String get appearanceMiniPlayerProgressLabel => 'Mini Player Progress';
 
   @override
@@ -5754,14 +6223,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Where the song position shows. Radio never shows one.';
 
   @override
-  String get appearanceMiniPlayerProgressRing => 'Ring around Play';
+  String get appearanceMiniPlayerProgressRing => 'Play Ring';
 
   @override
   String get appearanceMiniPlayerProgressRingSub =>
       'A thin ring around the play button fills as the song plays.';
 
   @override
-  String get appearanceMiniPlayerProgressEdgeLine => 'Edge Line';
+  String get appearanceMiniPlayerProgressEdgeLine => 'Edge';
 
   @override
   String get appearanceMiniPlayerProgressEdgeLineSub =>
@@ -5775,7 +6244,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The card fills with your accent from left to right.';
 
   @override
-  String get appearanceMiniPlayerProgressCoverRing => 'Cover Ring';
+  String get appearanceMiniPlayerProgressCoverRing => 'Cover';
 
   @override
   String get appearanceMiniPlayerProgressCoverRingSub =>
@@ -5790,6 +6259,111 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceMiniPlayerCaption => 'Mini Player';
+
+  @override
+  String get appearanceNavigationCaption => 'Navigation';
+
+  @override
+  String get appearanceNavBarStyleLabel => 'Nav Bar Style';
+
+  @override
+  String get appearanceNavBarStyleSub =>
+      'How you move between Home, Library, Search and Settings.';
+
+  @override
+  String get appearanceNavBarStyleFloating => 'Floating';
+
+  @override
+  String get appearanceNavBarStyleFloatingSub =>
+      'A floating bar. The page scrolls visibly around it.';
+
+  @override
+  String get appearanceNavBarStyleDocked => 'Docked';
+
+  @override
+  String get appearanceNavBarStyleDockedSub =>
+      'A full-width bar on the bottom edge.';
+
+  @override
+  String get appearancePlayerSeparationLabel => 'Player Separation';
+
+  @override
+  String get appearancePlayerSeparationSub =>
+      'How the mini player and the nav bar divide the merged floating bar.';
+
+  @override
+  String get appearancePlayerSeparationDivider => 'Divider';
+
+  @override
+  String get appearancePlayerSeparationPlate => 'Plate';
+
+  @override
+  String get appearancePlayerSeparationNone => 'None';
+
+  @override
+  String get appearanceFloatingNavLabelsLabel => 'Nav Bar Labels';
+
+  @override
+  String get appearanceFloatingNavLabelsSub =>
+      'Labels under every tab, icons only with a dot under the current one, or Classic: icons with the label of the current tab only.';
+
+  @override
+  String get appearanceFloatingNavLabelsLabels => 'Labels';
+
+  @override
+  String get appearanceFloatingNavLabelsIcons => 'Icon Only';
+
+  @override
+  String get appearanceFloatingNavLabelsClassic => 'Classic';
+
+  @override
+  String get appearanceWaveformSeekBarLabel => 'Waveform Seek Bar';
+
+  @override
+  String get appearanceWaveformSeekBarSub =>
+      'Draw the song\'s waveform on the seek bar once it is downloaded or cached.';
+
+  @override
+  String get appearanceWaveformModeOn => 'On';
+
+  @override
+  String get appearanceWaveformModeOff => 'Off';
+
+  @override
+  String get appearanceWaveformStyleLabel => 'Waveform Style';
+
+  @override
+  String get appearanceWaveformStyleBars => 'Bars';
+
+  @override
+  String get appearanceWaveformStyleMirrored => 'Mirrored';
+
+  @override
+  String get appearanceWaveformStyleSmooth => 'Smooth';
+
+  @override
+  String get appearanceWaveformShowHandleLabel => 'Show Seek Handle';
+
+  @override
+  String get appearanceWaveformShowHandleSub =>
+      'Draw a playhead on the waveform. Off shows the played part only.';
+
+  @override
+  String get desktopPlayerBarSectionLabel => 'Player Bar';
+
+  @override
+  String get desktopWaveformBarLabel => 'Waveform in the Player Bar';
+
+  @override
+  String get desktopWaveformBarSub =>
+      'Draw the waveform on the bottom bar\'s seek line. Follows Waveform Seek Bar in Appearance.';
+
+  @override
+  String get appearanceNavHideOnScrollLabel => 'Hide on Scroll';
+
+  @override
+  String get appearanceNavHideOnScrollSub =>
+      'Hide the nav bar while scrolling down.';
 
   @override
   String get appearanceArtistCardShapeLabel => 'Artist Card Art';
@@ -5842,6 +6416,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceKeepTitleVersionSub =>
       'Long titles keep tags like (Remastered) or (Radio Edit) whole and shorten the name instead.';
+
+  @override
+  String get interfaceSearchHeading => 'Search';
+
+  @override
+  String get searchShowRemoteResultsLabel => 'Show Remote Results';
+
+  @override
+  String get searchShowRemoteResultsSub =>
+      'Include songs, albums and artists from your server\'s remote catalogue in Search.';
+
+  @override
+  String get settingsSearchKeywordsShowRemoteResults =>
+      'search remote results catalogue external octo-fiesta deezer hide';
 
   @override
   String get interfaceSongTitlesHeading => 'Song Titles';
@@ -6030,6 +6618,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cacheSettingsPrecacheTitle => 'Pre-Cache All Album Art';
+
+  @override
+  String get cacheSettingsPrecacheMeteredConfirmTitle =>
+      'Download Art on Mobile Data?';
+
+  @override
+  String get cacheSettingsPrecacheMeteredConfirmBody =>
+      'This downloads artwork for every album and can use a lot of data on your current connection.';
+
+  @override
+  String get cacheSettingsPrecacheMeteredConfirmAction => 'Download Anyway';
 
   @override
   String get cacheSettingsPrecacheSubtitle =>
@@ -6356,7 +6955,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unavailableReviewReasonAmbiguous =>
-      'More than one replacement could fit. Pick the right one before anything is relinked.';
+      'More than one match was possible. Check the replacement before anything is relinked.';
 
   @override
   String get unavailableReviewReasonConflicting =>
@@ -6638,11 +7237,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playbackPresetActions => 'Preset actions';
-
-  @override
-  String playbackPresetUpdateNamed(String name) {
-    return 'Update “$name”';
-  }
 
   @override
   String playbackPresetRenameNamed(String name) {
@@ -7102,9 +7696,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqDraftSaving => 'Saving draft…';
-
-  @override
-  String get eqSaveChanges => 'Save Changes';
 
   @override
   String get eqDiscardChanges => 'Discard Changes';
@@ -7760,6 +8351,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get notificationDownloadsChannelDescription =>
       'Download queue and progress updates';
+
+  @override
+  String downloadsNoticeComplete(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Songs Downloaded',
+      one: '1 Song Downloaded',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get downloadsNoticeViewAction => 'View';
 
   @override
   String get notificationDownloadFailedTitle => 'Download Failed';
@@ -8575,6 +9180,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'seek scrub skip jump position faster';
 
   @override
+  String get settingsSearchKeywordsLyricWhileSeeking =>
+      'lyrics lyric line scrub seek drag subtitle karaoke preview synced';
+
+  @override
+  String get settingsSearchKeywordsLyricFollowSeeking =>
+      'lyrics follow scrub seek drag scroll karaoke synced';
+
+  @override
+  String get settingsSearchKeywordsLargeSeekTime =>
+      'large big time scrub seek drag lyrics title position';
+
+  @override
   String get settingsSearchKeywordsResetPlayback =>
       'restore defaults reset playback settings';
 
@@ -8685,4 +9302,24 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSearchKeywordsEqEdit =>
       'edit copy preset bands customize adjust equalizer';
+
+  @override
+  String get settingsSearchKeywordsCornerStyle =>
+      'rounded corners pill soft square sharp buttons cards chips shape';
+
+  @override
+  String get settingsSearchKeywordsNowPlayingArtShape =>
+      'now playing cover shape square rounded circle player corners';
+
+  @override
+  String get settingsSearchKeywordsCoverArtShape =>
+      'square album art cover shape rounded grid carousel library covers corners';
+
+  @override
+  String get settingsSearchKeywordsArtistCardShape =>
+      'artist picture photo shape circle round square rounded grid carousel';
+
+  @override
+  String get settingsSearchKeywordsFlatSurfaces =>
+      'flat solid colors gradients shadows blur glow plain minimal panels now playing artwork text';
 }

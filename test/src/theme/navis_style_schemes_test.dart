@@ -920,6 +920,7 @@ void main() {
     final theme = buildLightTheme(
       const Color(0xFF2196F3),
       style: NavisColorStyle.pastel,
+      adjustment: const ColorAdjustment(controls: NavisControlColor.accent),
     );
     final background = theme.filledButtonTheme.style!.backgroundColor?.resolve(
       <WidgetState>{},

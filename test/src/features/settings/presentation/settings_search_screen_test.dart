@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
@@ -26,6 +27,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/fake_eq_controller.dart';
+import '../../../../helpers/offline_glyph_harness.dart';
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -51,8 +53,11 @@ Future<GoRouter> _pump(
   List<Override> overrides = const <Override>[],
   // Replaces the default fake EQ controller.
   Override? eq,
+  bool glyphScope = false,
 }) async {
   setAdaptiveTestViewport(tester, size);
+  debugDesktopRuntimeOverride = desktop;
+  addTearDown(() => debugDesktopRuntimeOverride = null);
   final router = GoRouter(
     routes: <RouteBase>[
       GoRoute(path: '/', builder: (_, _) => const SettingsScreen()),
@@ -85,6 +90,7 @@ Future<GoRouter> _pump(
           if (direction != null) {
             body = Directionality(textDirection: direction, child: body);
           }
+          if (glyphScope) body = OfflineGlyphScopeHost(child: body);
           return textScale == 1
               ? body
               : MediaQuery(
@@ -126,6 +132,29 @@ bool _contains(Element outer, Element inner) {
 }
 
 void main() {
+  for (final (name, size) in <(String, Size)>[
+    ('portrait phone', const Size(390, 844)),
+    ('landscape phone', const Size(844, 390)),
+    ('tablet', const Size(820, 1180)),
+  ])
+    for (final dir in TextDirection.values)
+      testWidgets(
+        'offline glyph never moves the Settings title ($name, $dir)',
+        (tester) async {
+          await _pump(
+            tester,
+            size: size,
+            direction: dir,
+            overrides: offlineGlyphOverrides,
+            glyphScope: true,
+          );
+          await expectOfflineGlyphMovesNothing(
+            tester,
+            title: find.text(_l10n.settingsTitle),
+          );
+        },
+      );
+
   testWidgets('typing shows matching rows with a live count', (tester) async {
     await _pump(tester);
     await _type(tester, 'consistent');

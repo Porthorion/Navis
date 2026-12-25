@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -27,6 +28,7 @@ import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/notifications/library_sync_notifier.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../../../helpers/async_helpers.dart';
 import '../../../../helpers/fake_playback_handler.dart';
 import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/test_database.dart';
@@ -111,6 +113,7 @@ ProviderContainer _container(
   List<Override> interval = const <Override>[],
   List<Override> serverConfig = const <Override>[],
   List<Override> extra = const <Override>[],
+  bool cacheRenewalPending = false,
 }) {
   return ProviderContainer(
     overrides: [
@@ -126,6 +129,7 @@ ProviderContainer _container(
         ),
       ),
       librarySyncEngineProvider.overrideWithValue(engine),
+      if (!cacheRenewalPending) noCacheRenewal,
       ...extra,
     ],
   );
@@ -340,6 +344,7 @@ ProviderContainer _signInContainer(
           ServerReachabilityState(status: reachability),
         ),
       ),
+      noCacheRenewal,
       if (engine != null) librarySyncEngineProvider.overrideWithValue(engine),
       requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
       ...extra,
@@ -416,6 +421,7 @@ void main() {
         overrides: [
           navisDatabaseProvider.overrideWithValue(database),
           serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+          noCacheRenewal,
           librarySyncEngineProvider.overrideWithValue(engine),
           _manualSyncInterval,
         ],
@@ -1335,6 +1341,7 @@ void main() {
                 ),
               ),
             ),
+            noCacheRenewal,
             librarySyncEngineProvider.overrideWith(
               (ref) => ref.watch(engineState),
             ),
@@ -1403,6 +1410,7 @@ void main() {
             serverConfigStateProvider.overrideWith(
               (ref) => ref.watch(_serverConfigSource),
             ),
+            noCacheRenewal,
             librarySyncEngineProvider.overrideWith(
               (ref) => ref.watch(engineState),
             ),
@@ -1542,6 +1550,50 @@ void main() {
             .abs(),
         lessThan(const Duration(seconds: 1)),
       );
+    });
+
+    test('no automatic sync runs before a required cache renewal', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await _saveAuthenticatedServer(database);
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: DateTime.now().subtract(
+          const Duration(minutes: 1),
+        ),
+      );
+      final engine = StubLibrarySyncEngine((_, {onProgress}) async {
+        return LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+          completedAt: DateTime.now(),
+        );
+      });
+      var required = true;
+      final container = _container(
+        engine,
+        database: database,
+        server: config,
+        interval: _hourlyInterval,
+        cacheRenewalPending: true,
+        extra: [
+          cacheSystemUpgradeRequiredProvider.overrideWith((_) => required),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(librarySyncControllerProvider.notifier);
+      addTearDown(controller.cancelAndWait);
+      await drainMicrotasks(turns: 12);
+
+      await controller.syncIfStale();
+      await drainMicrotasks(turns: 12);
+      expect(engine.requests, isEmpty);
+
+      required = false;
+      container.invalidate(cacheSystemUpgradeRequiredProvider);
+      controller.resumeAfterCacheRenewal();
+      await drainMicrotasks(turns: 20);
+      expect(engine.requests, isNotEmpty);
     });
 
     test(
@@ -2839,6 +2891,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           navisDatabaseProvider.overrideWithValue(database),
+          noCacheRenewal,
           librarySyncEngineProvider.overrideWithValue(engine),
           serverReachabilityControllerProvider.overrideWith(
             () => StaticReachabilityController(
@@ -3162,6 +3215,7 @@ void main() {
               ),
             ),
             navisDatabaseProvider.overrideWithValue(database),
+            noCacheRenewal,
             librarySyncEngineProvider.overrideWithValue(engine),
           ],
         );
@@ -3657,6 +3711,7 @@ void main() {
                 ServerReachabilityState(status: reachability),
               ),
             ),
+            noCacheRenewal,
             librarySyncEngineProvider.overrideWithValue(engine),
             serverConfig ??
                 serverConfigStateProvider.overrideWithValue(
@@ -3824,6 +3879,7 @@ void main() {
                 ),
               ),
             ),
+            noCacheRenewal,
             librarySyncEngineProvider.overrideWith(
               (ref) => ref.watch(engineState),
             ),
@@ -4216,6 +4272,7 @@ void main() {
               ),
             ),
             navisDatabaseProvider.overrideWithValue(database),
+            noCacheRenewal,
             librarySyncEngineProvider.overrideWithValue(engine),
           ],
         );
@@ -4666,6 +4723,7 @@ void main() {
               ),
             ),
           ),
+          noCacheRenewal,
           librarySyncEngineProvider.overrideWithValue(engine),
         ],
       );

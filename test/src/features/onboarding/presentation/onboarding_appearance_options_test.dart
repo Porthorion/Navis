@@ -525,41 +525,53 @@ void main() {
       expect(saved.surfaceDepthDark, 3);
     });
 
-    testWidgets('drafts Tint for its own mode and Controls, saved on Finish', (
+    testWidgets('drafts Tint for its own mode, saved on Finish', (
       tester,
     ) async {
       final h = await _pump(tester);
       await openPanel(h);
       await h.tap(plus('tint'));
       await h.tap(plus('tint'));
-      await h.tap(
-        find.descendant(of: control('controls'), matching: find.text('White')),
-      );
 
       final seed = resolveColorSchemeSeedColor(null);
       final expected = buildDarkTheme(
         seed,
-        adjustment: const ColorAdjustment(
-          tint: 2,
-          controls: NavisControlColor.white,
-        ),
+        adjustment: const ColorAdjustment(tint: 2),
       );
       expect(h.previewTheme.colorScheme, expected.colorScheme);
-      expect(
-        h.previewTheme.extension<NavisColorStyleData>()!.controls,
-        NavisControlColor.white,
-      );
       var row = await h.row();
       expect(row.surfaceTintDark, 0, reason: 'nothing is saved before Finish');
-      expect(row.controlColor, 'accent');
+      expect(row.controlColor, 'white');
 
       await closePanel(h);
-      expect(summaryText(tester), 'Tint 2 · White controls');
+      expect(summaryText(tester), 'Tint 2');
       await h.finish();
       row = await h.row();
       expect(row.surfaceTintDark, 2);
       expect(row.surfaceTintLight, 0);
       expect(row.controlColor, 'white');
+    });
+
+    testWidgets('Controls is a setup option, drafted and saved on Finish', (
+      tester,
+    ) async {
+      final h = await _pump(tester);
+      final selector = find.byKey(
+        const ValueKey<String>('controlColorSelector'),
+      );
+      await tester.ensureVisible(selector);
+      expect(
+        h.previewTheme.extension<NavisColorStyleData>()!.controls,
+        NavisControlColor.white,
+      );
+      await h.tap(find.descendant(of: selector, matching: find.text('Accent')));
+      expect(
+        h.previewTheme.extension<NavisColorStyleData>()!.controls,
+        NavisControlColor.accent,
+      );
+      expect((await h.row()).controlColor, 'white');
+      await h.finish();
+      expect((await h.row()).controlColor, 'accent');
     });
 
     testWidgets('Reset returns every value to Default', (tester) async {
@@ -796,6 +808,7 @@ void main() {
       );
       expect(AppearanceOptionKind.values.map((kind) => kind.name), <String>[
         'oledForAuto',
+        'controlColor',
         'colorTuning',
         'nightSchedule',
         'flatSurfaces',

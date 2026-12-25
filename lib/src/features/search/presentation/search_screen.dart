@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/database/daos/library_dao.dart' show GenreSummary;
 import 'package:navis/src/database/navis_database.dart' show PlaylistsTableData;
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
@@ -18,9 +19,9 @@ import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
-import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/radio_playback.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/search/presentation/play_search_song.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart'
     show SettingsPageWidth;
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
@@ -34,6 +35,7 @@ import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/routing/offline_glyph.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -294,7 +296,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     constraints.maxHeight >= _kSearchFiltersMinHeight;
                 return Column(
                   children: <Widget>[
-                    _buildField(hasQuery),
+                    Row(
+                      children: <Widget>[
+                        Expanded(child: _buildField(hasQuery)),
+                        const OfflineGlyph(),
+                      ],
+                    ),
                     if (showFilters) const SizedBox(height: 10),
                     if (hasQuery && showFilters) ...<Widget>[
                       const _SearchFilterChips(),
@@ -316,7 +323,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     if (compactWideLandscapeMode) {
       return Scaffold(
-        appBar: AppBar(title: _buildField(hasQuery)),
+        appBar: AppBar(
+          title: _buildField(hasQuery),
+          actions: const <Widget>[OfflineGlyph()],
+        ),
         body: Column(
           children: <Widget>[
             if (hasQuery) const _SearchFilterChips(),
@@ -376,7 +386,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               Padding(
                 padding: EdgeInsets.fromLTRB(horizontal, 14, horizontal, 10),
-                child: _buildField(hasQuery, desktopMode: true),
+                // The desktop workspace has the sidebar glyph; touch tablets
+                // keep the 40 dp reserve beside the field.
+                child: showTitle
+                    ? _buildField(hasQuery, desktopMode: true)
+                    : Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _buildField(hasQuery, desktopMode: true),
+                          ),
+                          const OfflineGlyph(),
+                        ],
+                      ),
               ),
               if (hasQuery && showFilters)
                 Padding(
@@ -420,10 +441,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 if (showTitle)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text(
-                      l10n.navSearch,
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                    child: OfflineGlyphTitle(
+                      child: Text(
+                        l10n.navSearch,
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
                   ),
                 if (hasQuery && showChips) const _OfflineSearchBanner(),
@@ -635,6 +658,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ] else
                       ...<Widget?>[
                         top,
+                        // The type heading is gone under a filter: keep the
+                        // gap it used to give below Top Results.
+                        if (filter != null && top != null)
+                          const SizedBox(height: 8),
                         artists,
                         genres,
                         albums,
@@ -896,13 +923,14 @@ class _ArtistResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchArtistsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: artists.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchArtistsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: artists.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map((artist) {
           final isRemote = isExternalCatalogSource(
             id: artist.id,
@@ -1105,13 +1133,14 @@ class _PlaylistResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchPlaylistsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: playlists.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchPlaylistsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: playlists.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map(
           (playlist) => _collectionRow(
             desktopMode: desktopMode,
@@ -1169,13 +1198,14 @@ class _RadioResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchRadioSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: stations.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchRadioSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: stations.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map((station) {
           final playing = activeStationId == station.id;
           void toggle() =>
@@ -1232,13 +1262,14 @@ class _AlbumResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchAlbumsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: albums.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchAlbumsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: albums.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         ...visible.map((album) {
           final isRemote = isExternalCatalogSource(
             id: album.id,
@@ -1315,15 +1346,16 @@ class _SongResultsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        NavisSectionHeader(
-          title: l10n.searchSongsSection,
-          compact: true,
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
-          onSeeAll: songs.length > 5 ? onToggleExpanded : null,
-          seeAllLabel: expanded ? l10n.searchShowLess : l10n.searchShowAll,
-        ),
+        if (!expanded)
+          NavisSectionHeader(
+            title: l10n.searchSongsSection,
+            compact: true,
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 16, 8, 4),
+            onSeeAll: songs.length > 5 ? onToggleExpanded : null,
+            seeAllLabel: l10n.searchShowAll,
+          ),
         if (expanded && visible.isNotEmpty)
-          AdaptiveTrackHeader(actionExtent: desktopMode ? null : 0),
+          AdaptiveTrackHeader(actionExtent: desktopMode ? null : 48),
         ...visible.asMap().entries.map((entry) {
           final song = entry.value;
           final playbackState = ref.watch(
@@ -1342,7 +1374,10 @@ class _SongResultsSection extends ConsumerWidget {
               duration: song.duration,
               selected: isSelected,
               isRemote: isRemote,
-              actionExtent: desktopMode ? null : 0,
+              actionExtent: desktopMode ? null : 48,
+              downloadStatus: desktopMode
+                  ? null
+                  : SongDownloadStatusGlyph(songId: song.id),
               leading: ArtworkPlaybackMarker(
                 state: playbackState,
                 child: CoverArtImage(
@@ -1370,9 +1405,7 @@ class _SongResultsSection extends ConsumerWidget {
                       ),
                     )
                   : null,
-              onTap: () => unawaited(
-                ref.read(queueProvider.notifier).replaceWithSongs(<Song>[song]),
-              ),
+              onTap: () => unawaited(playSearchSong(ref.container, song)),
               onLongPress: () => showSearchSongMenu(
                 context,
                 ref,

@@ -2,7 +2,10 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
+import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/features/downloads/data/rename_with_retry.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/linux_runtime_app_id.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -25,6 +28,8 @@ Future<String?> iosContainerHome({
       .path;
 }
 
+const _stockLinuxApplicationId = 'com.navis.app.navis';
+
 /// Resolves the database file, moving a legacy documents database to the
 /// application support directory before opening (every platform but Android).
 /// Directory readers use path_provider so diagnostics profile overrides apply.
@@ -35,6 +40,7 @@ Future<File> resolveDatabaseFile({
   Future<File> Function(File source, String destination)? renameFile,
   Future<File> Function(File source, String destination)? copyFile,
   Future<void> Function(File file)? deleteFile,
+  String? Function()? readApplicationId,
 }) async {
   final inSupport =
       useSupportDirectory ??
@@ -43,6 +49,16 @@ Future<File> resolveDatabaseFile({
       readApplicationDocumentsDirectory ?? getApplicationDocumentsDirectory;
   if (!inSupport) {
     return File(p.join((await readDocuments()).path, 'navis.sqlite.sqlite'));
+  }
+  // A sidecar app id (Navis Dev on Linux) never adopts the stock app's legacy
+  // documents database: its own support directory is the only place it opens.
+  final appId = (readApplicationId ?? linuxRuntimeApplicationId)();
+  if (appId != null && appId != _stockLinuxApplicationId) {
+    final support =
+        await (readApplicationSupportDirectory ??
+            getApplicationSupportDirectory)();
+    await support.create(recursive: true);
+    return File(p.join(support.path, 'navis.sqlite.sqlite'));
   }
   final legacy = File(
     p.join((await readDocuments()).path, 'navis.sqlite.sqlite'),
@@ -57,6 +73,9 @@ Future<File> resolveDatabaseFile({
         await (readApplicationSupportDirectory ??
             getApplicationSupportDirectory)();
     final target = File(p.join(support.path, 'navis.sqlite.sqlite'));
+    // A damaged target (set aside or about to be) never pulls the legacy set
+    // in: the crash window before a fresh database must not resurrect it.
+    if (damageMarkerExists(target)) return target;
     await _deleteStaleParts(legacy, target);
     if (await _exists(target)) {
       // The target main file marks a finished move. With the legacy main file
@@ -204,10 +223,7 @@ Future<void> _orphanLegacySidecars(File legacy) async {
     try {
       // Never replace an earlier set-aside copy: each one may hold the only
       // bytes of transactions a shipped build stranded.
-      var name = '${source.path}.orphaned';
-      for (var n = 1; await _exists(File(name)); n++) {
-        name = '${source.path}.orphaned.$n';
-      }
+      final name = (await _freeName('${source.path}.orphaned')).name;
       await source.rename(name);
       orphaned++;
     } on Object catch (error) {
@@ -222,6 +238,96 @@ Future<void> _orphanLegacySidecars(File legacy) async {
       'Legacy database sidecars without a main file were set aside as '
       '.orphaned: $orphaned',
     );
+  }
+}
+
+/// The first of `base`, `base.1`, `base.2`... for which neither the name nor
+/// any `name + extra` exists. [from] skips the lower numbers.
+Future<({String name, int n})> _freeName(
+  String base, {
+  List<String> extras = const [],
+  int from = 0,
+}) async {
+  for (var n = from; ; n++) {
+    final name = n == 0 ? base : '$base.$n';
+    var free = !await _exists(File(name));
+    for (final extra in extras) {
+      free = free && !await _exists(File('$name$extra'));
+    }
+    if (free) return (name: name, n: n);
+  }
+}
+
+/// The path of set-aside number [number] of [database]: `.corrupt`, then
+/// `.corrupt.1`, `.corrupt.2`...
+String corruptSetAsidePath(File database, int number) => number == 0
+    ? '${database.path}.corrupt'
+    : '${database.path}.corrupt.$number';
+
+/// Moves a damaged database set (main file, -wal, -shm, -journal) to
+/// `<db>.corrupt[.N]` so a fresh database can take the live name. Returns N.
+///
+/// Forward-only and resumable, never overwrites and never deletes: `.readopt`
+/// is written first, N is claimed with an exclusive create and recorded in
+/// `.damage` before the first rename, and a call after a failure continues
+/// into the same N. Sidecars that appear after the main file moved go to
+/// `.late`. A set whose main file already moved while a live main file exists
+/// is a fresh database: nothing is touched. [renameFile] is a test seam.
+Future<int> setAsideCorruptDatabase(
+  File database,
+  DatabaseDamage damage, {
+  Future<void> Function(File source, String destination)? renameFile,
+}) async {
+  final rename = renameFile ?? renameWithRetry;
+  final readopt = readoptMarkerFile(database);
+  if (!await _exists(readopt)) await readopt.writeAsString('', flush: true);
+  var number = damage.setAside;
+  if (number == null) {
+    number = await _claimSetAside(database);
+    await writeDamageMarker(database, damage.withSetAside(number));
+  }
+  final target = File(corruptSetAsidePath(database, number));
+  final movedMain = await _exists(target) && await target.length() > 0;
+  if (movedMain && await _exists(database)) return number;
+  const sidecars = ['-wal', '-shm', '-journal'];
+  if (!movedMain) {
+    for (final suffix in sidecars) {
+      final source = File('${database.path}$suffix');
+      if (!await _exists(source)) continue;
+      final destination = '${target.path}$suffix';
+      await rename(
+        source,
+        await _exists(File(destination))
+            ? (await _freeName('$destination.late')).name
+            : destination,
+      );
+    }
+    if (await _exists(database)) await rename(database, target.path);
+  }
+  // Anything a second process recreated meanwhile must not meet a fresh file.
+  for (final suffix in sidecars) {
+    final source = File('${database.path}$suffix');
+    if (!await _exists(source)) continue;
+    await rename(source, (await _freeName('${target.path}$suffix.late')).name);
+  }
+  return number;
+}
+
+Future<int> _claimSetAside(File database) async {
+  final base = '${database.path}.corrupt';
+  for (var from = 0; ;) {
+    final free = await _freeName(
+      base,
+      extras: const ['-wal', '-shm', '-journal'],
+      from: from,
+    );
+    try {
+      await File(free.name).create(exclusive: true);
+      return free.n;
+    } on FileSystemException {
+      if (!await _exists(File(free.name))) rethrow;
+      from = free.n + 1;
+    }
   }
 }
 
