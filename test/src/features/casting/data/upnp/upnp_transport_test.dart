@@ -3245,6 +3245,46 @@ void main() {
       expect(rig.ev<RemoteStarted>().map((e) => e.token), [1, 2]);
     });
 
+    for (final failed in [1, 2]) {
+      rigTest('the same with $failed failed first poll(s): the late answer '
+          'refuses nothing (casting-3)', (rig) {
+        rig.load(1);
+        rig.seconds(100);
+        rig.async.elapseBlocking(const Duration(minutes: 5));
+        rig.r.trackUri = rig.u(2);
+        rig.r.nextUri = '';
+        rig.r.state = TransportState.stopped;
+        rig.r.position = Duration.zero;
+        rig.r.faults['positionInfo'] = [
+          for (var i = 0; i < failed; i++)
+            _fault('GetPositionInfo', RendererErrorKind.timeout),
+        ];
+        unawaited(rig.t.resume());
+        rig.pump();
+        rig.seconds(30);
+        expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+        expect(rig.events.last, isA<RemoteExternalTakeover>());
+        expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+        expect(rig.ev<RemoteStarted>().map((e) => e.token), [1, 2]);
+      });
+    }
+
+    rigTest('once PLAYING was seen after the resume, a next song that never '
+        'plays is refused (casting-3)', (rig) {
+      rig.load(1);
+      rig.seconds(100);
+      unawaited(rig.t.resume());
+      rig.pump();
+      rig.seconds(1);
+      rig.r.trackUri = rig.u(2);
+      rig.r.nextUri = '';
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+      rig.seconds(8);
+      expect(rig.ev<RemoteLoadRefused>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
     rigTest('a song loaded after the resume cannot have ended unseen: a stop '
         'refuses it (casting-3)', (rig) {
       rig.load(1);

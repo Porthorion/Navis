@@ -217,13 +217,10 @@ class UpnpTransport implements RemoteTransport {
   /// The token [RemoteStarted] was last emitted for (once per load token).
   int? _startedToken;
 
-  /// A stop found right after the app slept says nothing about the song: it
-  /// may have played to its end unseen. Cleared by a load, which cannot.
-  Duration? _resumedAt;
-  bool get _justResumed {
-    final at = _resumedAt;
-    return at != null && _now() - at < const Duration(seconds: 10);
-  }
+  /// A stop found after the app slept says nothing about the song: it may have
+  /// played to its end unseen. Until a poll sees PLAYING (however long the
+  /// first answers take) or a load, whose song cannot have.
+  var _justResumed = false;
 
   /// The token a refusal was last emitted for: no second refusal and no
   /// re-armed polling for it; cleared by the next `load`.
@@ -668,7 +665,7 @@ class UpnpTransport implements RemoteTransport {
       _playingSeen = false;
       _startedToken = null;
       _refusedToken = null;
-      _resumedAt = null;
+      _justResumed = false;
       _nextDirty = nxt != null;
       _recoveries = 0;
       _liveReloadAt = null;
@@ -832,7 +829,7 @@ class UpnpTransport implements RemoteTransport {
     if (!_active || _disposed) return;
     // The gap was the app's, not a stall of the renderer.
     _resetWatchdog();
-    _resumedAt = _now();
+    _justResumed = true;
     _schedulePoll(Duration.zero);
     final gena = _gena;
     if (gena != null && _genaStarted) {
@@ -1007,7 +1004,7 @@ class UpnpTransport implements RemoteTransport {
       _disableSetNext(persist: true);
     }
     _playingSeen = false;
-    _resumedAt = null;
+    _justResumed = false;
     _startNewTrack(next);
     _reducer.load(next.entry, null);
     final loads = ++_loads;
@@ -1213,7 +1210,10 @@ class UpnpTransport implements RemoteTransport {
         ),
       );
       if (!_active) return;
-      if (state == TransportState.playing) _playingDueSince = null;
+      if (state == TransportState.playing) {
+        _playingDueSince = null;
+        _justResumed = false;
+      }
       final station = _cur?.entry.media.live ?? false;
       // A station has no RelTime worth judging: many renderers report 0:00:00.
       _watch(now, state, station ? null : position.position, station: station);

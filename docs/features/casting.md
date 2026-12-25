@@ -387,8 +387,8 @@ pill (Flutter clips each segment to a rectangle).
   the third (a wedged renderer: after about 2.5 min), the last song of the queue and a station end the cast as
   `RemoteFailed` does, and the hand-back goes to the first song of that run at the position it was to start from (`handBackPoint`). A start or a user's pick
   resets the count, Repeat One tries the same song again up to the cap. A song that did start is never skipped; no answer,
-  701, a lost link, another sender, and a stop while paused or within 10 s of the app returning to the foreground (the song may have ended
-  unseen; not one loaded since) keep the hand-back. Now playing, history and scrobbles wait for `RemoteStarted` or `RemoteEnded` (a song that
+  701, a lost link, another sender, and a stop while paused or found after the app returned to the foreground, before PLAYING was seen again (the song may have
+  ended unseen; not one loaded since) keep the hand-back. Now playing, history and scrobbles wait for `RemoteStarted` or `RemoteEnded` (a song that
   ended while the app slept shows no start; UPnP raises `RemoteStarted` with that stop), so a skipped song is never counted.
   Known limit: Stop on a UPnP renderer within 1-2 s of a gapless change, before a moving position was seen, reads as
   unplayable and starts the next song.
