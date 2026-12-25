@@ -12810,6 +12810,69 @@ void main() {
       }
     }
 
+    for (final hang in [null, 'stop', 'setAudioSources']) {
+      test('removing the last, playing song stops on the one before it, '
+          'hanging: $hang', () async {
+        await restart(row: 8, positionStreams: true);
+        await h.play();
+        await quiet();
+        expect(active().sourceIds, songs(9));
+        if (hang != null) active().hang.add(hang);
+
+        await h.removeAt(8);
+        await quiet();
+
+        expect(h.snapshot.queueSongIds, songs(8));
+        expect(h.snapshot.currentSongId, 'song-7');
+        expect(h.snapshot.currentIndex, 7);
+        expect(active().audibleSongId, isNull);
+        expect(h.playbackState.value.playing, isFalse);
+        await h.onTaskRemoved();
+        expect(await diskIds(), songs(8));
+
+        await h.play();
+        await quiet();
+        expect(active().audibleSongId, 'song-7');
+        expect(h.snapshot.queueSongIds, songs(8));
+      });
+    }
+
+    for (final (name, edit) in <(String, Future<void> Function())>[
+      ('Play Next of', () => h.playNext(['song-8'], expandMatchFlows: false)),
+      (
+        'an insert of',
+        () async => h.insertQueueRuns([
+          QueueInsertRun(5, await db.libraryDao.getSongsByIds(['song-8'])),
+        ]),
+      ),
+      ('moving the playing song past', () => h.reorderQueue(3, 9)),
+    ]) {
+      test('$name an offline song that the player does not take fails and '
+          'changes nothing', () async {
+        await restart(positionStreams: true);
+        await h.play();
+        await quiet();
+        await h.removeAt(8);
+        await quiet();
+        unplayable().add('song-8');
+        if (name.startsWith('moving')) {
+          await h.addToQueue(['song-8'], expandMatchFlows: false);
+          await quiet();
+        }
+        final before = [...h.snapshot.queueSongIds];
+        active().hang.add('removeAudioSourceRange');
+
+        final error = await outcome(edit());
+        await quiet();
+
+        expect(error, isNotNull);
+        expect(h.snapshot.queueSongIds, before);
+        expect(h.snapshot.currentSongId, 'song-3');
+        await h.onTaskRemoved();
+        expect(await diskIds(), before);
+      });
+    }
+
     for (final count in [9, 70]) {
       for (final played in [false, true]) {
         test('an output switch while offline keeps every song of a restored '

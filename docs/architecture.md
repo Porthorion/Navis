@@ -9261,13 +9261,15 @@ head or tail with every song beyond it, as in a release. The end of a song, Next
 and Previous pass over such songs to the next one that can play and rebuild the
 player around it (from the top with Repeat All); a tap on one fails and the
 playing song goes on. Removing the playing song in front of them goes on the
-same way, or stays paused on the next row (on the last one when nothing
-follows). The player is emptied for that, so a Play pressed meanwhile never
-starts the removed song. With none left the queue ends there quietly, and goes on
+same way, or stays paused on the next row. Removing the playing last song stops
+on the one before it, or goes on at the top with Repeat All; left to itself
+every platform's player does something else. The player is emptied for both, so
+a Play pressed meanwhile never starts the removed song. With none left the queue ends there quietly, and goes on
 once a release finds them playable. Moving or adding one next to the playing
 song, or a song past one, cuts the player around the playing song instead of
 loading it; one added at the end waits in the tail. A move that finds a song on
-its way gone counts its rows again and still happens. Whether there is a queue
+its way gone counts its rows again and still happens; an edit the player does
+not take in time fails and changes nothing. Whether there is a queue
 is asked of the whole list (`_hasQueue`): the player may hold none of it. A
 new queue still leaves such songs out, so it plays gapless, and a song that is
 gone for good leaves any queue, shown at once. Only when no song can play does the queue stay listed at its

@@ -1294,14 +1294,6 @@ class ControllableAudioPlayer extends Fake implements NavisPlayer {
     final before = playbackEvent;
     queuedSources.removeAt(index);
     if (this.index != null && index < this.index!) this.index = this.index! - 1;
-    // Every real player ends on a row that exists when its last one goes.
-    if (queuedSources.isNotEmpty && (this.index ?? 0) >= queuedSources.length) {
-      this.index = queuedSources.length - 1;
-      simulatedPosition = Duration.zero;
-      if (state == ProcessingState.ready) state = ProcessingState.completed;
-      emitPlayerEvent();
-      indexEvents.add(this.index);
-    }
     if (emitQueueEditDiscontinuity && before.currentIndex == index) {
       simulatedPosition = Duration.zero;
     }

@@ -2705,19 +2705,23 @@ class NavisAudioHandler extends BaseAudioHandler
       if (later) {
         prepared.forEach(_disposeUnattached);
         final current = _logicalCurrentIndex;
-        if (current == null) return;
+        if (current == null) throw StateError('No song is current.');
         final before = _originalOrder;
         if (_originalRanksFor(_logicalQueueIds) case final ranks?) {
           _originalOrder = List<String>.of(_originalOrder!)
             ..insertAll(ranks[current] + 1, incoming);
         }
-        final queued = await _insertAroundCurrent(
-          entries,
-          row: current + 1,
-          token: token,
-          context: 'play next',
-        );
-        if (!queued) _originalOrder = before;
+        try {
+          await _insertAroundCurrent(
+            entries,
+            row: current + 1,
+            token: token,
+            context: 'play next',
+          );
+        } on StateError {
+          _originalOrder = before;
+          rethrow;
+        }
         return;
       }
       if (prepared.isEmpty) return;
@@ -3068,16 +3072,17 @@ class NavisAudioHandler extends BaseAudioHandler
         // player, so what the player holds is cut around the current song
         // instead.
         final current = _logicalCurrentIndex;
-        if (current == null) return;
+        if (current == null) throw StateError('No song is current.');
         _cancelCrossfade();
         final order = _logicalQueueEntries();
         order.insert(adjusted, order.removeAt(oldIndex));
-        await _rearrangeQueue(
+        final moved = await _rearrangeQueue(
           order,
           current: current,
           newCurrent: _rowAfterMove(current, oldIndex, adjusted)!,
           token: token,
         );
+        if (!moved) throw StateError('The player did not take the move.');
         return;
       }
     });
