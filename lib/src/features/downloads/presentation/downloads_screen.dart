@@ -33,7 +33,7 @@ import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart'
-    show expectedDownloadBytes, isCacheQualityCompatible;
+    show expectedDownloadBytes;
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/domain/download_failure_message.dart';
 import 'package:navis/src/features/downloads/presentation/download_missing_section.dart';
@@ -338,9 +338,14 @@ Future<void> _applyCustomDownloadFolder(
     AppNoticeMessenger.of(context).clearSnackBars();
     showAppNotice(
       context,
-      message: error is FileSystemException
-          ? l10n.downloadsCustomFolderError(error.message)
-          : l10n.downloadsScanError,
+      message: switch (error) {
+        DownloadFolderUnavailableException(:final problem) =>
+          downloadFolderProblemMessage(l10n, problem),
+        FileSystemException(:final message) => l10n.downloadsCustomFolderError(
+          message,
+        ),
+        _ => l10n.downloadsScanError,
+      },
       level: AppNoticeLevel.error,
     );
   }
@@ -1183,15 +1188,14 @@ class _DownloadedTrackTile extends ConsumerWidget {
           format: currentChoice.format ?? preference.format,
         );
         if (choice == null) return;
-        final service = ref.read(downloadServiceProvider);
-        await service.removeDownloadedTrack(track.songId);
-        await service.enqueueSong(
-          track.songId,
-          forceRedownload: true,
-          quality: choice.quality,
-          format: choice.format,
-        );
-        if (context.mounted) {
+        final queued = await ref
+            .read(downloadServiceProvider)
+            .changeDownloadQuality(
+              track.songId,
+              from: currentChoice,
+              to: choice,
+            );
+        if (queued && context.mounted) {
           showAppNotice(
             context,
             message: l10n.downloadsRedownloadQueued,
@@ -1329,19 +1333,14 @@ class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
       final cached = await db.cacheDao.getCachedTracksForSongIds(
         liked.map((song) => song.id),
       );
-      // A permanent download of a compatible quality is skipped, as the
-      // download service skips it.
+      // A download is skipped whatever its quality, as the automatic
+      // download skips it.
       candidates = liked
           .where((song) {
             final track = cached[song.id];
             return track == null ||
                 track.cacheType != CacheType.permanent ||
-                !isCacheQualityCompatible(
-                  track,
-                  quality,
-                  saved?.format,
-                  song: song,
-                );
+                track.downloadStatus != DownloadStatus.complete;
           })
           .toList(growable: false);
     } on Object catch (error, stackTrace) {

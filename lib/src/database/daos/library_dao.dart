@@ -3812,10 +3812,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         final preserve =
             cache.cacheType == CacheType.permanent &&
             cache.downloadStatus == DownloadStatus.complete &&
-            await storedAudioExists(
-              locator: cache.filePath,
-              storageKind: cache.storageKind,
-            );
+            (await storedAudioExists(
+                  locator: cache.filePath,
+                  storageKind: cache.storageKind,
+                ) ||
+                // Its drive may only be away: not found is not deleted.
+                !await mayForgetMissingDownload(cache.filePath));
         if (preserve) {
           preservedIds.add(cache.songId);
         }

@@ -873,10 +873,11 @@ void main() {
       expect(find.text('Download 1 liked song?'), findsOneWidget);
     });
 
-    testWidgets('a download too low in quality still counts; a good one '
-        'does not', (tester) async {
+    testWidgets('a downloaded song does not count, whatever its quality', (
+      tester,
+    ) async {
       final songs = <SongsTableCompanion>[
-        for (final id in ['low', 'good'])
+        for (final id in ['low', 'missing'])
           SongsTableCompanion.insert(
             id: id,
             title: id,
@@ -890,22 +891,21 @@ void main() {
         tester,
         liked: songs,
         cached: [
-          for (final (id, rate) in [('low', 128), ('good', 320)])
-            CachedTracksTableCompanion.insert(
-              songId: id,
-              filePath: '/fake/$id.mp3',
-              fileSize: 1,
-              format: 'mp3',
-              bitRate: Value(rate),
-              cacheType: CacheType.permanent,
-              downloadStatus: DownloadStatus.complete,
-              lastAccessedAt: DateTime(2026),
-            ),
+          CachedTracksTableCompanion.insert(
+            songId: 'low',
+            filePath: '/fake/low.mp3',
+            fileSize: 1,
+            format: 'mp3',
+            bitRate: const Value(128),
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
         ],
       );
       await tester.tap(likedSwitch);
       await tester.pumpAndSettle();
-      // Only the 128 kbps copy would be fetched again, in original quality.
+      // The 128 kbps copy is kept as it is.
       expect(find.text('Download 1 liked song?'), findsOneWidget);
       expect(find.textContaining('About 976.6 KB'), findsOneWidget);
     });
