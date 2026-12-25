@@ -866,6 +866,50 @@ public class AudioService extends MediaBrowserServiceCompat {
         super.onTaskRemoved(rootIntent);
     }
 
+    // Navis: the key routing of onMediaButtonEvent, static so a host test can drive it.
+    static void dispatchMediaKey(int keyCode, ServiceListener listener) {
+        switch (keyCode) {
+        // Navis: an explicit Play or Pause key is that command, not a toggle.
+        case KeyEvent.KEYCODE_MEDIA_PLAY:
+        case KEYCODE_BYPASS_PLAY:
+            listener.onPlay();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_PAUSE:
+        case KEYCODE_BYPASS_PAUSE:
+            listener.onPause();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_STOP:
+            listener.onStop();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+            listener.onFastForward();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_REWIND:
+            listener.onRewind();
+            break;
+        // Android reroutes media button clicks to KEYCODE_MEDIA_PLAY/PAUSE from
+        // the session state, so those already name the wanted command. PLAY and
+        // PAUSE notification actions use KEYCODE_BYPASS_PLAY/PAUSE.
+        case KeyEvent.KEYCODE_MEDIA_NEXT:
+        case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+        case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+        case KeyEvent.KEYCODE_HEADSETHOOK:
+            listener.onClick(eventToButton(keyCode));
+            break;
+        }
+    }
+
+    private static MediaButton eventToButton(int keyCode) {
+        switch (keyCode) {
+        case KeyEvent.KEYCODE_MEDIA_NEXT:
+            return MediaButton.next;
+        case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+            return MediaButton.previous;
+        default:
+            return MediaButton.media;
+        }
+    }
+
     public class MediaSessionCallback extends MediaSessionCompat.Callback {
         @Override
         public void onAddQueueItem(MediaDescriptionCompat description) {
@@ -948,56 +992,9 @@ public class AudioService extends MediaBrowserServiceCompat {
             @SuppressWarnings("deprecation")
             final KeyEvent event = (KeyEvent)mediaButtonEvent.getExtras().getParcelable(Intent.EXTRA_KEY_EVENT);
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                switch (event.getKeyCode()) {
-                case KEYCODE_BYPASS_PLAY:
-                    onPlay();
-                    break;
-                case KEYCODE_BYPASS_PAUSE:
-                    onPause();
-                    break;
-                case KeyEvent.KEYCODE_MEDIA_STOP:
-                    onStop();
-                    break;
-                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
-                    onFastForward();
-                    break;
-                case KeyEvent.KEYCODE_MEDIA_REWIND:
-                    onRewind();
-                    break;
-                // Android unfortunately reroutes media button clicks to
-                // KEYCODE_MEDIA_PLAY/PAUSE instead of the expected KEYCODE_HEADSETHOOK
-                // or KEYCODE_MEDIA_PLAY_PAUSE. As a result, we can't genuinely tell if
-                // onMediaButtonEvent was called because a media button was actually
-                // pressed or because a PLAY/PAUSE action was pressed instead! To get
-                // around this, we make PLAY and PAUSE actions use different keycodes:
-                // KEYCODE_BYPASS_PLAY/PAUSE. Now if we get KEYCODE_MEDIA_PLAY/PUASE
-                // we know it is actually a media button press.
-                case KeyEvent.KEYCODE_MEDIA_NEXT:
-                case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                case KeyEvent.KEYCODE_MEDIA_PLAY:
-                case KeyEvent.KEYCODE_MEDIA_PAUSE:
-                    // These are the "genuine" media button click events
-                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-                case KeyEvent.KEYCODE_HEADSETHOOK:
-                    listener.onClick(eventToButton(event));
-                    break;
-                }
+                dispatchMediaKey(event.getKeyCode(), listener);
             }
             return true;
-        }
-
-        private MediaButton eventToButton(KeyEvent event) {
-            switch (event.getKeyCode()) {
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_HEADSETHOOK:
-                return MediaButton.media;
-            case KeyEvent.KEYCODE_MEDIA_NEXT:
-                return MediaButton.next;
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                return MediaButton.previous;
-            default:
-                return MediaButton.media;
-            }
         }
 
         @Override

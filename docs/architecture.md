@@ -7347,6 +7347,8 @@ players disable just_audio automatic interruption handling. An interruption
 resumes only if its captured transport generation is still current, so a user
 Pause or new selection during it is retained. System media-button toggles also
 use the interrupted play intent, so Pause during focus loss cannot become Play.
+On Android only the headset button and the play/pause key toggle; the explicit
+Play and Pause media keys call `play()` and `pause()`.
 Ducking and volume restoration have the same handler owner.
 
 Playback commands use prioritized intent. Play and pause bypass seek and queue

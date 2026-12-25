@@ -312,6 +312,16 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
       ),
+      ChangelogEntry(
+        'Choosing or rescanning a download folder that holds FLAC files no longer crashes the app on Android 12 and older.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        'A separate Pause key on a headset, car or other device no longer starts paused music, and a Play key no longer pauses music that is playing.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
