@@ -967,6 +967,53 @@ void main() {
       expect(notices.notice, isNull);
     });
 
+    testWidgets('save on server asks before dropping unavailable songs', (
+      tester,
+    ) async {
+      final actions = _MockPlaylistActions();
+      final dropped = <bool>[];
+      when(
+        () => actions.uploadToServer(
+          any(),
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
+      ).thenAnswer((call) async {
+        final drop = call.namedArguments[#dropUnavailable] as bool;
+        dropped.add(drop);
+        if (!drop) throw const PlaylistUnavailableSongsException(2);
+        return (serverId: 'srv1', deviceCopyKept: false, kept: 2, total: 3);
+      });
+      final notices = await pumpPlaylistDetail(
+        tester,
+        const PlaylistsTableData(id: 'local:1', name: 'Mix', isLocal: true),
+        _twoSongs,
+        actions: actions,
+        overrides: [
+          playlistServerCreationAvailableProvider.overrideWithValue(true),
+        ],
+      );
+
+      for (final answer in ['Cancel', 'Remove and Save']) {
+        await tester.tap(
+          find.byKey(const ValueKey<String>('playlist-detail-more')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit Playlist'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(SwitchListTile));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+        expect(find.text('Songs Are Unavailable'), findsOneWidget);
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+      }
+
+      expect(dropped, [false, false, true]);
+      expect(notices.notice?.message, 'Saved on server: 2 of 3 songs');
+      notices.dismiss();
+    });
+
     testWidgets('a failed reorder shows the reorder failure notice', (
       tester,
     ) async {
