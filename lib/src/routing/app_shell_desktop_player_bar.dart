@@ -59,7 +59,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
     super.didUpdateWidget(oldWidget);
     if (widget.playback.currentSongId != oldWidget.playback.currentSongId ||
         widget.playback.currentIndex != oldWidget.playback.currentIndex) {
-      _seekDrag.cancel();
+      _seekDrag.drop();
       _dragSliderValue = null;
     }
   }
@@ -611,6 +611,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                         resolveBufferedSeekColor(context),
                                     max: sliderMax,
                                     onChangeStart: (value) {
+                                      _seekDrag.start();
                                       setState(() {
                                         _dragSliderValue = value;
                                       });
@@ -618,12 +619,14 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                     onChanged: !castSeekOk
                                         ? null
                                         : (value) {
+                                            if (_seekDrag.dropped) return;
                                             _seekDrag.changed(value);
                                             setState(() {
                                               _dragSliderValue = value;
                                             });
                                           },
                                     onChangeEnd: (value) {
+                                      if (_seekDrag.dropped) return;
                                       _seekDrag.finish();
                                       setState(() {
                                         _dragSliderValue = null;

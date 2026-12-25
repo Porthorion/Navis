@@ -108,6 +108,9 @@ class _PlaybackSettingsScreenState
   SettingsRepository? _saveRepository;
   NavisPlaybackHandler? _saveHandler;
   String _lastSavedSignature = '';
+
+  /// The last stored row the form showed or a save here replaced.
+  AppSettingsModel? _shownSettings;
   Timer? _autosaveDebounce;
   Completer<void>? _autosaveDone;
 
@@ -117,10 +120,18 @@ class _PlaybackSettingsScreenState
     final settingsAsync = ref.watch(appSettingsProvider);
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
 
+    // Setup and other writers change the row behind an open page. Show it,
+    // unless an edit or a save here is still on its way, which wins.
     settingsAsync.whenData((settings) {
-      if (_didHydrateForm) {
+      if (identical(settings, _shownSettings) ||
+          (_didHydrateForm &&
+              (_isSaving ||
+                  _isAutoSaving ||
+                  _untaggedPreview != null ||
+                  _formSignature() != _lastSavedSignature))) {
         return;
       }
+      _shownSettings = settings;
       _didHydrateForm = true;
       _hydrate(settings);
     });
@@ -1195,6 +1206,10 @@ class _PlaybackSettingsScreenState
         likedQueueEnabled: _likedQueueEnabled,
       );
       await repository.saveSettings(settings);
+      // A row received before this save is older than the form.
+      if (mounted && !_disposing) {
+        _shownSettings = ref.read(appSettingsProvider).asData?.value;
+      }
       await _saveHandler?.applyRuntimeSettings();
       _lastSavedSignature = signature;
     } on Object catch (error) {
@@ -1290,6 +1305,7 @@ class _PlaybackSettingsScreenState
         return;
       }
       setState(() {
+        _shownSettings = ref.read(appSettingsProvider).asData?.value;
         _hydrate(persisted);
       });
     } on Object {
