@@ -324,7 +324,7 @@ rg -Fq "APK download URL: https://downloads.porthorion.com/navis/releases/v1.5.0
 if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail 'dev dry-run mutated S3'; fi
 FAKE_PACKAGE=com.navis.app.navis refused ./tool/dev_release.sh --dry-run
 rg -Fq 'package/version metadata' "${tmp}/refused.log" || fail 'package validation missing'
-# Linux leg: dev identity into the container, own bundle dir, one tarball named for linuxPortable.
+# Linux leg: dev identity into the container, own bundle dir, one tarball named for linuxBundle.
 rg -Fq "DRY-RUN PUT navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz" "${tmp}/dev-plan" || fail 'Linux tarball not in the publish plan'
 rg -Fq "Linux download URL: https://downloads.porthorion.com/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz" "${tmp}/dev-plan" || fail 'wrong Linux download URL'
 rg -Fq -- "--build-number=${build}" "${FAKE_LINUX_LOG}" || fail 'Linux build number differs from the APK'
@@ -346,11 +346,11 @@ printf 'old linux' > "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.
 ./tool/dev_release.sh > "${tmp}/dev-publish"
 build="$(cat "${FAKE_BUILD}")"
 jq -r .payload "${FAKE_STORE}/navis/channels/dev/manifest.json" | base64 -d > "${tmp}/dev-manifest"
-jq -e --argjson b "${build}" '.build == $b and (.assets | keys == ["androidApk","linuxPortable"])
-  and .assets.linuxPortable.url == "https://downloads.porthorion.com/navis/releases/v1.5.0-dev.\($b)/Navis-Dev-1.5.0-\($b)-linux.tar.gz"' \
-  "${tmp}/dev-manifest" >/dev/null || fail 'dev manifest lacks the matching linuxPortable asset'
+jq -e --argjson b "${build}" '.build == $b and (.assets | keys == ["androidApk","linuxBundle"])
+  and .assets.linuxBundle.url == "https://downloads.porthorion.com/navis/releases/v1.5.0-dev.\($b)/Navis-Dev-1.5.0-\($b)-linux.tar.gz"' \
+  "${tmp}/dev-manifest" >/dev/null || fail 'dev manifest lacks the matching linuxBundle asset'
 tarball="${FAKE_STORE}/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz"
-[[ "$(jq -r .assets.linuxPortable.sha256 "${tmp}/dev-manifest")" == "$(sha256sum "${tarball}" | awk '{print $1}')" ]] || fail 'manifest sha256 differs from the tarball'
+[[ "$(jq -r .assets.linuxBundle.sha256 "${tmp}/dev-manifest")" == "$(sha256sum "${tarball}" | awk '{print $1}')" ]] || fail 'manifest sha256 differs from the tarball'
 [[ ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/old.apk" && ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.5.0-10501-linux.tar.gz" ]] || fail 'previous tag (APK or Linux tarball) retained'
 rg -Fq "Linux download URL:" "${tmp}/dev-publish" || fail 'published run missed the Linux URL'
 # Default dev_app APK allocations increase without touching any channel. An

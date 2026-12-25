@@ -33,9 +33,9 @@ accepts paths under `build/dev-releases/`.
 
 Install and update: `tool/dev_install_linux.sh` (see
 [../development/dev-testing-builds.md](../development/dev-testing-builds.md)),
-then the app updates itself from the signed dev manifest (`linuxPortable`),
+then the app updates itself from the signed dev manifest (`linuxBundle`),
 published by `tool/dev_release.sh` ([../release/release-r2.md](../release/release-r2.md)).
-`~/.local/bin/navis-dev` must stay a symlink: the updater replaces the directory
+`~/.local/bin/navis-dev` must stay a symlink: the updater replaces the program files in the directory
 that holds the resolved executable.
 
 Pointing Navis and Navis Dev at the same custom download folder is unsupported:
