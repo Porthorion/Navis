@@ -4004,7 +4004,8 @@ class DownloadService {
         // index needs entries, written once for the whole move.
         indexEntries.add((
           relativePath: relativePath,
-          fileSize: entry.fileSize,
+          // The row's size can predate the identity tags.
+          fileSize: await source.length(),
           songId: entry.songId,
           format: format,
         ));

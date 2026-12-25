@@ -3019,6 +3019,82 @@ void main() {
       expect((await row('song-2')).filePath, old['song-2']!.path);
     });
 
+    // Chooses and imports [chosen] twice: what the first import writes to the
+    // folder index must not vouch for a weak file in the second.
+    Future<List<int>> importTwice(Directory chosen) async {
+      final service = serviceFor(() => chosen);
+      return [
+        for (var i = 0; i < 2; i++)
+          (await service.importCustomDownloadFolder(
+            await service.previewCustomDownloadFolder(chosen.path),
+          )).importedCount,
+      ];
+    }
+
+    test('a title alone takes over from an away folder only with the recorded '
+        'size', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      final old = (await database.cacheDao.getCachedTrack('song-0'))!;
+      final other = await folder('other');
+      await File(p.join(other.path, 'Song 0.mp3')).writeAsBytes([1]);
+      final same = p.join(other.path, 'Song 1.mp3');
+      await File((await database.cacheDao.getCachedTrack('song-1'))!.filePath)
+          .copy(same);
+      await drive.rename('${drive.path}_away');
+
+      expect(await importTwice(other), [1, 0]);
+      expect(
+        (await database.cacheDao.getCachedTrack('song-0'))!.filePath,
+        old.filePath,
+      );
+      expect(
+        (await database.cacheDao.getCachedTrack('song-1'))!.filePath,
+        same,
+      );
+    });
+
+    test('a truncated copy does not take over from an away folder', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      final old = (await database.cacheDao.getCachedTrack('song-0'))!;
+      final copy = await drive.rename(p.join(supportDir.path, 'copy'));
+      await File(p.join(copy.path, p.relative(old.filePath, from: drive.path)))
+          .writeAsBytes([1]);
+
+      expect(await importTwice(copy), [2, 0]);
+      expect(
+        (await database.cacheDao.getCachedTrack('song-0'))!.filePath,
+        old.filePath,
+      );
+    });
+
+    test('a lost index is rewritten with the sizes on disk', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      final index = p.join(drive.path, permanentDownloadManifestFileName);
+      await File(index).delete();
+      // A song kept from the player cache is tagged after its size is noted.
+      await (database.update(database.cachedTracksTable))
+          .write(const CachedTracksTableCompanion(fileSize: Value(2)));
+
+      final service = serviceFor(() => drive);
+      await service.start();
+      await service.processQueuedDownloads();
+
+      final written = sqlite3.open(index);
+      addTearDown(written.close);
+      final entries = await database.cacheDao.getPermanentEntries();
+      expect(
+        written
+            .select('SELECT file_size FROM download_records')
+            .map((row) => row['file_size']),
+        unorderedEquals([
+          for (final entry in entries) File(entry.filePath).lengthSync(),
+        ]),
+      );
+    });
+
     test('downloads kept from another folder are left alone', () async {
       final first = await folder('first');
       await downloadThree(first);
@@ -3424,6 +3500,7 @@ void main() {
     late Set<String> documents;
     late Set<String> away;
     late int indexed;
+    late int size;
     // Runs before each native call.
     void Function(String method)? onCall;
 
@@ -3433,6 +3510,7 @@ void main() {
       documents = {for (var i = 0; i < 3; i++) document(card, i)};
       away = {};
       indexed = 0;
+      size = 4;
       onCall = null;
       bool there(String uri) => !away.any((tree) => uri.startsWith(tree));
       Future<Object?> native(MethodCall call) async {
@@ -3460,7 +3538,7 @@ void main() {
                   'uri': document('${arguments['treeUri']}', i),
                   'relativePath': 'Artist/Song $i.mp3',
                   'displayName': 'Song $i.mp3',
-                  'size': 4,
+                  'size': size,
                 },
           ],
           'writeFromFile' => () {
@@ -3593,6 +3671,28 @@ void main() {
         expect(indexed, 3);
       });
     }
+
+    test(
+      'an empty document does not take over from a card that is away',
+      () async {
+        documents.addAll([for (var i = 0; i < 3; i++) document(other, i)]);
+        away = {card};
+        size = 0;
+        final service = serviceFor(other);
+        await service.start();
+
+        for (var i = 0; i < 2; i++) {
+          final result = await service.importCustomDownloadFolder(
+            await service.previewCustomDownloadFolder(other),
+          );
+          expect(result.importedCount, 0);
+        }
+        for (final entry in await database.cacheDao.getPermanentEntries()) {
+          expect(entry.filePath, startsWith('$card/document/'));
+        }
+        expect(indexed, 0);
+      },
+    );
 
     test('a document that is already gone can be removed', () async {
       final service = serviceFor(card);

@@ -56,6 +56,7 @@ class PermanentDownloadImportItem {
     this.sourceTitle,
     this.sourceArtist,
     this.identityHint,
+    this.differsFromIndex = false,
     this.tags = const <String, String>{},
   });
 
@@ -77,6 +78,10 @@ class PermanentDownloadImportItem {
   /// set for files that no identity matched; re-adoption keeps it as the id of
   /// an unmatched download so a later catalog with that id heals the row.
   final String? identityHint;
+
+  /// The folder index lists this path with the same format but another size:
+  /// the file is cut short or was replaced.
+  final bool differsFromIndex;
 
   /// The FLAC comments read from the file (empty for other formats and for
   /// files a manifest record matched).
@@ -267,6 +272,11 @@ class PermanentDownloadImportService {
         }
       }
 
+      final differsFromIndex = _differsFromIndex(
+        manifestRecord,
+        format,
+        stat.size,
+      );
       final Map<String, String> tags;
       try {
         tags = await _mediaIdentity.read(entity);
@@ -310,6 +320,7 @@ class PermanentDownloadImportService {
                   : PermanentDownloadImportDisposition.recognized,
               songId: taggedSongId,
               matchOrigin: PermanentDownloadMatchOrigin.embeddedIdentity,
+              differsFromIndex: differsFromIndex,
             ),
           );
           continue;
@@ -346,6 +357,7 @@ class PermanentDownloadImportService {
           sourceTitle: match.title,
           sourceArtist: match.artist,
           identityHint: manifestRecord?.songId ?? taggedSongId,
+          differsFromIndex: differsFromIndex,
           tags: tags,
         ),
       );
@@ -506,6 +518,11 @@ class PermanentDownloadImportService {
                   : PermanentDownloadMatchOrigin.ambiguous,
               sourceTitle: match.title,
               sourceArtist: match.artist,
+              differsFromIndex: _differsFromIndex(
+                manifestRecord,
+                format,
+                document.size,
+              ),
             ),
           );
         } on Object {
@@ -552,7 +569,7 @@ class PermanentDownloadImportService {
     }
     final root = Directory(preview.rootPath);
     final identity = await DownloadRootIdentity.resolve(preview.rootPath);
-    final adopted = await _registeredFilesToAdopt(preview);
+    final (:adopted, :unproven) = await _registeredFilesToAdopt(preview);
     final manifest = _openManifest(root);
     var imported = 0;
     var skipped = 0;
@@ -567,7 +584,7 @@ class PermanentDownloadImportService {
         final songId = item.songId ?? manualSongIds[item.relativePath];
         if (item.disposition ==
             PermanentDownloadImportDisposition.alreadyRegistered) {
-          if (songId != null) {
+          if (songId != null && !unproven.contains(item)) {
             final file = File(identity.pathFor(item.relativePath));
             if (await file.exists()) {
               // Keep metadata access asynchronous so storage latency cannot stall UI.
@@ -666,23 +683,50 @@ class PermanentDownloadImportService {
   /// as after the download folder moved. At most one file per song; a record
   /// whose file is there stays, and no file is touched.
   ///
+  /// While a record exists, a file that is empty, differs from its index entry
+  /// or matches by title alone without the recorded size and format is
+  /// unproven: it neither takes over nor is indexed, as the index entry would
+  /// vouch for it at the next scan.
+  ///
   /// The bitrate is the recorded one when it is the same file, else unknown.
-  Future<Map<PermanentDownloadImportItem, ({int? bitRate})>>
+  Future<
+    ({
+      Map<PermanentDownloadImportItem, ({int? bitRate})> adopted,
+      Set<PermanentDownloadImportItem> unproven,
+    })
+  >
   _registeredFilesToAdopt(PermanentDownloadImportPreview preview) async {
     final tracks = {
       for (final track in await _cacheDao.getPermanentEntries())
         track.songId: track,
     };
+    bool isSame(PermanentDownloadImportItem file) {
+      final track = tracks[file.songId];
+      return track != null &&
+          file.fileSize == track.fileSize &&
+          sameAudioFormat(file.format, track.format);
+    }
+
     final filesBySong = <String, List<PermanentDownloadImportItem>>{};
+    final unproven = <PermanentDownloadImportItem>{};
     for (final item in preview.items) {
       final songId = item.songId;
       if (songId == null ||
           item.disposition !=
-              PermanentDownloadImportDisposition.alreadyRegistered ||
-          // An empty file is no download. Android may not know the size.
-          (item.fileSize == 0 && item.sourceUri == null)) {
+              PermanentDownloadImportDisposition.alreadyRegistered) {
         continue;
       }
+      if (tracks.containsKey(songId) &&
+          item.matchOrigin != PermanentDownloadMatchOrigin.alreadyRegistered &&
+          (item.fileSize == 0 ||
+              item.differsFromIndex ||
+              item.matchOrigin == PermanentDownloadMatchOrigin.filenameOnly &&
+                  !isSame(item))) {
+        unproven.add(item);
+        continue;
+      }
+      // An empty file is no download. Android may not know the size.
+      if (item.fileSize == 0 && item.sourceUri == null) continue;
       (filesBySong[songId] ??= []).add(item);
     }
     final adopted = <PermanentDownloadImportItem, ({int? bitRate})>{};
@@ -698,10 +742,6 @@ class PermanentDownloadImportService {
               await _isThere(track.filePath))) {
         continue;
       }
-      bool isSame(PermanentDownloadImportItem file) =>
-          track != null &&
-          file.fileSize == track.fileSize &&
-          sameAudioFormat(file.format, track.format);
       int rank(PermanentDownloadImportItem file) => isSame(file)
           ? 0
           : switch (file.matchOrigin) {
@@ -712,7 +752,7 @@ class PermanentDownloadImportService {
       final best = files.reduce((a, b) => rank(b) < rank(a) ? b : a);
       adopted[best] = (bitRate: isSame(best) ? track!.bitRate : null);
     }
-    return adopted;
+    return (adopted: adopted, unproven: unproven);
   }
 
   /// Whether a recorded file can be reached now, for whatever reason not.
@@ -732,7 +772,7 @@ class PermanentDownloadImportService {
     required bool includeRecognized,
   }) async {
     final (manifestFile, manifest) = await _openSafManifest(preview.rootPath);
-    final adopted = await _registeredFilesToAdopt(preview);
+    final (:adopted, :unproven) = await _registeredFilesToAdopt(preview);
     var imported = 0;
     var skipped = 0;
     final rows = <CachedTracksTableCompanion>[];
@@ -746,7 +786,7 @@ class PermanentDownloadImportService {
         final songId = item.songId ?? manualSongIds[item.relativePath];
         if (item.disposition ==
             PermanentDownloadImportDisposition.alreadyRegistered) {
-          if (songId != null) {
+          if (songId != null && !unproven.contains(item)) {
             _writeManifestRecord(
               manifest,
               _ManifestRecord(
@@ -918,15 +958,19 @@ class PermanentDownloadImportService {
       for (final track in downloads) {
         // An index that lists files it never held would later prove them
         // deleted, so look again now that the index is open in this folder.
+        final file = File(track.filePath);
+        // Keep storage latency off the UI isolate.
         // ignore: avoid_slow_async_io
-        if (!await File(track.filePath).exists()) continue;
+        if (!await file.exists()) continue;
         _writeManifestRecord(
           manifest,
           _ManifestRecord(
             relativePath: folder.keyFor(track.filePath)!,
             songId: track.songId,
             profileFingerprint: _profileFingerprint(),
-            fileSize: track.fileSize,
+            // The row's size can predate the identity tags; a later scan
+            // compares with the file.
+            fileSize: await file.length(),
             format: track.format,
             updatedAt: DateTime.now(),
           ),
@@ -1123,6 +1167,11 @@ class PermanentDownloadImportService {
   }
 
   bool _isSafTreeUri(String value) => value.startsWith('content://');
+
+  bool _differsFromIndex(_ManifestRecord? record, String format, int size) =>
+      record != null &&
+      record.fileSize != size &&
+      sameAudioFormat(record.format, format);
 
   Map<String, _ManifestRecord> _readManifestRecords(Database db) {
     final rows = db.select(
