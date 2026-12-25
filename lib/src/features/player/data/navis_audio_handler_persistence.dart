@@ -440,7 +440,8 @@ extension _NavisPersistence on NavisAudioHandler {
 
   /// The desktop save of the songs while a load has not landed. The row is the
   /// one being loaded, but the position is still the old song's: keep the
-  /// stored song and position when the list has it, else start the new row.
+  /// stored song and position when it is the one loading or is in the list
+  /// once, else start the new row.
   Future<void> _persistDesktopSongsDuringLoad() async {
     final stored = await _playQueueDao.getQueueState();
     final storedIds = await _playQueueDao.getQueueSongIds();
@@ -448,9 +449,17 @@ extension _NavisPersistence on NavisAudioHandler {
     if (_radioStation != null || _queueItems.isEmpty) return;
     final songIds = _logicalQueueIds;
     final storedRow = stored?.currentIndex ?? -1;
-    final row = storedRow >= 0 && storedRow < storedIds.length
-        ? _onlyRowOf(storedIds[storedRow], songIds)
+    final storedId = storedRow >= 0 && storedRow < storedIds.length
+        ? storedIds[storedRow]
         : null;
+    // The song itself can be loading again, after its stream failed.
+    final loading = _logicalCurrentIndex;
+    final row =
+        storedId != null &&
+            loading != null &&
+            songIds.elementAtOrNull(loading) == storedId
+        ? loading
+        : _onlyRowOf(storedId, songIds);
     // The row check asks again once the load has landed.
     _requestedPlace = null;
     final (repeatMode, shuffleMode, _) = _playbackSaveFields();

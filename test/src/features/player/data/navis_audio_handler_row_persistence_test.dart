@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' hide AudioPlayer;
 import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart' as schema;
@@ -109,13 +110,19 @@ void main() {
   Timer? ticks;
   final decks = <ControllableAudioPlayer>[];
 
-  Future<void> start({int songs = 4, bool crossfade = false}) async {
+  Future<void> start({
+    int songs = 4,
+    bool crossfade = false,
+    bool streams = false,
+  }) async {
     decks.clear();
     (handler, player, database) = await createHandler(
       directory,
       songs,
       crossfade: crossfade,
       players: decks,
+      sidecarStreams: streams,
+      positionStreams: streams,
       desktopRuntimeOverride: true,
       createPlayQueueDao: (db) => dao = _RecordingQueueDao(db),
     );
@@ -781,6 +788,58 @@ void main() {
       await expectPlace(5, lessThan(3000), songs: edited);
     });
   }
+
+  test('an edited queue saved while the heard song loads again keeps its '
+      'position, though the song is listed twice', () async {
+    await start(songs: 9, streams: true);
+    player.simulateProgress = true;
+    final ids = [for (var i = 0; i < 9; i++) 'song-$i']..[6] = 'song-0';
+    await handler.replaceQueue(ids);
+    await handler.play();
+    await wait(600);
+    player.simulatedPosition = const Duration(seconds: 42);
+    await handler.savePlaybackNow();
+    expect((await saved()).positionMs, inInclusiveRange(42000, 44000));
+    await handler.removeAt(8);
+    final gate = player.loadGate = Completer<void>();
+    final entered = player.loadEntered = Completer<void>();
+    player
+      ..state = ProcessingState.idle
+      ..playbackEvents.addError(PlayerException(2002, 'Read timed out', 1));
+    await entered.future.timeout(const Duration(seconds: 5));
+    await wait(800);
+    expect(await database.playQueueDao.getQueueSongIds(), ids.sublist(0, 8));
+    final state = await saved();
+    expect(state.currentIndex, 0);
+    expect(state.positionMs, inInclusiveRange(42000, 44000));
+    gate.complete();
+  });
+
+  test('an edited queue without the heard song starts the tapped one at 0 '
+      'when it is saved while that loads', () async {
+    await start(songs: 9);
+    player.simulateProgress = true;
+    final ids = [for (var i = 0; i < 9; i++) 'song-$i'];
+    await handler.replaceQueue(ids);
+    await wait(600);
+    player.simulatedPosition = const Duration(seconds: 42);
+    await handler.savePlaybackNow();
+    final gate = player.loadGate = Completer<void>();
+    final entered = player.loadEntered = Completer<void>();
+    final replacing = handler.replaceQueue(['song-7', 'song-8'], startIndex: 1);
+    await entered.future;
+    await handler.debugFlushQueuePersistence();
+    final state = await saved();
+    final songs = await database.playQueueDao.getQueueSongIds();
+    if (songs.length == 2) {
+      expect((state.currentIndex, state.positionMs), (1, 0));
+    } else {
+      expect(state.currentIndex, 0);
+      expect(state.positionMs, inInclusiveRange(42000, 44000));
+    }
+    gate.complete();
+    await replacing;
+  });
 
   test('a row whose save fell into a tap that failed is saved later', () async {
     await playing();

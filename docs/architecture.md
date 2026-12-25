@@ -7358,7 +7358,10 @@ is saved about 250 ms after it changed, once (#1556). If that write fails, the
 hold another one (offline, songs are skipped), and then the playing song is
 looked up in the stored list. While a song or queue loads, after a load was
 stopped or failed, and when the stored list has the song twice or not at all,
-the stored row and position stay and only repeat and shuffle are written. Every
+the stored row and position stay and only repeat and shuffle are written. A save
+with the songs during a load keeps the stored song and position too if that song
+is the one loading or is in the new list once; else it is the loading row at 0.
+Every
 normal way out of the app waits up to two seconds for
 `savePlaybackNowProvider` (`NavisAudioHandler.savePlaybackNow`) first: closing
 the window, a desktop update that quits, and
