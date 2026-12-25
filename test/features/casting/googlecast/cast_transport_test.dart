@@ -596,6 +596,28 @@ void main() {
       expect(t.marks, ['refused:1:refused']);
     });
 
+    _t('B2c after a refusal no next is inserted into the errored session, the '
+        'next load inserts again (casting-3)', (t) {
+      t.fake.stuck = true;
+      t.load(entry(1), null);
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(refusals(t), ['refused:1:refused']);
+      t.run(t.transport.setNext(entry(2)));
+      t.elapse(_s);
+      expect(t.fake.count('QUEUE_INSERT'), 0);
+      t.fake.stuck = false;
+      t.load(entry(3), null);
+      t.elapse(_s);
+      t.run(t.transport.setNext(entry(4)));
+      t.elapse(_s);
+      expect(t.fake.count('QUEUE_INSERT'), 1);
+      expect(t.marks, ['refused:1:refused']);
+    });
+
     _t('B2b IDLE ERROR on a rendered item after it started is a failure', (t) {
       t.load(wav(1), entry(2));
       expect(t.shown.where((e) => e.startsWith('started')), ['started:1']);
@@ -1171,8 +1193,8 @@ void main() {
       expect(op.done, isFalse);
       t.fake.push({'type': 'LOAD_FAILED', 'requestId': retry, 'itemId': 1});
       t.async.flushMicrotasks();
-      expect(t.marks, ['failed']);
-      expect(op.error, isNotNull);
+      expect(t.marks, ['refused:1:refused']);
+      expect(op.error, isNull);
     });
   });
 

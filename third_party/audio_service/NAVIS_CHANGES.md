@@ -2,8 +2,8 @@
 
 Based on audio_service 0.18.19 (MIT). The original license and sources are
 kept; `example/` and `test/` are dropped. The Darwin plugin
-(`darwin/audio_service/Sources/audio_service/AudioServicePlugin.m`) and two
-places of the Android `AudioService.java` are changed:
+(`darwin/audio_service/Sources/audio_service/AudioServicePlugin.m`) and the
+Android `AudioService.java` are changed:
 
 - **Fewer Now Playing updates while playing.** Navis publishes a playback
   state on every libmpv position tick (about 35 a second). The system
@@ -43,6 +43,13 @@ places of the Android `AudioService.java` are changed:
   `onPlay` and `KEYCODE_MEDIA_PAUSE` calls `onPause`, instead of the toggling
   `onClick` they shared with `PLAY_PAUSE`, so Pause never starts paused music.
   The key routing is the static `dispatchMediaKey`, which the app's JVM tests
+  drive.
+- **Android: a refused foreground start is retried.** Android 12+ can refuse
+  the start when the first load outlasts the window a media button grants.
+  `enterPlayingState` catches that refusal (the session is still activated and
+  the wakelock taken) and runs again on each later playing state until
+  `startForeground` has succeeded, for example once the app is opened. The
+  decision is the static `shouldEnterPlayingState`, which the app's JVM tests
   drive.
 
 The pause fix was verified by the owner on a macOS release build (2026-11-05). The drift arithmetic was checked in a standalone simulation: steady playback publishes about once a minute, a stall stays within 100 ms, and a 120 ms seek is corrected at once. The rate stays at the playing speed while buffering (as upstream), so a stall is bounded rather than exact; a rate of 0 there would flicker the iOS lock-screen play button. The

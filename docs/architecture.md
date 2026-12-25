@@ -7868,6 +7868,10 @@ handler lane. Both decks, recreation, source recovery and swaps preserve the
 pair and lock mode. Native failure rolls both values back; storage failure remains
 visible and retryable. Queue clearing does not reset adjustments.
 
+A Playback settings page that stays open (two-pane, or a tab left behind) shows
+any newer stored row while its form is clean, so setup's choices are not written
+over by the next switch; a pending edit or save wins.
+
 General settings saves omit controller-owned fields, preventing stale autosaves
 from overwriting adjustments. Schema v82 introduced pitch, user preset JSON and
 selected identity; the stepwise v82→83 migration adds lock defaulting to false.
@@ -9381,6 +9385,9 @@ seconds and the stream is linear.
 Movement restarts a 250 ms timer; a rest calls `previewSeek` without awaiting it
 or publishing preview state. Release still commits exactly one ordinary seek.
 Disposal and song/queue-occurrence changes clear both the timer and the preview.
+A change under a held drag also drops the gesture (`SeekDragPreview.drop`): its
+later moves and its release do nothing, so the next song is never seeked by the
+last one's drag.
 Keyboard, accessibility, lyrics and OS seek commands retain their existing path.
 
 `_seekPlan` and `_seekOffset` share the offset eligibility, Fast Seeking guard,

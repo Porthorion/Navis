@@ -32,6 +32,21 @@ class NavisAudioServiceRecoveryTest {
         assertFalse(NavisAudioService.shouldReleaseWakeLock(true))
     }
 
+    @Test fun aRefusedForegroundStartIsRetriedWhilePlaying() {
+        val decide = AudioService::class.java.getDeclaredMethod(
+            "shouldEnterPlayingState", Boolean::class.javaPrimitiveType,
+            Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType,
+        ).apply { isAccessible = true }
+        fun enters(wasPlaying: Boolean, playing: Boolean, foregroundStarted: Boolean) =
+            decide.invoke(null, wasPlaying, playing, foregroundStarted) as Boolean
+        assertTrue(enters(false, true, false))
+        assertTrue(enters(false, true, true))
+        assertTrue(enters(true, true, false))
+        assertFalse(enters(true, true, true))
+        assertFalse(enters(true, false, false))
+        assertFalse(enters(false, false, false))
+    }
+
     @Test fun explicitMediaKeysDoNotToggle() {
         val dispatch = AudioService::class.java.getDeclaredMethod(
             "dispatchMediaKey", Int::class.javaPrimitiveType, AudioService.ServiceListener::class.java,
