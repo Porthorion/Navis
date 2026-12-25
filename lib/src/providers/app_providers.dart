@@ -2447,6 +2447,7 @@ final rollingCacheManagerProvider = Provider<RollingCacheManager>((ref) {
   return RollingCacheManager(
     cacheDao: database.cacheDao,
     songIdentityDao: database.songIdentityDao,
+    readSupportDirectory: _downloadSupportDirectoryOverride,
     entryExists: (entry) => storedAudioExists(
       locator: entry.filePath,
       storageKind: entry.storageKind,
@@ -3103,6 +3104,7 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
               snapshot.processingState == AudioProcessingState.buffering),
       songId: snapshot.currentSongId,
     );
+    service.retainForPlayback(snapshot.queueSongIds);
   }, fireImmediately: true);
   ref.listen<bool>(networkReconcilingProvider, (previous, next) {
     if (previous == true && !next) {

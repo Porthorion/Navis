@@ -635,7 +635,9 @@ class MainActivity : AudioServiceActivity() {
     private fun isDescendant(root: DocumentFile, document: DocumentFile): Boolean {
         val rootId = DocumentsContract.getTreeDocumentId(root.uri)
         val documentId = DocumentsContract.getDocumentId(document.uri)
-        return documentId == rootId || documentId.startsWith("$rootId/")
+        // A whole volume has an id like "1234-5678:", and its children add no "/".
+        val prefix = if (rootId.endsWith(":")) rootId else "$rootId/"
+        return documentId == rootId || documentId.startsWith(prefix)
     }
 
     private fun diagnosticsHandshakeFile(): File {

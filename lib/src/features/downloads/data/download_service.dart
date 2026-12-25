@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 
@@ -82,6 +83,10 @@ class _BackfillGate {
   bool done = false;
   Future<void>? inFlight;
 }
+
+/// Queue priority of a quality change: the song's download stays until the new
+/// file is registered, and only then is the old file deleted.
+const int _replacesDownload = 1;
 
 /// Returns `true` if the rolling-cached track's quality is compatible with
 /// the requested download quality, meaning we can promote instead of
@@ -404,10 +409,11 @@ class DownloadService {
           );
         }
       } else {
-        await _permanentPathResolver.resolveRootFor(
+        final root = await _permanentPathResolver.resolveRootFor(
           customDownloadFolderEnabled: true,
           customDownloadFolderPath: path,
         );
+        await _refuseBareMountPoint(root);
       }
       if (generation != _folderCheckGeneration || _disposed) {
         return _folderProblem == null;
@@ -435,6 +441,38 @@ class DownloadService {
       }
     }
     return false;
+  }
+
+  /// An unmounted drive or share can leave its mount point behind as an empty
+  /// folder. That is not the download folder: nothing may be judged by it or
+  /// written to it. An index alone is no proof (an older version could write
+  /// one onto the mount point), only one that lists a recorded download is.
+  Future<bool> _isBareMountPoint(Directory root) async {
+    // Hidden files (the index, another check's write probe) are not music.
+    if (_isIOS ||
+        await root
+            .list(followLinks: false)
+            .any((entry) => !p.basename(entry.path).startsWith('.'))) {
+      return false;
+    }
+    final identity = await DownloadRootIdentity.resolve(root.path);
+    final recorded = [
+      for (final entry in await _cacheDao.getPermanentEntries())
+        if (identity.keyFor(entry.filePath) case final key?)
+          identity.lookupKey(key),
+    ];
+    return recorded.isNotEmpty &&
+        !recorded.any(
+          _permanentDownloadImportService.indexedKeys(identity).contains,
+        );
+  }
+
+  Future<void> _refuseBareMountPoint(Directory root) async {
+    if (await _isBareMountPoint(root)) {
+      throw const DownloadFolderUnavailableException(
+        DownloadFolderProblem.missing,
+      );
+    }
   }
 
   Future<bool> _holdForFolderFailure(
@@ -609,6 +647,32 @@ class DownloadService {
   bool _startupRecoveryPending = false;
   final Set<Future<void>> _backgroundTasks = <Future<void>>{};
   final Set<Future<void>> _pendingProgressWrites = <Future<void>>{};
+
+  /// The player's queue: it may have a replaced download's old file loaded.
+  List<String> _playerQueue = const <String>[];
+
+  @visibleForTesting
+  List<String> get playerQueue => _playerQueue;
+
+  /// Replaced files kept for a queued song, by path.
+  // ponytail: in memory only, so a restart first leaves them behind (app
+  // storage is swept at start; a user folder keeps the file). Persist them if
+  // that shows up.
+  final Map<String, String> _replacedInQueue = <String, String>{};
+
+  /// Keeps replaced files while their song is in the player's queue, and
+  /// deletes them once it has left.
+  void retainForPlayback(List<String> queueSongIds) {
+    _playerQueue = queueSongIds;
+    if (_replacedInQueue.isEmpty) return;
+    final queued = queueSongIds.toSet();
+    for (final MapEntry(key: path, value: songId)
+        in _replacedInQueue.entries.toList()) {
+      if (queued.contains(songId)) continue;
+      _replacedInQueue.remove(path);
+      _trackBackgroundTask(_deleteReplaced(songId, path));
+    }
+  }
 
   /// Start listening to the download queue and automatically process items.
   ///
@@ -840,11 +904,14 @@ class DownloadService {
         final leftInUserFolder = await _songIdsLeftInUserFolder(
           targetSafTree: safPath,
         );
+        final forgottenSongIds = await _reachableDownloadsLeftInUserFolder(
+          leftInUserFolder,
+        );
         await _relocatePermanentDownloadsToSaf(
           safPath,
           leaveSongIds: leftInUserFolder,
         );
-        await _cacheDao.deleteCachedTracksBySongIds(leftInUserFolder);
+        await _cacheDao.deleteCachedTracksBySongIds(forgottenSongIds);
         await _appSettingsDao.transaction(() async {
           await _appSettingsDao.updateCustomDownloadFolderPath(safPath);
           await _appSettingsDao.updateCustomDownloadFolderStorageKind(
@@ -863,6 +930,7 @@ class DownloadService {
         customDownloadFolderEnabled: enabled,
         customDownloadFolderPath: enabled ? normalizedPath : null,
       );
+      if (enabled) await _refuseBareMountPoint(targetDirectory);
       final leftInUserFolder = await _songIdsLeftInUserFolder(
         targetDirectory: enabled ? targetDirectory.path : null,
       );
@@ -875,7 +943,8 @@ class DownloadService {
         customDownloadFolderPath: enabled ? normalizedPath : null,
         rollbackOnFailure: true,
         keepEntriesInsideTarget: enabled,
-        keepEntriesOutsideAppStorage: !enabled,
+        // Files of an earlier user folder stay there.
+        keepEntriesOutsideAppStorage: true,
         leaveSongIds: leftInUserFolder,
       );
       // Reachable user files are forgotten before switching. Unreachable
@@ -900,7 +969,9 @@ class DownloadService {
     String path,
   ) async {
     _checkCustomFolderAllowed(path.trim());
-    return await _permanentDownloadImportService.preview(Directory(path));
+    final folder = Directory(path);
+    if (!_isSafRoot(path)) await _refuseBareMountPoint(folder);
+    return await _permanentDownloadImportService.preview(folder);
   }
 
   /// A clone diagnostics build reads a folder outside its run as unset, so
@@ -940,21 +1011,43 @@ class DownloadService {
   Future<void> removeDownloadedTrack(String songId) =>
       removeDownloadedTracks(<String>[songId]);
 
+  /// Removes the downloads of [songIds]. A download in the active folder while
+  /// that is away stays, because its file cannot be deleted; the others are
+  /// still removed before that error is thrown.
   Future<void> removeDownloadedTracks(Iterable<String> songIds) async {
     var removedPermanent = false;
+    FileSystemException? failure;
+    bool? folderThere;
     for (final songId in songIds) {
       final track = await _cacheDao.getCachedTrack(songId);
       if (track == null || track.cacheType != CacheType.permanent) {
         await _cacheDao.removeCachedTrack(songId);
         continue;
       }
-      await _deletePermanentLocator(track.filePath);
+      // A waiting quality change would bring the removed download back.
+      final pending = await _downloadQueueDao.findBySongId(songId);
+      if (pending != null) await cancelQueueItem(pending.id);
+      try {
+        if (await _downloadExists(track.filePath)) {
+          await _deletePermanentLocator(track.filePath);
+        } else if (!(folderThere ??=
+            await _checkDownloadFolder() ||
+            _folderProblem == DownloadFolderProblem.noSpace)) {
+          throw DownloadFolderUnavailableException(
+            _folderProblem ?? DownloadFolderProblem.missing,
+          );
+        }
+      } on FileSystemException catch (error) {
+        failure ??= error;
+        continue;
+      }
       await _cacheDao.removeCachedTrack(songId);
       // A song the server no longer has existed only for this download.
       await _libraryDao.deleteLocalOnlySong(songId);
       removedPermanent = true;
     }
     if (removedPermanent) await pruneDownloadArtwork();
+    if (failure != null) throw failure;
   }
 
   /// The durable cover art of permanent downloads.
@@ -1655,14 +1748,13 @@ class DownloadService {
   /// it is promoted to permanent storage instantly (no re-download needed).
   /// Skips if the song is already queued or downloading.
   /// When [forceRedownload] is true, re-downloads even if a permanent cache
-  /// entry already exists (e.g., to upgrade to original quality).
+  /// entry already exists and replaces it (see [changeDownloadQuality]).
   Future<void> enqueueSong(
     String songId, {
     String? albumId,
     String? playlistId,
     String? quality,
     String? format,
-    int priority = 0,
     bool forceRedownload = false,
   }) async {
     songId = (await _libraryIdsFor([songId])).single;
@@ -1687,7 +1779,8 @@ class DownloadService {
       final song = libraryRows.firstOrNull;
       if (cached != null &&
           cached.cacheType == CacheType.permanent &&
-          isCacheQualityCompatible(cached, quality, format, song: song)) {
+          isCacheQualityCompatible(cached, quality, format, song: song) &&
+          !(folderUsable && await _downloadGone(cached))) {
         return;
       }
 
@@ -1732,13 +1825,35 @@ class DownloadService {
           format: Value(format),
           status: DownloadStatus.queued,
           addedAt: DateTime.now(),
-          priority: Value(priority),
+          priority: Value(forceRedownload ? _replacesDownload : 0),
         ),
       );
       return true;
     });
     if (!queued) return;
     if (_folderProblem != null) await _recordQueueHold();
+  }
+
+  /// Replaces the download of [songId], stored as [from], with one in [to].
+  /// The old file stays until the new one is registered, so a change made
+  /// offline or one that fails loses nothing. An earlier change that is still
+  /// waiting is dropped; picking [from] again queues nothing. Returns whether
+  /// a download was queued.
+  Future<bool> changeDownloadQuality(
+    String songId, {
+    required DownloadQualityChoice from,
+    required DownloadQualityChoice to,
+  }) async {
+    final pending = await _downloadQueueDao.findBySongId(songId);
+    if (pending != null) await cancelQueueItem(pending.id);
+    if (to.sameQualityAs(from)) return false;
+    await enqueueSong(
+      songId,
+      forceRedownload: true,
+      quality: to.quality,
+      format: to.format,
+    );
+    return true;
   }
 
   /// Enqueue all songs for an album using batch operations.
@@ -1750,6 +1865,7 @@ class DownloadService {
     String albumId, {
     String? quality,
     String? format,
+    bool skipDownloaded = false,
   }) async {
     final songs = await _libraryDao.watchSongsByAlbum(albumId).first;
     if (songs.isEmpty) return 0;
@@ -1764,6 +1880,7 @@ class DownloadService {
       albumId: albumId,
       quality: quality,
       format: format,
+      skipDownloaded: skipDownloaded,
     );
   }
 
@@ -1787,16 +1904,21 @@ class DownloadService {
 
   /// Enqueue many songs (no album or playlist) in one batch, for example the
   /// liked songs. Same rules as [enqueueSong]. Returns the number newly queued.
+  ///
+  /// [skipDownloaded] (also on [enqueueAlbum]) leaves every downloaded song as
+  /// it is, whatever its quality: an automatic download must not replace one.
   Future<int> enqueueSongs(
     List<String> songIds, {
     String? quality,
     String? format,
+    bool skipDownloaded = false,
   }) async {
     if (songIds.isEmpty) return 0;
     return await _batchEnqueue(
       songIds: songIds,
       quality: quality,
       format: format,
+      skipDownloaded: skipDownloaded,
     );
   }
 
@@ -1814,6 +1936,7 @@ class DownloadService {
     String? playlistId,
     String? quality,
     String? format,
+    bool skipDownloaded = false,
   }) async {
     final folderUsable = await _checkRequestedFolder();
     // The same id twice would insert two queue rows.
@@ -1843,7 +1966,10 @@ class DownloadService {
       // Skip if already permanently cached.
       final cached = cachedTracks[songId];
       if (cached?.cacheType == CacheType.permanent &&
-          isCacheQualityCompatible(cached!, quality, format, song: song)) {
+          ((skipDownloaded &&
+                  cached!.downloadStatus == DownloadStatus.complete) ||
+              isCacheQualityCompatible(cached!, quality, format, song: song) &&
+                  !(folderUsable && await _downloadGone(cached)))) {
         continue;
       }
 
@@ -1906,6 +2032,30 @@ class DownloadService {
     return queuedCount;
   }
 
+  /// Whether the file of [track] is not there, so that a download the user
+  /// asks for replaces its record. Documents of the active Android folder are
+  /// left to the next start: each would cost a provider query.
+  Future<bool> _downloadGone(CachedTracksTableData track) async {
+    if (await _cacheDao.attachedDatabase.hasUnverifiedContainerPaths()) {
+      return false;
+    }
+    final folder = _readCustomDownloadFolderPath()?.trim();
+    try {
+      if (_isSafRoot(folder) &&
+          _isSafRoot(track.filePath) &&
+          await _safStorage.isDescendant(
+            treeUri: folder!,
+            documentUri: track.filePath,
+          )) {
+        return false;
+      }
+      return !await _downloadExists(track.filePath);
+    } on FileSystemException {
+      // Unreadable is not gone.
+      return false;
+    }
+  }
+
   /// Promote a rolling-cache track to permanent (no re-download needed).
   Future<bool> promoteToPermanent(String songId) async {
     final track = await _cacheDao.getCachedTrack(songId);
@@ -1961,6 +2111,7 @@ class DownloadService {
         lastAccessedAt: DateTime.now(),
       ),
     );
+    await _recordFinishedSidecar(songId, newPath, track.fileSize, track.format);
     final api = _readApiClient();
     if (song != null && api != null) {
       _trackBackgroundTask(_precacheCoverArt(song, api));
@@ -2314,7 +2465,12 @@ class DownloadService {
             (!transcoded &&
                 identityBody &&
                 contentLength != null &&
-                written != contentLength)) {
+                written != contentLength) ||
+            // A server's error text or a cut transcode must not replace a good
+            // file. Quiet music can take far less than its bitrate.
+            (item.priority == _replacesDownload &&
+                item.quality != null &&
+                written * 10 < math.min(expected, song.size ?? expected))) {
           await tryDeleteFile(part);
           await _handleFailure(
             item,
@@ -2381,12 +2537,26 @@ class DownloadService {
           String? relativePath;
           if (_isSafRoot(_readCustomDownloadFolderPath())) {
             treeUri = _readCustomDownloadFolderPath()!;
-            relativePath = _safRelativePathFor(song, format);
-            if (await _safStorage.findDocument(
-                  treeUri: treeUri,
-                  relativePath: relativePath,
-                ) !=
-                null) {
+            var name = _safRelativePathFor(song, format);
+            var taken = await _safStorage.findDocument(
+              treeUri: treeUri,
+              relativePath: name,
+            );
+            // The download being replaced stays until the new one is
+            // recorded, so the new one takes a further name.
+            for (
+              var copy = 2;
+              taken != null && item.priority == _replacesDownload && copy < 5;
+              copy++
+            ) {
+              name = _safRelativePathFor(song, format, copy: copy);
+              taken = await _safStorage.findDocument(
+                treeUri: treeUri,
+                relativePath: name,
+              );
+            }
+            relativePath = name;
+            if (taken != null) {
               throw const FileSystemException(
                 'A document with this name already exists.',
               );
@@ -2650,25 +2820,58 @@ class DownloadService {
     int? bitRate, {
     bool isSaf = false,
     int? recoveryGeneration,
-  }) => _downloadQueueDao.transaction(() async {
-    _checkRecovery(recoveryGeneration);
-    await _cacheDao.upsertCachedTrack(
-      CachedTracksTableCompanion.insert(
-        songId: item.songId!,
-        filePath: locator,
-        storageKind: Value(isSaf ? 'androidSaf' : 'filesystem'),
-        fileSize: size,
-        format: format,
-        bitRate: Value(bitRate),
-        cacheType: CacheType.permanent,
-        downloadStatus: DownloadStatus.complete,
-        lastAccessedAt: DateTime.now(),
-      ),
-    );
-    _checkRecovery(recoveryGeneration);
-    await _downloadQueueDao.remove(item.id);
-    _checkRecovery(recoveryGeneration);
-  });
+  }) async {
+    String? replaced;
+    await _downloadQueueDao.transaction(() async {
+      _checkRecovery(recoveryGeneration);
+      if (item.priority == _replacesDownload) {
+        final old = await _cacheDao.getCachedTrack(item.songId!);
+        if (old?.cacheType == CacheType.permanent) replaced = old!.filePath;
+      }
+      await _cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: item.songId!,
+          filePath: locator,
+          storageKind: Value(isSaf ? 'androidSaf' : 'filesystem'),
+          fileSize: size,
+          format: format,
+          bitRate: Value(bitRate),
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime.now(),
+        ),
+      );
+      _checkRecovery(recoveryGeneration);
+      await _downloadQueueDao.remove(item.id);
+      _checkRecovery(recoveryGeneration);
+    });
+    if (replaced case final old?) {
+      if (_playerQueue.contains(item.songId)) {
+        _replacedInQueue[old] = item.songId!;
+      } else {
+        await _deleteReplaced(item.songId!, old);
+      }
+    }
+  }
+
+  /// Deletes the file a quality change replaced, once the new one is recorded.
+  /// A failure (a file in use, a revoked grant) only leaves the old file
+  /// behind; it must never fail the finished download.
+  Future<void> _deleteReplaced(String songId, String old) async {
+    try {
+      final current = (await _cacheDao.getCachedTrack(songId))?.filePath;
+      if (current != null &&
+          (p.equals(old, current) ||
+              (!_isSafRoot(old) && await _isSameFile(old, current)))) {
+        return;
+      }
+      await _deletePermanentLocator(old);
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: Replaced download not deleted: ${error.runtimeType}',
+      );
+    }
+  }
 
   Future<void> _recordFinishedSidecar(
     String songId,
@@ -2811,6 +3014,9 @@ class DownloadService {
               item.id,
               DownloadStatus.queued,
             );
+          } else if (!await _checkDownloadFolder()) {
+            // Its drive went away after the folder check: keep the intent.
+            return;
           } else {
             await _downloadQueueDao.retry(item.id);
           }
@@ -2829,6 +3035,10 @@ class DownloadService {
       }
     }
   }
+
+  Future<bool> _downloadExists(String locator) => _isSafRoot(locator)
+      ? _safStorage.exists(locator)
+      : _filesystemDownloadExists(locator);
 
   /// Checks filesystem presence without hiding access or I/O errors.
   ///
@@ -2863,49 +3073,122 @@ class DownloadService {
     if (entries.isEmpty) return;
     // iOS has no user folder to disconnect, so every record is checked,
     // including old ones that point into the former app-support location.
-    final appAudio = _readCustomDownloadFolderEnabled() || _isIOS
+    final folder = _isIOS || !_readCustomDownloadFolderEnabled()
         ? null
-        : await _appAudioIdentity();
+        : _readCustomDownloadFolderPath()?.trim();
+    final folderIdentity = folder == null || _isSafRoot(folder)
+        ? null
+        : await DownloadRootIdentity.resolve(folder);
+    DownloadRootIdentity? appAudio;
+    // Only app storage and the active folder have been seen to be there.
+    // Retained references to another user folder are not evidence of a deleted
+    // file, and must not hold downloads or fetch them again.
+    Future<bool> storageSeen(String locator) async {
+      if (_isIOS) return true;
+      if (folder != null && _isSafRoot(folder) && _isSafRoot(locator)) {
+        return await _safStorage.isDescendant(
+          treeUri: folder,
+          documentUri: locator,
+        );
+      }
+      if (folderIdentity != null && await _isInside(folderIdentity, locator)) {
+        return true;
+      }
+      return await _isInside(appAudio ??= await _appAudioIdentity(), locator);
+    }
+
+    var missing = <CachedTracksTableData>[];
+    final present = <CachedTracksTableData>[];
     for (final entry in entries) {
       _checkRecovery(generation);
-      // Retained references to a disconnected user folder are not evidence of
-      // missing app storage, and must not hold downloads into app storage.
-      if (appAudio != null && !await _isInside(appAudio, entry.filePath)) {
-        continue;
-      }
       try {
-        final exists = _isSafRoot(entry.filePath)
-            ? await _safStorage.exists(entry.filePath)
-            : await _filesystemDownloadExists(entry.filePath);
-        _checkRecovery(generation);
-        if (exists) continue;
-        final song = (await _libraryDao.getSongsByIds([entry.songId]))
-            .firstOrNull;
-        await _downloadQueueDao.transaction(() async {
-          _checkRecovery(generation);
-          await _cacheDao.removeCachedTrack(entry.songId);
-          _checkRecovery(generation);
-          if (song == null ||
-              song.serverDeletedAt != null ||
-              await _downloadQueueDao.findBySongId(entry.songId) != null) {
-            return;
-          }
-          _checkRecovery(generation);
-          await _downloadQueueDao.enqueue(
-            DownloadQueueTableCompanion.insert(
-              songId: Value(entry.songId),
-              status: DownloadStatus.queued,
-              addedAt: DateTime.now(),
-              format: Value(entry.format),
-              quality: Value(entry.bitRate?.toString()),
-            ),
-          );
-          _checkRecovery(generation);
-        });
+        if (!await storageSeen(entry.filePath)) continue;
+        (await _downloadExists(entry.filePath) ? present : missing).add(entry);
       } on FileSystemException catch (error) {
         _checkRecovery(generation);
         await _holdForFolderFailure(error);
       }
+    }
+    // A drive that went away during the scan, even for a moment, makes files
+    // look deleted. Forget only those still missing between two folder checks.
+    if (folder != null && missing.isNotEmpty) {
+      if (!await _checkDownloadFolder()) return;
+      final stillMissing = <CachedTracksTableData>[];
+      for (final entry in missing) {
+        _checkRecovery(generation);
+        try {
+          if (!await _downloadExists(entry.filePath)) stillMissing.add(entry);
+        } on FileSystemException {
+          // Unreadable is not deleted; the next start looks again.
+        }
+      }
+      if (stillMissing.isNotEmpty && !await _checkDownloadFolder()) return;
+      missing = stillMissing;
+    }
+    _checkRecovery(generation);
+    var indexed = const <String>{};
+    if (folderIdentity != null) {
+      indexed = _permanentDownloadImportService.indexedKeys(folderIdentity);
+      await _indexUnlisted(folderIdentity, present, indexed);
+    }
+    for (final entry in missing) {
+      _checkRecovery(generation);
+      // Only the index of the folder itself proves that the file was here: the
+      // mount point of an absent drive can hold files of its own.
+      if (folderIdentity?.keyFor(entry.filePath) case final key?
+          when !indexed.contains(folderIdentity!.lookupKey(key))) {
+        continue;
+      }
+      final song = (await _libraryDao.getSongsByIds([entry.songId]))
+          .firstOrNull;
+      await _downloadQueueDao.transaction(() async {
+        _checkRecovery(generation);
+        await _cacheDao.removeCachedTrack(entry.songId);
+        _checkRecovery(generation);
+        if (song?.serverDeletedAt != null) {
+          // A song the server no longer has existed only for this download.
+          await _libraryDao.deleteLocalOnlySong(entry.songId);
+          return;
+        }
+        if (song == null ||
+            await _downloadQueueDao.findBySongId(entry.songId) != null) {
+          return;
+        }
+        _checkRecovery(generation);
+        await _downloadQueueDao.enqueue(
+          DownloadQueueTableCompanion.insert(
+            songId: Value(entry.songId),
+            status: DownloadStatus.queued,
+            addedAt: DateTime.now(),
+            format: Value(entry.format),
+            quality: Value(entry.bitRate?.toString()),
+          ),
+        );
+        _checkRecovery(generation);
+      });
+    }
+  }
+
+  /// Lists downloads the folder index does not have yet (from before the index,
+  /// or after a failed index write), so their deletion is noticed later.
+  Future<void> _indexUnlisted(
+    DownloadRootIdentity folder,
+    List<CachedTracksTableData> present,
+    Set<String> indexed,
+  ) async {
+    final unlisted = [
+      for (final entry in present)
+        if (folder.keyFor(entry.filePath) case final key?
+            when !indexed.contains(folder.lookupKey(key)))
+          entry,
+    ];
+    if (unlisted.isEmpty) return;
+    try {
+      await _permanentDownloadImportService.indexDownloads(folder, unlisted);
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Download folder index could not be updated: ${error.runtimeType}',
+      );
     }
   }
 
@@ -2968,18 +3251,21 @@ class DownloadService {
 
   Future<bool> _completeFromCompatibleCache(DownloadQueueTableData item) async {
     final songId = item.songId;
-    if (songId == null) return false;
+    // A quality change wants a new file, however good the stored one is.
+    if (songId == null || item.priority == _replacesDownload) return false;
 
     final cached = await _cacheDao.getCachedTrack(songId);
     if (cached == null) {
       return false;
     }
 
-    if (_isSafRoot(cached.filePath)
-        ? !await _safStorage.exists(cached.filePath)
-        : !await _filesystemDownloadExists(cached.filePath)) {
-      // Stale, not missing, when the iOS path rebase failed this launch.
-      if (!await _cacheDao.attachedDatabase.hasUnverifiedContainerPaths()) {
+    if (!await _downloadExists(cached.filePath)) {
+      // Stale, not missing, when the iOS path rebase failed this launch, and
+      // a download in a user folder may only be away.
+      if (!await _cacheDao.attachedDatabase.hasUnverifiedContainerPaths() &&
+          (cached.cacheType == CacheType.rolling ||
+              _isIOS ||
+              await _isInside(await _appAudioIdentity(), cached.filePath))) {
         await _cacheDao.removeCachedTrack(songId);
       }
       return false;
@@ -3557,7 +3843,8 @@ class DownloadService {
         // A custom root is user-owned: files already inside it, including
         // adopted ones, keep their names and are never rewritten.
         keepEntriesInsideTarget: customDownloadFolderEnabled,
-        keepEntriesOutsideAppStorage: !customDownloadFolderEnabled,
+        // Nor are files in another user folder, kept from when it was away.
+        keepEntriesOutsideAppStorage: !_isIOS || !customDownloadFolderEnabled,
         keepServerDeleted: true,
       );
     } on _RecoveryCancelled {
@@ -3624,10 +3911,7 @@ class DownloadService {
     for (final entry in await _cacheDao.getPermanentEntries()) {
       if (!songIds.contains(entry.songId)) continue;
       try {
-        final exists = _isSafRoot(entry.filePath)
-            ? await _safStorage.exists(entry.filePath)
-            : await _filesystemDownloadExists(entry.filePath);
-        if (exists) reachable.add(entry.songId);
+        if (await _downloadExists(entry.filePath)) reachable.add(entry.songId);
       } on FileSystemException {
         // Keep the record until the user-owned storage is reachable again.
       }
@@ -3720,7 +4004,8 @@ class DownloadService {
         // index needs entries, written once for the whole move.
         indexEntries.add((
           relativePath: relativePath,
-          fileSize: entry.fileSize,
+          // The row's size can predate the identity tags.
+          fileSize: await source.length(),
           songId: entry.songId,
           format: format,
         ));
@@ -4167,14 +4452,19 @@ class DownloadService {
       return;
     }
     await deleteFileWithSuffixes(locator);
-    final rootPath = await resolveActivePermanentDownloadPath();
+    final String rootPath;
+    try {
+      rootPath = await resolveActivePermanentDownloadPath();
+    } on DownloadFolderUnavailableException {
+      return; // The file was in another folder; there is nothing to prune.
+    }
     await pruneEmptyParentDirectories(
       startDirectoryPath: File(locator).parent.path,
       stopAtDirectoryPath: rootPath,
     );
   }
 
-  String _safRelativePathFor(SongsTableData song, String format) {
+  String _safRelativePathFor(SongsTableData song, String format, {int? copy}) {
     final artist = PermanentDownloadPathResolver.sanitizePathComponent(
       song.artistName,
       fallback: PermanentDownloadPathResolver.unknownArtistDirectory,
@@ -4187,7 +4477,8 @@ class DownloadService {
         .convert(utf8.encode(song.id))
         .toString()
         .substring(0, 8);
-    return '$artist/$title [$identity].${safeFileExtension(format)}';
+    final tag = copy == null ? identity : '$identity-$copy';
+    return '$artist/$title [$tag].${safeFileExtension(format)}';
   }
 
   String _mimeTypeFor(String format) => switch (format.toLowerCase()) {

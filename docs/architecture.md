@@ -9423,9 +9423,16 @@ one-time "Always download in …?" dialog. Either answer sets the flag; acceptin
 saves the mode. Schema 90 adds the columns with the flag false, so every
 existing install, with or without downloads, is asked once. Choosing a quality
 in Downloads settings also sets the flag. "Change quality" on a downloaded
-track always opens the picker. Auto-downloads of liked items use the saved
+track always opens the picker; the stored quality queues nothing, and any
+other keeps the old file until the new one is registered
+(`changeDownloadQuality`, a queue row with priority 1), so offline, a failure
+or a cancel loses nothing. The old file of a song in the player's queue stays
+until the song leaves it (`retainForPlayback`). In an Android folder a
+same-format replacement takes the `[hash-2]` name. Auto-downloads of liked items use the saved
 quality on Wi-Fi (original when the mode is `ask`) and the cellular streaming
-profile on mobile data. Full settings drafts never write these columns.
+profile on mobile data, and only for songs that are not downloaded yet: they
+pass `skipDownloaded`, so no download is replaced for its quality. Full
+settings drafts never write these columns.
 
 **Original detection.** An original download records the song's bitrate, so
 `isOriginalQualityDownload` treats a stored download as original when it has
@@ -9581,6 +9588,38 @@ root requires an explicit folder action; a root probe cannot establish its repai
 a download is requested (`downloadFolderNoticeProvider`, consumed by the shell);
 startup detection alone does not issue that notice. Holds are rederived at
 startup and require no database schema change.
+
+**Missing is only deleted where the storage was seen.** A file that cannot be
+found removes its permanent record only in app storage (on iOS, anywhere):
+the cache prune, the playback source resolver, the queue's cache check and
+server removal keep records that point into a user folder or an Android tree
+(`mayForgetMissingDownload`). `DownloadService` judges those at startup, after
+the folder check, and only for the active folder; records of another folder are
+left alone, and neither startup normalization nor another folder choice moves
+their files. The scan first collects what is missing, then looks at those files
+once more between two further folder checks, so a drive that drops out during it,
+even for a moment, loses nothing. In a filesystem folder a
+missing file also has to be listed in the folder index (`.navis-downloads.sqlite`):
+the mount point of an absent drive can hold an index and files of its own.
+Downloads found but not listed are added to the index in the same scan. A custom
+root that is empty apart from hidden files, while its index lists none of the
+downloads recorded in it, is an unmounted mount point. It is held as `missing`,
+and rescanning or choosing it is refused; a folder that was really emptied, index
+included, looks the same, and the ways out are app storage or another folder.
+Leaving a folder forgets only downloads whose files are there. When a folder is
+chosen or rescanned, a file of a song whose recorded file cannot be reached
+becomes its download (`_registeredFilesToAdopt`), which is how a moved or copied
+folder is taken over: of several files the one with the recorded size and format
+wins, the old file is never touched, and a record whose file is there stays.
+While a record exists, an empty file is neither taken over nor indexed; nor is
+one that is smaller than its index entry (by more than a sixteenth or 64 KiB
+when its `NAVIS_SONG_ID` tag matches, as tagging can shrink a FLAC), or matched by title
+alone without the index naming the song, unless it has the recorded size and
+format. A larger file is fine: tags added later grow it, and Navis before 1.4
+indexed FLACs before tagging them. A download the user asks
+for replaces a record whose file is gone; an automatic one does not. Removing
+downloads drops such a record too, except while the
+active folder is away. A sign-out wipe deletes files only in app storage.
 
 **Permanent artwork store.** `PermanentArtworkStore` keeps one 768 px copy of
 each downloaded song's cover in `<app support>/artwork/permanent/<key>.<ext>`
