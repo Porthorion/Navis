@@ -8795,8 +8795,9 @@ during it stays. A restore
 whose load fails or times out lists the queue unloaded again and keeps it
 on disk, so the next Play tries again and no other queue takes its place (only a
 queue with no playable source falls back to another, never one whose load a
-newer command such as Keep Current ended). Songs that left the library leave the
-queue when it loads. Every restore runs in the queue lane, so an edit made while
+newer command such as Keep Current ended). Songs that left the
+library, and songs the server no longer has that no download can play
+(`_goneSongIds`), leave the queue when it loads. Every restore runs in the queue lane, so an edit made while
 it loads applies to the whole queue, and a Pause or Stop made while Resume Queue
 loads wins. A save always
 describes the listed queue, never an incoming one. It writes the songs, not just
@@ -9260,9 +9261,14 @@ head or tail with every song beyond it, as in a release. The end of a song, Next
 and Previous pass over such songs to the next one that can play and rebuild the
 player around it (from the top with Repeat All); a tap on one fails and the
 playing song goes on. Removing the playing song in front of them goes on the
-same way, or stays paused on the next row. With none left the queue ends there quietly, and goes on
-once a release finds them playable. Moving one next to the playing song, or a
-song past one, cuts the player around the playing song instead of loading it. A
+same way, or stays paused on the next row (on the last one when nothing
+follows). The player is emptied for that, so a Play pressed meanwhile never
+starts the removed song. With none left the queue ends there quietly, and goes on
+once a release finds them playable. Moving or adding one next to the playing
+song, or a song past one, cuts the player around the playing song instead of
+loading it; one added at the end waits in the tail. A move that finds a song on
+its way gone counts its rows again and still happens. Whether there is a queue
+is asked of the whole list (`_hasQueue`): the player may hold none of it. A
 new queue still leaves such songs out, so it plays gapless, and a song that is
 gone for good leaves any queue, shown at once. Only when no song can play does the queue stay listed at its
 saved place and Play fall back to recent songs. The last Play or Pause pressed

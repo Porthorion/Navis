@@ -29,6 +29,12 @@ extension _NavisQueueWindow on NavisAudioHandler {
     return ids;
   }
 
+  /// Whether any queue is listed. Songs the player does not hold count too.
+  bool get _hasQueue =>
+      _queueItems.isNotEmpty ||
+      _deferredHead.isNotEmpty ||
+      _deferredTail.isNotEmpty;
+
   /// Drops every deferred song on both sides, for a queue that is being
   /// replaced or cleared, and restores the user's repeat mode and release
   /// backoff.

@@ -269,7 +269,7 @@ extension _NavisRadio on NavisAudioHandler {
     OperationToken token, {
     required String context,
   }) async {
-    if (_queueItems.isNotEmpty || _radioStation != null) return;
+    if (_hasQueue || _radioStation != null) return;
     try {
       await _restoreSavedQueue(token: token);
     } on Object catch (error, stackTrace) {

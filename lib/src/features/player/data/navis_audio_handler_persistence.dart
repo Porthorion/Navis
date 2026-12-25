@@ -110,7 +110,7 @@ extension _NavisPersistence on NavisAudioHandler {
       _restoreDeferred &&
       !_disposeHandlerStarted &&
       _radioStation == null &&
-      _queueItems.isEmpty &&
+      !_hasQueue &&
       !_isLoading;
 
   Future<void> _clearPersistedQueueBestEffort() async {
@@ -127,7 +127,7 @@ extension _NavisPersistence on NavisAudioHandler {
 
   Future<void> _restorePersistedQueueForPrepareIfEmpty() async {
     await _startupQueueRestore;
-    if (_radioStation != null || _queueItems.isNotEmpty) {
+    if (_radioStation != null || _hasQueue) {
       AppLogger.debug(
         'Android Auto prepare: active queue already available '
         '(queue=${_queueItems.length} radio=${_radioStation != null}).',
@@ -162,7 +162,7 @@ extension _NavisPersistence on NavisAudioHandler {
     }
     var finished = false;
     await _queueLane.enqueue((token) async {
-      if (reload || _radioStation == null && _queueItems.isEmpty) {
+      if (reload || _radioStation == null && !_hasQueue) {
         await _restoreQueueFromDisk(token: token);
       }
       finished = !token.isCancelled;
@@ -178,7 +178,7 @@ extension _NavisPersistence on NavisAudioHandler {
       final prepared = await inFlight;
       if (!_isCurrentTransportIntent(transportGeneration) ||
           _radioStation != null ||
-          (_queueItems.isNotEmpty && _restoredRow == null)) {
+          (_hasQueue && _restoredRow == null)) {
         return prepared;
       }
       // A newer Play may have joined preparation owned by an older transport
@@ -212,8 +212,7 @@ extension _NavisPersistence on NavisAudioHandler {
     bool isCurrent() => _isCurrentTransportIntent(transportGeneration);
     // Supersession is normal completion in the preparation lane. Leave any
     // newer selection alone; Play itself checks its transport ownership.
-    if (_radioStation != null ||
-        (_queueItems.isNotEmpty && _restoredRow == null)) {
+    if (_radioStation != null || (_hasQueue && _restoredRow == null)) {
       return true;
     }
     if (_restoredRow == null) {
@@ -226,7 +225,7 @@ extension _NavisPersistence on NavisAudioHandler {
         }
       }
       if (!isCurrent()) return true;
-      if (_queueItems.isNotEmpty && _restoredRow == null) return true;
+      if (_hasQueue && _restoredRow == null) return true;
     }
     if (_restoredRow != null) {
       await _prepareRestoredQueueForTransport();
@@ -234,7 +233,7 @@ extension _NavisPersistence on NavisAudioHandler {
       // Only a queue with no playable source falls back to another one. A load
       // that failed or hung, or that a newer command (Keep Current) ended,
       // keeps the queue listed.
-      if (_queueItems.isNotEmpty &&
+      if (_hasQueue &&
           (_restoredRow == null ||
               _queueRestoreOutcome != 'deferred_auth' &&
                   _queueRestoreOutcome != 'empty')) {
@@ -271,7 +270,7 @@ extension _NavisPersistence on NavisAudioHandler {
         expandMatchFlows: false,
         inPlayOrder: false,
       );
-      return _queueItems.isNotEmpty;
+      return _hasQueue;
     }
 
     final likedSongs = await _libraryDao.watchAllStarredSongs().first;
@@ -289,7 +288,7 @@ extension _NavisPersistence on NavisAudioHandler {
         expandMatchFlows: false,
         inPlayOrder: false,
       );
-      return _queueItems.isNotEmpty;
+      return _hasQueue;
     }
 
     AppLogger.info('Android Auto resume: trying random song fallback.');
@@ -420,7 +419,7 @@ extension _NavisPersistence on NavisAudioHandler {
     if (_radioStation != null) {
       return;
     }
-    if (_queueItems.isEmpty) {
+    if (!_hasQueue) {
       // The queue was cleared, though the player may still have to stop.
       if (_clearOwed) {
         await _playQueueDao.clearQueue();

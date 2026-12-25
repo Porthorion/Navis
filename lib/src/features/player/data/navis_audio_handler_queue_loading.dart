@@ -481,7 +481,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
             if (!_clearOwed) return;
             // Songs listed since then replaced the cleared queue, but may
             // not be saved over it.
-            if (_queueItems.isNotEmpty) {
+            if (_hasQueue) {
               _clearOwed = false;
               _scheduleQueueItemsPersistence(context: 'replaced after clear');
               return;
@@ -2020,8 +2020,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // Clear queue may have emptied the lists during the load. An overtaken
       // restore lists nothing again: what is listed now is newer, or is itself
       // back to unloaded.
-      if (_queueItems.isNotEmpty &&
-          (!restoring || _isActiveLoadGeneration(generation))) {
+      if (_hasQueue && (!restoring || _isActiveLoadGeneration(generation))) {
         commitQueue();
       }
       _checkQueueWorkCurrent(token, generation);
@@ -3279,7 +3278,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           // Songs were asked for and none is known: keep the old queue.
           // With nothing listed (a station) the player is still stopped, and
           // the saved queue kept.
-          if (songIds.isNotEmpty && _queueItems.isNotEmpty) {
+          if (songIds.isNotEmpty && _hasQueue) {
             _abandonQueueReplacement(generation);
             return;
           }
@@ -3355,7 +3354,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           _clearQueueReplacementMetadataAnchor();
           _setCurrentMediaItem(null);
           queue.add(const <MediaItem>[]);
-        } else if (_player.audioSources.isEmpty && _queueItems.isNotEmpty) {
+        } else if (_player.audioSources.isEmpty && _hasQueue) {
           // Keep the listed queue reloadable by an explicit Play.
           _clearQueueReplacementMetadataAnchor();
           _loadedSourceFailed = true;
@@ -3388,8 +3387,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           _dropFailedLoadPlay();
         }
         // A listed queue stays, for an explicit Play.
-        final reloadable =
-            _player.audioSources.isEmpty && _queueItems.isNotEmpty;
+        final reloadable = _player.audioSources.isEmpty && _hasQueue;
         if (reloadable && _isActiveLoadGeneration(generation)) {
           _loadedSourceFailed = true;
         }
@@ -3401,7 +3399,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         // Phase 1 may have paused the queue that stays.
         if (_isActiveLoadGeneration(generation) &&
             _requestedPlaying &&
-            _queueItems.isNotEmpty &&
+            _hasQueue &&
             !_player.playing &&
             _sequenceMatchesQueue(_player)) {
           unawaited(_playWithFocusRecovery());

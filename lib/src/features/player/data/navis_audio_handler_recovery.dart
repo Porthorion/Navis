@@ -1814,7 +1814,7 @@ extension _NavisRecovery on NavisAudioHandler {
         _pendingSeek != null ||
         _seekFailureBlocksRecovery ||
         _remotePlaybackRecoveryInProgress ||
-        _queueItems.isEmpty) {
+        !_hasQueue) {
       _cancelRemotePlaybackStallWatchdog();
       return;
     }

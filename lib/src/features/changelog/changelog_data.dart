@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Songs you add to the queue while they cannot be played, for example while you are offline, stay in it and play once they can.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Pressing Play again while the last queue is still loading no longer leaves it paused.',
         type: ChangelogEntryType.fix,
       ),

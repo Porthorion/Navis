@@ -235,10 +235,27 @@ extension _NavisNavigation on NavisAudioHandler {
           _wantedBeforeLoad = null;
           if (farJumpRestore case final restore?
               when _queueUnheld || !_sequenceMatchesQueue(_player)) {
-            // A song that did not load emptied the player: stay on the last.
-            _latestExplicitTransportPlaying = false;
+            // A song that did not load emptied the player: stay on the last,
+            // for a Play pressed since then to start.
+            final pressed =
+                !_isCurrentTransportIntent(transportGeneration) &&
+                _latestExplicitTransportPlaying == true;
+            if (!pressed) {
+              _latestExplicitTransportPlaying = false;
+              if (_player.playing) await _player.pause();
+            }
             await _restoreQueueAfterFailedJump(restore, token);
             if (!_isActiveLoadGeneration(generation)) return;
+            if (pressed && !_queueUnheld) {
+              _navigationIntent.confirm(decision.revision);
+              _completeQueueLoad(generation);
+              return;
+            }
+            if (_queueUnheld) {
+              _latestExplicitTransportPlaying = false;
+              if (_player.playing) await _player.pause();
+              if (!_isActiveLoadGeneration(generation)) return;
+            }
           }
           _navigationIntent.confirm(decision.revision);
           _backOffTailRelease();
@@ -260,7 +277,7 @@ extension _NavisNavigation on NavisAudioHandler {
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
         // A reload this navigation superseded left playback to it.
         if (_requestedPlaying &&
-            _queueItems.isNotEmpty &&
+            _hasQueue &&
             _isCurrentTransportIntent(transportGeneration) &&
             !_player.playing &&
             _sequenceMatchesQueue(_player)) {
@@ -393,7 +410,7 @@ extension _NavisNavigation on NavisAudioHandler {
         if (rebuildSongs != null) {
           rebuiltPendingQueue = true;
           // A new queue has nothing to go back to once it is listed.
-          if (_queueItems.isNotEmpty && _incoming == null) {
+          if (_hasQueue && _incoming == null) {
             farJumpRestore ??= _currentQueueRestorePoint();
           }
           final songs = rebuildSongs;

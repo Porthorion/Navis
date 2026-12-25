@@ -474,7 +474,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           );
         }
         _setCurrentMediaItem(item);
-      } else if (_queueItems.isEmpty ||
+      } else if (!_hasQueue ||
           _player.processingState == ProcessingState.idle) {
         // Clear only when playback has no active queue/source. Keep the last
         // known item during transient index gaps so UI metadata stays stable.

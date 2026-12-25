@@ -35,7 +35,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     } on PlaybackSelectionDroppedException catch (error) {
       AppLogger.warning('Android Auto play request dropped: $error');
     }
-    return _queueItems.isNotEmpty;
+    return _hasQueue;
   }
 
   Future<bool> _loadFromMediaId(
@@ -85,9 +85,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         // A newer command than a queue still coming: that one is dropped, as
         // Stop drops it. A listed queue is the one to resume, loading or not.
         // Nothing listed (a station): dropped too, unless a Clear is owed.
-        if (autoPlay &&
-            _incoming != null &&
-            (_queueItems.isNotEmpty || !_clearOwed)) {
+        if (autoPlay && _incoming != null && (_hasQueue || !_clearOwed)) {
           _userPlaybackIntent++;
           _invalidatePendingStartupSelection();
           _completeQueueLoad(_supersedeQueueWork());
@@ -101,12 +99,12 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           _supersedeTransportIntent(shouldPlay: false);
         }
         final intent = _userPlaybackIntent;
-        if (!autoPlay || _radioStation != null || _queueItems.isEmpty) {
+        if (!autoPlay || _radioStation != null || !_hasQueue) {
           await _restoreQueueInLane(reload: true);
         }
         // Pause, Stop or a new queue since then is newer than this Resume.
         if (intent != _userPlaybackIntent) return true;
-        if (_queueItems.isEmpty) return false;
+        if (!_hasQueue) return false;
         if (autoPlay) {
           await play();
         }
@@ -190,7 +188,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         } on PlaybackSelectionDroppedException catch (error) {
           AppLogger.warning('Android Auto play request dropped: $error');
         }
-        return _queueItems.isNotEmpty;
+        return _hasQueue;
       case AutoMediaIdType.album:
         final songs = await _libraryDao
             .watchSongsByAlbum(parsed.entityId!)

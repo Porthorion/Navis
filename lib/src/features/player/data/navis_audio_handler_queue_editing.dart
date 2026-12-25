@@ -27,10 +27,20 @@ extension _NavisQueueEditing on NavisAudioHandler {
         ? entries.sublist(0, _queueWindow.page)
         : entries;
     final rows = await _rowsForDeferredEntries(materialize);
+    var later = false;
     final (:prepared, :offsets) = await _prepareRowsConcurrently(
       rows,
       token: token,
+      onRetryLater: (_) => later = true,
     );
+    // Songs that only cannot play now wait behind the player's.
+    if (later) {
+      prepared.forEach(_disposeUnattached);
+      _deferredTail.addAll(entries);
+      _afterQueueEdit(context: context);
+      _continueIntoDeferredTail();
+      return const <String>[];
+    }
     final skipped = <String>[
       for (var i = 0; i < materialize.length; i++)
         if (offsets[i] == null) materialize[i].id,
@@ -66,6 +76,30 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
     _afterQueueEdit(context: context);
     return skipped;
+  }
+
+  /// Queues [entries] at logical [row] when some of them cannot play now. Those
+  /// stay out of the player, so what it holds is cut around the current song.
+  /// False when nothing was queued.
+  Future<bool> _insertAroundCurrent(
+    List<_DeferredQueueEntry> entries, {
+    required int row,
+    required OperationToken token,
+    required String context,
+  }) async {
+    final current = _logicalCurrentIndex;
+    if (current == null) return false;
+    _cancelCrossfade();
+    final queued = await _rearrangeQueue(
+      _logicalQueueEntries()..insertAll(row, entries),
+      current: current,
+      newCurrent: row <= current ? current + entries.length : current,
+      token: token,
+    );
+    if (!queued) return false;
+    _afterQueueEdit(context: context);
+    _continueIntoDeferredTail();
+    return true;
   }
 
   /// Inserts prepared songs at materialised index [at] with one native call
@@ -645,11 +679,6 @@ extension _NavisQueueEditing on NavisAudioHandler {
         return;
       }
 
-      if (total == 1) {
-        await _clearQueueInternal(persist: true);
-        return;
-      }
-
       if (index >= _queueItems.length) {
         _deferredTail.removeAt(index - _queueItems.length);
         if (_deferredTail.isEmpty) await _syncNativeLoopMode();
@@ -668,30 +697,55 @@ extension _NavisQueueEditing on NavisAudioHandler {
           // Nothing playable follows yet; the removal still applies.
         }
       }
-      // The playing song goes and the player holds none after it: only songs
-      // that cannot play now follow. The queue is unheld at the next one, and
-      // goes on past those as at the end of a song.
+      if (_listedQueueIds.length == 1) {
+        await _clearQueueInternal(persist: true);
+        return;
+      }
+      // The playing song goes and the player holds none after it, or none at
+      // all: what is left around it cannot play now. The queue is unheld at the
+      // next song, or the last one, and goes on past those that cannot play as
+      // at the end of a song.
       if (index == _queueItems.length - 1 &&
-          _deferredTail.isNotEmpty &&
-          _logicalCurrentIndex == _deferredHead.length + index) {
-        final goesOn = _requestedPlaying;
+          (index == 0 ||
+              _deferredTail.isNotEmpty &&
+                  _logicalCurrentIndex == _deferredHead.length + index)) {
+        final wraps = _shownRepeat == LoopMode.all;
+        final hasNext = _deferredTail.isNotEmpty || wraps;
+        final wasPlaying = _requestedPlaying;
         _cancelCrossfade();
         _seekLane.cancelCurrent();
         _cancelPendingSeek();
-        await _runTimedPlayerOperation(
-          generation: _activeLoadGeneration,
-          operation: 'remove playing song pause',
-          action: _player.pause,
-          songId: _queueItems[index].id,
-          timeout: _playerControlTimeout,
-          cancelAfterSuccess: false,
-        );
+        // Out of the player too: a Play that comes before the next song has
+        // loaded must not start the removed one.
+        for (final (operation, action) in [
+          ('stop', _player.stop),
+          ('reset', () => _player.setAudioSources(const <AudioSource>[])),
+        ]) {
+          await _runTimedPlayerOperation(
+            generation: _activeLoadGeneration,
+            operation: 'remove playing song $operation',
+            action: action,
+            songId: _queueItems[index].id,
+            timeout: _playerResetTimeout,
+            cancelAfterSuccess: false,
+          );
+        }
         _unlandedRow = _deferredHead.length + index;
         await _editUnheld('remove at', (queued, row) {
           queued.removeAt(row);
-          return math.min(row, queued.length - 1);
+          return row < queued.length
+              ? row
+              : wraps
+              ? 0
+              : queued.length - 1;
         });
-        if (_unlandedRow case final next? when goesOn && _requestedPlaying) {
+        final next = _unlandedRow;
+        if (next == null) return;
+        if (!hasNext) {
+          // That was the end of the queue.
+          _latestExplicitTransportPlaying = false;
+          if (_player.playing) await _player.pause();
+        } else if (_latestExplicitTransportPlaying ?? wasPlaying) {
           unawaited(_selectIndex(next, passOver: 1, natural: true));
         }
         return;
@@ -730,7 +784,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
 
   /// [reorderQueue] with both indices past the deferred head. Throws
   /// [PlaybackSourceTemporarilyUnavailableException], with nothing moved, when
-  /// a song that cannot play now would have to enter the player.
+  /// a song that cannot play now would have to enter the player, or when songs
+  /// that are gone left the queue and the indices with them.
   Future<void> _reorderLocked(int oldIndex, int newIndex) async {
     {
       final total = _queueItems.length + _deferredTail.length;
@@ -795,7 +850,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
         }
       } else {
         if (adjustedIndex >= materialized &&
-            oldIndex == (_player.currentIndex ?? -1)) {
+            (materialized == 1 || oldIndex == (_player.currentIndex ?? -1))) {
           // Keep the playing song in the player: release through the target
           // so the move stays inside the window.
           try {
