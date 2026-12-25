@@ -8045,6 +8045,10 @@ collaborators does not read locale settings or open the database for localizatio
      pending album is complete before that page.
    - A song still held under an album that the server removed goes with that
      album, also when the run's index named it elsewhere without staging it.
+     The large-deletion guard and the dialog count it with that album, a
+     provisional song too. A song that is kept after all (a download, a like, or
+     any song of a liked or rated album kept for review) is still counted, so
+     the number can be a little high.
    - A resumed run does not know what the interrupted one listed without
      staging it.
    Hydration progress advances only after an album has been written and marked
@@ -8198,6 +8202,8 @@ collaborators does not read locale settings or open the database for localizatio
    - A backlog of gone likes delays a real unlike, at 20 checks per run.
    - While a large deletion waits for confirmation, kept songs also stay on
      their old rows.
+   - A song the index still lists under an album the server removed counts in
+     that large deletion, although the server still names it.
 8. Search and discovery metadata stays provisional. Canonical hydration uses
    same ID, one unique recording MBID, or one unique compatible exact metadata
    match. Proven aliases are applied to playback before provisional cleanup, so
@@ -8506,7 +8512,10 @@ contract.
   dialog's hold did not (even at the same size and generation), or another
   server, count or generation was confirmed, the run holds again and the
   dialog asks again. Items found again or relinked since the hold only shrink
-  the set, so one confirmation applies what is left. For that check the hold
+  the set, so one confirmation applies what is left. Its songs are those
+  without a staged row that the index no longer lists, and every one under an
+  album the server removed, listed or not, provisional ones included. Rows a
+  library reset kept (`pendingRebuild`) are not in it. For that check the hold
   also stores its artist, album and song ids, with the fingerprint, in one
   `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
   generation; never run, counted as pending or pruned). A new hold replaces
@@ -8661,6 +8670,20 @@ contract.
   full syncs by the newest feed or incremental sync is deliberately not new,
   because a NULL `catalog_generation` does not prove it was never confirmed
   (unchanged albums are never re-stamped by a promotion). Artists get no folded-name tier.
+  `recordings` (#1500) only suggests, for an album renamed and moved, where
+  the album and every song got a new id. Before the promotion writes the new
+  songs (one that keeps its id moves to its new album then), the engine reads
+  the recording MBIDs (song `musicBrainzId`) of each stale album the user
+  liked, rated or has an action queued on. It needs that list whole (as many
+  songs as the stored song count), at least two songs, each with its own MBID.
+  An album fits when its songs are all staged, both its staged and server song
+  counts equal the old count and it holds every one of those MBIDs. An old
+  album that would be `missingFromCatalog` gets up to five fitting albums, new
+  or not, as Possible Replacements; the user's relink is what moves the like
+  and rating. The older tiers are unchanged and can still match on their own.
+  A server that sends no song MBIDs behaves as before. If the target's own
+  songs cannot be read in the run that removes the old ones, no later run can
+  suggest it.
   Song, album and artist MBIDs share whitespace trimming and case normalization.
   `remapAlbumIdentity`/`remapArtistIdentity` move song and album references,
   transfer star queue entries and local mutations, drop the old id's absence
