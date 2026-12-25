@@ -124,7 +124,7 @@ void main() {
   void tick(List<ControllableAudioPlayer> Function() decks) =>
       ticks = Timer.periodic(const Duration(milliseconds: 100), (_) {
         for (final deck in decks()) {
-          if (!deck.disposed && deck.index != null && deck.isPlaying) {
+          if (!deck.disposed && deck.index != null) {
             deck.emitIndexAgain();
           }
         }
@@ -254,6 +254,15 @@ void main() {
     await handler.pause();
     await wait(1000);
     expect(dao.rows, isNotEmpty);
+  });
+
+  test('a paused song that still buffers is saved once', () async {
+    await playing();
+    await handler.pause();
+    await wait(600);
+    expect(dao.rows, hasLength(1));
+    await wait(2000);
+    expect(dao.rows, hasLength(1));
   });
 
   test('a failing database is not retried on every tick', () async {

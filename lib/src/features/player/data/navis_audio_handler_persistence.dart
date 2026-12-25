@@ -385,14 +385,16 @@ extension _NavisPersistence on NavisAudioHandler {
     });
   }
 
-  /// Schedules a save when the current row is not the one last asked for.
-  /// Desktop engines repeat the index with every position report, so while
-  /// music plays this must not restart a pending save, which reads the row
-  /// when it runs (#1556).
-  void _saveRowIfChanged() {
+  /// Schedules a save when the current row, or the position of a paused song,
+  /// is not the one last asked for. Desktop engines repeat the index with
+  /// every position and buffer report, so this must not restart a pending
+  /// save, which reads the place when it runs (#1556).
+  void _savePlaceIfChanged() {
     final row = _logicalCurrentIndex;
-    if (!_placeKnown || row == null || row == _requestedRow) return;
-    _requestedRow = row;
+    if (!_placeKnown || row == null) return;
+    final place = (row, _player.playing ? null : _transportPosition);
+    if (place == _requestedPlace) return;
+    _requestedPlace = place;
     if (_transportPersistTimer == null) {
       _scheduleTransportPersistence(context: 'current index update');
     }
@@ -421,7 +423,7 @@ extension _NavisPersistence on NavisAudioHandler {
     if (!_placeKnown) {
       // Ask again once it is. A list without the song needs no new request:
       // the save that brings the songs brings the row.
-      _requestedRow = null;
+      _requestedPlace = null;
     } else if (listEquals(ids, _logicalQueueIds)) {
       row = _logicalCurrentIndex;
     } else {

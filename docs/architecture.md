@@ -7349,11 +7349,11 @@ old client before a new attempt can publish the same cache path.
 Transport persistence is coalesced in the background. Queue and position writes
 use one ordered persistence chain, so an older delayed position write cannot
 commit after a newer queue replacement. Desktop engines repeat the current
-index with every position report, so while music plays there, an index event
-asks for a save only when the row differs from the one last asked for
-(`_requestedRow`), and never restarts a pending one: a new row is saved about
-250 ms after it changed, once (#1556). If that write fails, the 15 s periodic
-save brings the row. On desktop every save without the songs goes through
+index with every position and buffer report, so there an index event asks for a
+save only when the row, or the position of a paused song, differs from the one
+last asked for (`_requestedPlace`), and never restarts a pending one: a new row
+is saved about 250 ms after it changed, once (#1556). If that write fails, the
+15 s periodic save brings the row. On desktop every save without the songs goes through
 `_persistDesktopPlace`, which counts the row in the stored list: the player can
 hold another one (offline, songs are skipped), and then the playing song is
 looked up in the stored list. While a song or queue loads, after a load was

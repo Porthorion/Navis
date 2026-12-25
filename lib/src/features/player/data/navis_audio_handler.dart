@@ -561,8 +561,9 @@ class NavisAudioHandler extends BaseAudioHandler
   int? _restoredQueueIndex;
   Duration _restoredQueuePosition = Duration.zero;
 
-  /// The row [_NavisPersistence._saveRowIfChanged] last asked to save.
-  int? _requestedRow;
+  /// The row, and position while paused, that
+  /// [_NavisPersistence._savePlaceIfChanged] last asked to save.
+  (int, Duration?)? _requestedPlace;
   Future<bool>? _prepareQueueForUserPlayInFlight;
   Future<void>? _deferredQueueRestoreRetry;
   final NavisSupersedingLane _queueLane = NavisSupersedingLane();
