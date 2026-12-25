@@ -84,9 +84,9 @@ unlisted_files() {
   local f a=data/flutter_assets
   for f in lib/{libapp,libflutter_linux_gtk,libsqlite3}.so lib/libmpv.so.2 \
     lib/lib{flutter_secure_storage_linux,media_kit_libs_linux,screen_retriever_linux,url_launcher_linux,window_manager}_plugin.so \
-    data/icudtl.dat data/com.navis.app.navis.desktop data/icons/hicolor/*/apps/navis.png \
-    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE,LicenseRef-Navis}.txt \
-    ${a}/{AssetManifest.bin,AssetManifest.json,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
+    data/icudtl.dat data/com.navis.app.navis.desktop data/icons/hicolor/{16x16,24x24,32x32,48x48,64x64,128x128,256x256,512x512}/apps/navis.png \
+    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE}.txt \
+    ${a}/{AssetManifest.bin,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
     ${a}/assets/autoeq/{index.json,LICENSE} ${a}/assets/changelog/{chromatic.svg,navi.svg,README.md} \
     ${a}/assets/fonts/{InterVariable.ttf,OFL.txt} ${a}/fonts/MaterialIcons-Regular.otf \
     ${a}/assets/licenses/{color-names-MIT,LGPL-2.1,libmpv-ffmpeg-NOTICE,libmpv-macos-NOTICE,mimalloc-MIT,windows-smtc-crates}.txt \
@@ -162,8 +162,9 @@ stage() { # with the new version in ${WORK}/new: refuse, or prepare all that swa
   PROBLEM="could not prepare the new version in ${WORK} (is the disk full?)"
   (cd -- "${new}" && find navis lib data ! -type d -print0 > "${LIST}") || return 1
   names "${new}/${LIST}" > "${WORK}/new.list" && names "${APP}/${LIST}" > "${WORK}/old.list" || return 1
-  if ! here "${APP}/${LIST}" && here "${APP}/navis"; then
-    (cd -- "${APP}" && unlisted_files) | LC_ALL=C sort -zu > "${WORK}/old.list" || return 1
+  # Killed updaters and uninstallers of 1.5.5 and older can leave a program without navis.
+  if ! here "${APP}/${LIST}" && { here "${APP}/navis" || here "${APP}/lib/libapp.so" || here "${APP}/data/flutter_assets"; }; then
+    unlisted_files | LC_ALL=C sort -zu > "${WORK}/old.list" || return 1
   fi
   LC_ALL=C sort -zu -- "${WORK}/old.list" "${WORK}/new.list" > "${WORK}/both.list" || return 1
   while IFS= read -r -d '' f; do
@@ -406,7 +407,7 @@ remove_program() {
   if [[ -s ${APP}/${LIST} ]]; then
     remove_files < <(names "${APP}/${LIST}" | LC_ALL=C grep -azvxF "${LIST}") && remove_files < <(printf '%s\0' "${LIST}")
   else
-    remove_files < <(cd -- "${APP}" && unlisted_files)
+    remove_files < <(unlisted_files && printf '%s\0' "${LIST}")
   fi || echo "some program files in ${APP} could not be removed" >&2
   rmdir -- "${APP}" 2>/dev/null || true
 }
@@ -449,9 +450,10 @@ library_paths() {
     -o -regex ".*/${db}\.(damage(\.tmp)?|readopt)" \
     -o -regex ".*/navis_(cover_art|system_artwork)_cache(_v[0-9]+)?(_[a-f0-9]{16})?\.(json(\.tmp)?|db${side})" \
     -o -regex '.*/\.navis-cover-art-credentials-purged-v[0-9]+' -o -name integration_cache \
-    -o -name libCachedImageData.json -o -name navis_art_key -o -name cover_colour_fields.bin -o -name changelog_seen_version.txt \
+    -o -name libCachedImageData.json -o -name libCachedImageData.json.tmp -o -name navis_art_key \
+    -o -name cover_colour_fields.bin -o -name cover_colour_fields.bin.tmp -o -name changelog_seen_version.txt \
     -o -name startup-timeline.jsonl -o -name startup-worker.jsonl -o -name update_check_state.json \
-    -o -name window_state.json -o -name autoeq-index.json -o -name shared_preferences.json \) -print0 2>/dev/null || true
+    -o -name window_state.json -o -name autoeq-index.json -o -name autoeq-index.json.tmp -o -name shared_preferences.json \) -print0 2>/dev/null || true
   find "${APP}/audio/permanent" "${APP}/artwork/permanent" -maxdepth 0 -print0 2>/dev/null || true
 }
 do_purge() {
@@ -470,7 +472,7 @@ do_purge() {
   rmdir -- "${APP}/audio" "${APP}/artwork" 2>/dev/null || true
   rmdir -- "${APP}" 2>/dev/null || true
   say "Settings and data were deleted. Saved sign-ins live in your system keyring and were not touched."
-  if here "${APP}"; then say "${APP} was kept: it holds files that are not part of Navis."; fi
+  if here "${APP}"; then say "${APP} was kept: it holds files that this script did not put there."; fi
   for d in "${APP}".old.*/app "${APP}.backup"; do
     if has_library "${d}"; then say "An interrupted update left another Navis library in ${d}; delete it yourself if you do not need it."; fi
   done

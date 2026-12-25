@@ -444,7 +444,7 @@ c_data_uninstall() { # with the bundle's file list and without it (installed by 
 }
 c_data_purge() {
   local f own=(navis.sqlite.sqlite{-shm,-journal,-wal.orphaned.1,.navis-part,.damage,.damage.tmp,.readopt,.corrupt,.corrupt-wal,.corrupt.2,.corrupt.2-shm.late.3}
-    navis_cover_art_cache_v2.{json,db,db-wal} navis_system_artwork_cache_v2.json navis_cover_art_cache_0123456789abcdef.json .navis-cover-art-credentials-purged-v3)
+    navis_cover_art_cache_v2.{json,db,db-wal} navis_system_artwork_cache_v2.json {autoeq-index,libCachedImageData}.json.tmp cover_colour_fields.bin.tmp navis_cover_art_cache_0123456789abcdef.json .navis-cover-art-credentials-purged-v3)
   local copies=(navis.sqlite.sqlite.bak navis.sqlite.sqlite.corrupt-copy "navis.sqlite.sqlite (copy)" navis.sqlite-2026.zip navis_cover_art_cache.zip .navis-cover-art-notes)
   old_install 1.5.2; first_run; release 1.5.6; run --yes
   for f in "${own[@]}" "${copies[@]}"; do echo x > "${APP}/${f}"; done
@@ -692,6 +692,22 @@ c_killed_unlisted_uninstall() { # a killed uninstall of an old bundle can be rep
     has_library "${APP}" "${again} after ${at}"; has_user_files "${APP}" "${again} after ${at}"
     if [[ "${again}" == --yes ]]; then is_complete 1.5.6 "after ${at}"; else [[ ! -e "${APP}/navis" && ! -e "${APP}/lib/libapp.so" ]] || fail "program left"; fi
   done; done
+}
+c_unlisted_without_navis() { # a killed 1.5.x updater or uninstaller can leave the program without navis
+  local gone
+  for gone in navis "navis lib"; do
+    old_install 1.5.5; first_run; (cd "${APP}" && rm -f navis && [[ "${gone}" == navis ]] || rm -f lib/*.so)
+    release 1.5.6; run --yes; want_rc 0 "upgrade without ${gone}"; is_complete 1.5.6 "upgrade without ${gone}"
+    has_library "${APP}" "upgrade without ${gone}"; has_user_files "${APP}" "upgrade without ${gone}"
+  done
+}
+c_unlisted_only_ours() { # only names the old bundles had, and nothing of ours stays behind
+  local f mine=(data/icons/hicolor/mine/apps/navis.png data/flutter_assets/AssetManifest.json data/licenses/LicenseRef-Navis.txt)
+  old_install 1.5.5; first_run; for f in "${mine[@]}"; do mkdir -p "${APP}/${f%/*}"; echo mine > "${APP}/${f}"; done
+  release 1.5.6; run --yes; want_rc 0 "upgrade"
+  for f in "${mine[@]}"; do [[ "$(cat "${APP}/${f}")" == mine ]] || fail "upgrade changed the user's ${f}"; done
+  old_install 1.5.5; mkdir -p "${APP}/data/icons/hicolor/48x48/apps"; rm -f "${APP}/lib/abc.so" "${APP}/data/flutter_assets/dropped-1.5.5"; : > "${APP}/data/.navis-files"
+  run --uninstall; want_rc 0 "uninstall with an emptied list"; [[ ! -e "${APP}" ]] || fail "uninstall left: $(find "${APP}")"
 }
 c_list_with_dots() { # a damaged list cannot lead out of the app folder
   install_v 1.5.6; first_run; echo mine > "${DATA}/victim"
@@ -956,6 +972,8 @@ run_case "manifest key linuxBundle, linuxPortable only as a fallback" c_manifest
 run_case "user file at the path of a new asset refused" c_user_file_in_the_way
 run_case "user file at the path of a new asset refused without a file list" c_unlisted_user_file
 run_case "killed uninstall without a file list: install or uninstall again" c_killed_unlisted_uninstall
+run_case "no file list and no navis: an update still works" c_unlisted_without_navis
+run_case "no file list: only names of the old bundles count as Navis's" c_unlisted_only_ours
 run_case "names with .. in the file list are ignored" c_list_with_dots
 run_case "linked app folder" c_symlinked_app
 run_case "system package install is asked about" c_system_package

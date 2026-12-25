@@ -179,9 +179,9 @@ unlisted_files() {
   local f a=data/flutter_assets
   for f in lib/{libapp,libflutter_linux_gtk,libsqlite3}.so lib/libmpv.so.2 \
     lib/lib{flutter_secure_storage_linux,media_kit_libs_linux,screen_retriever_linux,url_launcher_linux,window_manager}_plugin.so \
-    data/icudtl.dat data/com.navis.app.navis.desktop data/icons/hicolor/*/apps/navis.png \
-    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE,LicenseRef-Navis}.txt \
-    ${a}/{AssetManifest.bin,AssetManifest.json,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
+    data/icudtl.dat data/com.navis.app.navis.desktop data/icons/hicolor/{16x16,24x24,32x32,48x48,64x64,128x128,256x256,512x512}/apps/navis.png \
+    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE}.txt \
+    ${a}/{AssetManifest.bin,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
     ${a}/assets/autoeq/{index.json,LICENSE} ${a}/assets/changelog/{chromatic.svg,navi.svg,README.md} \
     ${a}/assets/fonts/{InterVariable.ttf,OFL.txt} ${a}/fonts/MaterialIcons-Regular.otf \
     ${a}/assets/licenses/{color-names-MIT,LGPL-2.1,libmpv-ffmpeg-NOTICE,libmpv-macos-NOTICE,mimalloc-MIT,windows-smtc-crates}.txt \
@@ -257,8 +257,9 @@ stage() { # with the new version in ${WORK}/new: refuse, or prepare all that swa
   PROBLEM="could not prepare the new version in ${WORK} (is the disk full?)"
   (cd -- "${new}" && find navis lib data ! -type d -print0 > "${LIST}") || return 1
   names "${new}/${LIST}" > "${WORK}/new.list" && names "${APP}/${LIST}" > "${WORK}/old.list" || return 1
-  if ! here "${APP}/${LIST}" && here "${APP}/navis"; then
-    (cd -- "${APP}" && unlisted_files) | LC_ALL=C sort -zu > "${WORK}/old.list" || return 1
+  # Killed updaters and uninstallers of 1.5.5 and older can leave a program without navis.
+  if ! here "${APP}/${LIST}" && { here "${APP}/navis" || here "${APP}/lib/libapp.so" || here "${APP}/data/flutter_assets"; }; then
+    unlisted_files | LC_ALL=C sort -zu > "${WORK}/old.list" || return 1
   fi
   LC_ALL=C sort -zu -- "${WORK}/old.list" "${WORK}/new.list" > "${WORK}/both.list" || return 1
   while IFS= read -r -d '' f; do
