@@ -3800,7 +3800,7 @@ limiting (HTTP 429 and `X-RateLimit` budgets), and service unavailability
 validation responses and transport failures). Settings and onboarding share
 localized reason-specific copy, including the HTTP status when available.
 An unavailable response never clears credentials or changes token validity;
-the existing scrobble retry queue retains listens until they are delivered
+the existing scrobble retry queue retains listens without an age limit
 (see "Integrations and scrobbling" in `docs/features/integrations.md`). Requests keep the documented
 [`/1/validate-token` and `/1/submit-listens` paths](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html)
 and explicitly follow up to five same-origin redirects, preserving authorization,

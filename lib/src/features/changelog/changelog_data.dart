@@ -204,7 +204,7 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
-        'Likes, ratings and plays not sent yet are kept by Sign Out (Keep Local Data), and plays are no longer dropped after a week offline.',
+        'Likes, ratings and plays not sent to your music server yet are kept by Sign Out (Keep Local Data), and plays are no longer dropped after a week offline.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

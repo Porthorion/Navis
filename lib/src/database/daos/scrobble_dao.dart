@@ -46,20 +46,20 @@ class ScrobbleDao extends DatabaseAccessor<NavisDatabase>
       table.submission.equals(false) &
       table.expiresAt.isSmallerOrEqualValue(now);
 
-  /// [skipProviders] cannot take their rows now; leaving them out keeps them
-  /// from filling the batch.
   Future<List<ScrobbleQueueTableData>> getDueEntries(
     DateTime now, {
     int limit = 50,
     bool submissionsOnly = false,
-    Set<String> skipProviders = const {},
+    String? provider,
   }) {
     final query = select(scrobbleQueueTable)
       ..where(
         (table) =>
             table.nextAttemptAt.isSmallerOrEqualValue(now) &
             _isExpired(table, now).not() &
-            table.provider.isNotIn(skipProviders) &
+            (provider == null
+                ? const Constant(true)
+                : table.provider.equals(provider)) &
             (submissionsOnly
                 ? table.submission.equals(true)
                 : const Constant(true)),

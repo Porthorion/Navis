@@ -750,6 +750,21 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('a valid token without a user name forgets the old name', () async {
+      await repository.updateListenBrainzConnection(
+        tokenValid: true,
+        userName: 'fixture',
+      );
+      await repository.updateListenBrainzConnection(
+        tokenValid: false,
+        keepUserName: true,
+      );
+      expect((await repository.getSettings()).listenBrainzUserName, 'fixture');
+
+      await repository.updateListenBrainzConnection(tokenValid: true);
+      expect((await repository.getSettings()).listenBrainzUserName, isNull);
+    }, skip: !sqliteAvailable);
+
     test('switching scrobbling off drops the waiting listens', () async {
       await database.libraryDao.upsertSongs([
         SongsTableCompanion.insert(id: 's1', title: 'Song'),

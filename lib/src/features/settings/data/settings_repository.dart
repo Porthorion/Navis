@@ -363,7 +363,8 @@ class SettingsRepository {
   /// save, so a slow validation cannot overwrite switches changed meanwhile.
   /// A null [scrobblingEnabled] leaves the scrobbling switch as it is.
   /// [keepUserName] is for a rejected token: the name says whose unsent
-  /// listens and likes are still waiting.
+  /// listens and likes are still waiting. A valid token without a name clears
+  /// it, so they are not taken for the old account's.
   Future<void> updateListenBrainzConnection({
     required bool tokenValid,
     bool? scrobblingEnabled,
@@ -373,7 +374,7 @@ class SettingsRepository {
     enabled: scrobblingEnabled,
     tokenValid: tokenValid,
     userName: userName,
-    clearUserName: !tokenValid && !keepUserName,
+    clearUserName: tokenValid ? userName == null : !keepUserName,
   );
 
   /// Deletes unsent listens and likes unless they belong to [userName]. Call

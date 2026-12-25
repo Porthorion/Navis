@@ -1231,6 +1231,20 @@ void main() {
     test('unsent actions never survive into another account', () async {
       await _seedAuthenticatedData(database, repository, '${tmpDir.path}/a');
       await service.signOut(wipeLocalData: false);
+      // Another account cannot take over the kept data and its queues.
+      await expectLater(
+        repository.save(
+          const ServerConfigModel(
+            url: 'https://example.com',
+            username: 'bob',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+        ),
+        throwsA(isA<RetainedServerMismatchException>()),
+      );
+      expect(await database.starSyncDao.getPendingActions(), hasLength(1));
+      // The only way in is the data reset, which empties them.
       await ServerDataResetService(database: database).reset();
 
       expect(await database.starSyncDao.getPendingActions(), isEmpty);

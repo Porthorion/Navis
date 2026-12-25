@@ -338,7 +338,7 @@ Expected behavior:
    - an authenticated session exists
    - server reachability is online
 3. failed deliveries are retried with exponential backoff
-4. only now-playing events expire (2 hours); an unsent submission never does
+4. only now-playing events expire (2 hours); an unsent submission is dropped only if the service keeps refusing it (48 refusals and 7 days old)
 
 Quick checks:
 ```bash
