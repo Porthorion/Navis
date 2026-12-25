@@ -4597,9 +4597,21 @@ works like the weekly playlists. `homeTrendingProvider`
   list held:
   none left removes nothing, and a different count throws
   `PlaylistChangedException` without writing, so a stale or repeated tap never
-  removes a copy the user kept. Reorder sends
-  the list the screen showed; inside the chain it re-reads the playlist and, if
-  that differs (an add or remove landed meanwhile), throws
+  removes a copy the user kept. A server can hide songs from `getPlaylist`
+  that its `getPlaylists` header still counts (Navidrome: files marked
+  missing), and a rewrite from the listed songs would delete them for good. So
+  reorder, removal and the rewrite of a kept upload compare the header count
+  with the listed count before writing; a higher one throws
+  `PlaylistUnavailableSongsException`, and the screen asks before repeating the
+  edit with `dropUnavailable`. No header row or count, or an equal one, edits as
+  before. An agreed removal rewrites the list without the chosen song instead
+  of removing by index, so the unlisted songs are gone and it is not asked
+  again. Navidrome 0.65 and later (from the server's current `ping` answer, not
+  the fingerprint saved at sign-in) counts removal indexes among listed songs
+  only, so removals there do not ask unless the repair rewrite is needed; it
+  then adds the wrongly removed song back (at the end) before asking. Reorder
+  sends the list the screen showed; inside the chain it re-reads the playlist
+  and, if that differs (an add or remove landed meanwhile), throws
   `PlaylistChangedException` without writing, so a stale list can never
   resurrect a removed song or drop an added one. Device playlists make the same
   check against the stored list in one transaction.
@@ -4651,11 +4663,19 @@ works like the weekly playlists. `homeTrendingProvider`
   snapshots the name and ordered song ids. Before creating, it snapshots server
   playlist ids through `getPlaylists`. The shared `ServerCreateRecovery` also
   handles radio moves: after a bodyless success or uncertain transport failure,
-  it resolves exactly one new id with the expected name. Existing same-name ids
-  never count. An ambiguous result or failed lookup preserves the device copy
-  and reports failure; retries in the same actions instance retain the original
-  ids and snapshot and resolve again without another create. A definite
-  Subsonic error propagates without recovery. Recovery state is session-local;
+  it resolves exactly one new id with the expected name that also passes the
+  caller's check against what was sent: a playlist must hold only snapshot songs
+  (fewer is a partial save; none only if the snapshot had none), list every song
+  its header counts and not belong to another user (one `getPlaylist` cannot
+  find or reads incompletely does not match); a station must have the sent
+  stream URL. Existing same-name ids never count. An ambiguous result or failed
+  lookup preserves the device copy and reports failure; retries in the same
+  actions instance retain the original ids and snapshot and resolve again. A
+  retry that finds no match creates again, since the earlier create may never
+  have reached the server (one still running after a receive timeout can then
+  leave a duplicate). A resolved playlist that `getPlaylist` reports as not
+  found is forgotten, so the next save creates it again. A definite Subsonic
+  error propagates without recovery. Recovery state is session-local;
   it does not survive replacement of the actions instance or app restart. An app
   kill after the server commits a create but before the local swap can therefore
   duplicate on retry; closing that ceiling requires persisting the pending create
@@ -7327,6 +7347,8 @@ players disable just_audio automatic interruption handling. An interruption
 resumes only if its captured transport generation is still current, so a user
 Pause or new selection during it is retained. System media-button toggles also
 use the interrupted play intent, so Pause during focus loss cannot become Play.
+On Android only the headset button and the play/pause key toggle; the explicit
+Play and Pause media keys call `play()` and `pause()`.
 Ducking and volume restoration have the same handler owner.
 
 Playback commands use prioritized intent. Play and pause bypass seek and queue
@@ -10002,7 +10024,7 @@ actions' validation, and "Save on Server" appears only to admins while the
 server radio list loaded (default off): when adding it picks the destination,
 when editing a device station it moves it (`save(moveToServer: true)` snapshots
 station ids, creates the server station, resolves exactly one new matching id
-through `getInternetRadioStations`, then compares the original device name,
+(name and stream URL) through `getInternetRadioStations`, then compares the original device name,
 stream URL and homepage in the deletion transaction). Concurrent edits preserve
 the device row and show "Station changed while saving; the device copy was kept";
 otherwise the row is deleted. The shared create recovery prevents concurrent creates and resolves uncertain outcomes on

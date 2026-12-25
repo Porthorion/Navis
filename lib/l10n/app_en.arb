@@ -1614,6 +1614,14 @@
   "playlistDetailTrackRemoved": "Track removed",
   "playlistDetailTrackRemoveFailed": "Failed to remove track",
   "playlistDetailReorderFailed": "Failed to reorder tracks",
+  "playlistUnavailableSongsTitle": "Songs Are Unavailable",
+  "playlistUnavailableSongsMessage": "{count, plural, =1{1 song in this playlist is unavailable on the server. Saving this change removes it from the playlist for good.} other{{count} songs in this playlist are unavailable on the server. Saving this change removes them from the playlist for good.}}",
+  "@playlistUnavailableSongsMessage": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "playlistUnavailableSongsAction": "Remove and Save",
 
   "addToPlaylistTitle": "Add to Playlist",
   "addToPlaylistSuccess": "Added to \"{name}\"",

@@ -10,6 +10,7 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/api/subsonic_logging_interceptor.dart';
 import 'package:navis/src/api/subsonic_retry_interceptor.dart';
 import 'package:navis/src/api/retry_after.dart';
@@ -116,6 +117,10 @@ class SubsonicApiClient {
     }
     return version;
   }
+
+  /// What the server says it is now; the copy saved at sign-in can be old.
+  Future<ServerFingerprint> serverFingerprint() async =>
+      serverFingerprintFromEnvelope(await _readRoot('/rest/ping.view'));
 
   Future<ServerCapabilities> getOpenSubsonicExtensions({
     CancelToken? cancelToken,

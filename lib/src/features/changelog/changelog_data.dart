@@ -224,6 +224,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Reordering or removing songs in a server playlist no longer silently deletes songs the server cannot list at the moment: Navis asks first.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Save on Server works again after a dropped connection without restarting Navis, and no longer takes over another playlist or radio station with the same name.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Likes, ratings and plays not sent to your music server yet are kept by Sign Out (Keep Local Data), and plays are no longer dropped after a week offline.',
         type: ChangelogEntryType.fix,
       ),
@@ -323,6 +331,16 @@ const List<ChangelogVersion> changelogs = [
         'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
+      ),
+      ChangelogEntry(
+        'Choosing or rescanning a download folder that holds FLAC files no longer crashes the app on Android 12 and older.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        'A separate Pause key on a headset, car or other device no longer starts paused music, and a Play key no longer pauses music that is playing.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
       ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
