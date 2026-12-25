@@ -459,6 +459,26 @@ void main() {
       },
     );
 
+    test('small steps from a read level leave a coarse unit', () async {
+      fake.volumeRange =
+          '<allowedValueRange><minimum>0</minimum><maximum>10</maximum>'
+          '</allowedValueRange>';
+      Future<double> read(String raw) {
+        fake.responses['GetVolume'] = '<CurrentVolume>$raw</CurrentVolume>';
+        return client.volume();
+      }
+
+      final sent = <String>[];
+      var raw = '5';
+      for (var i = 0; i < 4; i++) {
+        await client.setVolume(await read(raw) - 0.05);
+        sent.add(raw = fake.args['SetVolume']!['DesiredVolume']!);
+      }
+      expect(sent.last, '3', reason: '$sent');
+      // Its own remote moved it: the last fraction set no longer counts.
+      expect(await read('1'), 0.1);
+    });
+
     test('a non-zero minimum', () async {
       fake.volumeRange =
           '<allowedValueRange><minimum>10</minimum><maximum>50</maximum>'

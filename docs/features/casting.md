@@ -172,17 +172,31 @@ renderer the media session reports remote playback (absolute, 0..100) through
 `setVolume` / `stepVolume` (the device's volume step). A fixed-volume renderer
 leaves the keys on the phone. `UpnpCastController.setVolume` is single-flight:
 a burst of presses writes the first level, then only the latest target, and
-`stepVolume` counts from that target. On Android 11+ the same state is
-also published as a system media route (`AndroidCastRoute`, channel
-`com.navis.app/cast_route`; updated before the session reports remote), so the
-system output chip shows the renderer's name (Android 11+ stock SystemUI; OEM
-SystemUIs may differ) and the system volume slider drives the renderer. The
-provider is `SELF_SCAN_ONLY`, so the system binds it only while the app holds
-an active-scan `MediaRouter2` route callback, registered for the length of a
-cast. The system dialog's Stop calls `disconnect`; picking "This phone" there
-is unproven and not claimed. A fixed-volume renderer publishes no route, and
-Android 10 and older keep the generic label. iOS hardware volume keys do not drive a cast
-renderer (no public API; not planned).
+`stepVolume` counts from that target.
+
+A press never counts from an assumed or stale level. The renderer can be moved by
+its own remote or another app, so `stepVolume` reads it before the first press
+of a burst counts (a failed read writes nothing; within 1 s of our own write
+the written level is used, as a TV may still report the old one). Plain UPnP
+has no volume events here: `UpnpCastController` reads the level every 5 s while
+casting and when the app resumes, and drops a read that a write overlapped. A
+Sonos group gets it from the topology poll, Google Cast pushes it. A volume
+that cannot be read at connect (two tries) leaves `capabilities.volume` false,
+with the slider disabled and the keys on the phone, until a poll reads it. On a
+coarse range (0..10) `RendererClient.volume` answers the fraction last set
+while the renderer is still on that unit, so 5% steps add up.
+
+On Android 11+ the same state is also published as a system media route
+(`AndroidCastRoute`, channel `com.navis.app/cast_route`; updated before the
+session reports remote), so the system output chip shows the renderer's name
+(Android 11+ stock SystemUI; OEM SystemUIs may differ) and the system volume
+slider drives the renderer. The provider is `SELF_SCAN_ONLY`, so the system
+binds it only while the app holds an active-scan `MediaRouter2` route callback,
+registered for the length of a cast. The system dialog's Stop calls
+`disconnect`; picking "This phone" there is unproven and not claimed. A
+fixed-volume renderer publishes no route, and Android 10 and older keep the
+generic label. iOS hardware volume keys do not drive a cast renderer (no public
+API; not planned).
 
 On phone, the glowing cast button is the only casting indicator and opens the
 picker. In the wide grid the info chip has a "Playing on {device}" page; when
@@ -725,7 +739,8 @@ member of the group may fetch a track right after a hand-over).
   on the coordinator; each set takes a `SnapshotGroupVolume` first so the rooms
   keep their proportions, skipped while a drag goes on and the last set is under
   3 s old); each room has its own `RenderingControl` volume (`session.members`). A
-  room reporting `GetOutputFixed` has no adjustable volume. Speaker play mode and
+  room reporting `GetOutputFixed` has no adjustable volume, nor has a room whose
+  volume was never read, until a poll reads it. Speaker play mode and
   crossfade are set to normal/off at connect and written back on hand-back.
 - **Radio.** A station is sent as `x-rincon-mp3radio://host:port/path` pointing
   at the relay with a broadcast DIDL item. Only MP3 and AAC stations work: the

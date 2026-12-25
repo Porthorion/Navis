@@ -601,7 +601,8 @@ class UpnpCastController implements CastController {
   /// cannot be connected to, as before Sonos support).
   final SsdpIo? _sonosIo;
 
-  /// How often a Sonos session re-reads the household topology.
+  /// How often a session re-reads what others can change: a Sonos group its
+  /// household topology and volumes, any other renderer its volume.
   final Duration _sonosPoll;
 
   final _sessions = StreamController<CastSessionState>.broadcast(sync: true);
@@ -643,6 +644,14 @@ class UpnpCastController implements CastController {
   // Bumped before and after every volume write: a poll that read across one
   // keeps the session's volumes.
   var _volumeWrites = 0;
+  // Reads the level the renderer is at now, null when the read failed. Null
+  // for Google Cast (it pushes changes) and without a volume control.
+  Future<double?> Function()? _volumeReader;
+  Future<bool>? _volumeRead;
+  Timer? _volumePoll;
+  // Runs right after a volume write: the level is the one just written, and a
+  // TV may still report the one before it.
+  Timer? _volumeWritten;
   // Bumped before and after every group operation's SOAP: a poll that read
   // across one is dropped (its topology predates the change).
   var _groupWrites = 0;
@@ -909,6 +918,7 @@ class UpnpCastController implements CastController {
           (Object e) => AppLogger.debug('Cast resume failed: $e'),
         ),
       );
+      unawaited(_refreshVolume());
     }
     if (state == AppLifecycleState.detached) {
       if (_wantsDiscovery && !_pausedByDetach) {
@@ -1214,11 +1224,16 @@ class UpnpCastController implements CastController {
         if (overtaken()) return;
       }
       // No RenderingControl (or the no_volume flag): no volume capability.
-      final volume = flags.contains('no_volume')
-          ? null
+      // An unread level (a TV waking up): none until a poll reads it.
+      var read = flags.contains('no_volume')
+          ? (control: false, level: null)
           : await _readVolume(client);
-      final hasVolume = volume != null;
       if (overtaken()) return;
+      if (read.control && read.level == null) {
+        read = await _readVolume(client);
+        if (overtaken()) return;
+      }
+      final volume = read.level;
       final members = link == null
           ? const <CastGroupMember>[]
           : await _sonosMembers(link, link.group);
@@ -1227,7 +1242,7 @@ class UpnpCastController implements CastController {
       final capabilities = CastCapabilities(
         seek: true,
         gapless: settings.gapless && settings.supportsSetNext != false,
-        volume: hasVolume,
+        volume: volume != null,
       );
       final live = await _goLive(
         transport: transport,
@@ -1258,6 +1273,10 @@ class UpnpCastController implements CastController {
       if (link != null && link.group != null) {
         _link = link;
         _sonosTimer = Timer.periodic(_sonosPoll, (_) => _pollSonos());
+        _volumeReader = () => _sonosGroupVolume(link!);
+      } else if (read.control) {
+        _volumeReader = () async => (await _readVolume(client)).level;
+        _volumePoll = Timer.periodic(_sonosPoll, (_) => _refreshVolume());
       }
       // Once ever, and only for a cast that is really up.
       try {
@@ -1844,13 +1863,18 @@ class UpnpCastController implements CastController {
     );
   }
 
-  /// The renderer's volume; null when it has no volume control, 1 when the
-  /// read failed for another reason.
-  Future<double?> _readVolume(RendererClient client) async {
+  /// Whether the renderer has a volume control, and its level: null when the
+  /// read failed (never an assumed one).
+  Future<({bool control, double? level})> _readVolume(
+    RendererClient client,
+  ) async {
     try {
-      return await client.volume();
-    } on RendererException catch (e) {
-      return e.kind == RendererErrorKind.notImplemented ? null : 1;
+      return (control: true, level: await client.volume());
+    } on Object catch (e) {
+      AppLogger.debug('Cast volume read failed: $e');
+      final none =
+          e is RendererException && e.kind == RendererErrorKind.notImplemented;
+      return (control: !none, level: null);
     }
   }
 
@@ -1981,7 +2005,8 @@ class UpnpCastController implements CastController {
   }
 
   /// The visible rooms of [group] and their own volume. A room whose read
-  /// fails keeps its [prior] volume (a first read: full), so one bad room
+  /// fails keeps its [prior] volume (a first read: not adjustable until a
+  /// poll reads it, its level is unknown), so one bad room
   /// never drops the list or jumps the slider.
   Future<List<CastGroupMember>> _sonosMembers(
     _SonosLink link,
@@ -1994,7 +2019,7 @@ class UpnpCastController implements CastController {
           () async {
             final before = prior['uuid:${m.uuid}'];
             var volume = before?.volume ?? 1.0;
-            var fixed = before?.fixedVolume ?? false;
+            var fixed = before?.fixedVolume ?? true;
             try {
               volume = await link.client.roomVolume(m.uuid);
               fixed = false;
@@ -2110,11 +2135,9 @@ class UpnpCastController implements CastController {
         _sonosMembers(link, group, {
           for (final m in before.members) m.deviceId: m,
         }),
-        // A coordinator that changed may be the one that gains a volume.
-        before.capabilities.volume ||
-                group.coordinatorUuid != link.group?.coordinatorUuid
-            ? _sonosGroupVolume(link)
-            : Future<double?>.value(),
+        // Also without the capability: the group may gain a volume, or the
+        // reads before this one failed.
+        link.noVolume ? Future<double?>.value() : _sonosGroupVolume(link),
       ).wait;
       if (stale()) return;
       if (groupWrites != _groupWrites) {
@@ -2125,7 +2148,10 @@ class UpnpCastController implements CastController {
       final s = _session;
       // A write that started or ended meanwhile is newer than these reads.
       final kept = writes != _volumeWrites;
-      final volumes = {for (final m in s.members) m.deviceId: m.volume};
+      final volumes = {
+        for (final m in s.members)
+          if (!m.fixedVolume) m.deviceId: m.volume,
+      };
       final nextMembers = [
         for (final m in members)
           if (kept && volumes.containsKey(m.deviceId))
@@ -2139,13 +2165,17 @@ class UpnpCastController implements CastController {
             m,
       ];
       var hasVolume = s.capabilities.volume;
-      if (group.coordinatorUuid != link.group?.coordinatorUuid) {
-        // A fixed-output coordinator has no group volume.
+      if (!hasVolume || group.coordinatorUuid != link.group?.coordinatorUuid) {
+        // A fixed-output coordinator has no group volume, and an unread level
+        // is not adjustable.
         final coordinator = members
             .where((m) => m.deviceId == 'uuid:${group.coordinatorUuid}')
             .firstOrNull;
         if (coordinator != null) {
-          hasVolume = !link.noVolume && !coordinator.fixedVolume;
+          hasVolume =
+              !link.noVolume &&
+              !coordinator.fixedVolume &&
+              (kept ? hasVolume : groupVolume != null);
         }
       }
       link.group = group;
@@ -2785,6 +2815,9 @@ class UpnpCastController implements CastController {
     _relockTimer?.cancel();
     _sonosTimer?.cancel();
     _writePoll?.cancel();
+    _volumePoll?.cancel();
+    _volumeWritten?.cancel();
+    _volumePoll = _volumeWritten = _volumeReader = _volumeRead = null;
     _sonosTimer = _writePoll = _link = _pollFlight = null;
     _pollAgain = false;
     unawaited(_icy?.close());
@@ -2821,7 +2854,9 @@ class UpnpCastController implements CastController {
 
   @override
   Future<void> setVolume(double volume) {
-    if (_session.status != CastStatus.casting || _transport == null) {
+    if (_session.status != CastStatus.casting ||
+        _transport == null ||
+        !_session.capabilities.volume) {
       return Future<void>.value();
     }
     final target = volume.clamp(0.0, 1.0);
@@ -2863,6 +2898,8 @@ class UpnpCastController implements CastController {
           return;
         }
         written = v;
+        _volumeWritten?.cancel();
+        _volumeWritten = Timer(const Duration(seconds: 1), () {});
         _emit(_copy(_session, volume: v));
         // A group set moved the members: read them back.
         _pollAfterWrite();
@@ -3094,11 +3131,62 @@ class UpnpCastController implements CastController {
     _pollAfterWrite();
   }
 
+  /// Counts from the renderer's own level, read first: its remote or another
+  /// app may have moved it since the last poll. Presses made during that read
+  /// share it; a failed read writes nothing.
   @override
-  Future<void> stepVolume(int direction) => setVolume(
-    (_pendingVolume ?? _session.volume) +
-        direction.sign * _session.volumeStep / 100,
-  );
+  Future<void> stepVolume(int direction) async {
+    final gen = _gen;
+    if (_pendingVolume == null &&
+        !await _refreshVolume() &&
+        _pendingVolume == null) {
+      return;
+    }
+    if (gen != _gen) return;
+    await setVolume(
+      (_pendingVolume ?? _session.volume) +
+          direction.sign * _session.volumeStep / 100,
+    );
+  }
+
+  /// Takes over the level the renderer is at (a change made on it, or the
+  /// first successful read). True when the session's volume is the renderer's.
+  Future<bool> _refreshVolume() {
+    final reader = _volumeReader;
+    if (reader == null || (_volumeWritten?.isActive ?? false)) {
+      return Future<bool>.value(true);
+    }
+    if (_volumeRead case final running?) return running;
+    late final Future<bool> flight;
+    flight = _readRenderer(reader).whenComplete(() {
+      if (identical(_volumeRead, flight)) _volumeRead = null;
+    });
+    return _volumeRead = flight;
+  }
+
+  Future<bool> _readRenderer(Future<double?> Function() reader) async {
+    final gen = _gen;
+    final writes = _volumeWrites;
+    final level = await reader();
+    final s = _session;
+    if (gen != _gen || _disposed || s.status != CastStatus.casting) {
+      return false;
+    }
+    // A write that ran meanwhile is newer than this read.
+    if (level == null || writes.isOdd || writes != _volumeWrites) return false;
+    if (s.capabilities.volume && level == s.volume) return true;
+    // A Sonos group gains its volume in `_pollOnce` (its coordinator's output
+    // may be fixed).
+    if (!s.capabilities.volume && _link != null) return false;
+    _emit(
+      _copy(
+        s,
+        volume: level,
+        capabilities: _with(s.capabilities, volume: true),
+      ),
+    );
+    return true;
+  }
 
   @override
   Future<void> applyProcessingNow() async {

@@ -442,6 +442,14 @@ void main() {
     expect(r.living.t.calls('SetAVTransportURI'), isEmpty);
   });
 
+  test('c: a room cast alone follows its own volume buttons', () async {
+    final r = await make(poll: const Duration(milliseconds: 100));
+    r.io.zgs.updateAll((_, _) => StateError('501'));
+    await r.controller.connect(r.kitchen.id);
+    r.kitchen.t.groupVolume = 10;
+    await until(() => r.controller.session.volume == 0.1);
+  });
+
   test('d: a station toggle and a volume change keep the rooms', () async {
     final r = await make();
     await r.controller.connect(r.kitchen.id);
@@ -1018,6 +1026,45 @@ void main() {
         expect(first.volume, 0.4);
       },
     );
+
+    test('g: volumes unread at connect are not adjustable until a poll reads '
+        'them', () async {
+      final r = await make(poll: fast);
+      r.living.t.faults['GetGroupVolume'] = List.filled(
+        40,
+        501,
+        growable: true,
+      );
+      r.kitchen.t.faults['GetVolume'] = List.filled(40, 501, growable: true);
+      await r.controller.connect(r.kitchen.id);
+      var s = r.controller.session;
+      expect(s.capabilities.volume, isFalse);
+      expect(s.members.map((m) => m.fixedVolume), [false, true]);
+      final seen = await record(r);
+      await r.controller.stepVolume(-1);
+      await r.controller.setMemberVolume(r.kitchen.id, 0.95);
+      expect(r.living.t.calls('SetGroupVolume'), isEmpty);
+      expect(r.kitchen.t.calls('SetVolume'), isEmpty);
+      r.living.t.faults.remove('GetGroupVolume');
+      r.kitchen.t.faults.remove('GetVolume');
+      await until(() {
+        s = r.controller.session;
+        return s.capabilities.volume && !s.members.last.fixedVolume;
+      });
+      expect(s.volume, 0.3);
+      expect(
+        seen.where((s) => s.capabilities.volume && s.volume != 0.3),
+        isEmpty,
+      );
+    });
+
+    test('h: a step counts from the level another app left', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      r.living.t.groupVolume = 10;
+      await r.controller.stepVolume(-1);
+      expect(r.living.t.calls('SetGroupVolume'), ['SetGroupVolume:5']);
+    });
 
     test('h: writes are read back once, after the last one settles', () async {
       final r = await make();

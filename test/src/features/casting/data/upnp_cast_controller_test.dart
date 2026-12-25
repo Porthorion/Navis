@@ -199,13 +199,30 @@ class FakeRenderer implements RendererClient {
     return ['Play', 'Seek'];
   }
 
+  /// What the renderer is really at: a write lands here, and so does its own
+  /// remote. [failReads] answers that many reads with a timeout.
+  var level = 0.4;
+  var reads = 0;
+  var failReads = 0;
+  Future<void>? readHold;
   @override
-  Future<double> volume() async => hasVolumeControl
-      ? 0.4
-      : throw const RendererException(
-          RendererErrorKind.notImplemented,
-          'GetVolume',
-        );
+  Future<double> volume() async {
+    reads++;
+    if (!hasVolumeControl) {
+      throw const RendererException(
+        RendererErrorKind.notImplemented,
+        'GetVolume',
+      );
+    }
+    if (failReads > 0) {
+      failReads--;
+      throw const RendererException(RendererErrorKind.timeout, 'GetVolume');
+    }
+    final answer = level;
+    await readHold;
+    return answer;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -224,6 +241,8 @@ class FakeTransport implements RemoteTransport {
   Object? volumeError;
   // The next volume write throws it before returning a future.
   Object? volumeSyncError;
+  // The renderer the writes land on.
+  FakeRenderer? renderer;
   @override
   Stream<RemoteTransportEvent> get events => eventsC.stream;
   @override
@@ -238,16 +257,17 @@ class FakeTransport implements RemoteTransport {
       volumeSyncError = null;
       throw sync;
     }
-    return _write();
+    return _write(volume);
   }
 
-  Future<void> _write() async {
+  Future<void> _write(double volume) async {
     await volumeHold;
     final e = volumeError;
     if (e != null) {
       volumeError = null;
       throw e;
     }
+    renderer?.level = volume;
   }
 
   @override
@@ -371,6 +391,7 @@ class Rig {
        store =
            castStore ??
            (rememberError ? _FailingStore() : FakeCastController()) {
+    transport.renderer = renderer;
     host = CastMediaServerHost(
       keepAlive: const CastSessionKeepAlive(),
       routeTo: (_, _) async => InternetAddress.loopbackIPv4,
@@ -951,6 +972,207 @@ void main() {
     await r.controller.setVolume(0.7);
     expect(r.transport.volumes, [0.9, 0.7]);
     expect(r.controller.session.volume, 0.7);
+  });
+
+  group('a volume changed or unread on the renderer', () {
+    /// A cast that is up, under a fake clock.
+    void live(
+      void Function(FakeAsync async, Rig r) body, {
+      void Function(Rig r)? before,
+    }) => fakeAsync((async) {
+      final r = Rig();
+      before?.call(r);
+      unawaited(r.connect());
+      async.elapse(const Duration(seconds: 1));
+      expect(r.controller.session.status, CastStatus.casting);
+      body(async, r);
+      r.controller.dispose();
+    });
+
+    void step(FakeAsync async, Rig r, int direction) {
+      unawaited(r.controller.stepVolume(direction));
+      async.elapse(const Duration(seconds: 2));
+    }
+
+    test('a step counts from where the remote left it, not from the level '
+        'at connect', () {
+      live((async, r) {
+        r.renderer.level = 0.1;
+        // Before any poll could see it.
+        step(async, r, -1);
+        expect(r.transport.volumes, [closeTo(0.05, 1e-9)]);
+        r.renderer.level = 0.3;
+        step(async, r, 1);
+        expect(r.transport.volumes.last, closeTo(0.35, 1e-9));
+      });
+    });
+
+    test('the session follows the remote within one poll', () {
+      live((async, r) {
+        r.renderer.level = 0.1;
+        async.elapse(const Duration(seconds: 5));
+        expect(r.controller.session.volume, 0.1);
+        expect(r.transport.volumes, isEmpty);
+      });
+    });
+
+    test('coming back to the app reads it at once', () {
+      live((async, r) {
+        r.renderer.level = 0.1;
+        r.controller.onLifecycle(AppLifecycleState.paused);
+        r.controller.onLifecycle(AppLifecycleState.resumed);
+        async.elapse(const Duration(milliseconds: 10));
+        expect(r.controller.session.volume, 0.1);
+      });
+    });
+
+    test('a step whose read fails writes nothing', () {
+      live((async, r) {
+        r.renderer
+          ..level = 0.1
+          ..failReads = 1;
+        step(async, r, -1);
+        expect(r.transport.volumes, isEmpty);
+        // One lost read does not take the control away.
+        expect(r.controller.session.capabilities.volume, isTrue);
+        step(async, r, -1);
+        expect(r.transport.volumes, [closeTo(0.05, 1e-9)]);
+      });
+    });
+
+    test('presses made during the read all count, from its answer', () {
+      live((async, r) {
+        final hold = Completer<void>();
+        r.renderer
+          ..level = 0.5
+          ..readHold = hold.future;
+        for (var i = 0; i < 3; i++) {
+          unawaited(r.controller.stepVolume(-1));
+        }
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, isEmpty);
+        hold.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.renderer.level, closeTo(0.35, 1e-9));
+        expect(r.renderer.reads, 2, reason: 'connect and one for the burst');
+      });
+    });
+
+    test('a level set during a read is not undone by it', () {
+      live((async, r) {
+        final hold = Completer<void>();
+        r.renderer
+          ..level = 0.6
+          ..readHold = hold.future;
+        async.elapse(const Duration(seconds: 4));
+        expect(r.renderer.reads, 2, reason: 'the poll is reading');
+        unawaited(r.controller.setVolume(0.2));
+        async.elapse(const Duration(milliseconds: 100));
+        hold.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.controller.session.volume, 0.2);
+        expect(r.renderer.level, 0.2);
+      });
+    });
+
+    test('a renderer still reporting the old level right after a write does '
+        'not send the next press back up', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.1));
+        async.elapse(const Duration(milliseconds: 100));
+        r.renderer.level = 0.4; // GetVolume lags
+        unawaited(r.controller.stepVolume(-1));
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, [0.1, closeTo(0.05, 1e-9)]);
+      });
+    });
+
+    test('one failed read at connect is tried again', () {
+      live(before: (r) => r.renderer.failReads = 1, (async, r) {
+        expect(r.controller.session.capabilities.volume, isTrue);
+        expect(r.controller.session.volume, 0.4);
+      });
+    });
+
+    test('an unread level is never assumed: no volume control until a poll '
+        'reads it', () {
+      final states = <(bool, double)>[];
+      live(
+        before: (r) {
+          r.renderer
+            ..level = 0.15
+            ..failReads = 1000;
+          r.controller.sessionChanges
+              .where((s) => s.status == CastStatus.casting)
+              .listen((s) => states.add((s.capabilities.volume, s.volume)));
+        },
+        (async, r) {
+          expect(r.controller.session.capabilities.volume, isFalse);
+          step(async, r, -1);
+          unawaited(r.controller.setVolume(0.95));
+          async.elapse(const Duration(seconds: 10));
+          expect(r.transport.volumes, isEmpty);
+          expect(states.where((s) => s.$1), isEmpty);
+          r.renderer.failReads = 0;
+          async.elapse(const Duration(seconds: 5));
+          expect(states.last, (true, 0.15));
+          expect(states.where((s) => s.$1 && s.$2 != 0.15), isEmpty);
+          step(async, r, -1);
+          expect(r.transport.volumes, [closeTo(0.1, 1e-9)]);
+        },
+      );
+    });
+
+    test('a step waiting for its read dies with the session', () {
+      live((async, r) {
+        final hold = Completer<void>();
+        r.renderer.readHold = hold.future;
+        unawaited(r.controller.stepVolume(1));
+        async.elapse(const Duration(milliseconds: 100));
+        unawaited(r.controller.disconnect());
+        async.elapse(const Duration(seconds: 2));
+        r.renderer
+          ..readHold = null
+          ..level = 0.1;
+        unawaited(r.connect());
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.status, CastStatus.casting);
+        hold.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, isEmpty);
+        expect(r.controller.session.volume, 0.1);
+      });
+    });
+
+    test('nothing is read after a disconnect, nor without a volume control '
+        '(or with no_volume)', () {
+      live((async, r) {
+        unawaited(r.controller.disconnect());
+        async.elapse(const Duration(seconds: 1));
+        final reads = r.renderer.reads;
+        async.elapse(const Duration(minutes: 1));
+        expect(r.renderer.reads, reads);
+      });
+      live(before: (r) => r.renderer.hasVolumeControl = false, (async, r) {
+        async.elapse(const Duration(minutes: 1));
+        expect(r.renderer.reads, 1);
+      });
+      live(
+        before: (r) => unawaited(
+          r.store.write(
+            const CastDeviceSettings(
+              deviceId: 'uuid:tv',
+              enabledFlagIds: {'no_volume'},
+            ),
+          ),
+        ),
+        (async, r) {
+          async.elapse(const Duration(minutes: 1));
+          expect(r.renderer.reads, 0);
+          expect(r.controller.session.capabilities.volume, isFalse);
+        },
+      );
+    });
   });
 
   test('a press at the end of the range writes nothing', () async {

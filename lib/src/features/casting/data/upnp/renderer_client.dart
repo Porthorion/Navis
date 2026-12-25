@@ -112,6 +112,11 @@ class RendererClient {
   final Service? _contentDirectory;
   _VolumeRange? _volumeRange;
 
+  /// The last fraction set. A coarse range snaps it (0.45 of 0..10 is 5), so
+  /// [volume] answers it while the renderer is still where it put it: small
+  /// steps down from a read level would otherwise never leave that unit.
+  double? _lastSet;
+
   /// The AVTransport `eventSubURL` resolved against `URLBase`; null unless it
   /// is an http URL on the scheme, host and port the description was fetched
   /// from (the app subscribes to it, so neither `URLBase` nor the URL may
@@ -271,20 +276,25 @@ class RendererClient {
         message: 'unparsable volume',
       );
     }
+    if (_lastSet case final last? when _toRaw(last, range) == raw) return last;
     return ((raw - range.min) / (range.max - range.min)).clamp(0.0, 1.0);
+  }
+
+  /// [fraction] mapped onto [range] and snapped to its step.
+  static int _toRaw(double fraction, _VolumeRange range) {
+    // 1.0 is the range max even when the step does not divide the range.
+    if (fraction >= 1.0) return range.max;
+    final scaled =
+        (fraction * (range.max - range.min) / range.step).round() * range.step;
+    return (range.min + scaled).clamp(range.min, range.max);
   }
 
   /// Sets [fraction] (0..1, clamped) mapped onto the renderer's range and
   /// snapped to its step.
   Future<void> setVolume(double fraction) async {
     final range = await _range();
-    final f = fraction.clamp(0.0, 1.0);
-    final scaled =
-        ((f * (range.max - range.min) / range.step).round()) * range.step;
-    // 1.0 is the range max even when the step does not divide the range.
-    final desired = f >= 1.0
-        ? range.max
-        : (range.min + scaled).clamp(range.min, range.max);
+    final f = _lastSet = fraction.clamp(0.0, 1.0);
+    final desired = _toRaw(f, range);
     await _call('SetVolume', () => _rc('SetVolume').setVolume(volume: desired));
   }
 }
