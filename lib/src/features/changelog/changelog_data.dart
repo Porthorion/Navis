@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Android Auto no longer keeps showing an old error message after music plays again, and a search that finds nothing no longer shows the current song as stopped.',
+        type: ChangelogEntryType.fix,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
         'The seek bar no longer jumps back to the time of the old song while the next one opens, and removing the last song in the queue no longer leaves its time behind.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
