@@ -4647,11 +4647,18 @@ works like the weekly playlists. `homeTrendingProvider`
   snapshots the name and ordered song ids. Before creating, it snapshots server
   playlist ids through `getPlaylists`. The shared `ServerCreateRecovery` also
   handles radio moves: after a bodyless success or uncertain transport failure,
-  it resolves exactly one new id with the expected name. Existing same-name ids
-  never count. An ambiguous result or failed lookup preserves the device copy
-  and reports failure; retries in the same actions instance retain the original
-  ids and snapshot and resolve again without another create. A definite
-  Subsonic error propagates without recovery. Recovery state is session-local;
+  it resolves exactly one new id with the expected name that also passes the
+  caller's check against what was sent: a playlist must hold only snapshot songs
+  (fewer is a partial save; none only if the snapshot had none), list every song
+  its header counts and not belong to another user; a station must have the sent
+  stream URL. Existing same-name ids never count. An ambiguous result or failed
+  lookup preserves the device copy and reports failure; retries in the same
+  actions instance retain the original ids and snapshot and resolve again. A
+  retry that finds no match creates again, since the earlier create may never
+  have reached the server (one still running after a receive timeout can then
+  leave a duplicate). A resolved playlist that `getPlaylist` reports as not
+  found is forgotten, so the next save creates it again. A definite Subsonic
+  error propagates without recovery. Recovery state is session-local;
   it does not survive replacement of the actions instance or app restart. An app
   kill after the server commits a create but before the local swap can therefore
   duplicate on retry; closing that ceiling requires persisting the pending create
@@ -9959,7 +9966,7 @@ actions' validation, and "Save on Server" appears only to admins while the
 server radio list loaded (default off): when adding it picks the destination,
 when editing a device station it moves it (`save(moveToServer: true)` snapshots
 station ids, creates the server station, resolves exactly one new matching id
-through `getInternetRadioStations`, then compares the original device name,
+(name and stream URL) through `getInternetRadioStations`, then compares the original device name,
 stream URL and homepage in the deletion transaction). Concurrent edits preserve
 the device row and show "Station changed while saving; the device copy was kept";
 otherwise the row is deleted. The shared create recovery prevents concurrent creates and resolves uncertain outcomes on

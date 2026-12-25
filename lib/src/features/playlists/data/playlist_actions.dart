@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/api/models/playlist.dart';
 import 'package:navis/src/api/server_create_recovery.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/library/data/library_sync_response_validation.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
@@ -109,14 +112,16 @@ class PlaylistActions {
         ],
       );
     });
+    final storedCounts = <String, int?>{};
     final resolved = await _createRecovery.run(
       localId,
       snapshot: snapshot,
       name: snapshot.name,
-      list: () async => [
-        for (final row in await api.getPlaylists())
-          (id: row.id, name: row.name),
-      ],
+      list: () async {
+        final rows = await api.getPlaylists();
+        storedCounts.addAll({for (final row in rows) row.id: row.songCount});
+        return [for (final row in rows) (id: row.id, name: row.name)];
+      },
       create: () async {
         final created = await api.createPlaylist(
           snapshot.name,
@@ -126,14 +131,41 @@ class PlaylistActions {
             ? null
             : created.id;
       },
+      // A playlist found by name may be someone else's: adopting it replaces
+      // the device copy. Fewer songs is a partial save.
+      verify: (id, sent) async {
+        final found = await api.getPlaylist(id);
+        final me = _ref
+            .read(serverConfigStateProvider)
+            .asData
+            ?.value
+            ?.username
+            .toLowerCase();
+        return (found.entries.isNotEmpty || sent.songIds.isEmpty) &&
+            (storedCounts[id] ?? 0) <= found.entries.length &&
+            (me == null || (found.owner?.toLowerCase() ?? me) == me) &&
+            found.entries.every((song) => sent.songIds.contains(song.id));
+      },
     );
+    Future<Playlist> readBack() async {
+      try {
+        final playlist = await api.getPlaylist(resolved.id);
+        validatePlaylistSnapshot(playlist, requestedId: resolved.id);
+        return playlist;
+      } on SubsonicNotFoundException {
+        // Deleted on the server since: the next save creates it again.
+        _keptUploads.remove(localId);
+        _createRecovery.complete(localId);
+        rethrow;
+      }
+    }
+
     var uploadedSnapshot = resolved.snapshot;
     if (_keptUploads.contains(localId)) {
       // Navidrome 0.64 replaces exactly (duplicates and order kept) but
       // ignores several removal indexes, and an empty replace is a no-op.
       if (snapshot.songIds.isEmpty) {
-        final current = await api.getPlaylist(resolved.id);
-        validatePlaylistSnapshot(current, requestedId: resolved.id);
+        final current = await readBack();
         for (var i = current.entries.length - 1; i >= 0; i--) {
           await api.updatePlaylist(id: resolved.id, songIndexesToRemove: [i]);
         }
@@ -146,8 +178,7 @@ class PlaylistActions {
       await api.updatePlaylist(id: resolved.id, name: snapshot.name);
       uploadedSnapshot = snapshot;
     }
-    final actual = await api.getPlaylist(resolved.id);
-    validatePlaylistSnapshot(actual, requestedId: resolved.id);
+    final actual = await readBack();
     final keptDevice = await dao.replaceLocalWithServer(
       localId,
       PlaylistsTableCompanion.insert(
