@@ -46,9 +46,24 @@ class SubsonicNotFoundException extends SubsonicApiException {
   const new({required super.message}) : super(code: 70);
 }
 
+/// HTTP 404 without a Subsonic "not found" in it: an endpoint the server does
+/// not have, or a proxy whose server is away. It says nothing about the item.
+class SubsonicEndpointNotFoundException extends SubsonicNotFoundException {
+  const new()
+    : super(
+        message: 'Requested Subsonic endpoint was not found on this server.',
+      );
+}
+
 /// Catch-all Subsonic API error.
 class SubsonicGenericException extends SubsonicApiException {
   const new({required super.message, super.code, super.retryAt});
+}
+
+/// The server, or a proxy in front of it, refused a request because of its
+/// length. Nothing was applied.
+class SubsonicRequestTooLongException extends SubsonicException {
+  const new() : super('The request is too long for this server.');
 }
 
 /// Transport-layer connectivity failure (DNS, timeout, etc.).

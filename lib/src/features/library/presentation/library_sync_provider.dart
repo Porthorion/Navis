@@ -359,6 +359,9 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   final _configGate = DeferredListenerGate();
   bool _startupSyncSuppressed = false;
 
+  /// An automatic pass stood down for a cache renewal; it runs afterwards.
+  bool _heldForCacheRenewal = false;
+
   /// A keep-data sign-in asked for one immediate Check for updates. Memory
   /// only: an app restart never sets it and so keeps the saved deadline.
   bool _catchUpAfterSignIn = false;
@@ -1374,6 +1377,12 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       _catchUpAfterSignIn = false;
       return;
     }
+    if (await _holdForCacheRenewal() ||
+        !ref.mounted ||
+        _startupSyncSuppressed ||
+        epoch != _startupSyncEpoch) {
+      return;
+    }
 
     final reachability = ref.read(serverReachabilityControllerProvider);
     if (reachability.status == ServerReachabilityStatus.offline) {
@@ -1527,6 +1536,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (!ref.mounted || _startupSyncSuppressed || await _setupPending()) {
       return state;
     }
+    if (await _holdForCacheRenewal() ||
+        !ref.mounted ||
+        _startupSyncSuppressed) {
+      return state;
+    }
     // A pending sign-in catch-up is the next sync; an automatic run started
     // now would make it queue behind that run.
     if (_catchUpAfterSignIn) {
@@ -1592,6 +1606,32 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           item.kind != LibrarySyncPlanKind.fullRepair.name &&
           item.priority >= 60,
     );
+  }
+
+  /// A required cache renewal replaces the whole library, so no automatic sync
+  /// runs on the old one, also while the app is open without a server. Waits for
+  /// the decision, which itself waits for any sync started meanwhile. Reads at
+  /// call time only: that decision reads this controller, so listening to it
+  /// would be a circular dependency.
+  Future<bool> _holdForCacheRenewal() async {
+    if (ref.read(cacheSystemUpgradeRequiredProvider) == null) {
+      try {
+        await ref.read(cacheSystemUpgradeNeededProvider.future);
+      } on Object {
+        // The provider below turns a failed check into a required renewal.
+      }
+      if (!ref.mounted) return true;
+    }
+    return _heldForCacheRenewal =
+        ref.read(cacheSystemUpgradeRequiredProvider) == true;
+  }
+
+  /// Runs the automatic pass that stood down for a cache renewal, now done.
+  void resumeAfterCacheRenewal() {
+    if (!_heldForCacheRenewal) return;
+    _heldForCacheRenewal = false;
+    _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
+    _scheduleStartupSync();
   }
 
   Future<bool> _setupPending() async {

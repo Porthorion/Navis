@@ -43,7 +43,7 @@ make_release() { # DIR BUILD: signed dev manifest + a Navis Dev bundle tarball u
   tar -czf "${dir}/releases/${tag}/${name}" -C "${b}" .
   jq -cn --arg tag "${tag}" --argjson build "${build}" --arg name "${name}" \
     --arg sha "$(sha256sum "${dir}/releases/${tag}/${name}" | cut -d' ' -f1)" --argjson size "$(stat -c %s "${dir}/releases/${tag}/${name}")" \
-    '{schema:1,channel:"dev",version:"1.5.0",tag:$tag,build:$build,assets:{linuxPortable:{url:("https://downloads.porthorion.com/navis/releases/"+$tag+"/"+$name),sha256:$sha,size:$size}}}' > "${tmp}/payload"
+    '{schema:1,channel:"dev",version:"1.5.0",tag:$tag,build:$build,assets:{linuxBundle:{url:("https://downloads.porthorion.com/navis/releases/"+$tag+"/"+$name),sha256:$sha,size:$size}}}' > "${tmp}/payload"
   openssl pkeyutl -sign -inkey "${tmp}/key.pem" -rawin -in "${tmp}/payload" -out "${tmp}/sig"
   jq -cn --arg p "$(base64 -w0 "${tmp}/payload")" --arg s "$(base64 -w0 "${tmp}/sig")" '{payload:$p,signature:$s}' > "${dir}/channels/dev/manifest.json"
   cp "${dir}/releases/${tag}/${name}" "${tmp}/${name}"
@@ -113,7 +113,7 @@ FX="${tmp}/fx-bad" refused "${install_sh}"
 printf 'swapped bundle' > "${tmp}/alt.tar.gz"
 FX_ALT_TAR="${tmp}/alt.tar.gz" refused "${install_sh}"
 rg -Fq 'SHA-256 differs' "${tmp}/out.log" || fail 'the installer did not check the sha of its own download'
-mkdir -p "${tmp}/fx-none/channels/dev"; jq '.payload |= (@base64d | fromjson | del(.assets.linuxPortable) | tojson | @base64)' "${tmp}/fx/channels/dev/manifest.json" > "${tmp}/fx-none/channels/dev/manifest.json"
+mkdir -p "${tmp}/fx-none/channels/dev"; jq '.payload |= (@base64d | fromjson | del(.assets.linuxBundle) | tojson | @base64)' "${tmp}/fx/channels/dev/manifest.json" > "${tmp}/fx-none/channels/dev/manifest.json"
 FX="${tmp}/fx-none" refused "${install_sh}"
 [[ "$(all_files)" == "${snap}" ]] || fail 'a refused install wrote files'
 # A bundle without the Navis Dev marker (the stable one) is refused.

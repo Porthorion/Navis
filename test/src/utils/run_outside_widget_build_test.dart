@@ -12,6 +12,7 @@ import 'package:navis/src/features/library/presentation/library_sync_provider.da
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/run_outside_widget_build.dart';
 
+import '../../helpers/library_sync_fakes.dart';
 import '../../helpers/stub_library_sync_engine.dart';
 import '../../helpers/test_database.dart';
 
@@ -69,6 +70,7 @@ void main() {
             pingCalls++;
             return '1.16.1';
           }),
+          noCacheRenewal,
           librarySyncEngineProvider.overrideWithValue(engine),
         ],
       );

@@ -36,6 +36,14 @@ void main() {
     };
   }
 
+  test('formPost capability parses with and without the extension', () {
+    const json = '{"extensions":[{"name":"formPost","versions":["1"]}]}';
+    expect(ServerCapabilities.supportsFormPostIn(json), isTrue);
+    for (final other in <String?>[null, '', 'not json', '{"extensions":[]}']) {
+      expect(ServerCapabilities.supportsFormPostIn(other), isFalse);
+    }
+  });
+
   group('sonicSimilarity', () {
     const sonicJson =
         '{"extensions":[{"name":"sonicSimilarity","versions":["1"]}]}';
@@ -598,6 +606,33 @@ void main() {
 
       final version = await client.ping();
       expect(version, '1.16.1');
+    });
+
+    test('serverFingerprint reports what the server says it is now', () async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.com'));
+      final client = createClient(dio: dio);
+      var envelope = <String, dynamic>{
+        'status': 'ok',
+        'type': 'navidrome',
+        'serverVersion': '0.65.0 (abc)',
+      };
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) => handler.resolve(
+            Response<dynamic>(
+              requestOptions: options,
+              statusCode: 200,
+              data: <String, dynamic>{'subsonic-response': envelope},
+            ),
+          ),
+        ),
+      );
+
+      final named = await client.serverFingerprint();
+      expect((named.type, named.serverVersion), ('navidrome', '0.65.0 (abc)'));
+      envelope = {'status': 'ok'};
+      final bare = await client.serverFingerprint();
+      expect((bare.type, bare.serverVersion), (null, null));
     });
 
     test('parses OpenSubsonic extensions', () async {

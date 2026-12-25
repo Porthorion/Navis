@@ -954,6 +954,15 @@ final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
               ?.value
               ?.capabilitiesJson,
         ),
+    readSupportsFormPost: () =>
+        ref.mounted &&
+        ServerCapabilities.supportsFormPostIn(
+          ref.container
+              .read(serverConfigProvider)
+              .asData
+              ?.value
+              ?.capabilitiesJson,
+        ),
   );
   // A network-quality rebuild must let responses already owned by this client
   // finish. Session teardown explicitly force-closes the active client before
@@ -1360,7 +1369,6 @@ final listenBrainzFeedbackServiceProvider =
             database.appSettingsDao.updateListenBrainzScrobblingState(
               enabled: false,
               tokenValid: false,
-              clearUserName: true,
             ),
           );
         },

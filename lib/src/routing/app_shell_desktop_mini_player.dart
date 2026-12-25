@@ -257,7 +257,7 @@ class _DesktopMiniPlayerTightPlaybackState
     super.didUpdateWidget(oldWidget);
     if (widget.playback.currentSongId != oldWidget.playback.currentSongId ||
         widget.playback.currentIndex != oldWidget.playback.currentIndex) {
-      _seekDrag.cancel();
+      _seekDrag.drop();
       _dragSeekValue = null;
     }
   }
@@ -559,8 +559,10 @@ class _DesktopMiniPlayerTightPlaybackState
                                             .toDouble()
                                       : 0.0,
                                   max: canSeek ? durationMs.toDouble() : 1,
+                                  onChangeStart: (_) => _seekDrag.start(),
                                   onChanged: canSeek && castSeekOk
                                       ? (value) {
+                                          if (_seekDrag.dropped) return;
                                           _seekDrag.changed(value);
                                           setState(
                                             () => _dragSeekValue = value,
@@ -569,6 +571,7 @@ class _DesktopMiniPlayerTightPlaybackState
                                       : null,
                                   onChangeEnd: canSeek && castSeekOk
                                       ? (value) {
+                                          if (_seekDrag.dropped) return;
                                           _seekDrag.finish();
                                           setState(() => _dragSeekValue = null);
                                           unawaited(

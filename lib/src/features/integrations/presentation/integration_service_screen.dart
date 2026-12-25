@@ -505,6 +505,7 @@ class _IntegrationServiceScreenState
         await repository.updateListenBrainzConnection(
           tokenValid: false,
           scrobblingEnabled: false,
+          keepUserName: true,
         );
         if (!mounted) return;
         setState(
@@ -514,6 +515,7 @@ class _IntegrationServiceScreenState
       }
       final wasConnected =
           (await repository.getSettings()).listenBrainzTokenValid;
+      await repository.dropListenBrainzQueuesUnlessFor(details.userName);
       await store.saveListenBrainzToken(token);
       await repository.updateListenBrainzConnection(
         tokenValid: true,
@@ -541,6 +543,7 @@ class _IntegrationServiceScreenState
     final repository = ref.read(settingsRepositoryProvider);
     try {
       await store.clearListenBrainzToken();
+      await repository.dropListenBrainzQueuesUnlessFor(null);
       await repository.updateListenBrainzConnection(
         tokenValid: false,
         scrobblingEnabled: false,

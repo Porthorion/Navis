@@ -598,6 +598,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The native index before the edit that set [_reorderMetadataAnchor].
   int? _reorderStaleIndex;
 
+  /// Runs while a pinned edit may still report rows it only passes: media_kit
+  /// moves the index one song at a time, during a removal and after an insert.
+  Timer? _reorderStepsTimer;
+
   _SeekPreview? _seekPreview;
   Timer? _seekPreviewExpiry;
 
@@ -804,6 +808,24 @@ class NavisAudioHandler extends BaseAudioHandler
   String? _activeScrobbleSessionKey;
   bool _sentNowPlayingScrobble = false;
   bool _sentSubmissionScrobble = false;
+
+  /// Set while the current listen is a repeat of a submitted one (a loop, a
+  /// restart, a seek to the start): the sum of its seek jumps, so that only
+  /// time really heard makes it count again.
+  Duration? _scrobbleReplaySkipped;
+
+  /// When the player last stamped its position during the current listen.
+  DateTime? _scrobbleClock;
+
+  /// Set while a new listen still runs on the previous song's stamp: an
+  /// iPhone names the next song first and corrects its position within a
+  /// second. The deadline is there because other players may never re-stamp.
+  DateTime? _scrobbleClockStaleUntil;
+
+  /// Where the last run left its song. Past the threshold, that listen was
+  /// submitted before the restart. Forgotten once used, or once another listen
+  /// starts.
+  ({String songId, Duration position})? _restoredListen;
 
   // ── Cross-fade state ──────────────────────────────────────────────────────
   /// The user's cross-fade setting; [_crossfadeEnabled] is what the active
@@ -1771,6 +1793,7 @@ class NavisAudioHandler extends BaseAudioHandler
     PlayQueueTableData? queueState;
     var entries = const <({SongsTableData song, int? originalOrder})>[];
     List<SongsTableData> queuedSongs;
+    final Set<String> gone;
     int startIndex;
     Duration restorePosition;
     if (listed) {
@@ -1779,6 +1802,9 @@ class NavisAudioHandler extends BaseAudioHandler
       final List<SongsTableData?> rows;
       try {
         rows = await _rowsForDeferredEntries(_logicalQueueEntries());
+        // Songs that left the library leave the queue.
+        queuedSongs = rows.nonNulls.toList();
+        gone = await _goneSongIds(queuedSongs, repair: prepareSources);
       } on Object catch (error, stackTrace) {
         token?.checkCancelled();
         if (_standDownForDamage(error)) return;
@@ -1788,14 +1814,13 @@ class NavisAudioHandler extends BaseAudioHandler
         _queueRestoreOutcome = 'failed';
         return;
       }
-      // Songs that left the library leave the queue.
-      queuedSongs = rows.nonNulls.toList();
       startIndex = rows.take(row).nonNulls.length;
       if (rows.elementAtOrNull(row) == null) restorePosition = Duration.zero;
     } else {
       queueState = await _playQueueDao.getQueueState();
       entries = await _playQueueDao.getQueueEntries();
       queuedSongs = [for (final entry in entries) entry.song];
+      gone = await _goneSongIds(queuedSongs, repair: prepareSources);
       startIndex = queueState?.currentIndex ?? 0;
       restorePosition = Duration(
         milliseconds: math.max(0, queueState?.positionMs ?? 0),
@@ -1852,9 +1877,25 @@ class NavisAudioHandler extends BaseAudioHandler
           schema.RepeatMode.off => LoopMode.off,
         };
       }
-    } else if (queuedSongs.length != _listedQueueIds.length) {
+    }
+    // One song that can never play again must not cost the rest of the queue.
+    // The next save writes the shorter list with its index ([_savedQueueIds] is
+    // the longer one).
+    if (gone.isNotEmpty) {
+      AppLogger.warning(
+        'Queue restore skips ${gone.length} songs that left the server.',
+      );
+      final saved = queuedSongs[startIndex].id;
+      (queuedSongs, startIndex) = _withoutSongs(queuedSongs, gone, startIndex);
+      if (queuedSongs[startIndex].id != saved) restorePosition = Duration.zero;
+    }
+    if (listed && queuedSongs.length != _listedQueueIds.length) {
       _scheduleQueueItemsPersistence(context: 'songs left the library');
     }
+    _restoredListen = (
+      songId: queuedSongs[startIndex].id,
+      position: restorePosition,
+    );
 
     if (!prepareSources) {
       token?.checkCancelled();
@@ -2018,6 +2059,40 @@ class NavisAudioHandler extends BaseAudioHandler
         }
       }),
     );
+  }
+
+  /// The ids of [songs] the server no longer has and no download can play.
+  /// [repair] also opens the downloads and drops the ones whose file is gone,
+  /// as playing them would; startup only lists, and must not judge files on a
+  /// drive that is not mounted yet.
+  Future<Set<String>> _goneSongIds(
+    List<SongsTableData> songs, {
+    required bool repair,
+  }) async {
+    final hidden = {
+      for (final song in songs)
+        if (song.serverDeletedAt != null) song.id: song,
+    };
+    if (hidden.isEmpty) return const {};
+    // Paths an iOS launch could not move look missing: those files are there.
+    final judgeFiles =
+        repair &&
+        !await _playQueueDao.attachedDatabase.hasUnverifiedContainerPaths();
+    final downloaded = await _rollingCacheManager.getPermanentlyCachedSongIds();
+    final gone = <String>{};
+    for (final MapEntry(key: id, value: song) in hidden.entries) {
+      if (downloaded.contains(id)) {
+        if (!judgeFiles) continue;
+        try {
+          await _sourceResolver.resolveForSong(song);
+          continue;
+        } on PlaybackSourceUnavailableException {
+          // Its file is gone too.
+        }
+      }
+      gone.add(id);
+    }
+    return gone;
   }
 
   bool get _restoreLoadFailed =>
@@ -2534,9 +2609,14 @@ class NavisAudioHandler extends BaseAudioHandler
           if (offsets[i] == null) skipped.add(entries[i].id);
         }
         if (prepared.isEmpty) continue;
+        final at = math.min(index, _queueItems.length);
+        _anchorPlayingRow(
+          (row) => at <= row ? row + prepared.length : row,
+          steps: true,
+        );
         final inserted = await _applyMaterialisedInsert(
           prepared,
-          at: math.min(index, _queueItems.length),
+          at: at,
           operation: 'insert queue run',
         );
         skipped.addAll(
@@ -3311,7 +3391,7 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void> click([MediaButton button = MediaButton.media]) async {
     switch (button) {
       case MediaButton.media:
-        // Android maps media-key Pause to a toggle even during focus loss.
+        // A headset button or play/pause key toggles, also during focus loss.
         // A pending focus retry is a Play the user can cancel.
         if (_visiblePlaying ||
             _interruptedTransportGeneration == _transportGeneration ||
@@ -3538,6 +3618,9 @@ class NavisAudioHandler extends BaseAudioHandler
       } finally {
         if (request.outcome != 'completed') request.previewRequest?.cancel();
         request.previewRequest = null;
+        if (_scrobbleReplaySkipped case final skipped?) {
+          _scrobbleReplaySkipped = skipped + _player.position - beforePosition;
+        }
         _anomalies.event('seekDone', {'outcome': request.outcome});
         _recordSeekDiagnosticsEvent(<String, Object?>{
           'at': DateTime.now().toUtc().toIso8601String(),
@@ -4542,6 +4625,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _disposeRemotePrefetch();
     _positionPersistTimer?.cancel();
     _transportPersistTimer?.cancel();
+    _reorderStepsTimer?.cancel();
     _cancelCachedExtentTimer();
     _radioStation = null;
     _radioMetadataService.dispose();

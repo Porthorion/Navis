@@ -125,6 +125,35 @@ resolved track metadata so ListenBrainz events can flush after reconnect even
 if the library row changes. A rejected ListenBrainz token disables it until the
 user validates a new one.
 
+Unsent plays, likes and ratings do not expire with age; only now-playing updates
+do (2 hours). One exception: a play that the service itself keeps refusing (a
+deleted song, no permission, HTTP 400) is dropped after 48 refusals once it is
+7 days old. Unreachable servers, rejected passwords or tokens, rate limits and
+5xx answers never count, and a music server's refusal counts only while it also
+answers a ping (a proxy answers 404 for a stopped server). An unreachable service
+or a rejected password is tried once per pass, and each provider has its own
+batch, so neither holds back the other.
+
+Turning server scrobbling off deletes the server plays still waiting. A rejected
+ListenBrainz token keeps the waiting listens and likes and the account name;
+they are sent once a token of the same account is validated. They are deleted
+when a token of another (or unknown) account is stored, on disconnect, at
+sign-out, and, listens only, when the ListenBrainz scrobbling switch is turned
+off. Switching the service or all online services off keeps them.
+
+A listen is submitted once the position passes half of the song or four
+minutes. The player checks this on position ticks, because mobile players send
+no event between a buffered song's start and the next song. A loop, a restart or
+a seek to the start opens a new listen, which counts again only after that much
+has really been heard. A song restored past its threshold is not sent again.
+The saved position is the only record of that: a submitted song sought back
+below half before a restart is sent again, and a song left past half without
+being submitted (sought there while paused) is not sent after it.
+
+iOS announces the next song with the previous song's position and corrects it a
+moment later, so a new listen ignores the position until the player stamps it
+again (at most three seconds).
+
 Scrobble delivery timing: queued submissions go out while the app runs, and on
 Android also from the background sync worker after a successful sync when the
 app engine is not running (never now-playing rows). Android only; iOS is

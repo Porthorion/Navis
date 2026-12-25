@@ -235,10 +235,10 @@ void main() {
         (await database.select(database.cachedTracksTable).get()).length,
         1,
       );
-      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+      expect(await database.starSyncDao.getPendingActions(), hasLength(1));
       expect(await database.playQueueDao.watchQueueItems().first, isEmpty);
       expect(await database.select(database.downloadQueueTable).get(), isEmpty);
-      expect(await database.scrobbleDao.countEntries(), 0);
+      expect(await database.scrobbleDao.countEntries(), 1);
       expect(
         await database.listenBrainzFeedbackDao.getDueFeedback(
           now: DateTime.now().add(const Duration(days: 1)),
@@ -566,7 +566,7 @@ void main() {
           expect(playbackCalls, 1);
           expect(await database.serverDao.getActiveServer(), isNull);
           expect(credentials.password, isNull);
-          expect(await database.starSyncDao.getPendingActions(), isEmpty);
+          expect(await database.playQueueDao.watchQueueItems().first, isEmpty);
           expect(
             messages(Level.warning),
             contains(
@@ -1035,7 +1035,10 @@ void main() {
               expect(credentials.password, isNull);
               expect(await database.serverDao.getActiveServer(), isNull);
               expect(resetPlayback, 1);
-              expect(await database.starSyncDao.getPendingActions(), isEmpty);
+              expect(
+                await database.starSyncDao.getPendingActions(),
+                hasLength(wipe ? 0 : 1),
+              );
             },
             skip: !sqliteAvailable,
           );
@@ -1205,6 +1208,76 @@ void main() {
         expect(keeps, keepsBefore + 1);
       }, skip: !sqliteAvailable);
     });
+
+    test(
+      'keep-data sign-out keeps unsent likes, ratings and plays for the same '
+      'account',
+      () async {
+        await _seedAuthenticatedData(database, repository, '${tmpDir.path}/a');
+        await database.starSyncDao.setRating(
+          itemId: 'song-1',
+          itemType: 'song',
+          rating: 4,
+        );
+        final now = DateTime.now();
+        await database.scrobbleDao.enqueue(
+          songId: 'song-1',
+          provider: 'listenbrainz',
+          submission: true,
+          sessionKey: 'lb',
+          createdAt: now,
+          nextAttemptAt: now,
+          expiresAt: now.add(const Duration(days: 1)),
+        );
+        // Error 40 had put the like off for a day.
+        final like = (await database.starSyncDao.getPendingActions()).first;
+        await database.starSyncDao.recordFailure(
+          like,
+          errorType: 'authentication',
+          retryAt: now.add(const Duration(days: 1)),
+        );
+
+        await service.signOut(wipeLocalData: false);
+        await repository.save(
+          const ServerConfigModel(
+            url: 'https://example.com',
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+        );
+
+        final pending = await database.starSyncDao.getPendingActions();
+        expect(pending.map((row) => row.operation), ['star', 'rating']);
+        expect(pending.map((row) => row.notBefore), everyElement(isNull));
+        final plays = await database.select(database.scrobbleQueueTable).get();
+        expect(plays.map((row) => row.provider), ['subsonic']);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('unsent actions never survive into another account', () async {
+      await _seedAuthenticatedData(database, repository, '${tmpDir.path}/a');
+      await service.signOut(wipeLocalData: false);
+      // Another account cannot take over the kept data and its queues.
+      await expectLater(
+        repository.save(
+          const ServerConfigModel(
+            url: 'https://example.com',
+            username: 'bob',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+        ),
+        throwsA(isA<RetainedServerMismatchException>()),
+      );
+      expect(await database.starSyncDao.getPendingActions(), hasLength(1));
+      // The only way in is the data reset, which empties them.
+      await ServerDataResetService(database: database).reset();
+
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+      expect(await database.scrobbleDao.countEntries(), 0);
+    }, skip: !sqliteAvailable);
   });
 }
 

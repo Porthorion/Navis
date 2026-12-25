@@ -321,6 +321,8 @@ void main() {
           snActivePlayback.copyWith(currentIndex: 1),
           snActivePlayback.copyWith(currentSongId: 'song-2', currentIndex: 1),
         ]) {
+          // A new drag each time: the last song change dropped the one before.
+          tester.widget<Slider>(slider).onChangeStart!(80000);
           tester.widget<Slider>(slider).onChanged!(80000);
           await tester.pump(const Duration(milliseconds: 250));
           final before = handler.previewCancels;
@@ -329,6 +331,7 @@ void main() {
           expect(handler.previewCancels, greaterThan(before));
         }
         final beforeKeyboard = handler.previews.length;
+        tester.widget<Slider>(slider).onChangeStart!(90000);
         tester.widget<Slider>(slider).onChanged!(90000);
         tester.widget<Slider>(slider).onChangeEnd!(90000);
         await tester.pump(const Duration(milliseconds: 300));

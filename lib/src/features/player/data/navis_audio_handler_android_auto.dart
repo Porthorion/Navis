@@ -200,7 +200,10 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         final songs = await _playlistDao
             .watchPlaylistSongs(parsed.entityId!)
             .first;
-        return await _loadAutoRows(songs, autoPlay: autoPlay);
+        // A song that left the server must not stop the whole playlist.
+        final gone = await _goneSongIds(songs, repair: false);
+        final (left, _) = _withoutSongs(songs, gone, 0);
+        return await _loadAutoRows(left, autoPlay: autoPlay);
       case AutoMediaIdType.artist:
         final albums = await _libraryDao
             .watchAlbumsByArtist(parsed.entityId!)
@@ -394,8 +397,12 @@ extension _NavisAndroidAuto on NavisAudioHandler {
 
   void _broadcastAndroidAutoPlaybackError(String message) {
     AppLogger.warning('Android Auto playback request failed: $message');
+    final current = playbackState.value;
     playbackState.add(
-      navisAndroidAutoPlaybackErrorState(playbackState.value, message),
+      // Music still playing stays playing: the request failed, not playback.
+      _visiblePlaying
+          ? current.copyWith(errorCode: 1, errorMessage: message)
+          : navisAndroidAutoPlaybackErrorState(current, message),
     );
   }
 

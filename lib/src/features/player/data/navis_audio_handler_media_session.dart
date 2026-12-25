@@ -107,10 +107,11 @@ extension _NavisMediaSession on NavisAudioHandler {
 
     // Update every occurrence of this song in the queue so that future
     // currentIndexStream events deliver the art-cached version.
+    final published = _currentMediaItem;
     for (var i = 0; i < _queueItems.length; i++) {
       if (_queueItems[i].id == trigger.id &&
           _needsArtFile(_queueItems[i], staleFile)) {
-        _queueItems.replaceAt(i, withArtCache(_queueItems[i]));
+        _replaceQueueItem(i, withArtCache(_queueItems[i]));
       }
     }
 
@@ -118,7 +119,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     final current = _currentMediaItem;
     if (current == null || current.id != trigger.id) return;
     // Guard: skip if a concurrent call already injected artCacheFile.
-    if (!_needsArtFile(current, staleFile)) return;
+    if (published == null || !_needsArtFile(published, staleFile)) return;
 
     // Re-emit the current item with artCacheFile in extras.
     // audio_service's HTTP-path listener will call
@@ -126,7 +127,9 @@ extension _NavisMediaSession on NavisAudioHandler {
     // extras map — Java's AudioService.setMetadata reads artCacheFile from
     // there, decodes the bitmap, and populates METADATA_KEY_ALBUM_ART so
     // that AAOS displays the art on the now-playing screen.
-    final updated = withArtCache(current);
+    final updated = identical(current, published)
+        ? withArtCache(current)
+        : current;
     _currentMediaItem = updated;
     mediaItem.add(updated);
   }
@@ -177,7 +180,11 @@ extension _NavisMediaSession on NavisAudioHandler {
               _focusDeniedGeneration == _transportGeneration) &&
           !_player.playing;
       _interruptedTransportGeneration = null;
-      if (shouldResume) {
+      // iOS ends with `unknown` when it must not resume (Android never does).
+      // Pause, so that neither a focus retry nor a recovery starts it later.
+      if (shouldResume && event.type == AudioInterruptionType.unknown) {
+        unawaited(pause());
+      } else if (shouldResume) {
         // An earlier denial's budget does not cover this resume.
         _focusDeniedSince = null;
         _focusRetries = 0;
@@ -539,6 +546,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           }
           _captureTranscodeEndOccurrence();
           _observePlaybackAdvance();
+          _observeScrobblePosition();
           _observeAnomalyPosition(position);
           // Paused edits may wait longer than the controller's bounded refresh
           // window. Observe their first processed block when playback resumes.
@@ -1472,6 +1480,9 @@ extension _NavisMediaSession on NavisAudioHandler {
       shuffleMode: _shownShuffle
           ? AudioServiceShuffleMode.all
           : AudioServiceShuffleMode.none,
+      // An Android Auto error lasts only until the next playback state.
+      errorCode: null,
+      errorMessage: null,
     );
     playbackState.add(state);
   }
@@ -1494,6 +1505,30 @@ extension _NavisMediaSession on NavisAudioHandler {
     };
   }
 
+  /// Runs the scrobble check from the position stream: once a song is
+  /// buffered, mobile players send no event until the next song has begun.
+  /// Only for the open session, and only when the position changes it.
+  void _observeScrobblePosition() {
+    if (_activeScrobbleSongId == null || !_player.playing) return;
+    final duration = _effectivePlaybackDuration(_activeScrobbleItem);
+    final position = _seekSettlementPosition;
+    final due = atScrobbleStart(duration: duration, position: position)
+        ? _sentSubmissionScrobble ||
+              _restoredListen != null ||
+              (_scrobbleReplaySkipped ?? Duration.zero) != Duration.zero
+        : !_sentSubmissionScrobble &&
+              reachedScrobbleThreshold(duration: duration, position: position);
+    if (!due) return;
+    final resolved = _resolveCurrentQueueMetadata();
+    if (resolved.mediaItem?.id != _activeScrobbleSongId ||
+        (!identical(resolved.mediaItem, _activeScrobbleItem) &&
+            _logicalIndexOf(resolved.currentIndex) != _activeScrobbleIndex) ||
+        (!_queueLane.isIdle && !_sequenceMatchesQueue(_player))) {
+      return;
+    }
+    _handleScrobbleSignals();
+  }
+
   void _handleScrobbleSignals() {
     // Suppress scrobbling during radio playback.
     if (_radioStation != null || _prematureTranscodeDeparture != null) {
@@ -1508,14 +1543,67 @@ extension _NavisMediaSession on NavisAudioHandler {
     if (_isLoading &&
         (_player.processingState == ProcessingState.idle ||
             nativeSource == null ||
-            navisNativeSourceSongId(nativeSource) != currentItem?.id)) {
+            navisNativeSourceSongId(nativeSource) != currentItem?.id ||
+            // The playing song was tapped in another list: until that play is
+            // in the player, its position is the old play's.
+            !_savingSelection &&
+                _sourceAppliesInFlight == 0 &&
+                !_loadingSourceInPlayer)) {
       return;
     }
     _updateScrobbleSession(currentItem, currentIndex: resolved.currentIndex);
+    if (_activeScrobbleSongId != currentItem?.id) return; // not begun yet
 
     if (!_player.playing) {
       return;
     }
+
+    final duration = _effectivePlaybackDuration(currentItem);
+    // Not the interpolated clock, which runs on when a desktop backend hangs.
+    final position = _seekSettlementPosition;
+    // Without a duration only the end of the song tells that it was heard.
+    final endedUnmeasured =
+        duration == Duration.zero &&
+        _player.processingState == ProcessingState.completed;
+    // An outgoing deck that advanced mid-fade reports the next song's position.
+    // One song on Repeat All fades into its own index, which is no advance.
+    final positionIsNextSongs =
+        _outgoingAdvancedMidFade &&
+        _crossfadeOutgoing?.from.currentIndex != _crossfadeTargetIndex;
+    final clockIsStale =
+        _scrobbleClockStaleUntil?.isAfter(DateTime.now()) ?? false;
+    // While a source loads, the player still reports the old song's position.
+    final positionIsHeard =
+        _sourceAppliesInFlight == 0 &&
+        _player.processingState != ProcessingState.idle &&
+        _player.processingState != ProcessingState.loading &&
+        !positionIsNextSongs &&
+        !clockIsStale &&
+        !_warmMuted;
+    if (positionIsHeard &&
+        !endedUnmeasured &&
+        atScrobbleStart(duration: duration, position: position)) {
+      _restoredListen = null;
+      // A submitted song back at its start is a new listen: a loop, Previous,
+      // a seek to the start, or Play after the end. Judged by position, since
+      // a reload can also report an advance. A fade opens its own.
+      if ((_sentSubmissionScrobble || _scrobbleReplaySkipped != null) &&
+          !_isCrossfading &&
+          _pendingSeek == null &&
+          !_remotePlaybackRecoveryInProgress) {
+        if (_sentSubmissionScrobble) {
+          _updateScrobbleSession(null);
+          _updateScrobbleSession(
+            currentItem,
+            currentIndex: resolved.currentIndex,
+          );
+        }
+        _scrobbleReplaySkipped = Duration.zero;
+      }
+    }
+
+    // A song the renderer cannot play is skipped: it was never heard.
+    if (_player case RemoteNavisPlayer(currentStarted: false)) return;
 
     final songId = _activeScrobbleSongId;
     final sessionKey = _activeScrobbleSessionKey;
@@ -1539,21 +1627,38 @@ extension _NavisMediaSession on NavisAudioHandler {
       unawaited(_recordPlayHistory(songId));
     }
 
-    if (_sentSubmissionScrobble) {
+    if (_sentSubmissionScrobble || !positionIsHeard) {
       return;
     }
 
-    final duration = _effectivePlaybackDuration(currentItem);
-    final position = _player.position;
+    final skipped = _scrobbleReplaySkipped;
     final thresholdReached =
-        _player.processingState == ProcessingState.completed ||
-        reachedScrobbleThreshold(duration: duration, position: position);
+        endedUnmeasured && position >= const Duration(seconds: 1) ||
+        reachedScrobbleThreshold(duration: duration, position: position) &&
+            (skipped == null ||
+                _pendingSeek == null &&
+                    reachedScrobbleThreshold(
+                      duration: duration,
+                      position: position - skipped,
+                    ));
 
     if (!thresholdReached) {
       return;
     }
 
     _sentSubmissionScrobble = true;
+    final restored = _restoredListen;
+    if (restored != null &&
+        restored.songId == songId &&
+        reachedScrobbleThreshold(
+          duration: duration,
+          position: restored.position,
+        )) {
+      _restoredListen = null;
+      return;
+    }
+    // The saved position is what tells a restart that this listen was sent.
+    _scheduleTransportPersistence(context: 'scrobble');
     unawaited(
       _scrobbleService.enqueueSubmission(
         songId: songId,
@@ -1584,6 +1689,28 @@ extension _NavisMediaSession on NavisAudioHandler {
     }
   }
 
+  /// Swaps a queue entry for an updated copy of itself. The open listen
+  /// follows it, so a later index shift cannot pass for another song.
+  void _replaceQueueItem(int index, MediaItem item) {
+    if (identical(_queueItems[index], _activeScrobbleItem)) {
+      _activeScrobbleItem = item;
+      _activeScrobbleSongId = item.id;
+    }
+    // One object for both: which of them names the current song changes when a
+    // load ends.
+    if (identical(_queueItems[index], _currentMediaItem)) {
+      _currentMediaItem = item;
+    }
+    final anchor = _reorderMetadataAnchor;
+    if (anchor != null && identical(_queueItems[index], anchor.mediaItem)) {
+      _reorderMetadataAnchor = NavisQueueReplacementMetadataAnchor(
+        expectedIndex: anchor.expectedIndex,
+        mediaItem: item,
+      );
+    }
+    _queueItems.replaceAt(index, item);
+  }
+
   void _updateScrobbleSession(MediaItem? currentItem, {int? currentIndex}) {
     // Logical: a reload that starts with the current song alone keeps it.
     final logicalIndex = _logicalIndexOf(currentIndex);
@@ -1597,6 +1724,15 @@ extension _NavisMediaSession on NavisAudioHandler {
       return;
     }
     final songId = currentItem?.id;
+    // A song the renderer has not started may be skipped, and the cast handed
+    // back to the song before it: that listen stays open until one starts.
+    if (songId != null &&
+        _activeScrobbleSongId != null &&
+        songId != _activeScrobbleSongId) {
+      if (_player case RemoteNavisPlayer(currentStarted: false)) return;
+    }
+    final clock = _player.playbackEvent.updateTime;
+    final sameClock = !clock.isAfter(_scrobbleClock ?? DateTime(0));
     // The same play continues when only the queue around it changed (songs
     // inserted, released or moved before it shift its index; the queue entry
     // is the same object) or when its metadata was refreshed in place (for
@@ -1609,9 +1745,18 @@ extension _NavisMediaSession on NavisAudioHandler {
             logicalIndex == _activeScrobbleIndex)) {
       _activeScrobbleItem = currentItem;
       _activeScrobbleIndex = logicalIndex;
+      if (!sameClock) {
+        _scrobbleClock = clock;
+        _scrobbleClockStaleUntil = null;
+      }
       return;
     }
 
+    _scrobbleReplaySkipped = null;
+    _scrobbleClock = songId == null ? null : clock;
+    _scrobbleClockStaleUntil = songId != null && sameClock
+        ? DateTime.now().add(const Duration(seconds: 3))
+        : null;
     if (songId == null) {
       _activeScrobbleItem = null;
       _activeScrobbleIndex = null;
@@ -1722,7 +1867,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       if (item.id == songId) {
         final extras = <String, Object?>{...?item.extras};
         extras['liked'] = liked;
-        _queueItems.replaceAt(i, item.copyWith(extras: extras));
+        _replaceQueueItem(i, item.copyWith(extras: extras));
         updated = true;
       }
     }

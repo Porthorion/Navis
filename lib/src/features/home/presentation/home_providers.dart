@@ -934,7 +934,6 @@ Stream<List<ListenBrainzDiscoverPlaylist>> _listenBrainzDiscoverStream(
       await db.appSettingsDao.updateListenBrainzScrobblingState(
         enabled: false,
         tokenValid: false,
-        clearUserName: true,
       );
       yield const <ListenBrainzDiscoverPlaylist>[];
       return;

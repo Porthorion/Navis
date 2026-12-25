@@ -10,7 +10,8 @@ import 'package:navis/src/features/playlists/presentation/playlist_providers.dar
 import 'package:navis/src/utils/app_logger.dart';
 
 /// Asks for a name and where to keep the playlist, then creates it with
-/// [songIds]. A failure is a notice on [context]. Success is one only when
+/// [songIds]. A failure is a notice, also when the page behind [context] is gone
+/// by then: saving a long list takes a while. Success is one only when
 /// [songIds] is non-empty: a new empty playlist shows up in the Playlists tab
 /// or the sidebar, but queue and add-to-playlist callers cannot see it.
 Future<void> showCreatePlaylistDialog(
@@ -20,6 +21,7 @@ Future<void> showCreatePlaylistDialog(
 }) async {
   final actions = ref.read(playlistActionsProvider);
   final l10n = AppLocalizations.of(context)!;
+  final notices = AppNoticeScope.maybeOf(context);
   final choice = await showDialog<({String name, bool onServer})>(
     context: context,
     builder: (_) => const _CreatePlaylistDialog(),
@@ -27,18 +29,21 @@ Future<void> showCreatePlaylistDialog(
   if (choice == null) return;
   try {
     await actions.create(choice.name, songIds, onServer: choice.onServer);
-    if (!context.mounted || songIds.isEmpty) return;
-    showAppNotice(
-      context,
+    if (songIds.isEmpty) return;
+    notices?.show(
       category: AppNoticeCategory.playlistCreated,
       message: l10n.playlistsCreateSuccess,
       level: AppNoticeLevel.success,
     );
+  } on PlaylistPartlySavedException catch (error) {
+    AppLogger.warning('Playlist creation incomplete: $error');
+    notices?.show(
+      message: l10n.playlistsSavedSongCount(error.kept, error.total),
+      level: AppNoticeLevel.error,
+    );
   } on Object catch (error) {
     AppLogger.warning('Playlist creation failed: $error');
-    if (!context.mounted) return;
-    showAppNotice(
-      context,
+    notices?.show(
       message: l10n.playlistsCreateFailed,
       level: AppNoticeLevel.error,
     );

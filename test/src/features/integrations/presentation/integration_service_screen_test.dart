@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/api/lastfm_api_client.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/integrations/domain/update_source.dart';
 import 'package:navis/src/features/integrations/presentation/integration_service_screen.dart';
@@ -518,6 +519,122 @@ void main() {
       expect((await h.row()).listenBrainzTokenValid, isTrue);
     });
   }
+
+  Future<void> seedUnsent(NavisDatabase database) async {
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: 's1', title: 'Song'),
+    ]);
+    final now = DateTime.now();
+    await database.scrobbleDao.enqueue(
+      songId: 's1',
+      provider: 'listenbrainz',
+      submission: true,
+      sessionKey: 'k',
+      createdAt: now,
+      nextAttemptAt: now,
+      expiresAt: now,
+    );
+    await database.listenBrainzFeedbackDao.queueFeedback(
+      songId: 's1',
+      score: 1,
+      title: 'Song',
+      artist: 'Artist',
+    );
+  }
+
+  Future<(int, int)> unsent(Harness h) async => (await h.tester.runAsync(
+    () async => (
+      await h.database.scrobbleDao.countEntries(),
+      (await h.database.listenBrainzFeedbackDao.getDueFeedback(
+        now: DateTime.now().add(const Duration(days: 1)),
+      )).length,
+    ),
+  ))!;
+
+  for (final (account, kept) in <(String?, int)>[
+    ('navis-user', 1),
+    ('someone-else', 0),
+    (null, 0),
+  ]) {
+    testWidgets(
+      'unsent listens and likes of $account after a new token: $kept',
+      (tester) async {
+        // What a rejected token leaves behind.
+        final h = await pumpIntegrations(
+          tester,
+          page: IntegrationsPage.listenBrainz,
+          credentialStore: MemoryCredentialStore('old'),
+          listenBrainzClient: FakeListenBrainzApiClient(valid: true),
+          seed: (dao) async {
+            await dao.updateListenBrainzScrobblingState(
+              enabled: false,
+              tokenValid: false,
+              userName: account,
+            );
+            await seedUnsent(dao.attachedDatabase);
+          },
+        );
+        await tester.scrollUntilVisible(
+          textFieldWithLabel('User Token'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.enterText(textFieldWithLabel('User Token'), 'token-1');
+        await h.tap(find.widgetWithText(FilledButton, 'Validate and Save'));
+
+        expect(await unsent(h), (kept, kept));
+      },
+    );
+  }
+
+  testWidgets('a mistyped token keeps the unsent listens and their account', (
+    tester,
+  ) async {
+    final h = await pumpIntegrations(
+      tester,
+      page: IntegrationsPage.listenBrainz,
+      listenBrainzClient: FakeListenBrainzApiClient(valid: false),
+      seed: (dao) async {
+        await dao.updateListenBrainzScrobblingState(
+          tokenValid: false,
+          userName: 'navis-user',
+        );
+        await seedUnsent(dao.attachedDatabase);
+      },
+    );
+    await tester.scrollUntilVisible(
+      textFieldWithLabel('User Token'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(textFieldWithLabel('User Token'), 'bad');
+    await h.tap(find.widgetWithText(FilledButton, 'Validate and Save'));
+
+    expect(await unsent(h), (1, 1));
+    expect((await h.row()).listenBrainzUserName, 'navis-user');
+  });
+
+  testWidgets('disconnecting ListenBrainz drops the unsent listens and likes', (
+    tester,
+  ) async {
+    final h = await pumpIntegrations(
+      tester,
+      page: IntegrationsPage.listenBrainz,
+      credentialStore: MemoryCredentialStore('token-1'),
+      seed: (dao) async {
+        await dao.updateListenBrainzScrobblingState(
+          enabled: true,
+          tokenValid: true,
+          userName: 'navis-user',
+        );
+        await seedUnsent(dao.attachedDatabase);
+      },
+    );
+    await h.tap(find.byTooltip('Clear').last);
+    await h.settle();
+
+    expect(await unsent(h), (0, 0));
+  });
 
   testWidgets('a rejected ListenBrainz token shows the error on the field', (
     tester,

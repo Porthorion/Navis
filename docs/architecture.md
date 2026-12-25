@@ -507,13 +507,19 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   Explicit relinks from recovery review run outside a promotion and delete
   immediately. Unchanged catalogs therefore avoid metadata rewrites and
   large in-memory ID collections.
-  A song or album rating the server sends marks its row changed when it
-  differs from the stored one (0 and no rating both mean unrated), so ratings
-  made in another client arrive with the next snapshot or repair; a rating
-  alone does not start one. An answer without a rating proves nothing and
-  marks nothing, so a removal arrives on its own only if the server sends 0.
-  A row that changes for another reason is written as received, so an omitted
-  rating then clears the stored one. Queued and newer local ratings still win.
+  An answer that leaves a like or a rating out says nothing about it, because
+  Subsonic omits both `starred` and `userRating` in more than one case.
+  `SnapshotWriteGuard` keeps the stored value, after the local journal and any
+  queued action. Likes are removed only through `getStarred2`. There is no list
+  of ratings, so a removal needs evidence: once an answer kind
+  (`getAlbum/song`, `getAlbumListPage/album`, ...) has carried a rating above 0
+  on this server (`libraryRatedAnswers` capability), a missing one there is
+  read as 0. Without that evidence it stays "not said", also across a library
+  reset: a server that omits ratings looks the same as one whose last rating
+  was removed elsewhere, so the stored rating is kept.
+  A song or album rating marks its row changed when it differs from the stored
+  one (0 and no rating both mean unrated), so ratings made in another client
+  arrive with the next snapshot or repair; a rating alone does not start one.
   Albums reused from the local catalog instead of being listed again keep their
   local song ratings.
 - Native Drift access uses WAL plus two pooled readers. Candidate collection
@@ -696,6 +702,10 @@ reachable" when it was not contacted or showed another identity. Known limits: a
 same-type, same-version server on a foreign network, and a deliberate
 spoofer, still pass; a server upgraded while only the second address is
 reachable is refused until the primary has been seen again.
+
+The probe follows redirects of the primary address only (for example http to
+https), as the normal client does. A second address that redirects is
+unreachable: the redirect target was never compared with the fingerprint.
 
 Two more known limits of the sign-in and Settings address flows. If the
 outside address is unreachable at sign-in, it is saved unverified (no
@@ -885,9 +895,9 @@ On macOS every `FlutterSecureStorage` uses the login keychain (`macOsLoginKeycha
 Drift stores the credential-free URL; active configs merge user info back in memory
 for HTTP and media Basic authentication, including Android background sync. Loads
 scrub legacy URLs once; signed-out profiles are scrubbed without restoring secrets.
-Both sign-out modes delete both keys. A full wipe also clears the ListenBrainz
-secure token, username, token-valid flag and scrobbling enablement through the
-existing store and targeted settings writer; keep-data sign-out retains them.
+Both sign-out modes delete both keys, and both clear the ListenBrainz secure
+token, username, token-valid flag and scrobbling enablement through the existing
+store and targeted settings writer.
 The auth store logs credential deletion failures and never throws, so sign-out
 always completes; the ListenBrainz token clear throws into teardown warning
 reporting only when the overwrite also fails. When a delete fails (for example
@@ -1029,7 +1039,38 @@ and device policy permits a connection, rebuilds show preparing progress without
 Retry. Existing reachability and policy listeners resume the run automatically
 when online, or show the network wait after a confirmed outage or offline policy.
 Pending albums continue through eligible incremental
-checks. First setup owns catalog sync until readiness: startup, automatic
+checks.
+
+Every full-screen reason that erases the old library first (cache upgrade,
+manual reset, playback recovery) does so only when the device policy allows a
+connection, mobile data is agreed to and the server has just answered; until
+then nothing is deleted. The `online` status is not enough, because nothing asks
+an online server again until a request fails: the rebuild controller sends a
+new check right before the erase (skipped while the server is known to be
+offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
+upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
+erasing; the next epoch stamp removes it. A manual reset or playback recovery
+while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
+and keeps its own route.
+
+The router follows `cacheUpgradeGateProvider`, not
+`cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
+finished). A required cache upgrade holds the rebuild route unless no server
+answers and the old library is still whole: device offline, confirmed
+`offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
+Then the app opens with the old library, so downloads and cached songs play.
+Once opened, the rebuild route returns when the server is online, nothing has
+played for `cacheUpgradeIdleWaitProvider` (5 minutes), the connection is not
+metered and the server then answers `networkReconciliationProvider`. Without
+that answer, or on a metered connection, it waits the same time again; music
+restarts the wait and drops a running check. The next launch asks anew. After
+the erase the route stays, also across restarts, until a rebuild succeeds.
+While a cache upgrade is required or undecided, the app's own startup, sign-in
+catch-up and automatic checks stand down and resume after the rebuild. A manual
+sync and the Android background worker may still sync the old library, which
+the rebuild then replaces.
+
+First setup owns catalog sync until readiness: startup, automatic
 checks, and Android workers defer without arming or persisting a new automatic
 deadline. Android reports this as `deferredSetup`. Setup waits for any active
 catalog run and queued successor before reading the committed generation and
@@ -1080,7 +1121,11 @@ request during a wipe joins the wipe.
 Its ordering is API cancellation → awaited sync stop → sign-out fence of every
 sync lease → download stop → playback/radio session reset → transient
 UI/mix/timer reset → pending mutation/work cleanup → optional server-data/file
-reset → authentication invalidation in `finally`. Every step runs through one
+reset → authentication invalidation in `finally`. Keep-data sign-out holds the
+unsent likes and ratings (`star_sync_queue`) and server plays for the next
+sign-in of the same account, which also releases actions put off by a rejected
+password; unsent ListenBrainz listens and likes go with the token. A different
+account can only enter through the server-data reset, which empties all queues. Every step runs through one
 `attempt` helper that bounds it with a timeout (5 s for API cancel, UI reset and
 notification; 10 s for Android-worker cancel, playback reset and the ListenBrainz
 token; 20 s for downloads; 30 s for the sync cancel, the fence, each database
@@ -3945,7 +3990,9 @@ marker alongside the authentication phase. A committed profile with any differen
 epoch (including newer or legacy 0–3 markers) is routed to
 `/library-rebuild?reason=cache-upgrade` before onboarding or the normal shell.
 A never-synced profile adopts the epoch and continues initial setup, using the
-same usable-catalog evidence as initial-login routing. Validated initial
+same usable-catalog evidence as initial-login routing. Nothing is stamped while
+nobody is signed in: a sign-out that keeps the data keeps a due or interrupted
+renewal for the next sign-in to that account. Validated initial
 catalog readiness stamps the epoch in its readiness transaction. Package-info
 errors or a five-second metadata timeout are logged and skip renewal without
 changing the stored marker; unreadable stored markers keep it pending.
@@ -5179,8 +5226,8 @@ limiting (HTTP 429 and `X-RateLimit` budgets), and service unavailability
 validation responses and transport failures). Settings and onboarding share
 localized reason-specific copy, including the HTTP status when available.
 An unavailable response never clears credentials or changes token validity;
-the existing scrobble retry queue retains listens for later dispatch within
-its normal retention window. Requests keep the documented
+the existing scrobble retry queue retains listens without an age limit
+(see "Integrations and scrobbling" in `docs/features/integrations.md`). Requests keep the documented
 [`/1/validate-token` and `/1/submit-listens` paths](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html)
 and explicitly follow up to five same-origin redirects, preserving authorization,
 method and POST data on 307/308; cross-origin and HTTPS downgrade redirects
@@ -6057,9 +6104,8 @@ works like the weekly playlists. `homeTrendingProvider`
   means another client edited meanwhile and throws `PlaylistChangedException`
   without writing. Accepted limits, both only on a playlist that already has a
   hidden row: a network failure between the index call and the repair can leave
-  the wrong row deleted (once per hidden row), and the repair replace is a GET,
-  so a very large playlist (about 500+ songs behind Cloudflare) can fail it,
-  the same limit reorder has. Subsonic has no compare-and-set, so another
+  the wrong row deleted (once per hidden row), and a repair that has to go in
+  steps (below) stops there. Subsonic has no compare-and-set, so another
   client's edit landing inside the index call on such a playlist can also go
   wrong. If it removes a row above the chosen one, the repair restores that row.
   If the read-back is unrecognised, the wrongly removed row stays deleted.
@@ -6068,12 +6114,54 @@ works like the weekly playlists. `homeTrendingProvider`
   list held:
   none left removes nothing, and a different count throws
   `PlaylistChangedException` without writing, so a stale or repeated tap never
-  removes a copy the user kept. Reorder sends
-  the list the screen showed; inside the chain it re-reads the playlist and, if
-  that differs (an add or remove landed meanwhile), throws
+  removes a copy the user kept. A server can hide songs from `getPlaylist`
+  that its `getPlaylists` header still counts (Navidrome: files marked
+  missing), and a rewrite from the listed songs would delete them for good. So
+  reorder, removal and the rewrite of a kept upload compare the header count
+  with the listed count before writing; a higher one throws
+  `PlaylistUnavailableSongsException`, and the screen asks before repeating the
+  edit with `dropUnavailable`. No header row or count, or an equal one, edits as
+  before. An agreed removal rewrites the list without the chosen song instead
+  of removing by index, so the unlisted songs are gone and it is not asked
+  again. Navidrome 0.65 and later (from the server's current `ping` answer, not
+  the fingerprint saved at sign-in) counts removal indexes among listed songs
+  only, so removals there do not ask unless the repair rewrite is needed; it
+  then adds the wrongly removed song back (at the end) before asking. Reorder
+  sends the list the screen showed; inside the chain it re-reads the playlist
+  and, if that differs (an add or remove landed meanwhile), throws
   `PlaylistChangedException` without writing, so a stale list can never
   resurrect a removed song or drop an added one. Device playlists make the same
   check against the stored list in one transaction.
+- Long playlists: `createPlaylist` and `replacePlaylistSongs` send the whole song
+  list in one request. Proxies refuse long request lines (nginx and Apache by
+  default above 8 KB, about 260 Navidrome songs), so a query above 1,800
+  characters goes as a form-encoded POST when the server advertises OpenSubsonic
+  `formPost` (`ServerCapabilities.supportsFormPost`); only the auth parameters stay
+  in the URL, and a redirect is not followed because it would drop the body.
+  Without the extension the single GET is tried first, since it works on a direct
+  connection; a refused POST is also tried once as that GET. A 3xx or 4xx (not
+  401 or 429) without a Subsonic answer to such a long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
+  goes in steps (`_rewriteInSteps`), one song per request: add everything from the
+  first difference on at the end, read back, then remove the old rows by index,
+  last first. A failed request may have landed, so the list is read before it is
+  sent again (three tries, no sooner than a Retry-After asks). Every request reads
+  the live client, since a network or address switch replaces it, and an edit stops
+  when the account changed (`connectionIdentity`). The list never gets shorter than it was: a failure
+  while adding takes the added rows out again, one while removing leaves songs
+  twice, and both are reported. Steps need exact indexes, so they write nothing
+  when the header counts unlisted songs. A song the server answers error 70 for is
+  skipped if the playlist did not have it; a bare HTTP 404
+  (`SubsonicEndpointNotFoundException`) may come from the proxy alone and counts as
+  a failure. Save as
+  Playlist creates the playlist with the first 20 songs and adds the rest; on
+  failure it deletes the playlist again, unless the server answered the create
+  with one it already had. An upload keeps the short server playlist and the
+  device copy, and the next save completes it while the app keeps running (after a
+  restart it creates a new playlist). A lost answer to the first 20 songs, also a
+  proxy's 5xx, is resolved by looking for the new playlist. Whenever a playlist
+  stays short, or that search fails, `PlaylistPartlySavedException` makes the notice
+  "Saved on server: N of M songs"; playlist notices show also when the page the
+  change was started from is gone.
 - The phone song-actions sheet on the playlist detail screen
   (`_showSongActions`) is scrollable like `showSongContextMenu`:
   `isScrollControlled`, `useSafeArea`, a 0.85 x screen-height cap and a
@@ -6122,11 +6210,19 @@ works like the weekly playlists. `homeTrendingProvider`
   snapshots the name and ordered song ids. Before creating, it snapshots server
   playlist ids through `getPlaylists`. The shared `ServerCreateRecovery` also
   handles radio moves: after a bodyless success or uncertain transport failure,
-  it resolves exactly one new id with the expected name. Existing same-name ids
-  never count. An ambiguous result or failed lookup preserves the device copy
-  and reports failure; retries in the same actions instance retain the original
-  ids and snapshot and resolve again without another create. A definite
-  Subsonic error propagates without recovery. Recovery state is session-local;
+  it resolves exactly one new id with the expected name that also passes the
+  caller's check against what was sent: a playlist must hold only snapshot songs
+  (fewer is a partial save; none only if the snapshot had none), list every song
+  its header counts and not belong to another user (one `getPlaylist` cannot
+  find or reads incompletely does not match); a station must have the sent
+  stream URL. Existing same-name ids never count. An ambiguous result or failed
+  lookup preserves the device copy and reports failure; retries in the same
+  actions instance retain the original ids and snapshot and resolve again. A
+  retry that finds no match creates again, since the earlier create may never
+  have reached the server (one still running after a receive timeout can then
+  leave a duplicate). A resolved playlist that `getPlaylist` reports as not
+  found is forgotten, so the next save creates it again. A definite Subsonic
+  error propagates without recovery. Recovery state is session-local;
   it does not survive replacement of the actions instance or app restart. An app
   kill after the server commits a create but before the local swap can therefore
   duplicate on retry; closing that ceiling requires persisting the pending create
@@ -6575,13 +6671,15 @@ unsigned derived fields.
     or `dnf`, then relaunches. An EXIT trap removes the root copy. Artifact paths,
     hashes and package kind are positional arguments, never script interpolation.
   - **Linux AUR/unknown package owner:** `linuxPackageManaged` shows the system
-    package-manager instructions without downloading. Its offer uses `linuxPortable`
+    package-manager instructions without downloading. Its offer uses `linuxBundle`
     for version/notes. See [release-linux.md](release/release-linux.md).
   - **Linux portable / Windows portable:** extracts the archive to a staging
     subdirectory of the downloaded artifact's private work directory, writes a
     self-deleting shell/batch script inside that same work directory, launches it
-    detached, and exits. The script replaces the running bundle, relaunches the app, and
-    cleans up automatically.
+    detached, and exits. On Windows the script replaces the whole folder. On Linux it replaces only
+    the program's own files, by name, because the folder can hold the listener's files and
+    even the library; any failure restores and reopens the old app. Rules:
+    [release-linux.md](release/release-linux.md#updating-without-touching-the-users-files).
   - **macOS (`macosBundle`):** an app running from `/Volumes/...` or App
     Translocation is read-only, so the dialog asks the user to move Navis to
     Applications instead. Otherwise the zip is extracted with `ditto` and the staged
@@ -6638,7 +6736,7 @@ these hold; each failure is recorded as a reject reason and nothing is offered:
   `PackageInfo.buildNumber` (`version_not_newer`). Stable and manifests without
   `build` use semver alone; malformed build values reject as `malformed_payload`;
 - the platform's asset key exists (`missing_asset`). Keys are the `UpdateInstallMode`
-  names, with `linuxDeb-<arch>` (`amd64` or `arm64`) for Debian and
+  names, except that both `linuxPortable` and `linuxPackageManaged` read `linuxBundle`, with `linuxDeb-<arch>` (`amd64` or `arm64`) for Debian and
   `linuxRpm-<arch>` (`x86_64` or `aarch64`) for RPM. Packages never fall back
   across architectures or package families. Android's existing `com.navis.app/distribution`
   `getInstallSource` response includes `primaryAbi` from `Build.SUPPORTED_ABIS[0]`.
@@ -6690,7 +6788,8 @@ an apply error with Download Manually. Shipped builds fix the elevator to
 and is rejected by the release script.
 
 For other desktop modes, the service probes the target directory for write
-access. If the directory is not writable (e.g. app installed to
+access (on Linux also `lib` and `data`, which must be real folders, and the executable must
+still be called `navis`). If the check fails (e.g. app installed to
 `/Applications` by an admin user, or a read-only portable location), the update dialog
 shows a "Download Manually" prompt linking to the release notes page (or the website
 download page) instead of attempting
@@ -6698,8 +6797,10 @@ a doomed automatic update.
 
 ### Startup cleanup
 
-`UpdateService.cleanupStaledUpdates()` is called on every desktop app launch. It removes
-`.backup` directories next to the bundle and leftover `navis_update_*` directories
+`UpdateService.cleanupStaledUpdates()` is called on every desktop app launch. On Linux
+it removes the updater's own leftover `.navis-update` in the app folder (never one with an
+unfinished swap, and never a `*.backup` folder); on macOS, the leftover
+`.app.backup`. It also removes leftover `navis_update_*` directories
 under the same `getTemporaryDirectory()` base, including legacy staging directories.
 POSIX cleanup checks the directory owner against the current UID; Windows uses its
 per-user temp base. Cleanup skips symlinks, does not follow nested symlinks, and
@@ -7795,6 +7896,10 @@ newer previews. Legacy direct speed setters read the latest pair inside the
 handler lane. Both decks, recreation, source recovery and swaps preserve the
 pair and lock mode. Native failure rolls both values back; storage failure remains
 visible and retryable. Queue clearing does not reset adjustments.
+
+A Playback settings page that stays open (two-pane, or a tab left behind) shows
+any newer stored row while its form is clean, so setup's choices are not written
+over by the next switch; a pending edit or save wins.
 
 General settings saves omit controller-owned fields, preventing stale autosaves
 from overwriting adjustments. Schema v82 introduced pitch, user preset JSON and
@@ -9225,8 +9330,12 @@ contain elapsed milliseconds and source kind but no song ID, title, or URL.
 The handler owns audio-session interruptions and noisy-route pauses; all native
 players disable just_audio automatic interruption handling. An interruption
 resumes only if its captured transport generation is still current, so a user
-Pause or new selection during it is retained. System media-button toggles also
+Pause or new selection during it is retained. An interruption that iOS ends
+without `shouldResume` (reported as type `unknown`) pauses instead, which also
+drops a pending focus retry. System media-button toggles also
 use the interrupted play intent, so Pause during focus loss cannot become Play.
+On Android only the headset button and the play/pause key toggle; the explicit
+Play and Pause media keys call `play()` and `pause()`.
 Ducking and volume restoration have the same handler owner.
 
 Playback commands use prioritized intent. Play and pause bypass seek and queue
@@ -9262,7 +9371,13 @@ starts the handler before the gated UI subscribes to connectivity. If the
 current song still has no source (offline without a cached copy, or no
 session), the restore is deferred (`queueRestoreOutcome: deferred_auth`, with
 the resolver's reason in `queueRestoreDeferredReason`) and the saved queue is
-kept. `DeferredQueueRestoreController`, kept alive by the app shell, calls
+kept. A saved song the server lost (`server_deleted_at`) and no download can
+play is not such a case: `_goneSongIds` leaves it out before anything is listed
+or loaded, whatever the queue's length, and the restore starts at the current
+song or the next one left (from its beginning). Listing at startup only asks
+which songs are downloaded; the load also opens those files. The next save
+writes the shorter queue. `watchRecentlyPlayedSongs`, the fallback when no queue
+is left, leaves such songs out too. `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The
 retry restores paused, runs as queue-lane edit work that never supersedes a
@@ -9334,6 +9449,9 @@ seconds and the stream is linear.
 Movement restarts a 250 ms timer; a rest calls `previewSeek` without awaiting it
 or publishing preview state. Release still commits exactly one ordinary seek.
 Disposal and song/queue-occurrence changes clear both the timer and the preview.
+A change under a held drag also drops the gesture (`SeekDragPreview.drop`): its
+later moves and its release do nothing, so the next song is never seeked by the
+last one's drag.
 Keyboard, accessibility, lyrics and OS seek commands retain their existing path.
 
 `_seekPlan` and `_seekOffset` share the offset eligibility, Fast Seeking guard,
@@ -10080,7 +10198,9 @@ collaborators does not read locale settings or open the database for localizatio
    artist clears only when the old id still lists songs (an artist: albums;
    also none, when Navis stores no album for that artist and no awake
    `parent_moves` row says its songs just moved, as with track-only
-   performers). Where the songs went never vouches for the old like.
+   performers; not while the artist is marked `pendingRebuild`, as a library
+   reset is then why Navis has no albums). Where the songs went never vouches
+   for the old like.
    A song's like clears only when `getAlbum` of its stored album lists that
    song id without `starred`; listed with `starred`, not listed, album gone,
    empty, error or no budget keeps the like. A song with no stored album is
@@ -10434,7 +10554,8 @@ contract.
   the set, so one confirmation applies what is left. Its songs are those
   without a staged row that the index no longer lists, and every one under an
   album the server removed, listed or not, provisional ones included. Rows a
-  library reset kept (`pendingRebuild`) are not in it. For that check the hold
+  library reset kept (`pendingRebuild`) or already hidden (`confirmedMissing`)
+  are not in it. For that check the hold
   also stores its artist, album and song ids, with the fingerprint, in one
   `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
   generation; never run, counted as pending or pruned). A new hold replaces
@@ -10569,11 +10690,11 @@ contract.
   deletion, and maps albums/artists only from a unique stable MBID on both
   sides or an unambiguous song-membership mapping with compatible metadata.
   Names compare case- and accent-folded (`foldSearchLetters`, the fold behind
-  SQL `navis_fold`); an empty name never matches. Two album-only tiers add
-  automatic matches (#709), each logging one debug line per match:
-  `membershipFullCoverage` applies a membership target whose name differs when
-  the old album's stored song count is at least 2, every one of those songs
-  relinked into the target, and the target's song count is within 2 of it;
+  SQL `navis_fold`); an empty name never matches. A membership target with
+  another name is only suggested, even when every song of the old album moved
+  there, because a compilation can hold the same recordings (#1555). One
+  album-only tier adds automatic matches (#709), logging one debug line per
+  match:
   `foldedName` (last tier, before `missingFromCatalog`) matches an old album
   that has no provisional songs left (it survives only through album-level
   user data) to a candidate that was not a live album before this promotion
@@ -10660,20 +10781,34 @@ contract.
   songs with a pending or kept-for-later review, held (provisional) albums and
   artists with one, and the songs the user chose (like, rating, own or local
   playlist) whose album or artist has one, which also keeps that parent. A
-  canonical album or artist with no such song is dropped and fetched again. It
-  also keeps every hidden (server-deleted) song the user chose, with or without
+  canonical album or artist with no such song is dropped and fetched again,
+  unless it is liked or rated itself (below). It also keeps every hidden (server-deleted) song the user chose, with or without
   an entry, so the next full catalog comparison can list it.
   Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
   the library.
+  It also drops any unfinished catalog comparison (`dropCandidates`): that was
+  made against the rows the reset deletes, so a resumed one would store nothing
+  it had classed as unchanged. A promotion that a reset overtook stops inside
+  its own transaction, one that a reset overtook while it was starting or
+  collecting stops too, and the required rebuild cancels and awaits a running
+  check before it resets (#1503).
   Clean-up spares a kept-for-later song, and a rated song with a review of
-  its own or its album's or artist's. The reset also marks each open album
-  review (`evidence_generation = -1`), because the albums that stood beside
-  the held one look new afterwards: a marked album is never matched by
-  `foldedName` (it still claims its matches). The next full promotion, after
-  reconciling, writes its generation over the marks, since every coexisting
-  album is live again. Rows the reset kept (`pendingRebuild`) do not count in
-  the large-deletion guard: promotion keeps what the user owns as unavailable,
-  and a row that carries nothing of theirs is removed without asking.
+  its own or its album's or artist's.
+  A reset also keeps what was liked or rated and may be gone without Navis
+  having noticed (#1501): library songs and albums with a like or a rating,
+  and liked library artists. It marks the albums and artists that were live, or
+  wait in Unavailable Items, `catalog_availability = 'pendingRebuild'`. For an
+  artist the mark says why Navis has no albums, so an empty `getArtist` answer
+  does not clear its like. For an album it is needed because every
+  album that stood beside one looks new afterwards: a marked album is never
+  matched by `foldedName` (it still claims its matches), so a like cannot move
+  to a twin that was there all along (#1496), and clean-up spares a rated one.
+  A quick check leaves the mark; the next full promotion clears it after
+  reconciling, since every coexisting album is live again. So in that first
+  check a liked album with a new id and no song evidence waits in Unavailable
+  Items. Rows the reset kept (`pendingRebuild`) do not count in the
+  large-deletion guard: promotion keeps what the user owns as unavailable, and
+  a row that carries nothing of theirs is removed without asking.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
@@ -10693,9 +10828,8 @@ contract.
   recorded song now elsewhere, a live target row and an equal folded name (for
   albums also more than half of the old size moved; rows left behind count as
   not moved). The old size is the larger of `max_song_count` and the number of
-  rows on record. A renamed album is never carried from this evidence: the
-  size rule that overrides a name (`membershipFullCoverage`) belongs to the
-  full sync's reconciler alone. Its old row is only closed when nothing needs
+  rows on record. A renamed album is never carried from this evidence, as in
+  the full sync's reconciler. Its old row is only closed when nothing needs
   carrying (#1477): besides the one target and more than half moved, the
   server's answer for the target lists every recorded song and is starred, the
   new row is liked here, the old album is not rated above 0 or the new row has
@@ -10721,7 +10855,11 @@ contract.
   such a song without writing a review row, and a promotion skips rows that are
   already unavailable. So every run starts with `dropRecoveredSongEntries` and
   ends (after all its albums and before the provisional garbage collection)
-  with `listHiddenChosenSongs`, which drops again. A drop takes missing-song
+  with `listHiddenChosenSongs`, which drops again. A library reset drops them
+  too: it is the last point that tells a live song from a held one (#1508).
+  A hidden library song is never left provisional, so a search or the queue
+  cannot revive it; rows an older build stored again that way are compared
+  like rows waiting for a rebuild, outside the large-deletion count (#1534). A drop takes missing-song
   entries, closed and kept-for-later ones included, whose song is live again or
   gone, so that a later loss is listed again (a row a library reset kept, not
   yet reconfirmed, keeps its entry). A song that is revived and lost again with
@@ -10798,6 +10936,10 @@ contract.
   (older builds wrote such ones). The screen offers and applies only live
   songs (Find match excludes provisional rows before its limit), and never
   moves a live song away.
+  Albums and artists are checked the same way: one that is live again, or waits
+  for a rebuild, offers no Remove from Liked and is not moved to a replacement.
+  Both actions re-check inside the transaction that changes the rows, so no
+  sync slips in between (#1539).
   Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is
@@ -10805,10 +10947,10 @@ contract.
   queue, scrobbles, downloads or match flows (they are still retained,
   silently). Song rows are recorded after the late identity pass so relinked
   songs are never listed, and every remap deletes its own pending row.
-  Before it holds stale rows, a promotion drops the closed album reviews
-  (`expireClosedAlbumReviews`) of albums in its snapshot and of stale albums
-  still canonical, and a library reset drops those of albums that are not held,
-  so a later loss is listed again; the review of an album that stays gone, and
+  Before it holds stale rows, a promotion drops the closed album and artist
+  reviews (`expireClosedParentReviews`) of items in its snapshot and of stale
+  ones still canonical, and a library reset drops those of items that are not
+  held, so a later loss is listed again; the review of one that stays gone, and
   any "Keep for Later", stays.
   `autoResolveRecoveryReview` runs on every promotion and deletes pending rows
   (never a disposition, so an item that disappears again is listed again)
@@ -11381,7 +11523,11 @@ permanent-cache files are requeued when library metadata still permits a
 server download. Filesystem absence requires an explicit missing-path errno;
 `stat`/`exists` can hide access failures and do not authorize record removal.
 Permission and I/O failures retain permanent records, including local-only
-songs, and finish intents until storage returns. Startup repair completes
+songs, and finish intents until storage returns. Removing the download of a song
+the server lost deletes its row (`deleteLocalOnlySong`) only when nothing of the
+user hangs on it: a like, rating, play history, pending submission, saved-queue
+row, device or own server-playlist entry, or an open Unavailable Items entry
+keeps it, and the next published check lists a chosen one there. Startup repair completes
 before workers start. Deferred recovery belongs to the service lifecycle:
 teardown invalidates its generation and awaits it before server data can be
 cleared. Reconciliation checks the generation after
@@ -11775,7 +11921,12 @@ Coordinated runs own an async request scope shared with the Subsonic transport.
 Endpoint admission, actual retry attempts, byte counts, concurrency and elapsed
 limits belong to that scope; unrelated UI traffic is excluded. Automatic passes
 have a 30-second, 96-request, 32-album-detail and 32-MiB ceiling (three concurrent
-requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB;
+requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB,
+with 16 MiB per response. A playlist and the likes are one unpaged answer each
+(over 16 MiB from about 12,000 songs), so on unmetered networks their targets
+have 64 MiB per response, 256 MiB and three minutes; metered networks keep 16 and
+32 MiB. A playlist page with nothing stored whose answer stopped at a limit
+offers Retry, never "No Tracks";
 initial/repair snapshots, and the scan-triggered snapshot, have ten minutes and 512 MiB. Limits defer persisted work
 without discarding committed hydration batches. Long Retry-After responses are
 scheduled through durable retry state.
@@ -11863,7 +12014,7 @@ actions' validation, and "Save on Server" appears only to admins while the
 server radio list loaded (default off): when adding it picks the destination,
 when editing a device station it moves it (`save(moveToServer: true)` snapshots
 station ids, creates the server station, resolves exactly one new matching id
-through `getInternetRadioStations`, then compares the original device name,
+(name and stream URL) through `getInternetRadioStations`, then compares the original device name,
 stream URL and homepage in the deletion transaction). Concurrent edits preserve
 the device row and show "Station changed while saving; the device copy was kept";
 otherwise the row is deleted. The shared create recovery prevents concurrent creates and resolves uncertain outcomes on

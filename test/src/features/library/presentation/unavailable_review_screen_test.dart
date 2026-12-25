@@ -813,9 +813,10 @@ void main() {
         await dao.retainOrRemoveServerSongs([(await dao.getSongById('back'))!]);
         expect((await dao.getSongById('back'))!.serverDeletedAt, isNotNull);
         await _review(database, serverId, 'back', 'Back');
-        await dao.upsertProvisionalSongs([song]);
-        final row = (await dao.getSongById('back'))!;
-        expect((row.serverDeletedAt, row.isProvisional), (null, true));
+        // Older builds then let the search store it again (#1534).
+        await database.customStatement(
+          'UPDATE songs SET is_provisional = 1, server_deleted_at = NULL',
+        );
 
         await _pumpScreen(tester, database, serverId);
 
@@ -1245,6 +1246,118 @@ void main() {
       skip: !sqliteAvailable,
     );
   });
+
+  // #1539
+  for (final type in ['album', 'artist']) {
+    Future<(NavisDatabase, int)> gone() async {
+      final (database, serverId) = await _seedServer();
+      await _parent(database, type, 'was', provisional: true);
+      await database.customStatement('UPDATE ${type}s SET starred = 1');
+      return (database, serverId);
+    }
+
+    Future<Object?> like(NavisDatabase database, String id) async =>
+        (await database
+                .customSelect("SELECT starred FROM ${type}s WHERE id = '$id'")
+                .getSingleOrNull())
+            ?.data['starred'];
+
+    testWidgets('an $type that comes back before the confirm keeps its like', (
+      tester,
+    ) async {
+      final (database, serverId) = await gone();
+      await _review(database, serverId, 'was', 'Was', type: type);
+      await _pumpScreen(tester, database, serverId);
+      await tester.tap(find.byTooltip('Remove from Liked'));
+      await tester.pumpAndSettle();
+      await database.customStatement('UPDATE ${type}s SET is_provisional = 0');
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(await like(database, 'was'), isNotNull);
+      expect(await pendingRecoveryReviews(database, serverId), hasLength(1));
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an entry for a live $type offers no removal', (tester) async {
+      final (database, serverId) = await gone();
+      await database.customStatement('UPDATE ${type}s SET is_provisional = 0');
+      await _review(database, serverId, 'was', 'Was', type: type);
+      await _pumpScreen(tester, database, serverId);
+      expect(find.byTooltip('Remove from Liked'), findsNothing);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an entry for an $type a reset has yet to reconfirm offers '
+        'no removal', (tester) async {
+      final (database, serverId) = await gone();
+      await _review(database, serverId, 'was', 'Was', type: type);
+      await database.libraryDao.clearLibraryData();
+      await _pumpScreen(tester, database, serverId);
+      expect(find.text('Keep for Later'), findsOneWidget);
+      expect(find.byTooltip('Remove from Liked'), findsNothing);
+      await _tearDown(tester);
+    }, skip: !sqliteAvailable);
+
+    for (final (state, change) in [
+      ('is back', 'is_provisional = 0'),
+      ('waits for a rebuild', "catalog_availability = 'pendingRebuild'"),
+    ]) {
+      testWidgets('an $type that $state is not moved to a replacement', (
+        tester,
+      ) async {
+        final (database, serverId) = await gone();
+        await _parent(database, type, 'next');
+        await _named(database, serverId, type, ['next']);
+        final notices = AppNoticeController();
+        await _pumpScreen(tester, database, serverId, notices: notices);
+        await tester.tap(find.text('Possible Replacements'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Next').last);
+        await tester.pumpAndSettle();
+        await database.customStatement(
+          "UPDATE ${type}s SET $change WHERE id = 'was'",
+        );
+        await tester.tap(find.text('Relink'));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(notices.notice?.message, contains('no longer current'));
+        expect(
+          (await like(database, 'was'), await like(database, 'next')),
+          (1, null),
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await _tearDown(tester);
+      }, skip: !sqliteAvailable);
+    }
+  }
+
+  testWidgets('Remove All leaves an album that is back alone', (tester) async {
+    final (database, serverId) = await _seedServer();
+    await _parent(database, 'album', 'gone', provisional: true);
+    await _parent(database, 'album', 'back');
+    await database.customStatement('UPDATE albums SET starred = 1');
+    await _review(database, serverId, 'gone', 'Gone', type: 'album');
+    await _review(database, serverId, 'back', 'Back', type: 'album');
+    await _pumpScreen(tester, database, serverId);
+
+    await tester.tap(find.text('Remove All from Liked'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.pumpAndSettle();
+
+    expect(
+      {
+        for (final row in await database.select(database.albumsTable).get())
+          if (row.starred != null) row.id,
+      },
+      {'back'},
+    );
+    expect(
+      (await pendingRecoveryReviews(database, serverId)).map((r) => r.oldId),
+      ['back'],
+    );
+    await _tearDown(tester);
+  }, skip: !sqliteAvailable);
 }
 
 Future<(NavisDatabase, int)> _seedServer() async {

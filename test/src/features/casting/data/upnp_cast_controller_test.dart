@@ -199,13 +199,30 @@ class FakeRenderer implements RendererClient {
     return ['Play', 'Seek'];
   }
 
+  /// What the renderer is really at: a write lands here, and so does its own
+  /// remote. [failReads] answers that many reads with a timeout.
+  var level = 0.4;
+  var reads = 0;
+  var failReads = 0;
+  Future<void>? readHold;
   @override
-  Future<double> volume() async => hasVolumeControl
-      ? 0.4
-      : throw const RendererException(
-          RendererErrorKind.notImplemented,
-          'GetVolume',
-        );
+  Future<double> volume() async {
+    reads++;
+    if (!hasVolumeControl) {
+      throw const RendererException(
+        RendererErrorKind.notImplemented,
+        'GetVolume',
+      );
+    }
+    if (failReads > 0) {
+      failReads--;
+      throw const RendererException(RendererErrorKind.timeout, 'GetVolume');
+    }
+    final answer = level;
+    await readHold;
+    return answer;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -224,6 +241,8 @@ class FakeTransport implements RemoteTransport {
   Object? volumeError;
   // The next volume write throws it before returning a future.
   Object? volumeSyncError;
+  // The renderer the writes land on.
+  FakeRenderer? renderer;
   @override
   Stream<RemoteTransportEvent> get events => eventsC.stream;
   @override
@@ -238,16 +257,17 @@ class FakeTransport implements RemoteTransport {
       volumeSyncError = null;
       throw sync;
     }
-    return _write();
+    return _write(volume);
   }
 
-  Future<void> _write() async {
+  Future<void> _write(double volume) async {
     await volumeHold;
     final e = volumeError;
     if (e != null) {
       volumeError = null;
       throw e;
     }
+    renderer?.level = volume;
   }
 
   @override
@@ -365,12 +385,15 @@ class Rig {
     this.now,
     this.castReceiverAppId = '',
     FakeTransport? withTransport,
+    FakeRenderer? withRenderer,
     this.upnp,
   }) : transport = withTransport ?? FakeTransport(),
+       renderer = withRenderer ?? FakeRenderer(),
        noteClaimed = shown ?? {},
        store =
            castStore ??
            (rememberError ? _FailingStore() : FakeCastController()) {
+    transport.renderer = renderer;
     host = CastMediaServerHost(
       keepAlive: const CastSessionKeepAlive(),
       routeTo: (_, _) async => InternetAddress.loopbackIPv4,
@@ -417,6 +440,7 @@ class Rig {
           mp3Of?.call(item) ??
           Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
       reacquireLocks: () => relocks++,
+      releaseLocks: () => unlocks++,
       // Like the provider: the current value first, then the changes.
       radioMode: () async* {
         yield stationNow;
@@ -545,7 +569,7 @@ class Rig {
   final castKeyNoteClaimed = <bool>{};
   final io = FakeSsdpIo();
   var session = FakeSession();
-  final renderer = FakeRenderer();
+  final FakeRenderer renderer;
   final FakeTransport transport;
 
   /// A UPnP-typed transport (the controller wires the crossfade hooks to it).
@@ -606,6 +630,7 @@ class Rig {
   var opens = 0;
   final advertised = <InternetAddress?>[];
   var relocks = 0;
+  var unlocks = 0;
   ({
     bool gapless,
     bool? supportsSetNext,
@@ -892,10 +917,9 @@ void main() {
     await r.connect();
     final gate = Completer<void>();
     r.transport.volumeHold = gate.future;
-    final writes = [
-      for (final v in [0.2, 0.5, 0.9]) r.controller.setVolume(v),
-    ];
+    final writes = [r.controller.setVolume(0.2)];
     await r.settle();
+    writes.addAll([r.controller.setVolume(0.5), r.controller.setVolume(0.9)]);
     gate.complete();
     await Future.wait(writes);
     expect(r.transport.volumes, [0.2, 0.9]);
@@ -908,8 +932,8 @@ void main() {
     final gate = Completer<void>();
     r.transport.volumeHold = gate.future;
     final first = r.controller.setVolume(0.2);
-    final second = r.controller.setVolume(0.9);
     await r.settle();
+    final second = r.controller.setVolume(0.9);
     await r.controller.disconnect();
     gate.complete();
     await Future.wait([first, second]);
@@ -927,20 +951,21 @@ void main() {
     expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
   });
 
-  test('a failed first write keeps pumping toward the newest target', () async {
+  test('presses after a write that fails count from a fresh read', () async {
     final r = await make();
     await r.connect();
     final gate = Completer<void>();
     r.transport.volumeHold = gate.future;
     r.transport.volumeError = StateError('boom');
-    final steps = [for (var i = 0; i < 3; i++) r.controller.stepVolume(1)];
+    final steps = [r.controller.stepVolume(1)];
     await r.settle();
+    steps.addAll([r.controller.stepVolume(1), r.controller.stepVolume(1)]);
+    // The failed write landed nowhere, and its remote was used meanwhile.
+    r.renderer.level = 0.2;
     gate.complete();
     await Future.wait(steps);
-    expect(r.transport.volumes, hasLength(2));
-    expect(r.transport.volumes.first, closeTo(0.45, 1e-9));
-    expect(r.transport.volumes.last, closeTo(0.55, 1e-9));
-    expect(r.controller.session.volume, closeTo(0.55, 1e-9));
+    expect(r.transport.volumes, [closeTo(0.45, 1e-9), closeTo(0.3, 1e-9)]);
+    expect(r.controller.session.volume, closeTo(0.3, 1e-9));
   });
 
   test('a write that throws synchronously leaves the pump usable', () async {
@@ -951,6 +976,359 @@ void main() {
     await r.controller.setVolume(0.7);
     expect(r.transport.volumes, [0.9, 0.7]);
     expect(r.controller.session.volume, 0.7);
+  });
+
+  group('a volume changed or unread on the renderer', () {
+    /// A cast that is up, under a fake clock.
+    void live(
+      void Function(FakeAsync async, Rig r) body, {
+      void Function(Rig r)? before,
+    }) => fakeAsync((async) {
+      final r = Rig(now: async.getClock(DateTime(2026)).now);
+      before?.call(r);
+      unawaited(r.connect());
+      async.elapse(const Duration(seconds: 1));
+      expect(r.controller.session.status, CastStatus.casting);
+      body(async, r);
+      r.controller.dispose();
+    });
+
+    void step(FakeAsync async, Rig r, int direction) {
+      unawaited(r.controller.stepVolume(direction));
+      async.elapse(const Duration(seconds: 2));
+    }
+
+    test('a step counts from where the remote left it, not from the level '
+        'at connect', () {
+      live((async, r) {
+        r.renderer.level = 0.1;
+        // Before any poll could see it.
+        step(async, r, -1);
+        expect(r.transport.volumes, [closeTo(0.05, 1e-9)]);
+        // Past the seconds in which it may still be taking that write.
+        async.elapse(const Duration(seconds: 4));
+        r.renderer.level = 0.3;
+        step(async, r, 1);
+        expect(r.transport.volumes.last, closeTo(0.35, 1e-9));
+      });
+    });
+
+    test('the session follows the remote within one poll', () {
+      live((async, r) {
+        r.renderer.level = 0.1;
+        async.elapse(const Duration(seconds: 5));
+        expect(r.controller.session.volume, 0.1);
+        expect(r.transport.volumes, isEmpty);
+      });
+    });
+
+    test('coming back to the app reads it at once', () {
+      live((async, r) {
+        r.renderer.level = 0.1;
+        r.controller.onLifecycle(AppLifecycleState.paused);
+        r.controller.onLifecycle(AppLifecycleState.resumed);
+        async.elapse(const Duration(milliseconds: 10));
+        expect(r.controller.session.volume, 0.1);
+      });
+    });
+
+    test('a step whose read fails writes nothing', () {
+      live((async, r) {
+        r.renderer
+          ..level = 0.1
+          ..failReads = 1;
+        step(async, r, -1);
+        expect(r.transport.volumes, isEmpty);
+        // One lost read does not take the control away.
+        expect(r.controller.session.capabilities.volume, isTrue);
+        step(async, r, -1);
+        expect(r.transport.volumes, [closeTo(0.05, 1e-9)]);
+      });
+    });
+
+    test('presses made during the read all count, from its answer', () {
+      live((async, r) {
+        final hold = Completer<void>();
+        r.renderer
+          ..level = 0.5
+          ..readHold = hold.future;
+        for (var i = 0; i < 3; i++) {
+          unawaited(r.controller.stepVolume(-1));
+        }
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, isEmpty);
+        hold.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.renderer.level, closeTo(0.35, 1e-9));
+        expect(r.renderer.reads, 2, reason: 'connect and one for the burst');
+      });
+    });
+
+    test('a level set during a read is not undone by it', () {
+      live((async, r) {
+        final hold = Completer<void>();
+        r.renderer
+          ..level = 0.6
+          ..readHold = hold.future;
+        async.elapse(const Duration(seconds: 4));
+        expect(r.renderer.reads, 2, reason: 'the poll is reading');
+        unawaited(r.controller.setVolume(0.2));
+        async.elapse(const Duration(milliseconds: 100));
+        hold.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.controller.session.volume, 0.2);
+        expect(r.renderer.level, 0.2);
+      });
+    });
+
+    test('a renderer still reporting the old level right after a write does '
+        'not send the next press back up', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.1));
+        async.elapse(const Duration(milliseconds: 100));
+        r.renderer.level = 0.4; // GetVolume lags
+        unawaited(r.controller.stepVolume(-1));
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, [0.1, closeTo(0.05, 1e-9)]);
+      });
+    });
+
+    test('a renderer slow to take a write never makes the next press louder '
+        'than what was written', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.1));
+        async.elapse(const Duration(milliseconds: 1200));
+        r.renderer.level = 0.35; // still ramping down
+        step(async, r, -1);
+        expect(r.transport.volumes, [0.1, closeTo(0.05, 1e-9)]);
+        r.renderer.level = 0.3;
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.volume, closeTo(0.05, 1e-9));
+        // Later it is where the renderer says it is.
+        async.elapse(const Duration(seconds: 10));
+        expect(r.controller.session.volume, 0.3);
+      });
+    });
+
+    test('on a renderer ramping up a press down counts from where it is', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.8));
+        async.elapse(const Duration(milliseconds: 1200));
+        r.renderer.level = 0.5;
+        r.controller.onLifecycle(AppLifecycleState.resumed);
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.controller.session.volume, 0.8, reason: 'on its way');
+        step(async, r, -1);
+        expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
+      });
+    });
+
+    test('a write that failed right after a good one: the next press counts '
+        'from where the renderer is', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.5));
+        async.elapse(const Duration(milliseconds: 200));
+        r.transport.volumeError = StateError('reset');
+        unawaited(r.controller.setVolume(0.2));
+        r.renderer.level = 0.2; // It landed all the same.
+        async.elapse(const Duration(milliseconds: 200));
+        step(async, r, 1);
+        expect(r.transport.volumes.last, closeTo(0.25, 1e-9));
+      });
+    });
+
+    test('a mute does not wait for a renderer that does not say its level', () {
+      live((async, r) {
+        r.renderer.readHold = Completer<void>().future;
+        unawaited(r.controller.setVolume(0));
+        async.elapse(const Duration(milliseconds: 300));
+        expect(r.transport.volumes, [0.0]);
+        expect(r.controller.session.volume, 0);
+      });
+    });
+
+    test('a mute shows the level the remote left first, for the unmute', () {
+      live((async, r) {
+        final seen = <double>[];
+        r.controller.sessionChanges.listen((s) => seen.add(s.volume));
+        r.renderer.level = 0.1;
+        unawaited(r.controller.setVolume(0));
+        async.elapse(const Duration(milliseconds: 100));
+        expect(seen, [0.1, 0.0]);
+      });
+    });
+
+    test('presses past the end of the range do not eat the ones back', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.95));
+        async.elapse(const Duration(milliseconds: 100));
+        final gate = Completer<void>();
+        r.transport.volumeHold = gate.future;
+        for (final d in [1, 1, 1, 1, 1, 1, 1, 1, -1, -1]) {
+          unawaited(r.controller.stepVolume(d));
+          async.elapse(const Duration(milliseconds: 50));
+        }
+        gate.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.renderer.level, closeTo(0.9, 1e-9));
+      });
+    });
+
+    test('back to the level before a lost answer is sent again', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.2));
+        async.elapse(const Duration(milliseconds: 100));
+        final gate = Completer<void>();
+        r.transport
+          ..volumeHold = gate.future
+          ..volumeError = StateError('no answer');
+        unawaited(r.controller.setVolume(0.8));
+        async.elapse(const Duration(milliseconds: 100));
+        unawaited(r.controller.setVolume(0.2));
+        r.renderer.level = 0.8;
+        gate.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, [0.2, 0.8, 0.2]);
+        expect(r.renderer.level, 0.2);
+      });
+    });
+
+    test('nothing written to one session counts in the next', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.1));
+        async.elapse(const Duration(milliseconds: 100));
+        unawaited(r.controller.disconnect());
+        async.elapse(const Duration(seconds: 1));
+        r.renderer.level = 0.4;
+        unawaited(r.connect());
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.volume, 0.4);
+        step(async, r, 1);
+        expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
+      });
+    });
+
+    test(
+      'a press down after a mute the renderer left again mutes it again',
+      () {
+        live((async, r) {
+          unawaited(r.controller.setVolume(0));
+          async.elapse(const Duration(seconds: 2));
+          r.renderer.level = 0.5;
+          step(async, r, -1);
+          expect(r.transport.volumes, [0.0, 0.0]);
+          expect(r.renderer.level, 0);
+        });
+      },
+    );
+
+    test('a held key counts on while the renderer lags behind', () {
+      live((async, r) {
+        for (var i = 0; i < 6; i++) {
+          unawaited(r.controller.stepVolume(1));
+          async.elapse(const Duration(milliseconds: 100));
+          r.renderer.level = 0.4; // GetVolume lags
+        }
+        expect(r.transport.volumes.last, closeTo(0.7, 1e-9));
+      });
+    });
+
+    test('a failed write is read back at once', () {
+      live((async, r) {
+        r.transport.volumeError = StateError('boom');
+        r.renderer.level = 0.1;
+        unawaited(r.controller.setVolume(0.9));
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.controller.session.volume, 0.1);
+      });
+    });
+
+    test('one failed read at connect is tried again', () {
+      live(before: (r) => r.renderer.failReads = 1, (async, r) {
+        expect(r.controller.session.capabilities.volume, isTrue);
+        expect(r.controller.session.volume, 0.4);
+      });
+    });
+
+    test('an unread level is never assumed: no volume control until a poll '
+        'reads it', () {
+      final states = <(bool, double)>[];
+      live(
+        before: (r) {
+          r.renderer
+            ..level = 0.15
+            ..failReads = 1000;
+          r.controller.sessionChanges
+              .where((s) => s.status == CastStatus.casting)
+              .listen((s) => states.add((s.capabilities.volume, s.volume)));
+        },
+        (async, r) {
+          expect(r.controller.session.capabilities.volume, isFalse);
+          step(async, r, -1);
+          unawaited(r.controller.setVolume(0.95));
+          async.elapse(const Duration(seconds: 10));
+          expect(r.transport.volumes, isEmpty);
+          expect(states.where((s) => s.$1), isEmpty);
+          r.renderer.failReads = 0;
+          async.elapse(const Duration(seconds: 5));
+          expect(states.last, (true, 0.15));
+          expect(states.where((s) => s.$1 && s.$2 != 0.15), isEmpty);
+          step(async, r, -1);
+          expect(r.transport.volumes, [closeTo(0.1, 1e-9)]);
+        },
+      );
+    });
+
+    test('a step waiting for its read dies with the session', () {
+      live((async, r) {
+        final hold = Completer<void>();
+        r.renderer.readHold = hold.future;
+        unawaited(r.controller.stepVolume(1));
+        async.elapse(const Duration(milliseconds: 100));
+        unawaited(r.controller.disconnect());
+        async.elapse(const Duration(seconds: 2));
+        r.renderer
+          ..readHold = null
+          ..level = 0.1;
+        unawaited(r.connect());
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.status, CastStatus.casting);
+        hold.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, isEmpty);
+        expect(r.controller.session.volume, 0.1);
+      });
+    });
+
+    test('nothing is read after a disconnect, nor without a volume control '
+        '(or with no_volume)', () {
+      live((async, r) {
+        unawaited(r.controller.disconnect());
+        async.elapse(const Duration(seconds: 1));
+        final reads = r.renderer.reads;
+        async.elapse(const Duration(minutes: 1));
+        expect(r.renderer.reads, reads);
+      });
+      live(before: (r) => r.renderer.hasVolumeControl = false, (async, r) {
+        async.elapse(const Duration(minutes: 1));
+        expect(r.renderer.reads, 1);
+      });
+      live(
+        before: (r) => unawaited(
+          r.store.write(
+            const CastDeviceSettings(
+              deviceId: 'uuid:tv',
+              enabledFlagIds: {'no_volume'},
+            ),
+          ),
+        ),
+        (async, r) {
+          async.elapse(const Duration(minutes: 1));
+          expect(r.renderer.reads, 0);
+          expect(r.controller.session.capabilities.volume, isFalse);
+        },
+      );
+    });
   });
 
   test('a press at the end of the range writes nothing', () async {
@@ -1251,6 +1629,41 @@ void main() {
     expect(r.controller.session.capabilities.seek, isTrue);
   });
 
+  test('songs the renderer cannot play: two are skipped and the cast stays, '
+      'the third hands back with one notice (casting-3)', () async {
+    final transport = _RecordingTransport();
+    final r = Rig(withTransport: transport);
+    r.preload = [
+      for (var i = 0; i < 5; i++)
+        AudioSource.uri(
+          Uri.parse('https://srv/$i'),
+          tag: MediaItem(id: '$i', title: '$i'),
+        ),
+    ];
+    r.preloadLoad = true;
+    await r.connect();
+    await pumpEventQueue();
+    final deck = r.decks.single;
+    for (var i = 1; i <= 2; i++) {
+      transport.eventsC.add(
+        RemoteLoadRefused(transport.loads.last.token, RefusalKind.refused),
+      );
+      await pumpEventQueue();
+      expect(deck.currentIndex, i);
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.notices, isEmpty);
+    }
+    transport.eventsC.add(
+      RemoteLoadRefused(transport.loads.last.token, RefusalKind.refused),
+    );
+    await pumpEventQueue();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices.single, isA<HandedBackAfterFailure>());
+    expect(r.switches.last.remote, isFalse);
+    expect(r.backPositions.single, Duration.zero);
+    r.controller.dispose();
+  });
+
   test('RemoteFailed from a station load: exactly one HandedBackAfterFailure, '
       'ends idle', () async {
     final r = await make();
@@ -1375,6 +1788,176 @@ void main() {
       async.elapse(const Duration(minutes: 11));
       expect(r.relocks, after);
       r.controller.dispose();
+    });
+  });
+
+  group('locks of a paused cast (casting-4)', () {
+    void lockTest(
+      String name,
+      void Function(Rig r, FakeAsync async, NavisPlayer deck) body,
+    ) => test(name, () {
+      fakeAsync((async) {
+        final start = DateTime(2026);
+        final r =
+            Rig(
+                withTransport: _LoadingTransport(),
+                now: () => start.add(async.elapsed),
+              )
+              ..preload = [
+                for (final name in ['a', 'b'])
+                  AudioSource.uri(Uri.parse('https://srv/$name.mp3')),
+              ];
+        unawaited(r.connect());
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.status, CastStatus.casting);
+        final deck = r.decks.single;
+        unawaited(deck.play());
+        async.elapse(const Duration(seconds: 1));
+        body(r, async, deck);
+        r.controller.dispose();
+      });
+    });
+    const quarter = Duration(minutes: 15);
+
+    lockTest('released once after the grace, the cast stays; Play takes them '
+        'again at once', (r, async, deck) {
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 9));
+      expect((r.unlocks, r.relocks), (0, 1));
+      async.elapse(const Duration(minutes: 6));
+      expect(r.unlocks, 1);
+      final relocks = r.relocks;
+      async.elapse(const Duration(hours: 1));
+      expect((r.unlocks, r.relocks), (1, relocks));
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.notices, isEmpty);
+      unawaited(deck.play());
+      async.flushMicrotasks();
+      expect(r.relocks, relocks + 1);
+      async.elapse(const Duration(minutes: 11));
+      expect((r.unlocks, r.relocks), (1, relocks + 3));
+    });
+
+    lockTest('a cast that connects paused releases them too', (r, async, deck) {
+      unawaited(r.controller.disconnect());
+      async.elapse(const Duration(seconds: 5));
+      unawaited(r.controller.connect(_tv.udn));
+      async.elapse(const Duration(seconds: 5));
+      expect(r.controller.session.status, CastStatus.casting);
+      async.elapse(quarter);
+      expect(r.unlocks, 1);
+    });
+
+    lockTest('PLAYING from its own remote takes them again', (r, async, deck) {
+      unawaited(deck.pause());
+      async.elapse(quarter);
+      final relocks = r.relocks;
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.playing),
+      );
+      async.flushMicrotasks();
+      expect((r.unlocks, r.relocks), (1, relocks + 1));
+    });
+
+    lockTest('a playing or buffering cast, or a short pause, keeps them', (
+      r,
+      async,
+      deck,
+    ) {
+      async.elapse(quarter * 2);
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 8));
+      unawaited(deck.play());
+      async.elapse(quarter);
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.transitioning),
+      );
+      async.elapse(quarter);
+      expect(r.unlocks, 0);
+    });
+
+    lockTest('a Pause the renderer ignores keeps them', (r, async, deck) {
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.playing),
+      );
+      unawaited(deck.pause());
+      async.elapse(quarter);
+      expect(r.unlocks, 0);
+      r.transport.eventsC.add(const RemoteStateChanged(RemotePlayState.paused));
+      async.elapse(quarter);
+      expect(r.unlocks, 1);
+    });
+
+    lockTest(
+      'a skip right after Pause: the old song reported PLAYING last, the '
+      'paused new one nothing',
+      (r, async, deck) {
+        r.transport.eventsC.add(
+          const RemoteStateChanged(RemotePlayState.playing),
+        );
+        unawaited(deck.pause());
+        unawaited(deck.seek(Duration.zero, index: 1));
+        async.elapse(quarter);
+        expect(r.unlocks, 1);
+      },
+    );
+
+    lockTest(
+      'a Pause the renderer ignores keeps them past its own gapless advance',
+      (r, async, deck) {
+        r.transport.eventsC.add(
+          const RemoteStateChanged(RemotePlayState.playing),
+        );
+        unawaited(deck.pause());
+        // Token 1 is the current, 2 the next.
+        r.transport.eventsC.add(const RemoteAdvanced(2));
+        async.elapse(quarter);
+        expect((deck.currentIndex, r.unlocks), (1, 0));
+      },
+    );
+
+    lockTest('the ended queue releases them, also after a pause and a seek', (
+      r,
+      async,
+      deck,
+    ) {
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.playing),
+      );
+      r.transport.eventsC.add(const RemoteEnded());
+      async.elapse(quarter);
+      expect(r.unlocks, 1);
+      final relocks = r.relocks;
+      unawaited(deck.pause());
+      unawaited(deck.seek(Duration.zero));
+      async.elapse(quarter);
+      expect((r.unlocks, r.relocks), (1, relocks));
+      expect(deck.processingState, ProcessingState.ready);
+    });
+
+    lockTest('news during the grace does not postpone the release', (
+      r,
+      async,
+      deck,
+    ) {
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 8));
+      r.transport.eventsC.add(const RemoteStateChanged(RemotePlayState.paused));
+      async.elapse(const Duration(minutes: 5));
+      expect(r.unlocks, 1);
+    });
+
+    lockTest('a disconnect during the grace leaves the release to the host', (
+      r,
+      async,
+      deck,
+    ) {
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 5));
+      unawaited(r.controller.disconnect());
+      async.elapse(quarter);
+      expect(r.unlocks, 0);
+      expect(r.session.closes, 1);
     });
   });
 
@@ -2470,8 +3053,8 @@ void main() {
         unawaited(r.connect());
         async.elapse(const Duration(seconds: 1));
         expect(r.controller.session.status, CastStatus.casting);
-        async.elapse(const Duration(minutes: 11));
-        expect(r.relocks, 0);
+        async.elapse(const Duration(minutes: 16));
+        expect((r.relocks, r.unlocks), (0, 0));
         r.controller.dispose();
       });
     });

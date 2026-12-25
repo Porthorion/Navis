@@ -24,6 +24,7 @@ import android.support.v4.media.RatingCompat;
 import android.support.v4.media.session.MediaControllerCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
+import android.util.Log;
 import android.util.LruCache;
 import android.util.Size;
 import android.view.KeyEvent;
@@ -282,6 +283,7 @@ public class AudioService extends MediaBrowserServiceCompat {
     private int repeatMode;
     private int shuffleMode;
     private boolean notificationCreated;
+    private boolean foregroundStarted;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private VolumeProviderCompat volumeProvider;
 
@@ -381,6 +383,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         releaseWakeLock();
         instance = null;
         notificationCreated = false;
+        foregroundStarted = false;
     }
 
     public AudioServiceConfig getConfig() {
@@ -556,7 +559,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         mediaSession.setShuffleMode(shuffleMode);
         mediaSession.setCaptioningEnabled(captioningEnabled);
 
-        if (!wasPlaying && playing) {
+        if (shouldEnterPlayingState(wasPlaying, playing, foregroundStarted)) {
             enterPlayingState();
         } else if (wasPlaying && !playing) {
             exitPlayingState();
@@ -705,14 +708,25 @@ public class AudioService extends MediaBrowserServiceCompat {
         }
     }
 
+    // Navis: also while already playing if the foreground start was refused.
+    static boolean shouldEnterPlayingState(boolean wasPlaying, boolean playing, boolean foregroundStarted) {
+        return playing && (!wasPlaying || !foregroundStarted);
+    }
+
     private void enterPlayingState() {
-        ContextCompat.startForegroundService(this, new Intent(AudioService.this, AudioService.class));
         if (!mediaSession.isActive())
             mediaSession.setActive(true);
 
         acquireWakeLock();
         mediaSession.setSessionActivity(contentIntent);
-        internalStartForeground();
+        try {
+            ContextCompat.startForegroundService(this, new Intent(AudioService.this, AudioService.class));
+            internalStartForeground();
+        } catch (IllegalStateException refused) {
+            // Navis: Android 12+ refuses a late start from the background
+            // (ForegroundServiceStartNotAllowedException). The next playing state retries.
+            Log.w("AudioService", "Foreground service start refused", refused);
+        }
     }
 
     private void exitPlayingState() {
@@ -723,11 +737,13 @@ public class AudioService extends MediaBrowserServiceCompat {
 
     private void exitForegroundState() {
         ServiceCompat.stopForeground(this, STOP_FOREGROUND_DETACH);
+        foregroundStarted = false;
         releaseWakeLock();
     }
 
     private void internalStartForeground() {
         startForeground(NOTIFICATION_ID, buildNotification());
+        foregroundStarted = true;
         notificationCreated = true;
     }
 
@@ -869,6 +885,50 @@ public class AudioService extends MediaBrowserServiceCompat {
         super.onTaskRemoved(rootIntent);
     }
 
+    // Navis: the key routing of onMediaButtonEvent, static so a host test can drive it.
+    static void dispatchMediaKey(int keyCode, ServiceListener listener) {
+        switch (keyCode) {
+        // Navis: an explicit Play or Pause key is that command, not a toggle.
+        case KeyEvent.KEYCODE_MEDIA_PLAY:
+        case KEYCODE_BYPASS_PLAY:
+            listener.onPlay();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_PAUSE:
+        case KEYCODE_BYPASS_PAUSE:
+            listener.onPause();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_STOP:
+            listener.onStop();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+            listener.onFastForward();
+            break;
+        case KeyEvent.KEYCODE_MEDIA_REWIND:
+            listener.onRewind();
+            break;
+        // Android reroutes media button clicks to KEYCODE_MEDIA_PLAY/PAUSE from
+        // the session state, so those already name the wanted command. PLAY and
+        // PAUSE notification actions use KEYCODE_BYPASS_PLAY/PAUSE.
+        case KeyEvent.KEYCODE_MEDIA_NEXT:
+        case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+        case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+        case KeyEvent.KEYCODE_HEADSETHOOK:
+            listener.onClick(eventToButton(keyCode));
+            break;
+        }
+    }
+
+    private static MediaButton eventToButton(int keyCode) {
+        switch (keyCode) {
+        case KeyEvent.KEYCODE_MEDIA_NEXT:
+            return MediaButton.next;
+        case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+            return MediaButton.previous;
+        default:
+            return MediaButton.media;
+        }
+    }
+
     public class MediaSessionCallback extends MediaSessionCompat.Callback {
         @Override
         public void onAddQueueItem(MediaDescriptionCompat description) {
@@ -951,56 +1011,9 @@ public class AudioService extends MediaBrowserServiceCompat {
             @SuppressWarnings("deprecation")
             final KeyEvent event = (KeyEvent)mediaButtonEvent.getExtras().getParcelable(Intent.EXTRA_KEY_EVENT);
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                switch (event.getKeyCode()) {
-                case KEYCODE_BYPASS_PLAY:
-                    onPlay();
-                    break;
-                case KEYCODE_BYPASS_PAUSE:
-                    onPause();
-                    break;
-                case KeyEvent.KEYCODE_MEDIA_STOP:
-                    onStop();
-                    break;
-                case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
-                    onFastForward();
-                    break;
-                case KeyEvent.KEYCODE_MEDIA_REWIND:
-                    onRewind();
-                    break;
-                // Android unfortunately reroutes media button clicks to
-                // KEYCODE_MEDIA_PLAY/PAUSE instead of the expected KEYCODE_HEADSETHOOK
-                // or KEYCODE_MEDIA_PLAY_PAUSE. As a result, we can't genuinely tell if
-                // onMediaButtonEvent was called because a media button was actually
-                // pressed or because a PLAY/PAUSE action was pressed instead! To get
-                // around this, we make PLAY and PAUSE actions use different keycodes:
-                // KEYCODE_BYPASS_PLAY/PAUSE. Now if we get KEYCODE_MEDIA_PLAY/PUASE
-                // we know it is actually a media button press.
-                case KeyEvent.KEYCODE_MEDIA_NEXT:
-                case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                case KeyEvent.KEYCODE_MEDIA_PLAY:
-                case KeyEvent.KEYCODE_MEDIA_PAUSE:
-                    // These are the "genuine" media button click events
-                case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-                case KeyEvent.KEYCODE_HEADSETHOOK:
-                    listener.onClick(eventToButton(event));
-                    break;
-                }
+                dispatchMediaKey(event.getKeyCode(), listener);
             }
             return true;
-        }
-
-        private MediaButton eventToButton(KeyEvent event) {
-            switch (event.getKeyCode()) {
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_HEADSETHOOK:
-                return MediaButton.media;
-            case KeyEvent.KEYCODE_MEDIA_NEXT:
-                return MediaButton.next;
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                return MediaButton.previous;
-            default:
-                return MediaButton.media;
-            }
         }
 
         @Override

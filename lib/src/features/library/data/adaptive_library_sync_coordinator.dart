@@ -430,15 +430,17 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 LibrarySyncStateTableCompanion(
                   serverId: Value(serverId),
                   providerFingerprint: Value(providerFingerprint),
+                  // Never written back as read: a library reset may have
+                  // dropped the candidate since (#1503).
                   candidateGeneration: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateGeneration),
+                      : const Value.absent(),
                   candidateStatus: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateStatus),
+                      : const Value.absent(),
                   candidateStartedAt: backendChanged
                       ? const Value(null)
-                      : Value(persisted.candidateStartedAt),
+                      : const Value.absent(),
                 ),
               );
             }
@@ -1686,6 +1688,19 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         requests: boundedRequests,
         duration: boundedDuration,
       ),
+      // One unpaged answer holds every entry, over 16 MiB from about 12,000
+      // songs: allow what a snapshot page may be. A small one costs the same.
+      LibrarySyncPlanKind.targetedHydration
+          when request.target.kind == LibrarySyncTargetKind.playlist ||
+              request.target.kind == LibrarySyncTargetKind.starred =>
+        (
+          pages: 0,
+          albums: boundedAlbums,
+          responseBytes: 64 * 1024 * 1024,
+          totalBytes: 256 * 1024 * 1024,
+          requests: boundedRequests,
+          duration: const Duration(minutes: 3),
+        ),
       LibrarySyncPlanKind.targetedHydration => (
         pages: 0,
         albums: boundedAlbums,

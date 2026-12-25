@@ -53,3 +53,16 @@ Future<bool> confirmRemoveDownload(BuildContext context) {
     destructive: true,
   );
 }
+
+/// Asks before a playlist edit that also removes [count] songs the server holds
+/// but cannot list, shared by the playlist detail and Library screens.
+Future<bool> confirmRemoveUnavailableSongs(BuildContext context, int count) {
+  final l10n = AppLocalizations.of(context)!;
+  return showConfirmDialog(
+    context,
+    title: l10n.playlistUnavailableSongsTitle,
+    message: l10n.playlistUnavailableSongsMessage(count),
+    confirmLabel: l10n.playlistUnavailableSongsAction,
+    destructive: true,
+  );
+}

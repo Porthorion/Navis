@@ -81,7 +81,8 @@ the existing local Navis profile:
 `--first-setup` clears server-derived library and sync progress in the copy,
 keeps the saved account, and reopens the full-screen first build followed by
 onboarding. `--bad-cache` removes the cache-layout version marker so the
-production mandatory cache-upgrade route performs its reset and rebuild.
+production mandatory cache-upgrade route performs its reset and rebuild; with
+`--offline` the app opens with the old library until the network returns.
 `--force-setup` reopens the first-time customization page on an already usable
 catalog. The two cache-reset commands and playback recovery enter their corresponding full-screen
 rebuild routes. `--partial-album` and `--server-error` use a local Subsonic
@@ -174,7 +175,7 @@ Updater behavior is controlled by compile-time channel:
 
 Each manifest is signed and names its channel; a build rejects a manifest for another
 channel. Assets are picked by manifest key (`androidApk`, `windowsInstaller`,
-`windowsPortable`, `macosBundle`, `linuxDeb-<arch>`, `linuxPortable`), not by file name.
+`windowsPortable`, `macosBundle`, `linuxDeb-<arch>`, `linuxBundle`), not by file name.
 Stable release tags stay plain `vX.Y.Z`; dev/staging additionally accept
 `vX.Y.Z-<channel>.<build>`. Equal-version dev/staging offers compare the signed
 manifest build with the installed build number. See [release-r2.md](../release/release-r2.md)

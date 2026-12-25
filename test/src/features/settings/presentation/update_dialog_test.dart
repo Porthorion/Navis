@@ -181,6 +181,10 @@ void main() {
         expect(find.text('Retry'), findsOneWidget);
         expect(find.text('Download Manually'), findsOneWidget);
         expect(find.textContaining('Connection refused'), findsNothing);
+
+        await tester.tap(find.text('Dismiss'));
+        await tester.pumpAndSettle();
+        expect(find.text('Retry'), findsNothing);
       },
     );
   }
@@ -349,6 +353,13 @@ void main() {
     );
     expect(find.textContaining('apt lock held'), findsNothing);
     expect(find.text('Download Manually'), findsOneWidget);
+
+    await tester.tap(find.text('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not apply the update automatically.'),
+      findsNothing,
+    );
   });
 
   testWidgets('release-page updates offer the page, not an install', (

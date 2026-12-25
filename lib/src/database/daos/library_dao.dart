@@ -9,7 +9,6 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/database/tables/library_recovery_review_table.dart';
 import 'package:navis/src/database/daos/library_sync_dao.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/snapshot_write_guard.dart';
@@ -365,7 +364,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
                     table.artistId.equals(artistId) &
                     (table.isProvisional.equals(false) |
                         table.isExternal.equals(true)) &
-                    _selectableForBulkUse,
+                    selectableForBulkUse,
               ))
               .get();
       final relatedAlbumIds = directSongs
@@ -406,7 +405,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
                     table.albumId.isIn(chunk) &
                     (table.isProvisional.equals(false) |
                         table.isExternal.equals(true)) &
-                    _selectableForBulkUse,
+                    selectableForBulkUse,
               ))
               .get(),
         );
@@ -453,7 +452,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
                   table.albumId.equals(albumId) &
                   (table.isProvisional.equals(false) |
                       table.isExternal.equals(true)) &
-                  _selectableForBulkUse,
+                  selectableForBulkUse,
             ))
             .get();
     songs.sort((a, b) {
@@ -2749,7 +2748,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// Watch all starred songs (no limit) for the full liked-tracks view.
   Stream<List<SongsTableData>> watchAllStarredSongs() {
     final query = select(songsTable)
-      ..where((t) => t.starred.isNotNull() & _selectableForBulkUse)
+      ..where((t) => t.starred.isNotNull() & selectableForBulkUse)
       ..orderBy([(t) => OrderingTerm.desc(t.starred)]);
     return query.watch();
   }
@@ -3133,7 +3132,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   Future<List<SongsTableData>> getAllStarredSongs() {
     final query = select(songsTable)
-      ..where((t) => t.starred.isNotNull() & _selectableForBulkUse)
+      ..where((t) => t.starred.isNotNull() & selectableForBulkUse)
       ..orderBy([(t) => OrderingTerm.desc(t.starred)]);
     return query.get();
   }
@@ -3163,7 +3162,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       ..where(
         (t) =>
             t.serverDeletedAt.isNull() &
-            (t.starred.isNotNull() & _selectableForBulkUse | likedAlbumSong) &
+            (t.starred.isNotNull() & selectableForBulkUse | likedAlbumSong) &
             notQueued,
       );
     return query.get();
@@ -3173,7 +3172,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// All, auto-download): anything the catalog still lists, plus absent rows
   /// that hold a complete local copy so offline favorites stay playable
   /// (plan E4/E5). Suspicion alone never hides content.
-  Expression<bool> get _selectableForBulkUse {
+  Expression<bool> get selectableForBulkUse {
     const hasCompleteLocalCopy = CustomExpression<bool>(
       'EXISTS (SELECT 1 FROM cached_tracks c '
       "WHERE c.song_id = songs.id AND c.download_status = 'complete')",
@@ -3453,6 +3452,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       final server = await (select(
         attachedDatabase.serverConfigTable,
       )..limit(1)).getSingleOrNull();
+      // The last point that tells a live song from a held one: a closed entry
+      // of a live one would hide its next loss.
+      if (server != null) {
+        await attachedDatabase.librarySyncDao.dropRecoveredSongEntries(
+          server.id,
+        );
+      }
       // Song deletion cascades to listening history and pending submissions too.
       // Keep user-owned references while server metadata is re-fetched, and
       // what waits in Unavailable Items or is hidden but chosen (not listed
@@ -3467,9 +3473,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
         'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
         'AND id NOT IN (${_openReviewIdsSql('song')}) '
-        // A held album or artist may be listed for what a song carries.
+        // A held album or artist may be listed for what a song carries. A
+        // live song may be gone without Navis having noticed (#1501).
         'AND id NOT IN (SELECT s.id FROM songs s WHERE '
-        '(s.server_deleted_at IS NOT NULL '
+        '((s.is_external = 0 '
+        'AND (s.starred IS NOT NULL OR s.user_rating > 0)) '
+        'OR s.server_deleted_at IS NOT NULL '
         'OR s.album_id IN (${_openReviewIdsSql('album')}) '
         'OR s.artist_id IN (${_openReviewIdsSql('artist')})) '
         'AND ${LibrarySyncDao.userChosenSongSql('s')})',
@@ -3506,12 +3515,28 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
               ),
             ),
           );
+      // Marks what was live until now: an album that then turns out to be gone
+      // may have a twin that was there all along (#1496), and a second reset
+      // has to know it again. For an artist it says that Navis has no albums
+      // because of the reset. The rebuild clears the mark.
+      for (final type in const ['album', 'artist']) {
+        await customUpdate(
+          "UPDATE ${type}s SET catalog_availability = 'pendingRebuild' "
+          'WHERE is_external = 0 AND (is_provisional = 0 '
+          'OR id IN (${_openReviewIdsSql(type)}))',
+          updates: {_entityTable(type)},
+          updateKind: UpdateKind.update,
+        );
+      }
       // Keep parent metadata for exact detail and identity reconciliation,
       // but force server-observed parents through the normal metadata upsert.
       await customUpdate(
         'DELETE FROM albums WHERE id NOT IN '
         '(SELECT album_id FROM songs WHERE album_id IS NOT NULL) '
-        'AND NOT ${_heldForReviewSql('album', 'albums')}',
+        'AND NOT ${_heldForReviewSql('album', 'albums')} '
+        "AND NOT (COALESCE(catalog_availability, '') = 'pendingRebuild' "
+        // COALESCE: an unrated album (NULL) would make NOT (...) NULL.
+        'AND (starred IS NOT NULL OR COALESCE(user_rating, 0) > 0))',
         updates: {albumsTable},
         updateKind: UpdateKind.delete,
       );
@@ -3519,33 +3544,31 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'DELETE FROM artists WHERE id NOT IN ( '
         'SELECT artist_id FROM songs WHERE artist_id IS NOT NULL '
         'UNION SELECT artist_id FROM albums WHERE artist_id IS NOT NULL) '
-        'AND NOT ${_heldForReviewSql('artist', 'artists')}',
+        'AND NOT ${_heldForReviewSql('artist', 'artists')} '
+        'AND NOT (is_external = 0 AND starred IS NOT NULL)',
         updates: {artistsTable},
         updateKind: UpdateKind.delete,
       );
-      // The last point that tells a live album from a held one: a closed review
-      // of a live one would hide its next loss (see expireClosedAlbumReviews).
-      await customUpdate(
-        "DELETE FROM library_recovery_review WHERE entity_type = 'album' "
-        "AND disposition NOT IN ('pending', 'keptForLater') "
-        'AND old_id IN (SELECT id FROM albums WHERE is_provisional = 0)',
-        updates: {attachedDatabase.libraryRecoveryReviewTable},
-        updateKind: UpdateKind.delete,
-      );
+      // The last point that tells a live album or artist from a held one: a
+      // closed review of a live one would hide its next loss (see
+      // expireClosedParentReviews).
+      for (final type in const ['album', 'artist']) {
+        await customUpdate(
+          "DELETE FROM library_recovery_review WHERE entity_type = '$type' "
+          "AND disposition NOT IN ('pending', 'keptForLater') "
+          'AND old_id IN (SELECT id FROM ${type}s WHERE is_provisional = 0)',
+          updates: {attachedDatabase.libraryRecoveryReviewTable},
+          updateKind: UpdateKind.delete,
+        );
+      }
       await update(albumsTable)
           .write(const AlbumsTableCompanion(isProvisional: Value(true)));
       await update(artistsTable)
           .write(const ArtistsTableCompanion(isProvisional: Value(true)));
-      await customUpdate(
-        'UPDATE library_recovery_review '
-        'SET evidence_generation = $resetEvidenceGeneration '
-        "WHERE entity_type = 'album' "
-        "AND disposition IN ('pending', 'keptForLater')",
-        updates: {attachedDatabase.libraryRecoveryReviewTable},
-        updateKind: UpdateKind.update,
-      );
-      // An approval given before the reset covers only an identical set.
+      // An approval given before the reset covers only an identical set, and a
+      // comparison begun before it was made against rows that are gone (#1503).
       await attachedDatabase.librarySyncDao.clearHeldDeletionIds();
+      await attachedDatabase.librarySyncDao.dropCandidates();
     });
   }
 
@@ -3741,20 +3764,34 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<void> _clearPreservationIds() =>
       customStatement('DELETE FROM $_preservationIdsTable;');
 
+  /// Drops the row of a song only a download kept, unless something the user
+  /// owns still hangs on it: what [clearLibraryData] keeps for the same
+  /// reason. Its deletion cascades to history and playlist entries, and a kept
+  /// row is what Unavailable Items lists and a returning copy inherits from.
   Future<void> deleteLocalOnlySong(String songId) async {
     final id = songId.trim();
     if (id.isEmpty) {
       return;
     }
-    // A device playlist holds the only copy of its entries: keep their songs,
-    // or the playlist_songs cascade would silently edit the playlist. So
-    // does the saved queue: a removed row would shift the current one.
+    final server = await (select(
+      attachedDatabase.serverConfigTable,
+    )..limit(1)).getSingleOrNull();
+    // The saved queue too: a removed row would shift the current one.
     await customUpdate(
       'DELETE FROM songs WHERE id = ? AND server_deleted_at IS NOT NULL '
       'AND id NOT IN (SELECT song_id FROM play_queue_items) '
       'AND id NOT IN (SELECT ps.song_id FROM playlist_songs ps '
-      'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1)',
-      variables: [Variable.withString(id)],
+      'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1) '
+      'AND id NOT IN (SELECT song_id FROM play_history) '
+      'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
+      'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
+      'AND id NOT IN (${_openReviewIdsSql('song')}) '
+      'AND id NOT IN (SELECT s.id FROM songs s '
+      'WHERE ${LibrarySyncDao.userChosenSongSql('s')})',
+      variables: [
+        Variable.withString(id),
+        Variable<String>(server?.username ?? ''),
+      ],
       updates: {songsTable, playlistSongsTable},
       updateKind: UpdateKind.delete,
     );
@@ -3898,6 +3935,15 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
               CatalogAvailability.confirmedMissing.name,
             ),
           ),
+        );
+        // As after a reset: a hidden library song must not be provisional, or
+        // a search or the queue would revive it (#1534).
+        await customUpdate(
+          'UPDATE songs SET is_provisional = 0 WHERE is_external = 0 '
+          'AND id IN (SELECT value FROM json_each(?))',
+          variables: [Variable<String>(jsonEncode(keptIds.toList()))],
+          updates: {songsTable},
+          updateKind: UpdateKind.update,
         );
       }
       final removableIds = chunk

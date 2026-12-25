@@ -224,13 +224,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// [landing] of its present row (null: it leaves the player). The native
   /// index event follows the edit late; until it does, the old index applied
   /// to the new queue would name another song. Replaces any earlier anchor,
-  /// keeping the index the player still reports.
-  void _anchorPlayingRow(int? Function(int row) landing) {
+  /// keeping the index the player still reports. [steps] says the edit takes
+  /// more than one native step; so do two edits in a row.
+  void _anchorPlayingRow(int? Function(int row) landing, {bool steps = false}) {
     final current = _playingRow();
-    final stale = _reorderMetadataAnchor == null
-        ? _player.currentIndex
-        : _reorderStaleIndex;
+    final pending = _reorderMetadataAnchor != null;
+    final stale = pending ? _reorderStaleIndex : _player.currentIndex;
     _reorderMetadataAnchor = null;
+    _reorderStepsTimer?.cancel();
     if (current == null ||
         stale == null ||
         current < 0 ||
@@ -244,6 +245,26 @@ extension _NavisQueueLoading on NavisAudioHandler {
       expectedIndex: newIndex,
       mediaItem: _queueItems[current],
     );
+    if (steps || pending) _awaitReorderSteps();
+  }
+
+  /// Whether the anchor holds although the player may report any row.
+  bool get _reorderStepping =>
+      _reorderMetadataAnchor != null && (_reorderStepsTimer?.isActive ?? false);
+
+  /// Holds the anchor whatever row the player reports, until the edit is done
+  /// and its last index event had time to arrive. The song itself may have
+  /// changed meanwhile, so the index counts again after that.
+  void _awaitReorderSteps() {
+    _reorderStepsTimer = Timer(const Duration(milliseconds: 250), () {
+      if (_disposeHandlerStarted || _reorderMetadataAnchor == null) return;
+      if (!_queueLane.isIdle) return _awaitReorderSteps();
+      _resolveCurrentQueueMetadata();
+      if (_reorderMetadataAnchor == null) {
+        _afterQueueEdit(context: 'queue edit settled');
+        _handleScrobbleSignals();
+      }
+    });
   }
 
   void _clearPendingLogicalQueue() {
@@ -310,7 +331,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
               anchor: reorder,
             ) ||
             // The index moved on (skip, auto-advance): the pin is obsolete.
-            (backendCurrentIndex != null &&
+            (!_reorderStepping &&
+                backendCurrentIndex != null &&
                 backendCurrentIndex != _reorderStaleIndex))) {
       _reorderMetadataAnchor = null;
     }
@@ -1101,7 +1123,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
       'via': 'queue',
       'targetMs': capture.position.inMilliseconds,
     });
-    var current = (capture.index ?? 0).clamp(0, _queueItems.length - 1);
+    // A pinned song has its row in the edited list; the captured index is old.
+    final pinned = _reorderMetadataAnchor == null ? null : _playingRow();
+    var current = (pinned ?? capture.index ?? 0).clamp(
+      0,
+      _queueItems.length - 1,
+    );
     // The captured index is the player's, but the Dart queue may already
     // carry the edit (an entry removed ahead of the playing song, which has
     // not happened natively): follow the song that was playing instead.
@@ -1151,9 +1178,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
         for (var i = from; i < to; i++)
           if (offsets[i] == null) items[i].id,
       ]);
+      // The same song plays on, on another row if songs before it are gone.
+      final sameListen =
+          offsets[current] != null &&
+          _queueItems[current].id == _activeScrobbleSongId &&
+          (identical(_queueItems[current], _activeScrobbleItem) ||
+              _logicalIndexOf(current) == _activeScrobbleIndex);
       _queueItems
         ..clear()
         ..addAll(prepared.map((item) => item.mediaItem));
+      if (sameListen) _activeScrobbleItem = _queueItems[landed];
       _deferredHead.addAll(items.take(from).map(_deferredEntryForItem));
       _deferredTail.insertAll(
         0,
@@ -1171,6 +1205,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
           prepared.forEach(_disposeUnattached);
           return;
         }
+        // The rebuilt player starts on its row: there is no old index to pin.
+        _reorderMetadataAnchor = null;
         await _player
             .setAudioSources(
               prepared.map((item) => item.audioSource).toList(growable: false),
@@ -3394,7 +3430,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       expandMatchFlows: expandMatchFlows,
     );
     startIndex = expansion.startIndex;
-    final songs = await _libraryDao.getSongsByIds(expansion.songIds);
+    final all = await _libraryDao.getSongsByIds(expansion.songIds);
+    final gone = await _goneSongIds(all, repair: false);
+    final (songs, start) = _withoutSongs(all, gone, startIndex);
     // Overtaken while the rows were read: what is coming now is not this.
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
@@ -3404,11 +3442,26 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _incoming = _IncomingQueue(over: _listedPlace, modes: _newQueueModes(null));
     await _setQueueFromSongs(
       songs,
-      startIndex: startIndex,
+      startIndex: start,
       autoPlay: autoPlay,
       persist: persist,
       asked: asked,
     );
+  }
+
+  /// [songs] without the [gone] ones ([_goneSongIds]), and [startIndex] in them:
+  /// the same song, or the next one left. All of them when nothing is left, so
+  /// the load reports it.
+  (List<SongsTableData>, int) _withoutSongs(
+    List<SongsTableData> songs,
+    Set<String> gone,
+    int startIndex,
+  ) {
+    bool isLeft(SongsTableData song) => !gone.contains(song.id);
+    if (gone.isEmpty || !songs.any(isLeft)) return (songs, startIndex);
+    final left = songs.where(isLeft).toList(growable: false);
+    final start = songs.take(startIndex).where(isLeft).length;
+    return (left, math.min(start, left.length - 1));
   }
 
   Future<MatchFlowExpansionResult> _expandMatchFlowIds(

@@ -3878,37 +3878,91 @@ void main() {
     }
 
     _testWidgetsWithCleanup(
-      'edit dialog shows a notice when the upload fails',
+      'save on server asks before dropping unavailable songs',
       (tester) async {
         final actions = _MockPlaylistActions();
-        when(() => actions.uploadToServer(any())).thenThrow(StateError('boom'));
+        final dropped = <bool>[];
+        when(
+          () => actions.uploadToServer(
+            any(),
+            dropUnavailable: any(named: 'dropUnavailable'),
+          ),
+        ).thenAnswer((call) async {
+          final drop = call.namedArguments[#dropUnavailable] as bool;
+          dropped.add(drop);
+          if (!drop) throw const PlaylistUnavailableSongsException(2);
+          return (serverId: 'srv1', deviceCopyKept: false, kept: 2, total: 3);
+        });
         final notices = AppNoticeController();
         addTearDown(notices.dispose);
         await _pumpPlaylistsTab(
           tester,
-          items: const <PlaylistLibraryItem>[
-            PlaylistLibraryItem.normal(_deviceMix),
-          ],
+          items: const [PlaylistLibraryItem.normal(_deviceMix)],
+          notices: notices,
           overrides: [
             playlistActionsProvider.overrideWithValue(actions),
             playlistServerCreationAvailableProvider.overrideWithValue(true),
           ],
-          notices: notices,
         );
-
-        await tester.longPress(find.text(_deviceMix.name));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit Playlist'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byType(SwitchListTile));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-        await tester.pumpAndSettle();
-
-        expect(notices.notice?.message, 'Failed to save playlist on server');
-        expect(notices.notice?.level, AppNoticeLevel.error);
+        for (final answer in ['Cancel', 'Remove and Save']) {
+          await tester.longPress(find.text(_deviceMix.name));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Edit Playlist'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byType(SwitchListTile));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+          await tester.pumpAndSettle();
+          expect(find.text('Songs Are Unavailable'), findsOneWidget);
+          await tester.tap(find.text(answer));
+          await tester.pumpAndSettle();
+        }
+        expect(dropped, [false, false, true]);
+        expect(notices.notice?.message, 'Saved on server: 2 of 3 songs');
+        notices.dismiss();
       },
     );
+
+    for (final (error, message) in [
+      (StateError('boom'), 'Failed to save playlist on server'),
+      (
+        const PlaylistPartlySavedException(150, 300),
+        'Saved on server: 150 of 300 songs',
+      ),
+    ]) {
+      _testWidgetsWithCleanup(
+        'edit dialog shows "$message" when the upload fails',
+        (tester) async {
+          final actions = _MockPlaylistActions();
+          when(() => actions.uploadToServer(any())).thenThrow(error);
+          final notices = AppNoticeController();
+          addTearDown(notices.dispose);
+          await _pumpPlaylistsTab(
+            tester,
+            items: const <PlaylistLibraryItem>[
+              PlaylistLibraryItem.normal(_deviceMix),
+            ],
+            overrides: [
+              playlistActionsProvider.overrideWithValue(actions),
+              playlistServerCreationAvailableProvider.overrideWithValue(true),
+            ],
+            notices: notices,
+          );
+
+          await tester.longPress(find.text(_deviceMix.name));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Edit Playlist'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byType(SwitchListTile));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+          await tester.pumpAndSettle();
+
+          expect(notices.notice?.message, message);
+          expect(notices.notice?.level, AppNoticeLevel.error);
+        },
+      );
+    }
 
     _testWidgetsWithCleanup(
       'playlists tab shows a notice when renaming or deleting fails',
