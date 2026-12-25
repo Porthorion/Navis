@@ -551,7 +551,9 @@ c_foreign_files_in_the_way() { # no Navis there yet: a file with a name of the b
 }
 c_running() {
   [[ -d /proc/self ]] || return 0
-  old_install 1.5.2; first_run; cp "$(command -v sleep)" "${APP}/navis"; "${APP}/navis" 60 & local pid=$!
+  old_install 1.5.2; first_run; rm -f "${tmp}/never"; mkfifo "${tmp}/never"
+  # A copy of bash: sleep can be a link to one binary for all tools, which does nothing under another name.
+  cp "$(command -v bash)" "${APP}/navis"; "${APP}/navis" -c 'read -r -t 60 <>"$0"' "${tmp}/never" & local pid=$!
   trap "kill ${pid} 2>/dev/null || true" EXIT
   release 1.5.6
   run --yes; want_fail "install while running"; want_out 'running' "install while running"
