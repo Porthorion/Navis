@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Playback started from a headset or car now gets its notification back if Android first refused it, so music is less likely to be stopped in the background.',
+        type: ChangelogEntryType.fix,
+        platforms: <ChangelogPlatform>{ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
         'An open Playback settings page now shows choices made elsewhere, such as in setup, instead of writing its old values back over them on the next change.',
         type: ChangelogEntryType.fix,
       ),
