@@ -1055,8 +1055,9 @@ answers and the old library is still whole: device offline, confirmed
 `offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
 Then the app opens with the old library, so downloads and cached songs play.
 Once opened, the rebuild route returns when the server is online, the
-connection is not metered and nothing is playing; otherwise the next launch
-asks again. After the erase the route stays, also across restarts, until a
+connection is not metered and nothing has played for
+`cacheUpgradeIdleWaitProvider` (5 minutes); otherwise the next launch asks
+again. After the erase the route stays, also across restarts, until a
 rebuild succeeds. While a cache upgrade is required or undecided, the app's
 own startup, sign-in catch-up and automatic checks stand down and resume after
 the rebuild. A manual sync and the Android background worker may still sync

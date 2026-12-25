@@ -710,6 +710,7 @@ void main() {
           _StaticLibrarySyncController.new,
         ),
         serverReachabilityControllerProvider.overrideWith(() => reachability),
+        cacheUpgradeIdleWaitProvider.overrideWithValue(Duration.zero),
         syncNetworkPolicyProvider.overrideWithValue(
           resolveSyncNetworkPolicy(
             networkType: NetworkType.wifi,

@@ -57,6 +57,7 @@ class _Harness {
     NetworkType network = NetworkType.wifi,
     bool? upgradeRequired = true,
     Duration wait = const Duration(minutes: 1),
+    Duration idle = Duration.zero,
   }) : reachability = _Reachability(server) {
     container = ProviderContainer(
       overrides: withTestDatabase(
@@ -77,6 +78,7 @@ class _Harness {
             ),
           ),
           cacheUpgradeServerWaitProvider.overrideWithValue(wait),
+          cacheUpgradeIdleWaitProvider.overrideWithValue(idle),
         ],
       ),
     );
@@ -119,6 +121,7 @@ void main() {
     NetworkType network = NetworkType.wifi,
     bool? upgradeRequired = true,
     Duration wait = const Duration(minutes: 1),
+    Duration idle = Duration.zero,
   }) async {
     final harness = _Harness(
       database,
@@ -126,6 +129,7 @@ void main() {
       network: network,
       upgradeRequired: upgradeRequired,
       wait: wait,
+      idle: idle,
     );
     addTearDown(harness.container.dispose);
     await drainMicrotasks();
@@ -189,6 +193,33 @@ void main() {
     expect(harness.gate, isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(harness.gate, isFalse);
+    await harness.set(harness.playing, true);
+    await harness.server(_online);
+    expect(harness.gate, isFalse, reason: 'a late answer waits for the music');
+  }, skip: !sqliteAvailable);
+
+  test('a short pause does not bring the renewal up', () async {
+    const idle = Duration(milliseconds: 200);
+    final harness = await start(server: _offline, idle: idle);
+    await harness.set(harness.playing, true);
+    await harness.server(_online);
+    await harness.set(harness.playing, false);
+    expect(harness.gate, isFalse);
+    await harness.set(harness.playing, true);
+    await Future<void>.delayed(idle * 2);
+    expect(harness.gate, isFalse, reason: 'the music went on');
+    await harness.set(harness.playing, false);
+    await Future<void>.delayed(idle * 2);
+    expect(harness.gate, isTrue);
+  }, skip: !sqliteAvailable);
+
+  test('signing out forgets that the app was opened', () async {
+    final harness = await start(server: _offline);
+    expect(harness.gate, isFalse);
+    await harness.set(harness.required, false);
+    await harness.server(_checking);
+    await harness.set(harness.required, true);
+    expect(harness.gate, isTrue, reason: 'the next account waits anew');
   }, skip: !sqliteAvailable);
 
   test('the returning server waits for music and mobile data', () async {

@@ -41,6 +41,10 @@ class _ControlledSync extends LibrarySyncController {
   final Future<void> Function()? beforeResult;
   final Future<void>? activeCatalog;
   final List<bool> meteredGrants = <bool>[];
+  int resumes = 0;
+
+  @override
+  void resumeAfterCacheRenewal() => resumes++;
 
   @override
   Future<void> waitForActiveCatalogSync() async => await activeCatalog;
@@ -1623,6 +1627,7 @@ void main() {
           container.read(provider).status,
           RequiredLibraryRebuildStatus.complete,
         );
+        expect(sync.resumes, 1, reason: 'the held automatic sync goes on');
         expect(resetsAtSync, [1]);
         expect(cacheReset.resets, 1);
         expect(await database.cacheSystemStateDao.getVersion(), 1004);
@@ -1632,6 +1637,42 @@ void main() {
         );
       }, skip: !sqliteAvailable);
     }
+
+    test('a server lost while a running check stops erases nothing', () async {
+      final (database, config) = await _committedCatalog();
+      final reachability = _MutableReachability(
+        ServerReachabilityStatus.online,
+      );
+      final cacheReset = _CountingCacheReset(database);
+      final sync = _BusySync(Completer<void>());
+      final container = _setupContainer(
+        database: database,
+        server: config,
+        sync: sync,
+        cacheReset: cacheReset,
+        reachability: serverReachabilityControllerProvider.overrideWith(
+          () => reachability,
+        ),
+      );
+      addTearDown(container.dispose);
+      _mount(container, upgrade);
+      await drainMicrotasks(turns: 8);
+      expect(sync.cancels, 1);
+
+      reachability.set(ServerReachabilityStatus.offline);
+      sync.running.complete();
+      await drainMicrotasks(turns: 12);
+      expect(
+        container.read(provider).status,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      );
+      expect(cacheReset.resets, 0);
+      expect(sync.calls, 0);
+      expect(
+        await database.cacheSystemStateDao.watchRenewalUnfinished().first,
+        isFalse,
+      );
+    }, skip: !sqliteAvailable);
 
     test('a server lost during the reset resumes without another', () async {
       final (database, config) = await _committedCatalog();

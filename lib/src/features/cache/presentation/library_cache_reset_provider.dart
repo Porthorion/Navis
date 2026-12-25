@@ -133,6 +133,13 @@ final cacheUpgradeServerWaitProvider = Provider<Duration>(
   (_) => const Duration(seconds: 5),
 );
 
+/// How long nothing may have played before a returning server brings the
+/// renewal up in an opened app: a short pause or a phone call is not the end of
+/// listening.
+final cacheUpgradeIdleWaitProvider = Provider<Duration>(
+  (_) => const Duration(minutes: 5),
+);
+
 final _cacheRenewalUnfinishedProvider = StreamProvider<bool>(
   (ref) => ref
       .watch(navisDatabaseProvider)
@@ -150,7 +157,8 @@ final cacheUpgradeGateProvider = NotifierProvider<CacheUpgradeGate, bool?>(
 class CacheUpgradeGate extends Notifier<bool?> {
   /// The app was opened with the old library because no server answered. It is
   /// then left alone until the renewal can run at once: server online, no
-  /// mobile-data question, nothing playing. The next launch asks anew.
+  /// mobile-data question, nothing playing for a while. The next launch asks
+  /// anew.
   bool _opened = false;
 
   @override
@@ -186,16 +194,19 @@ class CacheUpgradeGate extends Notifier<bool?> {
       ref.onDispose(wait.cancel);
       return true;
     }
-    if (_opened &&
-        (metered ||
-            ref.watch(
-              playbackSnapshotProvider.select(
-                (snapshot) => snapshot.value?.defersBackgroundSync ?? true,
-              ),
-            ))) {
-      return false;
+    if (!_opened) return true;
+    if (!metered &&
+        !ref.watch(
+          playbackSnapshotProvider.select(
+            (snapshot) => snapshot.value?.defersBackgroundSync ?? true,
+          ),
+        )) {
+      final idle = Timer(ref.watch(cacheUpgradeIdleWaitProvider), () {
+        _opened = false;
+        state = true;
+      });
+      ref.onDispose(idle.cancel);
     }
-    _opened = false;
-    return true;
+    return false;
   }
 }
