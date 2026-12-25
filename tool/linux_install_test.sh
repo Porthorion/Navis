@@ -113,12 +113,14 @@ export PATH="${tmp}/stubs:${PATH}"
 export FX_LOG="${tmp}/fx.log"
 
 # --- fixtures ---------------------------------------------------------------
+VJSON=data/flutter_assets/version.json   # the file Navis reads its version from
 # build_tarball VERSION -> ${tmp}/dl/navis-vVERSION-linux.tar.gz (root has no top dir, like release)
 build_tarball() {
   local v="$1" b="${tmp}/bundle-$1"
   rm -rf "${b}"; mkdir -p "${b}/lib" "${b}/data/flutter_assets" "${b}/data/icons/hicolor/256x256/apps" "${tmp}/dl"
   printf '#!/bin/sh\necho navis-stub-%s\n' "${v}" > "${b}/navis"; chmod +x "${b}/navis"
   echo "so-${v}" > "${b}/lib/libapp.so"; echo x > "${b}/lib/abc.so"
+  echo "${v}" > "${b}/${VJSON}"
   # New in one version, and sorted before or after abc.so depending on the locale.
   [[ "${v}" != 1.5.7 ]] || echo x > "${b}/lib/Zed.so"
   cp "${REPO_ROOT}/linux/packaging/com.navis.app.navis.desktop" "${b}/data/"
@@ -488,6 +490,42 @@ c_killed_then_updated() {
     survived "upgrade after a kill at ${n}"; is_complete 1.5.7 "upgrade after a kill at ${n}"
   done
 }
+c_killed_reports_old() { # a half-updated app reports the old version, so it is offered the update again
+  local n at=0 new=0
+  for (( n = 1; ; n++ )); do
+    killed_upgrade "${n}" || break
+    reports_old_until_complete "kill at ${n}"
+    if [[ "$(cat "${APP}/${VJSON}")" != 1.5.6 ]] && grep -qazxF .navis-update/swap "${APP}/data/.navis-files"; then at="${n}" new=$((new + 1)); fi
+  done
+  [[ "${new}" == 1 ]] || fail "the version is not the second to last rename of the swap (${new} kill points)"
+  # The same while the next run undoes that swap, the one with the new version in place.
+  for (( n = 1; ; n++ )); do
+    killed_upgrade "${at}"; : > "${TEST_HITS}"; TEST_MV_AT="${n}" run --yes; [[ "${rc}" != 0 ]] || break
+    reports_old_until_complete "kill at ${n} of the next run"
+    run --yes; want_rc 0 "after a killed undo (${n})"; survived "after a killed undo (${n})"; is_complete 1.5.7 "after a killed undo (${n})"
+  done
+}
+reports_old_until_complete() { # LABEL: the new version number is there only once everything else is
+  [[ "$(cat "${APP}/${VJSON}")" != 1.5.6 ]] || return 0
+  is_complete 1.5.7 "$1"
+  [[ ! -e "${APP}/data/flutter_assets/dropped-1.5.6" ]] || fail "$1: 1.5.7 reported before the old files were gone"
+}
+c_without_version_json() { # one of the two versions has none: the update and its undo still work
+  local side step
+  for side in old new; do for step in none last; do
+    fresh; release 1.5.6; [[ "${side}" == new ]] || { rm "${tmp}/bundle-1.5.6/${VJSON}"; tar -czf "${tmp}/dl/navis-v1.5.6-linux.tar.gz" -C "${tmp}/bundle-1.5.6" .; make_manifest 1.5.6 "${FX_TARBALL}"; }
+    run --yes; want_rc 0 "install (${side})"
+    release 1.5.7; [[ "${side}" == old ]] || { rm -r "${tmp}/bundle-1.5.7/data/flutter_assets"; tar -czf "${FX_TARBALL}" -C "${tmp}/bundle-1.5.7" .; make_manifest 1.5.7 "${FX_TARBALL}"; }
+    if [[ "${step}" == last ]]; then
+      : > "${TEST_HITS}"; TEST_MV_FAIL=last run --yes; want_fail "failed update (${side})"; hit last; is_complete 1.5.6 "failed update (${side})"
+      [[ "${side}" == new || ! -e "${APP}/${VJSON}" ]] || fail "failed update left a version.json"
+    else
+      run --yes; want_rc 0 "update (${side})"; is_complete 1.5.7 "update (${side})"
+      [[ "${side}" == old || ! -e "${APP}/${VJSON}" ]] || fail "the dropped version.json was kept"
+    fi
+    no_leftovers "without version.json (${side})"
+  done; done
+}
 is_one_version() { # LABEL: 1.5.6 or 1.5.7, not a mix
   local v; v="$(cmd_of)"; is_complete "${v#navis-stub-}" "$1"
 }
@@ -502,7 +540,7 @@ c_killed_then_uninstalled() {
 }
 c_killed_then_unpacked() { # unpacking a tarball by hand ends a killed swap
   local n
-  build_tarball 1.5.8; printf 'navis\0lib/libapp.so\0lib/abc.so\0data/.navis-files\0' > "${tmp}/bundle-1.5.8/data/.navis-files"
+  build_tarball 1.5.8; printf 'navis\0lib/libapp.so\0lib/abc.so\0data/flutter_assets/version.json\0data/.navis-files\0' > "${tmp}/bundle-1.5.8/data/.navis-files"
   for (( n = 1; ; n++ )); do
     killed_upgrade "${n}" || break
     tar -C "${tmp}/bundle-1.5.8" -c . | tar -C "${APP}" -x
@@ -559,9 +597,27 @@ c_running() {
   run --yes; want_fail "install while running"; want_out 'running' "install while running"
   run --uninstall; want_fail "uninstall while running"; want_out 'running' "uninstall while running"
   tty_answers $'purge\n'; run --purge; want_fail "purge while running"; want_out 'running' "purge while running"
+  want_out "process ${pid}[^0-9].*kill ${pid}[^0-9].*Nothing was removed" "names the process"
+  # A find without -printf (busybox) still finds it.
+  local nofind="${tmp}/nofind"; mkdir -p "${nofind}"
+  printf '#!/bin/sh\nfor a; do [ "$a" != -printf ] || exit 1; done\nexec %s "$@"\n' "$(command -v find)" > "${nofind}/find"; chmod +x "${nofind}/find"
+  PATH="${nofind}:${PATH}" run --yes; want_fail "running, find without -printf"; want_out "kill ${pid}" "running, find without -printf"
+  # Its program replaced, as after a package upgrade: the kernel then says " (deleted)".
+  rm "${APP}/navis"; run --yes; want_fail "running a deleted program"; want_out "kill ${pid}" "running a deleted program"
+  cp "$(command -v bash)" "${APP}/navis"
   has_library "${APP}" running; [[ -x "${APP}/navis" && ! -e "${APPID}" && -L "${LAUNCHER}" ]] || fail "changed something while Navis was running"
   kill "${pid}"; wait "${pid}" 2>/dev/null || true
   run --yes; want_rc 0 "after quitting Navis"
+}
+c_running_line_break() { # the app folder is a link into a folder with a line break
+  [[ -d /proc/self ]] || return 0
+  old_install 1.5.2; first_run; local real="${tmp}/two
+lines"; rm -rf "${real}"; mv "${APP}" "${real}"; ln -s "${real}" "${APP}"
+  rm -f "${tmp}/never"; mkfifo "${tmp}/never"
+  cp "$(command -v bash)" "${APP}/navis"; "${APP}/navis" -c 'read -r -t 60 <>"$0"' "${tmp}/never" & local pid=$!
+  trap "kill ${pid} 2>/dev/null || true" EXIT
+  release 1.5.6; run --yes; want_fail "running from a path with a line break"; want_out "kill ${pid}" "line break"
+  kill "${pid}"; wait "${pid}" 2>/dev/null || true; rm -rf "${real}"
 }
 c_update_in_progress() {
   old_install 1.5.2; mkdir -p "${APP}/.navis-update/new"; echo "$$" > "${APP}/.navis-update/pid"
@@ -814,6 +870,8 @@ run_case "N1 whole app parked by an interrupted older run is put back" c_parked_
 run_case "N1 library parked by an interrupted older run is put back" c_parked_library
 run_case "N1 two libraries: neither is touched" c_two_libraries
 run_case "killed at any rename: the next run keeps every file, new and changed ones too" c_killed_then_updated
+run_case "killed at any rename: the old version is reported until all else is in" c_killed_reports_old
+run_case "a version without version.json updates and undoes" c_without_version_json
 run_case "killed at any rename: uninstall removes only the program" c_killed_then_uninstalled
 run_case "killed at any rename: a tarball unpacked over it stays whole" c_killed_then_unpacked
 run_case "a killed first install can be repeated or removed" c_killed_fresh
@@ -822,6 +880,7 @@ run_case "the manifest that older scripts act on is gone" c_older_scripts
 run_case "uninstall does not follow links below data" c_uninstall_links
 run_case "no Navis in the folder: a file with a bundle's name is refused" c_foreign_files_in_the_way
 run_case "refused while Navis is running" c_running
+run_case "refused while Navis runs from a path with a line break" c_running_line_break
 run_case "refused while another update is running" c_update_in_progress
 run_case "manifest key linuxBundle, linuxPortable only as a fallback" c_manifest_keys
 run_case "user file at the path of a new asset refused" c_user_file_in_the_way
