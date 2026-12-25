@@ -903,7 +903,15 @@ class SubsonicApiClient {
         onReceiveProgress: (received, total) {
           receivedBytes = received;
           if (maxResponseBytes == null && scope == null) return;
-          attempt?.observe(received);
+          try {
+            attempt?.observe(received);
+          } on SubsonicSyncLimitException {
+            // Dio does not catch what this callback throws. The cancel ends
+            // the request, and the handler below reports the scope's limit.
+            if (cancelToken == null) rethrow;
+            cancelToken.cancel();
+            return;
+          }
           final knownTotal = total > 0 ? total : null;
           if (maxResponseBytes != null &&
               knownTotal != null &&

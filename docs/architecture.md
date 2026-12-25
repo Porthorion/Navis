@@ -11819,7 +11819,12 @@ Coordinated runs own an async request scope shared with the Subsonic transport.
 Endpoint admission, actual retry attempts, byte counts, concurrency and elapsed
 limits belong to that scope; unrelated UI traffic is excluded. Automatic passes
 have a 30-second, 96-request, 32-album-detail and 32-MiB ceiling (three concurrent
-requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB;
+requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB,
+with 16 MiB per response. A playlist and the likes are one unpaged answer each
+(over 16 MiB from about 12,000 songs), so on unmetered networks their targets
+have 64 MiB per response, 256 MiB and three minutes; metered networks keep 16 and
+32 MiB. A playlist page with nothing stored whose answer stopped at a limit
+offers Retry, never "No Tracks";
 initial/repair snapshots, and the scan-triggered snapshot, have ten minutes and 512 MiB. Limits defer persisted work
 without discarding committed hydration batches. Long Retry-After responses are
 scheduled through durable retry state.

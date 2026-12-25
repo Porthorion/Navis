@@ -1008,6 +1008,10 @@ const List<ChangelogVersion> changelogs = [
         'Removing the download of a song that is no longer on your server keeps its like, rating and listening history, and lists it in Unavailable Items',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(
