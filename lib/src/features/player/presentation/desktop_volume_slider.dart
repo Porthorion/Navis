@@ -167,7 +167,9 @@ class _DesktopVolumeSliderState extends State<DesktopVolumeSlider>
                 final trackWidth = constraints.maxWidth;
                 // Horizontal offset of the thumb center relative to the track.
                 final thumbOffset = trackWidth * displayVolume;
-                final showTooltip = _isDragging || _isHovering;
+                // Disabled: the level is not known, so none is claimed.
+                final showTooltip =
+                    widget.enabled && (_isDragging || _isHovering);
 
                 final slider = SliderTheme(
                   data: SliderTheme.of(context).copyWith(
@@ -181,13 +183,13 @@ class _DesktopVolumeSliderState extends State<DesktopVolumeSlider>
                   ),
                   child: Semantics(
                     label: widget.semanticLabel,
-                    value: '$percent%',
+                    value: widget.enabled ? '$percent%' : null,
                     child: NavisSlider(
                       value: displayVolume,
                       min: 0,
                       max: 1,
                       semanticFormatterCallback: (value) =>
-                          '${(value * 100).round()}%',
+                          widget.enabled ? '${(value * 100).round()}%' : '',
                       onChangeStart: widget.enabled ? _onChangeStart : null,
                       onChanged: widget.enabled ? _onChanged : null,
                       onChangeEnd: widget.enabled ? _onChangeEnd : null,
