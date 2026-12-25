@@ -561,7 +561,11 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   A lock timeout before the run starts (request bookkeeping or lease acquire) returns the same `leaseHeld` deferral with
   `failureCategory: 'databaseBusy'` and a one-minute `nextRetryAt`
   (`LibrarySyncState.needsBusyRetry`), so the controller arms the same quick
-  retry; a real lease conflict keeps the lease-expiry schedule. A lease release
+  retry; a real lease conflict keeps the lease-expiry schedule. A lease left by a
+  killed app is no conflict: foreground tokens start with a process id, and a
+  foreground run takes the lease over at once when that process has ended
+  (`SyncLeaseProcess`: always on phones; on desktop each process locks its own
+  byte of `<database>.sync-lock`, so two open windows leave each other alone). A lease release
   that hits a lock timeout is retried in the background (2, 5, 10 s) by owner
   token, so the retry is not blocked by our own stale lease. Once an attempt has
   begun, any error that escapes it closes the request and attempt as `failed`

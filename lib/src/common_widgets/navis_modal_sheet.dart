@@ -21,7 +21,7 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// is not a phone form factor, read from the anchor's own context) the same
 /// [builder] opens as a [showDesktopAnchoredPopover] [popoverWidth] wide, next
 /// to the anchor ([backgroundColor] is its fill, [popoverCentred] centres it on
-/// the window); the other sheet-only parameters are ignored there. Phones, and
+/// the window, [popoverReturnsFocus] focuses the anchor's control when closed by keyboard); the other sheet-only parameters are ignored there. Phones, and
 /// callers without an anchor, keep the bottom sheet.
 Future<T?> showNavisModalSheet<T>({
   required BuildContext context,
@@ -49,6 +49,7 @@ Future<T?> showNavisModalSheet<T>({
   double popoverWidth = 360,
   String? popoverSemanticsLabel,
   bool popoverCentred = false,
+  bool popoverReturnsFocus = false,
 }) {
   if (anchorContext != null) {
     final adaptive = resolveAdaptiveContextFor(anchorContext);
@@ -64,6 +65,7 @@ Future<T?> showNavisModalSheet<T>({
         width: popoverWidth,
         centred: popoverCentred,
         fill: backgroundColor,
+        returnFocusToAnchor: popoverReturnsFocus,
         builder: (_) {
           // A Builder, so the content's own context sees the scopes below.
           Widget child = Builder(builder: builder);

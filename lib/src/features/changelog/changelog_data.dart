@@ -234,6 +234,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Closing the Equalizer preset list with Escape or Enter now puts keyboard focus on the Preset field, also when you opened it with the mouse.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs later, when the server is back, nothing is playing and you are not on mobile data.',
         type: ChangelogEntryType.fix,
       ),
@@ -252,6 +256,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

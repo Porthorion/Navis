@@ -713,6 +713,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       showDragHandle: true,
       popoverWidth: fieldWidth.clamp(360.0, 560.0),
       popoverSemanticsLabel: l10n.eqChoosePreset,
+      popoverReturnsFocus: true,
       builder: (sheetContext) {
         final theme = Theme.of(sheetContext);
         return ConstrainedBox(
