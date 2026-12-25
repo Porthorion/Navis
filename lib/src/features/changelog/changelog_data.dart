@@ -218,7 +218,7 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'Closing the Equalizer preset list that you opened with the mouse now puts keyboard focus back on the Preset field.',
+        'Closing the Equalizer preset list with Escape or Enter now puts keyboard focus on the Preset field, also when you opened it with the mouse.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

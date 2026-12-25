@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -17,9 +19,10 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// [centred] centres the card horizontally on the whole window and drops the
 /// tail. [fill] replaces the card colour; with an OLED palette the card has no
 /// shadow and keeps its hairline. [returnFocusToAnchor] hands keyboard focus
-/// back to the anchor's control on close, which a popover opened with the
-/// mouse otherwise leaves on the route scope; it is opt-in because a focused
-/// control changes how the shell treats the next Escape.
+/// to the anchor's control when the popover is closed with the keyboard, which
+/// a popover opened with the mouse otherwise leaves on the route scope. Closed
+/// by pointer it takes none, so Space stays play/pause. It is opt-in because a
+/// focused control changes how the shell treats the next Escape.
 Future<T?> showDesktopAnchoredPopover<T>({
   required BuildContext anchorContext,
   required WidgetBuilder builder,
@@ -166,8 +169,25 @@ Future<T?> showDesktopAnchoredPopover<T>({
   // ponytail: tailPointsDown is left to the GC, not disposed: the exit
   // animation can still relayout (and write it) after the route completes.
   if (!returnFocusToAnchor) return result;
+  // The last input before the close tells how it was closed.
+  var byKeyboard = false;
+  bool onKey(KeyEvent event) {
+    if (event is KeyDownEvent) byKeyboard = true;
+    return false;
+  }
+
+  void onPointer(PointerEvent event) {
+    if (event is PointerDownEvent) byKeyboard = false;
+  }
+
+  HardwareKeyboard.instance.addHandler(onKey);
+  GestureBinding.instance.pointerRouter.addGlobalRoute(onPointer);
   return result.whenComplete(() {
-    if (anchorContext.mounted) _returnFocusToAnchor(anchorContext);
+    HardwareKeyboard.instance.removeHandler(onKey);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(onPointer);
+    if (byKeyboard && anchorContext.mounted) {
+      _returnFocusToAnchor(anchorContext);
+    }
   });
 }
 

@@ -81,6 +81,12 @@ String _focus() {
   return '${f?.debugLabel} ${f?.context?.widget.runtimeType} $keys';
 }
 
+bool _onPresetField() =>
+    FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<InkWell>()
+        ?.key ==
+    const ValueKey('eq-preset-picker');
+
 void main() {
   setUp(() {
     debugDesktopRuntimeOverride = true;
@@ -146,4 +152,38 @@ void main() {
       });
     });
   }
+
+  for (final (how, close) in <(String, Future<void> Function(WidgetTester))>[
+    (
+      'picking a preset',
+      (tester) => tester.tap(find.byKey(const ValueKey('eq-preset-warm'))),
+    ),
+    ('clicking outside', (tester) => tester.tapAt(const Offset(4, 4))),
+  ]) {
+    testWidgets('closed by $how, the Preset field takes no focus', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await tester.tap(_picker);
+      await tester.pumpAndSettle();
+      await close(tester);
+      await tester.pumpAndSettle();
+      expect(_popover, findsNothing);
+      expect(_onPresetField(), isFalse, reason: _focus());
+    });
+  }
+
+  testWidgets('opened by click, Enter returns focus to the Preset field', (
+    tester,
+  ) async {
+    await _pump(tester);
+    await tester.tap(_picker);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 12 && !_focus().contains('eq-preset-warm'); i++) {
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+    }
+    await _key(tester, LogicalKeyboardKey.enter);
+    expect(_popover, findsNothing);
+    expect(_onPresetField(), isTrue, reason: _focus());
+  });
 }
