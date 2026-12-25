@@ -357,6 +357,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android},
       ),
+      ChangelogEntry(
+        'Signing in to Airsonic and Airsonic-Advanced works: they refused Navis as too new.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
