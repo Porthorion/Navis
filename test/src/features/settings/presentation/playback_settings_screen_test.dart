@@ -480,6 +480,184 @@ void main() {
       });
     });
 
+    group('settings changed behind the open page', () {
+      late StreamController<AppSettingsModel> row;
+      AppSettingsModel? saved;
+      Completer<void>? saveGate;
+
+      final follow = find.widgetWithText(
+        NavisSwitchListTile,
+        'Lyrics Follow Seeking',
+      );
+      final fastRow = initialSettings.copyWith(
+        cellularMaxBitRate: 96,
+        lyricWhileSeeking: false,
+      );
+      const lyricTitle = 'Show Lyric Line While Seeking';
+
+      bool on(WidgetTester tester, Finder finder) =>
+          tester.widget<NavisSwitchListTile>(finder).value;
+
+      Future<void> pump(WidgetTester tester, Size viewport) async {
+        setAdaptiveTestViewport(tester, viewport);
+        row = StreamController<AppSettingsModel>();
+        addTearDown(row.close);
+        saved = null;
+        saveGate = null;
+        when(() => repository.saveSettings(any())).thenAnswer((call) async {
+          saved = call.positionalArguments.first as AppSettingsModel;
+          await saveGate?.future;
+        });
+        when(() => repository.getSettings())
+            .thenAnswer((_) async => initialSettings);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
+              equalizerProvider.overrideWith(_FakeEq.new),
+              settingsRepositoryProvider.overrideWithValue(repository),
+              appSettingsProvider.overrideWith((ref) => row.stream),
+              serverConfigStateProvider.overrideWithValue(
+                const AsyncData(null),
+              ),
+              replayGainLibraryGainsProvider.overrideWith(
+                (ref) async => (count: 0, median: null, total: 0, withData: 0),
+              ),
+            ],
+            child: _buildTestApp(desktopMode: viewport.width > 600),
+          ),
+        );
+        row.add(initialSettings);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> flip(WidgetTester tester) async {
+        await tester.ensureVisible(follow);
+        await tester.pumpAndSettle();
+        await tester.tap(follow);
+        await tester.pump();
+      }
+
+      Future<void> autosave(WidgetTester tester) async {
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
+      }
+
+      for (final (name, viewport) in [
+        ('phone', const Size(390, 2400)),
+        ('two-pane', const Size(1280, 1400)),
+      ]) {
+        testWidgets('$name: a clean form shows them and keeps them', (
+          tester,
+        ) async {
+          await pump(tester, viewport);
+
+          row.add(fastRow);
+          await tester.pumpAndSettle();
+          expect(
+            on(tester, find.widgetWithText(NavisSwitchListTile, lyricTitle)),
+            isFalse,
+          );
+          await autosave(tester);
+          expect(saved, isNull, reason: 'showing a row writes nothing');
+
+          await flip(tester);
+          await autosave(tester);
+          expect(saved?.cellularMaxBitRate, 96);
+          expect(saved?.lyricWhileSeeking, isFalse);
+        });
+      }
+
+      testWidgets('a pending edit wins', (tester) async {
+        await pump(tester, const Size(390, 2400));
+        final before = on(tester, follow);
+
+        await flip(tester);
+        row.add(fastRow);
+        await tester.pump();
+        await tester.pump();
+        expect(on(tester, follow), !before);
+        await autosave(tester);
+        expect(saved?.lyricFollowSeeking, !before);
+        // The row that arrived during the edit is older than the save.
+        expect(on(tester, follow), !before);
+      });
+
+      testWidgets('its own save does not bounce back, however late the echo', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 2400));
+        final before = on(tester, follow);
+
+        await flip(tester);
+        await autosave(tester);
+        final first = saved!;
+        expect(on(tester, follow), !before, reason: 'no echo yet');
+
+        await flip(tester);
+        row.add(first);
+        await tester.pump();
+        await tester.pump();
+        expect(on(tester, follow), before, reason: 'the newer edit stays');
+        await autosave(tester);
+        expect(on(tester, follow), before, reason: 'the echo is not in yet');
+        row.add(saved!);
+        await tester.pumpAndSettle();
+        expect(on(tester, follow), before);
+        expect(saved?.lyricFollowSeeking, before);
+      });
+
+      testWidgets('switching back while the save still runs wins', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 2400));
+        final before = on(tester, follow);
+
+        saveGate = Completer<void>();
+        await flip(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+        final first = saved!;
+        expect(first.lyricFollowSeeking, !before);
+
+        // The form reads as the last stored row again, but it is the newer edit.
+        // No settle: the page shows progress until the save ends.
+        await tester.tap(follow);
+        await tester.pump();
+        row.add(first);
+        await tester.pump();
+        await tester.pump();
+        expect(on(tester, follow), before);
+        saveGate!.complete();
+        await tester.pumpAndSettle();
+        await autosave(tester);
+        expect(on(tester, follow), before);
+        expect(saved?.lyricFollowSeeking, before);
+      });
+
+      testWidgets('a reset is not undone by a row that came before it', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 2400));
+        final before = on(tester, follow);
+
+        await flip(tester);
+        row.add(fastRow);
+        await tester.pump();
+        await tester.pump();
+        final resetDefaults = find.text('Reset Defaults');
+        await tester.ensureVisible(resetDefaults);
+        await tester.pump();
+        await tester.tap(resetDefaults);
+        await tester.pumpAndSettle();
+        verify(() => repository.resetPlaybackDefaults()).called(1);
+        expect(on(tester, follow), before);
+        expect(
+          on(tester, find.widgetWithText(NavisSwitchListTile, lyricTitle)),
+          isTrue,
+        );
+      });
+    });
+
     group('ReplayGain untagged songs', () {
       AppSettingsModel? saved;
 

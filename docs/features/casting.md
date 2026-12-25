@@ -163,26 +163,65 @@ set holds until the receiver reports a new volume or 2 s pass, so the slider
 does not snap back. While connecting it shows the local volume, disabled; with
 no receiver volume control the slider and mute button are disabled with
 "Volume is set on {device}". `castRestoreVolumeProvider` keeps the pre-mute
-level for all of them and resets when casting ends or the device changes.
+level for all of them, lowered when the receiver is heard at a quieter one above
+0 (also with no volume control on screen), and resets when casting ends or the
+device changes.
+Disabled controls show no percentage: the level is not known.
 
 On Android the hardware volume keys drive the renderer while casting
 (`bindRemoteVolumeKeys` in `casting_providers.dart`): with a volume-capable
 renderer the media session reports remote playback (absolute, 0..100) through
 `OutputSwitchingHandler.setRemoteVolume`, and a key press becomes
 `setVolume` / `stepVolume` (the device's volume step). A fixed-volume renderer
-leaves the keys on the phone. `UpnpCastController.setVolume` is single-flight:
-a burst of presses writes the first level, then only the latest target, and
-`stepVolume` counts from that target. On Android 11+ the same state is
-also published as a system media route (`AndroidCastRoute`, channel
-`com.navis.app/cast_route`; updated before the session reports remote), so the
-system output chip shows the renderer's name (Android 11+ stock SystemUI; OEM
-SystemUIs may differ) and the system volume slider drives the renderer. The
-provider is `SELF_SCAN_ONLY`, so the system binds it only while the app holds
-an active-scan `MediaRouter2` route callback, registered for the length of a
-cast. The system dialog's Stop calls `disconnect`; picking "This phone" there
-is unproven and not claimed. A fixed-volume renderer publishes no route, and
-Android 10 and older keep the generic label. iOS hardware volume keys do not drive a cast
-renderer (no public API; not planned).
+leaves the keys on the phone. `UpnpCastController` writes one volume at a time
+(`_pumpVolume`); what is asked for meanwhile, a level or key presses, becomes
+the next write.
+
+A press never counts from an assumed or stale level. Google Cast pushes its
+level. A UPnP renderer has no volume events here and can be moved by its own
+remote or another app, so it is read before every write; a press whose read
+fails writes nothing, a level asked for (slider, mute) waits 300 ms for it at
+most, or for the read a press before it already waits on (one that gets no
+answer ends after 3 s, 6 s while the renderer's description is not cached). The
+level it reports is not always where it is going (it lags, ramps, or rounds a
+small step back), so one pure rule, `castVolumeBase` (`cast_volume_base.dart`),
+picks the level that presses count from and the controls show:
+
+- the level last written, for 5 s while the renderer reports a louder one, for
+  2 s while it reports a quieter one, and as long as its report did not move at
+  all and is within 0.1 (a coarse range);
+- otherwise the reported level.
+
+A press down also never counts from above the reported level. What cannot be
+told apart mostly ends quieter: after its remote turned it up within 5 s of a
+write, a press counts from the written level. Two cases end louder on a press
+up, which counts from the written level although the remote was used: down
+within 2 s of the write (looks like a ramp, or like the late echo of a quieter
+level Navis wrote on the way), and to the very level reported before, within
+0.1 (looks like a coarse range); a small turn down read in the first case lasts
+the same way until the level moves again. A write that failed
+(`RemoteTransport.setVolume` throws) is never the level: it is forgotten and
+the renderer, Google Cast included, is asked where it is.
+
+Between presses the level is read every 5 s and when the app resumes (plain
+UPnP) or comes with the topology poll (a Sonos group); a read that a press or
+write overlapped is dropped. A volume that cannot be read at connect (two tries)
+leaves `capabilities.volume` false, with the slider disabled and the keys on the
+phone, until a poll reads it. Unmute without a level to restore sets one step.
+`cast_volume_simulation_test.dart` checks all this with random presses on
+simulated renderers.
+
+On Android 11+ the same state is also published as a system media route
+(`AndroidCastRoute`, channel `com.navis.app/cast_route`; updated before the
+session reports remote), so the system output chip shows the renderer's name
+(Android 11+ stock SystemUI; OEM SystemUIs may differ) and the system volume
+slider drives the renderer. The provider is `SELF_SCAN_ONLY`, so the system
+binds it only while the app holds an active-scan `MediaRouter2` route callback,
+registered for the length of a cast. The system dialog's Stop calls
+`disconnect`; picking "This phone" there is unproven and not claimed. A
+fixed-volume renderer publishes no route, and Android 10 and older keep the
+generic label. iOS hardware volume keys do not drive a cast renderer (no public
+API; not planned).
 
 On phone, the glowing cast button is the only casting indicator and opens the
 picker. In the wide grid the info chip has a "Playing on {device}" page; when
@@ -725,7 +764,8 @@ member of the group may fetch a track right after a hand-over).
   on the coordinator; each set takes a `SnapshotGroupVolume` first so the rooms
   keep their proportions, skipped while a drag goes on and the last set is under
   3 s old); each room has its own `RenderingControl` volume (`session.members`). A
-  room reporting `GetOutputFixed` has no adjustable volume. Speaker play mode and
+  room reporting `GetOutputFixed` has no adjustable volume, nor has a room whose
+  volume was never read, until a poll reads it. Speaker play mode and
   crossfade are set to normal/off at connect and written back on hand-back.
 - **Radio.** A station is sent as `x-rincon-mp3radio://host:port/path` pointing
   at the relay with a broadcast DIDL item. Only MP3 and AAC stations work: the

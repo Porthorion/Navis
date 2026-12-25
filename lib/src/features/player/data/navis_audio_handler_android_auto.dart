@@ -386,8 +386,12 @@ extension _NavisAndroidAuto on NavisAudioHandler {
 
   void _broadcastAndroidAutoPlaybackError(String message) {
     AppLogger.warning('Android Auto playback request failed: $message');
+    final current = playbackState.value;
     playbackState.add(
-      navisAndroidAutoPlaybackErrorState(playbackState.value, message),
+      // Music still playing stays playing: the request failed, not playback.
+      _visiblePlaying
+          ? current.copyWith(errorCode: 1, errorMessage: message)
+          : navisAndroidAutoPlaybackErrorState(current, message),
     );
   }
 

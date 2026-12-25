@@ -823,9 +823,10 @@ class UpnpTransport implements RemoteTransport {
     }
   }
 
+  /// Throws when it failed: the caller must not take [volume] for the level.
   @override
   Future<void> setVolume(double volume) =>
-      _serial(() => _quiet(_client.setVolume(volume)));
+      _serial(() => _c(_client.setVolume(volume)));
 
   /// Cancels the timers and the GENA subscription and closes [events]. The
   /// renderer is left as it is: the controller alone stops it.

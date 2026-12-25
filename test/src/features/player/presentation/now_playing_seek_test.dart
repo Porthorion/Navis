@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -296,7 +297,52 @@ void main() {
     expect(veilFinder, findsNothing, reason: 'the veil clears on track change');
     expect(_slider(tester).value, 42000);
     expect(find.text('0:42'), findsOneWidget);
+
+    // The finger is still down: it moves on and lifts over the new song.
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(veilFinder, findsNothing);
+    expect(_slider(tester).value, 42000);
+    await drag.up();
+    await tester.pump();
+    expect(rig.handler.previews, hasLength(1));
+    expect(rig.handler.seeks, isEmpty);
+
+    // The next touch is a normal one again.
+    await tester.tap(_sliderKey);
+    await tester.pump();
+    expect(rig.handler.seeks, hasLength(1));
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a drag cancelled after a song change does not seek, and an '
+      'arrow key still does', (tester) async {
+    final rig = await _pump(tester);
+    final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump();
+    rig.emit(_playback.copyWith(currentSongId: 'song-2', currentIndex: 1));
+    await tester.pumpAndSettle();
     await drag.cancel();
+    await tester.pump();
+    expect(rig.handler.seeks, isEmpty);
+
+    // Another song change while nothing is held, then the keyboard.
+    rig.emit(_playback);
+    await tester.pumpAndSettle();
+    tester
+        .widget<FocusableActionDetector>(
+          find.descendant(
+            of: _sliderKey,
+            matching: find.byType(FocusableActionDetector),
+          ),
+        )
+        .focusNode!
+        .requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(rig.handler.seeks, hasLength(1));
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 
