@@ -651,16 +651,18 @@ void main() {
     required int? oldSongCount,
     required int mapped,
     required int? targetSongCount,
+    String targetName = 'Different Name',
   }) async {
     await seedProvisionalAlbum(
       'old',
       name: 'Old Name',
       songCount: oldSongCount,
       starred: DateTime.utc(2026, 9, 1),
+      userRating: 4,
     );
     await seedCandidateAlbum(
       'new',
-      name: 'Different Name',
+      name: targetName,
       songCount: targetSongCount,
     );
     final (aliases, provisional) = await relinkSongs('old', 'new', mapped);
@@ -671,14 +673,42 @@ void main() {
     );
   }
 
-  test('membership full coverage with a name mismatch remaps as '
-      'membershipFullCoverage', () async {
+  // #1555: every song of the old album moving to a "Various Artists" album
+  // of about its size must not take the like or rating with it.
+  test(
+    'an album whose songs all moved to another name is only suggested',
+    () async {
+      final serverId = await saveServer();
+      final summary = await membershipCase(
+        serverId,
+        oldSongCount: 3,
+        mapped: 3,
+        targetSongCount: 5,
+      );
+      expect(summary.albumAliases, 0);
+      final review = (await pendingRecoveryReviews(database, serverId)).single;
+      expect(review.reason, 'ambiguousMatch');
+      expect(jsonDecode(review.candidateJson!), {
+        'candidateIds': ['new'],
+        'matchReason': 'membership',
+      });
+      final old = (await database.libraryDao.getAlbumById('old'))!;
+      expect([old.starred, old.userRating], [isNotNull, 4]);
+      final target = (await database.libraryDao.getAlbumById('new'))!;
+      expect([target.starred, target.userRating], [isNull, isNull]);
+      expect(await database.starSyncDao.getPendingActions(), isEmpty);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('songs moving to an album of the same name carry the like', () async {
     final serverId = await saveServer();
     final summary = await membershipCase(
       serverId,
       oldSongCount: 3,
       mapped: 3,
       targetSongCount: 3,
+      targetName: 'OLD NAME',
     );
     expect(summary.albumAliases, 1);
     final alias = await database
@@ -686,7 +716,9 @@ void main() {
           "SELECT match_reason FROM entity_identity_aliases WHERE old_id = 'old'",
         )
         .getSingle();
-    expect(alias.read<String>('match_reason'), 'membershipFullCoverage');
+    expect(alias.read<String>('match_reason'), 'membership');
+    final target = (await database.libraryDao.getAlbumById('new'))!;
+    expect([target.starred, target.userRating], [isNotNull, 4]);
   }, skip: !sqliteAvailable);
 
   for (final c in [
