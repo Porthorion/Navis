@@ -814,6 +814,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final playlist = _editable;
     if (playlist == null) return;
     final l10n = AppLocalizations.of(context)!;
+    final notices = AppNoticeScope.maybeOf(context);
     try {
       await ref
           .read(playlistActionsProvider)
@@ -825,16 +826,21 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             dropUnavailable: dropUnavailable,
           );
     } on PlaylistUnavailableSongsException catch (error) {
-      if (!mounted ||
-          !await confirmRemoveUnavailableSongs(context, error.count) ||
+      if (!mounted) {
+        notices?.show(
+          message: l10n.playlistDetailTrackRemoveFailed,
+          level: AppNoticeLevel.error,
+        );
+        return;
+      }
+      if (!await confirmRemoveUnavailableSongs(context, error.count) ||
           !mounted) {
         return;
       }
       await _removeTrack(songId, at, dropUnavailable: true);
     } on Object {
-      if (!mounted) return;
-      showAppNotice(
-        context,
+      // The page may be gone: a long list takes many requests.
+      notices?.show(
         message: l10n.playlistDetailTrackRemoveFailed,
         level: AppNoticeLevel.error,
       );
@@ -850,6 +856,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     int newIndex, {
     bool dropUnavailable = false,
   }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final notices = AppNoticeScope.maybeOf(context);
     try {
       await ref
           .read(playlistActionsProvider)
@@ -861,8 +869,14 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             dropUnavailable: dropUnavailable,
           );
     } on PlaylistUnavailableSongsException catch (error) {
-      if (!mounted ||
-          !await confirmRemoveUnavailableSongs(context, error.count) ||
+      if (!mounted) {
+        notices?.show(
+          message: l10n.playlistDetailReorderFailed,
+          level: AppNoticeLevel.error,
+        );
+        return;
+      }
+      if (!await confirmRemoveUnavailableSongs(context, error.count) ||
           !mounted) {
         return;
       }
@@ -874,10 +888,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         dropUnavailable: true,
       );
     } on Object {
-      if (!mounted) return;
-      showAppNotice(
-        context,
-        message: AppLocalizations.of(context)!.playlistDetailReorderFailed,
+      notices?.show(
+        message: l10n.playlistDetailReorderFailed,
         level: AppNoticeLevel.error,
       );
     }

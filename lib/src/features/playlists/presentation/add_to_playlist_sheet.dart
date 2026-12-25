@@ -183,18 +183,18 @@ class _AddToPlaylistSheet extends ConsumerWidget {
     PlaylistsTableData playlist,
   ) async {
     final l10n = AppLocalizations.of(launcher)!;
+    // A long list takes a while; its page may be gone by then.
+    final notices = AppNoticeScope.maybeOf(launcher);
     PlaylistAddResult? result;
     try {
       result = await actions.addSongs(playlist, songIds);
     } on Object {
       // Shown as a failure below.
     }
-    if (!launcher.mounted) return;
     final failed = result == null || (result.added == 0 && result.failed > 0);
     final partial = !failed && result.failed > 0;
     final alreadyThere = !failed && !partial && result.alreadyThere > 0;
-    showAppNotice(
-      launcher,
+    notices?.show(
       message: failed
           ? l10n.addToPlaylistFailed
           : partial

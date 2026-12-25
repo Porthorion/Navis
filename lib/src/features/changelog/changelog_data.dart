@@ -1018,6 +1018,22 @@ const List<ChangelogVersion> changelogs = [
         'Items has a Remove All button for each album.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Removing the download of a song that is no longer on your server keeps its like, rating and listening history, and lists it in Unavailable Items',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(

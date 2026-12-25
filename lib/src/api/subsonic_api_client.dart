@@ -41,6 +41,7 @@ class SubsonicApiClient {
     // Read per request: the stored OpenSubsonic capabilities may arrive after
     // the client is built.
     this.readSupportsSonicSimilarity,
+    this.readSupportsFormPost,
   }) : connectionIdentity = sha256
            .convert(
              utf8.encode(
@@ -87,6 +88,7 @@ class SubsonicApiClient {
   final int? maxConnectionsPerHost;
   final NetworkUsageReporter? _reportNetworkUsage;
   final bool Function()? readSupportsSonicSimilarity;
+  final bool Function()? readSupportsFormPost;
 
   void close({bool force = true}) {
     _dio.close(force: force);
@@ -537,17 +539,43 @@ class SubsonicApiClient {
     });
   }
 
+  /// Sends a whole song list with `createPlaylist`. A list that makes the URL
+  /// long goes in a POST body when the server takes one: proxies refuse long
+  /// request lines (nginx and Apache by default above 8 KB, IIS above 2 KB).
+  /// A refused POST (a redirect, a proxy that only passes GET) is tried once
+  /// as the GET. Throws [SubsonicRequestTooLongException] when that is refused.
+  Future<Map<String, dynamic>> _sendPlaylistSongs(
+    Map<String, dynamic> params, {
+    CancelToken? cancelToken,
+  }) async {
+    final long = Uri(queryParameters: params).query.length > 1800;
+    Future<Map<String, dynamic>> send({required bool formPost}) => _readRoot(
+      '/rest/createPlaylist.view',
+      query: params,
+      cancelToken: cancelToken,
+      disableRetry: true,
+      formPost: formPost,
+      refusalMeansTooLong: long,
+    );
+    if (long && (readSupportsFormPost?.call() ?? false)) {
+      try {
+        return await send(formPost: true);
+      } on SubsonicRequestTooLongException {
+        // Nothing was applied.
+      }
+    }
+    return await send(formPost: false);
+  }
+
   Future<Playlist> createPlaylist(
     String name, {
     List<String> songIds = const <String>[],
     CancelToken? cancelToken,
   }) async {
-    final root = await _readRoot(
-      '/rest/createPlaylist.view',
-      query: {'name': name, if (songIds.isNotEmpty) 'songId': songIds},
-      cancelToken: cancelToken,
-      disableRetry: true,
-    );
+    final root = await _sendPlaylistSongs({
+      'name': name,
+      if (songIds.isNotEmpty) 'songId': songIds,
+    }, cancelToken: cancelToken);
 
     final playlist = _asMap(root['playlist']);
     if (playlist.isNotEmpty) {
@@ -605,14 +633,10 @@ class SubsonicApiClient {
     required List<String> songIds,
     CancelToken? cancelToken,
   }) async {
-    await _readRoot(
-      '/rest/createPlaylist.view',
-      query: {
-        'playlistId': playlistId,
-        if (songIds.isNotEmpty) 'songId': songIds,
-      },
-      cancelToken: cancelToken,
-    );
+    await _sendPlaylistSongs({
+      'playlistId': playlistId,
+      if (songIds.isNotEmpty) 'songId': songIds,
+    }, cancelToken: cancelToken);
   }
 
   Future<void> deletePlaylist(String id, {CancelToken? cancelToken}) async {
@@ -870,11 +894,16 @@ class SubsonicApiClient {
         .toList(growable: false);
   }
 
+  /// With [formPost] the whole [query] goes in the body, so a server that does
+  /// not read it misses a required parameter instead of getting an empty list;
+  /// the auth interceptor still signs the URL.
   Future<Map<String, dynamic>> _readRoot(
     String path, {
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
     bool disableRetry = false,
+    bool formPost = false,
+    bool refusalMeansTooLong = false,
     int? maxResponseBytes,
   }) async {
     final scope = SyncRequestScope.current;
@@ -885,11 +914,16 @@ class SubsonicApiClient {
     // full JSON encodes of every large page on the UI isolate.
     var receivedBytes = 0;
     try {
-      final response = await _dio.get<Map<String, dynamic>>(
+      final response = await _dio.request<Map<String, dynamic>>(
         path,
-        queryParameters: query,
+        data: formPost ? query : null,
+        queryParameters: formPost ? null : query,
         cancelToken: cancelToken,
         options: Options(
+          method: formPost ? 'POST' : 'GET',
+          contentType: formPost ? Headers.formUrlEncodedContentType : null,
+          // dart:io repeats a redirected POST as a GET without its body.
+          followRedirects: !formPost,
           extra: <String, Object?>{
             if (disableRetry) 'navisDisableRetry': true,
             if (scope != null)
@@ -903,7 +937,15 @@ class SubsonicApiClient {
         onReceiveProgress: (received, total) {
           receivedBytes = received;
           if (maxResponseBytes == null && scope == null) return;
-          attempt?.observe(received);
+          try {
+            attempt?.observe(received);
+          } on SubsonicSyncLimitException {
+            // Dio does not catch what this callback throws. The cancel ends
+            // the request, and the handler below reports the scope's limit.
+            if (cancelToken == null) rethrow;
+            cancelToken.cancel();
+            return;
+          }
           final knownTotal = total > 0 ? total : null;
           if (maxResponseBytes != null &&
               knownTotal != null &&
@@ -963,6 +1005,17 @@ class SubsonicApiClient {
       if (err.type == DioExceptionType.cancel &&
           err.error is SubsonicResponseBudgetExceededException) {
         throw err.error! as SubsonicResponseBudgetExceededException;
+      }
+      // Which 4xx a long URL gets depends on the proxy (414, 400, 404, 431). A
+      // Subsonic answer means the request did arrive.
+      final status = err.response?.statusCode ?? 0;
+      if (refusalMeansTooLong &&
+          status >= 300 &&
+          status < 500 &&
+          status != HttpStatus.unauthorized &&
+          status != HttpStatus.tooManyRequests &&
+          !(failedData is Map && failedData.containsKey('subsonic-response'))) {
+        throw const SubsonicRequestTooLongException();
       }
       throw _mapDioException(err);
     } finally {
@@ -1039,9 +1092,13 @@ class SubsonicApiClient {
   SubsonicException _mapDioException(DioException err) {
     final statusCode = err.response?.statusCode;
     if (statusCode == HttpStatus.notFound) {
-      return const SubsonicNotFoundException(
-        message: 'Requested Subsonic endpoint was not found on this server.',
-      );
+      final body = err.response?.data;
+      final answer = body is Map<String, dynamic>
+          ? _asMap(_asMap(body['subsonic-response'])['error'])
+          : const <String, dynamic>{};
+      return answer['code'] == 70
+          ? mapSubsonicApiError(code: 70, message: answer['message'] as String?)
+          : const SubsonicEndpointNotFoundException();
     }
 
     final error = err.error;

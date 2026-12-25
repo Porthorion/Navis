@@ -34,6 +34,8 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// The most recently played songs, each once. A song the server lost stays in
+  /// the history but is left out here unless a local copy still plays it.
   Stream<List<SongsTableData>> watchRecentlyPlayedSongs({int limit = 20}) {
     // Over-fetch to compensate for duplicate song entries, then
     // deduplicate in Dart so each song appears only once (most recent
@@ -45,6 +47,7 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
               songsTable.id.equalsExp(playHistoryTable.songId),
             ),
           ])
+          ..where(attachedDatabase.libraryDao.selectableForBulkUse)
           ..orderBy([OrderingTerm.desc(playHistoryTable.playedAt)])
           ..limit(limit * 5);
 

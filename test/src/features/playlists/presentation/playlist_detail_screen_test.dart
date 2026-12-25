@@ -187,6 +187,19 @@ Future<ProviderContainer> _pumpWithSync(
   );
 }
 
+/// Replaces the page while its action still runs.
+Future<void> _leavePage(WidgetTester tester) async {
+  unawaited(
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+        ),
+  );
+  await tester.pumpAndSettle();
+  expect(find.byType(PlaylistDetailScreen), findsNothing);
+}
+
 void main() {
   for (final size in dockProbeSizes)
     testWidgets('playlist pads for the floating dock @${size.width.toInt()}', (
@@ -1012,6 +1025,92 @@ void main() {
       expect(dropped, [false, false, true]);
       expect(notices.notice?.message, 'Saved on server: 2 of 3 songs');
       notices.dismiss();
+    });
+
+    for (final (name, saved) in [
+      ('a short upload', true),
+      ('an upload that must ask', false),
+    ]) {
+      testWidgets('$name is told after the page is gone, renamed or not', (
+        tester,
+      ) async {
+        final rename = Completer<void>();
+        final actions = _MockPlaylistActions();
+        when(() => actions.rename(any(), any()))
+            .thenAnswer((_) => rename.future);
+        when(() => actions.uploadToServer(any())).thenAnswer(
+          (_) async => saved
+              ? (serverId: 'srv1', deviceCopyKept: false, kept: 2, total: 3)
+              : throw const PlaylistUnavailableSongsException(2),
+        );
+        final notices = await pumpPlaylistDetail(
+          tester,
+          const PlaylistsTableData(id: 'local:1', name: 'Mix', isLocal: true),
+          _twoSongs,
+          actions: actions,
+          overrides: [
+            playlistServerCreationAvailableProvider.overrideWithValue(true),
+          ],
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('playlist-detail-more')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit Playlist'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'New');
+        await tester.tap(find.byType(SwitchListTile));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+        await _leavePage(tester);
+        rename.complete();
+        await tester.pumpAndSettle();
+        expect(
+          notices.notice?.message,
+          saved
+              ? 'Saved on server: 2 of 3 songs'
+              : lookupAppLocalizations(const Locale('en'))
+                    .playlistsSaveOnServerFailed,
+        );
+        notices.dismiss();
+      });
+    }
+
+    testWidgets('a reorder that fails after the page is gone is told', (
+      tester,
+    ) async {
+      final reorder = Completer<void>();
+      final actions = _MockPlaylistActions();
+      when(
+        () => actions.reorder(
+          any(),
+          any(),
+          any(),
+          any(),
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
+      ).thenAnswer((_) => reorder.future);
+      final notices = await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'navis',
+        actions: actions,
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.drag_handle).first),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await _leavePage(tester);
+      reorder.completeError(StateError('boom'));
+      await tester.pumpAndSettle();
+      expect(notices.notice?.message, 'Failed to reorder tracks');
     });
 
     testWidgets('a failed reorder shows the reorder failure notice', (
