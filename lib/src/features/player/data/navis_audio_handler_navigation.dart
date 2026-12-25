@@ -106,6 +106,7 @@ extension _NavisNavigation on NavisAudioHandler {
     if (forward && decision.index == 0 && _shouldStartNextShufflePass) {
       return _startNextShufflePass(
         shouldPlay: _latestExplicitTransportPlaying ?? _player.playing,
+        isNext: true,
       );
     }
     return _applyNavigationDecision(
@@ -124,7 +125,8 @@ extension _NavisNavigation on NavisAudioHandler {
   /// [passOver] is the way (1 onward, -1 back) to go on in when the target is
   /// not in the player and cannot play now; with 0 such a target fails the
   /// navigation and the playing song goes on. [natural]: no song was asked
-  /// for, so when none is left the queue has simply ended.
+  /// for, so when none is left the queue has simply ended. [wrap] goes on from
+  /// the other end too, also without Repeat All.
   Future<void> _applyNavigationDecision(
     PlaybackNavigationDecision decision, {
     required List<String> logicalIds,
@@ -132,6 +134,7 @@ extension _NavisNavigation on NavisAudioHandler {
     required String context,
     int passOver = 0,
     bool natural = false,
+    bool wrap = false,
   }) {
     // Landing on the song that plays as an offset stream would restart it at
     // its offset, the middle of the song: reload it from the start instead.
@@ -215,11 +218,7 @@ extension _NavisNavigation on NavisAudioHandler {
       // does not bring the old queue back.
       var rebuildLanded = false;
       void confirmSelection() {
-        if (selectionConfirmed ||
-            !_isActiveLoadGeneration(generation) ||
-            !_navigationIntent.isCurrent(decision.revision)) {
-          return;
-        }
+        if (selectionConfirmed || !_isActiveLoadGeneration(generation)) return;
         selectionConfirmed = true;
         // The landed song is what a later failed tap must leave playing.
         _wantedBeforeLoad = null;
@@ -270,6 +269,12 @@ extension _NavisNavigation on NavisAudioHandler {
         // Only for the latest navigation: the field is the newest one's.
         if (_navigationIntent.isCurrent(decision.revision)) {
           _dropFailedLoadPlay();
+          if (wrap && nothingPlayable) {
+            // No song of the queue can play: that ends the Play itself.
+            _latestExplicitTransportPlaying = false;
+            if (_player.playing) await _player.pause();
+            if (!_isActiveLoadGeneration(generation)) return;
+          }
         }
         final restore = rebuildLanded ? null : farJumpRestore;
         if (restore != null) await _restoreQueueAfterFailedJump(restore, token);
@@ -417,7 +422,7 @@ extension _NavisNavigation on NavisAudioHandler {
           final rebuildIds = songs
               .map((song) => song.id)
               .toList(growable: false);
-          final wraps = _desiredLoopMode == LoopMode.all;
+          final wraps = wrap || _desiredLoopMode == LoopMode.all;
           final onward = <int>[
             if (passOver != 0)
               for (var i = 1; i < songs.length; i++)
@@ -622,9 +627,8 @@ extension _NavisNavigation on NavisAudioHandler {
             : _player.currentIndex != index) {
           throw StateError('Player did not confirm the requested queue entry.');
         }
-        if (!_navigationIntent.isCurrent(decision.revision)) {
-          return;
-        }
+        // Also under a newer Next that starts the next shuffle pass: that waits
+        // in the lane, and may find that this song is not the last one.
         if (shouldPlay &&
             _isCurrentTransportIntent(transportGeneration) &&
             !_player.playing) {
@@ -942,19 +946,24 @@ extension _NavisNavigation on NavisAudioHandler {
       _logicalCurrentIndex == _logicalQueueIds.length - 1;
 
   /// All forward wraps share one shuffle and keep the original ranks intact.
+  /// [isNext]: a pressed Next, which moves on even when no new pass can start
+  /// (another song landed meanwhile, or the player does not hold the queue).
   Future<void> _startNextShufflePass({
     bool crossfade = false,
     bool shouldPlay = true,
+    bool isNext = false,
     Duration delayBeforeFade = Duration.zero,
   }) => _nextShufflePass ??= _runNextShufflePass(
     crossfade: crossfade,
     shouldPlay: shouldPlay,
+    isNext: isNext,
     delayBeforeFade: delayBeforeFade,
   ).whenComplete(() => _nextShufflePass = null);
 
   Future<void> _runNextShufflePass({
     required bool crossfade,
     required bool shouldPlay,
+    required bool isNext,
     required Duration delayBeforeFade,
   }) async {
     final generation = _activeLoadGeneration;
@@ -962,13 +971,17 @@ extension _NavisNavigation on NavisAudioHandler {
     bool stillWanted() =>
         _isActiveLoadGeneration(generation) &&
         _isCurrentTransportIntent(transport);
-    var rearranged = false;
+    int? target;
     try {
       await _enqueueQueueEdit(leaves: null, (token) async {
-        if (!stillWanted() || !_shuffleEnabled || _queueUnheld) return;
+        if (!stillWanted() || !_shuffleEnabled) return;
         final entries = _logicalQueueEntries();
         final current = _logicalCurrentIndex;
-        if (current == null || current != entries.length - 1) return;
+        if (current == null) return;
+        if (_queueUnheld || current != entries.length - 1) {
+          if (isNext) target = (current + 1) % entries.length;
+          return;
+        }
         final finished = entries[current];
         final starts = <int>[
           for (var i = 0; i < entries.length; i++)
@@ -997,18 +1010,20 @@ extension _NavisNavigation on NavisAudioHandler {
           }
         }
         _cancelCrossfade();
-        rearranged = await _rearrangeQueue(
+        final rearranged = await _rearrangeQueue(
           order,
           current: current,
           newCurrent: order.indexOf(finished),
           token: token,
         );
+        if (rearranged) target = 0;
         token.checkCancelled();
       });
     } on OperationCancelledException {
       return;
     }
-    if (!rearranged || !stillWanted() || !_shuffleEnabled) return;
+    final row = target;
+    if (row == null || !stillWanted() || !_shuffleEnabled) return;
     _navigationIntent.reset();
     if (crossfade && _deferredHead.isEmpty) {
       await _startCrossfade(
@@ -1018,7 +1033,7 @@ extension _NavisNavigation on NavisAudioHandler {
       );
     } else {
       await _applyNavigationDecision(
-        _navigationIntent.select(0),
+        _navigationIntent.select(row),
         logicalIds: _logicalQueueIds,
         shouldPlay: shouldPlay,
         context: 'shuffle next pass',

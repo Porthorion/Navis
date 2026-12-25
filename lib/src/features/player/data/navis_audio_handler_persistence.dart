@@ -152,8 +152,9 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   /// Restores the queue paused in the lane, so an edit made while it loads
-  /// applies to the whole queue. Without [reload], only if nothing is listed.
-  /// False when a newer command ended it.
+  /// applies to the whole queue. Without [reload], only if nothing is listed;
+  /// with it, unless the player holds the listed queue: that is ready, and may
+  /// be playing. False when a newer command ended it.
   Future<bool> _restoreQueueInLane({bool reload = false}) async {
     // A new queue that is already coming is the newer one.
     if (_incoming?.modes != null) {
@@ -162,7 +163,14 @@ extension _NavisPersistence on NavisAudioHandler {
     }
     var finished = false;
     await _queueLane.enqueue((token) async {
-      if (reload || _radioStation == null && !_hasQueue) {
+      final held =
+          _radioStation == null &&
+          _hasQueue &&
+          !_queueUnheld &&
+          _sequenceMatchesQueue(_player) &&
+          _player.processingState != ProcessingState.idle &&
+          _player.processingState != ProcessingState.loading;
+      if (reload && !held || _radioStation == null && !_hasQueue) {
         await _restoreQueueFromDisk(token: token);
       }
       finished = !token.isCancelled;

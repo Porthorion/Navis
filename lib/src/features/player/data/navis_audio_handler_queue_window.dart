@@ -231,7 +231,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
   }
 
   bool _shouldReleaseTail() {
-    if (_queueUnheld) return false;
+    if (_queueUnheld || _queueEndedLongAgo) return false;
     if (_deferredTail.isEmpty ||
         _prematureTranscodeDeparture != null ||
         _radioStation != null ||
@@ -322,7 +322,10 @@ extension _NavisQueueWindow on NavisAudioHandler {
         _player.processingState != ProcessingState.completed ||
         // Nothing further could play a moment ago; a release tries again.
         _queueFinished && _tailReleaseBackedOff ||
+        _queueEndedLongAgo ||
         _latestExplicitTransportPlaying == false ||
+        // Another app took the sound; without an end, for good.
+        _interruptedTransportGeneration == _transportGeneration ||
         _inEndedSeekEcho) {
       return;
     }
@@ -357,6 +360,12 @@ extension _NavisQueueWindow on NavisAudioHandler {
           .whenComplete(() => _continuingIntoDeferredTail = false),
     );
   }
+
+  /// An ended queue waits for its offline songs as long as a station waits for
+  /// the network, not until it starts by itself hours later.
+  bool get _queueEndedLongAgo =>
+      _queueFinishedAt != null &&
+      DateTime.now().difference(_queueFinishedAt!) > _timeouts.radioRecovery;
 
   bool get _tailReleaseBackedOff =>
       _tailReleaseRetryAt?.isAfter(DateTime.now()) ?? false;

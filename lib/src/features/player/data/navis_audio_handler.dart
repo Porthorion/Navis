@@ -1634,7 +1634,10 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// The last song of the queue has ended; [_visiblePlaying] reads paused
   /// until playback is started or moved again.
-  bool _queueFinished = false;
+  bool get _queueFinished => _queueFinishedAt != null;
+  set _queueFinished(bool value) =>
+      _queueFinishedAt = value ? _queueFinishedAt ?? DateTime.now() : null;
+  DateTime? _queueFinishedAt;
   ProcessingState? _finishObservedProcessingState;
 
   /// Every cancel starts at once and the fields clear before any await, so a
@@ -1786,6 +1789,12 @@ class NavisAudioHandler extends BaseAudioHandler
     }
     // Taken before the reads: a queue command issued during them is newer.
     final owner = ownershipGeneration ?? _activeLoadGeneration;
+    // A tap, Next or Previous already waits behind it: that one loads the
+    // queue at its own song.
+    if (ownershipGeneration == null && _navigationInFlightRevision != null) {
+      _queueRestoreOutcome = 'superseded';
+      return;
+    }
     final clears = _queueClears;
     // A listed queue holds edits whose save is waiting, running or has failed:
     // the disk is older.
@@ -2892,6 +2901,11 @@ class NavisAudioHandler extends BaseAudioHandler
               position: _restoredQueuePosition,
               playing: true,
             ), token: token);
+            // It did not load: its Play ends with it.
+            if (_unlandedRow != null && !token.isCancelled) {
+              _latestExplicitTransportPlaying = false;
+              if (_player.playing) await _player.pause();
+            }
           }
           return;
         }
@@ -2936,11 +2950,12 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Selects [index] without touching the automatic failover count, for
   /// natural advances.
-  /// [passOver] and [natural] as for [_applyNavigationDecision].
+  /// [passOver], [natural] and [wrap] as for [_applyNavigationDecision].
   Future<void> _selectIndex(
     int index, {
     int passOver = 0,
     bool natural = false,
+    bool wrap = false,
   }) {
     final logicalIds = _logicalQueueIds;
     if (index < 0 || index >= logicalIds.length) return Future<void>.value();
@@ -2956,6 +2971,7 @@ class NavisAudioHandler extends BaseAudioHandler
       context: 'play from index',
       passOver: passOver,
       natural: natural,
+      wrap: wrap,
     );
   }
 
@@ -3284,6 +3300,7 @@ class NavisAudioHandler extends BaseAudioHandler
       await _selectIndex(
         _logicalCurrentIndex ?? _deferredHead.length,
         passOver: 1,
+        wrap: true,
       );
       return;
     }
@@ -3341,7 +3358,8 @@ class NavisAudioHandler extends BaseAudioHandler
       final length = _logicalQueueIds.length;
       if (current != null && current + 1 < length) {
         _userPlaybackIntent++;
-        await _selectIndex(current + 1, passOver: 1);
+        // With nothing after it to play, the queue starts again from the top.
+        await _selectIndex(current + 1, passOver: 1, wrap: true);
         return;
       }
       if (navisShouldRestartCompletedQueue(
@@ -3355,7 +3373,8 @@ class NavisAudioHandler extends BaseAudioHandler
           return;
         }
         if (_deferredHead.isNotEmpty) {
-          await playFromIndex(0);
+          _userPlaybackIntent++;
+          await _selectIndex(0, passOver: 1, wrap: true);
           return;
         }
         if (current == 0 &&

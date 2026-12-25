@@ -9211,7 +9211,9 @@ active work, ahead of waiting commands, and cancel nothing, so an edit made
 while the first song loads applies to the whole queue (a replacement or
 navigation still cancels a waiting fill); idle work (tail releases) runs only
 on an empty lane. An edit that finds a load
-still in progress goes to the back of the lane once; later edits that reach
+still in progress goes to the back of the lane, once for each load: a second
+Next pressed meanwhile is a new one, and rebuilds the queue as it was shown.
+Later edits that reach
 the front first follow it, so edits apply in the order they were made. A
 removal, move or insert keeps to its song or place when the load leaves out
 songs that cannot play, also behind other open edits unless one of them is a
@@ -9265,7 +9267,12 @@ same way, or stays paused on the next row. Removing the playing last song stops
 on the one before it, or goes on at the top with Repeat All; left to itself
 every platform's player does something else. The player is emptied for both, so
 a Play pressed meanwhile never starts the removed song. With none left the queue ends there quietly, and goes on
-once a release finds them playable. Moving or adding one next to the playing
+once a release finds them playable, for as long as a station waits for the
+network (`radioRecovery`, 10 minutes, counted again from an edit) and not after
+another app took the sound for good; from then on only Play, or a song added
+where the queue goes on, starts it. Play on an ended queue goes on
+after the last song or, with nothing there that can play, starts again from
+the first song that can. With no such song at all it ends paused. Moving or adding one next to the playing
 song, or a song past one, cuts the player around the playing song instead of
 loading it; one added at the end waits in the tail. A move that finds a song on
 its way gone counts its rows again and still happens; an edit the player does
@@ -9273,7 +9280,11 @@ not take in time fails and changes nothing. Whether there is a queue
 is asked of the whole list (`_hasQueue`): the player may hold none of it. A
 new queue still leaves such songs out, so it plays gapless, and a song that is
 gone for good leaves any queue, shown at once. Only when no song can play does the queue stay listed at its
-saved place and Play fall back to recent songs. The last Play or Pause pressed
+saved place and Play fall back to recent songs. A tap, Next or Previous made
+while Play, a seek or Android Auto still prepares the queue wins: that
+preparation stands back for it. Preparing Resume Queue leaves a queue the
+player already holds alone, playing or paused, and pauses one that has ended.
+The last Play or Pause pressed
 while it loads decides whether it plays: the restore itself never pauses it
 afterwards. A startup, deferred-retry or post-radio restore timeout keeps the
 saved queue instead of deleting it. Radio Stop returns after stopping the stream; its

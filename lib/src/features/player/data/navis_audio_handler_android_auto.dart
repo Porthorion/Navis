@@ -91,9 +91,11 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           _completeQueueLoad(_supersedeQueueWork());
         }
         // The station's Play is not one for the songs that replace it, nor is
-        // one that ended when another app took the sound for good.
+        // one that ended with the queue, or when another app took the sound for
+        // good.
         if (!autoPlay &&
             (_radioStation != null ||
+                _queueFinished ||
                 _interruptedTransportGeneration == _transportGeneration &&
                     !_audioInterrupted)) {
           _supersedeTransportIntent(shouldPlay: false);
@@ -107,6 +109,8 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         if (!_hasQueue) return false;
         if (autoPlay) {
           await play();
+        } else if (!_requestedPlaying && _player.playing) {
+          await _player.pause();
         }
         return true;
     }

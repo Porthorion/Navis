@@ -372,9 +372,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
   }
 
   /// Runs a queue edit in order behind other queue work. An edit that finds
-  /// a replacement still loading (its owner was superseded by a navigation
-  /// queued after this edit) waits for that once, so it applies to the
-  /// finished queue rather than the half-built one. Waiting means going to
+  /// a load still pending waits behind it, once per load: a Next pressed
+  /// meanwhile is a new one, and rebuilds the queue as it was shown. So the
+  /// edit applies to the finished queue. Waiting means going to
   /// the back of the lane, so later edits that reach the front first go
   /// back too: edits always apply in the order they were made.
   /// [leaves] is the queue after this edit, null if not known: see
@@ -383,11 +383,13 @@ extension _NavisQueueEditing on NavisAudioHandler {
     Future<void> Function(OperationToken token) edit, {
     required List<String>? leaves,
   }) {
+    // Whoever edits an ended queue is there to hear it go on.
+    if (_queueFinished) _queueFinishedAt = DateTime.now();
     final done = Completer<void>();
     _openQueueEdits++;
     _queueAfterEdits = leaves;
     final sequence = ++_queueEditSequence;
-    var waitedForLoad = false;
+    int? waitedFor;
     Future<void> attempt() async {
       var requeue = false;
       OperationToken? ran;
@@ -401,11 +403,11 @@ extension _NavisQueueEditing on NavisAudioHandler {
             (earlier) => earlier < sequence,
           );
           if (behindWaitingEdit ||
-              (!waitedForLoad &&
+              (waitedFor != _activeLoadGeneration &&
                   (_pendingLogicalQueueSongIds != null ||
                       // Listed, but its first song has not reached the player.
                       (_isLoading && !_sequenceMatchesQueue(_player))))) {
-            if (!behindWaitingEdit) waitedForLoad = true;
+            if (!behindWaitingEdit) waitedFor = _activeLoadGeneration;
             _requeuedQueueEdits.add(sequence);
             requeue = true;
             return;
@@ -711,6 +713,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
         final wraps = _shownRepeat == LoopMode.all;
         final hasNext = _deferredTail.isNotEmpty || wraps;
         final wasPlaying = _requestedPlaying;
+        final intent = _transportGeneration;
         _cancelCrossfade();
         _seekLane.cancelCurrent();
         _cancelPendingSeek();
@@ -744,7 +747,11 @@ extension _NavisQueueEditing on NavisAudioHandler {
         });
         final next = _unlandedRow;
         if (next == null) return;
-        if (!hasNext) {
+        // A Play pressed since found the player on its way out.
+        final pressed =
+            !_isCurrentTransportIntent(intent) &&
+            _latestExplicitTransportPlaying == true;
+        if (!hasNext && !pressed) {
           // That was the end of the queue.
           _latestExplicitTransportPlaying = false;
           if (_player.playing) await _player.pause();

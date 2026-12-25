@@ -27,10 +27,12 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/models/models.dart' as models;
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
+import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
@@ -11621,6 +11623,9 @@ void main() {
       bool history = true,
       bool positionStreams = false,
       bool lockCached = false,
+      NavisPlaybackTimeouts timeouts = short,
+      bool crossfade = false,
+      Completer<void>? maintenance,
     }) async {
       closed = false;
       loadedWhole = const NavisQueueWindow().ahead + 1;
@@ -11628,7 +11633,11 @@ void main() {
       (h, _, db) = await createHandler(
         directory,
         count,
-        timeouts: short,
+        timeouts: timeouts,
+        crossfade: crossfade,
+        rollingCache: maintenance == null
+            ? null
+            : (dao) => _SlowMaintenance(dao, maintenance.future),
         savedQueueIndex: row,
         positionStreams: positionStreams,
         seed: (database) => database.playQueueDao.savePlaybackState(
@@ -12513,6 +12522,511 @@ void main() {
       unplayable().clear();
       await until(() => active().audibleSongId == 'song-7');
       expect(h.snapshot.queueSongIds, songs(9));
+    });
+
+    /// Waits for a release retry to give the player [id].
+    Future<void> released(String id) async {
+      for (var i = 0; i < 200 && !active().sourceIds.contains(id); i++) {
+        await wait(50);
+      }
+      expect(active().sourceIds, contains(id));
+      await wait(100);
+    }
+
+    // A second press before the first has landed.
+    for (final count in [9, 64, 70]) {
+      for (final (name, play, undo, press, lands)
+          in <(String, bool, bool, Future<void> Function(), String)>[
+            ('Next, Next', false, false, () => h.skipToNext(), 'song-5'),
+            (
+              'Next, Previous',
+              false,
+              false,
+              () => h.skipToPrevious(),
+              'song-3',
+            ),
+            ('Next, a tap', false, false, () => h.playFromIndex(7), 'song-7'),
+            ('Next, Next', true, false, () => h.skipToNext(), 'song-5'),
+            ('Next, Next', false, true, () => h.skipToNext(), 'song-5'),
+            ('Next, Next', true, true, () => h.skipToNext(), 'song-5'),
+          ]) {
+        test('${undo ? 'Undo' : 'a removal'}${play ? ' after Play' : ''}, then '
+            '$name, of a restored queue of $count stays', () async {
+          await restart(count: count, positionStreams: true);
+          final song = await db.libraryDao.getSongsByIds(['song-2']);
+          if (undo) await h.removeAt(2);
+          final first = (gate as _HoldingGate).hold('song-4');
+          final work = [
+            if (play) outcome(h.play()),
+            outcome(
+              undo
+                  ? h.insertQueueRuns([QueueInsertRun(2, song)])
+                  : h.removeAt(2),
+            ),
+            h.skipToNext(),
+          ];
+          await (gate as _HoldingGate).entries['song-4']!.future;
+          await wait(5);
+
+          work.add(press());
+          first.complete();
+          expect(await Future.wait(work), everyElement(isNull));
+          await quiet();
+
+          final left = songs(count);
+          if (!undo) left.removeAt(2);
+          expect(h.snapshot.queueSongIds, left);
+          final shown = h.snapshot.currentSongId;
+          expect(shown, lands);
+          expect(h.snapshot.currentIndex, left.indexOf(shown!));
+          expect(active().sourceIds[active().index!], shown);
+          expectNativeMirrorsQueue(h, active());
+          await h.onTaskRemoved();
+          expect(await diskIds(), left);
+          expect(await diskSong(), shown);
+        });
+      }
+
+      for (final (name, press, lands)
+          in <(String, Future<void> Function(), String)>[
+            ('a tap', () => h.playFromIndex(7), 'song-7'),
+            ('Next', () => h.skipToNext(), 'song-4'),
+            ('Previous', () => h.skipToPrevious(), 'song-2'),
+            (
+              'Next, Next',
+              () async {
+                await h.skipToNext();
+                await h.skipToNext();
+              },
+              'song-5',
+            ),
+          ]) {
+        for (final by in ['Play', 'Android Auto']) {
+          test('$name while $by still prepares a restored queue of $count '
+              'wins', () async {
+            final maintenance = Completer<void>();
+            await restart(
+              count: count,
+              positionStreams: true,
+              maintenance: maintenance,
+            );
+            final play = outcome(
+              by == 'Play' ? h.play() : h.playFromMediaId('recent/resume'),
+            );
+            await wait(20);
+            await press();
+            maintenance.complete();
+            await play;
+            await quiet();
+
+            expect(active().audibleSongId, lands);
+            expect(h.snapshot.currentSongId, lands);
+            expect(h.snapshot.isLoading, isFalse);
+            expect(h.snapshot.queueSongIds, songs(count));
+          });
+        }
+      }
+    }
+
+    for (final turns in [3, 10, 30]) {
+      test('a tap $turns turns after a seek and Play of a restored queue '
+          'wins', () async {
+        await restart(positionStreams: true);
+        final seek = outcome(h.seek(const Duration(seconds: 30)));
+        final play = outcome(h.play());
+        await pumpEventQueue(times: turns);
+        await h.playFromIndex(7);
+        await Future.wait([seek, play]);
+        await quiet();
+        expect(active().audibleSongId, 'song-7');
+        expect(h.snapshot.currentSongId, 'song-7');
+      });
+    }
+
+    for (final count in [9, 200]) {
+      test(
+        'Next while Previous wraps a shuffled queue of $count to its offline '
+        'last song moves on',
+        () async {
+          await restart(count: count, row: 0, positionStreams: true);
+          await h.setRepeatMode(AudioServiceRepeatMode.all);
+          await h.setShuffleMode(AudioServiceShuffleMode.all);
+          await quiet();
+          final order = [...h.snapshot.queueSongIds];
+          expect(h.snapshot.currentIndex, 0);
+          unplayable().add(order.last);
+          await h.play();
+          await quiet();
+          final landing = (gate as _HoldingGate).hold(order[count - 2]);
+
+          await h.skipToPrevious();
+          await (gate as _HoldingGate).entries[order[count - 2]]!.future;
+          final next = outcome(h.skipToNext());
+          landing.complete();
+          await next;
+          await quiet();
+
+          expect(h.snapshot.isLoading, isFalse);
+          // Past the offline last song, at the top.
+          expect(active().audibleSongId, order.first);
+          expect(h.snapshot.currentSongId, order.first);
+          expect(h.snapshot.queueSongIds, order);
+          active().finishCurrentTrack();
+          await quiet();
+          expect(active().audibleSongId, order[1]);
+        },
+      );
+    }
+
+    test('Next on the last row of a shuffled, restored queue with Repeat All '
+        'goes to the top', () async {
+      await restart(row: 8, positionStreams: true);
+      await h.setRepeatMode(AudioServiceRepeatMode.all);
+      await h.setShuffleMode(AudioServiceShuffleMode.all);
+      await h.reorderQueue(h.snapshot.currentIndex!, 9);
+      await quiet();
+      final order = [...h.snapshot.queueSongIds];
+      expect(h.snapshot.currentIndex, 8);
+      await h.skipToNext();
+      await quiet();
+      expect(h.snapshot.currentSongId, order.first);
+      expect(h.snapshot.queueSongIds, order);
+    });
+
+    for (final count in [9, 70]) {
+      for (final (name, offline, row, lands) in [
+        ('with its first songs offline', [0, 1], count - 1, 'song-2'),
+        (
+          'in front of offline songs',
+          [for (var i = 7; i < count; i++) i],
+          6,
+          'song-0',
+        ),
+        (
+          'around offline songs',
+          [0, 1, for (var i = 7; i < count; i++) i],
+          6,
+          'song-2',
+        ),
+      ]) {
+        for (final pause in [false, true]) {
+          test('Play${pause ? ' after Pause' : ''} on a queue of $count that '
+              'ended $name starts it again', () async {
+            await restart(count: count, row: row, positionStreams: true);
+            unplayable().addAll(offline.map((i) => 'song-$i'));
+            final failures = <Object>[];
+            final sub = h.loadFailureStream.listen(failures.add);
+            addTearDown(sub.cancel);
+            await h.play();
+            await quiet();
+            active().finishCurrentTrack();
+            await quiet();
+            expect(h.playbackState.value.playing, isFalse);
+
+            if (pause) await h.pause();
+            await h.play();
+            await quiet();
+
+            expect(failures, isEmpty);
+            expect(active().state, ProcessingState.ready);
+            expect(active().audibleSongId, lands);
+            expect(h.snapshot.currentSongId, lands);
+            expect(h.playbackState.value.playing, isTrue);
+            expect(h.snapshot.queueSongIds, songs(count));
+          });
+        }
+      }
+
+      test('Play on the offline last row of a restored queue of $count whose '
+          'load failed starts at the top', () async {
+        await restart(count: count, row: count - 1, positionStreams: true);
+        unplayable().add('song-${count - 1}');
+        await h.play();
+        await quiet();
+        expect(active().audibleSongId, 'song-0');
+        expect(h.snapshot.queueSongIds, songs(count));
+      });
+
+      test('Play on an ended queue of $count that is all offline by now '
+          'ends', () async {
+        await restart(count: count, row: 6, positionStreams: true);
+        unplayable().addAll(songs(count)..remove('song-6'));
+        await h.play();
+        await quiet();
+        active().finishCurrentTrack();
+        await quiet();
+        unplayable().add('song-6');
+        await h.play();
+        await quiet();
+        expect(h.playbackState.value.playing, isFalse);
+        expect(active().playing, isFalse);
+        expect(h.snapshot.isLoading, isFalse);
+        expect(h.snapshot.queueSongIds, songs(count));
+
+        unplayable().clear();
+        await h.play();
+        await quiet();
+        expect(active().audibleSongId, 'song-7');
+      });
+
+      test('preparing Resume Queue of $count after its end stays silent, and '
+          'Play starts it again', () async {
+        await restart(count: count, row: count - 1, positionStreams: true);
+        await h.play();
+        await quiet();
+        active().finishCurrentTrack();
+        await quiet();
+
+        await h.prepareFromMediaId('recent/resume');
+        await quiet();
+        expect(active().playing, isFalse);
+        expect(h.playbackState.value.playing, isFalse);
+        expect(h.snapshot.queueSongIds, songs(count));
+
+        await h.play();
+        await quiet();
+        expect(active().audibleSongId, 'song-0');
+        expect(active().state, ProcessingState.ready);
+      });
+
+      test('preparing Resume Queue of $count while it plays offline leaves it '
+          'playing, and shown', () async {
+        await restart(count: count, positionStreams: true);
+        await h.play();
+        await quiet();
+        final loads = active().sourceLoads;
+        unplayable().addAll(songs(count));
+        await h.prepareFromMediaId('recent/resume');
+        await quiet();
+        expect(active().sourceLoads, loads);
+        expect(active().audibleSongId, 'song-3');
+        active().finishCurrentTrack();
+        await quiet();
+        expect(active().audibleSongId, 'song-4');
+        expect(h.snapshot.currentSongId, 'song-4');
+        await h.removeAt(0);
+        await quiet();
+        expect(h.snapshot.queueSongIds, songs(count).skip(1));
+        expectNativeMirrorsQueue(h, active());
+      });
+
+      for (final (name, type) in [
+        ('another app took the sound', AudioInterruptionType.unknown),
+        ('its time is over', null),
+      ]) {
+        test('a queue of $count that ended before its offline songs stays '
+            'silent once $name', () async {
+          await restart(
+            count: count,
+            row: 6,
+            positionStreams: true,
+            timeouts: NavisPlaybackTimeouts(
+              load: short.load,
+              reset: short.reset,
+              control: short.control,
+              radioRecovery: type == null
+                  ? const Duration(milliseconds: 500)
+                  : const Duration(minutes: 10),
+            ),
+          );
+          final session = TestAudioSession();
+          h.debugWireAudioSession(session);
+          addTearDown(session.close);
+          unplayable().addAll(songs(count).skip(7));
+          await h.play();
+          await quiet();
+          active().finishCurrentTrack();
+          await quiet();
+          expect(h.playbackState.value.playing, isFalse);
+
+          if (type != null) {
+            session.interruptions.add(AudioInterruptionEvent(true, type));
+          }
+          if (type == null) await wait(600);
+          unplayable().clear();
+          type == null ? await wait(4500) : await released('song-7');
+          expect(active().state, ProcessingState.completed);
+          expect(h.playbackState.value.playing, isFalse);
+          expect(h.snapshot.currentSongId, 'song-6');
+
+          await h.play();
+          await quiet();
+          expect(active().audibleSongId, 'song-7');
+        });
+      }
+    }
+
+    for (final offline in [false, true]) {
+      // One added after offline songs waits behind them.
+      for (final edit in [
+        'play next',
+        if (!offline) ...['add', 'add with an offline song'],
+        'play',
+      ]) {
+        test(
+          '$edit long after a queue ended${offline ? ' before offline songs' : ''} '
+          'plays',
+          () async {
+            await restart(
+              row: offline ? 6 : 8,
+              positionStreams: true,
+              timeouts: NavisPlaybackTimeouts(
+                load: short.load,
+                reset: short.reset,
+                control: short.control,
+                radioRecovery: const Duration(milliseconds: 300),
+              ),
+            );
+            if (offline) unplayable().addAll(['song-7', 'song-8']);
+            await h.play();
+            await quiet();
+            active().finishCurrentTrack();
+            await quiet();
+            // Longer than a release waits before it tries again.
+            await wait(4500);
+            expect(h.playbackState.value.playing, isFalse);
+
+            switch (edit) {
+              case 'play next':
+                await h.playNext(['song-0'], expandMatchFlows: false);
+              case 'add':
+                await h.addToQueue(['song-0'], expandMatchFlows: false);
+              case 'add with an offline song':
+                unplayable().add('song-1');
+                await h.addToQueue([
+                  'song-0',
+                  'song-1',
+                ], expandMatchFlows: false);
+              case _:
+                unplayable().clear();
+                await h.play();
+            }
+            await wait(1000);
+            expect(active().state, ProcessingState.ready);
+            expect(
+              active().audibleSongId,
+              edit != 'play'
+                  ? 'song-0'
+                  : offline
+                  ? 'song-7'
+                  : 'song-0',
+            );
+            expect(h.snapshot.currentSongId, active().audibleSongId);
+          },
+        );
+      }
+    }
+
+    test('an ended queue goes on after an interruption that ends', () async {
+      await restart(row: 6, positionStreams: true);
+      final session = TestAudioSession();
+      h.debugWireAudioSession(session);
+      addTearDown(session.close);
+      unplayable().addAll(['song-7', 'song-8']);
+      await h.play();
+      await quiet();
+      active().finishCurrentTrack();
+      await quiet();
+      session.interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      );
+      unplayable().clear();
+      await released('song-7');
+      expect(active().audibleSongId, isNull);
+      session.interruptions.add(
+        AudioInterruptionEvent(false, AudioInterruptionType.pause),
+      );
+      await until(() => active().audibleSongId == 'song-7');
+    });
+
+    for (final ms in [0, 2, 5, 10, 20]) {
+      test('Play $ms ms after removing the last, playing song plays the one '
+          'before it', () async {
+        await restart(count: 2, row: 1, positionStreams: true);
+        await h.play();
+        await quiet();
+        final stop = active().stopGate = Completer<void>();
+        final entered = active().stopEntered = Completer<void>();
+        final removal = outcome(h.removeAt(1));
+        await entered.future;
+        final play = outcome(h.play());
+        await wait(ms);
+        stop.complete();
+        await Future.wait([removal, play]);
+        await quiet();
+        expect(active().audibleSongId, 'song-0');
+        expect(h.snapshot.currentSongId, 'song-0');
+        expect(h.snapshot.queueSongIds, ['song-0']);
+      });
+    }
+
+    for (final count in [9, 70]) {
+      test('Keep Current right after Play of a restored queue of $count whose '
+          'song is offline ends paused on it', () async {
+        await restart(count: count, positionStreams: true);
+        unplayable().add('song-3');
+        final lookup = (gate as _HoldingGate).hold('song-3');
+        final play = outcome(h.play());
+        await (gate as _HoldingGate).entries['song-3']!.future;
+        final keep = outcome(h.retainCurrentSongAsQueue('song-3'));
+        await pumpEventQueue();
+        lookup.complete();
+        await Future.wait([play, keep]);
+        await quiet();
+        expect(h.snapshot.queueSongIds, ['song-3']);
+        expect(active().playing, isFalse);
+        expect(h.playbackState.value.playing, isFalse);
+
+        unplayable().clear();
+        await h.play();
+        await quiet();
+        expect(active().audibleSongId, 'song-3');
+      });
+    }
+
+    test(
+      'a pause after a save that left a song out saves the right song',
+      () async {
+        await restart(positionStreams: true);
+        await h.play();
+        await quiet();
+        await db.customStatement("DELETE FROM songs WHERE id = 'song-1'");
+        await h.removeAt(8);
+        await h.onTaskRemoved();
+        final left = songs(8)..remove('song-1');
+        expect(await diskIds(), left);
+
+        // Its row counts a song the disk does not have.
+        await wait(1500);
+        await h.pause();
+        await wait(600);
+        expect(h.snapshot.currentSongId, 'song-3');
+        expect(await diskIds(), left);
+        expect(await diskSong(), 'song-3');
+      },
+    );
+
+    test('putting back an offline song during a cross-fade ends the fade and '
+        'keeps the song', () async {
+      await restart(positionStreams: true, crossfade: true);
+      final song = await db.libraryDao.getSongsByIds(['song-8']);
+      await h.removeAt(8);
+      unplayable().add('song-8');
+      await h.play();
+      await quiet();
+      bool fading() =>
+          (h.collectPlaybackDiagnostics()['crossfade']!
+                  as Map<String, Object?>)['active']!
+              as bool;
+      await h.debugStartCrossfade();
+      expect(fading(), isTrue);
+      await h.insertQueueRuns([QueueInsertRun(5, song)]);
+      expect(fading(), isFalse);
+      await quiet();
+      expect(active().audibleSongId, 'song-3');
+      expect(h.snapshot.currentSongId, 'song-3');
+      expect(h.snapshot.queueSongIds, songs(8)..insert(5, 'song-8'));
+      expectNativeMirrorsQueue(h, active());
     });
 
     for (final last in [false, true]) {
@@ -16536,6 +17050,18 @@ class _HeldQueueDao extends PlayQueueDao {
   getQueueEntries() async {
     await _hold('entries');
     return await super.getQueueEntries();
+  }
+}
+
+/// Start-up cache maintenance that takes until [until].
+class _SlowMaintenance extends RollingCacheManager {
+  new(CacheDao dao, this.until) : super(cacheDao: dao);
+  final Future<void> until;
+
+  @override
+  Future<void> pruneMissingFiles() async {
+    await until;
+    await super.pruneMissingFiles();
   }
 }
 
