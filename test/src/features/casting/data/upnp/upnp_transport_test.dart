@@ -2969,6 +2969,8 @@ void main() {
       expect(rig.count('setUri'), 1);
       expect(rig.events.whereType<RemoteExternalTakeover>(), isEmpty);
       expect(rig.ev<RemoteFailed>(), isEmpty);
+      // Its STOPPED is never reported: the pause is.
+      expect(rig.ev<RemoteStateChanged>().last.state, RemotePlayState.paused);
     });
 
     rigTest('live: play after pause reaches PLAYING with at most one SetURI', (

@@ -501,6 +501,7 @@ class UpnpCastController implements CastController {
     required this._switchOutput,
     required this._mp3Url,
     required this._reacquireLocks,
+    required this._releaseLocks,
     this._radioMode,
     this._radioNow,
     this._radioNowPlaying,
@@ -568,6 +569,7 @@ class UpnpCastController implements CastController {
   final SwitchOutput _switchOutput;
   final Uri? Function(MediaItem item) _mp3Url;
   final void Function() _reacquireLocks;
+  final void Function() _releaseLocks;
   final Stream<bool> Function()? _radioMode;
 
   /// Whether a station is the current source right now (the stream above
@@ -692,7 +694,11 @@ class UpnpCastController implements CastController {
   StreamController<String>? _icy;
   var _deviceSeek = true;
   var _station = false;
+  // Runs while the locks are held; [_unlockTimer] ends it for a paused cast.
   Timer? _relockTimer;
+  Timer? _unlockTimer;
+  static const _unlockAfter = Duration(minutes: 12);
+  var _rendererPlays = false;
   CastMediaSession? _hostSession;
   var _switchAttempted = false;
   // The first terminal event while connecting (the connect then fails).
@@ -1861,7 +1867,35 @@ class UpnpCastController implements CastController {
         members: members,
       ),
     );
+    _syncLocks(); // a cast can start paused
     return true;
+  }
+
+  /// The locks serve a cast that plays or buffers. One that sits paused or
+  /// ended lets them go after [_unlockAfter]; any play, from here or from the
+  /// renderer's own remote, takes them again.
+  void _syncLocks() {
+    if (_session.status != CastStatus.casting || _hostSession == null) return;
+    final active = switch (_deck?.processingState) {
+      ProcessingState.completed || ProcessingState.idle => false,
+      null => true,
+      _ => _deck!.playing || _rendererPlays,
+    };
+    if (!active) {
+      if (_relockTimer != null) _unlockTimer ??= Timer(_unlockAfter, _unlock);
+      return;
+    }
+    _unlockTimer?.cancel();
+    _unlockTimer = null;
+    if (_relockTimer != null) return;
+    _reacquireLocks();
+    _relockTimer = Timer.periodic(_relockEvery, (_) => _reacquireLocks());
+  }
+
+  void _unlock() {
+    _relockTimer?.cancel();
+    _relockTimer = _unlockTimer = null;
+    _releaseLocks();
   }
 
   Future<void> _persistSetNext(String id, bool supported) async {
@@ -2323,8 +2357,15 @@ class UpnpCastController implements CastController {
         _reported = Duration.zero;
       case RemotePositionChanged(:final position):
         _reported = position;
+      case RemoteStateChanged(:final state):
+        _rendererPlays =
+            state == RemotePlayState.playing ||
+            state == RemotePlayState.transitioning;
+      case RemoteEnded() || RemoteLoadRefused():
+        _rendererPlays = false;
       default:
     }
+    _syncLocks();
     final (bool handBack, bool notify) = switch (event) {
       RemoteFailed() => (true, true),
       RemoteExternalTakeover() => (true, false),
@@ -2765,7 +2806,16 @@ class UpnpCastController implements CastController {
   /// (a new deck numbers its tokens from 0 again on the same transport).
   void _adoptDeck(RemoteNavisPlayer d) {
     unawaited(_trackSub?.cancel());
-    _trackSub = d.playbackEventStream.listen((_) => _syncCapabilities());
+    var index = d.currentIndex;
+    _trackSub = d.playbackEventStream.listen((event) {
+      _syncCapabilities();
+      if (event.currentIndex != index) {
+        // A paused load may report nothing: the old song's state is void.
+        index = event.currentIndex;
+        _rendererPlays = false;
+      }
+      _syncLocks();
+    });
     _deck = d;
     _retryTokens.clear();
     _syncCapabilities();
@@ -2831,6 +2881,7 @@ class UpnpCastController implements CastController {
     unawaited(_nowPlayingSub?.cancel());
     _nowPlayingGen++;
     _relockTimer?.cancel();
+    _unlockTimer?.cancel();
     _sonosTimer?.cancel();
     _writePoll?.cancel();
     _volumePoll?.cancel();
@@ -2845,7 +2896,8 @@ class UpnpCastController implements CastController {
     _deviceSeek = true;
     _eventSub = _castEventSub = _radioSub = _nowPlayingSub = _trackSub = null;
     _deck = null;
-    _relockTimer = null;
+    _relockTimer = _unlockTimer = null;
+    _rendererPlays = false;
     _transport = null;
     _sonos = null;
     _castSession = null;

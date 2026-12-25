@@ -397,7 +397,7 @@ pill (Flutter clips each segment to a rectangle).
   real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,
   `_stall` 10 s, `_stallAfterLoad` 15 s, `_maxRecoveries` 2,
   `_recoveryForgiven` 30 s, `_stopSettle` 1 s (`upnp_transport.dart`); the controller's stop cap
-  (1 s) and Wi-Fi lock refresh (5 min). SOAP calls are capped at 3 s except `SetAVTransportURI`, which UPnP renderers
+  (1 s), lock refresh (5 min) and lock release of a paused cast (12 min). SOAP calls are capped at 3 s except `SetAVTransportURI`, which UPnP renderers
   get 20 s (`rendererLoadTimeout`: a TV fetches the proxied URL before it answers; Sonos keeps 3 s). The deck caps
   control calls (play, pause, seek, setNext, stop) at 3 s and a load at 45 s (a backstop, logged), and a skip, stop or
   retry stops waiting for a running load at once; a play, pause, seek or setNext queued before it is dropped.
@@ -906,10 +906,14 @@ and swallowed, never thrown into the host. `MainActivity.kt` holds one process
 wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, which Android 14+ maps
 to low-latency; tag `navis:cast`, not reference counted, as media3's
 `WifiLockManager` does), so acquire and release are idempotent. Only the session
-close releases it: the audio_service engine is cached, so a cast outlives the
+close, or 12 minutes without play (below), releases it: the audio_service engine is cached, so a cast outlives the
 activity and `cleanUpFlutterEngine` drops only the discovery multicast lock. The CPU wake lock times out after 10
-minutes and every `acquireCastWifiLock` call re-arms it, so the controller must
-re-acquire periodically while casting (B7a). Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
+minutes and every `acquireCastWifiLock` call re-arms it, so the controller
+re-acquires every 5 min while casting (B7a). `_syncLocks` ties that to play state: a proxied cast that sits paused (a paused station too) or
+ended for `_unlockAfter` (12 min in one go) stops the refresh and calls `releaseLocks` (`onSessionClosed`); the cast, the
+notification and the volume keys stay. Play on the phone or in the notification, and a PLAYING or TRANSITIONING report,
+take the locks again at once. A play from the renderer's own remote after the release is seen only when the network or the user wakes the phone,
+hence the long grace. A playing or buffering cast never lets go. Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
 (`WAKE_LOCK` was already declared) and the foreground service type stays
 `mediaPlayback`. Whether a session survives screen-off on a real phone is a
 pre-production check on hardware, not something the emulator proves (it only

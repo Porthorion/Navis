@@ -440,6 +440,7 @@ class Rig {
           mp3Of?.call(item) ??
           Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
       reacquireLocks: () => relocks++,
+      releaseLocks: () => unlocks++,
       // Like the provider: the current value first, then the changes.
       radioMode: () async* {
         yield stationNow;
@@ -629,6 +630,7 @@ class Rig {
   var opens = 0;
   final advertised = <InternetAddress?>[];
   var relocks = 0;
+  var unlocks = 0;
   ({
     bool gapless,
     bool? supportsSetNext,
@@ -1789,6 +1791,137 @@ void main() {
     });
   });
 
+  group('locks of a paused cast (casting-4)', () {
+    void lockTest(
+      String name,
+      void Function(Rig r, FakeAsync async, NavisPlayer deck) body,
+    ) => test(name, () {
+      fakeAsync((async) {
+        final start = DateTime(2026);
+        final r =
+            Rig(
+                withTransport: _LoadingTransport(),
+                now: () => start.add(async.elapsed),
+              )
+              ..preload = [
+                for (final name in ['a', 'b'])
+                  AudioSource.uri(Uri.parse('https://srv/$name.mp3')),
+              ];
+        unawaited(r.connect());
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.status, CastStatus.casting);
+        final deck = r.decks.single;
+        unawaited(deck.play());
+        async.elapse(const Duration(seconds: 1));
+        body(r, async, deck);
+        r.controller.dispose();
+      });
+    });
+    const quarter = Duration(minutes: 15);
+
+    lockTest('released once after the grace, the cast stays; Play takes them '
+        'again at once', (r, async, deck) {
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 9));
+      expect((r.unlocks, r.relocks), (0, 1));
+      async.elapse(const Duration(minutes: 6));
+      expect(r.unlocks, 1);
+      final relocks = r.relocks;
+      async.elapse(const Duration(hours: 1));
+      expect((r.unlocks, r.relocks), (1, relocks));
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.notices, isEmpty);
+      unawaited(deck.play());
+      async.flushMicrotasks();
+      expect(r.relocks, relocks + 1);
+      async.elapse(const Duration(minutes: 11));
+      expect((r.unlocks, r.relocks), (1, relocks + 3));
+    });
+
+    lockTest('a cast that connects paused releases them too', (r, async, deck) {
+      unawaited(r.controller.disconnect());
+      async.elapse(const Duration(seconds: 5));
+      unawaited(r.controller.connect(_tv.udn));
+      async.elapse(const Duration(seconds: 5));
+      expect(r.controller.session.status, CastStatus.casting);
+      async.elapse(quarter);
+      expect(r.unlocks, 1);
+    });
+
+    lockTest('PLAYING from its own remote takes them again', (r, async, deck) {
+      unawaited(deck.pause());
+      async.elapse(quarter);
+      final relocks = r.relocks;
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.playing),
+      );
+      async.flushMicrotasks();
+      expect((r.unlocks, r.relocks), (1, relocks + 1));
+    });
+
+    lockTest('a playing or buffering cast, or a short pause, keeps them', (
+      r,
+      async,
+      deck,
+    ) {
+      async.elapse(quarter * 2);
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 8));
+      unawaited(deck.play());
+      async.elapse(quarter);
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.transitioning),
+      );
+      async.elapse(quarter);
+      expect(r.unlocks, 0);
+    });
+
+    lockTest('a Pause the renderer ignores keeps them', (r, async, deck) {
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.playing),
+      );
+      unawaited(deck.pause());
+      async.elapse(quarter);
+      expect(r.unlocks, 0);
+      r.transport.eventsC.add(const RemoteStateChanged(RemotePlayState.paused));
+      async.elapse(quarter);
+      expect(r.unlocks, 1);
+    });
+
+    lockTest(
+      'a skip right after Pause: the old song reported PLAYING last, the '
+      'paused new one nothing',
+      (r, async, deck) {
+        r.transport.eventsC.add(
+          const RemoteStateChanged(RemotePlayState.playing),
+        );
+        unawaited(deck.pause());
+        unawaited(deck.seek(Duration.zero, index: 1));
+        async.elapse(quarter);
+        expect(r.unlocks, 1);
+      },
+    );
+
+    lockTest('the ended queue releases them', (r, async, deck) {
+      r.transport.eventsC.add(const RemoteEnded());
+      async.elapse(quarter);
+      expect(r.unlocks, 1);
+    });
+
+    lockTest('a disconnect during the grace leaves the release to the host', (
+      r,
+      async,
+      deck,
+    ) {
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 5));
+      unawaited(r.controller.disconnect());
+      async.elapse(quarter);
+      expect(r.unlocks, 0);
+      expect(r.session.closes, 1);
+    });
+  });
+
   test('a re-cast to the same device waits out the stop settle, another '
       'device does not (BE-17 B)', () {
     fakeAsync((async) {
@@ -2881,8 +3014,8 @@ void main() {
         unawaited(r.connect());
         async.elapse(const Duration(seconds: 1));
         expect(r.controller.session.status, CastStatus.casting);
-        async.elapse(const Duration(minutes: 11));
-        expect(r.relocks, 0);
+        async.elapse(const Duration(minutes: 16));
+        expect((r.relocks, r.unlocks), (0, 0));
         r.controller.dispose();
       });
     });
