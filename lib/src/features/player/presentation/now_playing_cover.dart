@@ -80,6 +80,7 @@ class NowPlayingCover extends StatelessWidget {
         artUrl: url,
         maxSize: maxSize,
         ignoreArtShape: ignoreArtShape,
+        placeholderIcon: Icons.album_outlined,
       );
     }
     return _squareArt(
@@ -132,9 +133,15 @@ class _CoverArt extends StatelessWidget {
 }
 
 class _RadioCoverArt extends ConsumerWidget {
-  const new({this.artUrl, this.maxSize, this.ignoreArtShape = false});
+  const new({
+    this.artUrl,
+    this.maxSize,
+    this.ignoreArtShape = false,
+    this.placeholderIcon = Icons.radio,
+  });
 
   final String? artUrl;
+  final IconData placeholderIcon;
   final double? maxSize;
   final bool ignoreArtShape;
 
@@ -188,14 +195,14 @@ class _RadioCoverArt extends ConsumerWidget {
     return _radioPlaceholder(artSize, npRadius);
   }
 
-  /// The quiet tile a song without a cover shows, with a radio icon.
+  /// The quiet tile a song without a cover shows; a station's has a radio icon.
   Widget _radioPlaceholder(double size, BorderRadius borderRadius) {
     return CoverArtImage(
       coverArtId: null,
       width: size,
       height: size,
       borderRadius: borderRadius,
-      placeholderIcon: Icons.radio,
+      placeholderIcon: placeholderIcon,
     );
   }
 }
