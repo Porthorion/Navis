@@ -3496,23 +3496,28 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // earlier classifies every existing song as server-missing, which blocks a
     // legitimate repair behind a bogus large-deletion confirmation.
     final staleSongIds = <String>[];
+    final goneAlbumIds = staleAlbumIds.toSet();
     await for (final page in _keysetPages(
       fetch: (afterId) => _database.librarySyncCandidateDao.getStaleSongsPage(
         serverId: serverId,
         generation: catalogGeneration,
         afterId: afterId,
         limit: 500,
+        goneAlbumIds: staleAlbumIds,
       ),
       id: (row) => row.id,
     )) {
-      // A song the server still lists anywhere is not gone. Rows a library reset
+      // A song the server still lists anywhere is not gone, unless its album
+      // is: that goes with the album, so it counts too (a liked or rated album
+      // kept for review makes the number a little high). Rows a library reset
       // kept do not count in the large-deletion guard: promotion keeps what the
       // user owns as unavailable.
       staleSongIds.addAll(
         page
             .where(
               (row) =>
-                  !metrics.listedSongIds.contains(row.id) &&
+                  (!metrics.listedSongIds.contains(row.id) ||
+                      goneAlbumIds.contains(row.albumId)) &&
                   row.catalogAvailability !=
                       CatalogAvailability.pendingRebuild.name,
             )
@@ -4289,6 +4294,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     }, metrics);
     await _database.transaction(() async {
       final beforeCatalog = await _database.libraryDao.getCatalogCounts();
+      // Where a liked or rated album that left went can show in its songs'
+      // recording ids. Read before the upserts below: a song that keeps its id
+      // moves to its new album there.
+      final chosenAlbumIds = await _database.librarySyncDao.userChosenIds(
+        'album',
+        staleAlbumIds,
+        owner: null,
+        ownStateOnly: true,
+      );
+      final oldRecordings = await EntityIdentityReconciler(_database)
+          .recordingsOf(chosenAlbumIds);
       final candidateNewestRanks = await _database.librarySyncCandidateDao
           .getRecentlyAddedRanks(serverId: serverId, generation: generation);
       await _database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
@@ -4546,12 +4562,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             staleArtistIds: staleArtistIds,
             staleAlbumIds: staleAlbumIds,
             protectedSongIds: readProtectedSongIds?.call() ?? const <String>{},
-            chosenAlbumIds: await _database.librarySyncDao.userChosenIds(
-              'album',
-              staleAlbumIds,
-              owner: reviewOwner,
-              ownStateOnly: true,
-            ),
+            chosenAlbumIds: chosenAlbumIds,
             chosenArtistIds: await _database.librarySyncDao.userChosenIds(
               'artist',
               staleArtistIds,
@@ -4650,6 +4661,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               ...lateProvisionalSongs,
             ],
             newAlbumIds: newAlbumIds,
+            oldRecordings: oldRecordings,
           );
       // Every album that stood beside a held one is live again, so "new" is
       // reliable from here on: drop the marks of a library reset.

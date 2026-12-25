@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/database_utils.dart';
@@ -662,6 +664,9 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
     required int generation,
     required String afterId,
     required int limit,
+
+    /// Albums about to be removed: their provisional songs go with them.
+    List<String> goneAlbumIds = const <String>[],
   }) {
     // Reset references need absence confirmation even if legacy preservation
     // made them provisional or they never had server parent IDs.
@@ -681,6 +686,8 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
             AND (s.album_id IS NOT NULL OR s.artist_id IS NOT NULL))
           OR (s.is_external = 0
             AND s.catalog_availability = 'pendingRebuild')
+          OR (s.is_provisional = 1
+            AND s.album_id IN (SELECT value FROM json_each(?5)))
         )
         AND NOT EXISTS (
           SELECT 1
@@ -698,6 +705,7 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
         Variable<int>(generation),
         Variable<String>(afterId),
         Variable<int>(limit),
+        Variable<String>(jsonEncode(goneAlbumIds)),
       ],
       readsFrom: {songsTable, librarySyncCandidateSongsTable},
     ).map((row) => songsTable.map(row.data)).get();
