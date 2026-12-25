@@ -207,6 +207,8 @@ old_install() { install_v "$1"; rm -rf "${APPID}"; rm -f "${APP}/data/.navis-fil
 failures=()
 run_case() {
   local name="$1" fn="$2" st
+  # NAVIS_INSTALL_CASES=REGEX runs only the cases whose function matches.
+  [[ "${fn}" =~ ${NAVIS_INSTALL_CASES:-.} ]] || return 0
   set +e; ( set -e; "${fn}" ); st=$?; set -e
   if [[ "${st}" == 0 ]]; then echo "ok - ${name}"; else echo "FAIL - ${name}"; failures+=("${name}"); fi
 }
@@ -326,7 +328,7 @@ c_host_guards() {
   TEST_GLIBC=2.31 run --yes; want_fail glibc; want_out '2\.35' glibc; not_installed glibc
   TEST_LDD_MISSING='libgtk-3.so.0 libsecret-1.so.0' run --yes; want_fail "missing libs"; want_out 'libgtk-3.so.0' "missing libs"; want_out 'libgtk-3-0' "missing libs"; not_installed "missing libs"
 }
-c_no_tty() { fresh; release 1.5.2; run; want_fail "no tty, no --yes"; want_out 'tty|terminal|--yes' "no tty"; not_installed "no tty"; }
+c_no_tty() { fresh; release 1.5.2; run; want_fail "no tty, no --yes"; want_out '\| bash -s -- --yes' "no tty"; not_installed "no tty"; }
 c_tty_confirm() { fresh; release 1.5.2; tty_answers $'y\n'; run; want_rc 0 "tty confirm"; [[ -x "${APP}/navis" ]] || fail "not installed"; }
 
 c_reinstall() {
@@ -441,8 +443,15 @@ c_data_uninstall() { # with the bundle's file list and without it (installed by 
   done
 }
 c_data_purge() {
+  local f own=(navis.sqlite.sqlite{-shm,-journal,-wal.orphaned.1,.navis-part,.damage,.damage.tmp,.readopt,.corrupt,.corrupt-wal,.corrupt.2,.corrupt.2-shm.late.3}
+    navis_cover_art_cache_v2.{json,db,db-wal} navis_system_artwork_cache_v2.json navis_cover_art_cache_0123456789abcdef.json .navis-cover-art-credentials-purged-v3)
+  local copies=(navis.sqlite.sqlite.bak navis.sqlite.sqlite.corrupt-copy "navis.sqlite.sqlite (copy)" navis.sqlite-2026.zip navis_cover_art_cache.zip .navis-cover-art-notes)
   old_install 1.5.2; first_run; release 1.5.6; run --yes
+  for f in "${own[@]}" "${copies[@]}"; do echo x > "${APP}/${f}"; done
   tty_answers $'purge\n'; run --purge; want_rc 0 purge; want_out "share/navis" "names the app folder"
+  ! grep -q 'left in place\|your Navis library' <<<"${out}" || fail "purge says that data was kept"
+  for f in "${own[@]}"; do [[ ! -e "${APP}/${f}" ]] || fail "purge left ${f}"; done
+  for f in "${copies[@]}"; do [[ -e "${APP}/${f}" ]] || fail "purge deleted the user's ${f}"; done
   [[ ! -e "${APP}/navis.sqlite.sqlite" && ! -e "${APP}/navis.sqlite.sqlite-wal" && ! -e "${APP}/audio" && ! -e "${APP}/artwork" && ! -e "${APP}/window_state.json" && ! -e "${APP}/navis" ]] || fail "purge left Navis data: $(find "${APP}")"
   has_user_files "${APP}" purge
   # After an uninstall that kept the library there is no manifest; purge still works.
@@ -662,6 +671,36 @@ c_user_file_in_the_way() { # a new asset never overwrites a file of the user
   install_v 1.5.6; release 1.5.7; echo mine > "${APP}/data/flutter_assets/dropped-1.5.7"
   run --yes; want_fail "user file in the way"; want_out 'dropped-1.5.7' "names the file"
   [[ "$(cat "${APP}/data/flutter_assets/dropped-1.5.7")" == mine && "$(cmd_of)" == navis-stub-1.5.6 ]] || fail "user file or install changed"
+}
+c_unlisted_user_file() { # the same when the old bundle has no list of its files
+  old_install 1.5.5; first_run; release 1.5.6; echo mine > "${APP}/data/flutter_assets/dropped-1.5.6"
+  run --yes; want_fail "user file, no list"; want_out 'dropped-1.5.6 is not part of Navis' "names the file"
+  [[ "$(cat "${APP}/data/flutter_assets/dropped-1.5.6")" == mine && "$(cmd_of)" == navis-stub-1.5.5 && ! -e "${APP}/data/.navis-files" ]] || fail "user file or install changed"
+  has_library "${APP}" "user file, no list"; no_leftovers "user file, no list"
+  # Files of 1.5.5 itself are replaced, and removed when the new version has none.
+  rm "${APP}/data/flutter_assets/dropped-1.5.6"; echo old > "${APP}/data/icudtl.dat"
+  run --yes; want_rc 0 "upgrade without a list"; is_complete 1.5.6 "upgrade without a list"
+  [[ ! -e "${APP}/data/icudtl.dat" ]] || fail "an obsolete file of 1.5.5 was kept"
+  has_library "${APP}" "upgrade without a list"; has_user_files "${APP}" "upgrade without a list"
+}
+c_killed_unlisted_uninstall() { # a killed uninstall of an old bundle can be repeated, or installed over
+  local at again
+  for at in libapp.so version.json hls1.4.10.js; do for again in --yes --uninstall; do
+    old_install 1.5.5; first_run; mkdir -p "${APP}/data/mine"
+    TEST_RM_KILL="${at}" run --uninstall; want_rc 137 "uninstall killed at ${at}"
+    release 1.5.6; run "${again}"; want_rc 0 "${again} after an uninstall killed at ${at}"
+    has_library "${APP}" "${again} after ${at}"; has_user_files "${APP}" "${again} after ${at}"
+    if [[ "${again}" == --yes ]]; then is_complete 1.5.6 "after ${at}"; else [[ ! -e "${APP}/navis" && ! -e "${APP}/lib/libapp.so" ]] || fail "program left"; fi
+  done; done
+}
+c_list_with_dots() { # a damaged list cannot lead out of the app folder
+  install_v 1.5.6; first_run; echo mine > "${DATA}/victim"
+  printf '%s\0' ../victim data/../../victim lib/.. /etc/hostname navis.sqlite.sqlite >> "${APP}/data/.navis-files"
+  release 1.5.7; run --yes; want_rc 0 "upgrade with dots in the list"
+  printf '%s\0' ../victim data/../../victim lib/.. navis.sqlite.sqlite >> "${APP}/data/.navis-files"
+  run --uninstall; want_rc 0 "uninstall with dots in the list"
+  [[ "$(cat "${DATA}/victim")" == mine ]] || fail "deleted a file outside the app folder"
+  has_library "${APP}" "dots in the list"
 }
 c_symlinked_app() { # the app folder may be a link to another disk
   old_install 1.5.2; first_run; mv "${APP}" "${tmp}/elsewhere"; ln -s "${tmp}/elsewhere" "${APP}"
@@ -915,6 +954,9 @@ run_case "refused when the running programs cannot be listed" c_no_proc
 run_case "refused while another update is running" c_update_in_progress
 run_case "manifest key linuxBundle, linuxPortable only as a fallback" c_manifest_keys
 run_case "user file at the path of a new asset refused" c_user_file_in_the_way
+run_case "user file at the path of a new asset refused without a file list" c_unlisted_user_file
+run_case "killed uninstall without a file list: install or uninstall again" c_killed_unlisted_uninstall
+run_case "names with .. in the file list are ignored" c_list_with_dots
 run_case "linked app folder" c_symlinked_app
 run_case "system package install is asked about" c_system_package
 run_case "R20 /opt/navis question asked on the tty" c_system_package_tty

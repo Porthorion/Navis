@@ -350,7 +350,8 @@ The updater and `linux/install.sh` therefore share these rules:
   stays where it is, also when it is created or changed during the update.
 - `data/.navis-files` in the bundle lists its files (NUL-separated). A file the old bundle listed and
   the new one lacks is dropped. If the new bundle needs the name of an existing file that is not Navis's and
-  differs, the update is refused. Without a list (a bundle up to 1.5.5) files only the old bundle had are kept.
+  differs, the update is refused. Bundles up to 1.5.5 have no list; `unlisted_files` in the swap block names
+  their files instead.
   Files behind a linked folder are never touched: updates refuse, uninstall skips them.
 - `<app folder>/.navis-update` holds the new version (`new`) and a copy of every file about to be
   replaced or dropped (`old`). It is on the same filesystem, so the swap is only renames (about 40 ms),
