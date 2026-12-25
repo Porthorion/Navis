@@ -218,7 +218,7 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'Playback started from a headset or car now gets its notification back if Android first refused it, so music is less likely to be stopped in the background.',
+        'If Android refuses the playback notification when music starts from a headset or car, Navis now tries again while it plays, so the notification comes back once Android allows it, for example after you open the app.',
         type: ChangelogEntryType.fix,
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},
       ),

@@ -483,6 +483,7 @@ void main() {
     group('settings changed behind the open page', () {
       late StreamController<AppSettingsModel> row;
       AppSettingsModel? saved;
+      Completer<void>? saveGate;
 
       final follow = find.widgetWithText(
         NavisSwitchListTile,
@@ -502,12 +503,18 @@ void main() {
         row = StreamController<AppSettingsModel>();
         addTearDown(row.close);
         saved = null;
+        saveGate = null;
         when(() => repository.saveSettings(any())).thenAnswer((call) async {
           saved = call.positionalArguments.first as AppSettingsModel;
+          await saveGate?.future;
         });
+        when(() => repository.getSettings())
+            .thenAnswer((_) async => initialSettings);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              playbackAdjustmentsProvider.overrideWith(_FakeAdjustments.new),
+              equalizerProvider.overrideWith(_FakeEq.new),
               settingsRepositoryProvider.overrideWithValue(repository),
               appSettingsProvider.overrideWith((ref) => row.stream),
               serverConfigStateProvider.overrideWithValue(
@@ -598,6 +605,56 @@ void main() {
         await tester.pumpAndSettle();
         expect(on(tester, follow), before);
         expect(saved?.lyricFollowSeeking, before);
+      });
+
+      testWidgets('switching back while the save still runs wins', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 2400));
+        final before = on(tester, follow);
+
+        saveGate = Completer<void>();
+        await flip(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+        final first = saved!;
+        expect(first.lyricFollowSeeking, !before);
+
+        // The form reads as the last stored row again, but it is the newer edit.
+        // No settle: the page shows progress until the save ends.
+        await tester.tap(follow);
+        await tester.pump();
+        row.add(first);
+        await tester.pump();
+        await tester.pump();
+        expect(on(tester, follow), before);
+        saveGate!.complete();
+        await tester.pumpAndSettle();
+        await autosave(tester);
+        expect(on(tester, follow), before);
+        expect(saved?.lyricFollowSeeking, before);
+      });
+
+      testWidgets('a reset is not undone by a row that came before it', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 2400));
+        final before = on(tester, follow);
+
+        await flip(tester);
+        row.add(fastRow);
+        await tester.pump();
+        await tester.pump();
+        final resetDefaults = find.text('Reset Defaults');
+        await tester.ensureVisible(resetDefaults);
+        await tester.pump();
+        await tester.tap(resetDefaults);
+        await tester.pumpAndSettle();
+        verify(() => repository.resetPlaybackDefaults()).called(1);
+        expect(on(tester, follow), before);
+        expect(
+          on(tester, find.widgetWithText(NavisSwitchListTile, lyricTitle)),
+          isTrue,
+        );
       });
     });
 
