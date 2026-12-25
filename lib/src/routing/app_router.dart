@@ -201,19 +201,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     onboardingRequired.value = next;
   });
   ref.onDispose(onboardingRequired.dispose);
-  final cacheSystemUpgradeRequired = ValueNotifier<bool?>(
-    ref.read(cacheSystemUpgradeRequiredProvider),
+  final cacheUpgradeGate = ValueNotifier<bool?>(
+    ref.read(cacheUpgradeGateProvider),
   );
-  ref.listen<bool?>(cacheSystemUpgradeRequiredProvider, (_, next) {
-    cacheSystemUpgradeRequired.value = next;
+  ref.listen<bool?>(cacheUpgradeGateProvider, (_, next) {
+    cacheUpgradeGate.value = next;
   });
-  ref.onDispose(cacheSystemUpgradeRequired.dispose);
+  ref.onDispose(cacheUpgradeGate.dispose);
 
   return GoRouter(
     initialLocation: AppRoutes.login,
     refreshListenable: Listenable.merge(<Listenable>[
       sessionPhase,
-      cacheSystemUpgradeRequired,
+      cacheUpgradeGate,
       onboardingRequired,
     ]),
     errorBuilder: (context, state) => const RouteNotFoundScreen(),
@@ -225,10 +225,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           state.uri.queryParameters[AppRoutes.onboardingReviewParam] == '1';
       final hasHomeWarmupEligibility =
           state.uri.queryParameters['homeWarmupEligible'] == '1';
+      final rebuildReason = state.matchedLocation == AppRoutes.libraryRebuild
+          ? RequiredLibraryRebuildReason.parse(
+              state.uri.queryParameters['reason'],
+            )
+          : null;
       final isCacheUpgradeRoute =
-          state.matchedLocation == AppRoutes.libraryRebuild &&
-          state.uri.queryParameters['reason'] ==
-              RequiredLibraryRebuildReason.cacheUpgrade.routeValue;
+          rebuildReason == RequiredLibraryRebuildReason.cacheUpgrade;
       if (sessionPhase.value == SessionRoutePhase.loading) {
         return null; // still loading
       }
@@ -237,10 +240,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return isLoginRoute ? null : AppRoutes.login;
       }
 
-      if (cacheSystemUpgradeRequired.value == null) {
+      if (cacheUpgradeGate.value == null) {
         return null;
       }
-      if (cacheSystemUpgradeRequired.value == true) {
+      if (cacheUpgradeGate.value == true) {
+        // A reset the user started is the renewal too; a second route would
+        // stop it and erase again.
+        if (rebuildReason == RequiredLibraryRebuildReason.manualCacheReset ||
+            rebuildReason == RequiredLibraryRebuildReason.playbackRecovery) {
+          return null;
+        }
         final shouldCarryHomeWarmup = onboardingRequired.value == true;
         final target = requiredLibraryRebuildRoute(
           RequiredLibraryRebuildReason.cacheUpgrade,
@@ -283,7 +292,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         SessionRoutePhase.ready =>
           (isLoginRoute ||
                   isInitialSyncRoute ||
-                  (isOnboardingRoute && !isOnboardingReview))
+                  (isOnboardingRoute && !isOnboardingReview) ||
+                  // Still required, but the gate opened: no server answers.
+                  (isCacheUpgradeRoute &&
+                      ref.read(cacheSystemUpgradeRequiredProvider) == true))
               ? AppRoutes.home
               : null,
         SessionRoutePhase.loading => null,

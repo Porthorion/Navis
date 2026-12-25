@@ -31,6 +31,17 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   /// (value 1006). Same lifetime as [homeDefaultsId].
   static const int nowPlayingLayoutRetiredId = 6;
 
+  /// Row present from the moment a cache renewal erases the old library until
+  /// the next [singletonId] stamp, so a restart knows only a rebuild helps.
+  static const int renewalStartedId = 7;
+
+  /// Whether a cache renewal erased the library and no rebuild finished since.
+  Stream<bool> watchRenewalUnfinished() =>
+      (select(cacheSystemStateTable)
+            ..where((table) => table.id.equals(renewalStartedId)))
+          .watch()
+          .map((rows) => rows.isNotEmpty);
+
   Future<int?> getVersion({int id = singletonId}) async {
     final row =
         await (select(cacheSystemStateTable)
@@ -40,14 +51,16 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
     return row?.cacheSystemVersion;
   }
 
-  Future<void> markVersion(int version, {int id = singletonId}) {
-    return into(cacheSystemStateTable).insertOnConflictUpdate(
-      CacheSystemStateTableCompanion.insert(
-        id: Value<int>(id),
-        cacheSystemVersion: version,
-      ),
-    );
-  }
+  Future<void> markVersion(int version, {int id = singletonId}) =>
+      transaction(() async {
+        await into(cacheSystemStateTable).insertOnConflictUpdate(
+          CacheSystemStateTableCompanion.insert(
+            id: Value<int>(id),
+            cacheSystemVersion: version,
+          ),
+        );
+        if (id == singletonId) await clearVersion(id: renewalStartedId);
+      });
 
   Future<void> clearVersion({int id = singletonId}) => (delete(
     cacheSystemStateTable,

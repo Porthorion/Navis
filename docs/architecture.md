@@ -705,6 +705,10 @@ same-type, same-version server on a foreign network, and a deliberate
 spoofer, still pass; a server upgraded while only the second address is
 reachable is refused until the primary has been seen again.
 
+The probe follows redirects of the primary address only (for example http to
+https), as the normal client does. A second address that redirects is
+unreachable: the redirect target was never compared with the fingerprint.
+
 Two more known limits of the sign-in and Settings address flows. If the
 outside address is unreachable at sign-in, it is saved unverified (no
 fingerprint to compare), with the same trust as any typed sign-in URL. Sign-in
@@ -1037,7 +1041,38 @@ and device policy permits a connection, rebuilds show preparing progress without
 Retry. Existing reachability and policy listeners resume the run automatically
 when online, or show the network wait after a confirmed outage or offline policy.
 Pending albums continue through eligible incremental
-checks. First setup owns catalog sync until readiness: startup, automatic
+checks.
+
+Every full-screen reason that erases the old library first (cache upgrade,
+manual reset, playback recovery) does so only when the device policy allows a
+connection, mobile data is agreed to and the server has just answered; until
+then nothing is deleted. The `online` status is not enough, because nothing asks
+an online server again until a request fails: the rebuild controller sends a
+new check right before the erase (skipped while the server is known to be
+offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
+upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
+erasing; the next epoch stamp removes it. A manual reset or playback recovery
+while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
+and keeps its own route.
+
+The router follows `cacheUpgradeGateProvider`, not
+`cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
+finished). A required cache upgrade holds the rebuild route unless no server
+answers and the old library is still whole: device offline, confirmed
+`offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
+Then the app opens with the old library, so downloads and cached songs play.
+Once opened, the rebuild route returns when the server is online, nothing has
+played for `cacheUpgradeIdleWaitProvider` (5 minutes), the connection is not
+metered and the server then answers `networkReconciliationProvider`. Without
+that answer, or on a metered connection, it waits the same time again; music
+restarts the wait and drops a running check. The next launch asks anew. After
+the erase the route stays, also across restarts, until a rebuild succeeds.
+While a cache upgrade is required or undecided, the app's own startup, sign-in
+catch-up and automatic checks stand down and resume after the rebuild. A manual
+sync and the Android background worker may still sync the old library, which
+the rebuild then replaces.
+
+First setup owns catalog sync until readiness: startup, automatic
 checks, and Android workers defer without arming or persisting a new automatic
 deadline. Android reports this as `deferredSetup`. Setup waits for any active
 catalog run and queued successor before reading the committed generation and
@@ -3957,7 +3992,9 @@ marker alongside the authentication phase. A committed profile with any differen
 epoch (including newer or legacy 0–3 markers) is routed to
 `/library-rebuild?reason=cache-upgrade` before onboarding or the normal shell.
 A never-synced profile adopts the epoch and continues initial setup, using the
-same usable-catalog evidence as initial-login routing. Validated initial
+same usable-catalog evidence as initial-login routing. Nothing is stamped while
+nobody is signed in: a sign-out that keeps the data keeps a due or interrupted
+renewal for the next sign-in to that account. Validated initial
 catalog readiness stamps the epoch in its readiness transaction. Package-info
 errors or a five-second metadata timeout are logged and skip renewal without
 changing the stored marker; unreadable stored markers keep it pending.

@@ -218,6 +218,14 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs later, when the server is back, nothing is playing and you are not on mobile data.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Navis no longer stays offline after you add a second address when your first address redirects, for example from http to https.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'If Android refuses the playback notification when music starts from a headset or car, Navis now tries again while it plays, so the notification comes back once Android allows it, for example after you open the app.',
         type: ChangelogEntryType.fix,
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},

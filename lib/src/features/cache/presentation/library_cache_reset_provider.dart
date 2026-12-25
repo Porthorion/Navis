@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher, Size;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/features/cache/data/cache_system_upgrade_service.dart';
@@ -54,8 +57,8 @@ final cacheSystemUpgradeServiceProvider = Provider<CacheSystemUpgradeService>((
     },
     hasCommittedCatalog: () async {
       final config = ref.read(serverConfigStateProvider).asData?.value;
-      return config?.id != null &&
-          !await isInitialCatalogSetupPending(database, config!);
+      if (config?.id == null) return null;
+      return !await isInitialCatalogSetupPending(database, config!);
     },
     cacheResetService: ref.watch(libraryCacheResetServiceProvider),
     triggerFullLibraryScan: () async {
@@ -122,3 +125,108 @@ final cacheSystemUpgradeRequiredProvider = Provider<bool?>((ref) {
     error: (_, _) => true,
   );
 });
+
+/// How long a cache renewal waits for the server's first answer before the app
+/// opens with the old library. A server that never answers takes the
+/// reachability check over 30 seconds to confirm.
+final cacheUpgradeServerWaitProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 5),
+);
+
+/// How long nothing may have played before a returning server brings the
+/// renewal up in an opened app: a short pause or a phone call is not the end of
+/// listening.
+final cacheUpgradeIdleWaitProvider = Provider<Duration>(
+  (_) => const Duration(minutes: 5),
+);
+
+final _cacheRenewalUnfinishedProvider = StreamProvider<bool>(
+  (ref) => ref
+      .watch(navisDatabaseProvider)
+      .cacheSystemStateDao
+      .watchRenewalUnfinished(),
+);
+
+/// Whether the router must hold the full-screen cache renewal: a required one
+/// ([cacheSystemUpgradeRequiredProvider]), unless no server answers and the old
+/// library is still there to use. Null while undecided.
+final cacheUpgradeGateProvider = NotifierProvider<CacheUpgradeGate, bool?>(
+  CacheUpgradeGate.new,
+);
+
+class CacheUpgradeGate extends Notifier<bool?> {
+  /// The app was opened with the old library because no server answered. It is
+  /// then left alone until the renewal can run at once: server answering, no
+  /// mobile-data question, nothing playing for a while. The next launch asks
+  /// anew.
+  bool _opened = false;
+
+  @override
+  bool? build() {
+    final required = ref.watch(cacheSystemUpgradeRequiredProvider);
+    if (required != true) {
+      if (required == false) _opened = false;
+      return required;
+    }
+    final unfinished = ref.watch(_cacheRenewalUnfinishedProvider);
+    if (unfinished.isLoading && !unfinished.hasValue) return null;
+    // The old library is gone: only the rebuild brings a usable one back.
+    if (unfinished.value ?? true) return true;
+
+    final server = ref.watch(
+      serverReachabilityControllerProvider.select((state) => state.status),
+    );
+    final offline = ref.watch(
+      syncNetworkPolicyProvider.select((policy) => policy.isOffline),
+    );
+    if (offline || server == ServerReachabilityStatus.offline) {
+      _opened = true;
+      return false;
+    }
+    if (server == ServerReachabilityStatus.checking) {
+      if (_opened) return false;
+      final wait = Timer(ref.watch(cacheUpgradeServerWaitProvider), () {
+        _opened = true;
+        state = false;
+      });
+      ref.onDispose(wait.cancel);
+      return true;
+    }
+    if (!_opened) return true;
+    if (!ref.watch(
+      playbackSnapshotProvider.select(
+        (snapshot) => snapshot.value?.defersBackgroundSync ?? true,
+      ),
+    )) {
+      _waitForQuiet(ref.watch(cacheUpgradeIdleWaitProvider));
+    }
+    return false;
+  }
+
+  /// Brings the renewal up after [wait] without music or a server change, once
+  /// the server answers again: nothing asks an online server in between, so it
+  /// may be long gone. Otherwise waits another round. Metering is read rather
+  /// than watched: the check itself re-reads it, which can briefly count as
+  /// metered and would restart the wait each time.
+  void _waitForQuiet(Duration wait) {
+    var disposed = false;
+    Timer? idle;
+    ref.onDispose(() {
+      disposed = true;
+      idle?.cancel();
+    });
+    bool metered() => ref.read(syncNetworkPolicyProvider).isMetered;
+    void arm() => idle = Timer(wait, () async {
+      final ready =
+          !metered() &&
+          (await ref.read(networkReconciliationProvider)()).serverReachable &&
+          !disposed &&
+          !metered();
+      if (disposed) return;
+      if (!ready) return arm();
+      _opened = false;
+      state = true;
+    });
+    arm();
+  }
+}

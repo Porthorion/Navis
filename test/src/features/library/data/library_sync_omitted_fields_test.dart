@@ -197,6 +197,46 @@ void main() {
     expect((await albumRow()).userRating, 4);
   });
 
+  // Since 1.6 the app can be used offline between an update and its rebuild.
+  test('likes and ratings set offline survive a reset and rebuild', () async {
+    serve(
+      album([
+        song('kept', liked: true, rating: 2),
+        song('gone', liked: true, rating: 3),
+        song('new'),
+      ]),
+    );
+    await run(LibrarySyncPlanKind.fullRepair);
+    final stars = database.starSyncDao;
+    await stars.setStarred(itemId: 'gone', itemType: 'song', liked: false);
+    await stars.setRating(itemId: 'gone', itemType: 'song', rating: 0);
+    await stars.setStarred(itemId: 'new', itemType: 'song', liked: true);
+    await stars.setRating(itemId: 'new', itemType: 'song', rating: 4);
+    final queued = (await stars.getPendingActions())
+        .map((row) => (row.id, row.itemId, row.operation, row.action))
+        .toList();
+    expect(queued, hasLength(4));
+
+    await database.libraryDao.clearLibraryData();
+    // The server still answers with what it knew before.
+    await run(LibrarySyncPlanKind.fullRepair);
+
+    expect(
+      (await stars.getPendingActions()).map(
+        (row) => (row.id, row.itemId, row.operation, row.action),
+      ),
+      queued,
+    );
+    Future<(bool, int)> choice(String id) async {
+      final row = await songRow(id);
+      return (row.starred != null, row.userRating ?? 0);
+    }
+
+    expect(await choice('kept'), (true, 2));
+    expect(await choice('gone'), (false, 0));
+    expect(await choice('new'), (true, 4));
+  });
+
   test('a like left out is no change to write on every check', () async {
     serve(album([song('s1')], liked: true));
     final artist = Artist(
