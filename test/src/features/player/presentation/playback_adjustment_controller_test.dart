@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -13,6 +14,12 @@ import 'package:navis/src/providers/app_providers.dart';
 class _Repository extends Mock implements SettingsRepository;
 
 class _Handler extends Mock implements NavisPlaybackHandler;
+
+class _Slot extends Notifier<NavisPlaybackHandler?> {
+  @override
+  NavisPlaybackHandler? build() => null;
+  set handler(NavisPlaybackHandler value) => state = value;
+}
 
 void main() {
   setUpAll(() => registerFallbackValue(const PlaybackAdjustments()));
@@ -648,4 +655,58 @@ void main() {
       );
     },
   );
+
+  // The handler is published after the settings are first read, so on iOS the
+  // saved pitch must survive the moment there is no handler yet.
+  for (final (handlerFirst, locked) in [
+    (true, false),
+    (false, false),
+    (false, true),
+  ]) {
+    test('iOS start keeps the saved pitch, handlerFirst=$handlerFirst '
+        'locked=$locked', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final values = PlaybackAdjustments(
+        speed: 1.25,
+        pitchSemitones: 3, // Ignored when locked: pitch then follows speed.
+        lockPitchToSpeed: locked,
+      );
+      when(() => handler.playbackAdjustmentCapabilities)
+          .thenReturn(PlaybackAdjustmentCapabilities.ios);
+      final slot = NotifierProvider<_Slot, NavisPlaybackHandler?>(_Slot.new);
+      final start = ProviderContainer(
+        overrides: [
+          audioHandlerProvider.overrideWith((ref) => ref.watch(slot)),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                playbackSpeed: values.speed,
+                playbackPitchSemitones: values.pitchSemitones,
+                lockPitchToSpeed: values.lockPitchToSpeed,
+              ),
+            ),
+          ),
+          settingsRepositoryProvider.overrideWithValue(repository),
+        ],
+      );
+      addTearDown(start.dispose);
+      if (handlerFirst) start.read(slot.notifier).handler = handler;
+      start.listen(playbackAdjustmentsProvider, (_, _) {});
+      await pumpEventQueue();
+      if (!handlerFirst) start.read(slot.notifier).handler = handler;
+      await pumpEventQueue();
+      expect(
+        start.read(playbackAdjustmentsProvider).requireValue.values,
+        values,
+      );
+      expect(applied.last, values);
+      // The next speed change must not store a dropped pitch over the saved one.
+      final controller = start.read(playbackAdjustmentsProvider.notifier);
+      final faster = values.copyWith(speed: 1.5);
+      expect(await controller.setValues(faster), isTrue);
+      await controller.flush();
+      expect(saved.last, faster);
+    });
+  }
 }

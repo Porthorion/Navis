@@ -232,6 +232,16 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        "Music no longer starts by itself after another app's audio ends when the system says it should stay paused.",
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'The pitch and Pitch Lock you set are no longer lost each time Navis starts.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'A song that left the server during a library reset no longer gets stuck, neither playable nor listed in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
