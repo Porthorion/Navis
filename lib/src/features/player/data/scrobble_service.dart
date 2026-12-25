@@ -353,6 +353,10 @@ class DriftScrobbleService implements ScrobbleService {
               error is SubsonicAuthException) {
             stopped.add(ScrobbleProvider.subsonic.id);
           }
+          if (error is ListenBrainzUnavailableException &&
+              error.statusCode != 400) {
+            stopped.add(ScrobbleProvider.listenBrainz.id);
+          }
           final attempts = event.attempts + 1;
           final nextAttemptAt = _now().add(_retryDelay(attempts));
           if (!event.submission && !event.expiresAt.isAfter(nextAttemptAt)) {

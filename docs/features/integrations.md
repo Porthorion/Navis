@@ -129,9 +129,9 @@ do (2 hours). One exception: a play that the service itself keeps refusing (a
 deleted song, no permission, HTTP 400) is dropped after 48 refusals once it is
 7 days old. Unreachable servers, rejected passwords or tokens, rate limits and
 5xx answers never count, and a music server's refusal counts only while it also
-answers a ping (a proxy answers 404 for a stopped server). An unreachable music
-server or a rejected password is tried once per pass, and
-each provider has its own batch, so neither holds back the other.
+answers a ping (a proxy answers 404 for a stopped server). An unreachable service
+or a rejected password is tried once per pass, and each provider has its own
+batch, so neither holds back the other.
 
 Turning server scrobbling off deletes the server plays still waiting. A rejected
 ListenBrainz token keeps the waiting listens and likes and the account name;

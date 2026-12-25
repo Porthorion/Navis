@@ -1150,6 +1150,51 @@ void main() {
       expect(await queueRows(), hasLength(60));
     }, skip: !sqliteAvailable);
 
+    test('an unreachable ListenBrainz is tried once a pass', () async {
+      var requests = 0;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              requests++;
+              handler.reject(
+                DioException.connectionTimeout(
+                  timeout: const Duration(seconds: 10),
+                  requestOptions: options,
+                ),
+              );
+            },
+          ),
+        );
+      final service = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => apiClient,
+        readScrobbleEnabled: () => true,
+        readListenBrainzCredentials: () async =>
+            const ListenBrainzScrobbleCredentials(userToken: 'new'),
+        createListenBrainzClient: () => ListenBrainzApiClient(dio: dio),
+        readReachable: () => reachable,
+        now: () => now,
+      );
+      addTearDown(service.dispose);
+      reachable = false;
+      await enqueueListen(service, 'a');
+      await enqueueListen(service, 'b');
+      final listens = (await queueRows())
+          .where((row) => row.provider == 'listenbrainz')
+          .length;
+      expect(listens, greaterThan(1));
+      reachable = true;
+      now = now.add(const Duration(minutes: 1));
+      await service.flushDue();
+
+      expect(requests, 1);
+      expect(
+        (await queueRows()).where((row) => row.provider == 'listenbrainz'),
+        hasLength(listens),
+      );
+    }, skip: !sqliteAvailable);
+
     test('turning server scrobbling off drops the waiting server plays, also '
         'with ListenBrainz on', () async {
       final service = DriftScrobbleService(
