@@ -356,7 +356,8 @@ pill (Flutter clips each segment to a rectangle).
   next 10 s or more before the end) stores `supports_set_next = false`, and the
   track after is then loaded by hand. A stall watchdog (10 s, 15 s after a load
   or advance; two recoveries, forgiven after 30 s of progress) re-sets the URI
-  and seeks back; the third stall is `RemoteFailed` and hands playback back.
+  and seeks back; the third stall of a song that did play (or of a station) is `RemoteFailed` and hands playback back,
+  of a song that never moved it is a refusal (see Unplayable songs).
   A station judged by nothing but PLAYING is also recovered when the relay
   served it no bytes for 15 s after PLAYING (the media server counts bytes per
   entry; no forgiveness until bytes move); a Stop is followed by a 1 s settle
@@ -375,6 +376,22 @@ pill (Flutter clips each segment to a rectangle).
   SID, stale and duplicate SEQs ignored, a NOTIFY that beats the SUBSCRIBE
   answer is held for 2 s. When GENA gives up, or the `poll_only` flag is set,
   polling alone drives the session (1 s while live, 5 s idle).
+- **Unplayable songs** (all transports): one song the renderer cannot fetch or decode is skipped like local playback
+  skips it (no notice, a log line `Remote cannot play ...: skip n/2`); the cast, the queue and the saved position stay.
+  The transport raises `RemoteLoadRefused(token, kind)` while the renderer still answers: Cast LOAD_FAILED or IDLE ERROR,
+  a UPnP rejection (or 501) of SetAVTransportURI or Play, an unrequested STOPPED, or a stall past the recoveries (about
+  50 s), each only for an entry that never raised `RemoteStarted`. On UPnP that event needs PLAYING **and** a position
+  that moved (PLAYING alone when the renderer reports no position): a renderer that got a 404 can say PLAYING at 0:00
+  forever. The deck (`RemoteNavisPlayer`) first plays a rendered entry again as passthrough, then goes to the next song.
+  Two songs in a row at most (`_maxSkips`, the local `_maxAutoFailovers`; a renderer that moves on by itself counts too);
+  the third (a wedged renderer: after about 2.5 min), the last song of the queue and a station end the cast as
+  `RemoteFailed` does, and the hand-back goes to the first song of that run at the position it was to start from (`handBackPoint`). A start or a user's pick
+  resets the count, Repeat One tries the same song again up to the cap. A song that did start is never skipped; no answer,
+  701, a lost link, another sender, and a stop while paused or found after the app returned to the foreground, before PLAYING was seen again (the song may have
+  ended unseen; not one loaded since) keep the hand-back. Now playing, history and scrobbles wait for `RemoteStarted` or `RemoteEnded` (a song that
+  ended while the app slept shows no start; UPnP raises `RemoteStarted` with that stop), so a skipped song is never counted.
+  Known limit: Stop on a UPnP renderer within 1-2 s of a gapless change, before a moving position was seen, reads as
+  unplayable and starts the next song.
 - **Hand-back**: a failure, a lost media-server session or a takeover by
   another controller returns playback to the local deck at the last known
   position, paused, with one `HandedBackAfterFailure` notice. Sign-out stops the
@@ -384,7 +401,7 @@ pill (Flutter clips each segment to a rectangle).
   real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,
   `_stall` 10 s, `_stallAfterLoad` 15 s, `_maxRecoveries` 2,
   `_recoveryForgiven` 30 s, `_stopSettle` 1 s (`upnp_transport.dart`); the controller's stop cap
-  (1 s) and Wi-Fi lock refresh (5 min). SOAP calls are capped at 3 s except `SetAVTransportURI`, which UPnP renderers
+  (1 s), lock refresh (5 min) and lock release of a paused cast (12 min). SOAP calls are capped at 3 s except `SetAVTransportURI`, which UPnP renderers
   get 20 s (`rendererLoadTimeout`: a TV fetches the proxied URL before it answers; Sonos keeps 3 s). The deck caps
   control calls (play, pause, seek, setNext, stop) at 3 s and a load at 45 s (a backstop, logged), and a skip, stop or
   retry stops waiting for a running load at once; a play, pause, seek or setNext queued before it is dropped.
@@ -550,7 +567,8 @@ the items and never hands back, and an item the receiver still cannot name is as
 - **Superseding:** after `loaded`, every status at or below the highest `mediaSessionId` seen before it belongs to the old
   media and is dropped; nothing (takeover, end, failure, state, position) counts until a status carrying this load's items
   is adopted (`loadAcknowledged`). A `LOAD_FAILED` fails the load by `requestId`, unless it names the queued next, which
-  reports IDLE ERROR once it is current.
+  reports IDLE ERROR once it is current. A failure of an entry that never played is `RemoteLoadRefused` (once per
+  token, not terminal), of one that did `RemoteFailed`.
 - **Advance:** a flip to the queued next, or to a next a newer `setNext` replaced (up to `replacedNextCap`), advances once;
   INTERRUPTED and LOAD_CANCELLED caused by our own load are ignored.
 - **FINISHED asks first:** a churning receiver reports IDLE FINISHED before it flips, so with a next (or a replaced next)
@@ -576,7 +594,8 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   FINISHED pending that would reload or hand back after a Wi-Fi blip): the rejoin's GET_STATUS asks again.
 - **Load:** `QUEUE_LOAD [current, next]` (`startIndex 0`, no top-level autoplay, per-item `autoplay`, `customData {navis,
   s}`, metadata type 3, contentType pinned by the served extension). `load` returns on the first BUFFERING of the new
-  items (usually before the reply); LOAD_FAILED fails it, and with no acknowledgement after 10 s one GET_STATUS decides
+  items (usually before the reply); LOAD_FAILED refuses it (`RemoteLoadRefused`; no
+  `setNext` is sent until the next `load`), and with no acknowledgement after 10 s one GET_STATUS decides
   between success and `RemoteFailed`. The first load asks GET_STATUS first so the old media's ids are stale.
 - **Deck:** a stop or skip reaches the transport at once, not after a slow load (see the UPnP tunables above).
 - **Latest wins:** `load` bumps a generation at call time; a lane op of an older generation sends nothing. A command
@@ -891,10 +910,14 @@ and swallowed, never thrown into the host. `MainActivity.kt` holds one process
 wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, which Android 14+ maps
 to low-latency; tag `navis:cast`, not reference counted, as media3's
 `WifiLockManager` does), so acquire and release are idempotent. Only the session
-close releases it: the audio_service engine is cached, so a cast outlives the
+close, or 12 minutes without play (below), releases it: the audio_service engine is cached, so a cast outlives the
 activity and `cleanUpFlutterEngine` drops only the discovery multicast lock. The CPU wake lock times out after 10
-minutes and every `acquireCastWifiLock` call re-arms it, so the controller must
-re-acquire periodically while casting (B7a). Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
+minutes and every `acquireCastWifiLock` call re-arms it, so the controller
+re-acquires every 5 min while casting (B7a). `_syncLocks` ties that to play state: a proxied cast that sits paused (a paused station too) or
+ended for `_unlockAfter` (12 min in one go) stops the refresh and calls `releaseLocks` (`onSessionClosed`); the cast, the
+notification and the volume keys stay. Play on the phone or in the notification, and a PLAYING or TRANSITIONING report,
+take the locks again at once. A play from the renderer's own remote after the release is seen only when the network or the user wakes the phone,
+hence the long grace; until then its proxied stream may stall. A playing or buffering cast never lets go. Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
 (`WAKE_LOCK` was already declared) and the foreground service type stays
 `mediaPlayback`. Whether a session survives screen-off on a real phone is a
 pre-production check on hardware, not something the emulator proves (it only

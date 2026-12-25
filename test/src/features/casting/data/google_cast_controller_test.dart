@@ -308,6 +308,24 @@ void main() {
     expect(h.r.notices, isEmpty);
   });
 
+  _t('a proxied Cast paused for 15 min lets the locks go, Play takes them '
+      'again (casting-4)', (h) {
+    h.discover();
+    unawaited(h.connect());
+    final deck = h.r.decks.single;
+    unawaited(deck.play());
+    h.pump(const Duration(minutes: 15));
+    expect(h.r.unlocks, 0);
+    unawaited(deck.pause());
+    h.pump(const Duration(minutes: 15));
+    expect(h.r.unlocks, 1);
+    expect(h.s.status, CastStatus.casting);
+    final relocks = h.r.relocks;
+    unawaited(deck.play());
+    h.pump();
+    expect(h.r.relocks, relocks + 1);
+  });
+
   test('C1b a cover is served by the proxy: art is the registerArt URL', () async {
     final dir = Directory.systemTemp.createTempSync('c6bc');
     addTearDown(() => dir.deleteSync(recursive: true));

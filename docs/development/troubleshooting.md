@@ -321,7 +321,9 @@ them, and none carries a stream URL, token or receiver text.
 - `UPnP transport failed: load RendererException(timeout, SetAVTransportURI, ..., no answer in 20000 ms) after <ms>` or
   `... (io, ...)`: the TV did not answer SetAVTransportURI within its 20 s cap. A TV fetches the proxied URL inside that
   call, so a slow upstream server shows up here. `unreachable: 3 timeouts/io, last <e>` is a dead renderer;
-  `never PLAYING after 2 recoveries` and `manual advance <e>` are the other two ends.
+  `stalled after 2 recoveries` and `manual advance <e>` are the other two ends.
+- `Remote cannot play <n> (refused|neverStarted): skip <n>/2`: the renderer answers but could not fetch or decode that
+  song; the cast went on to the next one. `Remote playback given up after <n> skips` is the hand-back after the cap.
 - `UPnP SetAVTransportURI answered after <ms> ms` (only above 3 s): the load was slow but worked.
 - `Cast transport failed: <why>` (`link lost`, `rejoined another transport`, `no LOAD ack in 10 s (sends n, last state
   s)`, `presenter refused source (<type>)`, `LOAD refused twice`) and `Cast LOAD acknowledged after <ms> ms` (above 3 s).

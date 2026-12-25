@@ -1552,6 +1552,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       return;
     }
     _updateScrobbleSession(currentItem, currentIndex: resolved.currentIndex);
+    if (_activeScrobbleSongId != currentItem?.id) return; // not begun yet
 
     if (!_player.playing) {
       return;
@@ -1600,6 +1601,9 @@ extension _NavisMediaSession on NavisAudioHandler {
         _scrobbleReplaySkipped = Duration.zero;
       }
     }
+
+    // A song the renderer cannot play is skipped: it was never heard.
+    if (_player case RemoteNavisPlayer(currentStarted: false)) return;
 
     final songId = _activeScrobbleSongId;
     final sessionKey = _activeScrobbleSessionKey;
@@ -1720,6 +1724,13 @@ extension _NavisMediaSession on NavisAudioHandler {
       return;
     }
     final songId = currentItem?.id;
+    // A song the renderer has not started may be skipped, and the cast handed
+    // back to the song before it: that listen stays open until one starts.
+    if (songId != null &&
+        _activeScrobbleSongId != null &&
+        songId != _activeScrobbleSongId) {
+      if (_player case RemoteNavisPlayer(currentStarted: false)) return;
+    }
     final clock = _player.playbackEvent.updateTime;
     final sameClock = !clock.isAfter(_scrobbleClock ?? DateTime(0));
     // The same play continues when only the queue around it changed (songs

@@ -195,6 +195,7 @@ class SonosRig {
         'https://srv/stream?id=${item.id}&format=mp3&t=TOKEN123&s=SALT456',
       ),
       reacquireLocks: () {},
+      releaseLocks: () {},
       radioMode: () async* {
         yield false;
         yield* radio.stream;

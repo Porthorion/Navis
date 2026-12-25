@@ -35,6 +35,7 @@ void main() {
       mime: 'audio/mpeg',
       duration: const Duration(minutes: 3),
       ranged: !nonRanged.contains(uri.queryParameters['id']),
+      live: uri.path == '/station',
     );
   }
 
@@ -46,10 +47,12 @@ void main() {
     ),
     Duration callTimeout = const Duration(seconds: 3),
     Stream<String>? icyTitles,
+    void Function()? onUnplayable,
   }) {
     final player = RemoteNavisPlayer(
       transport,
       map,
+      onUnplayable: onUnplayable,
       icyTitles: icyTitles,
       capabilities: capabilities,
       callTimeout: callTimeout,
@@ -277,6 +280,178 @@ void main() {
       expect(player.processingState, ProcessingState.completed);
       expect(player.playing, isTrue);
       expect(player.position, const Duration(minutes: 3));
+    });
+  });
+
+  group('a song the renderer cannot play (casting-3)', () {
+    late int givenUp;
+
+    Future<RemoteNavisPlayer> playing(
+      List<String> songs, {
+      int start = 0,
+      Duration at = Duration.zero,
+    }) async {
+      givenUp = 0;
+      final player = build(onUnplayable: () => givenUp++);
+      await player.setAudioSources(
+        [for (final song in songs) _song(song)],
+        initialIndex: start,
+        initialPosition: at,
+      );
+      unawaited(player.play());
+      await pumpEventQueue();
+      return player;
+    }
+
+    Future<void> refuse([RemoteEntry? entry]) async {
+      transport.emit(
+        RemoteLoadRefused(
+          (entry ?? transport.loads.last.current).token,
+          RefusalKind.neverStarted,
+        ),
+      );
+      await pumpEventQueue();
+    }
+
+    Future<void> started() async {
+      transport.emit(RemoteStarted(transport.loads.last.current.token));
+      await pumpEventQueue();
+    }
+
+    test('is skipped: the next one plays from its start', () async {
+      final player = await playing([
+        'a',
+        'b',
+        'c',
+      ], at: const Duration(seconds: 90));
+      final jumps = <PositionDiscontinuity>[];
+      player.positionDiscontinuityStream.listen(jumps.add);
+      await refuse();
+      expect(player.currentIndex, 1);
+      expect(player.playing, isTrue);
+      expect(player.position, Duration.zero);
+      expect(transport.loads.last.current.source, player.audioSources[1]);
+      expect(transport.loads.last.next?.source, player.audioSources[2]);
+      expect(transport.loads.last.play, isTrue);
+      expect(jumps.single.reason, PositionDiscontinuityReason.autoAdvance);
+      expect(givenUp, 0);
+    });
+
+    test('two in a row are skipped, the third ends the cast', () async {
+      const at = Duration(seconds: 150);
+      final player = await playing(['a', 'b', 'c', 'd', 'e'], at: at);
+      final loads = transport.loads.length;
+      // A wedged renderer says 0:00, which is not the user's place.
+      clock = clock.add(const Duration(seconds: 5));
+      transport.emit(const RemotePositionChanged(Duration.zero));
+      await refuse();
+      await refuse();
+      expect((player.currentIndex, givenUp), (2, 0));
+      expect(player.handBackPoint.index, 2);
+      clock = clock.add(const Duration(seconds: 50));
+      await refuse();
+      expect((player.currentIndex, givenUp), (2, 1));
+      expect(transport.loads, hasLength(loads + 2));
+      expect(player.position, Duration.zero, reason: 'nothing was heard');
+      expect(player.handBackPoint, (index: 0, position: at));
+      await player.insertAudioSources(0, [_song('x')]);
+      expect(player.handBackPoint, (index: 1, position: at));
+    });
+
+    test('a song that starts resets the count, so does a tap', () async {
+      final player = await playing(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+      await refuse();
+      await refuse();
+      await started();
+      transport.emit(RemoteAdvanced(transport.next!.token));
+      await pumpEventQueue();
+      final flipped = transport.loads.last.next;
+      expect(player.currentIndex, 3);
+      await refuse(flipped);
+      await refuse();
+      expect((player.currentIndex, givenUp), (5, 0));
+      await player.seek(Duration.zero, index: 6);
+      await pumpEventQueue();
+      await refuse();
+      expect((player.currentIndex, givenUp), (7, 0));
+    });
+
+    test('a song that did start is never skipped', () async {
+      final player = await playing(['a', 'b']);
+      await started();
+      await refuse();
+      expect((player.currentIndex, givenUp), (0, 1));
+    });
+
+    test('a refusal of another entry changes nothing', () async {
+      final player = await playing(['a', 'b']);
+      await refuse(transport.loads.last.next);
+      expect((player.currentIndex, givenUp), (0, 0));
+    });
+
+    test('Repeat One tries it again, up to the cap', () async {
+      final player = await playing(['a', 'b']);
+      await player.setLoopMode(LoopMode.one);
+      final loads = transport.loads.length;
+      for (var i = 0; i < 3; i++) {
+        await refuse();
+      }
+      expect((player.currentIndex, givenUp), (0, 1));
+      expect(transport.loads, hasLength(loads + 2));
+    });
+
+    test('the last song: Repeat All wraps, else the cast ends', () async {
+      var player = await playing(['a', 'b'], start: 1);
+      await player.setLoopMode(LoopMode.all);
+      await refuse();
+      expect((player.currentIndex, givenUp), (0, 0));
+      transport = FakeRemoteTransport();
+      player = await playing(['a', 'b', 'c'], start: 1);
+      await player.seek(const Duration(seconds: 40));
+      await refuse();
+      expect((player.currentIndex, givenUp), (2, 0));
+      await refuse();
+      expect((player.currentIndex, givenUp), (2, 1));
+      expect(player.handBackPoint, (
+        index: 1,
+        position: const Duration(seconds: 40),
+      ));
+    });
+
+    test('a paused deck skips and stays paused', () async {
+      final player = await playing(['a', 'b']);
+      await player.pause();
+      await refuse();
+      expect((player.currentIndex, player.playing), (1, false));
+      expect(transport.loads.last.play, isFalse);
+    });
+
+    test('a station has no next song: the cast ends', () async {
+      final player = await playing(['station', 'b']);
+      await refuse();
+      expect((player.currentIndex, givenUp), (0, 1));
+    });
+
+    test('a next song that cannot be mapped ends the cast', () async {
+      final player = await playing(['a', 'b']);
+      nonRanged = {'b'};
+      failMapping = true;
+      await refuse();
+      expect((player.currentIndex, givenUp), (0, 1));
+    });
+
+    test('a renderer that races through the queue by itself ends the '
+        'cast', () async {
+      final player = await playing(['a', 'b', 'c', 'd', 'e', 'f']);
+      for (var i = 0; i < 2; i++) {
+        transport.emit(RemoteAdvanced(transport.next!.token));
+        await pumpEventQueue();
+      }
+      expect((player.currentIndex, givenUp), (2, 0));
+      transport.emit(RemoteAdvanced(transport.next!.token));
+      await pumpEventQueue();
+      expect((player.currentIndex, givenUp), (3, 1));
+      expect(player.handBackPoint, (index: 0, position: Duration.zero));
     });
   });
 
