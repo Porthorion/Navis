@@ -99,7 +99,6 @@ class DriftScrobbleService implements ScrobbleService {
     required this._readReachable,
     DateTime Function()? now,
     this.nowPlayingRetention = const Duration(hours: 2),
-    this.submissionRetention = const Duration(days: 7),
     this.baseRetryDelay = const Duration(seconds: 15),
     this.maxRetryDelay = const Duration(minutes: 30),
     this.dispatchInterval = const Duration(seconds: 30),
@@ -120,7 +119,6 @@ class DriftScrobbleService implements ScrobbleService {
   final DateTime Function() _now;
 
   final Duration nowPlayingRetention;
-  final Duration submissionRetention;
   final Duration baseRetryDelay;
   final Duration maxRetryDelay;
   final Duration dispatchInterval;
@@ -152,7 +150,6 @@ class DriftScrobbleService implements ScrobbleService {
       submission: false,
       sessionKey: sessionKey,
       track: track,
-      retention: nowPlayingRetention,
     );
   }
 
@@ -167,7 +164,6 @@ class DriftScrobbleService implements ScrobbleService {
       submission: true,
       sessionKey: sessionKey,
       track: track,
-      retention: submissionRetention,
     );
   }
 
@@ -176,7 +172,6 @@ class DriftScrobbleService implements ScrobbleService {
     required bool submission,
     required String sessionKey,
     required ScrobbleTrackPayload? track,
-    required Duration retention,
   }) async {
     final providers = await _activeProviders();
     if (providers.isEmpty) {
@@ -195,7 +190,8 @@ class DriftScrobbleService implements ScrobbleService {
         durationSeconds: track?.duration?.inSeconds,
         createdAt: now,
         nextAttemptAt: now,
-        expiresAt: now.add(retention),
+        // Read for now-playing rows only: plays never expire.
+        expiresAt: now.add(nowPlayingRetention),
       );
     }
     _ensureDispatchTimer();
@@ -229,6 +225,26 @@ class DriftScrobbleService implements ScrobbleService {
   /// adding scrobbles to the retry whitelist, means raising it too.
   static const Duration claimDuration = Duration(minutes: 2);
 
+  /// Due rows of the providers that can take them now. Rows held back (server
+  /// scrobbling off, a rejected ListenBrainz token or its rate limit) must not
+  /// fill the batch and starve the other provider.
+  Future<List<ScrobbleQueueTableData>> dueEntries({
+    bool submissionsOnly = false,
+  }) async {
+    final blockedUntil = _listenBrainzBlockedUntil;
+    final listenBrainz =
+        !(blockedUntil != null && _now().isBefore(blockedUntil)) &&
+        await _listenBrainzMayBeActive();
+    return await _dao.getDueEntries(
+      _now(),
+      submissionsOnly: submissionsOnly,
+      skipProviders: {
+        if (!_readScrobbleEnabled()) ScrobbleProvider.subsonic.id,
+        if (!listenBrainz) ScrobbleProvider.listenBrainz.id,
+      },
+    );
+  }
+
   /// [shouldStop] is checked before each row. [submissionsOnly] leaves
   /// now-playing rows untouched (the background engine never sends stale ones).
   @override
@@ -244,7 +260,11 @@ class DriftScrobbleService implements ScrobbleService {
       final hasAnyProvider =
           _readScrobbleEnabled() || await _listenBrainzMayBeActive();
       if (!hasAnyProvider) {
-        await _dao.clearAll();
+        // Unsent listens wait out a rejected token. What the user turns off
+        // or disconnects is deleted where they do it.
+        await _dao.clearAll(
+          keepSubmissionsOf: ScrobbleProvider.listenBrainz.id,
+        );
         _stopDispatchTimer();
         return;
       }
@@ -255,12 +275,9 @@ class DriftScrobbleService implements ScrobbleService {
 
       final api = _readApiClient();
 
-      final now = _now();
-      await _dao.pruneExpired(now);
-      final events = await _dao.getDueEntries(
-        now,
-        submissionsOnly: submissionsOnly,
-      );
+      await _dao.pruneExpired(_now());
+      final events = await dueEntries(submissionsOnly: submissionsOnly);
+      var listenBrainzRejected = false;
 
       if (events.isNotEmpty) {
         AppLogger.debug('Scrobble flush: ${events.length} due event(s)');
@@ -276,6 +293,10 @@ class DriftScrobbleService implements ScrobbleService {
       for (final event in events) {
         if (shouldStop?.call() ?? false) {
           break;
+        }
+        if (listenBrainzRejected &&
+            event.provider == ScrobbleProvider.listenBrainz.id) {
+          continue;
         }
         // Fresh clock per row: a long pass must not claim with a stale `now`
         // whose claim has already expired for another engine.
@@ -298,7 +319,12 @@ class DriftScrobbleService implements ScrobbleService {
           await release(event);
         } on ListenBrainzInvalidTokenException catch (_) {
           _onListenBrainzInvalidToken?.call();
-          await _dao.markDelivered(event.id);
+          listenBrainzRejected = true;
+          if (event.submission) {
+            await release(event);
+          } else {
+            await _dao.markDelivered(event.id);
+          }
         } on _MalformedScrobbleMetadataException catch (_) {
           AppLogger.warning(
             'Dropping ${event.provider} scrobble with incomplete metadata.',
@@ -307,7 +333,7 @@ class DriftScrobbleService implements ScrobbleService {
         } on Object catch (error) {
           final attempts = event.attempts + 1;
           final nextAttemptAt = _now().add(_retryDelay(attempts));
-          if (!event.expiresAt.isAfter(nextAttemptAt)) {
+          if (!event.submission && !event.expiresAt.isAfter(nextAttemptAt)) {
             await _dao.markDelivered(event.id);
             continue;
           }
@@ -357,7 +383,7 @@ class DriftScrobbleService implements ScrobbleService {
         }
         final credentials = await _readListenBrainzCredentials();
         if (credentials == null) {
-          return true;
+          return false;
         }
         final track = _validatedExternalTrack(
           title: event.trackTitle,

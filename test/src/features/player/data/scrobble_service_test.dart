@@ -803,6 +803,181 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test(
+      'a play made offline is sent however long the offline spell',
+      () async {
+        final service = newService();
+        reachable = false;
+        await service.enqueueNowPlaying(songId: 'song-1', sessionKey: 'a');
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+        // A row queued by an earlier version carries the old 7-day expiry.
+        await database.scrobbleDao.enqueue(
+          songId: 'song-2',
+          provider: 'subsonic',
+          submission: true,
+          sessionKey: 'old',
+          createdAt: now,
+          nextAttemptAt: now,
+          expiresAt: now.add(const Duration(days: 7)),
+        );
+        now = now.add(const Duration(days: 30));
+        reachable = true;
+        // A failed attempt does not drop it either.
+        apiClient.nextError = Exception('offline');
+        await service.flushDue();
+        expect(await queueRows(), hasLength(2));
+        apiClient.nextError = null;
+        apiClient.calls.clear();
+        now = now.add(const Duration(minutes: 1));
+        await service.flushDue();
+
+        expect(apiClient.calls.map((call) => (call.songId, call.submission)), [
+          ('song-1', true),
+          ('song-2', true),
+        ]);
+        expect(await queueRows(), isEmpty);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    /// A ListenBrainz client that rejects every token but `new`, counting the
+    /// accepted requests in [accepted] and the rejected ones in [rejected].
+    ListenBrainzApiClient tokenCheckingClient(
+      List<Object?> accepted,
+      List<Object?> rejected,
+    ) {
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              if (options.headers.toString().contains('new')) {
+                accepted.add(options.data);
+                handler.resolve(
+                  Response<void>(requestOptions: options, statusCode: 200),
+                );
+              } else {
+                rejected.add(options.data);
+                handler.reject(
+                  DioException.badResponse(
+                    statusCode: 401,
+                    requestOptions: options,
+                    response: Response<void>(
+                      requestOptions: options,
+                      statusCode: 401,
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+        );
+      return ListenBrainzApiClient(dio: dio);
+    }
+
+    Future<void> enqueueListen(
+      DriftScrobbleService service,
+      String sessionKey,
+    ) => service.enqueueSubmission(
+      songId: 'song-1',
+      sessionKey: sessionKey,
+      track: const ScrobbleTrackPayload(
+        songId: 'song-1',
+        title: 'Song 1',
+        artist: 'Artist',
+      ),
+    );
+
+    Future<int> waitingListens() async => (await queueRows())
+        .where((row) => row.provider == ScrobbleProvider.listenBrainz.id)
+        .length;
+
+    for (final policyTurnsOff in [true, false]) {
+      test('a rejected token keeps the waiting listens '
+          '(policy turns off: $policyTurnsOff)', () async {
+        var token = 'old';
+        var allowed = true;
+        final accepted = <Object?>[];
+        final rejected = <Object?>[];
+        final client = tokenCheckingClient(accepted, rejected);
+        final service = DriftScrobbleService(
+          dao: database.scrobbleDao,
+          readApiClient: () => apiClient,
+          readScrobbleEnabled: () => scrobbleEnabled,
+          readListenBrainzCredentials: () async => allowed
+              ? ListenBrainzScrobbleCredentials(userToken: token)
+              : null,
+          createListenBrainzClient: () => client,
+          onListenBrainzInvalidToken: () {
+            if (policyTurnsOff) allowed = false;
+          },
+          readReachable: () => reachable,
+          now: () => now,
+        );
+        addTearDown(service.dispose);
+        reachable = false;
+        for (var i = 0; i < 5; i++) {
+          await enqueueListen(service, 's$i');
+        }
+        reachable = true;
+        await service.flushDue();
+        expect(rejected, hasLength(1), reason: 'stops for the pass');
+        expect(await waitingListens(), 5);
+        expect(apiClient.calls, hasLength(5), reason: 'Subsonic goes on');
+        // With no other provider either, the listens still wait.
+        scrobbleEnabled = false;
+        await service.flushDue();
+        expect(await waitingListens(), 5);
+
+        token = 'new';
+        allowed = true;
+        await service.flushDue();
+        expect((accepted.length, await waitingListens()), (5, 0));
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final held in ScrobbleProvider.values.where(
+      (provider) => provider != ScrobbleProvider.lastFm,
+    )) {
+      test('held ${held.id} plays do not starve the other provider', () async {
+        final other = held == ScrobbleProvider.subsonic
+            ? ScrobbleProvider.listenBrainz
+            : ScrobbleProvider.subsonic;
+        for (var i = 0; i < 61; i++) {
+          await database.scrobbleDao.enqueue(
+            songId: 'song-1',
+            provider: i < 60 ? held.id : other.id,
+            submission: true,
+            sessionKey: '$i',
+            trackTitle: 'Song 1',
+            artistName: 'Artist',
+            createdAt: now,
+            nextAttemptAt: now.add(Duration(seconds: i < 60 ? 0 : 1)),
+            expiresAt: now.add(const Duration(days: 7)),
+          );
+        }
+        now = now.add(const Duration(minutes: 1));
+        final accepted = <Object?>[];
+        final client = tokenCheckingClient(accepted, []);
+        final service = DriftScrobbleService(
+          dao: database.scrobbleDao,
+          readApiClient: () => apiClient,
+          readScrobbleEnabled: () => held != ScrobbleProvider.subsonic,
+          readListenBrainzCredentials: () async =>
+              held == ScrobbleProvider.listenBrainz
+              ? null
+              : const ListenBrainzScrobbleCredentials(userToken: 'new'),
+          createListenBrainzClient: () => client,
+          readReachable: () => true,
+          now: () => now,
+        );
+        addTearDown(service.dispose);
+        await service.flushDue();
+
+        expect(apiClient.calls.length + accepted.length, 1);
+        expect(await queueRows(), hasLength(60));
+      }, skip: !sqliteAvailable);
+    }
   });
 
   group('readListenBrainzScrobbleCredentials policy gate', () {

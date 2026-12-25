@@ -234,10 +234,7 @@ Future<void> runBackgroundPostSyncWork({
       !policyAllows();
   try {
     Future<Set<int>> due() async => {
-      for (final row in await database.scrobbleDao.getDueEntries(
-        DateTime.now(),
-        submissionsOnly: true,
-      ))
+      for (final row in await scrobbles.dueEntries(submissionsOnly: true))
         row.id,
     };
     // flushDue handles at most 50 rows per pass. Rows a rate limit skips stay

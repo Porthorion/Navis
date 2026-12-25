@@ -377,6 +377,9 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         return;
       }
       await ref
+          .read(settingsRepositoryProvider)
+          .dropListenBrainzQueuesUnlessFor(details.userName);
+      await ref
           .read(externalScrobbleCredentialStoreProvider)
           .saveListenBrainzToken(token);
       if (!mounted) return;

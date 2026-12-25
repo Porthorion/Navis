@@ -750,6 +750,36 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('switching scrobbling off drops the waiting listens', () async {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 's1', title: 'Song'),
+      ]);
+      final now = DateTime.now();
+      for (final provider in ['subsonic', 'listenbrainz']) {
+        await database.scrobbleDao.enqueue(
+          songId: 's1',
+          provider: provider,
+          submission: true,
+          sessionKey: 'k',
+          createdAt: now,
+          nextAttemptAt: now,
+          expiresAt: now,
+        );
+      }
+      await repository.setIntegrationEnabled(
+        'listenbrainz.scrobbling',
+        enabled: true,
+      );
+      expect(await database.scrobbleDao.countEntries(), 2);
+
+      await repository.setIntegrationEnabled(
+        'listenbrainz.scrobbling',
+        enabled: false,
+      );
+      final left = await database.select(database.scrobbleQueueTable).get();
+      expect(left.map((row) => row.provider), ['subsonic']);
+    }, skip: !sqliteAvailable);
+
     test('stale saves cannot restore a cleared Last.fm key', () async {
       await repository.updateLastFmApiKey('fixture-key');
       final stale = await repository.getSettings();

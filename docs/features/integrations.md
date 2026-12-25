@@ -124,6 +124,14 @@ resolved track metadata so ListenBrainz events can flush after reconnect even
 if the library row changes. A rejected ListenBrainz token disables it until the
 user validates a new one.
 
+Unsent plays, likes and ratings do not expire; only now-playing updates do (2
+hours). A rejected ListenBrainz token keeps the waiting listens and likes and
+the account name. They are deleted when a token of another (or unknown) account
+is stored, on disconnect, at sign-out, and, listens only, when the scrobbling
+switch is turned off. Switching the service or all online services off keeps
+them. Rows of a provider that cannot take them now are left out of the send
+batch, so they do not hold back the other provider.
+
 A listen is submitted once the position passes half of the song or four
 minutes. The player checks this on position ticks, because mobile players send
 no event between a buffered song's start and the next song. A loop, a restart or

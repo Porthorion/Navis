@@ -338,7 +338,7 @@ Expected behavior:
    - an authenticated session exists
    - server reachability is online
 3. failed deliveries are retried with exponential backoff
-4. expired events are pruned automatically (`submission=true`: 7 days; now-playing: short retention)
+4. only now-playing events expire (2 hours); an unsent submission never does
 
 Quick checks:
 ```bash

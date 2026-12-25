@@ -362,16 +362,31 @@ class SettingsRepository {
   /// Records the outcome of a ListenBrainz token check without a full-row
   /// save, so a slow validation cannot overwrite switches changed meanwhile.
   /// A null [scrobblingEnabled] leaves the scrobbling switch as it is.
+  /// [keepUserName] is for a rejected token: the name says whose unsent
+  /// listens and likes are still waiting.
   Future<void> updateListenBrainzConnection({
     required bool tokenValid,
     bool? scrobblingEnabled,
     String? userName,
+    bool keepUserName = false,
   }) => _dao.updateListenBrainzScrobblingState(
     enabled: scrobblingEnabled,
     tokenValid: tokenValid,
     userName: userName,
-    clearUserName: !tokenValid,
+    clearUserName: !tokenValid && !keepUserName,
   );
+
+  /// Deletes unsent listens and likes unless they belong to [userName]. Call
+  /// before a token is stored, and with null on disconnect: they must never
+  /// reach another ListenBrainz account.
+  Future<void> dropListenBrainzQueuesUnlessFor(String? userName) async {
+    if (userName != null &&
+        (await _dao.getSettings())?.listenBrainzUserName == userName) {
+      return;
+    }
+    await _dao.attachedDatabase.scrobbleDao.clearProvider('listenbrainz');
+    await _dao.attachedDatabase.listenBrainzFeedbackDao.clearAll();
+  }
 
   Future<void> saveDesktopPlaybackVolume({
     required double volume,
