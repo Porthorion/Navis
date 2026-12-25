@@ -39,6 +39,10 @@ class ListenBrainzFeedbackDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  Future<bool> hasFeedback(String songId) async => (await (select(
+    listenBrainzFeedbackQueueTable,
+  )..where((t) => t.songId.equals(songId))).get()).isNotEmpty;
+
   Future<List<ListenBrainzFeedbackQueueTableData>> getDueFeedback({
     required DateTime now,
     int limit = 25,
