@@ -102,7 +102,15 @@ class CacheSystemUpgradeService {
         await state.markVersion(1006, id: id);
       });
 
-  Future<void> resetRecoverableCache() => cacheResetService.reset();
+  /// Records the renewal before anything is erased: from then on only a
+  /// finished rebuild gives a usable library, also after a restart.
+  Future<void> resetRecoverableCache() async {
+    await database.cacheSystemStateDao.markVersion(
+      1,
+      id: CacheSystemStateDao.renewalStartedId,
+    );
+    await cacheResetService.reset();
+  }
 
   Future<void> markCurrentVersionAfterSuccessfulScan() async {
     final epoch = await currentEpoch();

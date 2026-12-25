@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs once the server is back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Navis no longer stays offline after you add a second address when your first address redirects, for example from http to https.',
         type: ChangelogEntryType.fix,
       ),

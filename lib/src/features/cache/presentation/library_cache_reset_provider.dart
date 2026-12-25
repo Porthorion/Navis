@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:ui' show PlatformDispatcher, Size;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/features/cache/data/cache_system_upgrade_service.dart';
@@ -122,3 +125,77 @@ final cacheSystemUpgradeRequiredProvider = Provider<bool?>((ref) {
     error: (_, _) => true,
   );
 });
+
+/// How long a cache renewal waits for the server's first answer before the app
+/// opens with the old library. A server that never answers takes the
+/// reachability check over 30 seconds to confirm.
+final cacheUpgradeServerWaitProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 5),
+);
+
+final _cacheRenewalUnfinishedProvider = StreamProvider<bool>(
+  (ref) => ref
+      .watch(navisDatabaseProvider)
+      .cacheSystemStateDao
+      .watchRenewalUnfinished(),
+);
+
+/// Whether the router must hold the full-screen cache renewal: a required one
+/// ([cacheSystemUpgradeRequiredProvider]), unless no server answers and the old
+/// library is still there to use. Null while undecided.
+final cacheUpgradeGateProvider = NotifierProvider<CacheUpgradeGate, bool?>(
+  CacheUpgradeGate.new,
+);
+
+class CacheUpgradeGate extends Notifier<bool?> {
+  /// The app was opened with the old library because no server answered. It is
+  /// then left alone until the renewal can run at once: server online, no
+  /// mobile-data question, nothing playing. The next launch asks anew.
+  bool _opened = false;
+
+  @override
+  bool? build() {
+    final required = ref.watch(cacheSystemUpgradeRequiredProvider);
+    if (required != true) {
+      if (required == false) _opened = false;
+      return required;
+    }
+    final unfinished = ref.watch(_cacheRenewalUnfinishedProvider);
+    if (unfinished.isLoading && !unfinished.hasValue) return null;
+    // The old library is gone: only the rebuild brings a usable one back.
+    if (unfinished.value ?? true) return true;
+
+    final server = ref.watch(
+      serverReachabilityControllerProvider.select((state) => state.status),
+    );
+    final (:offline, :metered) = ref.watch(
+      syncNetworkPolicyProvider.select(
+        (policy) => (offline: policy.isOffline, metered: policy.isMetered),
+      ),
+    );
+    if (offline || server == ServerReachabilityStatus.offline) {
+      _opened = true;
+      return false;
+    }
+    if (server == ServerReachabilityStatus.checking) {
+      if (_opened) return false;
+      final wait = Timer(ref.watch(cacheUpgradeServerWaitProvider), () {
+        _opened = true;
+        state = false;
+      });
+      ref.onDispose(wait.cancel);
+      return true;
+    }
+    if (_opened &&
+        (metered ||
+            ref.watch(
+              playbackSnapshotProvider.select(
+                (snapshot) => snapshot.value?.defersBackgroundSync ?? true,
+              ),
+            ))) {
+      return false;
+    }
+    _opened = false;
+    return true;
+  }
+}

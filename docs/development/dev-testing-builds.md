@@ -81,7 +81,8 @@ the existing local Navis profile:
 `--first-setup` clears server-derived library and sync progress in the copy,
 keeps the saved account, and reopens the full-screen first build followed by
 onboarding. `--bad-cache` removes the cache-layout version marker so the
-production mandatory cache-upgrade route performs its reset and rebuild.
+production mandatory cache-upgrade route performs its reset and rebuild; with
+`--offline` the app opens with the old library until the network returns.
 `--force-setup` reopens the first-time customization page on an already usable
 catalog. The two cache-reset commands and playback recovery enter their corresponding full-screen
 rebuild routes. `--partial-album` and `--server-error` use a local Subsonic

@@ -201,19 +201,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     onboardingRequired.value = next;
   });
   ref.onDispose(onboardingRequired.dispose);
-  final cacheSystemUpgradeRequired = ValueNotifier<bool?>(
-    ref.read(cacheSystemUpgradeRequiredProvider),
+  final cacheUpgradeGate = ValueNotifier<bool?>(
+    ref.read(cacheUpgradeGateProvider),
   );
-  ref.listen<bool?>(cacheSystemUpgradeRequiredProvider, (_, next) {
-    cacheSystemUpgradeRequired.value = next;
+  ref.listen<bool?>(cacheUpgradeGateProvider, (_, next) {
+    cacheUpgradeGate.value = next;
   });
-  ref.onDispose(cacheSystemUpgradeRequired.dispose);
+  ref.onDispose(cacheUpgradeGate.dispose);
 
   return GoRouter(
     initialLocation: AppRoutes.login,
     refreshListenable: Listenable.merge(<Listenable>[
       sessionPhase,
-      cacheSystemUpgradeRequired,
+      cacheUpgradeGate,
       onboardingRequired,
     ]),
     errorBuilder: (context, state) => const RouteNotFoundScreen(),
@@ -237,10 +237,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return isLoginRoute ? null : AppRoutes.login;
       }
 
-      if (cacheSystemUpgradeRequired.value == null) {
+      if (cacheUpgradeGate.value == null) {
         return null;
       }
-      if (cacheSystemUpgradeRequired.value == true) {
+      if (cacheUpgradeGate.value == true) {
         final shouldCarryHomeWarmup = onboardingRequired.value == true;
         final target = requiredLibraryRebuildRoute(
           RequiredLibraryRebuildReason.cacheUpgrade,
@@ -283,7 +283,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         SessionRoutePhase.ready =>
           (isLoginRoute ||
                   isInitialSyncRoute ||
-                  (isOnboardingRoute && !isOnboardingReview))
+                  (isOnboardingRoute && !isOnboardingReview) ||
+                  // Still required, but the gate opened: no server answers.
+                  (isCacheUpgradeRoute &&
+                      ref.read(cacheSystemUpgradeRequiredProvider) == true))
               ? AppRoutes.home
               : null,
         SessionRoutePhase.loading => null,

@@ -59,6 +59,7 @@ import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
 
+import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/offline_glyph_harness.dart';
 import '../../../../helpers/test_theme.dart';
 
@@ -319,7 +320,9 @@ Widget _buildApp({
     overrides: [
       navisDatabaseProvider.overrideWithValue(database),
       if (signedOut)
-        serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+        serverConfigStateProvider.overrideWithValue(const AsyncData(null))
+      else
+        noCacheRenewal,
       subsonicApiProvider.overrideWith((_) => null),
       connectivityProvider.overrideWith(
         (_) =>

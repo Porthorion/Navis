@@ -134,6 +134,19 @@ class _CountingCacheReset extends LibraryCacheResetService {
   }
 }
 
+/// Loses the server while the old library is being erased.
+class _DroppingCacheReset extends _CountingCacheReset {
+  new(super.database, this.drop);
+
+  final void Function() drop;
+
+  @override
+  Future<void> reset() async {
+    await super.reset();
+    drop();
+  }
+}
+
 class _FailingCacheReset extends LibraryCacheResetService {
   new(NavisDatabase database, this.error)
     : super(database: database, clearCoverArt: () async {});
@@ -207,6 +220,18 @@ Future<void> _insertIncompleteAlbum(NavisDatabase database) {
   ]);
 }
 
+class _MutableReachability extends ServerReachabilityController {
+  new(this.initial);
+
+  final ServerReachabilityStatus initial;
+
+  @override
+  ServerReachabilityState build() => ServerReachabilityState(status: initial);
+
+  void set(ServerReachabilityStatus status) =>
+      state = ServerReachabilityState(status: status);
+}
+
 class _Session extends Notifier<AsyncValue<ServerConfigModel?>> {
   new(this.initial);
 
@@ -263,10 +288,12 @@ ProviderContainer _setupContainer({
     cacheSystemUpgradeServiceProvider.overrideWithValue(
       CacheSystemUpgradeService(
         database: database,
-        cacheResetService: LibraryCacheResetService(
-          database: database,
-          clearCoverArt: () async {},
-        ),
+        cacheResetService:
+            cacheReset ??
+            LibraryCacheResetService(
+              database: database,
+              clearCoverArt: () async {},
+            ),
         triggerFullLibraryScan: () async => false,
         currentEpoch: () async => 1004,
         hasCommittedCatalog: () async => true,
@@ -1411,9 +1438,7 @@ void main() {
         container.read(provider).status,
         RequiredLibraryRebuildStatus.complete,
       );
-      final clearsCache =
-          reason == RequiredLibraryRebuildReason.manualCacheReset ||
-          reason == RequiredLibraryRebuildReason.playbackRecovery;
+      final clearsCache = reason != RequiredLibraryRebuildReason.initialLogin;
       expect(cacheReset.resets, clearsCache ? 2 : 0);
     }, skip: !sqliteAvailable);
   }
@@ -1500,6 +1525,156 @@ void main() {
             .read(requiredLibraryRebuildControllerProvider(reason))
             .failure,
         RequiredLibraryRebuildFailure.cacheResetFailed,
+      );
+    }, skip: !sqliteAvailable);
+  });
+
+  group('nothing is erased before the server may be used', () {
+    const upgrade = RequiredLibraryRebuildReason.cacheUpgrade;
+    final provider = requiredLibraryRebuildControllerProvider(upgrade);
+    const cellular = SyncNetworkPolicy(
+      networkType: NetworkType.cellular,
+      isMetered: true,
+      allowsBackgroundSync: false,
+      allowsHardProbe: false,
+      allowsInteractiveHydration: false,
+    );
+    final offlinePolicy = resolveSyncNetworkPolicy(
+      networkType: NetworkType.offline,
+      nativeMetered: false,
+      backgroundSyncUnmeteredOnly: true,
+    );
+
+    for (final (name, server, policy, wait) in [
+      (
+        'a confirmed outage',
+        ServerReachabilityStatus.offline,
+        _wifi,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      ),
+      (
+        'a device without a network',
+        ServerReachabilityStatus.checking,
+        offlinePolicy,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      ),
+      (
+        'a pending first check',
+        ServerReachabilityStatus.checking,
+        _wifi,
+        RequiredLibraryRebuildStatus.checkingNetwork,
+      ),
+      (
+        'mobile data without consent',
+        ServerReachabilityStatus.online,
+        cellular,
+        RequiredLibraryRebuildStatus.waitingForMobileConsent,
+      ),
+    ]) {
+      test('$name keeps the old library, then rebuilds once', () async {
+        final (database, config) = await _committedCatalog();
+        await _insertIncompleteAlbum(database);
+        final cacheReset = _CountingCacheReset(database);
+        final reachability = _MutableReachability(server);
+        var currentPolicy = policy;
+        final resetsAtSync = <int>[];
+        final sync = _ControlledSync(
+          _publishedIncompleteAlbum,
+          beforeResult: () {
+            resetsAtSync.add(cacheReset.resets);
+            return _insertIncompleteAlbum(database);
+          },
+        );
+        final container = _setupContainer(
+          database: database,
+          server: config,
+          sync: sync,
+          cacheReset: cacheReset,
+          policyOverride: syncNetworkPolicyProvider.overrideWith(
+            (_) => currentPolicy,
+          ),
+          reachability: serverReachabilityControllerProvider.overrideWith(
+            () => reachability,
+          ),
+        );
+        addTearDown(container.dispose);
+        _mount(container, upgrade);
+        await drainMicrotasks(turns: 8);
+
+        expect(container.read(provider).status, wait);
+        expect(cacheReset.resets, 0);
+        expect(sync.calls, 0);
+        expect(await database.libraryDao.getAlbumById('incomplete'), isNotNull);
+        expect(
+          await database.cacheSystemStateDao.watchRenewalUnfinished().first,
+          isFalse,
+        );
+
+        if (wait == RequiredLibraryRebuildStatus.waitingForMobileConsent) {
+          await container.read(provider.notifier).startUsingMobileData();
+          expect(sync.meteredGrants, [true]);
+        } else {
+          currentPolicy = _wifi;
+          container.invalidate(syncNetworkPolicyProvider);
+          reachability.set(ServerReachabilityStatus.online);
+        }
+        await drainMicrotasks(turns: 20);
+        expect(
+          container.read(provider).status,
+          RequiredLibraryRebuildStatus.complete,
+        );
+        expect(resetsAtSync, [1]);
+        expect(cacheReset.resets, 1);
+        expect(await database.cacheSystemStateDao.getVersion(), 1004);
+        expect(
+          await database.cacheSystemStateDao.watchRenewalUnfinished().first,
+          isFalse,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a server lost during the reset resumes without another', () async {
+      final (database, config) = await _committedCatalog();
+      final reachability = _MutableReachability(
+        ServerReachabilityStatus.online,
+      );
+      final cacheReset = _DroppingCacheReset(
+        database,
+        () => reachability.set(ServerReachabilityStatus.offline),
+      );
+      final sync = _ControlledSync(
+        _publishedIncompleteAlbum,
+        beforeResult: () => _insertIncompleteAlbum(database),
+      );
+      final container = _setupContainer(
+        database: database,
+        server: config,
+        sync: sync,
+        cacheReset: cacheReset,
+        reachability: serverReachabilityControllerProvider.overrideWith(
+          () => reachability,
+        ),
+      );
+      addTearDown(container.dispose);
+      _mount(container, upgrade);
+      await drainMicrotasks(turns: 12);
+      expect(
+        container.read(provider).status,
+        RequiredLibraryRebuildStatus.waitingForNetwork,
+      );
+      expect(sync.calls, 0);
+      expect(
+        await database.cacheSystemStateDao.watchRenewalUnfinished().first,
+        isTrue,
+      );
+
+      reachability.set(ServerReachabilityStatus.online);
+      await drainMicrotasks(turns: 20);
+      expect(sync.calls, 1);
+      expect(cacheReset.resets, 1);
+      expect(
+        container.read(provider).status,
+        RequiredLibraryRebuildStatus.complete,
       );
     }, skip: !sqliteAvailable);
   });

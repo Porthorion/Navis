@@ -53,6 +53,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:navis/src/utils/connectivity.dart';
 
 import '../../helpers/test_database.dart';
 
@@ -680,6 +681,90 @@ void main() {
       expect(find.byKey(const ValueKey('requiredSyncSignOut')), findsOneWidget);
     },
   );
+
+  testWidgets('without a server an older cache epoch opens the app', (
+    tester,
+  ) async {
+    final reachability = _StaticReachabilityController(
+      const ServerReachabilityState(status: ServerReachabilityStatus.checking),
+    );
+    final container = await _createContainerWithDatabase(
+      appVersion: '1.6.0',
+      overrides: [
+        serverConfigStateProvider.overrideWithValue(
+          AsyncData(
+            ServerConfigModel(
+              id: 1,
+              url: 'https://example.com',
+              username: 'alice',
+              password: 'secret',
+              apiVersion: '1.16.1',
+              lastSynced: DateTime(2026, 8, 26),
+            ),
+          ),
+        ),
+        requiredLibraryRebuildControllerProvider(
+          RequiredLibraryRebuildReason.cacheUpgrade,
+        ).overrideWith(_StaticCacheUpgradeRebuildController.new),
+        librarySyncControllerProvider.overrideWith(
+          _StaticLibrarySyncController.new,
+        ),
+        serverReachabilityControllerProvider.overrideWith(() => reachability),
+        syncNetworkPolicyProvider.overrideWithValue(
+          resolveSyncNetworkPolicy(
+            networkType: NetworkType.wifi,
+            nativeMetered: false,
+            backgroundSyncUnmeteredOnly: true,
+          ),
+        ),
+        homeRecentlyPlayedProvider.overrideWithValue(
+          const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
+        ),
+        homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
+        homeFrequentAlbumsProvider.overrideWithValue(
+          const AsyncData(<Album>[]),
+        ),
+        homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
+        artistInfoProvider.overrideWith((ref, artistId) async => null),
+      ],
+    );
+    await tester.runAsync(
+      () => container.read(cacheSystemUpgradeNeededProvider.future),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: _testApp),
+    );
+    await settle();
+    final router = container.read(appRouterProvider);
+    expect(router.state.matchedLocation, '/library-rebuild');
+
+    reachability.set(
+      const ServerReachabilityState(status: ServerReachabilityStatus.offline),
+    );
+    await settle();
+    expect(router.state.matchedLocation, AppRoutes.home);
+    expect(find.byType(RequiredLibraryRebuildScreen), findsNothing);
+
+    router.go(AppRoutes.library);
+    await settle();
+    expect(router.state.matchedLocation, AppRoutes.library);
+
+    reachability.set(
+      const ServerReachabilityState(status: ServerReachabilityStatus.online),
+    );
+    await settle();
+    expect(router.state.matchedLocation, '/library-rebuild');
+    expect(find.byType(RequiredLibraryRebuildScreen), findsOneWidget);
+  });
 
   testWidgets('initial library build has priority over onboarding', (
     tester,

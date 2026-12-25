@@ -1,13 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/utils/connectivity.dart';
+
+/// The installed library belongs to this app version, as on most launches.
+/// Automatic syncs wait for that answer, which reads the package version.
+final Override noCacheRenewal = cacheSystemUpgradeRequiredProvider
+    .overrideWithValue(false);
 
 class FakeSyncCredentialStore implements SecureCredentialStore {
   String? _password;

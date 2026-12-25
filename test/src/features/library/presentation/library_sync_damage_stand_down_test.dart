@@ -67,6 +67,7 @@ void main() {
             ),
           ),
         ),
+        noCacheRenewal,
         librarySyncEngineProvider.overrideWithValue(engine),
         librarySyncControllerProvider.overrideWith(_Controller.new),
       ],
@@ -210,6 +211,7 @@ ProviderContainer _containerFor(
           ),
         ),
       ),
+      noCacheRenewal,
       librarySyncEngineProvider.overrideWithValue(engine),
       if (modelUpToDate)
         requiredLibrarySyncModelVersionProvider.overrideWithValue(null),

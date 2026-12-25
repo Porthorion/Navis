@@ -149,6 +149,8 @@ class RequiredLibraryRebuildController
 
   Future<void> _run({required bool allowMeteredBroadOverride}) async {
     final runEpoch = _epoch;
+    // Nothing is erased before the server has answered and may be used.
+    if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) return;
     if (_reason != RequiredLibraryRebuildReason.initialLogin &&
         !_resetPrepared) {
       state = const RequiredLibraryRebuildState(
@@ -162,7 +164,10 @@ class RequiredLibraryRebuildController
           librarySync.cancelSync();
           await librarySync.waitForActiveCatalogSync();
           // Signing out stays possible while this waits: erase nothing then.
-          if (!_isCurrent(runEpoch)) return;
+          if (!_isCurrent(runEpoch) ||
+              _waitsForNetwork(allowMetered: allowMeteredBroadOverride)) {
+            return;
+          }
         }
         await _clearRecoverableCache();
       } on Object catch (error) {
@@ -184,27 +189,7 @@ class RequiredLibraryRebuildController
       }
       if (!_isCurrent(runEpoch)) return;
       _resetPrepared = true;
-    }
-    final reachability = ref.read(serverReachabilityControllerProvider);
-    final policy = ref.read(syncNetworkPolicyProvider);
-    if (reachability.status == ServerReachabilityStatus.offline ||
-        policy.isOffline) {
-      state = const RequiredLibraryRebuildState(
-        status: RequiredLibraryRebuildStatus.waitingForNetwork,
-      );
-      return;
-    }
-    if (reachability.status == ServerReachabilityStatus.checking) {
-      state = const RequiredLibraryRebuildState(
-        status: RequiredLibraryRebuildStatus.checkingNetwork,
-      );
-      return;
-    }
-    if (policy.isMetered && !allowMeteredBroadOverride) {
-      state = const RequiredLibraryRebuildState(
-        status: RequiredLibraryRebuildStatus.waitingForMobileConsent,
-      );
-      return;
+      if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) return;
     }
 
     try {
@@ -256,6 +241,7 @@ class RequiredLibraryRebuildController
             );
             return;
           }
+          librarySync.resumeAfterCacheRenewal();
         }
         if (!_isCurrent(runEpoch) ||
             state.status == RequiredLibraryRebuildStatus.cancelling) {
@@ -296,6 +282,25 @@ class RequiredLibraryRebuildController
         );
       }
     }
+  }
+
+  /// Publishes what the rebuild waits for, if anything; the listeners in
+  /// [build] or the screen's buttons start it again.
+  bool _waitsForNetwork({required bool allowMetered}) {
+    final server = ref.read(serverReachabilityControllerProvider).status;
+    final policy = ref.read(syncNetworkPolicyProvider);
+    final RequiredLibraryRebuildStatus wait;
+    if (server == ServerReachabilityStatus.offline || policy.isOffline) {
+      wait = RequiredLibraryRebuildStatus.waitingForNetwork;
+    } else if (server == ServerReachabilityStatus.checking) {
+      wait = RequiredLibraryRebuildStatus.checkingNetwork;
+    } else if (policy.isMetered && !allowMetered) {
+      wait = RequiredLibraryRebuildStatus.waitingForMobileConsent;
+    } else {
+      return false;
+    }
+    state = RequiredLibraryRebuildState(status: wait);
+    return true;
   }
 
   Future<void> _clearRecoverableCache() {

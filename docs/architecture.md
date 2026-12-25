@@ -1039,7 +1039,30 @@ and device policy permits a connection, rebuilds show preparing progress without
 Retry. Existing reachability and policy listeners resume the run automatically
 when online, or show the network wait after a confirmed outage or offline policy.
 Pending albums continue through eligible incremental
-checks. First setup owns catalog sync until readiness: startup, automatic
+checks.
+
+Every full-screen reason that erases the old library first (cache upgrade,
+manual reset, playback recovery) does so only once the server is `online`, the
+device policy allows a connection and mobile data is agreed to; until then
+nothing is deleted. A cache upgrade additionally writes
+`CacheSystemStateDao.renewalStartedId` right before erasing; the next epoch
+stamp removes it.
+
+The router follows `cacheUpgradeGateProvider`, not
+`cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
+finished). A required cache upgrade holds the rebuild route unless no server
+answers and the old library is still whole: device offline, confirmed
+`offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
+Then the app opens with the old library, so downloads and cached songs play.
+Once opened, the rebuild route returns when the server is online, the
+connection is not metered and nothing is playing; otherwise the next launch
+asks again. After the erase the route stays, also across restarts, until a
+rebuild succeeds. While a cache upgrade is required or undecided, the app's
+own startup, sign-in catch-up and automatic checks stand down and resume after
+the rebuild. A manual sync and the Android background worker may still sync
+the old library, which the rebuild then replaces.
+
+First setup owns catalog sync until readiness: startup, automatic
 checks, and Android workers defer without arming or persisting a new automatic
 deadline. Android reports this as `deferredSetup`. Setup waits for any active
 catalog run and queued successor before reading the committed generation and
