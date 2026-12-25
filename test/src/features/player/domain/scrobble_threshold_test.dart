@@ -46,4 +46,28 @@ void main() {
       isFalse,
     );
   });
+
+  test('the start of a song ends well before its threshold', () {
+    bool start(int? durationMs, int positionMs) => atScrobbleStart(
+      duration: durationMs == null ? null : Duration(milliseconds: durationMs),
+      position: Duration(milliseconds: positionMs),
+    );
+    expect([0, 999, 1000, 10000, 10001].map((ms) => start(180000, ms)), [
+      false,
+      false,
+      true,
+      true,
+      false,
+    ]);
+    // A three-second song counts at 1.5 s, so its start ends at 0.75 s.
+    expect([300, 400, 750, 751, 1500].map((ms) => start(3000, ms)), [
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(start(null, 5000), isTrue);
+    expect(start(null, 11000), isFalse);
+  });
 }

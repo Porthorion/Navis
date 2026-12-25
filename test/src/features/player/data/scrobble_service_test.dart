@@ -8,6 +8,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/scrobble_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -32,6 +33,15 @@ class _FakeSubsonicApiClient extends SubsonicApiClient {
   final List<({String songId, bool submission, DateTime? time})> calls =
       <({String songId, bool submission, DateTime? time})>[];
   Exception? nextError;
+  Exception? pingError;
+
+  @override
+  Future<String> ping({CancelToken? cancelToken}) async {
+    final error = pingError;
+    if (error != null) throw error;
+    return '1.16.1';
+  }
+
   Completer<void>? gate;
   Completer<void>? entered;
   Future<void> Function(int callNumber)? onCall;
@@ -803,6 +813,407 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test(
+      'a play made offline is sent however long the offline spell',
+      () async {
+        final service = newService();
+        reachable = false;
+        await service.enqueueNowPlaying(songId: 'song-1', sessionKey: 'a');
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+        // A row queued by an earlier version carries the old 7-day expiry.
+        await database.scrobbleDao.enqueue(
+          songId: 'song-2',
+          provider: 'subsonic',
+          submission: true,
+          sessionKey: 'old',
+          createdAt: now,
+          nextAttemptAt: now,
+          expiresAt: now.add(const Duration(days: 7)),
+        );
+        now = now.add(const Duration(days: 30));
+        reachable = true;
+        // A failed attempt does not drop it either.
+        apiClient.nextError = Exception('offline');
+        await service.flushDue();
+        expect(await queueRows(), hasLength(2));
+        apiClient.nextError = null;
+        apiClient.calls.clear();
+        now = now.add(const Duration(minutes: 1));
+        await service.flushDue();
+
+        expect(apiClient.calls.map((call) => (call.songId, call.submission)), [
+          ('song-1', true),
+          ('song-2', true),
+        ]);
+        expect(await queueRows(), isEmpty);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    /// A ListenBrainz client that rejects every token but `new`, counting the
+    /// accepted requests in [accepted] and the rejected ones in [rejected].
+    ListenBrainzApiClient tokenCheckingClient(
+      List<Object?> accepted,
+      List<Object?> rejected,
+    ) {
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              if (options.headers.toString().contains('new')) {
+                accepted.add(options.data);
+                handler.resolve(
+                  Response<void>(requestOptions: options, statusCode: 200),
+                );
+              } else {
+                rejected.add(options.data);
+                handler.reject(
+                  DioException.badResponse(
+                    statusCode: 401,
+                    requestOptions: options,
+                    response: Response<void>(
+                      requestOptions: options,
+                      statusCode: 401,
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+        );
+      return ListenBrainzApiClient(dio: dio);
+    }
+
+    Future<void> enqueueListen(
+      DriftScrobbleService service,
+      String sessionKey,
+    ) => service.enqueueSubmission(
+      songId: 'song-1',
+      sessionKey: sessionKey,
+      track: const ScrobbleTrackPayload(
+        songId: 'song-1',
+        title: 'Song 1',
+        artist: 'Artist',
+      ),
+    );
+
+    Future<int> waitingListens() async => (await queueRows())
+        .where((row) => row.provider == ScrobbleProvider.listenBrainz.id)
+        .length;
+
+    for (final policyTurnsOff in [true, false]) {
+      test('a rejected token keeps the waiting listens '
+          '(policy turns off: $policyTurnsOff)', () async {
+        var token = 'old';
+        var allowed = true;
+        final accepted = <Object?>[];
+        final rejected = <Object?>[];
+        final client = tokenCheckingClient(accepted, rejected);
+        final service = DriftScrobbleService(
+          dao: database.scrobbleDao,
+          readApiClient: () => apiClient,
+          readScrobbleEnabled: () => scrobbleEnabled,
+          readListenBrainzCredentials: () async => allowed
+              ? ListenBrainzScrobbleCredentials(userToken: token)
+              : null,
+          createListenBrainzClient: () => client,
+          onListenBrainzInvalidToken: () {
+            if (policyTurnsOff) allowed = false;
+          },
+          readReachable: () => reachable,
+          now: () => now,
+        );
+        addTearDown(service.dispose);
+        reachable = false;
+        for (var i = 0; i < 5; i++) {
+          await enqueueListen(service, 's$i');
+        }
+        reachable = true;
+        await service.flushDue();
+        expect(rejected, hasLength(1), reason: 'stops for the pass');
+        expect(await waitingListens(), 5);
+        expect(apiClient.calls, hasLength(5), reason: 'Subsonic goes on');
+        // With no other provider either, the listens still wait.
+        scrobbleEnabled = false;
+        await service.flushDue();
+        expect(await waitingListens(), 5);
+
+        token = 'new';
+        allowed = true;
+        await service.flushDue();
+        expect((accepted.length, await waitingListens()), (5, 0));
+      }, skip: !sqliteAvailable);
+    }
+
+    test('held ListenBrainz plays do not starve the server', () async {
+      for (var i = 0; i < 61; i++) {
+        await database.scrobbleDao.enqueue(
+          songId: 'song-1',
+          provider: i < 60 ? 'listenbrainz' : 'subsonic',
+          submission: true,
+          sessionKey: '$i',
+          createdAt: now,
+          nextAttemptAt: now.add(Duration(seconds: i < 60 ? 0 : 1)),
+          expiresAt: now,
+        );
+      }
+      now = now.add(const Duration(minutes: 1));
+      final service = newService();
+      addTearDown(service.dispose);
+      await service.flushDue();
+
+      expect(apiClient.calls, hasLength(1));
+      expect(await queueRows(), hasLength(60));
+    }, skip: !sqliteAvailable);
+
+    /// Flushes every 30 minutes for [days]; returns the days passed when the
+    /// queue emptied, or null when rows are still waiting.
+    Future<int?> flushFor(DriftScrobbleService service, int days) async {
+      final start = now;
+      while (now.difference(start).inDays < days) {
+        await service.flushDue();
+        if ((await queueRows()).isEmpty) return now.difference(start).inDays;
+        now = now.add(const Duration(minutes: 30));
+      }
+      return null;
+    }
+
+    for (final refusal in <Exception>[
+      const SubsonicNotFoundException(message: 'gone'),
+      const SubsonicForbiddenException(message: 'no'),
+      const SubsonicGenericException(code: 0, message: 'no'),
+    ]) {
+      test('a play the server always refuses ends after a week ($refusal '
+          '${refusal.runtimeType})', () async {
+        final service = newService();
+        addTearDown(service.dispose);
+        apiClient.nextError = refusal;
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+
+        expect(await flushFor(service, 30), 7);
+        expect(apiClient.calls.length, lessThan(400));
+      }, skip: !sqliteAvailable);
+    }
+
+    test(
+      'a proxy that answers 404 for a stopped server ends no play',
+      () async {
+        final service = newService();
+        addTearDown(service.dispose);
+        const gone = SubsonicNotFoundException(message: 'no such route');
+        apiClient
+          ..nextError = gone
+          ..pingError = gone;
+        for (var i = 0; i < 3; i++) {
+          await service.enqueueSubmission(songId: 'song-1', sessionKey: '$i');
+        }
+        await service.flushDue();
+        expect(apiClient.calls, hasLength(1), reason: 'stops for the pass');
+        now = now.add(const Duration(minutes: 30));
+
+        expect(await flushFor(service, 14), isNull);
+        expect(await queueRows(), hasLength(3));
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a rejected password is tried once a pass', () async {
+      final service = newService();
+      addTearDown(service.dispose);
+      apiClient.nextError = const SubsonicAuthException(message: 'wrong');
+      for (var i = 0; i < 3; i++) {
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: '$i');
+      }
+      await service.flushDue();
+
+      expect(apiClient.calls, hasLength(1));
+      expect(await queueRows(), hasLength(3));
+    }, skip: !sqliteAvailable);
+
+    test('a listen ListenBrainz always refuses ends after a week', () async {
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) => handler.reject(
+              DioException.badResponse(
+                statusCode: 400,
+                requestOptions: options,
+                response: Response<void>(
+                  requestOptions: options,
+                  statusCode: 400,
+                ),
+              ),
+            ),
+          ),
+        );
+      final service = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => apiClient,
+        readScrobbleEnabled: () => false,
+        readListenBrainzCredentials: () async =>
+            const ListenBrainzScrobbleCredentials(userToken: 'new'),
+        createListenBrainzClient: () => ListenBrainzApiClient(dio: dio),
+        readReachable: () => true,
+        now: () => now,
+      );
+      addTearDown(service.dispose);
+      await enqueueListen(service, 'a');
+
+      expect(await flushFor(service, 30), 7);
+    }, skip: !sqliteAvailable);
+
+    for (final failure in <Exception>[
+      const SubsonicConnectionException('unreachable'),
+      const SubsonicAuthException(message: 'wrong password'),
+      const SubsonicGenericException(code: 503, message: 'busy'),
+      const SubsonicGenericException(code: 429, message: 'slow down'),
+      const SubsonicGenericException(message: 'no valid status'),
+    ]) {
+      test('a play is never dropped by $failure', () async {
+        final service = newService();
+        addTearDown(service.dispose);
+        apiClient.nextError = failure;
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+
+        expect(await flushFor(service, 14), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('one refusal after a long time offline drops nothing', () async {
+      final service = newService();
+      addTearDown(service.dispose);
+      await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+      await database.scrobbleDao.reschedule(
+        id: (await queueRows()).single.id,
+        attempts: 500,
+        nextAttemptAt: now,
+      );
+      now = now.add(const Duration(days: 40));
+      apiClient.nextError = const SubsonicNotFoundException(message: 'gone');
+      await service.flushDue();
+
+      expect(await queueRows(), hasLength(1));
+    }, skip: !sqliteAvailable);
+
+    test('the retry delay stays at its cap after many attempts', () async {
+      final service = newService();
+      addTearDown(service.dispose);
+      await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+      await database.scrobbleDao.reschedule(
+        id: (await queueRows()).single.id,
+        attempts: 70,
+        nextAttemptAt: now,
+      );
+      apiClient.nextError = Exception('offline');
+      await service.flushDue();
+
+      expect(
+        (await queueRows()).single.nextAttemptAt.difference(now),
+        const Duration(minutes: 30),
+      );
+    }, skip: !sqliteAvailable);
+
+    test('an unreachable server is tried once a pass and does not hold back '
+        'ListenBrainz', () async {
+      for (var i = 0; i < 61; i++) {
+        await database.scrobbleDao.enqueue(
+          songId: 'song-1',
+          provider: i < 60 ? 'subsonic' : 'listenbrainz',
+          submission: true,
+          sessionKey: '$i',
+          trackTitle: 'Song 1',
+          artistName: 'Artist',
+          createdAt: now,
+          nextAttemptAt: now.add(Duration(seconds: i < 60 ? 0 : 1)),
+          expiresAt: now,
+        );
+      }
+      now = now.add(const Duration(minutes: 1));
+      final accepted = <Object?>[];
+      final client = tokenCheckingClient(accepted, []);
+      apiClient.nextError = const SubsonicConnectionException('unreachable');
+      final service = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => apiClient,
+        readScrobbleEnabled: () => true,
+        readListenBrainzCredentials: () async =>
+            const ListenBrainzScrobbleCredentials(userToken: 'new'),
+        createListenBrainzClient: () => client,
+        readReachable: () => true,
+        now: () => now,
+      );
+      addTearDown(service.dispose);
+      await service.flushDue();
+
+      expect((apiClient.calls.length, accepted.length), (1, 1));
+      expect(await queueRows(), hasLength(60));
+    }, skip: !sqliteAvailable);
+
+    test('an unreachable ListenBrainz is tried once a pass', () async {
+      var requests = 0;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              requests++;
+              handler.reject(
+                DioException.connectionTimeout(
+                  timeout: const Duration(seconds: 10),
+                  requestOptions: options,
+                ),
+              );
+            },
+          ),
+        );
+      final service = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => apiClient,
+        readScrobbleEnabled: () => true,
+        readListenBrainzCredentials: () async =>
+            const ListenBrainzScrobbleCredentials(userToken: 'new'),
+        createListenBrainzClient: () => ListenBrainzApiClient(dio: dio),
+        readReachable: () => reachable,
+        now: () => now,
+      );
+      addTearDown(service.dispose);
+      reachable = false;
+      await enqueueListen(service, 'a');
+      await enqueueListen(service, 'b');
+      final listens = (await queueRows())
+          .where((row) => row.provider == 'listenbrainz')
+          .length;
+      expect(listens, greaterThan(1));
+      reachable = true;
+      now = now.add(const Duration(minutes: 1));
+      await service.flushDue();
+
+      expect(requests, 1);
+      expect(
+        (await queueRows()).where((row) => row.provider == 'listenbrainz'),
+        hasLength(listens),
+      );
+    }, skip: !sqliteAvailable);
+
+    test('turning server scrobbling off drops the waiting server plays, also '
+        'with ListenBrainz on', () async {
+      final service = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => apiClient,
+        readScrobbleEnabled: () => scrobbleEnabled,
+        readListenBrainzCredentials: () async =>
+            const ListenBrainzScrobbleCredentials(userToken: 'new'),
+        readReachable: () => reachable,
+        now: () => now,
+      );
+      addTearDown(service.dispose);
+      reachable = false;
+      await enqueueListen(service, 'a');
+      scrobbleEnabled = false;
+      await service.flushDue();
+
+      expect((await queueRows()).map((row) => row.provider), ['listenbrainz']);
+    }, skip: !sqliteAvailable);
   });
 
   group('readListenBrainzScrobbleCredentials policy gate', () {

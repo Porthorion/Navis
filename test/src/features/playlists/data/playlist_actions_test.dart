@@ -70,6 +70,7 @@ void main() {
     );
     container.listen(playlistSyncProvider, (_, _) {});
     container.listen(playlistDetailSyncProvider('p'), (_, _) {});
+    when(() => api.getPlaylists()).thenAnswer((_) async => []);
     actions = container.read(playlistActionsProvider);
     addTearDown(container.dispose);
   });

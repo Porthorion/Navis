@@ -139,6 +139,8 @@ class ServerConfigRepository {
       } else {
         // Keep-data sign-out left the sign-out fence on this server's lease.
         await _database.librarySyncDao.clearSignOutFence(retained.id);
+        // Likes the old password put off for a day are due again.
+        await _database.starSyncDao.releaseAuthenticationFailures();
         await _serverDao.updateRetainedServer(
           retained.id,
           ServerConfigTableCompanion(

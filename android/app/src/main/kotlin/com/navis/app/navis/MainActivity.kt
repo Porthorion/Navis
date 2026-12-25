@@ -633,58 +633,6 @@ class MainActivity : AudioServiceActivity() {
         return currentId
     }
 
-    private fun readNavisFlacIdentity(input: java.io.InputStream): Map<String, String> {
-        val magic = input.readNBytes(4)
-        if (!magic.contentEquals(byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte()))) {
-            return emptyMap()
-        }
-        while (true) {
-            val header = input.readNBytes(4)
-            if (header.size != 4) return emptyMap()
-            val last = header[0].toInt() and 0x80 != 0
-            val type = header[0].toInt() and 0x7f
-            val length = ((header[1].toInt() and 0xff) shl 16) or
-                ((header[2].toInt() and 0xff) shl 8) or (header[3].toInt() and 0xff)
-            if (type == 4) {
-                if (length > 1024 * 1024) return emptyMap()
-                return parseNavisVorbisComments(input.readNBytes(length))
-            }
-            var remaining = length.toLong()
-            while (remaining > 0) {
-                val skipped = input.skip(remaining)
-                if (skipped <= 0) return emptyMap()
-                remaining -= skipped
-            }
-            if (last) return emptyMap()
-        }
-    }
-
-    private fun parseNavisVorbisComments(bytes: ByteArray): Map<String, String> {
-        fun u32(offset: Int): Int = (bytes[offset].toInt() and 0xff) or
-            ((bytes[offset + 1].toInt() and 0xff) shl 8) or
-            ((bytes[offset + 2].toInt() and 0xff) shl 16) or
-            ((bytes[offset + 3].toInt() and 0xff) shl 24)
-        if (bytes.size < 8) return emptyMap()
-        var offset = 0
-        val vendorLength = u32(offset)
-        offset += 4 + vendorLength
-        if (offset + 4 > bytes.size) return emptyMap()
-        val count = u32(offset)
-        offset += 4
-        val result = mutableMapOf<String, String>()
-        repeat(count) {
-            if (offset + 4 > bytes.size) return result
-            val length = u32(offset)
-            offset += 4
-            if (length < 0 || offset + length > bytes.size) return result
-            val value = bytes.copyOfRange(offset, offset + length).toString(Charsets.UTF_8)
-            offset += length
-            val equals = value.indexOf('=')
-            if (equals > 0) result[value.substring(0, equals).uppercase()] = value.substring(equals + 1)
-        }
-        return result
-    }
-
     // Folders resolved by createDocument, keyed by tree and relative path.
     // Downloads share artist and album folders, and DocumentFile.findFile
     // queries every sibling's name, so resolving them once per session avoids
@@ -1162,4 +1110,68 @@ class MainActivity : AudioServiceActivity() {
         }
         return normalized
     }
+}
+
+// InputStream.readNBytes is Android 13; calling it crashed older versions.
+private fun readUpTo(input: java.io.InputStream, count: Int): ByteArray {
+    val buffer = ByteArray(count)
+    var filled = 0
+    while (filled < count) {
+        val read = input.read(buffer, filled, count - filled)
+        if (read <= 0) break
+        filled += read
+    }
+    return buffer.copyOf(filled)
+}
+
+internal fun readNavisFlacIdentity(input: java.io.InputStream): Map<String, String> {
+    val magic = readUpTo(input, 4)
+    if (!magic.contentEquals(byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte()))) {
+        return emptyMap()
+    }
+    while (true) {
+        val header = readUpTo(input, 4)
+        if (header.size != 4) return emptyMap()
+        val last = header[0].toInt() and 0x80 != 0
+        val type = header[0].toInt() and 0x7f
+        val length = ((header[1].toInt() and 0xff) shl 16) or
+            ((header[2].toInt() and 0xff) shl 8) or (header[3].toInt() and 0xff)
+        if (type == 4) {
+            if (length > 1024 * 1024) return emptyMap()
+            return parseNavisVorbisComments(readUpTo(input, length))
+        }
+        var remaining = length.toLong()
+        while (remaining > 0) {
+            val skipped = input.skip(remaining)
+            if (skipped <= 0) return emptyMap()
+            remaining -= skipped
+        }
+        if (last) return emptyMap()
+    }
+}
+
+private fun parseNavisVorbisComments(bytes: ByteArray): Map<String, String> {
+    fun u32(offset: Int): Int = (bytes[offset].toInt() and 0xff) or
+        ((bytes[offset + 1].toInt() and 0xff) shl 8) or
+        ((bytes[offset + 2].toInt() and 0xff) shl 16) or
+        ((bytes[offset + 3].toInt() and 0xff) shl 24)
+    if (bytes.size < 8) return emptyMap()
+    var offset = 0
+    val vendorLength = u32(offset)
+    offset += 4 + vendorLength
+    if (offset + 4 > bytes.size) return emptyMap()
+    val count = u32(offset)
+    offset += 4
+    val result = mutableMapOf<String, String>()
+    repeat(count) {
+        if (offset + 4 > bytes.size) return result
+        val length = u32(offset)
+        offset += 4
+        if (length < 0 || offset + length > bytes.size) return result
+        val value = bytes.copyOfRange(offset, offset + length).toString(Charsets.UTF_8)
+        offset += length
+        val equals = value.indexOf('=')
+        if (equals > 0) result[value.substring(0, equals).uppercase()] = value.substring(equals + 1)
+    }
+    return result
 }

@@ -363,8 +363,9 @@ The updater and `linux/install.sh` therefore share these rules:
   replaced or dropped (`old`). It is on the same filesystem, so the swap is only renames (about 40 ms),
   and the parent folder need not be writable. `pid` in it keeps two updaters apart.
 - While the swap runs, `data/.navis-files` is a marker that names both versions' files. The real list goes in
-  last, and that commits. The next run of either updater, or `--uninstall`, undoes a swap whose marker
-  is still there. If Navis no longer starts after such a kill, run `install.sh`, or unpack
+  last, and that commits. `version.json`, which Navis reads its version from, goes in just before it and
+  comes back first in an undo, so a half-updated app still reports the old version and is offered the update
+  again. The next run of either updater, or `--uninstall`, undoes a swap whose marker is still there. If Navis no longer starts after such a kill, run `install.sh`, or unpack
   a tarball of 1.5.6 or later over the folder: that replaces the marker, so nothing is undone afterwards.
 - At startup Navis removes a leftover `.navis-update`, but not while the marker is there, and never
   a `*.backup` folder.
@@ -409,7 +410,8 @@ of 1.5.2 to 1.5.5 called it `navis.install-manifest`, and delete the whole app f
 find that. Never write that name again: this script reads it and renames it on upgrade, so a saved
 older copy refuses `--uninstall` and `--yes`. `--uninstall` removes the listed paths, and in the app directory only the program. `--purge` also deletes
 `com.navis.app.navis` data/config/cache, and Navis's own data in the app directory, after a typed
-confirmation read from `/dev/tty` (keyring entries stay). Every mode except `--help` refuses while Navis is running.
+confirmation read from `/dev/tty` (keyring entries stay). Every mode except `--help` refuses while Navis is running,
+and when it cannot list the running programs (no readable `/proc`).
 Upgrades replace the program's files as described above.
 An existing desktop file, launcher or app dir the script did not create needs an interactive yes;
 `--yes` never answers those.

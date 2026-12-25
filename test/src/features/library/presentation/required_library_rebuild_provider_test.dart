@@ -83,6 +83,23 @@ class _ControlledSync extends LibrarySyncController {
   LibrarySyncState resultFor(String method) => result;
 }
 
+/// A check is running while the rebuild starts, until [running] ends.
+class _BusySync extends _ControlledSync {
+  new(this.running) : super(_publishedIncompleteAlbum);
+
+  final Completer<void> running;
+  int cancels = 0;
+
+  @override
+  bool get hasActiveCatalogSync => !running.isCompleted;
+
+  @override
+  Future<void> waitForActiveCatalogSync() => running.future;
+
+  @override
+  void cancelSync() => cancels++;
+}
+
 /// Models the engine difference behind first setup with a committed catalog:
 /// incremental discovery never publishes a catalog in its own run, while the
 /// explicit full scan does.
@@ -1700,4 +1717,75 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  // #1503: a running check would go on with the library the reset erases, and
+  // the rebuild would join it.
+  for (final busy in [true, false]) {
+    test('a manual reset waits for a running check (running: $busy)', () async {
+      final (database, server) = await _committedCatalog();
+      final running = Completer<void>();
+      if (!busy) running.complete();
+      final sync = _BusySync(running);
+      final reset = _CountingCacheReset(database);
+      final container = _setupContainer(
+        database: database,
+        server: server,
+        sync: sync,
+        cacheReset: reset,
+      );
+      addTearDown(container.dispose);
+      const reason = RequiredLibraryRebuildReason.manualCacheReset;
+      _mount(container, reason);
+      final done = container
+          .read(requiredLibraryRebuildControllerProvider(reason).notifier)
+          .start();
+      await drainMicrotasks(turns: 30);
+      if (busy) {
+        expect(sync.cancels, 1);
+        expect(reset.resets, 0);
+        expect(sync.calls, 0);
+        running.complete();
+      } else {
+        expect(sync.cancels, 0);
+      }
+      await done;
+      await drainMicrotasks(turns: 30);
+
+      expect(reset.resets, 1);
+      expect(sync.calls, 1);
+    }, skip: !sqliteAvailable);
+  }
+
+  test('a sign-out while the running check stops erases nothing', () async {
+    final (database, server) = await _committedCatalog();
+    final running = Completer<void>();
+    final signOut = _GatedSignOut();
+    final reset = _CountingCacheReset(database);
+    final container = _setupContainer(
+      database: database,
+      server: server,
+      sync: _BusySync(running),
+      cacheReset: reset,
+      extra: [
+        signOutServiceProvider.overrideWithValue(signOut),
+        serverConfigProvider.overrideWith(_SignedOutServerConfig.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    const reason = RequiredLibraryRebuildReason.manualCacheReset;
+    _mount(container, reason);
+    final controller = container.read(
+      requiredLibraryRebuildControllerProvider(reason).notifier,
+    );
+    final done = controller.start();
+    await drainMicrotasks(turns: 30);
+
+    final leaving = controller.cancelAndSignOut();
+    running.complete();
+    await done;
+
+    expect(reset.resets, 0);
+    signOut.gate.complete();
+    await leaving;
+  }, skip: !sqliteAvailable);
 }
