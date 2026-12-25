@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Closing the Equalizer preset list that you opened with the mouse now puts keyboard focus back on the Preset field.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs later, when the server is back, nothing is playing and you are not on mobile data.',
         type: ChangelogEntryType.fix,
       ),
