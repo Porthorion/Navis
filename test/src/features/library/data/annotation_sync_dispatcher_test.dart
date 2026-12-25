@@ -76,7 +76,7 @@ void main() {
   final requests = <RequestOptions>[];
   Completer<void>? responseGate;
   int? errorCode;
-  // What getMusicDirectory answers; `{'code': n}` is a failure.
+  // What getMusicDirectory answers; one with a `code` is a failure.
   Map<String, Object?>? directory;
   setUp(() async {
     db = createTestDatabase();
@@ -102,7 +102,7 @@ void main() {
                 requestOptions: options,
                 statusCode: 200,
                 data: {
-                  'subsonic-response': code == null
+                  'subsonic-response': !directory!.containsKey('code')
                       ? {'status': 'ok', 'directory': directory}
                       : {
                           'status': 'failed',
@@ -382,9 +382,21 @@ void main() {
         ],
       },
     ),
+    (
+      'an artist folder with a loose song of the album',
+      {
+        'id': '4',
+        'name': 'Artist 2',
+        'child': [
+          {'id': '9', 'isDir': true, 'title': 'Album 21'},
+          {'id': '10', 'isDir': false, 'albumId': '4', 'title': 'Song 221'},
+        ],
+      },
+    ),
     ('a song', {'id': '4', 'name': 'Song 111'}),
     ('nothing', {'code': 70}),
     ('an item it cannot open', {'code': 0}),
+    ('a folder this user may not see', {'code': 50}),
   ]) {
     for (final rating in [5, 0]) {
       test('an album rating of $rating stays on the device when its number is '
@@ -430,7 +442,7 @@ void main() {
     });
   }
 
-  for (final code in [40, 429, 503]) {
+  for (final code in [null, 30, 40, 401, 403, 408, 429, 503]) {
     test('an album rating waits when its check fails with $code', () async {
       directory = {'code': code};
       await db.starSyncDao.setRating(itemId: '4', itemType: 'album', rating: 4);

@@ -206,12 +206,13 @@ class AnnotationSyncDispatcher {
         albumId,
         cancelToken: token,
       );
-      return inside.any((child) => '${child['albumId']}' == albumId);
+      // A subfolder means an artist's folder, even beside a loose song.
+      return inside.isNotEmpty &&
+          inside.every((child) => '${child['albumId']}' == albumId);
     } on SubsonicApiException catch (error) {
-      final code = error.code ?? 0;
-      // Refused sign-in, rate limit, server trouble: ask again later.
-      if (code == 40 || code == 41 || code == 429 || code >= 500) rethrow;
-      return false;
+      // The server's own "no such folder"; anything else is asked again later.
+      if (const {0, 50, 70}.contains(error.code)) return false;
+      rethrow;
     }
   }
 
