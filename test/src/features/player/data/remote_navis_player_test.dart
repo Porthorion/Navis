@@ -338,16 +338,24 @@ void main() {
     });
 
     test('two in a row are skipped, the third ends the cast', () async {
-      final player = await playing(['a', 'b', 'c', 'd', 'e']);
+      const at = Duration(seconds: 150);
+      final player = await playing(['a', 'b', 'c', 'd', 'e'], at: at);
       final loads = transport.loads.length;
+      // A wedged renderer says 0:00, which is not the user's place.
+      clock = clock.add(const Duration(seconds: 5));
+      transport.emit(const RemotePositionChanged(Duration.zero));
       await refuse();
       await refuse();
       expect((player.currentIndex, givenUp), (2, 0));
+      expect(player.handBackPoint.index, 2);
       clock = clock.add(const Duration(seconds: 50));
       await refuse();
       expect((player.currentIndex, givenUp), (2, 1));
       expect(transport.loads, hasLength(loads + 2));
       expect(player.position, Duration.zero, reason: 'nothing was heard');
+      expect(player.handBackPoint, (index: 0, position: at));
+      await player.insertAudioSources(0, [_song('x')]);
+      expect(player.handBackPoint, (index: 1, position: at));
     });
 
     test('a song that starts resets the count, so does a tap', () async {
@@ -398,9 +406,16 @@ void main() {
       await refuse();
       expect((player.currentIndex, givenUp), (0, 0));
       transport = FakeRemoteTransport();
-      player = await playing(['a', 'b'], start: 1);
+      player = await playing(['a', 'b', 'c'], start: 1);
+      await player.seek(const Duration(seconds: 40));
       await refuse();
-      expect((player.currentIndex, givenUp), (1, 1));
+      expect((player.currentIndex, givenUp), (2, 0));
+      await refuse();
+      expect((player.currentIndex, givenUp), (2, 1));
+      expect(player.handBackPoint, (
+        index: 1,
+        position: const Duration(seconds: 40),
+      ));
     });
 
     test('a paused deck skips and stays paused', () async {
@@ -436,6 +451,7 @@ void main() {
       transport.emit(RemoteAdvanced(transport.next!.token));
       await pumpEventQueue();
       expect((player.currentIndex, givenUp), (3, 1));
+      expect(player.handBackPoint, (index: 0, position: Duration.zero));
     });
   });
 

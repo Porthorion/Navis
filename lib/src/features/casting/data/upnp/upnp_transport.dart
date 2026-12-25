@@ -218,7 +218,7 @@ class UpnpTransport implements RemoteTransport {
   int? _startedToken;
 
   /// A stop found right after the app slept says nothing about the song: it
-  /// may have played to its end unseen.
+  /// may have played to its end unseen. Cleared by a load, which cannot.
   Duration? _resumedAt;
   bool get _justResumed {
     final at = _resumedAt;
@@ -668,6 +668,7 @@ class UpnpTransport implements RemoteTransport {
       _playingSeen = false;
       _startedToken = null;
       _refusedToken = null;
+      _resumedAt = null;
       _nextDirty = nxt != null;
       _recoveries = 0;
       _liveReloadAt = null;
@@ -947,11 +948,13 @@ class UpnpTransport implements RemoteTransport {
         if (known) _playingSeen = true;
         return;
       case RemoteExternalTakeover(stopped: true)
-          when !_reducer.paused &&
-              _cur!.entry.token != _startedToken &&
-              !_justResumed:
+          when !_reducer.paused && _cur!.entry.token != _startedToken:
         // The song never played: the renderer could not fetch or decode it.
-        return _refuse(_cur!.entry.token, RefusalKind.neverStarted);
+        if (!_justResumed) {
+          return _refuse(_cur!.entry.token, RefusalKind.neverStarted);
+        }
+        _started(); // most likely heard while the app slept
+        _stopActivity();
       case RemotePositionChanged(:final position):
         _lastPos = position;
       case RemoteEnded() || RemoteExternalTakeover() || RemoteFailed():
@@ -1004,6 +1007,7 @@ class UpnpTransport implements RemoteTransport {
       _disableSetNext(persist: true);
     }
     _playingSeen = false;
+    _resumedAt = null;
     _startNewTrack(next);
     _reducer.load(next.entry, null);
     final loads = ++_loads;

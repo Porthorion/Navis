@@ -1902,9 +1902,48 @@ void main() {
       },
     );
 
-    lockTest('the ended queue releases them', (r, async, deck) {
+    lockTest(
+      'a Pause the renderer ignores keeps them past its own gapless advance',
+      (r, async, deck) {
+        r.transport.eventsC.add(
+          const RemoteStateChanged(RemotePlayState.playing),
+        );
+        unawaited(deck.pause());
+        // Token 1 is the current, 2 the next.
+        r.transport.eventsC.add(const RemoteAdvanced(2));
+        async.elapse(quarter);
+        expect((deck.currentIndex, r.unlocks), (1, 0));
+      },
+    );
+
+    lockTest('the ended queue releases them, also after a pause and a seek', (
+      r,
+      async,
+      deck,
+    ) {
+      r.transport.eventsC.add(
+        const RemoteStateChanged(RemotePlayState.playing),
+      );
       r.transport.eventsC.add(const RemoteEnded());
       async.elapse(quarter);
+      expect(r.unlocks, 1);
+      final relocks = r.relocks;
+      unawaited(deck.pause());
+      unawaited(deck.seek(Duration.zero));
+      async.elapse(quarter);
+      expect((r.unlocks, r.relocks), (1, relocks));
+      expect(deck.processingState, ProcessingState.ready);
+    });
+
+    lockTest('news during the grace does not postpone the release', (
+      r,
+      async,
+      deck,
+    ) {
+      unawaited(deck.pause());
+      async.elapse(const Duration(minutes: 8));
+      r.transport.eventsC.add(const RemoteStateChanged(RemotePlayState.paused));
+      async.elapse(const Duration(minutes: 5));
       expect(r.unlocks, 1);
     });
 

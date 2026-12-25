@@ -3241,6 +3241,24 @@ void main() {
       expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
       expect(rig.events.last, isA<RemoteExternalTakeover>());
       expect(rig.ev<RemoteFailed>(), isEmpty);
+      // It may have been heard to its end: it counts as started.
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1, 2]);
+    });
+
+    rigTest('a song loaded after the resume cannot have ended unseen: a stop '
+        'refuses it (casting-3)', (rig) {
+      rig.load(1);
+      rig.seconds(100);
+      unawaited(rig.t.resume());
+      rig.pump();
+      rig.r.stalled = true;
+      rig.load(2, next: null);
+      rig.seconds(1);
+      rig.r.state = TransportState.stopped;
+      rig.seconds(6);
+      expect(rig.ev<RemoteLoadRefused>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1]);
     });
 
     rigTest('resume renews the event subscription', (rig) {

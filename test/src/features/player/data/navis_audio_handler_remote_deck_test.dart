@@ -1063,6 +1063,61 @@ void main() {
       expect(handler.playbackState.value.playing, isFalse);
     });
 
+    test('a song that ended while the app slept is heard (casting-3)', () async {
+      final scrobbles = NoopScrobbleService();
+      await makeLocal(scrobbles: scrobbles);
+      await start();
+      await handler.switchOutput(remoteDeck);
+      await settle();
+      transport.emit(RemoteStarted(transport.loads.last.current.token));
+      await pumpEventQueue(times: 30);
+      scrobbles.nowPlaying.clear();
+      scrobbles.submissions.clear();
+      // The next status after the sleep: past the flip and already at the end.
+      transport
+        ..emit(RemoteAdvanced(transport.next!.token))
+        ..emit(const RemoteEnded());
+      await pumpEventQueue(times: 30);
+      expect(handler.currentMediaItem?.id, 'song-2');
+      expect(scrobbles.nowPlaying, ['song-2']);
+      expect(scrobbles.submissions, ['song-2']);
+    });
+
+    test('a song that stopped while the app slept is recorded before the '
+        'hand-back (casting-3)', () async {
+      final scrobbles = NoopScrobbleService();
+      await makeLocal(scrobbles: scrobbles);
+      await start();
+      await handler.switchOutput(remoteDeck);
+      await settle();
+      transport.emit(RemoteStarted(transport.loads.last.current.token));
+      await pumpEventQueue(times: 30);
+      scrobbles.nowPlaying.clear();
+      final next = transport.next!.token;
+      transport.emit(RemoteAdvanced(next));
+      await pumpEventQueue(times: 30);
+      // The stop counts after its grace, and the controller hands back at once.
+      Future<void>? handBack;
+      final controller = transport.events.listen((event) {
+        if (event is! RemoteExternalTakeover) return;
+        handBack = handler.switchOutput(
+          null,
+          play: false,
+          position: Duration.zero,
+        );
+      });
+      addTearDown(controller.cancel);
+      transport
+        ..emit(RemoteStarted(next))
+        ..emit(const RemoteExternalTakeover(stopped: true));
+      await pumpEventQueue(times: 30);
+      await handBack!;
+      await settle();
+      expect(handler.currentMediaItem?.id, 'song-2');
+      expect(scrobbles.nowPlaying, ['song-2']);
+      expect(scrobbles.submissions, isEmpty);
+    });
+
     test('a song the renderer cannot play is skipped, never scrobbled '
         '(casting-3)', () async {
       final scrobbles = NoopScrobbleService();
@@ -1129,8 +1184,56 @@ void main() {
       expect(handler.currentMediaItem?.id, 'song-2');
       expect((givenUp, transport.loads.length), (1, loads + 2));
       expect(handler.queue.value, hasLength(6));
+      // The hand-back returns to the song that was cast.
+      await handler.switchOutput(null, play: false);
+      await settle();
+      expect(handler.currentMediaItem?.id, 'song-0');
       expect(scrobbles.nowPlaying, isEmpty);
       expect(scrobbles.submissions, isEmpty);
+    });
+
+    test('a give-up hands back to a song already scrobbled: Play does not '
+        'count it twice (casting-3)', () async {
+      final scrobbles = NoopScrobbleService();
+      await makeLocal(scrobbles: scrobbles, songs: 6);
+      await handler.replaceQueue(
+        [for (var i = 0; i < 6; i++) 'song-$i'],
+        startIndex: 0,
+        expandMatchFlows: false,
+      );
+      await settle();
+      await handler.play();
+      await pumpEventQueue();
+      // Past the window in which a new session distrusts the clock.
+      await Future<void>.delayed(const Duration(milliseconds: 3200));
+      const at = Duration(seconds: 150);
+      localDecks.first.simulatedPosition = at;
+      localDecks.first.playbackEvents.add(localDecks.first.playbackEvent);
+      await pumpEventQueue(times: 30);
+      expect(scrobbles.submissions, ['song-0']);
+      expect(scrobbles.nowPlaying, ['song-0']);
+      await handler.switchOutput(remoteDeck);
+      await settle();
+      for (var i = 0; i < 3; i++) {
+        transport.emit(
+          RemoteLoadRefused(
+            transport.loads.last.current.token,
+            RefusalKind.refused,
+          ),
+        );
+        await settle();
+      }
+      await handler.switchOutput(null, play: false);
+      await settle();
+      expect(handler.currentMediaItem?.id, 'song-0');
+      expect(active().position.inMilliseconds, closeTo(150000, 500));
+      await handler.play();
+      await Future<void>.delayed(const Duration(milliseconds: 3200));
+      active().simulatedPosition = at + const Duration(seconds: 3);
+      active().playbackEvents.add(active().playbackEvent);
+      await pumpEventQueue(times: 30);
+      expect(scrobbles.submissions, ['song-0']);
+      expect(scrobbles.nowPlaying, ['song-0']);
     });
 
     test('Repeat One on a cast: every listen counts', () async {

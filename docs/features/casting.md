@@ -384,10 +384,14 @@ pill (Flutter clips each segment to a rectangle).
   that moved (PLAYING alone when the renderer reports no position): a renderer that got a 404 can say PLAYING at 0:00
   forever. The deck (`RemoteNavisPlayer`) first plays a rendered entry again as passthrough, then goes to the next song.
   Two songs in a row at most (`_maxSkips`, the local `_maxAutoFailovers`; a renderer that moves on by itself counts too);
-  the third, the last song of the queue and a station end the cast as `RemoteFailed` does. A start or a user's pick
+  the third (a wedged renderer: after about 2.5 min), the last song of the queue and a station end the cast as
+  `RemoteFailed` does, and the hand-back goes to the first song of that run at the position it was to start from (`handBackPoint`). A start or a user's pick
   resets the count, Repeat One tries the same song again up to the cap. A song that did start is never skipped; no answer,
   701, a lost link, another sender, and a stop while paused or within 10 s of the app returning to the foreground (the song may have ended
-  unseen) keep the hand-back. Now playing, history and scrobbles wait for `RemoteStarted`, so a skipped song is never counted.
+  unseen; not one loaded since) keep the hand-back. Now playing, history and scrobbles wait for `RemoteStarted` or `RemoteEnded` (a song that
+  ended while the app slept shows no start; UPnP raises `RemoteStarted` with that stop), so a skipped song is never counted.
+  Known limit: Stop on a UPnP renderer within 1-2 s of a gapless change, before a moving position was seen, reads as
+  unplayable and starts the next song.
 - **Hand-back**: a failure, a lost media-server session or a takeover by
   another controller returns playback to the local deck at the last known
   position, paused, with one `HandedBackAfterFailure` notice. Sign-out stops the
@@ -913,7 +917,7 @@ re-acquires every 5 min while casting (B7a). `_syncLocks` ties that to play stat
 ended for `_unlockAfter` (12 min in one go) stops the refresh and calls `releaseLocks` (`onSessionClosed`); the cast, the
 notification and the volume keys stay. Play on the phone or in the notification, and a PLAYING or TRANSITIONING report,
 take the locks again at once. A play from the renderer's own remote after the release is seen only when the network or the user wakes the phone,
-hence the long grace. A playing or buffering cast never lets go. Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
+hence the long grace; until then its proxied stream may stall. A playing or buffering cast never lets go. Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
 (`WAKE_LOCK` was already declared) and the foreground service type stays
 `mediaPlayback`. Whether a session survives screen-off on a real phone is a
 pre-production check on hardware, not something the emulator proves (it only

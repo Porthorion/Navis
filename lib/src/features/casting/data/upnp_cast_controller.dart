@@ -699,6 +699,8 @@ class UpnpCastController implements CastController {
   Timer? _unlockTimer;
   static const _unlockAfter = Duration(minutes: 12);
   var _rendererPlays = false;
+  // The renderer moved on by itself: its state goes with it.
+  var _ownAdvance = false;
   CastMediaSession? _hostSession;
   var _switchAttempted = false;
   // The first terminal event while connecting (the connect then fails).
@@ -2355,6 +2357,7 @@ class UpnpCastController implements CastController {
         _onStarted(token);
       case RemoteAdvanced():
         _reported = Duration.zero;
+        _ownAdvance = true;
       case RemotePositionChanged(:final position):
         _reported = position;
       case RemoteStateChanged(:final state):
@@ -2812,8 +2815,9 @@ class UpnpCastController implements CastController {
       if (event.currentIndex != index) {
         // A paused load may report nothing: the old song's state is void.
         index = event.currentIndex;
-        _rendererPlays = false;
+        if (!_ownAdvance) _rendererPlays = false;
       }
+      _ownAdvance = false;
       _syncLocks();
     });
     _deck = d;
@@ -2897,7 +2901,7 @@ class UpnpCastController implements CastController {
     _eventSub = _castEventSub = _radioSub = _nowPlayingSub = _trackSub = null;
     _deck = null;
     _relockTimer = _unlockTimer = null;
-    _rendererPlays = false;
+    _rendererPlays = _ownAdvance = false;
     _transport = null;
     _sonos = null;
     _castSession = null;
