@@ -1004,6 +1004,10 @@ const List<ChangelogVersion> changelogs = [
         'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Removing the download of a song that is no longer on your server keeps its like, rating and listening history, and lists it in Unavailable Items',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(

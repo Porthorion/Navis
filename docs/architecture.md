@@ -11421,7 +11421,11 @@ permanent-cache files are requeued when library metadata still permits a
 server download. Filesystem absence requires an explicit missing-path errno;
 `stat`/`exists` can hide access failures and do not authorize record removal.
 Permission and I/O failures retain permanent records, including local-only
-songs, and finish intents until storage returns. Startup repair completes
+songs, and finish intents until storage returns. Removing the download of a song
+the server lost deletes its row (`deleteLocalOnlySong`) only when nothing of the
+user hangs on it: a like, rating, play history, pending submission, saved-queue
+row, device or own server-playlist entry, or an open Unavailable Items entry
+keeps it, and the next published check lists a chosen one there. Startup repair completes
 before workers start. Deferred recovery belongs to the service lifecycle:
 teardown invalidates its generation and awaits it before server data can be
 cleared. Reconciliation checks the generation after

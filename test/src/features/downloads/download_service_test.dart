@@ -3411,7 +3411,8 @@ void main() {
     );
 
     test(
-      'removeDownloadedTracks removes the row of a local-only song only',
+      'removeDownloadedTracks removes the row of a local-only song only, and '
+      'not one the user liked, rated or played',
       () async {
         final dir = await Directory.systemTemp.createTemp('navis_remove_rows_');
         addTearDown(() => dir.delete(recursive: true));
@@ -3431,7 +3432,7 @@ void main() {
         );
         addTearDown(service.stop);
         final files = <String, File>{};
-        for (final id in ['local-only', 'on-server']) {
+        for (final id in ['local-only', 'on-server', 'liked', 'played']) {
           files[id] = File('${dir.path}/$id.mp3')..writeAsBytesSync([1, 2, 3]);
           await database
               .into(database.songsTable)
@@ -3440,8 +3441,13 @@ void main() {
                   id: id,
                   title: id,
                   serverDeletedAt: Value(
-                    id == 'local-only' ? DateTime(2026) : null,
+                    id == 'on-server' ? null : DateTime(2026),
                   ),
+                  catalogAvailability: Value(
+                    id == 'on-server' ? null : 'confirmedMissing',
+                  ),
+                  starred: Value(id == 'liked' ? DateTime(2026) : null),
+                  userRating: Value(id == 'liked' ? 5 : null),
                 ),
               );
           await database.cacheDao.upsertCachedTrack(
@@ -3457,13 +3463,32 @@ void main() {
           );
         }
 
-        await service.removeDownloadedTracks(['local-only', 'on-server']);
+        await database.historyDao.addPlayHistory('played');
+
+        await service.removeDownloadedTracks(files.keys);
 
         expect(files.values.any((file) => file.existsSync()), isFalse);
         expect(await database.cacheDao.getCachedTracks(), isEmpty);
         expect(
           (await database.select(database.songsTable).get()).map((s) => s.id),
-          ['on-server'],
+          unorderedEquals(['on-server', 'liked', 'played']),
+        );
+        // What the user chose stays, and the next check can list it.
+        expect((await database.libraryDao.getSongById('liked'))?.userRating, 5);
+        await database.customStatement(
+          'INSERT INTO server_config (id, name, url, username, api_version) '
+          "VALUES (1, 's', 'https://x', 'alice', '1.16.1')",
+        );
+        await database.librarySyncDao.listHiddenChosenSongs(
+          serverId: 1,
+          owner: 'alice',
+          published: true,
+          listedByServer: const {},
+        );
+        expect(
+          (await database.select(database.libraryRecoveryReviewTable).get())
+              .map((row) => row.oldId),
+          ['liked'],
         );
       },
       skip: sqliteAvailable ? null : 'sqlite3 not available',

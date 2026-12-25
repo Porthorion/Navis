@@ -1066,7 +1066,8 @@ class DownloadService {
       }
       await _deletePermanentLocator(track.filePath);
       await _cacheDao.removeCachedTrack(songId);
-      // A song the server no longer has existed only for this download.
+      // A song the server no longer has existed only for this download,
+      // unless the user liked, rated, played or listed it.
       await _libraryDao.deleteLocalOnlySong(songId);
       removedPermanent = true;
     }
