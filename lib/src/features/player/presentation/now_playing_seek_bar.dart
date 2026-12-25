@@ -176,7 +176,7 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
     _syncReveal(oldWidget);
     if (widget.vm.songId != oldWidget.vm.songId ||
         widget.vm.queueIndex != oldWidget.vm.queueIndex) {
-      _seekDrag.cancel();
+      _seekDrag.drop();
       _draggingValue = null;
       _clearScrub();
     }
@@ -329,9 +329,11 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
               final pos = Duration(milliseconds: value.round());
               return '${formatDuration(pos)} of ${formatDuration(duration)}';
             },
+            onChangeStart: (_) => _seekDrag.start(),
             onChanged: !seekOk
                 ? null
                 : (value) {
+                    if (_seekDrag.dropped) return;
                     _seekDrag.changed(value);
                     widget.scrub?.value = (
                       target: Duration(milliseconds: value.round()),
@@ -349,6 +351,7 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar>
                     setState(() => _draggingValue = value);
                   },
             onChangeEnd: (value) {
+              if (_seekDrag.dropped) return;
               _seekDrag.finish();
               _edge = 0;
               widget.scrub?.value = null;
