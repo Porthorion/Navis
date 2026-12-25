@@ -3,6 +3,7 @@
 // The mobile runs give the handler position ticks and no playback event after
 // the first ones: ExoPlayer and AVQueuePlayer stay silent once a song is
 // buffered, and the next event already belongs to the next song.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 
 import 'navis_audio_handler_navigation_harness.dart';
 
@@ -29,6 +31,10 @@ Future<_Setup> _setup({
   bool repeatAll = false,
   bool crossfade = false,
   NavisDatabase? shared,
+  ControllableAudioPlayer? initialPlayer,
+  List<ControllableAudioPlayer>? players,
+  NavisQueueWindow window = const NavisQueueWindow(),
+  PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
 }) async {
   final dir = await Directory.systemTemp.createTemp('navis-scrobble-');
   final scrobbles = NoopScrobbleService();
@@ -41,6 +47,10 @@ Future<_Setup> _setup({
     crossfade: crossfade,
     scrobbleService: scrobbles,
     sharedDatabase: shared,
+    initialPlayer: initialPlayer,
+    players: players,
+    queueWindow: window,
+    wrapResolver: wrapResolver,
   );
   addTearDown(() async {
     await handler.disposeHandler();
@@ -96,7 +106,237 @@ Future<void> _saveAndClose(_Setup setup) async {
   await setup.handler.disposeHandler();
 }
 
+const _smallWindow = NavisQueueWindow(
+  deferThreshold: 64,
+  ahead: 16,
+  lowWater: 4,
+  page: 8,
+  behind: 4,
+  trimSlack: 2,
+  nearJump: 8,
+);
+
+int _headLength(_Setup setup) =>
+    setup.handler.collectPlaybackDiagnostics()['deferredHeadLength']! as int;
+
+/// While [late], reports the shifted index of a queue edit only after the edit
+/// returned, as desktop does.
+class _LateIndexPlayer extends ControllableAudioPlayer {
+  bool late = false;
+  int? _reported;
+  int _pending = 0;
+
+  @override
+  int? get currentIndex => _pending > 0 ? _reported : index;
+
+  Future<void> _lagged(Future<void> Function() edit) async {
+    if (!late) return await edit();
+    if (_pending++ == 0) _reported = index;
+    await edit();
+    unawaited(
+      Future<void>.delayed(const Duration(milliseconds: 10), () {
+        if (--_pending > 0 || indexEvents.isClosed) return;
+        indexEvents.add(index);
+        playbackEvents.add(playbackEvent);
+      }),
+    );
+  }
+
+  @override
+  Future<void> removeAudioSourceRange(int start, int end) =>
+      _lagged(() => super.removeAudioSourceRange(start, end));
+
+  @override
+  Future<void> insertAudioSources(int at, List<AudioSource> sources) =>
+      _lagged(() => super.insertAudioSources(at, sources));
+}
+
 void main() {
+  group('queue window', () {
+    test('an updated copy of the playing song deep in a queue', () async {
+      final s = await _setup(songs: 80, startIndex: 60, window: _smallWindow);
+      final head = _headLength(s);
+      expect(head, greaterThan(0));
+      await _tickAt(s.player, 60);
+      // A plain swap: the open listen does not hold this copy.
+      s.handler.debugSetQueueItemOffset(60 - head, Duration.zero);
+      await _tickAt(s.player, 95);
+      await _tickAt(s.player, 179);
+      expect(s.scrobbles.submissions, ['song-60']);
+      expect(s.scrobbles.nowPlaying, ['song-60']);
+    });
+
+    test('trimming the played songs keeps the listen', () async {
+      final player = _LateIndexPlayer();
+      final s = await _setup(
+        songs: 80,
+        startIndex: 10,
+        window: _smallWindow,
+        initialPlayer: player,
+      );
+      player.late = true;
+      final head = _headLength(s);
+      for (var i = 0; i < 3; i++) {
+        await _tickAt(player, 95);
+        player.finishCurrentTrack();
+        await _tickAt(player, 2);
+      }
+      await settleQueue(s.handler);
+      expect(_headLength(s), greaterThan(head));
+      await _tickAt(player, 95);
+      const played = ['song-10', 'song-11', 'song-12', 'song-13'];
+      expect(s.scrobbles.nowPlaying, played);
+      expect(s.scrobbles.submissions, played);
+    });
+
+    test('songs put back above the playing one keep the listen', () async {
+      final player = _LateIndexPlayer();
+      final s = await _setup(songs: 5, initialPlayer: player);
+      await s.handler.replaceQueue(
+        ['song-0', 'song-1', 'song-2'],
+        startIndex: 1,
+        expandMatchFlows: false,
+      );
+      await settleQueue(s.handler);
+      s.scrobbles.nowPlaying.clear();
+      player.late = true;
+      await _tickAt(player, 95);
+      final songs = await s.database.libraryDao.getSongsByIds([
+        'song-3',
+        'song-4',
+      ]);
+      await s.handler.insertQueueRuns([QueueInsertRun(0, songs)]);
+      await settleQueue(s.handler);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await _tickAt(player, 100);
+      expect(s.handler.snapshot.currentIndex, 3);
+      expect(s.scrobbles.nowPlaying, isEmpty);
+      expect(s.scrobbles.submissions, ['song-1']);
+    });
+
+    test('shuffle off keeps the listen', () async {
+      final player = _LateIndexPlayer();
+      final s = await _setup(
+        songs: 80,
+        startIndex: 40,
+        window: _smallWindow,
+        initialPlayer: player,
+      );
+      await s.handler.setShuffleMode(AudioServiceShuffleMode.all);
+      await settleQueue(s.handler);
+      player.late = true;
+      await _tickAt(player, 95);
+      await s.handler.setShuffleMode(AudioServiceShuffleMode.none);
+      await settleQueue(s.handler);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await _tickAt(player, 100);
+      expect(s.handler.snapshot.currentIndex, 40);
+      expect(s.scrobbles.submissions, ['song-40']);
+      expect(s.scrobbles.nowPlaying, ['song-40']);
+    });
+  });
+
+  test(
+    'an output switch that drops an earlier song keeps the listen',
+    () async {
+      late GatedSourceResolver gate;
+      final players = <ControllableAudioPlayer>[];
+      final s = await _setup(
+        players: players,
+        startIndex: 1,
+        wrapResolver: (base) => gate = GatedSourceResolver(base),
+      );
+      await _tickAt(s.player, 95);
+      expect(s.scrobbles.submissions, ['song-1']);
+      gate
+        ..blockedSongId = 'song-0'
+        ..failure = StateError('gone');
+      late ControllableAudioPlayer output;
+      await s.handler.switchOutput(() {
+        return output = ControllableAudioPlayer()
+          ..positionPlayer = null
+          ..simulatedPosition = const Duration(seconds: 95);
+      });
+      await settleQueue(s.handler);
+      expect(s.handler.snapshot.queueSongIds, ['song-1', 'song-2']);
+      expect(output.playing, isTrue);
+      output.simulatedPosition = const Duration(seconds: 100);
+      output.playbackEvents.add(output.playbackEvent);
+      await pumpEventQueue(times: 20);
+      expect(s.scrobbles.submissions, ['song-1']);
+      expect(s.scrobbles.nowPlaying, ['song-1']);
+    },
+  );
+
+  test(
+    'the playing song tapped in another list counts from its start',
+    () async {
+      late GatedSourceResolver gate;
+      final s = await _setup(
+        wrapResolver: (base) => gate = GatedSourceResolver(base),
+      );
+      await _tickAt(s.player, 95);
+      gate
+        ..blockedSongId = 'song-0'
+        ..entered = Completer<void>()
+        ..release = Completer<void>();
+      final tap = s.handler.replaceQueue(
+        ['song-1', 'song-0'],
+        startIndex: 1,
+        expandMatchFlows: false,
+      );
+      await gate.entered!.future;
+      s.player.simulatedPosition = const Duration(seconds: 97);
+      s.player.emitPlayerEvent();
+      await pumpEventQueue(times: 20);
+      expect(s.scrobbles.submissions, ['song-0']);
+      gate.release!.complete();
+      await tap;
+      await settleQueue(s.handler);
+      await _tickAt(s.player, 2);
+      expect(s.scrobbles.submissions, ['song-0']);
+      await _tickAt(s.player, 95);
+      expect(s.scrobbles.submissions, ['song-0', 'song-0']);
+      expect(s.scrobbles.nowPlaying, ['song-0', 'song-0']);
+    },
+  );
+
+  test('a song liked while its queue fills past a missing song', () async {
+    late GatedSourceResolver gate;
+    final s = await _setup(
+      songs: 80,
+      wrapResolver: (base) => gate = GatedSourceResolver(base),
+    );
+    gate
+      ..blockedSongId = 'song-0'
+      ..failure = StateError('gone')
+      ..entered = Completer<void>()
+      ..release = Completer<void>();
+    s.scrobbles.nowPlaying.clear();
+    final tap = s.handler.replaceQueue(
+      _ids(80),
+      startIndex: 40,
+      expandMatchFlows: false,
+    );
+    await gate.entered!.future;
+    await _tickAt(s.player, 95);
+    s.player.emitPlayerEvent();
+    await pumpEventQueue(times: 20);
+    expect(s.scrobbles.submissions, ['song-40']);
+    await s.handler.syncSongLikedState('song-40', liked: true);
+    s.player.emitPlayerEvent();
+    await pumpEventQueue(times: 20);
+    gate.release!.complete();
+    await tap;
+    await settleQueue(s.handler);
+    // The song's row moves only when the fill ends.
+    s.player.emitPlayerEvent();
+    await _tickAt(s.player, 100);
+    expect(s.handler.snapshot.currentIndex, 39);
+    expect(s.scrobbles.submissions, ['song-40']);
+    expect(s.scrobbles.nowPlaying, ['song-40']);
+  });
+
   group('no native event after the first seconds', () {
     test('a song that runs into the next one is submitted', () async {
       final s = await _setup();

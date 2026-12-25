@@ -2474,11 +2474,19 @@ class NavisAudioHandler extends BaseAudioHandler
           if (offsets[i] == null) skipped.add(entries[i].id);
         }
         if (prepared.isEmpty) continue;
-        final inserted = await _applyMaterialisedInsert(
-          prepared,
-          at: math.min(index, _queueItems.length),
-          operation: 'insert queue run',
-        );
+        final at = math.min(index, _queueItems.length);
+        _anchorPlayingRow((row) => at <= row ? row + prepared.length : row);
+        var inserted = const <_PreparedQueueItem>[];
+        try {
+          inserted = await _applyMaterialisedInsert(
+            prepared,
+            at: at,
+            operation: 'insert queue run',
+          );
+        } finally {
+          // Nothing landed, so the playing row did not move.
+          if (inserted.isEmpty) _reorderMetadataAnchor = null;
+        }
         skipped.addAll(
           prepared
               .where((item) => !inserted.contains(item))

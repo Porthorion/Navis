@@ -1134,9 +1134,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
         for (var i = 0; i < items.length; i++)
           if (offsets[i] == null) items[i].id,
       ]);
+      // The same song plays on, on another row if songs before it are gone.
+      final sameListen =
+          offsets[current] != null &&
+          _queueItems[current].id == _activeScrobbleSongId &&
+          (identical(_queueItems[current], _activeScrobbleItem) ||
+              _logicalIndexOf(current) == _activeScrobbleIndex);
       _queueItems
         ..clear()
         ..addAll(prepared.map((item) => item.mediaItem));
+      if (sameListen) _activeScrobbleItem = _queueItems[landed];
       _deferredTail.insertAll(0, beyond.map(_deferredEntryForItem));
       // The gain of the song this player will hold, before it can sound. A
       // write that fails or hangs skips the load.
