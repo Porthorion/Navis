@@ -355,7 +355,7 @@ When a new version is detected:
 6. Writes a bash updater script to temp and launches it detached, then exits.
 
 The updater script (`UpdateScripts.writeMacosScript`; Linux portable and Windows use
-their own scripts, unchanged):
+their own scripts):
 - Waits for the old process (by pid, up to 20 s) to exit. If it never does, nothing is
   touched and the existing app is reopened.
 - Moves the current `.app` to `<App>.app.backup`, then the new `.app` into place.

@@ -241,6 +241,26 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
       ),
+      ChangelogEntry(
+        'Updating Navis from the .tar.gz or the install script now replaces only the program. Before, an update could delete your library, your downloads and other files in the same folder.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'Uninstalling with the install script no longer deletes your library and downloads when they are in the same folder as the program.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'If an update of the .tar.gz or install script version fails, the version you had opens again.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
