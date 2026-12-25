@@ -1743,8 +1743,9 @@ class NavisAudioHandler extends BaseAudioHandler
     }
   }
 
-  /// Restores the saved queue paused. With a lane [token], the restore yields
-  /// to a queue command issued while reading, resolving, or loading it.
+  /// Restores the listed queue paused, or the saved one when none is listed (or
+  /// a station is on). With a lane [token], the restore yields to a queue
+  /// command issued while reading, resolving, or loading it.
   Future<void> _restoreQueueFromDisk({
     OperationToken? token,
     int? ownershipGeneration,
@@ -1758,13 +1759,46 @@ class NavisAudioHandler extends BaseAudioHandler
     }
     // Taken before the reads: a queue command issued during them is newer.
     final owner = ownershipGeneration ?? _activeLoadGeneration;
-    // Edits of a restored queue the player does not hold are read back.
-    if (_restoredQueueIndex != null) await _flushQueueItemsPersistence();
-    final queueState = await _playQueueDao.getQueueState();
-    final entries = await _playQueueDao.getQueueEntries();
-    var queuedSongs = <SongsTableData>[for (final entry in entries) entry.song];
+    final clears = _queueClears;
+    // A listed queue holds edits whose save is waiting, running or has failed:
+    // the disk is older.
+    final listed = _queueItems.isNotEmpty && _radioStation == null;
+    PlayQueueTableData? queueState;
+    var entries = const <({SongsTableData song, int? originalOrder})>[];
+    List<SongsTableData> queuedSongs;
+    int startIndex;
+    Duration restorePosition;
+    if (listed) {
+      final row = _listedIndex ?? 0;
+      restorePosition = _listedPosition;
+      final List<SongsTableData?> rows;
+      try {
+        rows = await _rowsForDeferredEntries(_logicalQueueEntries());
+      } on Object catch (error, stackTrace) {
+        token?.checkCancelled();
+        if (_standDownForDamage(error)) return;
+        AppLogger.warning(
+          'Listed queue could not be read; keeping it. $error\n$stackTrace',
+        );
+        _queueRestoreOutcome = 'failed';
+        return;
+      }
+      // Songs that left the library leave the queue.
+      queuedSongs = rows.nonNulls.toList();
+      startIndex = rows.take(row).nonNulls.length;
+      if (rows.elementAtOrNull(row) == null) restorePosition = Duration.zero;
+    } else {
+      queueState = await _playQueueDao.getQueueState();
+      entries = await _playQueueDao.getQueueEntries();
+      queuedSongs = [for (final entry in entries) entry.song];
+      startIndex = queueState?.currentIndex ?? 0;
+      restorePosition = Duration(
+        milliseconds: math.max(0, queueState?.positionMs ?? 0),
+      );
+    }
     // So is a queue that was already coming when this restore was asked for.
     if ((token?.isCancelled ?? false) ||
+        clears != _queueClears ||
         !_isActiveLoadGeneration(owner) ||
         _incoming?.modes != null) {
       if (_queueRestoreOutcome != 'timeout') {
@@ -1776,48 +1810,45 @@ class NavisAudioHandler extends BaseAudioHandler
       _queueRestoreOutcome = 'empty';
       return;
     }
-    // Shuffled queues saved without ranks must be written again.
-    _savedQueueIds =
-        queueState?.shuffleMode == schema.ShuffleMode.all &&
-            entries.any((entry) => entry.originalOrder == null)
-        ? null
-        : [for (final song in queuedSongs) song.id];
-
-    final startIndex = (queueState?.currentIndex ?? 0)
-        .clamp(0, math.max(0, queuedSongs.length - 1))
-        .toInt();
-    _shuffleEnabled = queueState?.shuffleMode == schema.ShuffleMode.all;
-    _originalOrder = null;
-    if (_shuffleEnabled) {
-      final ranks = <int?>[for (final entry in entries) entry.originalOrder];
-      if (ranks.every((rank) => rank != null)) {
-        // Saved in play order with each song's unshuffled position.
-        _originalOrder = <String>[
-          for (final i in unshuffledIndices(ranks.cast<int>()))
-            queuedSongs[i].id,
-        ];
-      } else {
-        // Saved before Navis owned shuffle: the list is the unshuffled
-        // order and the player shuffled natively. Shuffle what is left.
-        _originalOrder = queuedSongs
-            .map((song) => song.id)
-            .toList(growable: false);
-        queuedSongs = shuffledAfter(queuedSongs, startIndex, _shuffleRandom);
+    startIndex = startIndex.clamp(0, queuedSongs.length - 1);
+    if (!listed) {
+      // Shuffled queues saved without ranks must be written again.
+      _savedQueueIds =
+          queueState?.shuffleMode == schema.ShuffleMode.all &&
+              entries.any((entry) => entry.originalOrder == null)
+          ? null
+          : [for (final song in queuedSongs) song.id];
+      _shuffleEnabled = queueState?.shuffleMode == schema.ShuffleMode.all;
+      _originalOrder = null;
+      if (_shuffleEnabled) {
+        final ranks = <int?>[for (final entry in entries) entry.originalOrder];
+        if (ranks.every((rank) => rank != null)) {
+          // Saved in play order with each song's unshuffled position.
+          _originalOrder = <String>[
+            for (final i in unshuffledIndices(ranks.cast<int>()))
+              queuedSongs[i].id,
+          ];
+        } else {
+          // Saved before Navis owned shuffle: the list is the unshuffled
+          // order and the player shuffled natively. Shuffle what is left.
+          _originalOrder = queuedSongs
+              .map((song) => song.id)
+              .toList(growable: false);
+          queuedSongs = shuffledAfter(queuedSongs, startIndex, _shuffleRandom);
+        }
       }
-    }
-    final restorePosition = Duration(
-      milliseconds: math.max(0, queueState?.positionMs ?? 0),
-    );
-
-    // Before any load: a repeat press during it stays.
-    if (queueState != null &&
-        (ownershipGeneration == null ||
-            _isActiveLoadGeneration(ownershipGeneration))) {
-      _desiredLoopMode = switch (queueState.repeatMode) {
-        schema.RepeatMode.one => LoopMode.one,
-        schema.RepeatMode.all => LoopMode.all,
-        schema.RepeatMode.off => LoopMode.off,
-      };
+      // Before any load: a repeat press during it stays.
+      if (queueState != null &&
+          (ownershipGeneration == null ||
+              _isActiveLoadGeneration(ownershipGeneration))) {
+        _desiredLoopMode = switch (queueState.repeatMode) {
+          schema.RepeatMode.one => LoopMode.one,
+          schema.RepeatMode.all => LoopMode.all,
+          schema.RepeatMode.off => LoopMode.off,
+        };
+      }
+    } else if (queuedSongs.length != _listedQueueIds.length) {
+      _scheduleQueueItemsPersistence(context: 'songs left the library');
     }
 
     if (!prepareSources) {
@@ -1836,6 +1867,7 @@ class NavisAudioHandler extends BaseAudioHandler
       _restoredQueueIndex = startIndex;
       _restoredQueuePosition = restorePosition;
       _queueRestoreOutcome = 'restored';
+      queuedSongs.forEach(_rememberRemoteRow);
       queue.add(List<MediaItem>.unmodifiable(_queueItems));
       _setCurrentMediaItem(_queueItems[startIndex]);
       _broadcastPlaybackState();
@@ -1930,7 +1962,7 @@ class NavisAudioHandler extends BaseAudioHandler
       _queueRestoreOutcome = 'superseded';
       return;
     }
-    if (queueState != null) await _syncNativeLoopMode();
+    await _syncNativeLoopMode();
 
     token?.checkCancelled();
     if (!_isActiveLoadGeneration(fillGeneration ?? owner)) {
@@ -1978,7 +2010,9 @@ class NavisAudioHandler extends BaseAudioHandler
   }
 
   bool get _restoreLoadFailed =>
-      _queueRestoreOutcome == 'timeout' || _queueRestoreOutcome == 'failed';
+      _queueRestoreOutcome == 'timeout' ||
+      _queueRestoreOutcome == 'failed' ||
+      _queueRestoreOutcome == 'deferred_damage';
 
   /// Lists the saved queue unloaded again after its load failed, for the
   /// next Play, and ends that load.
@@ -2570,8 +2604,10 @@ class NavisAudioHandler extends BaseAudioHandler
     // While this song's own one-song queue loads, wait behind the load:
     // superseding it would load the song a second time.
     final seed = <String>[songId.trim()];
+    // A Play that has not begun to load a restored queue yet counts too.
+    final busy = _isLoading || _prepareQueueForUserPlayInFlight != null;
     final loading =
-        _isLoading &&
+        busy &&
         (listEquals(_logicalQueueIds, seed) ||
             // Still resolving: not listed yet. A tapped song that is only
             // being saved loads nothing.
@@ -2579,10 +2615,13 @@ class NavisAudioHandler extends BaseAudioHandler
                 listEquals([
                   ...?_pendingLogicalQueueSongs?.map((song) => song.id),
                 ], seed));
-    final submit = loading ? _queueLane.enqueue : _queueLane.run;
+    // It ends every other load, but runs as an edit: a tap or Next made while
+    // that load unwinds must not drop it.
+    if (!loading) _queueLane.cancelCurrent();
+    final generation = _activeLoadGeneration;
     // Behind its own load this work cancels nothing.
-    final interrupting = _isLoading && !loading;
-    return submit((token) async {
+    final interrupting = busy && !loading;
+    return _queueLane.enqueue((token) async {
       await _ready;
       // The load failed before the song was listed, so the old queue stayed:
       // nothing of it may be cut, and the mix that asked must not add to it.
@@ -2706,7 +2745,7 @@ class NavisAudioHandler extends BaseAudioHandler
       await _saveQueueSongs('retain current queue item');
       // This work cancelled any load in progress, so it ends that load.
       if (_isLoading && !token.isCancelled) {
-        _completeQueueLoad(_activeLoadGeneration);
+        _completeQueueLoad(generation);
       }
       _broadcastPlaybackState();
       _emitSnapshot();
@@ -4474,6 +4513,10 @@ class NavisAudioHandler extends BaseAudioHandler
 
         // Nothing saves the queue once the station is set (#1507).
         await _flushQueueItemsPersistence();
+        // The last save of an edit failed or is still waiting.
+        if (_queueItems.isNotEmpty && _savedQueueIds == null) {
+          await _saveQueueSongs('radio start');
+        }
         _checkQueueWorkCurrent(token, generation);
         _restoredQueueIndex = null;
         _restoredQueuePosition = Duration.zero;

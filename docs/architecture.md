@@ -8678,8 +8678,8 @@ being read. Android Auto's Resume Queue is a newer command too: it drops a
 replacement that is not listed yet and resumes the listed queue, and once a
 replacement is listed it is the one resumed; only with nothing listed (or a
 station on) is the saved queue read. Clear empties both; a
-station start gives the incoming one up and writes a pending save of the listed
-one first. A replacement whose songs are all unknown, or whose song rows cannot be
+station start gives the incoming one up and writes a pending or failed save of
+the listed one first. A replacement whose songs are all unknown, or whose song rows cannot be
 read, is given up and the old queue stays; an empty one still clears. A start-up
 or prepare restore that a newer queue command overtakes lists nothing. A restored
 queue keeps its saved place while its source loads: until the load is applied,
@@ -8687,12 +8687,17 @@ every save writes that place, and a load ended early (Stop, failure) leaves the
 queue unloaded at it, so Play resumes there; only a skip to another row starts
 that row at 0:00. The saved repeat mode applies before the load, so a press
 during it stays. A restore
-whose load fails or times out lists the saved queue unloaded again and keeps it
-on disk, so the next Play tries again and no other queue takes its place (a
-queue with no playable source still falls back to another). A save always
+whose load fails or times out lists the queue unloaded again and keeps it
+on disk, so the next Play tries again and no other queue takes its place (only a
+queue with no playable source falls back to another, never one whose load a
+newer command such as Keep Current ended). Songs that left the library leave the
+queue when it loads. Every restore runs in the queue lane, so an edit made while
+it loads applies to the whole queue, and a Pause or Stop made while Resume Queue
+loads wins. A save always
 describes the listed queue, never an incoming one. It writes the songs, not just
 the place, while a song save is pending, after a failed one, or when the listed
-ids differ from the last ones written; anything that clears the saved queue
+ids differ from the last ones written; a song the library no longer has is left
+out, so it cannot fail the save of the others; anything that clears the saved queue
 forgets those ids. Nothing schedules a save once closing began, and only the
 closing save then brings the saved songs up to date. Play also loads any listed
 queue over an empty player once the queue lane is idle, waiting for a stopped
@@ -8700,7 +8705,11 @@ load that is still unwinding; a queue whose start song never loaded is loaded
 even while the lane is busy again (the load queues behind the edits). A restored queue that
 has not been played stays at its saved row and position until a newer queue
 lists its songs over it, and Next and Previous go from its row. Editing it
-changes only the list and the saved queue; nothing loads for an edit. While a queue's start song has not landed, a failed far jump puts
+changes only the list and the saved queue; nothing loads for an edit. Play,
+prepare and Android Auto's Resume Queue then load the listed queue, never the
+saved one: the save of an edit may still be waiting, running or have failed. An
+output switch loads it too, at its saved place, and the player holds it from
+then on. While a queue's start song has not landed, a failed far jump puts
 it back on that queue's own row and saved place, and a tap or Next rebuilds the
 player around the target even if a stopped load left the songs in it. A far
 jump that fails under a newer queue which then fails too leaves the old queue
@@ -8719,7 +8728,8 @@ Current that cancels a load which had not landed its start song loads the kept
 song when playback was asked for, a restored queue at its saved place. Where the
 load of a restored queue that it cancels reached the player anyway, that load is
 cut in the player instead; without a Play, one that did not stays unloaded at
-its saved place.
+its saved place. A tap or Next made while that load unwinds waits for Keep
+Current and never drops it.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.

@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart';
+import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/play_queue_items_table.dart';
 import 'package:navis/src/database/tables/play_queue_table.dart';
@@ -61,7 +64,11 @@ class PlayQueueDao extends DatabaseAccessor<NavisDatabase>
 
   /// Replaces the saved queue. [songIds] is the play order; [originalOrder],
   /// when shuffle is on, gives each row's unshuffled position.
-  Future<void> saveQueue({
+  ///
+  /// A song that has no library row (removed by a sync) cannot be saved: it is
+  /// left out, so it does not fail the save of the others. Returns whether
+  /// every song was saved.
+  Future<bool> saveQueue({
     int? currentIndex,
     required List<String> songIds,
     ShuffleMode shuffleMode = ShuffleMode.off,
@@ -73,7 +80,25 @@ class PlayQueueDao extends DatabaseAccessor<NavisDatabase>
       originalOrder == null || originalOrder.length == songIds.length,
       'originalOrder must have one entry per song',
     );
-    await transaction(() async {
+    return await transaction(() async {
+      final known = <String>{};
+      for (final chunk in chunked(songIds.toSet().toList(), 500)) {
+        final query = selectOnly(songsTable)
+          ..addColumns([songsTable.id])
+          ..where(songsTable.id.isIn(chunk));
+        known.addAll(await query.map((row) => row.read(songsTable.id)!).get());
+      }
+      final kept = <int>[
+        for (var index = 0; index < songIds.length; index++)
+          if (known.contains(songIds[index])) index,
+      ];
+      final whole = kept.length == songIds.length;
+      if (!whole && currentIndex != null) {
+        // The place follows its song; without it the next one starts at 0:00.
+        if (!kept.contains(currentIndex)) positionMs = 0;
+        final before = kept.where((index) => index < currentIndex!).length;
+        currentIndex = min(before, max(0, kept.length - 1));
+      }
       await into(playQueueTable).insertOnConflictUpdate(
         PlayQueueTableCompanion.insert(
           id: Value(primaryQueueId),
@@ -89,21 +114,22 @@ class PlayQueueDao extends DatabaseAccessor<NavisDatabase>
         playQueueItemsTable,
       )..where((table) => table.queueId.equals(primaryQueueId))).go();
 
-      if (songIds.isNotEmpty) {
+      if (kept.isNotEmpty) {
         await batch((batch) {
-          for (var index = 0; index < songIds.length; index++) {
+          for (final (row, index) in kept.indexed) {
             batch.insert(
               playQueueItemsTable,
               PlayQueueItemsTableCompanion.insert(
                 queueId: primaryQueueId,
                 songId: songIds[index],
-                sortOrder: index,
+                sortOrder: row,
                 originalOrder: Value(originalOrder?[index]),
               ),
             );
           }
         });
       }
+      return whole;
     });
   }
 

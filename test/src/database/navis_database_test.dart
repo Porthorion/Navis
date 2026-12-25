@@ -86,6 +86,38 @@ void main() {
     expect(items.single.id, 's1');
   }, skip: !sqliteAvailable);
 
+  test('play queue dao saves a queue without the songs the library no longer '
+      'has', () async {
+    for (final id in ['s1', 's2', 's3']) {
+      await database
+          .into(database.songsTable)
+          .insert(SongsTableCompanion.insert(id: id, title: id));
+    }
+    // The queue, its current row, and what is saved: ids, ranks, row, place.
+    for (final (ids, row, saved, ranks, savedRow, positionMs) in [
+      (['s1', 's2', 's3'], 2, ['s1', 's2', 's3'], [2, 1, 0], 2, 4200),
+      (['x', 's2', 's3'], 2, ['s2', 's3'], [1, 0], 1, 4200),
+      (['s1', 'x', 's3'], 1, ['s1', 's3'], [2, 0], 1, 0),
+      (['s1', 's2', 'x'], 2, ['s1', 's2'], [2, 1], 1, 0),
+      (['x', 'y', 'z'], 1, <String>[], <int>[], 0, 0),
+    ]) {
+      final whole = await database.playQueueDao.saveQueue(
+        currentIndex: row,
+        songIds: ids,
+        shuffleMode: ShuffleMode.all,
+        positionMs: 4200,
+        originalOrder: [2, 1, 0],
+      );
+
+      final state = await database.playQueueDao.getQueueState();
+      final entries = await database.playQueueDao.getQueueEntries();
+      expect(whole, saved.length == ids.length, reason: '$ids');
+      expect([for (final entry in entries) entry.song.id], saved);
+      expect([for (final entry in entries) entry.originalOrder], ranks);
+      expect((state?.currentIndex, state?.positionMs), (savedRow, positionMs));
+    }
+  }, skip: !sqliteAvailable);
+
   test('play queue state updates without rewriting queue items', () async {
     await database
         .into(database.songsTable)

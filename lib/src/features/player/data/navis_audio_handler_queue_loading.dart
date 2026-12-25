@@ -793,9 +793,15 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final point = position == null && previous is RemoteNavisPlayer
         ? previous.handBackPoint
         : null;
+    // A restored queue nobody played yet is not in the player.
+    final restored = _restoredQueueIndex;
     final capture = (
-      index: point == null ? previous.currentIndex : point.index,
-      position: position ?? point?.position ?? previous.position,
+      index: restored ?? (point == null ? previous.currentIndex : point.index),
+      position:
+          position ??
+          (restored == null
+              ? point?.position ?? previous.position
+              : _restoredQueuePosition),
       playing: play ?? _requestedPlaying,
     );
     _prebuiltDeck =
@@ -1163,6 +1169,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _reloadingItem = null;
       }
       _unlandedRow = null;
+      _restoredQueueIndex = null;
       _observeLockCacheForPrepared(prepared);
       if (cleared()) return;
       if (!superseded()) {

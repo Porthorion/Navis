@@ -21,8 +21,13 @@ extension _NavisPersistence on NavisAudioHandler {
 
   Future<void> _prepareRestoredQueueForTransport() async {
     if (_restoredQueueIndex == null) return;
+    // Not an older attempt's: a newer command may end this one before it runs.
+    _queueRestoreOutcome = 'loading';
     await _queueLane.enqueue((token) async {
-      if (_restoredQueueIndex == null) return;
+      if (_restoredQueueIndex == null) {
+        _queueRestoreOutcome = 'superseded';
+        return;
+      }
       await (_cacheMaintenance ??= _maintainCacheBeforePlayback());
       token.checkCancelled();
       await _restoreQueueFromDisk(token: token, prepareSources: true);
@@ -143,7 +148,26 @@ extension _NavisPersistence on NavisAudioHandler {
       'Android Auto prepare: restoring persisted queue without autoplay '
       '(count=${queuedSongs.length}).',
     );
-    await _restoreQueueFromDisk();
+    await _restoreQueueInLane();
+  }
+
+  /// Restores the queue paused in the lane, so an edit made while it loads
+  /// applies to the whole queue. Without [reload], only if nothing is listed.
+  /// False when a newer command ended it.
+  Future<bool> _restoreQueueInLane({bool reload = false}) async {
+    // A new queue that is already coming is the newer one.
+    if (_incoming?.modes != null) {
+      _queueRestoreOutcome = 'superseded';
+      return true;
+    }
+    var finished = false;
+    await _queueLane.enqueue((token) async {
+      if (reload || _radioStation == null && _queueItems.isEmpty) {
+        await _restoreQueueFromDisk(token: token);
+      }
+      finished = !token.isCancelled;
+    });
+    return finished;
   }
 
   Future<bool> _prepareBestAvailableQueueForUserPlay(
@@ -195,17 +219,25 @@ extension _NavisPersistence on NavisAudioHandler {
     if (_restoredRow == null) {
       final persistedSongs = await _playQueueDao.getQueueItems();
       if (!isCurrent()) return true;
-      if (persistedSongs.isNotEmpty) await _restoreQueueFromDisk();
+      if (persistedSongs.isNotEmpty) {
+        // Keep Current, which ends it, lists its own song: wait for that.
+        while (!await _restoreQueueInLane()) {
+          if (!isCurrent()) return true;
+        }
+      }
       if (!isCurrent()) return true;
       if (_queueItems.isNotEmpty && _restoredRow == null) return true;
     }
     if (_restoredRow != null) {
       await _prepareRestoredQueueForTransport();
       if (!isCurrent()) return true;
-      // A load that failed or hung keeps the saved queue listed; only one
-      // with no playable source falls back to another queue.
+      // Only a queue with no playable source falls back to another one. A load
+      // that failed or hung, or that a newer command (Keep Current) ended,
+      // keeps the queue listed.
       if (_queueItems.isNotEmpty &&
-          (_restoredRow == null || _restoreLoadFailed)) {
+          (_restoredRow == null ||
+              _queueRestoreOutcome != 'deferred_auth' &&
+                  _queueRestoreOutcome != 'empty')) {
         return true;
       }
     }
@@ -412,15 +444,17 @@ extension _NavisPersistence on NavisAudioHandler {
       // Once closing began only its own save brings the songs up to date.
       if (!includeQueueItems && !closing && _disposeHandlerStarted) return;
       _savedQueueIds = null;
-      await _playQueueDao.saveQueue(
+      final whole = await _playQueueDao.saveQueue(
         currentIndex: resolvedCurrentIndex,
-        songIds: songIds,
+        // A song a sync renamed may still wait here under its old id.
+        songIds: [for (final id in songIds) _canonicalSongId(id)],
         shuffleMode: shuffleMode,
         repeatMode: repeatMode,
         positionMs: positionMs,
         originalOrder: _originalRanksFor(songIds),
       );
-      _savedQueueIds = songIds;
+      // Rows of a queue saved without some songs are not the listed ones.
+      if (whole) _savedQueueIds = songIds;
       return;
     }
 

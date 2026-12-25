@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Changes to the queue are saved again after a song in it was removed from your library. Before, the old queue came back when you next opened Navis.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The seek bar no longer jumps back to the time of the old song while the next one opens, and removing the last song in the queue no longer leaves its time behind.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,

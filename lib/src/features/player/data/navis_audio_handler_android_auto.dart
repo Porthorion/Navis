@@ -92,9 +92,12 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           _invalidatePendingStartupSelection();
           _completeQueueLoad(_supersedeQueueWork());
         }
+        final intent = _userPlaybackIntent;
         if (!autoPlay || _radioStation != null || _queueItems.isEmpty) {
-          await _restoreQueueFromDisk();
+          await _restoreQueueInLane(reload: true);
         }
+        // Pause, Stop or a new queue since then is newer than this Resume.
+        if (intent != _userPlaybackIntent) return true;
         if (_queueItems.isEmpty) return false;
         if (autoPlay) {
           await play();
