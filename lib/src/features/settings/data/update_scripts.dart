@@ -166,7 +166,9 @@ WORK="${APP}/.navis-update"
 #   had   names of the files it replaces or drops, and old: a copy of them
 # While files are being replaced, the file list in the app folder is a marker. The real
 # list goes in last and so commits, and a tarball unpacked over a killed swap ends it too.
-LIST=data/.navis-files MARK=.navis-update/swap PROBLEM='' OURS=0
+# Navis reads its version from STAMP: it goes in after everything else and comes back first,
+# so that a half-updated app still reports the old version and is offered the update again.
+LIST=data/.navis-files MARK=.navis-update/swap STAMP=data/flutter_assets/version.json PROBLEM='' OURS=0
 here() { [[ -e $1 || -L $1 ]]; }
 names() { # the files a NUL-separated list names, limited to where a bundle has files
   { LC_ALL=C grep -azE '^(navis$|lib/|data/)' "$1" 2>/dev/null | LC_ALL=C grep -azvE '(^|/)\.\.(/|$)' || true; } | LC_ALL=C sort -zu
@@ -187,23 +189,26 @@ remove_files() { # the files named on stdin, then the folders that leaves empty
   done
   if [[ ${#dirs[@]} -gt 0 ]]; then (cd -- "${APP}" && rmdir -p --ignore-fail-on-non-empty -- "${dirs[@]}") 2>/dev/null || true; fi
 }
-place() { # rename every file below that folder to its place, except the file list; can be repeated
+place() { # rename every file below that folder to its place, except LIST and STAMP; can be repeated
   local d f files
   [[ -d $1 ]] || return 1
   while IFS= read -r -d '' d; do
     [[ ! -L ${APP}/${d} ]] && mkdir -p -- "${APP}/${d}" || return 1
     files=()
     for f in "$1/${d}"/* "$1/${d}"/.[!.]*; do
-      if here "${f}" && [[ ( ! -d ${f} || -L ${f} ) && ${f} != "$1/${LIST}" ]]; then files+=("${f}"); fi
+      if here "${f}" && [[ ( ! -d ${f} || -L ${f} ) && ${f} != "$1/${LIST}" && ${f} != "$1/${STAMP}" ]]; then files+=("${f}"); fi
     done
     [[ ${#files[@]} -eq 0 ]] || mv -f -t "${APP}/${d}" -- "${files[@]}" || return 1
   done < <(cd -- "$1" && find data lib -type d -print0 2>/dev/null)
   ! here "$1/navis" || mv -f -t "${APP}" -- "$1/navis"
 }
+stamp() { # rename STAMP below that folder to its place, if it is there
+  ! here "$1/${STAMP}" || { direct "${STAMP}" && mkdir -p -- "${APP}/${STAMP%/*}" && mv -fT -- "$1/${STAMP}" "${APP}/${STAMP}"; }
+}
 undo() { # put the old version back; can be repeated until it worked
   local f
   marked || mv -fT -- "${WORK}/marker.undo" "${APP}/${LIST}" || return 1
-  place "${WORK}/old" || return 1
+  stamp "${WORK}/old" && place "${WORK}/old" || return 1
   # Of the files only the new version has, those that were already in place.
   remove_files < <(while IFS= read -r -d '' f; do
     [[ ${f} == "${LIST}" ]] || here "${WORK}/new/${f}" || printf '%s\0' "${f}"
@@ -263,6 +268,7 @@ swap() { # until this is through, `undo` brings the old version back
   PROBLEM='could not put the new version in place'
   mkdir -p -- "${APP}/data" && mv -fT -- "${WORK}/marker" "${APP}/${LIST}" && place "${WORK}/new" || return 1
   remove_files < <(LC_ALL=C comm -z -23 "${WORK}/had" "${WORK}/new.list") || return 1
+  stamp "${WORK}/new" || return 1
   mv -fT -- "${WORK}/new/${LIST}" "${APP}/${LIST}"
 }
 # <<< swap

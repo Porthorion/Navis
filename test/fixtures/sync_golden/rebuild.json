@@ -141,7 +141,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 1,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-mb-2",
@@ -152,7 +152,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-mb-3",
@@ -163,7 +163,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-plain-1",
@@ -174,7 +174,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-plain-2",
@@ -196,7 +196,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       }
     ],
     "songAliases": [],
@@ -357,7 +357,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-dup-b",
@@ -368,7 +368,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-gone-1",
@@ -412,7 +412,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 1,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-mb2-2",
@@ -423,7 +423,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-mb2-3",
@@ -434,7 +434,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-new-1",
@@ -445,7 +445,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-plain-1",
@@ -456,7 +456,7 @@
         "is_provisional": 1,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-plain-2",
@@ -478,7 +478,7 @@
         "is_provisional": 1,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-plain2-1",
@@ -489,7 +489,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-plain2-2",
@@ -500,7 +500,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       },
       {
         "id": "s-plain2-3",
@@ -511,7 +511,7 @@
         "is_provisional": 0,
         "server_deleted": 0,
         "starred": 0,
-        "user_rating": null
+        "user_rating": 0
       }
     ],
     "songAliases": [

@@ -196,7 +196,7 @@ class LibraryCatalogDiffAnalyzer {
     AlbumsTableData? existing,
   ) =>
       albumChangedBesidesRating(candidate, existing) ||
-      _ratingDiffers(existing?.userRating, candidate.userRating);
+      ratingDiffers(existing?.userRating, candidate.userRating);
 
   /// Everything [albumNeedsApply] checks except the rating, which never
   /// changes artwork and so must not bump cover revisions.
@@ -227,7 +227,7 @@ class LibraryCatalogDiffAnalyzer {
     SongsTableData? existing,
   ) =>
       songChangedBesidesGenres(candidate, existing) ||
-      _ratingDiffers(existing?.userRating, candidate.userRating) ||
+      ratingDiffers(existing?.userRating, candidate.userRating) ||
       _genresDiffer(existing?.genres, candidate.genres);
 
   /// Everything [songNeedsApply] checks except the genre tags and the rating.
@@ -265,7 +265,7 @@ class LibraryCatalogDiffAnalyzer {
 
   /// A missing server rating proves nothing (unrated songs carry none, and
   /// some servers never send one). 0 and no stored rating both mean unrated.
-  static bool _ratingDiffers(int? existing, int? candidate) =>
+  static bool ratingDiffers(int? existing, int? candidate) =>
       candidate != null && candidate != (existing ?? 0);
 
   /// Genre lists are equal when they hold the same names in any order, so a

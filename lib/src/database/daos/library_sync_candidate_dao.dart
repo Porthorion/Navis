@@ -685,7 +685,7 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
           (s.is_provisional = 0
             AND (s.album_id IS NOT NULL OR s.artist_id IS NOT NULL))
           OR (s.is_external = 0
-            AND s.catalog_availability = 'pendingRebuild')
+            AND s.catalog_availability IN ('pendingRebuild', 'confirmedMissing'))
           OR (s.is_provisional = 1
             AND s.album_id IN (SELECT value FROM json_each(?5)))
         )
