@@ -486,9 +486,11 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
   ///
   /// The UPSERT is the ownership decision: a fresh lease belonging to another
   /// engine is never overwritten, except that the foreground app preempts a
-  /// background worker; an expired lease can be recovered by exactly one
-  /// writer. Reusing the same token is an idempotent heartbeat, which makes
-  /// retries around a busy database safe.
+  /// background worker and takes over from an earlier foreground process,
+  /// which was killed: their `process:random` tokens differ in the first part.
+  /// An expired lease can be recovered by exactly one writer. Reusing the same
+  /// token is an idempotent heartbeat, which makes retries around a busy
+  /// database safe.
   Future<bool> acquireExecutionLease({
     required int serverId,
     required String ownerToken,
@@ -519,7 +521,15 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         WHERE library_sync_execution_lease.expires_at <= ?
            OR library_sync_execution_lease.owner_token = excluded.owner_token
            OR (library_sync_execution_lease.owner_kind = 'androidWorker'
-               AND excluded.owner_kind = 'foreground');
+               AND excluded.owner_kind = 'foreground')
+           OR (library_sync_execution_lease.owner_kind = 'foreground'
+               AND excluded.owner_kind = 'foreground'
+               AND instr(library_sync_execution_lease.owner_token, ':') > 0
+               AND instr(excluded.owner_token, ':') > 0
+               AND substr(library_sync_execution_lease.owner_token, 1,
+                     instr(library_sync_execution_lease.owner_token, ':'))
+                <> substr(excluded.owner_token, 1,
+                     instr(excluded.owner_token, ':')));
         ''',
         <Object?>[
           serverId,
@@ -533,7 +543,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
       );
       final lease = await getExecutionLease(serverId);
       final acquired = lease?.ownerToken == ownerToken;
-      // The previous owner (expired or a preempted worker) can no longer
+      // The previous owner (expired, killed or a preempted worker) can no longer
       // finish its running work or attempts: requeue them under the new
       // ownership, in this transaction. A clean release leaves no row.
       if (acquired && previous != null && previous.ownerToken != ownerToken) {

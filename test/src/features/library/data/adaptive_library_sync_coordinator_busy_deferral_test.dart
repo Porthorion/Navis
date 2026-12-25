@@ -304,6 +304,25 @@ void main() {
     expect((await workRow()).status, 'queued');
   }, skip: !sqliteAvailable);
 
+  test(
+    'a sync runs at once after the app was killed during one (#1593)',
+    () async {
+      await database.librarySyncDao.acquireExecutionLease(
+        serverId: 1,
+        ownerToken: 'killed-process:1',
+        ownerKind: 'foreground',
+        now: now,
+        ttl: const Duration(minutes: 10),
+      );
+      expect(
+        (await coordinator.requestSync(repair)).status,
+        LibrarySyncStatus.succeeded,
+      );
+      expect(await database.librarySyncDao.getExecutionLease(1), isNull);
+    },
+    skip: !sqliteAvailable,
+  );
+
   test('the requeue never resets another owner running work', () async {
     faults
       ..failNextUpdate('library_sync_work', arg: 'completed')

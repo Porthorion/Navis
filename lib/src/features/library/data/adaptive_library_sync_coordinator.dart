@@ -163,11 +163,16 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   ];
   final List<Duration> _leaseReleaseRetryDelays;
 
-  String _newLeaseToken() {
+  /// Names this app process in its lease tokens, so the next start can tell
+  /// that a lease was left behind by a killed one.
+  static final _process = _randomHex(8);
+
+  static String _randomHex(int bytes) {
     final random = Random.secure();
-    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
-    return hex.encode(bytes);
+    return hex.encode([for (var i = 0; i < bytes; i++) random.nextInt(256)]);
   }
+
+  String _newLeaseToken() => '$_process:${_randomHex(24)}';
 
   SyncNetworkPolicy get _syncPolicy {
     final reader = _readSyncNetworkPolicy;
