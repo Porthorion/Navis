@@ -339,7 +339,8 @@ refuse_running() { # WHAT-WAS-NOT-DONE
     if [[ ${exe} == "${real}/"* || ${exe} == "${real}".old.*/navis* || ${exe} == "${real}.backup/navis"* || ${exe} == "${SYSTEM_APP}"* ]]; then
       die "Navis is running. Quit it first; nothing was $1"
     fi
-  done < <(readlink /proc/[0-9]*/exe 2>/dev/null || true)
+  # Not one readlink for all: the one in newer Ubuntu stops at the first process it may not read.
+  done < <(find /proc -mindepth 2 -maxdepth 2 -name exe -printf '%l\n' 2>/dev/null || true)
 }
 has_library() { [[ -f $1/navis.sqlite.sqlite ]]; }
 is_bundle() { [[ -f $1/navis && -f $1/lib/libapp.so && -d $1/data ]]; }
