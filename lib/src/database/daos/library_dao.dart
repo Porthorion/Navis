@@ -364,7 +364,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
                     table.artistId.equals(artistId) &
                     (table.isProvisional.equals(false) |
                         table.isExternal.equals(true)) &
-                    _selectableForBulkUse,
+                    selectableForBulkUse,
               ))
               .get();
       final relatedAlbumIds = directSongs
@@ -405,7 +405,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
                     table.albumId.isIn(chunk) &
                     (table.isProvisional.equals(false) |
                         table.isExternal.equals(true)) &
-                    _selectableForBulkUse,
+                    selectableForBulkUse,
               ))
               .get(),
         );
@@ -452,7 +452,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
                   table.albumId.equals(albumId) &
                   (table.isProvisional.equals(false) |
                       table.isExternal.equals(true)) &
-                  _selectableForBulkUse,
+                  selectableForBulkUse,
             ))
             .get();
     songs.sort((a, b) {
@@ -2748,7 +2748,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// Watch all starred songs (no limit) for the full liked-tracks view.
   Stream<List<SongsTableData>> watchAllStarredSongs() {
     final query = select(songsTable)
-      ..where((t) => t.starred.isNotNull() & _selectableForBulkUse)
+      ..where((t) => t.starred.isNotNull() & selectableForBulkUse)
       ..orderBy([(t) => OrderingTerm.desc(t.starred)]);
     return query.watch();
   }
@@ -3132,7 +3132,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   Future<List<SongsTableData>> getAllStarredSongs() {
     final query = select(songsTable)
-      ..where((t) => t.starred.isNotNull() & _selectableForBulkUse)
+      ..where((t) => t.starred.isNotNull() & selectableForBulkUse)
       ..orderBy([(t) => OrderingTerm.desc(t.starred)]);
     return query.get();
   }
@@ -3162,7 +3162,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       ..where(
         (t) =>
             t.serverDeletedAt.isNull() &
-            (t.starred.isNotNull() & _selectableForBulkUse | likedAlbumSong) &
+            (t.starred.isNotNull() & selectableForBulkUse | likedAlbumSong) &
             notQueued,
       );
     return query.get();
@@ -3172,7 +3172,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// All, auto-download): anything the catalog still lists, plus absent rows
   /// that hold a complete local copy so offline favorites stay playable
   /// (plan E4/E5). Suspicion alone never hides content.
-  Expression<bool> get _selectableForBulkUse {
+  Expression<bool> get selectableForBulkUse {
     const hasCompleteLocalCopy = CustomExpression<bool>(
       'EXISTS (SELECT 1 FROM cached_tracks c '
       "WHERE c.song_id = songs.id AND c.download_status = 'complete')",
@@ -3764,20 +3764,34 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<void> _clearPreservationIds() =>
       customStatement('DELETE FROM $_preservationIdsTable;');
 
+  /// Drops the row of a song only a download kept, unless something the user
+  /// owns still hangs on it: what [clearLibraryData] keeps for the same
+  /// reason. Its deletion cascades to history and playlist entries, and a kept
+  /// row is what Unavailable Items lists and a returning copy inherits from.
   Future<void> deleteLocalOnlySong(String songId) async {
     final id = songId.trim();
     if (id.isEmpty) {
       return;
     }
-    // A device playlist holds the only copy of its entries: keep their songs,
-    // or the playlist_songs cascade would silently edit the playlist. So
-    // does the saved queue: a removed row would shift the current one.
+    final server = await (select(
+      attachedDatabase.serverConfigTable,
+    )..limit(1)).getSingleOrNull();
+    // The saved queue too: a removed row would shift the current one.
     await customUpdate(
       'DELETE FROM songs WHERE id = ? AND server_deleted_at IS NOT NULL '
       'AND id NOT IN (SELECT song_id FROM play_queue_items) '
       'AND id NOT IN (SELECT ps.song_id FROM playlist_songs ps '
-      'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1)',
-      variables: [Variable.withString(id)],
+      'JOIN playlists p ON p.id = ps.playlist_id WHERE p.is_local = 1) '
+      'AND id NOT IN (SELECT song_id FROM play_history) '
+      'AND id NOT IN (SELECT song_id FROM scrobble_queue) '
+      'AND id NOT IN (SELECT song_id FROM listenbrainz_feedback_queue) '
+      'AND id NOT IN (${_openReviewIdsSql('song')}) '
+      'AND id NOT IN (SELECT s.id FROM songs s '
+      'WHERE ${LibrarySyncDao.userChosenSongSql('s')})',
+      variables: [
+        Variable.withString(id),
+        Variable<String>(server?.username ?? ''),
+      ],
       updates: {songsTable, playlistSongsTable},
       updateKind: UpdateKind.delete,
     );

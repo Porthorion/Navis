@@ -244,6 +244,51 @@ void main() {
     ]);
   }, skip: !sqliteAvailable);
 
+  for (final (what, sql) in [
+    ('a like', "UPDATE songs SET starred = 1 WHERE id = 's'"),
+    ('a rating', "UPDATE songs SET user_rating = 4 WHERE id = 's'"),
+    (
+      'history',
+      "INSERT INTO play_history (song_id, played_at) VALUES ('s', 1)",
+    ),
+    (
+      'an entry in an own server playlist',
+      "INSERT INTO playlist_songs VALUES ('mine', 's', 0)",
+    ),
+    (
+      'an Unavailable Items entry',
+      'INSERT INTO library_recovery_review '
+          '(server_id, entity_type, old_id, reason, created_at, updated_at) '
+          "VALUES (1, 'song', 's', 'missing', 1, 1)",
+    ),
+  ]) {
+    test('cleanup of a lost song keeps the row that holds $what', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await database.customStatement(
+        'INSERT INTO server_config (id, name, url, username, api_version) '
+        "VALUES (1, 's', 'https://x', 'Alice', '1.16.1')",
+      );
+      await database.customStatement(
+        "INSERT INTO playlists (id, name, is_local, owner) VALUES "
+        "('mine', 'Mine', 0, 'alice')",
+      );
+      await database.customStatement(
+        "INSERT INTO songs (id, title, server_deleted_at) VALUES "
+        "('s', 'S', 1), ('bare', 'Bare', 1)",
+      );
+      await database.customStatement(sql);
+
+      await database.libraryDao.deleteLocalOnlySong('s');
+      await database.libraryDao.deleteLocalOnlySong('bare');
+
+      expect(
+        (await database.select(database.songsTable).get()).map((s) => s.id),
+        ['s'],
+      );
+    }, skip: !sqliteAvailable);
+  }
+
   test(
     'playback cleanup keeps songs that device playlists still hold',
     () async {
@@ -255,8 +300,9 @@ void main() {
         "('in-device', 'Device song', 1), ('server-only', 'Server song', 1)",
       );
       await database.customStatement(
-        "INSERT INTO playlists (id, name, is_local) VALUES "
-        "('local:list', 'Device list', 1), ('server:list', 'Server list', 0)",
+        "INSERT INTO playlists (id, name, is_local, owner) VALUES "
+        "('local:list', 'Device list', 1, NULL), "
+        "('server:list', 'Server list', 0, 'someone else')",
       );
       await database.customStatement(
         "INSERT INTO playlist_songs VALUES ('local:list', 'in-device', 0), "

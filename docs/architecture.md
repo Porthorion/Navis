@@ -9272,7 +9272,13 @@ starts the handler before the gated UI subscribes to connectivity. If the
 current song still has no source (offline without a cached copy, or no
 session), the restore is deferred (`queueRestoreOutcome: deferred_auth`, with
 the resolver's reason in `queueRestoreDeferredReason`) and the saved queue is
-kept. `DeferredQueueRestoreController`, kept alive by the app shell, calls
+kept. A saved song the server lost (`server_deleted_at`) and no download can
+play is not such a case: `_goneSongIds` leaves it out before anything is listed
+or loaded, whatever the queue's length, and the restore starts at the current
+song or the next one left (from its beginning). Listing at startup only asks
+which songs are downloaded; the load also opens those files. The next save
+writes the shorter queue. `watchRecentlyPlayedSongs`, the fallback when no queue
+is left, leaves such songs out too. `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The
 retry restores paused, runs as queue-lane edit work that never supersedes a

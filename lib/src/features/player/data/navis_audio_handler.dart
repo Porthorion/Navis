@@ -1785,6 +1785,7 @@ class NavisAudioHandler extends BaseAudioHandler
     final queueState = await _playQueueDao.getQueueState();
     final entries = await _playQueueDao.getQueueEntries();
     var queuedSongs = <SongsTableData>[for (final entry in entries) entry.song];
+    final gone = await _goneSongIds(queuedSongs, repair: prepareSources);
     // So is a queue that was already coming when this restore was asked for.
     if ((token?.isCancelled ?? false) ||
         !_isActiveLoadGeneration(owner) ||
@@ -1805,7 +1806,7 @@ class NavisAudioHandler extends BaseAudioHandler
         ? null
         : [for (final song in queuedSongs) song.id];
 
-    final startIndex = (queueState?.currentIndex ?? 0)
+    var startIndex = (queueState?.currentIndex ?? 0)
         .clamp(0, math.max(0, queuedSongs.length - 1))
         .toInt();
     _shuffleEnabled = queueState?.shuffleMode == schema.ShuffleMode.all;
@@ -1827,9 +1828,23 @@ class NavisAudioHandler extends BaseAudioHandler
         queuedSongs = shuffledAfter(queuedSongs, startIndex, _shuffleRandom);
       }
     }
-    final restorePosition = Duration(
+    var restorePosition = Duration(
       milliseconds: math.max(0, queueState?.positionMs ?? 0),
     );
+    // One song that can never play again must not cost the rest of the queue.
+    // With nothing left the load below reports it.
+    bool isLeft(SongsTableData song) => !gone.contains(song.id);
+    if (gone.isNotEmpty && queuedSongs.any(isLeft)) {
+      AppLogger.warning(
+        'Queue restore skips ${gone.length} songs that left the server.',
+      );
+      if (!isLeft(queuedSongs[startIndex])) restorePosition = Duration.zero;
+      // The current song, or the next one that is left. The next save writes
+      // the shorter list with its index ([_savedQueueIds] is the longer one).
+      startIndex = queuedSongs.take(startIndex).where(isLeft).length;
+      queuedSongs = queuedSongs.where(isLeft).toList(growable: false);
+      startIndex = math.min(startIndex, queuedSongs.length - 1);
+    }
     _restoredListen = (
       songId: queuedSongs[startIndex].id,
       position: restorePosition,
@@ -2001,6 +2016,36 @@ class NavisAudioHandler extends BaseAudioHandler
         }
       }),
     );
+  }
+
+  /// The ids of [songs] the server no longer has and no download can play.
+  /// [repair] also opens the downloads and drops the ones whose file is gone,
+  /// as playing them would; startup only lists, and must not judge files on a
+  /// drive that is not mounted yet.
+  Future<Set<String>> _goneSongIds(
+    List<SongsTableData> songs, {
+    required bool repair,
+  }) async {
+    final hidden = {
+      for (final song in songs)
+        if (song.serverDeletedAt != null) song.id: song,
+    };
+    if (hidden.isEmpty) return const {};
+    final downloaded = await _rollingCacheManager.getPermanentlyCachedSongIds();
+    final gone = <String>{};
+    for (final MapEntry(key: id, value: song) in hidden.entries) {
+      if (downloaded.contains(id)) {
+        if (!repair) continue;
+        try {
+          await _sourceResolver.resolveForSong(song);
+          continue;
+        } on PlaybackSourceUnavailableException {
+          // Its file is gone too.
+        }
+      }
+      gone.add(id);
+    }
+    return gone;
   }
 
   bool get _restoreLoadFailed =>
