@@ -338,9 +338,14 @@ Future<void> _applyCustomDownloadFolder(
     AppNoticeMessenger.of(context).clearSnackBars();
     showAppNotice(
       context,
-      message: error is FileSystemException
-          ? l10n.downloadsCustomFolderError(error.message)
-          : l10n.downloadsScanError,
+      message: switch (error) {
+        DownloadFolderUnavailableException(:final problem) =>
+          downloadFolderProblemMessage(l10n, problem),
+        FileSystemException(:final message) => l10n.downloadsCustomFolderError(
+          message,
+        ),
+        _ => l10n.downloadsScanError,
+      },
       level: AppNoticeLevel.error,
     );
   }

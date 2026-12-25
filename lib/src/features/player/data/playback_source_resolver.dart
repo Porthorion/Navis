@@ -322,12 +322,9 @@ class PlaybackSourceResolver {
     }
 
     if (cachePolicy == null) {
-      if (keptMissingDownload) {
-        throw const PlaybackSourceTemporarilyUnavailableException(
-          'Downloaded file cannot be reached right now.',
-        );
-      }
-      if (!await _pathsUnverified()) {
+      // Kept or not, the queue skips the song: a source that is only
+      // temporarily unavailable would hold back every song after it.
+      if (!keptMissingDownload && !await _pathsUnverified()) {
         await _cacheDao.removeCachedTrack(song.id);
         await _libraryDao?.deleteLocalOnlySong(song.id);
       }

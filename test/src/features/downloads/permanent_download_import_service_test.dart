@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/downloads/data/download_path_identity.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
 
 import '../../../helpers/test_database.dart';
@@ -423,6 +424,33 @@ void main() {
               .map((row) => row['relative_path']),
           <String>['Jack Harlow/Hello Miss Johnson.flac'],
         );
+      },
+    );
+
+    test(
+      'lists only downloads that are there, and creates no folder',
+      () async {
+        await File('${root.path}/there.mp3').writeAsBytes([1]);
+        final tracks = [
+          for (final name in ['there', 'gone'])
+            CachedTracksTableData(
+              songId: name,
+              filePath: '${root.path}/$name.mp3',
+              storageKind: 'filesystem',
+              fileSize: 1,
+              format: 'mp3',
+              cacheType: CacheType.permanent,
+              downloadStatus: DownloadStatus.complete,
+              lastAccessedAt: DateTime(2026),
+            ),
+        ];
+        final folder = DownloadRootIdentity.of(root.path);
+        await service('a').indexDownloads(folder, tracks);
+        expect(service('a').indexedKeys(folder), {'there.mp3'});
+
+        final away = DownloadRootIdentity.of('${root.path}/away');
+        await service('a').indexDownloads(away, tracks);
+        expect(Directory(away.canonicalRoot).existsSync(), isFalse);
       },
     );
 

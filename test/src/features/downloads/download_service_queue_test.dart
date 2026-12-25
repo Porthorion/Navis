@@ -21,7 +21,9 @@ import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../../../helpers/test_database.dart';
 
@@ -2823,6 +2825,15 @@ void main() {
     Future<int> rows() async =>
         (await database.cacheDao.getPermanentEntries()).length;
 
+    Directory appRoot() =>
+        Directory(p.join(supportDir.path, 'audio', 'permanent'));
+
+    const indexTable =
+        'CREATE TABLE download_records (relative_path TEXT PRIMARY KEY, '
+        'song_id TEXT NOT NULL, profile_fingerprint TEXT NOT NULL, '
+        'file_size INTEGER NOT NULL, format TEXT NOT NULL, '
+        'updated_at INTEGER NOT NULL)';
+
     DownloadService serviceFor(Directory Function() active) => buildService(
       customEnabled: () => true,
       customPath: () => active().path,
@@ -2911,26 +2922,520 @@ void main() {
       }
     });
 
-    test('choosing an emptied folder again accepts it as it is', () async {
-      final drive = await folder('wiped');
+    test('neither a rescan nor choosing the empty mount point again gives up '
+        'its downloads', () async {
+      final drive = await folder('nas');
       await downloadThree(drive);
-      await drive.delete(recursive: true);
+      await drive.rename('${drive.path}_away');
       await drive.create();
       final service = serviceFor(() => drive);
       await service.start();
-      expect(service.folderProblem, DownloadFolderProblem.missing);
+      final missing = throwsA(
+        isA<DownloadFolderUnavailableException>().having(
+          (error) => error.problem,
+          'problem',
+          DownloadFolderProblem.missing,
+        ),
+      );
 
-      await service.configureCustomDownloadFolder(
-        enabled: true,
-        path: drive.path,
+      await expectLater(
+        service.previewCustomDownloadFolder(drive.path),
+        missing,
+      );
+      await expectLater(
+        service.configureCustomDownloadFolder(enabled: true, path: drive.path),
+        missing,
       );
       await service.processQueuedDownloads();
 
-      expect(service.folderProblem, isNull);
-      expect(server.requests, hasLength(3));
+      expect(drive.listSync(), isEmpty);
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      expect(server.requests, isEmpty);
       expect(await rows(), 3);
     });
-  });
+
+    test('an index left on the mount point proves nothing', () async {
+      final drive = await folder('nas');
+      await downloadThree(drive);
+      await drive.rename('${drive.path}_away');
+      await drive.create();
+      // What a rescan by an older version left behind.
+      sqlite3.open(p.join(drive.path, permanentDownloadManifestFileName))
+        ..execute(indexTable)
+        ..close();
+
+      final service = serviceFor(() => drive);
+      await service.start();
+      await service.processQueuedDownloads();
+
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      expect(server.requests, isEmpty);
+      expect(await rows(), 3);
+    });
+
+    test('a file its folder index does not list is not forgotten', () async {
+      final drive = await folder('nas');
+      await downloadThree(drive);
+      final kept = (await database.cacheDao.getPermanentEntries()).first;
+      await drive.rename('${drive.path}_away');
+      // An older version downloaded one song again onto the mount point.
+      final stray = await File(kept.filePath).create(recursive: true);
+      await stray.writeAsBytes([1, 2, 3, 4]);
+      sqlite3.open(p.join(drive.path, permanentDownloadManifestFileName))
+        ..execute(indexTable)
+        ..execute('INSERT INTO download_records VALUES (?, ?, ?, 4, ?, 0)', [
+          p.relative(stray.path, from: drive.path),
+          kept.songId,
+          '',
+          'mp3',
+        ])
+        ..close();
+
+      final service = serviceFor(() => drive);
+      await service.start();
+      await service.processQueuedDownloads();
+
+      expect(server.requests, isEmpty);
+      expect(await rows(), 3);
+    });
+
+    for (final leavesMountPoint in [false, true]) {
+      test('a drive that goes away during the startup scan loses nothing: '
+          'mount point stays=$leavesMountPoint', () async {
+        final drive = await folder('usb');
+        await downloadThree(drive);
+        var checks = 0;
+        final service = buildService(
+          customEnabled: () => true,
+          customPath: () => drive.path,
+          validateCustomRoot: (_) async {
+            if (++checks != 2) return;
+            // Right after the check before the scan has passed.
+            await drive.rename('${drive.path}_away');
+            if (leavesMountPoint) await drive.create();
+          },
+        );
+        await service.start();
+        await service.processQueuedDownloads();
+
+        expect(service.folderProblem, DownloadFolderProblem.missing);
+        expect(server.requests, isEmpty);
+        expect(await rows(), 3);
+
+        if (leavesMountPoint) await drive.delete();
+        await Directory('${drive.path}_away').rename(drive.path);
+        await service.processQueuedDownloads();
+        expect(service.folderProblem, isNull);
+        expect(server.requests, isEmpty);
+        expect(await rows(), 3);
+      });
+    }
+
+    test('a drive that is back before the scan ends loses nothing', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      var checks = 0;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => drive.path,
+        validateCustomRoot: (_) async {
+          checks++;
+          if (checks == 2) {
+            await drive.rename('${drive.path}_away');
+            await drive.create();
+          } else if (checks == 3) {
+            await drive.delete();
+            await Directory('${drive.path}_away').rename(drive.path);
+          }
+        },
+      );
+      await service.start();
+      await service.processQueuedDownloads();
+
+      expect(checks, greaterThan(3));
+      expect(service.folderProblem, isNull);
+      expect(server.requests, isEmpty);
+      expect(await rows(), 3);
+    });
+
+    test('a finished download is not fetched again when its drive goes away '
+        'before it is recorded', () async {
+      final drive = await folder('usb');
+      await addSongs(1);
+      final id = await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-0'),
+          status: DownloadStatus.downloading,
+          addedAt: DateTime(2026),
+        ),
+      );
+      final finished = await File(p.join(drive.path, 'Artist', 'Song 0.mp3'))
+          .create(recursive: true);
+      await finished.writeAsBytes([1, 2, 3, 4]);
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        jsonEncode({
+          'phase': 'published',
+          'publicationLocator': finished.path,
+          'path': finished.path,
+          'size': 4,
+          'sha256': sha256.convert([1, 2, 3, 4]).toString(),
+          'format': 'mp3',
+        }),
+      );
+      server.releaseAll();
+      var checks = 0;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => drive.path,
+        validateCustomRoot: (_) async {
+          if (++checks == 2) await drive.rename('${drive.path}_away');
+        },
+      );
+      await service.start();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+
+      await Directory('${drive.path}_away').rename(drive.path);
+      await service.processQueuedDownloads();
+
+      expect(server.requests, isEmpty);
+      expect(await rows(), 1);
+      expect(await queue(), isEmpty);
+    });
+
+    test('files the index never listed are noticed once deleted', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      sqlite3.open(p.join(drive.path, permanentDownloadManifestFileName))
+        ..execute('DELETE FROM download_records')
+        ..close();
+      final first = serviceFor(() => drive);
+      await first.start();
+      await first.stop();
+
+      final gone = (await database.cacheDao.getPermanentEntries()).first;
+      await File(gone.filePath).delete();
+      final service = serviceFor(() => drive);
+      await service.start();
+      await service.processQueuedDownloads();
+
+      expect(server.requests, hasLength(1));
+      expect(File(gone.filePath).existsSync(), isTrue);
+    });
+
+    test('a song kept from the player cache is noticed once deleted', () async {
+      final drive = await folder('usb');
+      await addSongs(1);
+      final cached = await File(p.join(supportDir.path, 'song-0.mp3'))
+          .writeAsBytes([1, 2, 3, 4]);
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-0',
+          filePath: cached.path,
+          fileSize: 4,
+          format: 'mp3',
+          bitRate: const Value(1411),
+          cacheType: CacheType.rolling,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      final first = serviceFor(() => drive);
+      await first.start();
+      expect(await first.promoteToPermanent('song-0'), isTrue);
+      await first.stop();
+      final track = (await database.cacheDao.getCachedTrack('song-0'))!;
+      await File(track.filePath).delete();
+
+      server.releaseAll();
+      final service = serviceFor(() => drive);
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(server.requests, hasLength(1));
+    });
+
+    test('a deleted file of a song the server no longer has goes with its '
+        'song', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      await (database.update(database.songsTable)
+            ..where((song) => song.id.equals('song-0')))
+          .write(SongsTableCompanion(serverDeletedAt: Value(DateTime(2026))));
+      final track = (await database.cacheDao.getCachedTrack('song-0'))!;
+      await File(track.filePath).delete();
+
+      await serviceFor(() => drive).start();
+
+      expect(await database.libraryDao.getSongById('song-0'), isNull);
+      expect(await rows(), 2);
+    });
+
+    test(
+      'files of an earlier folder stay there when another is chosen',
+      () async {
+        final first = await folder('first');
+        await downloadThree(first);
+        final third = await folder('third');
+        final second = await folder('second');
+        final service = serviceFor(() => second);
+        await service.start();
+
+        await service.configureCustomDownloadFolder(
+          enabled: true,
+          path: third.path,
+        );
+
+        final entries = await database.cacheDao.getPermanentEntries();
+        expect(entries, hasLength(3));
+        for (final entry in entries) {
+          expect(p.isWithin(first.path, entry.filePath), isTrue);
+          expect(File(entry.filePath).existsSync(), isTrue);
+        }
+      },
+    );
+
+    test('Download fetches a song again when its old folder is gone, and an '
+        'automatic download does not', () async {
+      final first = await folder('first');
+      await downloadThree(first);
+      await first.delete(recursive: true);
+      final second = await folder('second');
+      final service = serviceFor(() => second);
+      await service.start();
+
+      expect(await service.enqueueSongs(['song-0'], skipDownloaded: true), 0);
+      expect(await service.enqueueSongs(['song-0']), 1);
+      await service.enqueueSong('song-1');
+      await service.processQueuedDownloads();
+
+      expect(server.requests, hasLength(2));
+      for (final id in ['song-0', 'song-1']) {
+        final track = await database.cacheDao.getCachedTrack(id);
+        expect(p.isWithin(second.path, track!.filePath), isTrue);
+      }
+    });
+
+    test('Download queues nothing while the folder is away', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      await drive.rename('${drive.path}_away');
+      final service = serviceFor(() => drive);
+      await service.start();
+
+      expect(await service.enqueueSongs(['song-0']), 0);
+      await service.enqueueSong('song-1');
+      expect(await queue(), isEmpty);
+    });
+
+    for (final leavesMountPoint in [true, false])
+      test(
+        'removing downloads keeps those that are away, and drops those of a '
+        'folder no longer in use: mount point stays=$leavesMountPoint',
+        () async {
+          final drive = await folder('usb');
+          await downloadThree(drive);
+          final app = await File(p.join(appRoot().path, 'app.mp3'))
+              .create(recursive: true);
+          await database.cacheDao.upsertCachedTrack(
+            CachedTracksTableCompanion.insert(
+              songId: 'song-app',
+              filePath: app.path,
+              fileSize: 1,
+              format: 'mp3',
+              cacheType: CacheType.permanent,
+              downloadStatus: DownloadStatus.complete,
+              lastAccessedAt: DateTime(2026),
+            ),
+          );
+          await drive.rename('${drive.path}_away');
+          if (leavesMountPoint) await drive.create();
+          final service = serviceFor(() => drive);
+          await service.start();
+
+          await expectLater(
+            service.removeDownloadedTracks(['song-0', 'song-app', 'song-1']),
+            throwsA(isA<DownloadFolderUnavailableException>()),
+          );
+          expect(app.existsSync(), isFalse);
+          expect(await rows(), 3);
+
+          final other = await folder('other');
+          await serviceFor(() => other)
+              .removeDownloadedTracks(['song-0', 'song-1', 'song-2']);
+          expect(await rows(), 0);
+        },
+      );
+
+    for (final inFolder in [true, false]) {
+      test('a queued download of a song whose file is not there keeps the '
+          'record only in a user folder: $inFolder', () async {
+        final drive = await folder('usb');
+        final other = await folder('other');
+        await addSongs(1);
+        final path = p.join(inFolder ? other.path : appRoot().path, 'gone.mp3');
+        final service = serviceFor(() => drive);
+        await service.start();
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-0',
+            filePath: path,
+            fileSize: 1,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
+        );
+        server.failStatus = 404;
+        server.releaseAll();
+        await service.enqueueSong('song-0');
+        await service.processQueuedDownloads();
+        expect(await rows(), inFolder ? 1 : 0);
+      });
+    }
+  }, skip: !sqliteAvailable);
+
+  group('an Android download folder', () {
+    const card = 'content://fixture/tree/1234-5678%3A';
+    const other = 'content://fixture/tree/primary%3AMusic';
+    late Set<String> documents;
+    late Set<String> away;
+    // Runs before each native call.
+    void Function(String method)? onCall;
+
+    String document(String tree, int i) => '$tree/document/song-$i';
+
+    setUp(() async {
+      documents = {for (var i = 0; i < 3; i++) document(card, i)};
+      away = {};
+      onCall = null;
+      bool there(String uri) => !away.any((tree) => uri.startsWith(tree));
+      Future<Object?> native(MethodCall call) async {
+        onCall?.call(call.method);
+        final arguments = call.arguments as Map?;
+        if (arguments?['treeUri'] case final String tree when !there(tree)) {
+          throw PlatformException(code: 'SAF_STORAGE_ERROR');
+        }
+        return switch (call.method) {
+          'validateWritableTree' => {
+            'uri': arguments!['treeUri'],
+            'canRead': true,
+            'canWrite': true,
+            'canReplace': true,
+          },
+          'exists' =>
+            there(arguments!['uri'] as String) &&
+                documents.contains(arguments['uri']),
+          'delete' => documents.remove(arguments!['uri']),
+          'isDescendant' => false,
+          _ => null,
+        };
+      }
+
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final name in ['storage', 'playback']) {
+        final channel = MethodChannel('com.navis.app/permanent_download_$name');
+        messenger.setMockMethodCallHandler(channel, native);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      online = false;
+      await addSongs(3);
+      for (var i = 0; i < 3; i++) {
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-$i',
+            filePath: document(card, i),
+            storageKind: const Value('androidSaf'),
+            fileSize: 4,
+            format: 'mp3',
+            bitRate: const Value(1411),
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
+        );
+      }
+    });
+
+    DownloadService serviceFor(String tree) => buildService(
+      isAndroid: true,
+      customEnabled: () => true,
+      customPath: () => tree,
+    );
+    Future<int> rows() async =>
+        (await database.cacheDao.getPermanentEntries()).length;
+
+    test('notices a really deleted file, also on a whole card', () async {
+      documents.remove(document(card, 1));
+      await serviceFor(card).start();
+      expect((await queue()).single.songId, 'song-1');
+      expect(await rows(), 2);
+    });
+
+    test('forgets nothing when the card is pulled during the scan', () async {
+      onCall = (method) {
+        if (method == 'exists') away = {card};
+      };
+      final service = serviceFor(card);
+      await service.start();
+      expect(service.folderProblem, isNotNull);
+      expect(await queue(), isEmpty);
+      expect(await rows(), 3);
+    });
+
+    test(
+      'forgets nothing when the card is back before the scan ends',
+      () async {
+        var dropped = false;
+        onCall = (method) {
+          if (method == 'exists' && !dropped) {
+            dropped = true;
+            away = {card};
+          } else if (method == 'validateWritableTree') {
+            away = {};
+          }
+        };
+        await serviceFor(card).start();
+        expect(dropped, isTrue);
+        expect(await queue(), isEmpty);
+        expect(await rows(), 3);
+      },
+    );
+
+    test('starts when Android cannot tell where a document belongs', () async {
+      onCall = (method) {
+        if (method == 'isDescendant') {
+          throw PlatformException(code: 'SAF_STORAGE_ERROR');
+        }
+      };
+      final service = serviceFor(other);
+      await service.start();
+      expect(await rows(), 3);
+      expect(await queue(), isEmpty);
+    });
+
+    for (final cardAway in [true, false]) {
+      test('choosing another folder forgets only files that are there: '
+          'card away=$cardAway', () async {
+        if (cardAway) away = {card};
+        final service = serviceFor(card);
+        await service.start();
+        await service.configureCustomDownloadFolder(enabled: true, path: other);
+        expect(await rows(), cardAway ? 3 : 0);
+        expect(documents, hasLength(3));
+      });
+    }
+
+    test('a document that is already gone can be removed', () async {
+      final service = serviceFor(card);
+      await service.start();
+      documents.remove(document(card, 1));
+      await service.removeDownloadedTracks(['song-0', 'song-1', 'song-2']);
+      expect(await rows(), 0);
+      expect(documents, isEmpty);
+    });
+  }, skip: !sqliteAvailable);
 
   test('an automatic download never replaces a downloaded song', () async {
     server.releaseAll();
@@ -3033,6 +3538,54 @@ void main() {
       await service.cancelQueueItem((await queue()).single.id);
       expect((await cached()).filePath, old.filePath);
     });
+
+    test('an answer far too small for the song does not replace it', () async {
+      final service = await downloaded();
+      final old = await cached();
+      await database
+          .update(database.songsTable)
+          .write(const SongsTableCompanion(duration: Value(200)));
+      await service.changeDownloadQuality('song-0', from: original, to: low);
+      await service.processQueuedDownloads();
+
+      expect(server.requests, isNotEmpty);
+      expect((await cached()).filePath, old.filePath);
+      expect(File(old.filePath).existsSync(), isTrue);
+      expect(await queue(), hasLength(1));
+
+      // A tenth of 200 s at 128 kbit/s is 320 kB.
+      server.bytes = List.filled(400000, 1);
+      await service.cancelQueueItem((await queue()).single.id);
+      await service.changeDownloadQuality('song-0', from: original, to: low);
+      await service.processQueuedDownloads();
+      expect((await cached()).bitRate, 128);
+    });
+
+    for (final linked in [false, if (!Platform.isWindows) true])
+      test('a new file that takes the old name is not deleted: '
+          'recorded through a link=$linked', () async {
+        final service = await downloaded();
+        final old = await cached();
+        await File(old.filePath).delete();
+        if (linked) {
+          final audio = p.join(supportDir.path, 'audio');
+          final link = await Link(p.join(supportDir.path, 'link'))
+              .create(audio);
+          await database
+              .update(database.cachedTracksTable)
+              .write(
+                CachedTracksTableCompanion(
+                  filePath: Value(old.filePath.replaceFirst(audio, link.path)),
+                ),
+              );
+        }
+        await service.changeDownloadQuality('song-0', from: original, to: low);
+        await service.processQueuedDownloads();
+
+        expect((await cached()).filePath, old.filePath);
+        expect((await cached()).bitRate, 128);
+        expect(File(old.filePath).existsSync(), isTrue);
+      });
 
     test('picking the stored quality again drops a waiting change', () async {
       final service = await downloaded();
@@ -3156,6 +3709,15 @@ void main() {
         expect(documents, contains(replaced));
         expect(documents, isNot(contains(old)));
         expect(await queue(), isEmpty);
+
+        // Deleted by hand: the next one gets the first name, twice.
+        for (final (from, to) in [(low, original), (original, low)]) {
+          documents.clear();
+          await service.changeDownloadQuality('song-0', from: from, to: to);
+          await service.processQueuedDownloads();
+          expect((await cached()).filePath, old);
+          expect(documents, contains(old));
+        }
       },
     );
   }, skip: !sqliteAvailable);

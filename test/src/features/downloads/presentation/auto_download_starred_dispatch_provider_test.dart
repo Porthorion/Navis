@@ -123,6 +123,25 @@ void main() {
     skip: sqliteAvailable ? null : 'sqlite3 not available',
   );
 
+  test(
+    'songs of liked albums that are downloaded are left alone too',
+    () async {
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'album',
+          name: 'Album',
+          starred: Value(DateTime(2026)),
+        ),
+      ]);
+      when(() => service.enqueueAlbum('album', skipDownloaded: true))
+          .thenAnswer((_) async => 0);
+      await dispatch();
+      verify(() => service.enqueueAlbum('album', skipDownloaded: true))
+          .called(1);
+    },
+    skip: sqliteAvailable ? null : 'sqlite3 not available',
+  );
+
   test('a large liked library queues in one batch, never per song', () async {
     await database.libraryDao.upsertSongs(<SongsTableCompanion>[
       for (var i = 0; i < 500; i++)

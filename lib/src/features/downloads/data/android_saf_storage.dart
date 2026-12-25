@@ -183,17 +183,31 @@ class AndroidSafStorage {
     }
   }
 
-  /// Whether [documentUri] belongs to [treeUri]. Tree and document URI text
-  /// is not reliably prefix-related, so Android resolves this natively.
+  /// Whether [documentUri] belongs to [treeUri]. A document URI names the tree
+  /// it was opened through; only one opened through another tree needs Android,
+  /// which compares the document ids.
   Future<bool> isDescendant({
     required String treeUri,
     required String documentUri,
-  }) async =>
-      await _channel.invokeMethod<bool>('isDescendant', <String, Object?>{
-        'treeUri': treeUri,
-        'documentUri': documentUri,
-      }) ??
-      false;
+  }) async {
+    final tree = Uri.parse(treeUri);
+    final document = Uri.parse(documentUri);
+    if (tree.authority == document.authority &&
+        tree.pathSegments.length > 1 &&
+        document.pathSegments.length > 1 &&
+        document.pathSegments.first == 'tree' &&
+        tree.pathSegments[1] == document.pathSegments[1]) {
+      return true;
+    }
+    return await _invoke<bool?>(
+          () => _channel.invokeMethod<bool>('isDescendant', <String, Object?>{
+            'treeUri': treeUri,
+            'documentUri': documentUri,
+          }),
+          'Could not check the selected document.',
+        ) ??
+        false;
+  }
 
   /// Returns the profile-sidecar-only deterministic tree used by Android
   /// diagnostics. Stable/debug builds reject this call natively.

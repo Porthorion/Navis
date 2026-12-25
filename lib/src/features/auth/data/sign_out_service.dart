@@ -1,13 +1,12 @@
-import 'dart:io';
 import 'dart:async';
 
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
-import 'package:path/path.dart' as p;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/downloads/presentation/auto_download_starred_dispatch_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
@@ -58,6 +57,7 @@ final sessionTransitionProvider =
 final serverDataResetServiceProvider = Provider<ServerDataResetService>((ref) {
   return ServerDataResetService(
     database: ref.watch(navisDatabaseProvider),
+    cacheManager: ref.watch(rollingCacheManagerProvider),
     // Download artwork is Navis-owned and belongs to the server's downloads.
     clearCoverArt: () async {
       await ref.read(clearCoverArtCachesProvider)();
@@ -396,9 +396,15 @@ class SessionLifecycleService implements SignOutService {
 }
 
 class ServerDataResetService {
-  new({required this._database, this._clearCoverArt});
+  new({
+    required this._database,
+    this._clearCoverArt,
+    RollingCacheManager? cacheManager,
+  }) : _cacheManager =
+           cacheManager ?? RollingCacheManager(cacheDao: _database.cacheDao);
 
   final NavisDatabase _database;
+  final RollingCacheManager _cacheManager;
   final Future<void> Function()? _clearCoverArt;
 
   /// [fenceSync] also fences every sync run as the first statement of the
@@ -407,7 +413,6 @@ class ServerDataResetService {
   /// a diagnostics reset must not block sync.
   Future<void> reset({bool fenceSync = false}) async {
     final cachedTracks = await _database.cacheDao.getCachedTracks();
-    final userFolder = await _userOwnedDownloadFolder();
     await _database.transaction(() async {
       if (fenceSync) {
         await _database.librarySyncDao.fenceAllExecutionLeasesForSignOut(
@@ -448,11 +453,9 @@ class ServerDataResetService {
     });
     var kept = 0;
     for (final track in cachedTracks) {
-      // A custom download folder and a chosen Android folder are the
-      // user's: their files stay, as they would without Navis.
-      if (track.storageKind == 'androidSaf' ||
-          track.filePath.startsWith('content://') ||
-          (userFolder != null && userFolder.contains(track.filePath))) {
+      // A download outside app storage is in a folder of the user's, the
+      // current one or an earlier one: it stays, as it would without Navis.
+      if (!await _cacheManager.mayForget(track)) {
         kept++;
         continue;
       }
@@ -472,37 +475,5 @@ class ServerDataResetService {
     } on Object catch (error) {
       AppLogger.warning('Server cover-art reset failed: ${error.runtimeType}.');
     }
-  }
-
-  Future<_UserFolder?> _userOwnedDownloadFolder() async {
-    // iOS has no custom folder; an old persisted choice is ignored there.
-    if (Platform.isIOS) return null;
-    final settings = await _database.appSettingsDao.getSettings();
-    final path = settings?.customDownloadFolderPath?.trim();
-    if (settings?.customDownloadFolderEnabled != true ||
-        path == null ||
-        path.isEmpty ||
-        path.startsWith('content://')) {
-      return null;
-    }
-    String? resolved;
-    try {
-      resolved = await Directory(path).resolveSymbolicLinks();
-    } on FileSystemException {
-      resolved = null;
-    }
-    return _UserFolder(<String>{p.normalize(path), ?resolved});
-  }
-}
-
-/// A user-chosen download folder, as configured and link-resolved.
-class _UserFolder {
-  const new(this._roots);
-
-  final Set<String> _roots;
-
-  bool contains(String filePath) {
-    final normalized = p.normalize(filePath);
-    return _roots.any((root) => p.isWithin(root, normalized));
   }
 }

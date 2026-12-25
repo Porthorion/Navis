@@ -9511,10 +9511,21 @@ the cache prune, the playback source resolver, the queue's cache check and
 server removal keep records that point into a user folder or an Android tree
 (`mayForgetMissingDownload`). `DownloadService` judges those at startup, after
 the folder check, and only for the active folder; records of another folder are
-left alone, and startup normalization never moves their files. A custom
-filesystem root without the folder index and with none of its recorded downloads
-is an unmounted mount point, held as `missing`; choosing that folder again
-writes the index and so accepts it as emptied.
+left alone, and neither startup normalization nor another folder choice moves
+their files. The scan first collects what is missing, then looks at those files
+once more between two further folder checks, so a drive that drops out during it,
+even for a moment, loses nothing. In a filesystem folder a
+missing file also has to be listed in the folder index (`.navis-downloads.sqlite`):
+the mount point of an absent drive can hold an index and files of its own.
+Downloads found but not listed are added to the index in the same scan. A custom
+root that is empty apart from hidden files, while its index lists none of the
+downloads recorded in it, is an unmounted mount point. It is held as `missing`,
+and rescanning or choosing it is refused; a folder that was really emptied, index
+included, looks the same, and the ways out are app storage or another folder.
+Leaving a folder forgets only downloads whose files are there. A download the
+user asks for replaces a record whose file is gone; an automatic one does not.
+Removing downloads drops such a record too, except while the active folder is
+away. A sign-out wipe deletes files only in app storage.
 
 **Permanent artwork store.** `PermanentArtworkStore` keeps one 768 px copy of
 each downloaded song's cover in `<app support>/artwork/permanent/<key>.<ext>`

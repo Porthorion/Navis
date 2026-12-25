@@ -172,205 +172,184 @@ class PermanentDownloadImportService {
     final identity = await DownloadRootIdentity.resolve(root.path);
     final canonicalRoot = identity.canonicalRoot;
     final profileFingerprint = _profileFingerprint();
-    final manifestFile = File(
-      p.join(canonicalRoot, permanentDownloadManifestFileName),
-    );
-    Database? manifest;
-    var manifestRecords = const <String, _ManifestRecord>{};
-    if (manifestFile.existsSync()) {
+    final manifestRecords = _readIndex(identity);
+    final songIndex = await _openMatchIndex();
+    final registered = await _cacheDao.getPermanentEntries();
+    // Stored paths use the folder as configured; the scan walks the
+    // resolved folder. Keys match them whichever spelling each uses.
+    final registeredSongsByKey = <String, String>{
+      for (final track in registered)
+        if (identity.keyFor(track.filePath) case final key?)
+          identity.lookupKey(key): track.songId,
+    };
+    final registeredSongIds = registered.map((track) => track.songId).toSet();
+    final items = <PermanentDownloadImportItem>[];
+
+    await for (final found in _walkFolder(canonicalRoot)) {
+      if (_isIgnoredFile(found.path)) continue;
+      final entity = File(found.path);
+      final FileStat stat;
       try {
-        manifest = sqlite3.open(manifestFile.path);
-        manifestRecords = <String, _ManifestRecord>{
-          for (final record in _readManifestRecords(manifest).values)
-            identity.lookupKey(record.relativePath): record,
-        };
-      } on Object catch (error) {
-        // A damaged sidecar only loses its shortcut: embedded tags and names
-        // still identify files.
-        AppLogger.warning('Download folder manifest is unreadable: $error');
-      }
-    }
-    try {
-      final songIndex = await _openMatchIndex();
-      final registered = await _cacheDao.getPermanentEntries();
-      // Stored paths use the folder as configured; the scan walks the
-      // resolved folder. Keys match them whichever spelling each uses.
-      final registeredSongsByKey = <String, String>{
-        for (final track in registered)
-          if (identity.keyFor(track.filePath) case final key?)
-            identity.lookupKey(key): track.songId,
-      };
-      final registeredSongIds = registered.map((track) => track.songId).toSet();
-      final items = <PermanentDownloadImportItem>[];
-
-      await for (final found in _walkFolder(canonicalRoot)) {
-        if (_isIgnoredFile(found.path)) continue;
-        final entity = File(found.path);
-        final FileStat stat;
-        try {
-          if (!found.readable) {
-            throw FileSystemException('Folder is not readable', found.path);
-          }
-          stat = await entity.stat();
-        } on FileSystemException {
-          items.add(
-            PermanentDownloadImportItem(
-              relativePath:
-                  identity.keyFor(found.path) ??
-                  p.relative(found.path, from: canonicalRoot),
-              fileSize: 0,
-              format: p.extension(found.path).replaceFirst('.', ''),
-              disposition: PermanentDownloadImportDisposition.inaccessible,
-            ),
-          );
-          continue;
+        if (!found.readable) {
+          throw FileSystemException('Folder is not readable', found.path);
         }
-        final normalizedPath = p.normalize(entity.path);
-        final relativePath = identity.keyFor(normalizedPath);
-        if (relativePath == null) continue;
-        final lookupKey = identity.lookupKey(relativePath);
-        final format = p
-            .extension(normalizedPath)
-            .replaceFirst('.', '')
-            .toLowerCase();
-        if (format.isEmpty) continue;
-        if (registeredSongsByKey.containsKey(lookupKey)) {
-          items.add(
-            PermanentDownloadImportItem(
-              relativePath: relativePath,
-              fileSize: stat.size,
-              format: format,
-              disposition: PermanentDownloadImportDisposition.alreadyRegistered,
-              songId: registeredSongsByKey[lookupKey],
-              matchOrigin: PermanentDownloadMatchOrigin.alreadyRegistered,
-            ),
-          );
-          continue;
-        }
-
-        final manifestRecord = manifestRecords[lookupKey];
-        if (manifestRecord != null) {
-          if (!trustOwnFolder &&
-              manifestRecord.profileFingerprint != profileFingerprint) {
-            items.add(
-              PermanentDownloadImportItem(
-                relativePath: relativePath,
-                fileSize: stat.size,
-                format: format,
-                disposition: PermanentDownloadImportDisposition.profileMismatch,
-              ),
-            );
-            continue;
-          }
-          if (manifestRecord.fileSize == stat.size &&
-              await songIndex.containsId(manifestRecord.songId)) {
-            items.add(
-              PermanentDownloadImportItem(
-                relativePath: relativePath,
-                fileSize: stat.size,
-                format: format,
-                disposition: registeredSongIds.contains(manifestRecord.songId)
-                    ? PermanentDownloadImportDisposition.alreadyRegistered
-                    : PermanentDownloadImportDisposition.recognized,
-                songId: manifestRecord.songId,
-                matchOrigin: PermanentDownloadMatchOrigin.manifest,
-              ),
-            );
-            continue;
-          }
-        }
-
-        final Map<String, String> tags;
-        try {
-          tags = await _mediaIdentity.read(entity);
-        } on FileSystemException {
-          // Locked or vanished while scanning (antivirus, a sync client).
-          items.add(
-            PermanentDownloadImportItem(
-              relativePath: relativePath,
-              fileSize: stat.size,
-              format: format,
-              disposition: PermanentDownloadImportDisposition.inaccessible,
-            ),
-          );
-          continue;
-        }
-        final taggedSongId = tags[PermanentDownloadMediaIdentity.songIdKey];
-        final taggedProfile =
-            tags[PermanentDownloadMediaIdentity.profileFingerprintKey];
-        if (taggedSongId != null && taggedSongId.isNotEmpty) {
-          if (!trustOwnFolder &&
-              taggedProfile != null &&
-              taggedProfile != profileFingerprint) {
-            items.add(
-              PermanentDownloadImportItem(
-                relativePath: relativePath,
-                fileSize: stat.size,
-                format: format,
-                disposition: PermanentDownloadImportDisposition.profileMismatch,
-              ),
-            );
-            continue;
-          }
-          if (await songIndex.containsId(taggedSongId)) {
-            items.add(
-              PermanentDownloadImportItem(
-                relativePath: relativePath,
-                fileSize: stat.size,
-                format: format,
-                disposition: registeredSongIds.contains(taggedSongId)
-                    ? PermanentDownloadImportDisposition.alreadyRegistered
-                    : PermanentDownloadImportDisposition.recognized,
-                songId: taggedSongId,
-                matchOrigin: PermanentDownloadMatchOrigin.embeddedIdentity,
-              ),
-            );
-            continue;
-          }
-        }
-        final match = await songIndex.match(
-          rootPath: canonicalRoot,
-          filePath: normalizedPath,
-          format: format,
-          tags: tags,
+        stat = await entity.stat();
+      } on FileSystemException {
+        items.add(
+          PermanentDownloadImportItem(
+            relativePath:
+                identity.keyFor(found.path) ??
+                p.relative(found.path, from: canonicalRoot),
+            fileSize: 0,
+            format: p.extension(found.path).replaceFirst('.', ''),
+            disposition: PermanentDownloadImportDisposition.inaccessible,
+          ),
         );
+        continue;
+      }
+      final normalizedPath = p.normalize(entity.path);
+      final relativePath = identity.keyFor(normalizedPath);
+      if (relativePath == null) continue;
+      final lookupKey = identity.lookupKey(relativePath);
+      final format = p
+          .extension(normalizedPath)
+          .replaceFirst('.', '')
+          .toLowerCase();
+      if (format.isEmpty) continue;
+      if (registeredSongsByKey.containsKey(lookupKey)) {
         items.add(
           PermanentDownloadImportItem(
             relativePath: relativePath,
             fileSize: stat.size,
             format: format,
-            disposition: match.candidates.length == 1
-                ? registeredSongIds.contains(match.candidates.single.id)
-                      ? PermanentDownloadImportDisposition.alreadyRegistered
-                      : PermanentDownloadImportDisposition.recognized
-                : match.candidates.isEmpty
-                ? PermanentDownloadImportDisposition.unmatched
-                : PermanentDownloadImportDisposition.ambiguous,
-            songId: match.candidates.length == 1
-                ? match.candidates.single.id
-                : null,
-            matchOrigin: match.candidates.length == 1
-                ? match.usedArtist
-                      ? PermanentDownloadMatchOrigin.filenameArtist
-                      : PermanentDownloadMatchOrigin.filenameOnly
-                : match.candidates.isEmpty
-                ? PermanentDownloadMatchOrigin.unmatched
-                : PermanentDownloadMatchOrigin.ambiguous,
-            sourceTitle: match.title,
-            sourceArtist: match.artist,
-            identityHint: manifestRecord?.songId ?? taggedSongId,
-            tags: tags,
+            disposition: PermanentDownloadImportDisposition.alreadyRegistered,
+            songId: registeredSongsByKey[lookupKey],
+            matchOrigin: PermanentDownloadMatchOrigin.alreadyRegistered,
           ),
         );
+        continue;
       }
-      items.sort((a, b) => a.relativePath.compareTo(b.relativePath));
-      return PermanentDownloadImportPreview(
+
+      final manifestRecord = manifestRecords[lookupKey];
+      if (manifestRecord != null) {
+        if (!trustOwnFolder &&
+            manifestRecord.profileFingerprint != profileFingerprint) {
+          items.add(
+            PermanentDownloadImportItem(
+              relativePath: relativePath,
+              fileSize: stat.size,
+              format: format,
+              disposition: PermanentDownloadImportDisposition.profileMismatch,
+            ),
+          );
+          continue;
+        }
+        if (manifestRecord.fileSize == stat.size &&
+            await songIndex.containsId(manifestRecord.songId)) {
+          items.add(
+            PermanentDownloadImportItem(
+              relativePath: relativePath,
+              fileSize: stat.size,
+              format: format,
+              disposition: registeredSongIds.contains(manifestRecord.songId)
+                  ? PermanentDownloadImportDisposition.alreadyRegistered
+                  : PermanentDownloadImportDisposition.recognized,
+              songId: manifestRecord.songId,
+              matchOrigin: PermanentDownloadMatchOrigin.manifest,
+            ),
+          );
+          continue;
+        }
+      }
+
+      final Map<String, String> tags;
+      try {
+        tags = await _mediaIdentity.read(entity);
+      } on FileSystemException {
+        // Locked or vanished while scanning (antivirus, a sync client).
+        items.add(
+          PermanentDownloadImportItem(
+            relativePath: relativePath,
+            fileSize: stat.size,
+            format: format,
+            disposition: PermanentDownloadImportDisposition.inaccessible,
+          ),
+        );
+        continue;
+      }
+      final taggedSongId = tags[PermanentDownloadMediaIdentity.songIdKey];
+      final taggedProfile =
+          tags[PermanentDownloadMediaIdentity.profileFingerprintKey];
+      if (taggedSongId != null && taggedSongId.isNotEmpty) {
+        if (!trustOwnFolder &&
+            taggedProfile != null &&
+            taggedProfile != profileFingerprint) {
+          items.add(
+            PermanentDownloadImportItem(
+              relativePath: relativePath,
+              fileSize: stat.size,
+              format: format,
+              disposition: PermanentDownloadImportDisposition.profileMismatch,
+            ),
+          );
+          continue;
+        }
+        if (await songIndex.containsId(taggedSongId)) {
+          items.add(
+            PermanentDownloadImportItem(
+              relativePath: relativePath,
+              fileSize: stat.size,
+              format: format,
+              disposition: registeredSongIds.contains(taggedSongId)
+                  ? PermanentDownloadImportDisposition.alreadyRegistered
+                  : PermanentDownloadImportDisposition.recognized,
+              songId: taggedSongId,
+              matchOrigin: PermanentDownloadMatchOrigin.embeddedIdentity,
+            ),
+          );
+          continue;
+        }
+      }
+      final match = await songIndex.match(
         rootPath: canonicalRoot,
-        items: items,
+        filePath: normalizedPath,
+        format: format,
+        tags: tags,
       );
-    } finally {
-      manifest?.close();
+      items.add(
+        PermanentDownloadImportItem(
+          relativePath: relativePath,
+          fileSize: stat.size,
+          format: format,
+          disposition: match.candidates.length == 1
+              ? registeredSongIds.contains(match.candidates.single.id)
+                    ? PermanentDownloadImportDisposition.alreadyRegistered
+                    : PermanentDownloadImportDisposition.recognized
+              : match.candidates.isEmpty
+              ? PermanentDownloadImportDisposition.unmatched
+              : PermanentDownloadImportDisposition.ambiguous,
+          songId: match.candidates.length == 1
+              ? match.candidates.single.id
+              : null,
+          matchOrigin: match.candidates.length == 1
+              ? match.usedArtist
+                    ? PermanentDownloadMatchOrigin.filenameArtist
+                    : PermanentDownloadMatchOrigin.filenameOnly
+              : match.candidates.isEmpty
+              ? PermanentDownloadMatchOrigin.unmatched
+              : PermanentDownloadMatchOrigin.ambiguous,
+          sourceTitle: match.title,
+          sourceArtist: match.artist,
+          identityHint: manifestRecord?.songId ?? taggedSongId,
+          tags: tags,
+        ),
+      );
     }
+    items.sort((a, b) => a.relativePath.compareTo(b.relativePath));
+    return PermanentDownloadImportPreview(
+      rootPath: canonicalRoot,
+      items: items,
+    );
   }
 
   Future<PermanentDownloadImportPreview> _previewSaf(String treeUri) async {
@@ -803,8 +782,66 @@ class PermanentDownloadImportService {
     return (manifestFile, _openManifestFile(manifestFile));
   }
 
-  /// Creates the folder index in [root], or leaves the one there.
-  void createIndex(Directory root) => _openManifest(root).close();
+  /// The records of [folder]'s index by lookup key; empty without an index.
+  Map<String, _ManifestRecord> _readIndex(DownloadRootIdentity folder) {
+    final file = File(
+      p.join(folder.canonicalRoot, permanentDownloadManifestFileName),
+    );
+    if (!file.existsSync()) return const {};
+    Database? manifest;
+    try {
+      manifest = sqlite3.open(file.path);
+      return {
+        for (final record in _readManifestRecords(manifest).values)
+          folder.lookupKey(record.relativePath): record,
+      };
+    } on Object catch (error) {
+      // A damaged sidecar only loses its shortcut: embedded tags and names
+      // still identify files.
+      AppLogger.warning('Download folder manifest is unreadable: $error');
+      return const {};
+    } finally {
+      manifest?.close();
+    }
+  }
+
+  /// The lookup keys of the files [folder]'s index lists.
+  Set<String> indexedKeys(DownloadRootIdentity folder) =>
+      _readIndex(folder).keys.toSet();
+
+  /// Adds index records for downloads that are in [folder] but not listed.
+  Future<void> indexDownloads(
+    DownloadRootIdentity folder,
+    Iterable<CachedTracksTableData> downloads,
+  ) async {
+    final root = Directory(folder.canonicalRoot);
+    // Never create the folder of a drive that just went away.
+    if (!root.existsSync()) return;
+    final manifest = _openManifest(root);
+    try {
+      manifest.execute('BEGIN');
+      for (final track in downloads) {
+        // An index that lists files it never held would later prove them
+        // deleted, so look again now that the index is open in this folder.
+        // ignore: avoid_slow_async_io
+        if (!await File(track.filePath).exists()) continue;
+        _writeManifestRecord(
+          manifest,
+          _ManifestRecord(
+            relativePath: folder.keyFor(track.filePath)!,
+            songId: track.songId,
+            profileFingerprint: _profileFingerprint(),
+            fileSize: track.fileSize,
+            format: track.format,
+            updatedAt: DateTime.now(),
+          ),
+        );
+      }
+      manifest.execute('COMMIT');
+    } finally {
+      manifest.close();
+    }
+  }
 
   /// Records a Navis-created permanent download. This intentionally does not
   /// touch the media bytes: format-specific tag writers are best-effort and

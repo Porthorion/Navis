@@ -626,7 +626,12 @@ void main() {
           } else {
             await expectLater(
               resolver.resolveForSong(song),
-              throwsA(isA<PlaybackSourceTemporarilyUnavailableException>()),
+              throwsA(
+                allOf(
+                  isA<PlaybackSourceUnavailableException>(),
+                  isNot(isA<PlaybackSourceTemporarilyUnavailableException>()),
+                ),
+              ),
             );
           }
           expect(await database.cacheDao.getCachedTrack(song.id), isNotNull);

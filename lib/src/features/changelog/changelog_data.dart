@@ -204,7 +204,15 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
-        'Starting Navis while the download drive, SD card or network share is missing no longer forgets your downloads or downloads them again. They are back as soon as it is.',
+        'While the download drive, SD card or network share is missing, Navis no longer forgets your downloads or downloads them again: not when it starts, when you rescan or when you choose another folder. They are back as soon as it is.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Files in a download folder you used earlier stay there when you choose another folder, or sign out and delete your local data.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Download now fetches a song again when its file is gone, and a missing file no longer stops Remove All Downloads.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
