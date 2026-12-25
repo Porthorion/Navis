@@ -386,37 +386,56 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   /// Schedules a save when the current row is not the one last asked for.
-  /// Desktop engines repeat the index with every position report, so this
-  /// must not restart a pending save, which reads the row when it runs
-  /// (#1556).
+  /// Desktop engines repeat the index with every position report, so while
+  /// music plays this must not restart a pending save, which reads the row
+  /// when it runs (#1556).
   void _saveRowIfChanged() {
-    // A load that has not landed names a row of songs not saved yet; a
-    // pending queue save brings the row itself.
-    if (_radioStation != null ||
-        _loadNotLanded ||
-        _queueItemsPersistTimer != null) {
-      return;
-    }
     final row = _logicalCurrentIndex;
-    if (row == null || row == _requestedRow) return;
+    if (!_placeKnown || row == null || row == _requestedRow) return;
     _requestedRow = row;
     if (_transportPersistTimer == null) {
       _scheduleTransportPersistence(context: 'current index update');
     }
   }
 
-  /// Saves the place only if every saved song is in the player's queue: while
-  /// it loads, or after a load was stopped, failed or skipped songs, the row
-  /// would point into another list.
-  Future<void> _persistLoadedPlace() async {
-    bool loading() => _isLoading || _pendingLogicalQueueSongIds != null;
-    if (loading()) return;
-    final saved = await _playQueueDao.getQueueItems();
-    if (loading() ||
-        !listEquals([for (final song in saved) song.id], _logicalQueueIds)) {
-      return;
+  /// Whether the player holds the current song. While a load has not landed,
+  /// was stopped or failed, row and position are not those of a playing song.
+  bool get _placeKnown =>
+      !_loadNotLanded &&
+      _player.processingState != ProcessingState.loading &&
+      _player.processingState != ProcessingState.idle;
+
+  /// Every desktop save without the songs. The player can hold another list
+  /// than the stored one (songs were skipped, or a new queue is not saved yet),
+  /// so the row is the playing song's in the stored list. When that is not
+  /// known, the stored row and position stay.
+  Future<void> _persistDesktopPlace() async {
+    final stored = await _playQueueDao.getQueueState();
+    if (stored == null) return;
+    final ids = _placeKnown
+        ? await _playQueueDao.getQueueSongIds()
+        : const <String>[];
+    // A command may have run during the reads; nothing below waits.
+    if (_radioStation != null || _queueItems.isEmpty) return;
+    int? row;
+    if (!_placeKnown) {
+      // Ask again once it is. A list without the song needs no new request:
+      // the save that brings the songs brings the row.
+      _requestedRow = null;
+    } else if (listEquals(ids, _logicalQueueIds)) {
+      row = _logicalCurrentIndex;
+    } else {
+      final id = _resolveCurrentQueueMetadata().mediaItem?.id;
+      final first = ids.indexWhere((stored) => stored == id);
+      if (first >= 0 && ids.lastIndexOf(id!) == first) row = first;
     }
-    await _persistPosition();
+    final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields();
+    await _playQueueDao.savePlaybackState(
+      currentIndex: row ?? stored.currentIndex,
+      shuffleMode: shuffleMode,
+      repeatMode: repeatMode,
+      positionMs: row == null ? stored.positionMs : positionMs,
+    );
   }
 
   Future<void> _persistQueueState({
@@ -428,6 +447,10 @@ extension _NavisPersistence on NavisAudioHandler {
       return;
     }
     if (_queueItems.isEmpty) {
+      return;
+    }
+    if (_isDesktopRuntime && !includeQueueItems) {
+      await _persistDesktopPlace();
       return;
     }
 

@@ -451,7 +451,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       _applyReplayGainVolume();
       _broadcastPlaybackState();
       _emitSnapshot();
-      if (_isDesktopRuntime) {
+      if (_isDesktopRuntime && _player.playing) {
         _saveRowIfChanged();
       } else {
         _scheduleTransportPersistence(context: 'current index update');

@@ -3624,13 +3624,15 @@ class NavisAudioHandler extends BaseAudioHandler
   /// or hide; playback goes on. Never throws, and gives up waiting after two
   /// seconds: while a save is stuck, later calls do not wait for it again.
   Future<void> savePlaybackNow() {
+    // A phone has no such moment; its saves stay as they are.
+    if (!_isDesktopRuntime) return Future<void>.value();
     // Closing makes its own save.
     if (_disposeHandlerStarted) return _boundedSave(disposeHandler());
     final running = _playbackSaveNow;
     if (running != null) return running;
     final save = () async {
       await _flushQueueItemsPersistence();
-      await _persistSafely(_persistLoadedPlace, context: 'app closing');
+      await _persistSafely(_persistPosition, context: 'app closing');
     }();
     final bounded = _playbackSaveNow = _boundedSave(save);
     unawaited(

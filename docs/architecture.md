@@ -7343,18 +7343,22 @@ old client before a new attempt can publish the same cache path.
 Transport persistence is coalesced in the background. Queue and position writes
 use one ordered persistence chain, so an older delayed position write cannot
 commit after a newer queue replacement. Desktop engines repeat the current
-index with every position report, so there an index event asks for a save only
-when the row differs from the one last asked for (`_requestedRow`), and never
-restarts a pending one: a new row is saved about 250 ms after it changed, once
-(#1556). If that write fails, the 15 s periodic save brings the row. Every
+index with every position report, so while music plays there, an index event
+asks for a save only when the row differs from the one last asked for
+(`_requestedRow`), and never restarts a pending one: a new row is saved about
+250 ms after it changed, once (#1556). If that write fails, the 15 s periodic
+save brings the row. On desktop every save without the songs goes through
+`_persistDesktopPlace`, which counts the row in the stored list: the player can
+hold another one (offline, songs are skipped), and then the playing song is
+looked up in the stored list. While a song or queue loads, after a load was
+stopped or failed, and when the stored list has the song twice or not at all,
+the stored row and position stay and only repeat and shuffle are written. Every
 normal way out of the app waits up to two seconds for
 `savePlaybackNowProvider` (`NavisAudioHandler.savePlaybackNow`) first: closing
 the window, a desktop update that quits, and
 `AppLifecycleListener.onExitRequested` (Cmd+Q, Dock > Quit); hiding the window
-on macOS starts it without waiting. That save changes nothing while a queue or
-song loads, or when the listed songs are not the saved ones (a stopped or
-failed load, or an offline one that skipped songs). A Windows sign-out or a
-kill gets no such save and keeps the last one.
+on macOS starts it without waiting. A Windows sign-out or a kill gets no such
+save and keeps the last one.
 The accepted logical queue is saved after the selected source loads, before
 background playlist fill completes. On cold start, the retained server session
 and the first connectivity event (bounded by `audioBootstrapConnectivityWait`)

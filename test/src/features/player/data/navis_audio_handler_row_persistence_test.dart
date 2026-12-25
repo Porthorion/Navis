@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -18,6 +19,15 @@ class _RecordingQueueDao extends PlayQueueDao {
   final rows = <int?>[];
   Future<void>? hang;
   bool failing = false;
+
+  /// Reads of the stored songs, full rows or ids only.
+  int songReads = 0;
+
+  @override
+  Future<List<String>> getQueueSongIds() {
+    songReads++;
+    return super.getQueueSongIds();
+  }
 
   Future<void> _write(int? row, Future<void> Function() write) async {
     rows.add(row);
@@ -111,6 +121,15 @@ void main() {
     );
   }
 
+  void tick(List<ControllableAudioPlayer> Function() decks) =>
+      ticks = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        for (final deck in decks()) {
+          if (!deck.disposed && deck.index != null && deck.isPlaying) {
+            deck.emitIndexAgain();
+          }
+        }
+      });
+
   /// Plays song-0 of 0..3 with everything saved, under engine ticks.
   Future<void> playing({bool crossfade = false}) async {
     await start(crossfade: crossfade);
@@ -119,11 +138,7 @@ void main() {
     }
     await handler.replaceQueue([for (var i = 0; i < 4; i++) 'song-$i']);
     await handler.debugFlushQueuePersistence();
-    ticks = Timer.periodic(const Duration(milliseconds: 100), (_) {
-      for (final deck in decks) {
-        if (!deck.disposed && deck.index != null) deck.emitIndexAgain();
-      }
-    });
+    tick(() => decks);
     await Future<void>.delayed(const Duration(milliseconds: 600));
     dao.rows.clear();
   }
@@ -132,6 +147,19 @@ void main() {
       (await database.playQueueDao.getQueueState())!;
 
   Future<void> wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+
+  Future<void> expectPlace(
+    int row,
+    Matcher position, {
+    required List<String> songs,
+  }) async {
+    final state = await saved();
+    expect([
+      for (final song in await database.playQueueDao.getQueueItems()) song.id,
+    ], songs);
+    expect(state.currentIndex, row);
+    expect(state.positionMs, position);
+  }
 
   void advanceTo(int row) {
     player.index = row;
@@ -411,141 +439,322 @@ void main() {
     });
   });
 
-  // More songs than one restore step loads: the first alone, then the rest.
-  for (final desktop in [true, false]) {
-    group('a restored queue of 80 songs, desktop: $desktop', () {
-      final many = [for (var i = 0; i < 80; i++) 'song-$i'];
+  // The player can hold another list than the stored one.
+  group('a restored queue', () {
+    /// Opens the app on [songs] stored songs at [row] and 61 s.
+    Future<void> restore({
+      int songs = 80,
+      int row = 40,
+      bool offline = false,
+      bool desktop = true,
+    }) async {
+      await start(songs: songs);
+      await database.playQueueDao.saveQueue(
+        currentIndex: row,
+        songIds: [for (var i = 0; i < songs; i++) 'song-$i'],
+        positionMs: 61000,
+      );
+      await handler.disposeHandler();
+      final db = database;
+      (handler, player, database) = await createHandler(
+        directory,
+        songs,
+        sharedDatabase: db,
+        desktopRuntimeOverride: desktop,
+        wrapResolver: offline ? _OfflineResolver.new : null,
+        createPlayQueueDao: (db) => dao = _RecordingQueueDao(db),
+      );
+      player.simulateProgress = true;
+      tick(() => [player]);
+    }
 
-      Future<void> restoreMany({bool offline = false}) async {
-        await start(songs: 80);
-        await database.playQueueDao.saveQueue(
-          currentIndex: 40,
-          songIds: many,
-          positionMs: 61000,
+    Future<void> expectSaved(int row, Matcher position, {int songs = 80}) =>
+        expectPlace(
+          row,
+          position,
+          songs: [for (var i = 0; i < songs; i++) 'song-$i'],
         );
-        await handler.disposeHandler();
-        final db = database;
-        (handler, player, database) = await createHandler(
-          directory,
-          80,
-          sharedDatabase: db,
-          desktopRuntimeOverride: desktop,
-          wrapResolver: offline ? _OfflineResolver.new : null,
-          createPlayQueueDao: (db) => dao = _RecordingQueueDao(db),
-        );
-        player.simulateProgress = true;
-        if (desktop) {
-          ticks = Timer.periodic(const Duration(milliseconds: 100), (_) {
-            if (!player.disposed && player.index != null) {
-              player.emitIndexAgain();
-            }
-          });
-        }
-      }
 
-      Future<void> expectAllSongs() async => expect([
-        for (final song in await database.playQueueDao.getQueueItems()) song.id,
-      ], many);
+    /// Quits now: nothing in the saved queue may change.
+    Future<void> quitChangesNothing() async {
+      final before = await saved();
+      await handler.savePlaybackNow();
+      await expectSaved(before.currentIndex!, equals(before.positionMs));
+    }
 
-      /// Quits now: nothing in the saved queue may change.
-      Future<void> quitChangesNothing() async {
-        final before = await saved();
-        await handler.savePlaybackNow();
-        final after = await saved();
-        expect(after.currentIndex, before.currentIndex);
-        expect(after.positionMs, before.positionMs);
-        await expectAllSongs();
-      }
+    test('survives Stop while its first song loads', () async {
+      await restore();
+      final gate = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final play = handler.play();
+      await entered.future;
+      await handler.stop();
+      await quitChangesNothing();
+      await wait(700);
+      await quitChangesNothing();
+      gate.complete();
+      await play;
+      await wait(700);
+      await quitChangesNothing();
+      await expectSaved(40, equals(61000));
+    });
 
-      test('survives Stop while its first song loads', () async {
-        await restoreMany();
-        final gate = player.loadGate = Completer<void>();
-        final entered = player.loadEntered = Completer<void>();
-        final play = handler.play();
-        await entered.future;
-        await handler.stop();
-        await quitChangesNothing();
-        await wait(700);
-        await quitChangesNothing();
-        gate.complete();
-        await play;
-        await wait(700);
-        await quitChangesNothing();
-      });
+    test('survives a quit while its first song loads', () async {
+      await restore();
+      final gate = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final play = handler.play();
+      await entered.future;
+      await handler.savePlaybackNow();
+      await expectSaved(40, equals(61000));
+      gate.complete();
+      await play;
+      await wait(700);
+      await expectSaved(40, inInclusiveRange(61000, 63000));
+    });
 
-      test('survives a quit while its first song loads', () async {
-        await restoreMany();
-        final gate = player.loadGate = Completer<void>();
-        final entered = player.loadEntered = Completer<void>();
-        final play = handler.play();
-        await entered.future;
-        await handler.savePlaybackNow();
-        expect((await saved()).currentIndex, 40);
-        expect((await saved()).positionMs, 61000);
-        await expectAllSongs();
-        gate.complete();
-        await play;
-        await wait(700);
-        expect((await saved()).currentIndex, 40);
-        await expectAllSongs();
-      });
+    test('is saved with its live place while the rest loads', () async {
+      await restore();
+      final gate = player.appendGate = Completer<void>();
+      final entered = player.appendEntered = Completer<void>();
+      await handler.play();
+      await entered.future;
+      await wait(400);
+      player.simulatedPosition = const Duration(seconds: 120);
+      await handler.savePlaybackNow();
+      await expectSaved(40, inInclusiveRange(120000, 121000));
+      await handler.stop();
+      await wait(400);
+      await expectSaved(40, inInclusiveRange(120000, 122000));
+      gate.complete();
+      await wait(400);
+      await quitChangesNothing();
+    });
 
-      test('survives a quit and a Stop while the rest loads', () async {
-        await restoreMany();
-        final gate = player.appendGate = Completer<void>();
-        final entered = player.appendEntered = Completer<void>();
+    test('keeps a Pause made while the rest loads', () async {
+      await restore();
+      final gate = player.appendGate = Completer<void>();
+      final entered = player.appendEntered = Completer<void>();
+      await handler.play();
+      await entered.future;
+      player.simulatedPosition = const Duration(seconds: 120);
+      await handler.pause();
+      gate.complete();
+      await until(
+        () => handler.queue.value.length == 80,
+        reason: 'the queue loaded',
+      );
+      await wait(1000);
+      await expectSaved(40, inInclusiveRange(120000, 121000));
+    });
+
+    test('keeps the playing song when the fill fails', () async {
+      await restore();
+      player.failAppendSongId = 'song-41';
+      await handler.play();
+      await wait(700);
+      expect(handler.queue.value, hasLength(lessThan(80)));
+      await expectSaved(40, inInclusiveRange(61000, 63000));
+      player.simulatedPosition = const Duration(seconds: 120);
+      await handler.savePlaybackNow();
+      await expectSaved(40, inInclusiveRange(120000, 121000));
+    });
+
+    for (final (songs, row) in [(80, 40), (65, 64)]) {
+      test('$songs songs, offline: the playing song is saved', () async {
+        await restore(songs: songs, row: row, offline: true);
         await handler.play();
-        await entered.future;
-        await wait(400);
-        player.simulatedPosition = const Duration(seconds: 120);
-        await quitChangesNothing();
-        await handler.stop();
-        await wait(400);
-        await quitChangesNothing();
-        gate.complete();
-        await wait(400);
-        await quitChangesNothing();
-      });
-
-      test('survives a fill that fails', () async {
-        await restoreMany();
-        player.failAppendSongId = 'song-41';
-        await handler.play();
-        await wait(700);
-        expect(handler.queue.value, hasLength(lessThan(80)));
+        await wait(1000);
+        expect(handler.queue.value, hasLength((songs + 1) ~/ 2));
+        expect(handler.mediaItem.value?.id, 'song-$row');
+        await expectSaved(row, inInclusiveRange(61000, 63000), songs: songs);
         await handler.pause();
         await wait(400);
-        player.simulatedPosition = const Duration(seconds: 120);
-        await quitChangesNothing();
-      });
-
-      test('survives Play while offline', () async {
-        await restoreMany(offline: true);
-        await handler.play();
-        await wait(700);
-        expect(handler.queue.value, hasLength(40));
-        await handler.pause();
-        await wait(400);
-        player.simulatedPosition = const Duration(seconds: 120);
-        await quitChangesNothing();
-      });
-
-      test('is saved with its new place by a quit once loaded', () async {
-        await restoreMany();
-        await handler.play();
-        await until(
-          () => handler.queue.value.length == 80,
-          reason: 'the queue loaded',
-        );
-        await wait(400);
-        player.simulatedPosition = const Duration(seconds: 120);
+        await expectSaved(row, inInclusiveRange(61000, 64000), songs: songs);
         await handler.savePlaybackNow();
-        expect((await saved()).currentIndex, 40);
-        expect((await saved()).positionMs, inInclusiveRange(120000, 121000));
-        await expectAllSongs();
+        await expectSaved(row, inInclusiveRange(61000, 64000), songs: songs);
       });
+    }
+
+    test('offline, the next song is saved at its stored row', () async {
+      await restore(offline: true);
+      await handler.play();
+      await wait(700);
+      player.finishCurrentTrack();
+      await wait(700);
+      expect(handler.mediaItem.value?.id, 'song-42');
+      await expectSaved(42, lessThan(2000));
+    });
+
+    test('offline, a station started after Play keeps the place', () async {
+      await restore(offline: true);
+      await handler.play();
+      await wait(1500);
+      await handler.playRadioStream(
+        stationId: 'r1',
+        stationName: 'Radio',
+        streamUrl: 'https://radio.example/stream',
+      );
+      await wait(700);
+      await handler.savePlaybackNow();
+      await expectSaved(40, inInclusiveRange(61000, 64000));
+    });
+
+    test('offline, a repeat change keeps the place', () async {
+      await restore(offline: true);
+      await handler.play();
+      await wait(700);
+      await handler.setRepeatMode(AudioServiceRepeatMode.all);
+      expect((await saved()).repeatMode, schema.RepeatMode.all);
+      await expectSaved(40, inInclusiveRange(61000, 63000));
+    });
+
+    test('a repeat change while its first song loads is saved', () async {
+      await restore();
+      final gate = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final play = handler.play();
+      await entered.future;
+      await handler.setRepeatMode(AudioServiceRepeatMode.all);
+      expect((await saved()).repeatMode, schema.RepeatMode.all);
+      await expectSaved(40, equals(61000));
+      gate.complete();
+      await play;
+    });
+
+    test('offline, ticks do not read or write the queue again', () async {
+      await restore(offline: true);
+      await handler.play();
+      await wait(1000);
+      dao.rows.clear();
+      dao.songReads = 0;
+      await wait(3000);
+      expect(dao.songReads, lessThanOrEqualTo(1));
+      expect(dao.rows, hasLength(lessThanOrEqualTo(1)));
+    });
+
+    test('is saved with its new place by a quit once loaded', () async {
+      await restore();
+      await handler.play();
+      await until(
+        () => handler.queue.value.length == 80,
+        reason: 'the queue loaded',
+      );
+      await wait(400);
+      player.simulatedPosition = const Duration(seconds: 120);
+      await handler.savePlaybackNow();
+      await expectSaved(40, inInclusiveRange(120000, 121000));
+    });
+
+    test('on a phone it is saved as before', () async {
+      await restore(offline: true, desktop: false);
+      ticks!.cancel();
+      await handler.play();
+      await wait(700);
+      await handler.pause();
+      await wait(400);
+      // The row of the shorter list, as release/1.5 stores it.
+      await expectSaved(20, inInclusiveRange(61000, 63000));
+      expect(dao.songReads, 0);
+      dao.rows.clear();
+      await handler.savePlaybackNow();
+      expect(dao.rows, isEmpty);
+    });
+  });
+
+  for (final (songs, row) in [(9, 4), (80, 40)]) {
+    test('a new album of $songs, offline, after Next onto a missing song while '
+        'the rest loads: the playing song is saved', () async {
+      decks.clear();
+      (handler, player, database) = await createHandler(
+        directory,
+        songs,
+        players: decks,
+        desktopRuntimeOverride: true,
+        wrapResolver: _OfflineResolver.new,
+        createPlayQueueDao: (db) => dao = _RecordingQueueDao(db),
+      );
+      player.simulateProgress = true;
+      tick(() => decks);
+      final ids = [for (var i = 0; i < songs; i++) 'song-$i'];
+      final gate = player.appendGate = Completer<void>();
+      final entered = player.appendEntered = Completer<void>();
+      final replacing = handler.replaceQueue(ids, startIndex: row);
+      await entered.future;
+      await wait(300);
+      final next = handler.skipToNext().catchError((Object _) {});
+      await wait(300);
+      gate.complete();
+      await next;
+      await replacing.catchError((Object _) {});
+      await wait(1000);
+      expect(handler.mediaItem.value?.id, 'song-$row');
+      await expectPlace(row, lessThan(4000), songs: ids);
+      await handler.savePlaybackNow();
+      await expectPlace(row, lessThan(4000), songs: ids);
     });
   }
+
+  for (final stop in [false, true]) {
+    test('a seek after ${stop ? 'Stop' : 'Pause'} is saved, though a song was '
+        'tapped and the next started by itself', () async {
+      await playing();
+      await handler.playFromIndex(1);
+      await wait(600);
+      player.finishCurrentTrack();
+      await wait(700);
+      expect((await saved()).currentIndex, 2);
+      await (stop ? handler.stop() : handler.pause());
+      await wait(600);
+      unawaited(handler.seek(const Duration(seconds: 100)));
+      await wait(1000);
+      final state = await saved();
+      expect(state.currentIndex, 2);
+      expect(state.positionMs, 100000);
+    });
+  }
+
+  test('a save still pending when another queue loads keeps the stored place '
+      'and songs together', () async {
+    await playing();
+    advanceTo(1);
+    await wait(500);
+    await handler.pause();
+    final gate = player.loadGate = Completer<void>();
+    final entered = player.loadEntered = Completer<void>();
+    final replacing = handler.replaceQueue([
+      'song-0',
+      'song-3',
+      'song-2',
+    ], startIndex: 2);
+    await entered.future;
+    await wait(500);
+    expect((await saved()).currentIndex, 1);
+    expect(await database.playQueueDao.getQueueItems(), hasLength(4));
+    gate.complete();
+    await replacing;
+    await wait(1000);
+    await expectPlace(2, lessThan(2000), songs: ['song-0', 'song-3', 'song-2']);
+  });
+
+  test('a row asked for while a load that then fails is saved later', () async {
+    await playing();
+    advanceTo(1);
+    // The save of row 1 falls into this load, which fails.
+    final gate = player.loadGate = Completer<void>();
+    final entered = player.loadEntered = Completer<void>();
+    final replacing = handler.replaceQueue(['song-3', 'song-2']);
+    await entered.future;
+    await wait(500);
+    player.failLoadSongId = 'song-3';
+    await handler.pause();
+    gate.complete();
+    await replacing.catchError((Object _) {});
+    await wait(1000);
+    final songs = await database.playQueueDao.getQueueItems();
+    final row = (await saved()).currentIndex!;
+    expect(songs[row].id, handler.mediaItem.value?.id);
+  });
 }
 
 int _saveCount(NavisAudioHandler handler) =>
