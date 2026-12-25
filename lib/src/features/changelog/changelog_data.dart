@@ -225,6 +225,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'On Airsonic servers, rating an album no longer rates an unrelated song or folder on the server. The rating stays on your device.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Change Download Quality keeps the song you have until the new download is ready, so being offline or a failed download no longer leaves you without it.',
         type: ChangelogEntryType.fix,
       ),

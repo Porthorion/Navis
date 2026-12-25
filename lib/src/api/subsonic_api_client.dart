@@ -229,6 +229,19 @@ class SubsonicApiClient {
     return _asMap(root['song']);
   }
 
+  /// The songs and folders inside [id], as the server describes them.
+  Future<List<Map<String, dynamic>>> getMusicDirectoryPayload(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    final root = await _readRoot(
+      '/rest/getMusicDirectory.view',
+      query: {'id': id},
+      cancelToken: cancelToken,
+    );
+    return _asMapList(_asMap(root['directory'])['child']);
+  }
+
   Future<ArtistInfo> getArtistInfo2(
     String id, {
     CancelToken? cancelToken,
