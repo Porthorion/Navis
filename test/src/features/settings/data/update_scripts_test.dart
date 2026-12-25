@@ -114,8 +114,16 @@ void main() {
       await File(path).writeAsString(content);
     }
 
+    /// The file Navis reads its version from.
+    const versionJson = 'data/flutter_assets/version.json';
+
     Future<void> bundle(String dir, String version, List<String> files) async {
-      for (final file in ['lib/libapp.so', 'data/icudtl.dat', ...files]) {
+      for (final file in [
+        'lib/libapp.so',
+        'data/icudtl.dat',
+        versionJson,
+        ...files,
+      ]) {
         await write(p.join(dir, file), version);
       }
       final exe = p.join(dir, 'navis');
@@ -125,7 +133,7 @@ void main() {
 
     Future<void> list(String dir, List<String> files) => write(
       p.join(dir, 'data/.navis-files'),
-      ['navis', ...files].map((file) => '$file\u0000').join(),
+      ['navis', versionJson, ...files].map((file) => '$file\u0000').join(),
     );
 
     /// Puts a shell stub before the real [command] on the script's PATH.
@@ -315,20 +323,25 @@ void main() {
     /// Runs [body] once for every rename of the updater, with [action] in it.
     Future<void> atEveryMove(
       String action,
-      Future<void> Function(int step, {required bool last}) body,
-    ) async {
-      var last = false;
-      for (var step = 1; !last; step++) {
+      Future<void> Function(int step, {required bool last}) body, {
+      Future<void> Function()? arrange,
+    }) async {
+      Future<void> prepare() async {
         await reset();
         await addUserFiles();
+        await arrange?.call();
+      }
+
+      var last = false;
+      for (var step = 1; !last; step++) {
+        await prepare();
         // One undisturbed run tells the number of renames.
         final total = await failMove(0, 'true');
         await update();
         final count = moves(total);
         expect(count, greaterThanOrEqualTo(5));
         last = step == count;
-        await reset();
-        await addUserFiles();
+        await prepare();
         await failMove(step, action);
         await body(step, last: last);
       }
@@ -358,6 +371,54 @@ void main() {
         expect(tree()[file], version, reason: '$file $reason');
       }
       expect(tree()['navis'], contains('echo $version '), reason: reason);
+    }
+
+    test('a half-updated app still reports the old version', () async {
+      final seen = <String?>[];
+      await atEveryMove(r'kill -KILL $PPID', (step, {required last}) async {
+        expect((await update()).exitCode, -9);
+        seen.add(tree()[versionJson]);
+      });
+      // The last two renames are version.json and the file list.
+      expect(seen, [...List.filled(seen.length - 2, 'old'), 'new', 'new']);
+    });
+
+    // The old bundle lists version.json, and the new one has no flutter_assets,
+    // or the old one has no version.json at all.
+    for (final (name, arrange) in <(String, Future<void> Function())>[
+      (
+        'the old version',
+        () => File(p.join(target.path, versionJson)).delete(),
+      ),
+      (
+        'the new version',
+        () async {
+          await list(target.path, [
+            'lib/libapp.so',
+            'data/icudtl.dat',
+            'data/flutter_assets/dropped',
+          ]);
+          await Directory(p.join(staging.path, 'data/flutter_assets'))
+              .delete(recursive: true);
+        },
+      ),
+    ]) {
+      test('works without version.json in $name', () async {
+        await atEveryMove(
+          'exit 1',
+          (_, {required last}) => expectUntouched(tree()),
+          arrange: arrange,
+        );
+        await reset();
+        await arrange();
+        final expected = File(p.join(staging.path, versionJson)).existsSync()
+            ? 'new'
+            : null;
+        await failMove(0, 'true');
+        expect((await update()).exitCode, 0);
+        expectVersion('new');
+        expect(tree()[versionJson], expected);
+      });
     }
 
     /// What the listener did after an update was killed.
