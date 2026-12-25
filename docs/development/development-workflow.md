@@ -983,7 +983,8 @@ the tree remains otherwise usable.
   cached/API merge, and returns sanitized ordered IDs, relevance tiers, and
   on-server/remote classifications for acceptance assertions.
 - The narrow `POST /v1/presentation/player-overlay` action shows or hides the
-  queue or Now Playing through `playerOverlayStackProvider`; add similarly
+  queue or Now Playing through `playerOverlayStackProvider`. On a phone open
+  `nowPlaying` before `queue`. Add similarly
   narrow production-controller actions for non-route UI instead of simulating
   coordinate clicks.
 - Clone-only `POST /v1/presentation/playback-recovery` drives the production

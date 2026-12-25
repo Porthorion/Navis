@@ -173,6 +173,23 @@ here() { [[ -e $1 || -L $1 ]]; }
 names() { # the files a NUL-separated list names, limited to where a bundle has files
   { LC_ALL=C grep -azE '^(navis$|lib/|data/)' "$1" 2>/dev/null | LC_ALL=C grep -azvE '(^|/)\.\.(/|$)' || true; } | LC_ALL=C sort -zu
 }
+# Bundles up to 1.5.5 carry no list of their files; these are the ones of 1.5.0 to 1.5.5.
+# navis goes last: while it is there, a killed uninstall still looks like a Navis install.
+unlisted_files() {
+  local f a=data/flutter_assets
+  for f in lib/{libapp,libflutter_linux_gtk,libsqlite3}.so lib/libmpv.so.2 \
+    lib/lib{flutter_secure_storage_linux,media_kit_libs_linux,screen_retriever_linux,url_launcher_linux,window_manager}_plugin.so \
+    data/icudtl.dat data/com.navis.app.navis.desktop data/icons/hicolor/{16x16,24x24,32x32,48x48,64x64,128x128,256x256,512x512}/apps/navis.png \
+    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE}.txt \
+    ${a}/{AssetManifest.bin,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
+    ${a}/assets/autoeq/{index.json,LICENSE} ${a}/assets/changelog/{chromatic.svg,navi.svg,README.md} \
+    ${a}/assets/fonts/{InterVariable.ttf,OFL.txt} ${a}/fonts/MaterialIcons-Regular.otf \
+    ${a}/assets/licenses/{color-names-MIT,LGPL-2.1,libmpv-ffmpeg-NOTICE,libmpv-macos-NOTICE,mimalloc-MIT,windows-smtc-crates}.txt \
+    ${a}/lib/src/icon/{Navis_App_Icon.png,Navis_Logo.svg} ${a}/shaders/{ink_sparkle,stretch_effect}.frag \
+    ${a}/packages/cupertino_icons/assets/CupertinoIcons.ttf ${a}/packages/material_ui/shaders/ink_sparkle.frag \
+    ${a}/packages/flutter_local_notifications_web/web/notifications_service_worker.js \
+    ${a}/packages/media_kit/assets/web/hls1.4.10.js navis; do printf '%s\0' "${f}"; done
+}
 marked() { grep -qazxF -- "${MARK}" "${APP}/${LIST}" 2>/dev/null; }
 # The marker is there and belongs to the swap prepared in ${WORK}.
 swapping() { marked && here "${WORK}/ready" && ! here "${WORK}/marker"; }
@@ -240,6 +257,10 @@ stage() { # with the new version in ${WORK}/new: refuse, or prepare all that swa
   PROBLEM="could not prepare the new version in ${WORK} (is the disk full?)"
   (cd -- "${new}" && find navis lib data ! -type d -print0 > "${LIST}") || return 1
   names "${new}/${LIST}" > "${WORK}/new.list" && names "${APP}/${LIST}" > "${WORK}/old.list" || return 1
+  # Killed updaters and uninstallers of 1.5.5 and older can leave a program without navis.
+  if ! here "${APP}/${LIST}" && { here "${APP}/navis" || here "${APP}/lib/libapp.so" || here "${APP}/data/flutter_assets"; }; then
+    unlisted_files | LC_ALL=C sort -zu > "${WORK}/old.list" || return 1
+  fi
   LC_ALL=C sort -zu -- "${WORK}/old.list" "${WORK}/new.list" > "${WORK}/both.list" || return 1
   while IFS= read -r -d '' f; do
     d="${f}"
@@ -253,7 +274,8 @@ stage() { # with the new version in ${WORK}/new: refuse, or prepare all that swa
   { cat -- "${WORK}/both.list" && printf '%s\0' "${MARK}"; } > "${WORK}/marker" && cp -- "${WORK}/marker" "${WORK}/marker.undo" || return 1
   # A power cut during the swap must not find empty files.
   sync -f "${WORK}" 2>/dev/null || sync
-  # Without a list a program from before 1.5.6 is there, and names both have are its files.
+  # A name that only the new version uses, and that is taken, is a file of the user. With an
+  # emptied list that cannot be told; then names both have count as Navis's, or no update would work again.
   if [[ -s ${WORK}/old.list ]] || ! here "${APP}/navis"; then
     while IFS= read -r -d '' f; do
       if [[ ${f} != "${LIST}" ]] && here "${APP}/${f}" && { [[ -L ${APP}/${f} || ! -f ${APP}/${f} ]] || [[ $(sha256sum < "${APP}/${f}") != "$(sha256sum < "${new}/${f}")" ]]; }; then
