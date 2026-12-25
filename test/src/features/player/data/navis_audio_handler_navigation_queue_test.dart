@@ -4627,6 +4627,7 @@ void main() {
       player
         ..moveTo(index)
         ..isPlaying = true;
+      await pumpEventQueue();
       return (handler, player, rebuilt);
     }
 
@@ -5950,6 +5951,8 @@ void main() {
           expect(handler.snapshot.shuffleMode, AudioServiceShuffleMode.all);
           expect(handler.snapshot.currentSongId, 'song-57');
 
+          await handler.prepare();
+          await settleQueue(handler);
           await handler.setShuffleMode(AudioServiceShuffleMode.none);
           expect(handler.snapshot.queueSongIds, ids(60));
           expect(handler.snapshot.currentSongId, 'song-57');
@@ -5969,6 +5972,8 @@ void main() {
         expect(queue.skip(5), isNot(ids(60, 5)));
         expect(handler.snapshot.currentSongId, 'song-4');
 
+        await handler.prepare();
+        await settleQueue(handler);
         await handler.setShuffleMode(AudioServiceShuffleMode.none);
         expect(handler.snapshot.queueSongIds, ids(60));
         expectNativeMirrorsQueue(handler, player);
@@ -6020,6 +6025,8 @@ void main() {
         expect(restored.snapshot.currentSongId, 'song-3');
         expect(restored.snapshot.currentIndex, 0);
         expect(restored.snapshot.shuffleMode, AudioServiceShuffleMode.all);
+        await restored.prepare();
+        await settleQueue(restored);
         await restored.setShuffleMode(AudioServiceShuffleMode.none);
         expect(restored.snapshot.queueSongIds, ids(60));
         expect(restored.snapshot.currentSongId, 'song-3');
@@ -11509,7 +11516,11 @@ void main() {
     }
 
     /// The whole library restored from disk on [row] and not yet loaded.
-    Future<void> restart({int count = 9, int row = 3}) async {
+    Future<void> restart({
+      int count = 9,
+      int row = 3,
+      int positionMs = 0,
+    }) async {
       closed = false;
       loadedWhole = const NavisQueueWindow().ahead + 1;
       final directory = await Directory.systemTemp.createTemp('navis-saves-');
@@ -11518,6 +11529,10 @@ void main() {
         count,
         timeouts: short,
         savedQueueIndex: row,
+        seed: (database) => database.playQueueDao.savePlaybackState(
+          currentIndex: row,
+          positionMs: positionMs,
+        ),
         rebuiltPlayers: <ControllableAudioPlayer>[],
         createPlayQueueDao: (database) => saves = _SaveDao(database),
         createLibraryDao: (database) => rows = _FailingRowsDao(database),
@@ -11547,6 +11562,141 @@ void main() {
       for (final entry in await db.playQueueDao.getQueueEntries())
         entry.originalOrder,
     ];
+
+    // The first edit of a restored queue of `count` songs: what it lists and
+    // saves, and the song it leaves current.
+    final restoredEdits =
+        <
+          String,
+          (
+            Future<void> Function(),
+            List<String> Function(int count),
+            String current,
+          )
+        >{
+          'removing the current song': (
+            () => h.removeAt(3),
+            (count) => songs(count)..removeAt(3),
+            'song-4',
+          ),
+          'removing row 0': (
+            () => h.removeAt(0),
+            (count) => songs(count)..removeAt(0),
+            'song-3',
+          ),
+          'moving row 0': (
+            () => h.reorderQueue(0, 4),
+            (count) => songs(count)
+              ..removeAt(0)
+              ..insert(3, 'song-0'),
+            'song-3',
+          ),
+          'Add to Queue': (
+            () => h.addToQueue(['song-0'], expandMatchFlows: false),
+            (count) => [...songs(count), 'song-0'],
+            'song-3',
+          ),
+          'Play Next': (
+            () => h.playNext(['song-0'], expandMatchFlows: false),
+            (count) => songs(count)..insert(4, 'song-0'),
+            'song-3',
+          ),
+          // Compared as sets below, as are the next two.
+          'merge': (
+            () async {
+              await h.mergeIntoUpcoming(
+                await db.libraryDao.getSongsByIds(['song-0', 'song-1']),
+                notBefore: 1,
+                random: Random(7),
+              );
+            },
+            (count) => [...songs(count), 'song-0', 'song-1'],
+            'song-3',
+          ),
+          'shuffle': (
+            () => h.setShuffleMode(AudioServiceShuffleMode.all),
+            songs,
+            'song-3',
+          ),
+          'shuffle on and off': (
+            () async {
+              await h.setShuffleMode(AudioServiceShuffleMode.all);
+              await h.setShuffleMode(AudioServiceShuffleMode.none);
+            },
+            songs,
+            'song-3',
+          ),
+          'Keep Current': (
+            () => h.retainCurrentSongAsQueue('song-3'),
+            (_) => ['song-3'],
+            'song-3',
+          ),
+        };
+    for (final MapEntry(key: name, value: (edit, expected, current))
+        in restoredEdits.entries) {
+      for (final (count, held) in [
+        (9, false),
+        (9, true),
+        (70, false),
+        (70, true),
+      ]) {
+        test('$name ${held ? 'while' : 'before'} a restored queue of $count '
+            'loads applies to the whole queue', () async {
+          await restart(count: count, positionMs: 75000);
+          if (held) {
+            final gate = Completer<void>();
+            final entered = Completer<void>();
+            active()
+              ..loadGate = gate
+              ..loadEntered = entered;
+            final play = outcome(h.play());
+            await entered.future;
+            final work = edit();
+            await pumpEventQueue();
+            gate.complete();
+            await Future.wait([play, work]);
+          } else {
+            await edit();
+          }
+          await quiet();
+          await h.onTaskRemoved();
+
+          // Another current song starts from its beginning.
+          final (from, to) = current == 'song-3' ? (75, 78) : (0, 3);
+          final listed = h.snapshot.queueSongIds;
+          if (name == 'shuffle') {
+            expect(listed, unorderedEquals(expected(count)));
+            expect(listed, isNot(expected(count)));
+          } else if (name == 'merge') {
+            expect(listed, unorderedEquals(expected(count)));
+            // The current song and the next two stay where they were.
+            expect(listed.take(6), songs(6));
+          } else {
+            expect(listed, expected(count));
+          }
+          expect(await diskIds(), listed);
+          expect(h.snapshot.currentSongId, current);
+          expect(await diskSong(), current);
+          if (!held) {
+            expect(
+              (await db.playQueueDao.getQueueState())!.positionMs,
+              inInclusiveRange(from * 1000, to * 1000),
+            );
+          }
+
+          await h.play();
+          await settleQueue(h);
+          expect(h.snapshot.queueSongIds, listed);
+          // A merge leaves what it spread past the player for later refills;
+          // settleQueue has checked that the player holds the list's start.
+          if (name != 'merge') expect(active().sourceIds, listed);
+          expect(active().audibleSongId, current);
+          if (!held) {
+            expect(active().position.inSeconds, inInclusiveRange(from, to));
+          }
+        });
+      }
+    }
 
     test('a restore that times out lists exactly the saved songs', () async {
       await restart(count: 70);
@@ -13177,11 +13327,16 @@ void main() {
       }
     }
 
-    for (final tapped in [false, true]) {
-      test('Keep Current while a queue restored at 1:15 loads '
+    for (final (count, tapped) in [
+      (9, false),
+      (9, true),
+      (70, false),
+      (70, true),
+    ]) {
+      test('Keep Current while a queue of $count restored at 1:15 loads '
           '${tapped ? 'a tapped song plays it from the start' : 'keeps its place'}'
           '', () async {
-        await restart();
+        await restart(count: count);
         await db.playQueueDao.savePlaybackState(
           currentIndex: 3,
           positionMs: 75000,
@@ -13201,19 +13356,63 @@ void main() {
         await quiet();
 
         await expectOnly([id]);
-        // The restored song's Play was overtaken with its load: paused, at
-        // its place. A tapped song plays.
-        if (!tapped) {
-          expect(h.snapshot.position.inSeconds, inInclusiveRange(75, 78));
-          await h.play();
-          await quiet();
-        }
+        // The Play pressed during the restore still counts, at its place. A
+        // tapped song plays from the start.
         expect(active().audibleSongId, id);
         expect(
           active().position.inSeconds,
           tapped ? inInclusiveRange(0, 3) : inInclusiveRange(75, 78),
         );
       });
+    }
+
+    for (final count in [9, 70]) {
+      // Longer queues list a failed first song as unlanded on their own.
+      for (final kept in [false, if (count == 9) true]) {
+        test('Keep Current while the load of a restored queue of $count fails '
+            '${kept ? 'with its sources in the player ' : ''}'
+            'keeps the song and its place', () async {
+          await restart(count: count, positionMs: 75000);
+          final gate = Completer<void>();
+          final entered = Completer<void>();
+          final failing = active();
+          if (kept) {
+            failing.loadedGate = gate;
+          } else {
+            failing
+              ..loadGate = gate
+              ..loadEntered = entered
+              ..blockedLoadError = StateError('load failed');
+          }
+          final play = outcome(h.play());
+          if (kept) {
+            await wait(100);
+            // The native player keeps the sources of a load that failed.
+            failing.state = ProcessingState.idle;
+          } else {
+            await entered.future;
+          }
+          final keep = outcome(h.retainCurrentSongAsQueue('song-3'));
+          await wait(30);
+          gate.complete();
+          await Future.wait([play, keep]);
+          await quiet();
+          await h.onTaskRemoved();
+
+          expect(h.snapshot.queueSongIds, ['song-3']);
+          expect(await diskIds(), ['song-3']);
+          expect(h.snapshot.position.inSeconds, inInclusiveRange(75, 78));
+          // The Play pressed during the load still counts.
+          expect(active().audibleSongId, 'song-3');
+
+          failing.blockedLoadError = null;
+          await h.play();
+          await quiet();
+          expect(active().sourceIds, ['song-3']);
+          expect(active().audibleSongId, 'song-3');
+          expect(active().position.inSeconds, inInclusiveRange(75, 78));
+        });
+      }
     }
 
     int headLength() =>

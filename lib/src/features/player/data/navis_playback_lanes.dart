@@ -85,8 +85,9 @@ enum NavisLaneWorkKind {
   edit,
 
   /// The rest of a queue whose first song is already loaded (restore and
-  /// seek recovery). Waits in order and cancels nothing, so a command made
-  /// between the two phases survives; replacements and navigation cancel it.
+  /// seek recovery). Runs right after the active work, behind other fills, and
+  /// cancels nothing, so an edit made between the two phases applies to the
+  /// whole queue; replacements and navigation cancel it.
   fill,
 
   /// Opportunistic background work (releasing more of a deferred queue).
@@ -174,7 +175,12 @@ class NavisSupersedingLane {
 
   /// Runs [operation] as [NavisLaneWorkKind.fill] work.
   Future<void> fill(Future<void> Function(OperationToken token) operation) =>
-      _submit(_SupersedingWork(operation, NavisLaneWorkKind.fill));
+      _submit(
+        _SupersedingWork(operation, NavisLaneWorkKind.fill),
+        at: _waiting
+            .takeWhile((work) => work.kind == NavisLaneWorkKind.fill)
+            .length,
+      );
 
   /// Starts [operation] as [NavisLaneWorkKind.idle] work if the lane is
   /// empty. Returns null, without running it, when anything else is active or
@@ -201,8 +207,8 @@ class NavisSupersedingLane {
     });
   }
 
-  Future<void> _submit(_SupersedingWork work) {
-    _waiting.add(work);
+  Future<void> _submit(_SupersedingWork work, {int? at}) {
+    _waiting.insert(at ?? _waiting.length, work);
     if (!_draining) {
       _draining = true;
       _zone.run(() => unawaited(_drain()));

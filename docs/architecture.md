@@ -8699,7 +8699,8 @@ queue over an empty player once the queue lane is idle, waiting for a stopped
 load that is still unwinding; a queue whose start song never loaded is loaded
 even while the lane is busy again (the load queues behind the edits). A restored queue that
 has not been played stays at its saved row and position until a newer queue
-lists its songs over it, and Next and Previous go from its row. While a queue's start song has not landed, a failed far jump puts
+lists its songs over it, and Next and Previous go from its row. Editing it
+changes only the list and the saved queue; nothing loads for an edit. While a queue's start song has not landed, a failed far jump puts
 it back on that queue's own row and saved place, and a tap or Next rebuilds the
 player around the target even if a stopped load left the songs in it. A far
 jump that fails under a newer queue which then fails too leaves the old queue
@@ -8715,8 +8716,10 @@ the step that lists them in the player. A removal that landed still counts after
 a newer command: once a cut has begun, a tap on a removed row does nothing. A
 player that then does not hold the listed rows is loaded with them again. Keep
 Current that cancels a load which had not landed its start song loads the kept
-song when playback was asked for; a restored queue whose Play it cancels stays
-paused at its saved place.
+song when playback was asked for, a restored queue at its saved place. Where the
+load of a restored queue that it cancels reached the player anyway, that load is
+cut in the player instead; without a Play, one that did not stays unloaded at
+its saved place.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.
@@ -9087,9 +9090,11 @@ The queue lane (`NavisSupersedingLane`) has five kinds of work. Replacements
 supersede everything; navigation cancels replacements, fills and idle work
 but lets queued edits finish first; edits (add, play next, remove, reorder,
 merges, alias updates) run in FIFO order and are never silently dropped;
-fills (the second phase of a restore or seek recovery) wait in order and
-cancel nothing, so a skip or edit made between the two phases survives; idle
-work (tail releases) runs only on an empty lane. An edit that finds a load
+fills (the second phase of a restore or seek recovery) run right after the
+active work, ahead of waiting commands, and cancel nothing, so an edit made
+while the first song loads applies to the whole queue (a replacement or
+navigation still cancels a waiting fill); idle work (tail releases) runs only
+on an empty lane. An edit that finds a load
 still in progress goes to the back of the lane once; later edits that reach
 the front first follow it, so edits apply in the order they were made. An
 edit a replacement discards completes with `OperationCancelledException`

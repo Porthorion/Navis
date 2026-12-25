@@ -2584,7 +2584,6 @@ class NavisAudioHandler extends BaseAudioHandler
     final interrupting = _isLoading && !loading;
     return submit((token) async {
       await _ready;
-      await _prepareRestoredQueueForEdit(token);
       // The load failed before the song was listed, so the old queue stayed:
       // nothing of it may be cut, and the mix that asked must not add to it.
       // Songs added behind the seed while it loaded are cut below.
@@ -2647,6 +2646,20 @@ class NavisAudioHandler extends BaseAudioHandler
           return;
         }
 
+        // This work cancelled a restore's load. One that reached the player
+        // all the same is cut there, or the player keeps every song. A failed
+        // or empty one is unlanded, so the Play pressed for it loads the song.
+        if (interrupting && _restoredQueueIndex != null) {
+          final state = _player.processingState;
+          if (state != ProcessingState.idle &&
+              state != ProcessingState.loading &&
+              _sequenceMatchesQueue(_player)) {
+            _restoredQueueIndex = null;
+          } else if (_requestedPlaying) {
+            _unlandedRow = _logicalIndexOf(_restoredQueueIndex);
+            _restoredQueueIndex = null;
+          }
+        }
         if (_queueUnheld) {
           // The player does not hold this queue: nothing native to cut.
           _clearQueueReplacementMetadataAnchor();
@@ -4147,7 +4160,7 @@ class NavisAudioHandler extends BaseAudioHandler
     final job = _enqueueQueueEdit((_) {
       _queuedReplayGainRefresh = null;
       return _refreshQueuedSongReplayGain();
-    }, prepareSources: false);
+    });
     _queuedReplayGainRefresh = job;
     // A job cancelled before it started never clears the flag itself.
     unawaited(
@@ -4192,7 +4205,7 @@ class NavisAudioHandler extends BaseAudioHandler
     unawaited(
       _enqueueQueueEdit((_) async {
         _remapQueueToCanonicalIds();
-      }, prepareSources: false).catchError((Object error) {
+      }).catchError((Object error) {
         // A newer command discards waiting edits, and the queue may outlive
         // it: a failed replacement, Stop, a tapped song that is not saved.
         if (keep &&

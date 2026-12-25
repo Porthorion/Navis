@@ -22,20 +22,11 @@ extension _NavisPersistence on NavisAudioHandler {
   Future<void> _prepareRestoredQueueForTransport() async {
     if (_restoredQueueIndex == null) return;
     await _queueLane.enqueue((token) async {
-      await _prepareRestoredQueueInLane(token);
+      if (_restoredQueueIndex == null) return;
+      await (_cacheMaintenance ??= _maintainCacheBeforePlayback());
+      token.checkCancelled();
+      await _restoreQueueFromDisk(token: token, prepareSources: true);
     });
-  }
-
-  Future<void> _prepareRestoredQueueInLane(OperationToken token) async {
-    if (_restoredQueueIndex == null) return;
-    await (_cacheMaintenance ??= _maintainCacheBeforePlayback());
-    token.checkCancelled();
-    await _restoreQueueFromDisk(token: token, prepareSources: true);
-  }
-
-  /// An edit loads a restored queue first, unless that load already failed.
-  Future<void> _prepareRestoredQueueForEdit(OperationToken token) async {
-    if (!_restoreLoadFailed) await _prepareRestoredQueueInLane(token);
   }
 
   Future<void> _restoreSavedQueue({

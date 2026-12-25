@@ -6019,6 +6019,75 @@ void main() {
       },
     );
 
+    // Each edit, what it leaves of song-0 to song-4, and the current song.
+    final edits =
+        <
+          String,
+          (Future<void> Function(NavisAudioHandler), List<String>, String)
+        >{
+          'Add to Queue': (
+            (h) => h.addToQueue(['song-0'], expandMatchFlows: false),
+            [...ids(5), 'song-0'],
+            'song-1',
+          ),
+          'Play Next': (
+            (h) => h.playNext(['song-0'], expandMatchFlows: false),
+            ['song-0', 'song-1', 'song-0', 'song-2', 'song-3', 'song-4'],
+            'song-1',
+          ),
+          'removing row 0': ((h) => h.removeAt(0), ids(5, 1), 'song-1'),
+          'removing row 3': (
+            (h) => h.removeAt(3),
+            ['song-0', 'song-1', 'song-2', 'song-4'],
+            'song-1',
+          ),
+          'moving row 0': (
+            (h) => h.reorderQueue(0, 4),
+            ['song-1', 'song-2', 'song-3', 'song-0', 'song-4'],
+            'song-1',
+          ),
+          // Compared as sets below.
+          'shuffle': (
+            (h) => h.setShuffleMode(AudioServiceShuffleMode.all),
+            ids(5),
+            'song-1',
+          ),
+        };
+    for (final MapEntry(key: name, value: (edit, expected, current))
+        in edits.entries) {
+      test('$name while a recovery reloads the queue applies to the whole '
+          'queue', () async {
+        final (handler, player, db) = await recovering(5);
+        await start(handler, 5);
+        final gate = Completer<void>();
+        final entered = Completer<void>();
+        player
+          ..loadGate = gate
+          ..loadEntered = entered;
+        final seek = handler.seek(const Duration(seconds: 30));
+        await entered.future;
+        final work = edit(handler);
+        await pumpEventQueue();
+        gate.complete();
+        await Future.wait([seek, work]);
+        await until(
+          () => handler.debugQueueLaneIdle && !handler.snapshot.isLoading,
+        );
+        await handler.onTaskRemoved();
+
+        final listed = handler.snapshot.queueSongIds;
+        expect(
+          listed,
+          name == 'shuffle' ? unorderedEquals(expected) : equals(expected),
+        );
+        expect(player.sourceIds, listed);
+        expect(handler.snapshot.currentSongId, current);
+        expect([
+          for (final song in await db.playQueueDao.getQueueItems()) song.id,
+        ], listed);
+      });
+    }
+
     test(
       'Play during recovery of a paused song resumes at the target',
       () async {

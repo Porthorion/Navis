@@ -313,9 +313,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// the back of the lane, so later edits that reach the front first go
   /// back too: edits always apply in the order they were made.
   Future<void> _enqueueQueueEdit(
-    Future<void> Function(OperationToken token) edit, {
-    bool prepareSources = true,
-  }) {
+    Future<void> Function(OperationToken token) edit,
+  ) {
     final done = Completer<void>();
     final sequence = ++_queueEditSequence;
     var waitedForLoad = false;
@@ -325,9 +324,6 @@ extension _NavisQueueEditing on NavisAudioHandler {
       try {
         await _queueLane.enqueue((token) async {
           await _ready;
-          if (prepareSources) {
-            await _prepareRestoredQueueForEdit(token);
-          }
           // A replacement cancelled this edit while it waited above; attempt()
           // already settled it, so requeueing would leak its sequence.
           if (token.isCancelled) return;
