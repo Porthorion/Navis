@@ -9,8 +9,8 @@ import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/player/presentation/desktop_volume_slider.dart';
 
 /// Receiver volume before a mute, restored by the next unmute. One value for
-/// every volume control; it resets when casting stops or the device changes,
-/// not when the same device reconnects.
+/// every volume control; it resets when the receiver is turned up again,
+/// casting stops or the device changes, not when the same device reconnects.
 class CastRestoreVolume extends Notifier<double?> {
   @override
   double? build() {
@@ -24,7 +24,7 @@ class CastRestoreVolume extends Notifier<double?> {
     return null;
   }
 
-  void remember(double volume) => state = volume;
+  void remember(double? volume) => state = volume;
 }
 
 final castRestoreVolumeProvider = NotifierProvider<CastRestoreVolume, double?>(
@@ -190,8 +190,11 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
       castSessionProvider.select(
         (s) => id == null ? s.volume : _memberOf(s, id)?.volume,
       ),
-      (_, _) {
+      (_, level) {
         if (!_dragging) _release();
+        if (id == null && level != null && level > 0.001) {
+          ref.read(castRestoreVolumeProvider.notifier).remember(null);
+        }
       },
     );
     final session = ref.watch(castSessionProvider);
@@ -218,7 +221,10 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
         onMuteToggle: () {
           final restore = ref.read(castRestoreVolumeProvider.notifier);
           if (shown <= 0.001) {
-            _send(ref.read(castRestoreVolumeProvider) ?? 0.5);
+            // Without a level to restore: one step, never a guessed level.
+            _send(
+              ref.read(castRestoreVolumeProvider) ?? session.volumeStep / 100,
+            );
           } else {
             restore.remember(shown);
             _send(0);

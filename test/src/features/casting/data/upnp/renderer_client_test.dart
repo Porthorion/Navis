@@ -489,6 +489,41 @@ void main() {
       expect(await client.volume(), 0.5);
     });
 
+    test('a renderer coarser than it declares still moves step by step, and '
+        'its own remote still counts', () async {
+      // 15 real steps, rounded down, reported on an undeclared 0..100.
+      fake.volumeRange = '';
+      var unit = 8;
+      Future<double> read() {
+        final raw = unit * 100 ~/ 15;
+        fake.responses['GetVolume'] = '<CurrentVolume>$raw</CurrentVolume>';
+        return client.volume();
+      }
+
+      Future<void> set(double fraction) async {
+        await client.setVolume(fraction);
+        unit = int.parse(fake.args['SetVolume']!['DesiredVolume']!) * 15 ~/ 100;
+      }
+
+      for (var i = 0; i < 6; i++) {
+        await set(await read() + 0.05);
+      }
+      expect(unit, greaterThanOrEqualTo(11));
+
+      // Moved back by its remote after the write was seen to land.
+      unit = 3;
+      await read();
+      await set(0.29);
+      expect(await read(), closeTo(0.26, 1e-9));
+      unit = 3;
+      expect(await read(), closeTo(0.2, 1e-9));
+
+      // Far from what was written: never the written level.
+      await set(0.6);
+      unit = 3;
+      expect(await read(), closeTo(0.2, 1e-9));
+    });
+
     test('no range declared falls back to 0..100', () async {
       fake.volumeRange = '';
       await client.setVolume(0.33);

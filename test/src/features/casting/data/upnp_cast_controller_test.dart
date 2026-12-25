@@ -1001,6 +1001,8 @@ void main() {
         // Before any poll could see it.
         step(async, r, -1);
         expect(r.transport.volumes, [closeTo(0.05, 1e-9)]);
+        // Past the seconds in which it may still be taking that write.
+        async.elapse(const Duration(seconds: 4));
         r.renderer.level = 0.3;
         step(async, r, 1);
         expect(r.transport.volumes.last, closeTo(0.35, 1e-9));
@@ -1084,6 +1086,23 @@ void main() {
         unawaited(r.controller.stepVolume(-1));
         async.elapse(const Duration(milliseconds: 100));
         expect(r.transport.volumes, [0.1, closeTo(0.05, 1e-9)]);
+      });
+    });
+
+    test('a renderer slow to take a write never makes the next press louder '
+        'than what was written', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.1));
+        async.elapse(const Duration(milliseconds: 1200));
+        r.renderer.level = 0.35; // still ramping down
+        step(async, r, -1);
+        expect(r.transport.volumes, [0.1, closeTo(0.05, 1e-9)]);
+        r.renderer.level = 0.3;
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.volume, closeTo(0.05, 1e-9));
+        // Later it is where the renderer says it is.
+        async.elapse(const Duration(seconds: 10));
+        expect(r.controller.session.volume, 0.3);
       });
     });
 

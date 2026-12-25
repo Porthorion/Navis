@@ -406,7 +406,24 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Unmute'));
       await tester.pump();
-      expect(fake.session.volume, 0.5);
+      expect(fake.session.volume, 0.05);
+    });
+
+    testWidgets('a level from before the receiver was turned up and down again '
+        'is not the unmute level', (tester) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      await tester.pumpWidget(_app(_container(fake), slider()));
+      await tester.tap(find.byTooltip('Mute'));
+      await tester.pump();
+      for (final level in <double>[0.1, 0]) {
+        fake.forceSession(_casting(volume: level));
+        await tester.pump();
+      }
+      await tester.tap(find.byTooltip('Unmute'));
+      await tester.pump();
+      expect(fake.session.volume, 0.05);
     });
 
     testWidgets('a dragged value holds until the receiver answers', (
@@ -473,7 +490,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.byTooltip('Unmute'));
       await tester.pump();
-      expect(fake.session.volume, 0.5);
+      expect(fake.session.volume, 0.05);
     });
   });
 

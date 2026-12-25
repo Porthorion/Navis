@@ -1248,7 +1248,9 @@ void _showNowPlayingSettingsSheet(
                                           ),
                                     ),
                                   ),
-                                  _VolumePercentLabel(volume: volume.volume),
+                                  // Set on the device: its level is not known.
+                                  if (volume.enabled)
+                                    _VolumePercentLabel(volume: volume.volume),
                                 ],
                               ),
                             row,

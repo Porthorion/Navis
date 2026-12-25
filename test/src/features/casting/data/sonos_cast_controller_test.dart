@@ -1058,6 +1058,17 @@ void main() {
       );
     });
 
+    test('h: a room turned up right after a group set counts for the next '
+        'step', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setVolume(0.1);
+      await r.controller.setMemberVolume(r.kitchen.id, 0.6);
+      r.living.t.groupVolume = 40;
+      await r.controller.stepVolume(1);
+      expect(r.living.t.calls('SetGroupVolume').last, 'SetGroupVolume:45');
+    });
+
     test('h: a step counts from the level another app left', () async {
       final r = await make();
       await r.controller.connect(r.kitchen.id);

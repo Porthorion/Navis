@@ -489,6 +489,8 @@ void main() {
       expect(tester.widget<Slider>(sheetSlider).onChanged, isNull);
       // Touch users see the reason, not only a tooltip.
       expect(find.text('Volume is set on Living Room TV'), findsOneWidget);
+      // A level that may not be the receiver's is not claimed.
+      expect(find.textContaining('%'), findsNothing);
     }, skip: !sqliteAvailable);
 
     testWidgets('the sheet carries no next-track hint', (tester) async {

@@ -177,14 +177,17 @@ a burst of presses writes the first level, then only the latest target, and
 A press never counts from an assumed or stale level. The renderer can be moved by
 its own remote or another app, so `stepVolume` reads it before the first press
 of a burst counts (a failed read writes nothing; within 1 s of our own write
-the written level is used, as a TV may still report the old one). Plain UPnP
+the written level is used, as a TV may still report the old one, and for 5 s
+the quieter of the written and the read level). Plain UPnP
 has no volume events here: `UpnpCastController` reads the level every 5 s while
 casting and when the app resumes, and drops a read that a write overlapped. A
 Sonos group gets it from the topology poll, Google Cast pushes it. A volume
 that cannot be read at connect (two tries) leaves `capabilities.volume` false,
 with the slider disabled and the keys on the phone, until a poll reads it. On a
 coarse range (0..10) `RendererClient.volume` answers the fraction last set
-while the renderer is still on that unit, so 5% steps add up.
+while the renderer is still on that unit, so 5% steps add up, also when the
+renderer rounds more coarsely than it declares. Unmute without a level to
+restore sets one step.
 
 On Android 11+ the same state is also published as a system media route
 (`AndroidCastRoute`, channel `com.navis.app/cast_route`; updated before the

@@ -117,6 +117,12 @@ class RendererClient {
   /// steps down from a read level would otherwise never leave that unit.
   double? _lastSet;
 
+  /// The last raw level read, and the one read before the last set until
+  /// another is seen: a renderer coarser than it declares rounds a small step
+  /// back to it, and [volume] then answers [_lastSet] too.
+  int? _lastRaw;
+  int? _rawBeforeSet;
+
   /// The AVTransport `eventSubURL` resolved against `URLBase`; null unless it
   /// is an http URL on the scheme, host and port the description was fetched
   /// from (the app subscribes to it, so neither `URLBase` nor the URL may
@@ -276,8 +282,15 @@ class RendererClient {
         message: 'unparsable volume',
       );
     }
-    if (_lastSet case final last? when _toRaw(last, range) == raw) return last;
-    return ((raw - range.min) / (range.max - range.min)).clamp(0.0, 1.0);
+    _lastRaw = raw;
+    if (raw != _rawBeforeSet) _rawBeforeSet = null;
+    final level = ((raw - range.min) / (range.max - range.min)).clamp(0.0, 1.0);
+    final last = _lastSet;
+    if (last == null) return level;
+    // 0.1: no real unit is coarser, and a big set that did not land (or was
+    // undone on the renderer) must not count as the level.
+    final rounded = _rawBeforeSet != null && (last - level).abs() < 0.1;
+    return rounded || _toRaw(last, range) == raw ? last : level;
   }
 
   /// [fraction] mapped onto [range] and snapped to its step.
@@ -294,6 +307,7 @@ class RendererClient {
   Future<void> setVolume(double fraction) async {
     final range = await _range();
     final f = _lastSet = fraction.clamp(0.0, 1.0);
+    _rawBeforeSet = _lastRaw;
     final desired = _toRaw(f, range);
     await _call('SetVolume', () => _rc('SetVolume').setVolume(volume: desired));
   }

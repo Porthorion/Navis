@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' show Random;
+import 'dart:math' show Random, min;
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
@@ -652,6 +652,9 @@ class UpnpCastController implements CastController {
   // Runs right after a volume write: the level is the one just written, and a
   // TV may still report the one before it.
   Timer? _volumeWritten;
+  // Runs for some seconds after it: a slow renderer (one that ramps) may be
+  // read on its way, so a read never raises the level above the one written.
+  Timer? _volumeSettling;
   // Bumped before and after every group operation's SOAP: a poll that read
   // across one is dropped (its topology predates the change).
   var _groupWrites = 0;
@@ -2817,7 +2820,9 @@ class UpnpCastController implements CastController {
     _writePoll?.cancel();
     _volumePoll?.cancel();
     _volumeWritten?.cancel();
-    _volumePoll = _volumeWritten = _volumeReader = _volumeRead = null;
+    _volumeSettling?.cancel();
+    _volumePoll = _volumeWritten = _volumeSettling = null;
+    _volumeReader = _volumeRead = null;
     _sonosTimer = _writePoll = _link = _pollFlight = null;
     _pollAgain = false;
     unawaited(_icy?.close());
@@ -2900,6 +2905,8 @@ class UpnpCastController implements CastController {
         written = v;
         _volumeWritten?.cancel();
         _volumeWritten = Timer(const Duration(seconds: 1), () {});
+        _volumeSettling?.cancel();
+        _volumeSettling = Timer(const Duration(seconds: 5), () {});
         _emit(_copy(_session, volume: v));
         // A group set moved the members: read them back.
         _pollAfterWrite();
@@ -3098,6 +3105,9 @@ class UpnpCastController implements CastController {
     if (member == null || member.fixedVolume) return;
     final v = volume.clamp(0.0, 1.0);
     final gen = _gen;
+    // Moves the group's level: the last one written to it no longer counts.
+    _volumeWritten?.cancel();
+    _volumeSettling?.cancel();
     _volumeWrites++;
     try {
       await sonos.setRoomVolume(deviceId, v);
@@ -3167,13 +3177,14 @@ class UpnpCastController implements CastController {
   Future<bool> _readRenderer(Future<double?> Function() reader) async {
     final gen = _gen;
     final writes = _volumeWrites;
-    final level = await reader();
+    var level = await reader();
     final s = _session;
     if (gen != _gen || _disposed || s.status != CastStatus.casting) {
       return false;
     }
     // A write that ran meanwhile is newer than this read.
     if (level == null || writes.isOdd || writes != _volumeWrites) return false;
+    if (_volumeSettling?.isActive ?? false) level = min(level, s.volume);
     if (s.capabilities.volume && level == s.volume) return true;
     // A Sonos group gains its volume in `_pollOnce` (its coordinator's output
     // may be fixed).
