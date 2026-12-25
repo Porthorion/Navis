@@ -78,6 +78,7 @@ Future<ProviderContainer> _pump(
   TextScaler? textScaler,
   EdgeInsets padding = EdgeInsets.zero,
   bool casting = false,
+  bool castVolume = true,
   bool immersive = false,
   ValueListenable<bool>? stageShown,
 }) async {
@@ -103,7 +104,7 @@ Future<ProviderContainer> _pump(
           kind: CastDeviceKind.upnp,
           lastSeen: DateTime(2026),
         ),
-        capabilities: const CastCapabilities(seek: true, volume: true),
+        capabilities: CastCapabilities(seek: true, volume: castVolume),
         volume: 0.4,
         volumeStep: 5,
         streamMode: CastStreamMode.proxy,
@@ -358,6 +359,22 @@ void main() {
     await _settle(tester);
     expect(_popover, findsOneWidget, reason: 'a blocked tile does nothing');
     expect(_key('playbackAdjustmentQuickPanel'), findsNothing);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('casting: an unread receiver level shows no percentage', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const Size(1280, 800),
+      desktop: true,
+      casting: true,
+      castVolume: false,
+    );
+    await _openSettings(tester);
+    expect(_popover, findsOneWidget);
+    expect(_key('nowPlayingSheetVolumeReason'), findsOneWidget);
+    expect(_rowTexts(tester).where((t) => t.contains('%')), isEmpty);
   }, skip: !sqliteAvailable);
 
   testWidgets('T9 semantics and focus: the route is named Settings; Esc '

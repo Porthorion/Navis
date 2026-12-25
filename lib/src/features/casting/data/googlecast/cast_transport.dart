@@ -1170,8 +1170,11 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   @override
   // Receiver namespace, independent of the media lane: never waits behind a
   // media command deferred by the load gate.
+  // Throws when the receiver refused it or did not answer.
   Future<void> setVolume(double volume) async {
-    if (!_disposed) await _session.setVolume(level: volume);
+    if (!_disposed && !await _session.setVolume(level: volume)) {
+      throw const CastRequestFailed('SET_VOLUME');
+    }
   }
 
   @override

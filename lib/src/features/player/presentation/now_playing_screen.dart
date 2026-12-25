@@ -1207,7 +1207,8 @@ void _showNowPlayingSettingsSheet(
                             ),
                             const SizedBox(width: 8),
                             Expanded(child: slider),
-                            if (!castHeader)
+                            // Set on the device: its level is not known.
+                            if (!castHeader && volume.enabled)
                               _VolumePercentLabel(volume: volume.volume),
                           ],
                         );
@@ -1248,7 +1249,8 @@ void _showNowPlayingSettingsSheet(
                                           ),
                                     ),
                                   ),
-                                  _VolumePercentLabel(volume: volume.volume),
+                                  if (volume.enabled)
+                                    _VolumePercentLabel(volume: volume.volume),
                                 ],
                               ),
                             row,
