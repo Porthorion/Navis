@@ -24,6 +24,8 @@ import 'package:navis/src/common_widgets/star_button.dart'
     show kLikeBounceDuration, likeBounce;
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart'
+    show settingsTwoPane;
 import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart'
     show showsPlayerSeparationRow;
@@ -2073,6 +2075,23 @@ class _AppShellState extends ConsumerState<AppShell>
           });
           return;
         case DesktopCommandAction.openQuickSearch:
+          // Settings has its own search: with its field on screen (the list
+          // root, or the index beside an open page) the shortcut focuses it.
+          // Now Playing, an open quick search and the queue overlay (the
+          // docked panel leaves it visible) cover the field.
+          if (!expanded &&
+              !queueVisible &&
+              !_showQuickSearchOverlay &&
+              navigationShell.currentIndex == ShellBranch.settings.index &&
+              (GoRouter.of(context).state.uri.path == AppRoutes.settings ||
+                  settingsTwoPane(
+                    desktopShell: adaptiveContext.useDesktopShell,
+                    phoneFormFactor: adaptiveContext.isPhoneFormFactor,
+                    windowWidth: MediaQuery.sizeOf(context).width,
+                  ))) {
+            ref.read(settingsSearchFocusRequestProvider.notifier).request();
+            return;
+          }
           _openQuickSearchOverlay();
           return;
         case DesktopCommandAction.toggleQueue:

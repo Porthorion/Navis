@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Ctrl/Cmd+F in Settings jumps to the Settings search field instead of opening the global quick search.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Closing the Equalizer preset list with Escape or Enter now puts keyboard focus on the Preset field, also when you opened it with the mouse.',
         type: ChangelogEntryType.fix,
       ),
