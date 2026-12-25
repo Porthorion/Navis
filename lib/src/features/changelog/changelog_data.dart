@@ -228,6 +228,20 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Songs you play to the end are now scrobbled even when nothing else happens during the song. Before, many full plays never reached your server or ListenBrainz.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'A song on repeat is scrobbled each time you hear it, and reopening the app in the second half of a song no longer scrobbles that song twice.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A song that starts by itself and is skipped after a few seconds is no longer scrobbled.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Unavailable Items no longer lists a song that is still in your '
         'library, and nothing chosen there can remove or unlike such a song.',
         type: ChangelogEntryType.fix,
@@ -260,6 +274,26 @@ const List<ChangelogVersion> changelogs = [
         'Turning shuffle on or off while a song is paused no longer jumps to 0:00.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'Updating Navis from the .tar.gz or the install script now replaces only the program. Before, an update could delete your library, your downloads and other files in the same folder.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'Uninstalling with the install script no longer deletes your library and downloads when they are in the same folder as the program.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'If an update of the .tar.gz or install script version fails, the version you had opens again.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
+        'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
       ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
