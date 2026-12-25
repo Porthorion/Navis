@@ -341,6 +341,9 @@ paths() {
 refuse_running() { # WHAT-WAS-NOT-DONE
   local exe real pid
   real="$(readlink -m -- "${APP}")"
+  # Without this a /proc that cannot be read looks like nothing is running.
+  readlink -- "/proc/$$/exe" >/dev/null 2>&1 \
+    || die "cannot list the running programs (is /proc readable?), so Navis may be running. Nothing was $1"
   # One readlink per process: the one in newer Ubuntu stops at the first process it may not read.
   for pid in /proc/[0-9]*/exe; do
     [[ -e ${pid} ]] || continue   # kernel threads and other users' processes, without a fork
@@ -442,10 +445,10 @@ library_paths() {
 }
 do_purge() {
   local d dirs=() own=()
+  refuse_running removed   # first: without /proc the loops below fail with a message about /dev/fd
   for d in "${DATA}/${APP_ID}" "${CONFIG}/${APP_ID}" "${CACHE}/${APP_ID}"; do [[ -e ${d} ]] && dirs+=("${d}"); done
   while IFS= read -r -d '' d; do own+=("${d}"); done < <(library_paths)
   [[ -f ${RECORD} || ${#dirs[@]} -gt 0 || ${#own[@]} -gt 0 ]] || die "nothing to purge"
-  refuse_running removed
   if [[ ${#own[@]} -gt 0 ]]; then dirs+=("the Navis library in ${APP}"); fi
   prompt "This also permanently deletes Navis settings, cache and data: ${dirs[*]:-nothing}. That includes permanent downloads, which live in ${DATA}/${APP_ID} (a folder a .deb/.rpm install of Navis shares) or in ${APP}. Type 'purge' to continue:" \
     || die "--purge needs an interactive terminal; nothing was removed"

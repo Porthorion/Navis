@@ -11,6 +11,8 @@ INSTALL="${NAVIS_INSTALL_UNDER_TEST:-${REPO_ROOT}/linux/install.sh}"   # overrid
 fail() { echo "linux_install_test: FAIL: $*" >&2; [[ -z "${out:-}" ]] || printf '%s\n' "${out}" | head -20 >&2; exit 1; }
 pass() { echo "ok - $1"; }
 [[ -f "${INSTALL}" ]] || fail "linux/install.sh does not exist"
+# install.sh refuses every mode without /proc (macOS).
+[[ -d /proc/self ]] || { echo "linux_install_test: skipped, needs /proc"; exit 0; }
 for t in jq openssl base64 tar sha256sum; do command -v "${t}" >/dev/null || fail "${t} is required"; done
 
 # Canonical path: macOS TMPDIR ends in "/" and lives under the /var -> /private/var symlink.
@@ -86,11 +88,15 @@ STUB
   printf 'exec %s "$@"\n' "$(command -v "${c}")" >> "${tmp}/stubs/${c}"
 done
 export TEST_HITS="${tmp}/hits"
-# rm refuses the finished work folder when asked (simulates a failed removal).
+# rm refuses the finished work folder when asked (simulates a failed removal), and with
+# TEST_RM_KILL=NAME is SIGKILL at the removal of a file of that name.
 cat > "${tmp}/stubs/rm" <<'STUB'
 #!/bin/sh
 if [ -n "${TEST_RM_FAIL:-}" ]; then
   for a; do case "$a" in */.navis-update) exit 1 ;; esac; done
+fi
+if [ -n "${TEST_RM_KILL:-}" ]; then
+  for a; do case "$a" in */"$TEST_RM_KILL") kill -KILL "$PPID"; exit 1 ;; esac; done
 fi
 STUB
 printf 'exec %s "$@"\n' "${real_rm}" >> "${tmp}/stubs/rm"
@@ -148,6 +154,19 @@ make_manifest() {
     '{payload: $payload, signature: $signature}' > "${tmp}/manifest-$v.json"
   export FX_MANIFEST="${tmp}/manifest-$v.json" FX_TARBALL="${t}"
 }
+c_no_proc() { # the running programs cannot be listed: every mode says so and changes nothing
+  install_v 1.5.6; first_run; release 1.5.7
+  # A copy that looks for /proc where there is none.
+  sed "s|/proc/|${tmp}/noproc/|g" "${copy}" > "${tmp}/install-noproc.sh"
+  local mode before
+  before="$(snapshot)"
+  for mode in --yes --uninstall --purge; do
+    tty_answers $'purge\n'; SCRIPT="${tmp}/install-noproc.sh" run "${mode}"
+    want_fail "${mode} without /proc"; want_out 'cannot list the running programs' "${mode} without /proc"
+    [[ "$(snapshot)" == "${before}" ]] || fail "${mode} without /proc changed something"
+  done
+}
+snapshot() { (cd "${HOME_DIR}" && find . | LC_ALL=C sort && find . -type f -exec sha256sum {} + | LC_ALL=C sort); }
 # release VERSION: fixtures for a valid release of VERSION
 release() { build_tarball "$1"; make_manifest "$1" "${tmp}/dl/navis-v$1-linux.tar.gz"; }
 
@@ -504,6 +523,16 @@ c_killed_reports_old() { # a half-updated app reports the old version, so it is 
     reports_old_until_complete "kill at ${n} of the next run"
     run --yes; want_rc 0 "after a killed undo (${n})"; survived "after a killed undo (${n})"; is_complete 1.5.7 "after a killed undo (${n})"
   done
+}
+c_killed_removing_dropped() { # killed while the old files go: still the old version, and nothing is written through a link
+  install_v 1.5.6; release 1.5.7
+  TEST_RM_KILL=dropped-1.5.6 run --yes; want_rc 137 "killed removing a dropped file"
+  [[ "$(cat "${APP}/${VJSON}")" == 1.5.6 ]] || fail "1.5.7 reported before the old files were gone"
+  # The user moves that folder away and links it before the next run.
+  local out_dir="${tmp}/linked"; rm -rf "${out_dir}"; mv "${APP}/data/flutter_assets" "${out_dir}"; ln -s "${out_dir}" "${APP}/data/flutter_assets"
+  echo theirs > "${out_dir}/version.json"
+  run --yes; want_fail "linked folder"
+  [[ "$(cat "${out_dir}/version.json")" == theirs ]] || fail "wrote through a link"
 }
 reports_old_until_complete() { # LABEL: the new version number is there only once everything else is
   [[ "$(cat "${APP}/${VJSON}")" != 1.5.6 ]] || return 0
@@ -872,6 +901,7 @@ run_case "N1 two libraries: neither is touched" c_two_libraries
 run_case "killed at any rename: the next run keeps every file, new and changed ones too" c_killed_then_updated
 run_case "killed at any rename: the old version is reported until all else is in" c_killed_reports_old
 run_case "a version without version.json updates and undoes" c_without_version_json
+run_case "killed removing old files: old version, and no write through a link" c_killed_removing_dropped
 run_case "killed at any rename: uninstall removes only the program" c_killed_then_uninstalled
 run_case "killed at any rename: a tarball unpacked over it stays whole" c_killed_then_unpacked
 run_case "a killed first install can be repeated or removed" c_killed_fresh
@@ -881,6 +911,7 @@ run_case "uninstall does not follow links below data" c_uninstall_links
 run_case "no Navis in the folder: a file with a bundle's name is refused" c_foreign_files_in_the_way
 run_case "refused while Navis is running" c_running
 run_case "refused while Navis runs from a path with a line break" c_running_line_break
+run_case "refused when the running programs cannot be listed" c_no_proc
 run_case "refused while another update is running" c_update_in_progress
 run_case "manifest key linuxBundle, linuxPortable only as a fallback" c_manifest_keys
 run_case "user file at the path of a new asset refused" c_user_file_in_the_way
