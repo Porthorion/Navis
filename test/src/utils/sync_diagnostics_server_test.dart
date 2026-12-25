@@ -4827,9 +4827,8 @@ void main() {
         reason: '$bad',
       );
     }
-    final closed = await ServerSocket.bind('127.0.0.1', 0);
-    final closedPort = closed.port;
-    await closed.close();
+    // Port 1 is never handed out, so no parallel test can be listening there.
+    const closedPort = 1;
     for (final (renderer, port, name) in <(String, int, String)>[
       ('8.8.8.8', 80, 'publicRenderer'),
       ('::1', 80, 'ipv6Unsupported'),

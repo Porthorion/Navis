@@ -218,20 +218,9 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
-        'Play no longer replaces your last queue with other songs when some of its songs cannot be played, for example while you are offline. It skips those songs and plays the rest.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Songs you add to the queue while they cannot be played, for example while you are offline, stay in it and play once they can.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Pressing Play again while the last queue is still loading no longer leaves it paused.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Changes to the queue are saved again after a song in it was removed from your library. Before, the old queue came back when you next opened Navis.',
-        type: ChangelogEntryType.fix,
+        'Ctrl/Cmd+F in Settings jumps to the Settings search field instead of opening the global quick search.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
         'Closing the Equalizer preset list with Escape or Enter now puts keyboard focus on the Preset field, also when you opened it with the mouse.',
@@ -260,6 +249,22 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Play no longer replaces your last queue with other songs when some of its songs cannot be played, for example while you are offline. It skips those songs and plays the rest.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs you add to the queue while they cannot be played, for example while you are offline, stay in it and play once they can.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pressing Play again while the last queue is still loading no longer leaves it paused.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Changes to the queue are saved again after a song in it was removed from your library. Before, the old queue came back when you next opened Navis.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

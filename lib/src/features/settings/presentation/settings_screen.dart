@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/equalizer/data/eq_platform_support.dart';
@@ -53,6 +55,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // Keeps the field's focus when a rotation moves it (top <-> bottom).
   final _fieldKey = GlobalKey();
   final _resultsFocus = _searchResultsFocusNode();
+  final _searchFocus = FocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -61,6 +64,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _searchController.dispose();
     _scrollController.dispose();
     _resultsFocus.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -74,6 +78,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _clearSearch();
       _scrollToTop(context, _scrollController);
     });
+    ref.listen(
+      settingsSearchFocusRequestProvider,
+      (previous, next) => unawaited(
+        _focusSearchField(_scrollController, _fieldKey, _searchFocus),
+      ),
+    );
     final l10n = AppLocalizations.of(context)!;
     final adaptiveContext = resolveAdaptiveContextFor(context);
     final adaptiveLayoutClass = adaptiveContext.adaptiveLayoutClass;
@@ -92,6 +102,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       controller: _searchController,
       fieldKey: _fieldKey,
       resultsFocus: _resultsFocus,
+      searchFocus: _searchFocus,
       desktopShell: desktopShell,
       inDock:
           !desktopShell &&
@@ -525,6 +536,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
   required TextEditingController controller,
   required GlobalKey fieldKey,
   required FocusNode resultsFocus,
+  required FocusNode searchFocus,
   required bool desktopShell,
   bool inDock = false,
   required VoidCallback onChanged,
@@ -652,6 +664,7 @@ FocusNode _searchResultsFocusNode() => FocusNode(
     child: EscapeClearsText(
       child: ListFilterField(
         fieldKey: fieldKey,
+        focusNode: searchFocus,
         controller: controller,
         hint: l10n.settingsSearchHint,
         onChanged: (_) => onChanged(),
@@ -692,6 +705,25 @@ void _scrollToTop(BuildContext context, ScrollController controller) {
       curve: Curves.easeOut,
     );
   }
+}
+
+/// Brings the search field into view and focuses it (Ctrl/Cmd+F). The list
+/// drops a field that is scrolled far away, so focus is asked for only once the
+/// field is built again; a request on a detached node would fire later. The
+/// list jumps: during an animated scroll another surface could cover the field
+/// before it takes focus.
+Future<void> _focusSearchField(
+  ScrollController controller,
+  GlobalKey fieldKey,
+  FocusNode focus,
+) async {
+  final field = fieldKey.currentContext;
+  // The portrait dock's field is outside the list, which then stays put.
+  if (field == null || Scrollable.maybeOf(field) != null) {
+    if (controller.hasClients) controller.jumpTo(0);
+    await WidgetsBinding.instance.endOfFrame;
+  }
+  if (fieldKey.currentContext != null) focus.requestFocus();
 }
 
 /// Settings beside its pages: the category index on the left and the open page
@@ -870,6 +902,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
   final _searchController = TextEditingController();
   final _fieldKey = GlobalKey();
   final _resultsFocus = _searchResultsFocusNode();
+  final _searchFocus = FocusNode();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -878,6 +911,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
     _searchController.dispose();
     _scrollController.dispose();
     _resultsFocus.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -896,6 +930,12 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       _clearSearch();
       _scrollToTop(context, _scrollController);
     });
+    ref.listen(
+      settingsSearchFocusRequestProvider,
+      (previous, next) => unawaited(
+        _focusSearchField(_scrollController, _fieldKey, _searchFocus),
+      ),
+    );
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final adaptive = resolveAdaptiveContextFor(context);
@@ -909,6 +949,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       controller: _searchController,
       fieldKey: _fieldKey,
       resultsFocus: _resultsFocus,
+      searchFocus: _searchFocus,
       desktopShell: desktop,
       onChanged: () => setState(() {}),
       onClear: _clearSearch,

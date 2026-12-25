@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_context_menu.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
@@ -5814,5 +5815,221 @@ void main() {
         }
       });
     }
+  });
+
+  group('Ctrl+F in Settings', () {
+    Future<ProviderContainer> pumpDesktop(
+      WidgetTester tester,
+      Size size,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = snCreateContainerWithDatabase(
+        overrides: snAuthenticatedShellOverrides(desktopRuntime: true),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    Future<void> ctrlF(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    final quickSearch = find.byKey(const ValueKey('desktopQuickSearchField'));
+    // The Settings search field, in the list or in the two-pane index.
+    final settingsField = find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w is ListFilterField && w.hint == 'Search settings',
+        skipOffstage: false,
+      ),
+      matching: find.byType(EditableText, skipOffstage: false),
+      skipOffstage: false,
+    );
+    bool fieldFocused(WidgetTester tester) =>
+        tester.widget<EditableText>(settingsField).focusNode.hasFocus;
+
+    for (final (label, size) in <(String, Size)>[
+      ('two-pane', const Size(1280, 800)),
+      ('single-pane', const Size(900, 800)),
+    ]) {
+      testWidgets('focuses the Settings search field, $label', (tester) async {
+        final container = await pumpDesktop(tester, size);
+        container.read(appRouterProvider).go(AppRoutes.settings);
+        await tester.pumpAndSettle();
+        expect(settingsField, findsOneWidget);
+        expect(fieldFocused(tester), isFalse);
+
+        await ctrlF(tester);
+
+        expect(fieldFocused(tester), isTrue);
+        expect(quickSearch, findsNothing);
+      });
+    }
+
+    testWidgets('still opens quick search outside Settings', (tester) async {
+      final container = await pumpDesktop(tester, const Size(1280, 800));
+      container.read(appRouterProvider).go(AppRoutes.library);
+      await tester.pumpAndSettle();
+
+      await ctrlF(tester);
+
+      expect(quickSearch, findsOneWidget);
+    });
+
+    for (final cover in <String>['Now Playing', 'quick search']) {
+      testWidgets('leaves the field alone under $cover', (tester) async {
+        final container = await pumpDesktop(tester, const Size(1280, 800));
+        container.read(appRouterProvider).go(AppRoutes.library);
+        await tester.pumpAndSettle();
+        if (cover == 'quick search') await ctrlF(tester);
+        container.read(appRouterProvider).go(AppRoutes.settings);
+        await tester.pumpAndSettle();
+        if (cover == 'Now Playing') {
+          container.read(playerOverlayStackProvider.notifier).expand();
+          await tester.pumpAndSettle();
+        }
+
+        await ctrlF(tester);
+
+        expect(fieldFocused(tester), isFalse);
+        expect(quickSearch, findsOneWidget);
+      });
+    }
+
+    testWidgets('does nothing under a root route or a dialog', (tester) async {
+      final container = await pumpDesktop(tester, const Size(1280, 800));
+      container.read(appRouterProvider).go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      final navigator = Navigator.of(
+        tester.element(find.byType(StatefulNavigationShell)),
+        rootNavigator: true,
+      );
+
+      navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('rootRouteProbe')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await ctrlF(tester);
+      expect(fieldFocused(tester), isFalse);
+      expect(quickSearch, findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
+
+      showDialog<void>(
+        context: tester.element(find.byType(StatefulNavigationShell)),
+        builder: (_) => const AlertDialog(content: Text('dialogProbe')),
+      );
+      await tester.pumpAndSettle();
+      await ctrlF(tester);
+      expect(fieldFocused(tester), isFalse);
+      expect(quickSearch, findsNothing);
+    });
+
+    ScrollPosition listPosition(WidgetTester tester) => Scrollable.of(
+      tester.element(find.byType(ListFilterField, skipOffstage: false).first),
+    ).position;
+
+    for (final size in const <Size>[
+      Size(600, 700),
+      Size(900, 400),
+      Size(900, 500),
+      Size(900, 800),
+      Size(1280, 500),
+      Size(1280, 800),
+    ]) {
+      testWidgets(
+        'brings the scrolled-away field back, ${size.width}x${size.height}',
+        (tester) async {
+          final container = await pumpDesktop(tester, size);
+          container.read(appRouterProvider).go(AppRoutes.settings);
+          await tester.pumpAndSettle();
+          await tester.enterText(settingsField, 'a');
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+          final position = listPosition(tester);
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+
+          await ctrlF(tester);
+
+          expect(position.pixels, 0);
+          expect(fieldFocused(tester), isTrue);
+          expect(
+            tester.widget<EditableText>(settingsField).controller.text,
+            'a',
+          );
+          expect(quickSearch, findsNothing);
+        },
+      );
+    }
+
+    // No animated scroll in between, during which a tab switch or an overlay
+    // could leave a focus request waiting for a covered field.
+    testWidgets('focuses a scrolled-away field within one frame', (
+      tester,
+    ) async {
+      final container = await pumpDesktop(tester, const Size(900, 800));
+      container.read(appRouterProvider).go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      final position = listPosition(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      await tester.pump();
+
+      expect(position.pixels, 0);
+      expect(fieldFocused(tester), isTrue);
+    });
+
+    testWidgets('opens quick search when the queue overlays Settings', (
+      tester,
+    ) async {
+      final container = await pumpDesktop(tester, const Size(900, 800));
+      container.read(appRouterProvider).go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).showQueueOnly();
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+      await ctrlF(tester);
+
+      expect(quickSearch, findsOneWidget);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(fieldFocused(tester), isFalse);
+    });
+
+    testWidgets('focuses the field beside the docked queue panel', (
+      tester,
+    ) async {
+      final container = await pumpDesktop(tester, const Size(1280, 800));
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateDesktopSidePanel(open: true, tab: 'queue');
+      container.read(appRouterProvider).go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('sidePanel')), findsOneWidget);
+
+      await ctrlF(tester);
+
+      expect(fieldFocused(tester), isTrue);
+      expect(quickSearch, findsNothing);
+    });
   });
 }
