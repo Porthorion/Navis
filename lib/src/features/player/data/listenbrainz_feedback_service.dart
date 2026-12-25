@@ -47,7 +47,9 @@ class ListenBrainzFeedbackService {
 
   Future<void> enqueueSongFeedback(String songId, {required bool liked}) async {
     final credentials = await _readCredentialsWhenAvailable();
-    if (credentials == null) {
+    // Without a token nothing new is queued, but a waiting like must follow
+    // later changes, or a rejected token would send the old state.
+    if (credentials == null && !await _dao.hasFeedback(songId)) {
       return;
     }
     final song = await _libraryDao.getSongById(songId);
@@ -107,14 +109,13 @@ class ListenBrainzFeedbackService {
           );
           await _dao.removeFeedback(entry.id);
         } on ListenBrainzInvalidTokenException {
+          // The like waits for a token of the same account.
           _onInvalidToken?.call();
-          await _dao.removeFeedback(entry.id);
           return;
         } on DioException catch (error) {
           final status = error.response?.statusCode;
           if (status == 401 || status == 403) {
             _onInvalidToken?.call();
-            await _dao.removeFeedback(entry.id);
             return;
           }
           await _dao.markAttemptFailed(entry, error.toString());

@@ -1228,10 +1228,18 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
         IntegrationLegacyColumn.updateCheckEnabled => _writeSettings(
           AppSettingsTableCompanion(updateCheckEnabled: Value(enabled)),
         ),
-        IntegrationLegacyColumn.listenBrainzScrobblingEnabled => _writeSettings(
-          AppSettingsTableCompanion(
-            listenBrainzScrobblingEnabled: Value(enabled),
-          ),
+        IntegrationLegacyColumn.listenBrainzScrobblingEnabled => transaction(
+          () async {
+            await _writeSettings(
+              AppSettingsTableCompanion(
+                listenBrainzScrobblingEnabled: Value(enabled),
+              ),
+            );
+            // The user turned scrobbling off: the waiting listens go too.
+            if (!enabled) {
+              await attachedDatabase.scrobbleDao.clearProvider('listenbrainz');
+            }
+          },
         ),
       };
     }

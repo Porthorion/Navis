@@ -204,6 +204,14 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Likes, ratings and plays not sent to your music server yet are kept by Sign Out (Keep Local Data), and plays are no longer dropped after a week offline.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A rejected ListenBrainz token no longer throws away the listens and likes still waiting to be sent.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
         type: ChangelogEntryType.fix,
       ),

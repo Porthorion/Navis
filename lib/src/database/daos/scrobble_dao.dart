@@ -40,16 +40,26 @@ class ScrobbleDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Only now-playing rows expire: a play not sent yet waits for as long as it
+  /// takes, whatever `expiresAt` an earlier version gave it.
+  Expression<bool> _isExpired($ScrobbleQueueTableTable table, DateTime now) =>
+      table.submission.equals(false) &
+      table.expiresAt.isSmallerOrEqualValue(now);
+
   Future<List<ScrobbleQueueTableData>> getDueEntries(
     DateTime now, {
     int limit = 50,
     bool submissionsOnly = false,
+    String? provider,
   }) {
     final query = select(scrobbleQueueTable)
       ..where(
         (table) =>
             table.nextAttemptAt.isSmallerOrEqualValue(now) &
-            table.expiresAt.isBiggerThanValue(now) &
+            _isExpired(table, now).not() &
+            (provider == null
+                ? const Constant(true)
+                : table.provider.equals(provider)) &
             (submissionsOnly
                 ? table.submission.equals(true)
                 : const Constant(true)),
@@ -100,10 +110,25 @@ class ScrobbleDao extends DatabaseAccessor<NavisDatabase>
   Future<void> pruneExpired(DateTime now) {
     return (delete(
       scrobbleQueueTable,
-    )..where((table) => table.expiresAt.isSmallerOrEqualValue(now))).go();
+    )..where((table) => _isExpired(table, now))).go();
   }
 
-  Future<void> clearAll() => delete(scrobbleQueueTable).go();
+  /// With [keepSubmissionsOf], that provider's unsent plays stay.
+  Future<void> clearAll({String? keepSubmissionsOf}) {
+    final statement = delete(scrobbleQueueTable);
+    if (keepSubmissionsOf != null) {
+      statement.where(
+        (table) =>
+            table.provider.equals(keepSubmissionsOf).not() |
+            table.submission.equals(false),
+      );
+    }
+    return statement.go();
+  }
+
+  Future<void> clearProvider(String provider) => (delete(
+    scrobbleQueueTable,
+  )..where((table) => table.provider.equals(provider))).go();
 
   Future<int> countEntries() async {
     final countExpression = scrobbleQueueTable.id.count();
