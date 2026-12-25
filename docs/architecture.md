@@ -9344,6 +9344,9 @@ seconds and the stream is linear.
 Movement restarts a 250 ms timer; a rest calls `previewSeek` without awaiting it
 or publishing preview state. Release still commits exactly one ordinary seek.
 Disposal and song/queue-occurrence changes clear both the timer and the preview.
+A change under a held drag also drops the gesture (`SeekDragPreview.drop`): its
+later moves and its release do nothing, so the next song is never seeked by the
+last one's drag.
 Keyboard, accessibility, lyrics and OS seek commands retain their existing path.
 
 `_seekPlan` and `_seekOffset` share the offset eligibility, Fast Seeking guard,
