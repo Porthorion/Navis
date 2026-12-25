@@ -42,25 +42,41 @@ void main() {
             'server_deleted_at IS NOT NULL FROM songs '
             'WHERE starred IS NOT NULL OR user_rating > 0 ORDER BY id',
           ),
-          // A live song's row is rebuilt from the server; its queued rating
-          // (below) is what survives.
-          [...hiddenSongs, if (!reset) 'rated|0|4|0'],
+          // A live one stays too: it may be gone without Navis knowing (#1501).
+          [...hiddenSongs, 'rated|0|4|0'],
         );
         expect(
           await rows(
-            'SELECT id, starred IS NOT NULL, user_rating, is_provisional '
+            'SELECT id, starred IS NOT NULL, user_rating, is_provisional, '
+            'catalog_availability '
             'FROM albums WHERE starred IS NOT NULL OR user_rating > 0 '
             'ORDER BY id',
           ),
-          // Likewise 'a' and 'big', which are live.
-          [if (!reset) 'a|1|4|0', if (!reset) 'big|1|null|0', ...heldAlbums],
+          // The mark keeps a like from moving to a twin by name (#1496).
+          reset
+              ? [
+                  for (final album in [
+                    'a|1|4|1',
+                    'big|1|null|1',
+                    ...heldAlbums,
+                  ])
+                    '$album|pendingRebuild',
+                ]
+              : [
+                  for (final album in [
+                    'a|1|4|0',
+                    'big|1|null|0',
+                    ...heldAlbums,
+                  ])
+                    '$album|null',
+                ],
         );
         expect(
           await rows(
-            'SELECT id, is_provisional FROM artists '
+            'SELECT id, is_provisional, catalog_availability FROM artists '
             'WHERE starred IS NOT NULL ORDER BY id',
           ),
-          ['held-ar|1'],
+          ['held-ar|1|${reset ? 'pendingRebuild' : null}'],
         );
         expect(
           await rows(

@@ -986,7 +986,7 @@ void main() {
       await _pumpScreen(tester, database, serverId);
 
       expect(find.text('Keep for Later'), findsOneWidget);
-      expect(find.text('Remove from Liked'), findsNothing);
+      expect(find.byTooltip('Remove from Liked'), findsNothing);
       expect(find.text('Remove All from Liked'), findsNothing);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
@@ -1268,7 +1268,7 @@ void main() {
       final (database, serverId) = await gone();
       await _review(database, serverId, 'was', 'Was', type: type);
       await _pumpScreen(tester, database, serverId);
-      await tester.tap(find.text('Remove from Liked'));
+      await tester.tap(find.byTooltip('Remove from Liked'));
       await tester.pumpAndSettle();
       await database.customStatement('UPDATE ${type}s SET is_provisional = 0');
       await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
@@ -1283,7 +1283,7 @@ void main() {
       await database.customStatement('UPDATE ${type}s SET is_provisional = 0');
       await _review(database, serverId, 'was', 'Was', type: type);
       await _pumpScreen(tester, database, serverId);
-      expect(find.text('Remove from Liked'), findsNothing);
+      expect(find.byTooltip('Remove from Liked'), findsNothing);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
@@ -1294,7 +1294,7 @@ void main() {
       await database.libraryDao.clearLibraryData();
       await _pumpScreen(tester, database, serverId);
       expect(find.text('Keep for Later'), findsOneWidget);
-      expect(find.text('Remove from Liked'), findsNothing);
+      expect(find.byTooltip('Remove from Liked'), findsNothing);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
