@@ -1089,30 +1089,48 @@ void main() {
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
 
-    testWidgets('an $type that is back is not moved to a replacement', (
-      tester,
-    ) async {
+    testWidgets('an entry for an $type a reset has yet to reconfirm offers '
+        'no removal', (tester) async {
       final (database, serverId) = await gone();
-      await _parent(database, type, 'next');
-      await _named(database, serverId, type, ['next']);
-      final notices = AppNoticeController();
-      await _pumpScreen(tester, database, serverId, notices: notices);
-      await tester.tap(find.text('Possible Replacements'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Next').last);
-      await tester.pumpAndSettle();
-      await database.customStatement('UPDATE ${type}s SET is_provisional = 0');
-      await tester.tap(find.text('Relink'));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(notices.notice?.message, contains('no longer current'));
-      expect(
-        (await like(database, 'was'), await like(database, 'next')),
-        (1, null),
-      );
-      await tester.pump(const Duration(seconds: 5));
+      await _review(database, serverId, 'was', 'Was', type: type);
+      await database.libraryDao.clearLibraryData();
+      await _pumpScreen(tester, database, serverId);
+      expect(find.text('Keep for Later'), findsOneWidget);
+      expect(find.text('Remove from Liked'), findsNothing);
       await _tearDown(tester);
     }, skip: !sqliteAvailable);
+
+    for (final (state, change) in [
+      ('is back', 'is_provisional = 0'),
+      ('waits for a rebuild', "catalog_availability = 'pendingRebuild'"),
+    ]) {
+      testWidgets('an $type that $state is not moved to a replacement', (
+        tester,
+      ) async {
+        final (database, serverId) = await gone();
+        await _parent(database, type, 'next');
+        await _named(database, serverId, type, ['next']);
+        final notices = AppNoticeController();
+        await _pumpScreen(tester, database, serverId, notices: notices);
+        await tester.tap(find.text('Possible Replacements'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Next').last);
+        await tester.pumpAndSettle();
+        await database.customStatement(
+          "UPDATE ${type}s SET $change WHERE id = 'was'",
+        );
+        await tester.tap(find.text('Relink'));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(notices.notice?.message, contains('no longer current'));
+        expect(
+          (await like(database, 'was'), await like(database, 'next')),
+          (1, null),
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await _tearDown(tester);
+      }, skip: !sqliteAvailable);
+    }
   }
 
   testWidgets('Remove All leaves an album that is back alone', (tester) async {

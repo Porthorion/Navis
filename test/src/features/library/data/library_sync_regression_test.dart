@@ -3052,6 +3052,58 @@ void main() {
     );
   }
 
+  test('a reset while a stopped check resumes keeps no half of it', () async {
+    void Function()? stop;
+    final (checked, repair) = await syncedLibrary(() {
+      stop?.call();
+      return const {};
+    });
+    stop = checked.cancelSync;
+    final plan = syncPlanForTest(LibrarySyncPlanKind.fullRepair);
+    expect(
+      (await checked.executeSyncPlan(plan)).status,
+      LibrarySyncStatus.cancelled,
+    );
+    stop = null;
+    // The first request of a check: it has read its state row by then.
+    api.onGetScanStatus = () async {
+      api.onGetScanStatus = null;
+      await db.libraryDao.clearLibraryData();
+      return null;
+    };
+
+    final state = await checked.executeSyncPlan(plan);
+    expect(state.errorMessage, 'Sync cancelled.');
+
+    await repair();
+    await expectWholeLibrary();
+  });
+
+  test('a reset while a check collects leaves no removal to approve', () async {
+    final (checked, repair) = await syncedLibrary(() => const {});
+    final all = api.fastPathPages[0]!;
+    api.fastPathPages[0] = api.newestPages[0] = all.sublist(10);
+    final gate = api.albumGates['r20'] = Completer<void>();
+    api.calls.clear();
+    final running = checked.executeSyncPlan(
+      syncPlanForTest(LibrarySyncPlanKind.fullRepair),
+    );
+    while (!api.calls.contains('getAlbum:r20')) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    await db.libraryDao.clearLibraryData();
+    gate.complete();
+    api.albumGates.clear();
+
+    expect((await running).errorMessage, 'Sync cancelled.');
+    final row = await db.select(db.librarySyncStateTable).getSingle();
+    expect((row.candidateGeneration, row.deletionCandidateCount), (null, 0));
+
+    api.fastPathPages[0] = api.newestPages[0] = all;
+    await repair();
+    await expectWholeLibrary();
+  });
+
   test('a reset while a check is being applied stops that check', () async {
     Future<void> Function()? reset;
     Future<void>? running;

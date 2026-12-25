@@ -2309,8 +2309,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       var clears = answer != null && answer.hasContent;
       // A track-only performer lists no albums and must still be unlikeable
       // from another client; an artist Navis has albums for should list some,
-      // and one whose songs just moved away may be waiting to be purged.
-      if (!clears && type == 'artist' && (answer?.found ?? false)) {
+      // and one whose songs just moved away may be waiting to be purged. After
+      // a library reset Navis has no albums for anyone until the rebuild.
+      if (!clears &&
+          type == 'artist' &&
+          (answer?.found ?? false) &&
+          (await _database.libraryDao.getArtistById(id))?.catalogAvailability !=
+              CatalogAvailability.pendingRebuild.name) {
         final moved = await _database.songIdentityDao.getMovedParents(
           only: MovedParent(type: type, oldId: id),
         );
@@ -3249,17 +3254,28 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     if (!keepHold) {
       await _database.librarySyncDao.clearHeldDeletionIds(serverId);
     }
-    await _database.librarySyncDao.writeState(
-      LibrarySyncStateTableCompanion(
-        serverId: Value(serverId),
-        candidateGeneration: Value(catalogGeneration),
-        candidateStatus: Value(
-          keepHold ? 'awaitingDeletionConfirmation' : 'collecting',
+    await _database.transaction(() async {
+      // A library reset since the state was read dropped this candidate:
+      // writing it back would revive it (#1503).
+      if (resumableGeneration == catalogGeneration &&
+          await _holdDiscarded(
+            serverId: serverId,
+            generation: catalogGeneration,
+          )) {
+        throw const SyncCancelledException();
+      }
+      await _database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(serverId),
+          candidateGeneration: Value(catalogGeneration),
+          candidateStatus: Value(
+            keepHold ? 'awaitingDeletionConfirmation' : 'collecting',
+          ),
+          candidateStartedAt: Value(candidateStartedAt),
+          candidateCarriedForwardCount: const Value(0),
         ),
-        candidateStartedAt: Value(candidateStartedAt),
-        candidateCarriedForwardCount: const Value(0),
-      ),
-    );
+      );
+    });
     metrics.metadataChanged = true;
     if (resumableGeneration != catalogGeneration || held) {
       await _updateVerificationCapabilities(<String, Object?>{
@@ -3536,12 +3552,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             .map((row) => row.id),
       );
     }
-    if (keepHold &&
-        await _holdDiscarded(
-          serverId: serverId,
-          generation: catalogGeneration,
-        )) {
-      return _holdDiscardedState(current, metrics);
+    if (await _holdDiscarded(
+      serverId: serverId,
+      generation: catalogGeneration,
+    )) {
+      if (keepHold) return _holdDiscardedState(current, metrics);
+      // Only a library reset drops it here: what is stale was read before it.
+      throw const SyncCancelledException();
     }
     final deletionAllowed = await _confirmSnapshotDeletion(
       serverId: serverConfig.id,
@@ -4563,10 +4580,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         );
       }
 
-      await _database.librarySyncDao.expireClosedAlbumReviews(
+      await _database.librarySyncDao.expireClosedParentReviews(
         serverId: serverId,
         generation: generation,
         staleAlbumIds: staleAlbumIds,
+        staleArtistIds: staleArtistIds,
       );
       // Stale albums and artists the user liked (or, for albums, rated or has
       // an action queued on) themselves stay as bare provisional rows (a
@@ -4682,11 +4700,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           );
       // Every album that stood beside a held one is live again, so "new" is
       // reliable from here on: drop the marks of a library reset.
-      await _database.customUpdate(
-        'UPDATE albums SET catalog_availability = NULL '
-        "WHERE catalog_availability = 'pendingRebuild'",
-        updates: {_database.albumsTable},
-      );
+      for (final table in const ['albums', 'artists']) {
+        await _database.customUpdate(
+          'UPDATE $table SET catalog_availability = NULL '
+          "WHERE catalog_availability = 'pendingRebuild'",
+          updates: {_database.albumsTable, _database.artistsTable},
+        );
+      }
       if (entityIdentitySummary.aliases > 0 ||
           entityIdentitySummary.reviewCount > 0) {
         AppLogger.info(
@@ -4852,8 +4872,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       staleAlbumCount * 10 > albumCount ||
       staleSongCount > 500;
 
-  /// True when the user discarded the held candidate while this run was
-  /// collecting: the run stops without resurrecting it.
+  /// True when the user discarded the held candidate, or a library reset
+  /// dropped any candidate, while this run was collecting: the run stops
+  /// without resurrecting it.
   Future<bool> _holdDiscarded({
     required int serverId,
     required int generation,

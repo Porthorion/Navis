@@ -3438,14 +3438,17 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           );
       // Marks what was live until now: an album that then turns out to be gone
       // may have a twin that was there all along (#1496), and a second reset
-      // has to know it again. The rebuild clears the mark.
-      await customUpdate(
-        "UPDATE albums SET catalog_availability = 'pendingRebuild' "
-        'WHERE is_external = 0 AND (is_provisional = 0 '
-        'OR id IN (${_openReviewIdsSql('album')}))',
-        updates: {albumsTable},
-        updateKind: UpdateKind.update,
-      );
+      // has to know it again. For an artist it says that Navis has no albums
+      // because of the reset. The rebuild clears the mark.
+      for (final type in const ['album', 'artist']) {
+        await customUpdate(
+          "UPDATE ${type}s SET catalog_availability = 'pendingRebuild' "
+          'WHERE is_external = 0 AND (is_provisional = 0 '
+          'OR id IN (${_openReviewIdsSql(type)}))',
+          updates: {_entityTable(type)},
+          updateKind: UpdateKind.update,
+        );
+      }
       // Keep parent metadata for exact detail and identity reconciliation,
       // but force server-observed parents through the normal metadata upsert.
       await customUpdate(
@@ -3467,15 +3470,18 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         updates: {artistsTable},
         updateKind: UpdateKind.delete,
       );
-      // The last point that tells a live album from a held one: a closed review
-      // of a live one would hide its next loss (see expireClosedAlbumReviews).
-      await customUpdate(
-        "DELETE FROM library_recovery_review WHERE entity_type = 'album' "
-        "AND disposition NOT IN ('pending', 'keptForLater') "
-        'AND old_id IN (SELECT id FROM albums WHERE is_provisional = 0)',
-        updates: {attachedDatabase.libraryRecoveryReviewTable},
-        updateKind: UpdateKind.delete,
-      );
+      // The last point that tells a live album or artist from a held one: a
+      // closed review of a live one would hide its next loss (see
+      // expireClosedParentReviews).
+      for (final type in const ['album', 'artist']) {
+        await customUpdate(
+          "DELETE FROM library_recovery_review WHERE entity_type = '$type' "
+          "AND disposition NOT IN ('pending', 'keptForLater') "
+          'AND old_id IN (SELECT id FROM ${type}s WHERE is_provisional = 0)',
+          updates: {attachedDatabase.libraryRecoveryReviewTable},
+          updateKind: UpdateKind.delete,
+        );
+      }
       await update(albumsTable)
           .write(const AlbumsTableCompanion(isProvisional: Value(true)));
       await update(artistsTable)

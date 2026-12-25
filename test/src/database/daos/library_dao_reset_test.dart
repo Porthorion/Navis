@@ -321,15 +321,29 @@ void main() {
     await review('album', 'open');
     await review('album', 'kept', 'keptForLater');
     await review('album', 'closed', 'relinked');
+    for (final (id, disposition) in [
+      ('live', null),
+      ('open', 'pending'),
+      ('kept', 'keptForLater'),
+      ('closed', 'relinked'),
+    ]) {
+      await artist(id);
+      if (disposition != null) await review('artist', id, disposition);
+    }
+    await database.customStatement(
+      "UPDATE artists SET is_provisional = 0 WHERE id = 'live'",
+    );
 
     await database.libraryDao.clearLibraryData();
 
-    expect(
-      {
-        for (final row in await database.select(database.albumsTable).get())
-          if (row.catalogAvailability == 'pendingRebuild') row.id,
-      },
-      {'live', 'open', 'kept'},
-    );
+    const marked = {'live', 'open', 'kept'};
+    expect({
+      for (final row in await database.select(database.albumsTable).get())
+        if (row.catalogAvailability == 'pendingRebuild') row.id,
+    }, marked);
+    expect({
+      for (final row in await database.select(database.artistsTable).get())
+        if (row.catalogAvailability == 'pendingRebuild') row.id,
+    }, marked);
   });
 }

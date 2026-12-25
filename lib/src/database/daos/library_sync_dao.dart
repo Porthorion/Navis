@@ -1597,30 +1597,38 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     return true;
   }
 
-  /// A closed album review (removed from liked, relinked) is about a loss that
-  /// ends when the album is back, and would hide the next one. Drops those of
-  /// albums in the [generation] snapshot, and of [staleAlbumIds] still
+  /// A closed album or artist review (removed from liked, relinked) is about a
+  /// loss that ends when the item is back, and would hide the next one. Drops
+  /// those of items in the [generation] snapshot, and of stale ones still
   /// canonical (live until now): call before the promotion holds them.
-  Future<void> expireClosedAlbumReviews({
+  Future<void> expireClosedParentReviews({
     required int serverId,
     required int generation,
-    required Iterable<String> staleAlbumIds,
-  }) => customUpdate(
-    'DELETE FROM library_recovery_review WHERE server_id = ? '
-    "AND entity_type = 'album' "
-    "AND disposition NOT IN ('pending', 'keptForLater') "
-    'AND (old_id IN (SELECT id FROM library_sync_candidate_albums '
-    'WHERE server_id = ? AND generation = ?) '
-    'OR old_id IN (SELECT a.id FROM json_each(?) j '
-    'CROSS JOIN albums a ON a.id = j.value WHERE a.is_provisional = 0))',
-    variables: [
-      Variable<int>(serverId),
-      Variable<int>(serverId),
-      Variable<int>(generation),
-      Variable<String>(jsonEncode(staleAlbumIds.toList(growable: false))),
-    ],
-    updates: {libraryRecoveryReviewTable},
-  );
+    required List<String> staleAlbumIds,
+    required List<String> staleArtistIds,
+  }) async {
+    for (final (type, staleIds) in [
+      ('album', staleAlbumIds),
+      ('artist', staleArtistIds),
+    ]) {
+      await customUpdate(
+        'DELETE FROM library_recovery_review WHERE server_id = ? '
+        "AND entity_type = '$type' "
+        "AND disposition NOT IN ('pending', 'keptForLater') "
+        'AND (old_id IN (SELECT id FROM library_sync_candidate_${type}s '
+        'WHERE server_id = ? AND generation = ?) '
+        'OR old_id IN (SELECT a.id FROM json_each(?) j '
+        'CROSS JOIN ${type}s a ON a.id = j.value WHERE a.is_provisional = 0))',
+        variables: [
+          Variable<int>(serverId),
+          Variable<int>(serverId),
+          Variable<int>(generation),
+          Variable<String>(jsonEncode(staleIds)),
+        ],
+        updates: {libraryRecoveryReviewTable},
+      );
+    }
+  }
 
   /// Bulk-creates review entries for retained unavailable rows.
   ///

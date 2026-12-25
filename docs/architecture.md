@@ -442,7 +442,9 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   of ratings, so a removal needs evidence: once an answer kind
   (`getAlbum/song`, `getAlbumListPage/album`, ...) has carried a rating above 0
   on this server (`libraryRatedAnswers` capability), a missing one there is
-  read as 0. Without that evidence it stays "not said".
+  read as 0. Without that evidence it stays "not said", also across a library
+  reset: a server that omits ratings looks the same as one whose last rating
+  was removed elsewhere, so the stored rating is kept.
   A song or album rating marks its row changed when it differs from the stored
   one (0 and no rating both mean unrated), so ratings made in another client
   arrive with the next snapshot or repair; a rating alone does not start one.
@@ -8150,7 +8152,9 @@ collaborators does not read locale settings or open the database for localizatio
    artist clears only when the old id still lists songs (an artist: albums;
    also none, when Navis stores no album for that artist and no awake
    `parent_moves` row says its songs just moved, as with track-only
-   performers). Where the songs went never vouches for the old like.
+   performers; not while the artist is marked `pendingRebuild`, as a library
+   reset is then why Navis has no albums). Where the songs went never vouches
+   for the old like.
    A song's like clears only when `getAlbum` of its stored album lists that
    song id without `starred`; listed with `starred`, not listed, album gone,
    empty, error or no budget keeps the like. A song with no stored album is
@@ -8739,14 +8743,17 @@ contract.
   It also drops any unfinished catalog comparison (`dropCandidates`): that was
   made against the rows the reset deletes, so a resumed one would store nothing
   it had classed as unchanged. A promotion that a reset overtook stops inside
-  its own transaction, and the required rebuild cancels and awaits a running
+  its own transaction, one that a reset overtook while it was starting or
+  collecting stops too, and the required rebuild cancels and awaits a running
   check before it resets (#1503).
   Clean-up spares a kept-for-later song, and a rated song with a review of
   its own or its album's or artist's.
   A reset also keeps what was liked or rated and may be gone without Navis
   having noticed (#1501): library songs and albums with a like or a rating,
-  and liked library artists. It marks the albums that were live, or wait in
-  Unavailable Items, `catalog_availability = 'pendingRebuild'`, because every
+  and liked library artists. It marks the albums and artists that were live, or
+  wait in Unavailable Items, `catalog_availability = 'pendingRebuild'`. For an
+  artist the mark says why Navis has no albums, so an empty `getArtist` answer
+  does not clear its like. For an album it is needed because every
   album that stood beside one looks new afterwards: a marked album is never
   matched by `foldedName` (it still claims its matches), so a like cannot move
   to a twin that was there all along (#1496), and clean-up spares a rated one.
@@ -8889,10 +8896,10 @@ contract.
   queue, scrobbles, downloads or match flows (they are still retained,
   silently). Song rows are recorded after the late identity pass so relinked
   songs are never listed, and every remap deletes its own pending row.
-  Before it holds stale rows, a promotion drops the closed album reviews
-  (`expireClosedAlbumReviews`) of albums in its snapshot and of stale albums
-  still canonical, and a library reset drops those of albums that are not held,
-  so a later loss is listed again; the review of an album that stays gone, and
+  Before it holds stale rows, a promotion drops the closed album and artist
+  reviews (`expireClosedParentReviews`) of items in its snapshot and of stale
+  ones still canonical, and a library reset drops those of items that are not
+  held, so a later loss is listed again; the review of one that stays gone, and
   any "Keep for Later", stays.
   `autoResolveRecoveryReview` runs on every promotion and deletes pending rows
   (never a disposition, so an item that disappears again is listed again)

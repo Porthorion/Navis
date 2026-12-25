@@ -134,7 +134,11 @@ void main() {
       expect(
         await database.select(database.artistsTable).get(),
         unorderedEquals([
-          for (final artist in artists) artist.copyWith(isProvisional: true),
+          for (final artist in artists)
+            artist.copyWith(
+              isProvisional: true,
+              catalogAvailability: const Value('pendingRebuild'),
+            ),
         ]),
       );
       expect(await database.libraryDao.getAllSongs(), isEmpty);

@@ -197,6 +197,50 @@ void main() {
     expect((await albumRow()).userRating, 4);
   });
 
+  test('a like left out is no change to write on every check', () async {
+    serve(album([song('s1')], liked: true));
+    final artist = Artist(
+      id: 'ar',
+      name: 'Artist',
+      albumCount: 1,
+      starred: likedAt,
+    );
+    api.starredContent = StarredContent(
+      albums: api.starredContent.albums,
+      artists: [artist],
+    );
+    await run(LibrarySyncPlanKind.fullRepair);
+    await run(
+      LibrarySyncPlanKind.targetedHydration,
+      target: const LibrarySyncTarget.starred(),
+    );
+    expect((await albumRow()).starred, isNotNull);
+    expect((await database.libraryDao.getArtistById('ar'))?.starred, isNotNull);
+    await database.customStatement('CREATE TABLE writes (row TEXT)');
+    for (final table in ['albums', 'artists']) {
+      await database.customStatement(
+        'CREATE TRIGGER count_$table AFTER UPDATE OF name ON $table '
+        "BEGIN INSERT INTO writes VALUES ('$table'); END",
+      );
+    }
+    Future<Set<String>> writes() async => {
+      for (final row
+          in await database.customSelect('SELECT row FROM writes').get())
+        row.read<String>('row'),
+    };
+
+    serve(album([song('s1')], liked: true), stars: false);
+    await run(LibrarySyncPlanKind.deltaReconcile);
+    expect(await writes(), isEmpty);
+
+    // The check did compare both rows.
+    serve(album([song('s1')], name: 'New', liked: true), stars: false);
+    api.artistDetails['ar'] = api.artistDetails['ar']!.copyWith(name: 'New');
+    api.artists[0] = api.artists[0].copyWith(name: 'New');
+    await run(LibrarySyncPlanKind.deltaReconcile);
+    expect(await writes(), {'albums', 'artists'});
+  });
+
   test('only the starred list removes a like', () async {
     serve(album([song('s1', liked: true)], liked: true));
     await run(LibrarySyncPlanKind.fullRepair);

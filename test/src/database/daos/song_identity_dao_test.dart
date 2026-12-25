@@ -567,10 +567,10 @@ void main() {
       if (count > 0) found[file.uri.pathSegments.last] = count;
     }
     expect(found, <String, int>{
-      'library_dao.dart': 15,
+      'library_dao.dart': 14,
       'song_identity_dao.dart': 1,
       'navis_database.dart': 2,
-      'library_sync_engine.dart': 2,
+      'library_sync_engine.dart': 1,
     });
   });
 

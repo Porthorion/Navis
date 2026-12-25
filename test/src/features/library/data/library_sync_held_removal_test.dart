@@ -753,6 +753,13 @@ void resetKeepsTests() {
         'album d missingFromCatalog pending',
         'artist gone missingFromCatalog pending',
       ]);
+      // The rebuild is over: Unavailable Items may act on them.
+      expect((await album('c'))!.catalogAvailability, isNull);
+      expect((await album('d'))!.catalogAvailability, isNull);
+      expect(
+        (await database.libraryDao.getArtistById('gone'))!.catalogAvailability,
+        isNull,
+      );
     },
   );
 
@@ -851,6 +858,89 @@ void resetKeepsTests() {
       },
     );
   }
+
+  // An artist retagged away still answers, with no albums. After a reset Navis
+  // stores none for it either, which must not read as "unliked elsewhere".
+  for (final wasReset in [false, true]) {
+    test('a liked artist that is gone is listed (reset: $wasReset)', () async {
+      final here = _album('a', [_song('s1', 'a')]);
+      server(
+        [
+          here,
+          _album('x', [_song('x1', 'x')], artist: 'X'),
+        ],
+        likedArtists: [Artist(id: 'X', name: 'N X', starred: _likedAt)],
+      );
+      await run();
+      await starredSync();
+
+      server([
+        here,
+        _album('x', [_song('x1', 'x')], artist: 'Y'),
+      ]);
+      api.artistDetails['X'] = Artist(id: 'X', name: 'N X');
+      if (wasReset) await reset();
+      for (var i = 0; i < 3; i++) {
+        await starredSync();
+      }
+      await run();
+
+      final row = (await database.libraryDao.getArtistById('X'))!;
+      expect(row.starred, isNotNull);
+      expect(row.catalogAvailability, isNull);
+      expect(await entries(), ['artist X missingFromCatalog pending']);
+    });
+  }
+
+  // A performer only the starred list names has no albums, reset or not.
+  test('an unlike of a track performer still arrives after a reset', () async {
+    final here = _album('a', [_song('s1', 'a')]);
+    server(
+      [here],
+      likedArtists: [Artist(id: 'P', name: 'N P', starred: _likedAt)],
+    );
+    await run();
+    await starredSync();
+    await reset();
+    server([here]);
+    api.artistDetails['P'] = Artist(id: 'P', name: 'N P');
+    await starredSync();
+    await starredSync();
+
+    expect((await database.libraryDao.getArtistById('P'))?.starred, isNull);
+  });
+
+  test('a closed artist entry does not hide the next loss', () async {
+    final here = _album('a', [_song('s1', 'a')]);
+    for (final wasReset in [false, true]) {
+      server(
+        [
+          here,
+          _album('x', [_song('x1', 'x')], artist: 'X'),
+        ],
+        likedArtists: [Artist(id: 'X', name: 'N X', starred: _likedAt)],
+      );
+      await run();
+      await starredSync();
+      expect(await entries(), isEmpty, reason: 'reset: $wasReset');
+      await database.customStatement(
+        'INSERT INTO library_recovery_review (server_id, entity_type, old_id, '
+        'reason, disposition, created_at, updated_at) VALUES '
+        "(1, 'artist', 'X', 'missingFromCatalog', 'removedFromLiked', 1, 1)",
+      );
+
+      server([here]);
+      if (wasReset) await reset();
+      await run();
+      expect(await entries(), [
+        'artist X missingFromCatalog pending',
+      ], reason: 'reset: $wasReset');
+      expect(
+        (await database.libraryDao.getArtistById('X'))?.starred,
+        isNotNull,
+      );
+    }
+  });
 
   // #1508: an entry closed earlier must not hide the next loss.
   for (final history in [false, true]) {
