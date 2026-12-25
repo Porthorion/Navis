@@ -800,6 +800,24 @@ class NavisAudioHandler extends BaseAudioHandler
   bool _sentNowPlayingScrobble = false;
   bool _sentSubmissionScrobble = false;
 
+  /// Set while the current listen is a repeat of a submitted one (a loop, a
+  /// restart, a seek to the start): the sum of its seek jumps, so that only
+  /// time really heard makes it count again.
+  Duration? _scrobbleReplaySkipped;
+
+  /// When the player last stamped its position during the current listen.
+  DateTime? _scrobbleClock;
+
+  /// Set while a new listen still runs on the previous song's stamp: an
+  /// iPhone names the next song first and corrects its position within a
+  /// second. The deadline is there because other players may never re-stamp.
+  DateTime? _scrobbleClockStaleUntil;
+
+  /// Where the last run left its song. Past the threshold, that listen was
+  /// submitted before the restart. Forgotten once used, or once another listen
+  /// starts.
+  ({String songId, Duration position})? _restoredListen;
+
   // ── Cross-fade state ──────────────────────────────────────────────────────
   /// The user's cross-fade setting; [_crossfadeEnabled] is what the active
   /// deck can do with it.
@@ -1807,6 +1825,10 @@ class NavisAudioHandler extends BaseAudioHandler
     }
     final restorePosition = Duration(
       milliseconds: math.max(0, queueState?.positionMs ?? 0),
+    );
+    _restoredListen = (
+      songId: queuedSongs[startIndex].id,
+      position: restorePosition,
     );
 
     // Before any load: a repeat press during it stays.
@@ -3366,6 +3388,9 @@ class NavisAudioHandler extends BaseAudioHandler
       } finally {
         if (request.outcome != 'completed') request.previewRequest?.cancel();
         request.previewRequest = null;
+        if (_scrobbleReplaySkipped case final skipped?) {
+          _scrobbleReplaySkipped = skipped + _player.position - beforePosition;
+        }
         _anomalies.event('seekDone', {'outcome': request.outcome});
         _recordSeekDiagnosticsEvent(<String, Object?>{
           'at': DateTime.now().toUtc().toIso8601String(),

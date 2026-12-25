@@ -1013,8 +1013,39 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Likes and ratings are no longer lost on servers that leave them out of some of their answers.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Resetting the library cache keeps the likes and ratings of songs, albums and artists that have left the server and lists them in Unavailable Items, and a like no longer moves to another album with the same name.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A song that left the server during a library reset no longer gets stuck, neither playable nor listed in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Resetting the library cache while a library check was unfinished no longer leaves the library empty.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs you play to the end are now scrobbled even when nothing else happens during the song. Before, many full plays never reached your server or ListenBrainz.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'A song on repeat is scrobbled each time you hear it, and reopening the app in the second half of a song no longer scrobbles that song twice.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A song that starts by itself and is skipped after a few seconds is no longer scrobbled.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Unavailable Items no longer lists a song that is still in your '
-        'library, and nothing chosen there can remove or unlike such a song.',
+        'library, and nothing chosen there can remove or unlike a song, album '
+        'or artist that is still there.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1026,7 +1057,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'When a liked or rated album is renamed and moved on the server, Unavailable Items suggests the new album if its songs have the same recording tags.',
+        'A liked or rated album that left the server no longer passes its like to an album with another name, such as a compilation. Unavailable Items suggests the new album instead, also for a renamed one whose songs have the same recording tags.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1034,7 +1065,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'On servers that do not say when they last scanned, Sync Library Now notices music that was removed or renamed. A liked or rated album that was renamed gets its like and rating back, or waits in Unavailable Items.',
+        'On servers that do not say when they last scanned, Sync Library Now notices music that was removed or renamed. A liked or rated album that was renamed waits in Unavailable Items, unless your server already moved its like and rating.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

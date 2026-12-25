@@ -507,13 +507,19 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   Explicit relinks from recovery review run outside a promotion and delete
   immediately. Unchanged catalogs therefore avoid metadata rewrites and
   large in-memory ID collections.
-  A song or album rating the server sends marks its row changed when it
-  differs from the stored one (0 and no rating both mean unrated), so ratings
-  made in another client arrive with the next snapshot or repair; a rating
-  alone does not start one. An answer without a rating proves nothing and
-  marks nothing, so a removal arrives on its own only if the server sends 0.
-  A row that changes for another reason is written as received, so an omitted
-  rating then clears the stored one. Queued and newer local ratings still win.
+  An answer that leaves a like or a rating out says nothing about it, because
+  Subsonic omits both `starred` and `userRating` in more than one case.
+  `SnapshotWriteGuard` keeps the stored value, after the local journal and any
+  queued action. Likes are removed only through `getStarred2`. There is no list
+  of ratings, so a removal needs evidence: once an answer kind
+  (`getAlbum/song`, `getAlbumListPage/album`, ...) has carried a rating above 0
+  on this server (`libraryRatedAnswers` capability), a missing one there is
+  read as 0. Without that evidence it stays "not said", also across a library
+  reset: a server that omits ratings looks the same as one whose last rating
+  was removed elsewhere, so the stored rating is kept.
+  A song or album rating marks its row changed when it differs from the stored
+  one (0 and no rating both mean unrated), so ratings made in another client
+  arrive with the next snapshot or repair; a rating alone does not start one.
   Albums reused from the local catalog instead of being listed again keep their
   local song ratings.
 - Native Drift access uses WAL plus two pooled readers. Candidate collection
@@ -10056,7 +10062,9 @@ collaborators does not read locale settings or open the database for localizatio
    artist clears only when the old id still lists songs (an artist: albums;
    also none, when Navis stores no album for that artist and no awake
    `parent_moves` row says its songs just moved, as with track-only
-   performers). Where the songs went never vouches for the old like.
+   performers; not while the artist is marked `pendingRebuild`, as a library
+   reset is then why Navis has no albums). Where the songs went never vouches
+   for the old like.
    A song's like clears only when `getAlbum` of its stored album lists that
    song id without `starred`; listed with `starred`, not listed, album gone,
    empty, error or no budget keeps the like. A song with no stored album is
@@ -10410,7 +10418,8 @@ contract.
   the set, so one confirmation applies what is left. Its songs are those
   without a staged row that the index no longer lists, and every one under an
   album the server removed, listed or not, provisional ones included. Rows a
-  library reset kept (`pendingRebuild`) are not in it. For that check the hold
+  library reset kept (`pendingRebuild`) or already hidden (`confirmedMissing`)
+  are not in it. For that check the hold
   also stores its artist, album and song ids, with the fingerprint, in one
   `library_sync_work` row (kind `heldDeletion`, status `held`, keyed by
   generation; never run, counted as pending or pruned). A new hold replaces
@@ -10545,11 +10554,11 @@ contract.
   deletion, and maps albums/artists only from a unique stable MBID on both
   sides or an unambiguous song-membership mapping with compatible metadata.
   Names compare case- and accent-folded (`foldSearchLetters`, the fold behind
-  SQL `navis_fold`); an empty name never matches. Two album-only tiers add
-  automatic matches (#709), each logging one debug line per match:
-  `membershipFullCoverage` applies a membership target whose name differs when
-  the old album's stored song count is at least 2, every one of those songs
-  relinked into the target, and the target's song count is within 2 of it;
+  SQL `navis_fold`); an empty name never matches. A membership target with
+  another name is only suggested, even when every song of the old album moved
+  there, because a compilation can hold the same recordings (#1555). One
+  album-only tier adds automatic matches (#709), logging one debug line per
+  match:
   `foldedName` (last tier, before `missingFromCatalog`) matches an old album
   that has no provisional songs left (it survives only through album-level
   user data) to a candidate that was not a live album before this promotion
@@ -10636,20 +10645,34 @@ contract.
   songs with a pending or kept-for-later review, held (provisional) albums and
   artists with one, and the songs the user chose (like, rating, own or local
   playlist) whose album or artist has one, which also keeps that parent. A
-  canonical album or artist with no such song is dropped and fetched again. It
-  also keeps every hidden (server-deleted) song the user chose, with or without
+  canonical album or artist with no such song is dropped and fetched again,
+  unless it is liked or rated itself (below). It also keeps every hidden (server-deleted) song the user chose, with or without
   an entry, so the next full catalog comparison can list it.
   Review rows stay; the sign-out wipe (`ServerDataResetService`) still removes
   the library.
+  It also drops any unfinished catalog comparison (`dropCandidates`): that was
+  made against the rows the reset deletes, so a resumed one would store nothing
+  it had classed as unchanged. A promotion that a reset overtook stops inside
+  its own transaction, one that a reset overtook while it was starting or
+  collecting stops too, and the required rebuild cancels and awaits a running
+  check before it resets (#1503).
   Clean-up spares a kept-for-later song, and a rated song with a review of
-  its own or its album's or artist's. The reset also marks each open album
-  review (`evidence_generation = -1`), because the albums that stood beside
-  the held one look new afterwards: a marked album is never matched by
-  `foldedName` (it still claims its matches). The next full promotion, after
-  reconciling, writes its generation over the marks, since every coexisting
-  album is live again. Rows the reset kept (`pendingRebuild`) do not count in
-  the large-deletion guard: promotion keeps what the user owns as unavailable,
-  and a row that carries nothing of theirs is removed without asking.
+  its own or its album's or artist's.
+  A reset also keeps what was liked or rated and may be gone without Navis
+  having noticed (#1501): library songs and albums with a like or a rating,
+  and liked library artists. It marks the albums and artists that were live, or
+  wait in Unavailable Items, `catalog_availability = 'pendingRebuild'`. For an
+  artist the mark says why Navis has no albums, so an empty `getArtist` answer
+  does not clear its like. For an album it is needed because every
+  album that stood beside one looks new afterwards: a marked album is never
+  matched by `foldedName` (it still claims its matches), so a like cannot move
+  to a twin that was there all along (#1496), and clean-up spares a rated one.
+  A quick check leaves the mark; the next full promotion clears it after
+  reconciling, since every coexisting album is live again. So in that first
+  check a liked album with a new id and no song evidence waits in Unavailable
+  Items. Rows the reset kept (`pendingRebuild`) do not count in the
+  large-deletion guard: promotion keeps what the user owns as unavailable, and
+  a row that carries nothing of theirs is removed without asking.
   Evidence-less or contested rows keep their user state as provisional rows
   and become review entries with typed reasons.
   Incremental runs never see a complete candidate snapshot, so
@@ -10669,9 +10692,8 @@ contract.
   recorded song now elsewhere, a live target row and an equal folded name (for
   albums also more than half of the old size moved; rows left behind count as
   not moved). The old size is the larger of `max_song_count` and the number of
-  rows on record. A renamed album is never carried from this evidence: the
-  size rule that overrides a name (`membershipFullCoverage`) belongs to the
-  full sync's reconciler alone. Its old row is only closed when nothing needs
+  rows on record. A renamed album is never carried from this evidence, as in
+  the full sync's reconciler. Its old row is only closed when nothing needs
   carrying (#1477): besides the one target and more than half moved, the
   server's answer for the target lists every recorded song and is starred, the
   new row is liked here, the old album is not rated above 0 or the new row has
@@ -10697,7 +10719,11 @@ contract.
   such a song without writing a review row, and a promotion skips rows that are
   already unavailable. So every run starts with `dropRecoveredSongEntries` and
   ends (after all its albums and before the provisional garbage collection)
-  with `listHiddenChosenSongs`, which drops again. A drop takes missing-song
+  with `listHiddenChosenSongs`, which drops again. A library reset drops them
+  too: it is the last point that tells a live song from a held one (#1508).
+  A hidden library song is never left provisional, so a search or the queue
+  cannot revive it; rows an older build stored again that way are compared
+  like rows waiting for a rebuild, outside the large-deletion count (#1534). A drop takes missing-song
   entries, closed and kept-for-later ones included, whose song is live again or
   gone, so that a later loss is listed again (a row a library reset kept, not
   yet reconfirmed, keeps its entry). A song that is revived and lost again with
@@ -10774,6 +10800,10 @@ contract.
   (older builds wrote such ones). The screen offers and applies only live
   songs (Find match excludes provisional rows before its limit), and never
   moves a live song away.
+  Albums and artists are checked the same way: one that is live again, or waits
+  for a rebuild, offers no Remove from Liked and is not moved to a replacement.
+  Both actions re-check inside the transaction that changes the rows, so no
+  sync slips in between (#1539).
   Only items the user chose are listed: starred, rated above 0, or in a local or own
   playlist (the same case-insensitive owner rule as `isOwnPlaylist`: a
   null owner counts, read-only and auto-imported playlists do not; the owner is
@@ -10781,10 +10811,10 @@ contract.
   queue, scrobbles, downloads or match flows (they are still retained,
   silently). Song rows are recorded after the late identity pass so relinked
   songs are never listed, and every remap deletes its own pending row.
-  Before it holds stale rows, a promotion drops the closed album reviews
-  (`expireClosedAlbumReviews`) of albums in its snapshot and of stale albums
-  still canonical, and a library reset drops those of albums that are not held,
-  so a later loss is listed again; the review of an album that stays gone, and
+  Before it holds stale rows, a promotion drops the closed album and artist
+  reviews (`expireClosedParentReviews`) of items in its snapshot and of stale
+  ones still canonical, and a library reset drops those of items that are not
+  held, so a later loss is listed again; the review of one that stays gone, and
   any "Keep for Later", stays.
   `autoResolveRecoveryReview` runs on every promotion and deletes pending rows
   (never a disposition, so an item that disappears again is listed again)

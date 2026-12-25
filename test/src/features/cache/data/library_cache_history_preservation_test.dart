@@ -223,7 +223,7 @@ void main() {
       expect(await userRows(), before);
       for (final id in _ownedIds) {
         final song = (await database.libraryDao.getSongById(id))!;
-        expect(song.isProvisional, isTrue);
+        expect(song.isProvisional, isFalse);
         expect(song.serverDeletedAt, isNotNull);
         expect(song.catalogAvailability, 'confirmedMissing');
       }
