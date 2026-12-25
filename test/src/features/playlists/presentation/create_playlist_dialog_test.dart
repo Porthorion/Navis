@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +15,7 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -22,6 +25,8 @@ import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
 class _MockApi extends Mock implements SubsonicApiClient;
+
+class _MockActions extends Mock implements PlaylistActions;
 
 class _FailingSettingsRepository extends SettingsRepository {
   new(AppSettingsDao dao) : super(dao);
@@ -176,6 +181,36 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  testWidgets('a partly saved playlist is told after the page is gone', (
+    tester,
+  ) async {
+    final gate = Completer<String>();
+    final actions = _MockActions();
+    when(() => actions.create(any(), any(), onServer: any(named: 'onServer')))
+        .thenAnswer((_) => gate.future);
+    await _pump(
+      tester,
+      database,
+      api,
+      notices,
+      extraOverrides: [playlistActionsProvider.overrideWithValue(actions)],
+    );
+    await _create(tester, 'One');
+    await _submit(tester);
+    unawaited(
+      tester
+          .state<NavigatorState>(find.byType(Navigator).first)
+          .pushReplacement(
+            MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+          ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Open create'), findsNothing);
+    gate.completeError(const PlaylistPartlySavedException(120, 300));
+    await tester.pumpAndSettle();
+    expect(notices.notice?.message, contains('120 of 300'));
+  }, skip: !sqliteAvailable);
 
   testWidgets('offline forces the switch off and disabled without saving it', (
     tester,

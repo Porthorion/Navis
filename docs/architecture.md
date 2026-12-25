@@ -6102,21 +6102,29 @@ works like the weekly playlists. `homeTrendingProvider`
   `formPost` (`ServerCapabilities.supportsFormPost`); only the auth parameters stay
   in the URL, and a redirect is not followed because it would drop the body.
   Without the extension the single GET is tried first, since it works on a direct
-  connection. A 3xx or 4xx (not 401 or 429) without a Subsonic answer to such a
-  long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
+  connection; a refused POST is also tried once as that GET. A 3xx or 4xx (not
+  401 or 429) without a Subsonic answer to such a long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
   goes in steps (`_rewriteInSteps`), one song per request: add everything from the
   first difference on at the end, read back, then remove the old rows by index,
   last first. A failed request may have landed, so the list is read before it is
-  sent again (three tries). The list never gets shorter than it was: a failure
+  sent again (three tries, no sooner than a Retry-After asks). Every request reads
+  the live client, since a network or address switch replaces it, and an edit stops
+  when the account changed (`connectionIdentity`). The list never gets shorter than it was: a failure
   while adding takes the added rows out again, one while removing leaves songs
   twice, and both are reported. Steps need exact indexes, so they write nothing
-  when the header counts unlisted songs. A song the server
-  answers "not found" for is skipped if the playlist did not have it. Save as
+  when the header counts unlisted songs. A song the server answers error 70 for is
+  skipped if the playlist did not have it; a bare HTTP 404
+  (`SubsonicEndpointNotFoundException`) may come from the proxy alone and counts as
+  a failure. Save as
   Playlist creates the playlist with the first 20 songs and adds the rest; on
   failure it deletes the playlist again, unless the server answered the create
   with one it already had. An upload keeps the short server playlist and the
-  device copy, and the next save completes it. Whenever a playlist stays short,
-  `PlaylistPartlySavedException` makes the notice "Saved on server: N of M songs".
+  device copy, and the next save completes it while the app keeps running (after a
+  restart it creates a new playlist). A lost answer to the first 20 songs, also a
+  proxy's 5xx, is resolved by looking for the new playlist. Whenever a playlist
+  stays short, or that search fails, `PlaylistPartlySavedException` makes the notice
+  "Saved on server: N of M songs"; playlist notices show also when the page the
+  change was started from is gone.
 - The phone song-actions sheet on the playlist detail screen
   (`_showSongActions`) is scrollable like `showSongContextMenu`:
   `isScrollControlled`, `useSafeArea`, a 0.85 x screen-height cap and a

@@ -1832,18 +1832,15 @@ class NavisAudioHandler extends BaseAudioHandler
       milliseconds: math.max(0, queueState?.positionMs ?? 0),
     );
     // One song that can never play again must not cost the rest of the queue.
-    // With nothing left the load below reports it.
-    bool isLeft(SongsTableData song) => !gone.contains(song.id);
-    if (gone.isNotEmpty && queuedSongs.any(isLeft)) {
+    // The next save writes the shorter list with its index ([_savedQueueIds] is
+    // the longer one).
+    if (gone.isNotEmpty) {
       AppLogger.warning(
         'Queue restore skips ${gone.length} songs that left the server.',
       );
-      if (!isLeft(queuedSongs[startIndex])) restorePosition = Duration.zero;
-      // The current song, or the next one that is left. The next save writes
-      // the shorter list with its index ([_savedQueueIds] is the longer one).
-      startIndex = queuedSongs.take(startIndex).where(isLeft).length;
-      queuedSongs = queuedSongs.where(isLeft).toList(growable: false);
-      startIndex = math.min(startIndex, queuedSongs.length - 1);
+      final saved = queuedSongs[startIndex].id;
+      (queuedSongs, startIndex) = _withoutSongs(queuedSongs, gone, startIndex);
+      if (queuedSongs[startIndex].id != saved) restorePosition = Duration.zero;
     }
     _restoredListen = (
       songId: queuedSongs[startIndex].id,
@@ -2031,11 +2028,15 @@ class NavisAudioHandler extends BaseAudioHandler
         if (song.serverDeletedAt != null) song.id: song,
     };
     if (hidden.isEmpty) return const {};
+    // Paths an iOS launch could not move look missing: those files are there.
+    final judgeFiles =
+        repair &&
+        !await _playQueueDao.attachedDatabase.hasUnverifiedContainerPaths();
     final downloaded = await _rollingCacheManager.getPermanentlyCachedSongIds();
     final gone = <String>{};
     for (final MapEntry(key: id, value: song) in hidden.entries) {
       if (downloaded.contains(id)) {
-        if (!repair) continue;
+        if (!judgeFiles) continue;
         try {
           await _sourceResolver.resolveForSong(song);
           continue;

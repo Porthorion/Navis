@@ -477,6 +477,46 @@ void main() {
       );
     }
 
+    for (final stored in [true, false]) {
+      test('the API client reads formPost from the stored capabilities '
+          '($stored)', () async {
+        final config = ServerConfigModel(
+          url: 'https://fixture.invalid',
+          username: 'fixture',
+          password: 'synthetic',
+          apiVersion: '1.16.1',
+          capabilitiesJson: jsonEncode(
+            ServerCapabilities(
+              extensions: [
+                OpenSubsonicExtension(
+                  name: stored ? 'formPost' : 'songLyrics',
+                  versions: const ['1'],
+                ),
+              ],
+            ).toJson(),
+          ),
+        );
+        final database = createTestDatabase();
+        final container = ProviderContainer(
+          overrides: withTestDatabase(
+            database,
+            overrides: [
+              serverConfigProvider.overrideWithBuild((_, _) async => config),
+              networkTypeProvider.overrideWithValue(NetworkType.wifi),
+            ],
+          ),
+        );
+        addTearDown(() async {
+          container.dispose();
+          await database.close();
+        });
+        container.listen(subsonicApiProvider, (_, _) {});
+        await container.read(serverConfigProvider.future);
+        final client = container.read(subsonicApiProvider)!;
+        expect(client.readSupportsFormPost!(), stored);
+      }, skip: !sqliteAvailable);
+    }
+
     test(
       'resume reconciliation keeps the same API client on unchanged wifi',
       () async {

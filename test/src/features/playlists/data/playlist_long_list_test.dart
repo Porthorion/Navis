@@ -17,7 +17,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import '../../../../helpers/test_database.dart';
 
 /// What the server does with one write, chosen by [_Server.onWrite].
-enum _Fault { none, refuse, dropAnswer }
+enum _Fault { none, refuse, notFound, tooMany, dropAnswer }
 
 typedef _Write = ({String endpoint, Map<String, List<String>> params});
 
@@ -39,10 +39,16 @@ class _Server {
   /// Songs an add answers "not found" for.
   final gone = <String>{};
 
+  /// The HTTP status of a Subsonic error answer.
+  int failedStatus = HttpStatus.ok;
+
   /// Unlisted rows `getPlaylists` counts.
   int hidden = 0;
   int longUrlStatus = HttpStatus.requestUriTooLong;
   int? postStatus;
+
+  /// The proxy answers reads with 404, as Traefik does without its backend.
+  bool down = false;
   bool namesCreated = true;
   bool reusesNames = false;
   _Fault Function(_Write write) onWrite = (_) => _Fault.none;
@@ -94,6 +100,13 @@ class _Server {
       if (fault == _Fault.refuse) {
         return await status(HttpStatus.internalServerError);
       }
+      if (fault == _Fault.tooMany) {
+        response.headers.set(HttpHeaders.retryAfterHeader, '2');
+        return await status(HttpStatus.tooManyRequests);
+      }
+      if (fault == _Fault.notFound) return await status(HttpStatus.notFound);
+    } else if (down) {
+      return await status(HttpStatus.notFound);
     }
     final payload = _apply(endpoint, params);
     if (playlists[watched] case final row?) {
@@ -102,6 +115,7 @@ class _Server {
     if (fault == _Fault.dropAnswer) {
       return await status(HttpStatus.badGateway);
     }
+    if (payload['status'] == 'failed') response.statusCode = failedStatus;
     response.headers.contentType = ContentType.json;
     response.write(
       jsonEncode({
@@ -137,6 +151,14 @@ class _Server {
         }
         return {'playlist': _json(id)};
       case 'createPlaylist':
+        // As Navidrome does with an id it does not know.
+        if (!playlists.containsKey(q['playlistId']?.single ?? '') &&
+            q.containsKey('playlistId')) {
+          return {
+            'status': 'failed',
+            'error': {'code': 70, 'message': 'not found'},
+          };
+        }
         final id =
             q['playlistId']?.single ??
             (reusesNames
@@ -205,6 +227,11 @@ void main() {
   late NavisDatabase db;
   late PlaylistActions actions;
   late bool formPost;
+  late ProviderContainer container;
+
+  /// The live connection; a new value closes the old client, as a network or
+  /// address switch does.
+  late ({String url, String user}) connection;
 
   setUp(() async {
     formPost = false;
@@ -212,22 +239,26 @@ void main() {
     addTearDown(() => server._http.close(force: true));
     db = createTestDatabase();
     addTearDown(db.close);
-    final api = SubsonicApiClient(
-      baseUrl: server.url,
-      authConfig: const SubsonicAuthConfig(
-        username: 'me',
-        password: 'secret',
-        apiVersion: '1.16.1',
-      ),
-      enableLogging: false,
-      readSupportsFormPost: () => formPost,
-    );
-    addTearDown(api.close);
-    final container = ProviderContainer(
+    connection = (url: server.url, user: 'me');
+    container = ProviderContainer(
       overrides: withTestDatabase(
         db,
         overrides: [
-          subsonicApiProvider.overrideWithValue(api),
+          subsonicApiProvider.overrideWith((ref) {
+            final api = SubsonicApiClient(
+              baseUrl: connection.url,
+              identityUrl: 'http://navis.test',
+              authConfig: SubsonicAuthConfig(
+                username: connection.user,
+                password: 'secret',
+                apiVersion: '1.16.1',
+              ),
+              enableLogging: false,
+              readSupportsFormPost: () => formPost,
+            );
+            ref.onDispose(() => api.close(force: false));
+            return api;
+          }),
           playlistSyncProvider.overrideWith((ref) async {}),
           librarySyncControllerProvider.overrideWith(_Sync.new),
         ],
@@ -249,6 +280,17 @@ void main() {
   void seed() {
     server.playlists['p'] = (name: 'Mix', songs: _songs.toList());
     server.watched = 'p';
+  }
+
+  /// Switches the connection when the server has seen [count] writes.
+  void switchAtWrite(int count, {String user = 'me', String? url}) {
+    server.onWrite = (_) {
+      if (server.writes.length == count) {
+        connection = (url: url ?? server.url, user: user);
+        container.invalidate(subsonicApiProvider);
+      }
+      return _Fault.none;
+    };
   }
 
   /// Every song of the original list, however often, still on the server.
@@ -276,6 +318,14 @@ void main() {
     test('a short list stays a GET', () async {
       await actions.create('Queue', _songs.take(5).toList(), onServer: true);
       expect(server.methods, ['GET']);
+    });
+
+    test('a refused POST is tried once as the plain GET', () async {
+      server.postStatus = 301;
+      final ids = _songs.take(100).toList();
+      final id = await actions.create('Queue', ids, onServer: true);
+      expect(server.playlists[id]!.songs, ids);
+      expect(server.methods, ['POST', 'GET']);
     });
 
     for (final status in [301, 405]) {
@@ -352,16 +402,21 @@ void main() {
       },
     );
 
-    test(
-      'songs the server answers "not found" for do not stop a save',
-      () async {
-        server.gone.add(_songs[200]);
-        final local = await actions.create('Dev', _songs, onServer: false);
-        final result = await actions.uploadToServer(local);
-        expect((result.kept, result.total), (299, 300));
-        expect(server.playlists.values.single.songs, hasLength(299));
-      },
-    );
+    for (final status in [200, 404]) {
+      test(
+        'songs the server answers "not found" for (HTTP $status) do not stop a '
+        'save',
+        () async {
+          server
+            ..failedStatus = status
+            ..gone.add(_songs[200]);
+          final local = await actions.create('Dev', _songs, onServer: false);
+          final result = await actions.uploadToServer(local);
+          expect((result.kept, result.total), (299, 300));
+          expect(server.playlists.values.single.songs, hasLength(299));
+        },
+      );
+    }
 
     test(
       'a song the server answers "not found" for is not dropped by a move',
@@ -409,6 +464,173 @@ void main() {
         _songs.toList()..removeAt(200),
       );
     });
+
+    test('songs a proxy answers a bare 404 for are sent again', () async {
+      final tried = <String>{};
+      server.onWrite = (write) {
+        final song = write.params['songIdToAdd']?.single;
+        final hit = song != null && _songs.indexOf(song) ~/ 5 == 20;
+        return hit && tried.add(song) ? _Fault.notFound : _Fault.none;
+      };
+      final local = await actions.create('Dev', _songs, onServer: false);
+      final result = await actions.uploadToServer(local);
+      expect(tried, hasLength(5));
+      expect((result.kept, result.total), (300, 300));
+      expect(server.playlists.values.single.songs, _songs);
+    });
+
+    test('a proxy that answers 404 to everything from some point on is a '
+        'partial save with the real count', () async {
+      server.onWrite = (write) {
+        if (server.writes.length > 50) server.down = true;
+        return server.down ? _Fault.notFound : _Fault.none;
+      };
+      final error = await actions
+          .create('Queue', _songs, onServer: true)
+          .then<Object?>((_) => null, onError: (Object error) => error);
+      expect(
+        (error! as PlaylistPartlySavedException).kept,
+        server.playlists.values.single.songs.length,
+      );
+    });
+
+    test('an upload read back through a bare 404 completes the same '
+        'playlist later', () async {
+      final local = await actions.create('Dev', _songs, onServer: false);
+      server.onWrite = (write) {
+        if (write.params['songIdToAdd']?.single == _songs[150]) {
+          server.down = true;
+        }
+        return server.down ? _Fault.notFound : _Fault.none;
+      };
+      for (final _ in [1, 2]) {
+        await expectLater(actions.uploadToServer(local), throwsException);
+      }
+      server
+        ..down = false
+        ..onWrite = (_) => _Fault.none;
+      await actions.uploadToServer(local);
+      expect(server.playlists.values.single.songs, _songs);
+    });
+
+    test('saving goes on after a network switch', () async {
+      switchAtWrite(100);
+      final id = await actions.create('Queue', _songs, onServer: true);
+      expect(server.playlists[id]!.songs, _songs);
+    });
+
+    test('an upload goes on after a network switch', () async {
+      switchAtWrite(100);
+      final local = await actions.create('Dev', _songs, onServer: false);
+      final result = await actions.uploadToServer(local);
+      expect((result.kept, result.total), (300, 300));
+      expect(server.playlists.values.single.songs, _songs);
+    });
+
+    test('a move goes on after a network switch', () async {
+      seed();
+      switchAtWrite(100);
+      await actions.reorder(_mix, _songs, 250, 200);
+      expect(server.playlists['p']!.songs, moved(250, 200));
+      expect(server.shortest, 300);
+    });
+
+    test('nothing is written to an account switched to meanwhile', () async {
+      final other = _Server(
+        await HttpServer.bind(InternetAddress.loopbackIPv4, 0),
+      );
+      addTearDown(() => other._http.close(force: true));
+      other.playlists['p'] = (name: 'Theirs', songs: _songs.toList());
+      seed();
+      switchAtWrite(10, user: 'you', url: other.url);
+      await expectLater(
+        actions.reorder(_mix, _songs, 290, 200),
+        throwsException,
+      );
+      expect(other.writes, isEmpty);
+      expectNothingLost('p');
+    });
+
+    test('a short create whose answer is a 502 is found again', () async {
+      _Fault drop(_Write write) =>
+          write.endpoint == 'createPlaylist' ? _Fault.dropAnswer : _Fault.none;
+      server.onWrite = drop;
+      final id = await actions.create('Queue', _songs, onServer: true);
+      expect(server.playlists.keys, [id]);
+      expect(server.playlists[id]!.songs, _songs);
+      final local = await actions.create('Dev', _songs, onServer: false);
+      final result = await actions.uploadToServer(local);
+      expect(server.playlists.keys, [id, result.serverId]);
+      expect(server.playlists[result.serverId]!.songs, _songs);
+    });
+
+    test('a short create that cannot be looked up is a partial save, and the '
+        'next upload completes it', () async {
+      server.onWrite = (_) {
+        server.down = true;
+        return _Fault.dropAnswer;
+      };
+      final partial = throwsA(
+        isA<PlaylistPartlySavedException>()
+            .having((e) => e.kept, 'kept', 20)
+            .having((e) => e.total, 'total', 300),
+      );
+      final local = await actions.create('Dev', _songs, onServer: false);
+      await expectLater(actions.uploadToServer(local), partial);
+      server
+        ..down = false
+        ..onWrite = (_) => _Fault.none;
+      await actions.uploadToServer(local);
+      expect(server.playlists.values.single.songs, _songs);
+      server.onWrite = (_) {
+        server.down = true;
+        return _Fault.dropAnswer;
+      };
+      await expectLater(
+        actions.create('Queue', _songs, onServer: true),
+        partial,
+      );
+    });
+
+    test('a proxy that asks to wait is not asked again sooner', () async {
+      final asked = <DateTime>[];
+      server.onWrite = (write) {
+        if (write.params['songIdToAdd']?.single != _songs[30]) {
+          return _Fault.none;
+        }
+        asked.add(DateTime.now());
+        return asked.length == 1 ? _Fault.tooMany : _Fault.none;
+      };
+      await actions.create('Queue', _songs, onServer: true);
+      expect(
+        asked[1].difference(asked[0]),
+        greaterThan(const Duration(milliseconds: 1500)),
+      );
+    });
+
+    test(
+      'a failed rename after a full rewrite is not a partial save',
+      () async {
+        final local = await actions.create('Dev', _songs, onServer: false);
+        server.onWrite = (write) {
+          return write.params['songIdToAdd']?.single == _songs[150]
+              ? _Fault.refuse
+              : _Fault.none;
+        };
+        await expectLater(actions.uploadToServer(local), throwsException);
+        await db.playlistDao.renamePlaylist(local, 'New');
+        server.onWrite = (write) =>
+            write.endpoint == 'updatePlaylist' &&
+                write.params.containsKey('name')
+            ? _Fault.refuse
+            : _Fault.none;
+        await expectLater(
+          actions.uploadToServer(local),
+          throwsA(isA<SubsonicGenericException>()),
+        );
+        expect(server.playlists.values.single.songs, _songs);
+      },
+    );
 
     test('an upload reaches the server whole', () async {
       final local = await actions.create('Dev', _songs, onServer: false);

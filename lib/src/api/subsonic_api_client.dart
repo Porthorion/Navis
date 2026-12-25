@@ -542,20 +542,29 @@ class SubsonicApiClient {
   /// Sends a whole song list with `createPlaylist`. A list that makes the URL
   /// long goes in a POST body when the server takes one: proxies refuse long
   /// request lines (nginx and Apache by default above 8 KB, IIS above 2 KB).
-  /// Throws [SubsonicRequestTooLongException] when a long request is refused.
+  /// A refused POST (a redirect, a proxy that only passes GET) is tried once
+  /// as the GET. Throws [SubsonicRequestTooLongException] when that is refused.
   Future<Map<String, dynamic>> _sendPlaylistSongs(
     Map<String, dynamic> params, {
     CancelToken? cancelToken,
-  }) {
+  }) async {
     final long = Uri(queryParameters: params).query.length > 1800;
-    return _readRoot(
+    Future<Map<String, dynamic>> send({required bool formPost}) => _readRoot(
       '/rest/createPlaylist.view',
       query: params,
       cancelToken: cancelToken,
       disableRetry: true,
-      formPost: long && (readSupportsFormPost?.call() ?? false),
+      formPost: formPost,
       refusalMeansTooLong: long,
     );
+    if (long && (readSupportsFormPost?.call() ?? false)) {
+      try {
+        return await send(formPost: true);
+      } on SubsonicRequestTooLongException {
+        // Nothing was applied.
+      }
+    }
+    return await send(formPost: false);
   }
 
   Future<Playlist> createPlaylist(
@@ -1083,9 +1092,13 @@ class SubsonicApiClient {
   SubsonicException _mapDioException(DioException err) {
     final statusCode = err.response?.statusCode;
     if (statusCode == HttpStatus.notFound) {
-      return const SubsonicNotFoundException(
-        message: 'Requested Subsonic endpoint was not found on this server.',
-      );
+      final body = err.response?.data;
+      final answer = body is Map<String, dynamic>
+          ? _asMap(_asMap(body['subsonic-response'])['error'])
+          : const <String, dynamic>{};
+      return answer['code'] == 70
+          ? mapSubsonicApiError(code: 70, message: answer['message'] as String?)
+          : const SubsonicEndpointNotFoundException();
     }
 
     final error = err.error;

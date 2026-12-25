@@ -189,7 +189,10 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         final songs = await _playlistDao
             .watchPlaylistSongs(parsed.entityId!)
             .first;
-        return await _loadAutoRows(songs, autoPlay: autoPlay);
+        // A song that left the server must not stop the whole playlist.
+        final gone = await _goneSongIds(songs, repair: false);
+        final (left, _) = _withoutSongs(songs, gone, 0);
+        return await _loadAutoRows(left, autoPlay: autoPlay);
       case AutoMediaIdType.artist:
         final albums = await _libraryDao
             .watchAlbumsByArtist(parsed.entityId!)

@@ -197,48 +197,48 @@ Future<void> _editPlaylist(
   Navigator.of(dialogContext).pop();
   final l10n = AppLocalizations.of(context)!;
   final actions = ref.read(playlistActionsProvider);
+  final notices = AppNoticeScope.maybeOf(context);
   if (newName != playlist.name &&
       !await _runPlaylistAction(
-        context,
+        notices,
+        l10n,
         () => actions.rename(playlist, newName),
         l10n.playlistsRenameFailed,
       )) {
     return;
   }
   if (toServer) {
-    // The upload continues after the page is gone; every UI use is guarded.
-    // ignore: use_build_context_synchronously
-    await _runPlaylistAction(context, () async {
+    // The upload continues after the page is gone, and its notices still show.
+    await _runPlaylistAction(notices, l10n, () async {
       PlaylistUploadResult result;
       try {
         result = await actions.uploadToServer(playlist.id);
       } on PlaylistUnavailableSongsException catch (error) {
-        if (!context.mounted ||
-            !await confirmRemoveUnavailableSongs(context, error.count)) {
-          return;
-        }
+        if (!context.mounted) rethrow;
+        if (!await confirmRemoveUnavailableSongs(context, error.count)) return;
         result = await actions.uploadToServer(
           playlist.id,
           dropUnavailable: true,
         );
       }
-      if (!context.mounted) return;
       final messages = [
         if (result.deviceCopyKept) l10n.playlistsChangedWhileSaving,
         if (result.kept < result.total)
           l10n.playlistsSavedSongCount(result.kept, result.total),
       ];
       if (messages.isNotEmpty) {
-        showAppNotice(context, message: messages.join('\n'));
+        notices?.show(message: messages.join('\n'));
       }
     }, l10n.playlistsSaveOnServerFailed);
   }
 }
 
 /// Runs a playlist change and returns whether it succeeded; a failure is
-/// shown, never swallowed.
+/// shown, never swallowed. [notices] is taken before the change, so it shows
+/// also when the page is gone by then.
 Future<bool> _runPlaylistAction(
-  BuildContext context,
+  AppNoticeController? notices,
+  AppLocalizations l10n,
   Future<void> Function() action,
   String failureMessage,
 ) async {
@@ -247,16 +247,12 @@ Future<bool> _runPlaylistAction(
     return true;
   } on Object catch (error) {
     AppLogger.warning('Playlist action failed: $error');
-    if (context.mounted) {
-      showAppNotice(
-        context,
-        message: error is PlaylistPartlySavedException
-            ? AppLocalizations.of(context)!
-                  .playlistsSavedSongCount(error.kept, error.total)
-            : failureMessage,
-        level: AppNoticeLevel.error,
-      );
-    }
+    notices?.show(
+      message: error is PlaylistPartlySavedException
+          ? l10n.playlistsSavedSongCount(error.kept, error.total)
+          : failureMessage,
+      level: AppNoticeLevel.error,
+    );
     return false;
   }
 }
@@ -304,10 +300,12 @@ Future<void> _deletePlaylist(
   PlaylistsTableData playlist,
   VoidCallback? onDeleted,
 ) async {
+  final l10n = AppLocalizations.of(context)!;
   final deleted = await _runPlaylistAction(
-    context,
+    AppNoticeScope.maybeOf(context),
+    l10n,
     () => ref.read(playlistActionsProvider).delete(playlist),
-    AppLocalizations.of(context)!.playlistsDeleteFailed,
+    l10n.playlistsDeleteFailed,
   );
   if (deleted && context.mounted) onDeleted?.call();
 }

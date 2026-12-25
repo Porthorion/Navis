@@ -3411,7 +3411,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       expandMatchFlows: expandMatchFlows,
     );
     startIndex = expansion.startIndex;
-    final songs = await _libraryDao.getSongsByIds(expansion.songIds);
+    final all = await _libraryDao.getSongsByIds(expansion.songIds);
+    final gone = await _goneSongIds(all, repair: false);
+    final (songs, start) = _withoutSongs(all, gone, startIndex);
     // Overtaken while the rows were read: what is coming now is not this.
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
@@ -3421,11 +3423,26 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _incoming = _IncomingQueue(over: _listedPlace, modes: _newQueueModes(null));
     await _setQueueFromSongs(
       songs,
-      startIndex: startIndex,
+      startIndex: start,
       autoPlay: autoPlay,
       persist: persist,
       asked: asked,
     );
+  }
+
+  /// [songs] without the [gone] ones ([_goneSongIds]), and [startIndex] in them:
+  /// the same song, or the next one left. All of them when nothing is left, so
+  /// the load reports it.
+  (List<SongsTableData>, int) _withoutSongs(
+    List<SongsTableData> songs,
+    Set<String> gone,
+    int startIndex,
+  ) {
+    bool isLeft(SongsTableData song) => !gone.contains(song.id);
+    if (gone.isEmpty || !songs.any(isLeft)) return (songs, startIndex);
+    final left = songs.where(isLeft).toList(growable: false);
+    final start = songs.take(startIndex).where(isLeft).length;
+    return (left, math.min(start, left.length - 1));
   }
 
   Future<MatchFlowExpansionResult> _expandMatchFlowIds(

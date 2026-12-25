@@ -5,6 +5,7 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 
 import '../../../../helpers/test_database.dart';
@@ -122,6 +123,69 @@ void main() {
     expect(handler.snapshot.queueSongIds[2], 'song-3');
     await handler.removeAt(2);
     expect(handler.snapshot.queueSongIds, ['song-1', 'song-2', 'song-4']);
+  }, skip: !sqliteAvailable);
+
+  test('adding to an empty queue starts at the first song left', () async {
+    final (handler, player, db) = await open(
+      3,
+      gone: ['song-0'],
+      savedQueueIndex: -1,
+    );
+    await handler.addToQueue(['song-0', 'song-1', 'song-2']);
+    await until(() => player.isPlaying, reason: 'plays');
+    expect(handler.snapshot.queueSongIds, ['song-1', 'song-2']);
+    expect(await starred(db), ['song-0']);
+  }, skip: !sqliteAvailable);
+
+  test('Android Auto plays a playlist whose first song left', () async {
+    final (handler, player, db) = await open(
+      3,
+      gone: ['song-0'],
+      savedQueueIndex: -1,
+      seed: (db) async {
+        await db.customStatement(
+          "INSERT INTO playlists (id, name) VALUES ('p', 'Mix')",
+        );
+        for (var i = 0; i < 3; i++) {
+          await db.customStatement(
+            'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+            "VALUES ('p', 'song-$i', $i)",
+          );
+        }
+      },
+    );
+    await handler.playFromMediaId(AutoMediaId.playlist('p'));
+    await until(() => player.isPlaying, reason: 'plays');
+    expect(handler.snapshot.queueSongIds, ['song-1', 'song-2']);
+    expect(await starred(db), ['song-0']);
+  }, skip: !sqliteAvailable);
+
+  test('downloads this iOS launch cannot find stay in the queue', () async {
+    final (handler, _, db) = await open(
+      3,
+      gone: [],
+      seed: (db) async {
+        await db.customStatement(
+          "UPDATE songs SET server_deleted_at = 1 WHERE id = 'song-1'",
+        );
+        await db.customStatement(
+          "UPDATE cached_tracks SET file_path = '/stale/1.mp3' "
+          "WHERE song_id = 'song-1'",
+        );
+        db.containerRebaseFailed = true;
+      },
+    );
+    await pumpEventQueue(times: 200);
+    try {
+      await handler.play();
+    } on Object {
+      // Not playable in this launch.
+    }
+    await handler.debugFlushQueuePersistence();
+    expect(
+      [for (final song in await db.playQueueDao.getQueueItems()) song.id],
+      ['song-0', 'song-1', 'song-2'],
+    );
   }, skip: !sqliteAvailable);
 
   test('a download whose file vanished is skipped by Play too', () async {
