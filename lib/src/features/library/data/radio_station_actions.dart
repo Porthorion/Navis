@@ -10,7 +10,10 @@ class RadioStationActions {
     required this._onServerChanged,
   });
 
-  final _createRecovery = ServerCreateRecovery<InternetRadioStation>();
+  final _createRecovery =
+      ServerCreateRecovery<
+        ({InternetRadioStation device, String sentStream})
+      >();
 
   final LocalRadioStationDao _localStations;
   final SubsonicApiClient? _api;
@@ -49,7 +52,7 @@ class RadioStationActions {
     if (moveToServer && existing != null) {
       final resolved = await _createRecovery.run(
         existing.id,
-        snapshot: existing,
+        snapshot: (device: existing, sentStream: stream),
         name: trimmedName,
         list: () async => [
           for (final row in await api.getInternetRadioStations())
@@ -63,11 +66,17 @@ class RadioStationActions {
           );
           return null;
         },
+        // A station of the same name with another stream is not this one.
+        verify: (id, sent) async => (await api.getInternetRadioStations()).any(
+          (row) =>
+              row.id == id &&
+              Uri.tryParse(row.streamUrl.trim()) == Uri.parse(sent.sentStream),
+        ),
       );
       deviceCopyKept = await _localStations.transaction(() async {
         final rows = await _localStations.watchAll().first;
         final current = rows.where((row) => row.id == existing.id).firstOrNull;
-        final snapshot = resolved.snapshot;
+        final snapshot = resolved.snapshot.device;
         if (current != null &&
             (current.name != snapshot.name ||
                 current.streamUrl != snapshot.streamUrl ||

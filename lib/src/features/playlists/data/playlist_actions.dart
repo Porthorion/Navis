@@ -4,13 +4,16 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/api/server_create_recovery.dart';
+import 'package:navis/src/api/models/playlist.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/data/library_sync_response_validation.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/semver.dart';
 
 typedef PlaylistUploadResult = ({
   String serverId,
@@ -31,6 +34,19 @@ class PlaylistChangedException implements Exception {
 
   @override
   String toString() => 'The playlist changed. Try again.';
+}
+
+/// The server counts [count] more songs in the playlist than it lists, such as
+/// files it marks missing. The edit would delete them for good, so it was not
+/// made and no song is lost (a removal that had already hit the wrong row put it
+/// back); repeat it with `dropUnavailable` once the user agrees.
+class PlaylistUnavailableSongsException implements Exception {
+  const new(this.count);
+
+  final int count;
+
+  @override
+  String toString() => '$count songs in the playlist are unavailable.';
 }
 
 typedef _UploadSnapshot = ({String name, List<String> songIds});
@@ -84,15 +100,20 @@ class PlaylistActions {
 
   /// Uploads a device snapshot, preserving concurrent edits and reporting the
   /// server's accepted song count. Concurrent calls share the entire move.
-  Future<PlaylistUploadResult> uploadToServer(String localId) =>
-      _uploads.putIfAbsent(
-        localId,
-        () => _upload(localId).whenComplete(() {
-          unawaited(_uploads.remove(localId));
-        }),
-      );
+  Future<PlaylistUploadResult> uploadToServer(
+    String localId, {
+    bool dropUnavailable = false,
+  }) => _uploads.putIfAbsent(
+    localId,
+    () => _upload(localId, dropUnavailable).whenComplete(() {
+      unawaited(_uploads.remove(localId));
+    }),
+  );
 
-  Future<PlaylistUploadResult> _upload(String localId) async {
+  Future<PlaylistUploadResult> _upload(
+    String localId,
+    bool dropUnavailable,
+  ) async {
     final api = _serverApi();
     final db = _ref.read(navisDatabaseProvider);
     final dao = db.playlistDao;
@@ -109,14 +130,16 @@ class PlaylistActions {
         ],
       );
     });
+    final storedCounts = <String, int?>{};
     final resolved = await _createRecovery.run(
       localId,
       snapshot: snapshot,
       name: snapshot.name,
-      list: () async => [
-        for (final row in await api.getPlaylists())
-          (id: row.id, name: row.name),
-      ],
+      list: () async {
+        final rows = await api.getPlaylists();
+        storedCounts.addAll({for (final row in rows) row.id: row.songCount});
+        return [for (final row in rows) (id: row.id, name: row.name)];
+      },
       create: () async {
         final created = await api.createPlaylist(
           snapshot.name,
@@ -126,14 +149,64 @@ class PlaylistActions {
             ? null
             : created.id;
       },
+      // A playlist found by name may be someone else's: adopting it replaces
+      // the device copy. Fewer songs is a partial save.
+      verify: (id, sent) async {
+        final Playlist found;
+        try {
+          found = await api.getPlaylist(id);
+        } on SubsonicNotFoundException {
+          return false;
+        } on SubsonicIncompleteResponseException {
+          // One unreadable playlist must not block every later save.
+          return false;
+        }
+        final me = _ref.read(playlistViewerProvider)?.toLowerCase();
+        return (found.entries.isNotEmpty || sent.songIds.isEmpty) &&
+            (storedCounts[id] ?? 0) <= found.entries.length &&
+            (me == null || (found.owner?.toLowerCase() ?? me) == me) &&
+            found.entries.every((song) => sent.songIds.contains(song.id));
+      },
     );
+    Future<Playlist> readBack() async {
+      try {
+        final playlist = await api.getPlaylist(resolved.id);
+        validatePlaylistSnapshot(playlist, requestedId: resolved.id);
+        return playlist;
+      } on SubsonicNotFoundException {
+        // Deleted on the server since: the next save creates it again.
+        _keptUploads.remove(localId);
+        _createRecovery.complete(localId);
+        rethrow;
+      }
+    }
+
     var uploadedSnapshot = resolved.snapshot;
     if (_keptUploads.contains(localId)) {
       // Navidrome 0.64 replaces exactly (duplicates and order kept) but
       // ignores several removal indexes, and an empty replace is a no-op.
-      if (snapshot.songIds.isEmpty) {
-        final current = await api.getPlaylist(resolved.id);
-        validatePlaylistSnapshot(current, requestedId: resolved.id);
+      final current = await readBack();
+      final clear = snapshot.songIds.isEmpty;
+      if (!dropUnavailable) {
+        final hidden = await _unavailableCount(
+          api,
+          resolved.id,
+          current.entries.length,
+        );
+        // Index removals on 0.65 leave them in place, so a clear is safe.
+        if (hidden > 0 && !(clear && await _removalKeepsUnavailable(api))) {
+          throw PlaylistUnavailableSongsException(hidden);
+        }
+      }
+      if (clear) {
+        // Rewrite the listed songs first: that drops the unlisted rows, so
+        // every index below is exact.
+        if (dropUnavailable && current.entries.isNotEmpty) {
+          await api.replacePlaylistSongs(
+            playlistId: resolved.id,
+            songIds: [for (final song in current.entries) song.id],
+          );
+        }
         for (var i = current.entries.length - 1; i >= 0; i--) {
           await api.updatePlaylist(id: resolved.id, songIndexesToRemove: [i]);
         }
@@ -146,8 +219,7 @@ class PlaylistActions {
       await api.updatePlaylist(id: resolved.id, name: snapshot.name);
       uploadedSnapshot = snapshot;
     }
-    final actual = await api.getPlaylist(resolved.id);
-    validatePlaylistSnapshot(actual, requestedId: resolved.id);
+    final actual = await readBack();
     final keptDevice = await dao.replaceLocalWithServer(
       localId,
       PlaylistsTableCompanion.insert(
@@ -347,6 +419,33 @@ class PlaylistActions {
     );
   }
 
+  /// How many more songs the server's playlist header counts than the
+  /// [listed] ones `getPlaylist` returned: a rewrite from that list deletes
+  /// them. Zero when the server sends no count.
+  Future<int> _unavailableCount(
+    SubsonicApiClient api,
+    String id,
+    int listed,
+  ) async {
+    for (final row in await api.getPlaylists()) {
+      final count = row.songCount;
+      if (row.id == id && count != null && count > listed) {
+        return count - listed;
+      }
+    }
+    return 0;
+  }
+
+  /// Navidrome 0.65 and later count `songIndexToRemove` among the listed songs
+  /// only, so a removal by index leaves unavailable ones in place.
+  Future<bool> _removalKeepsUnavailable(SubsonicApiClient api) async {
+    final server = await api.serverFingerprint();
+    final version = parseSemver(server.serverVersion?.split(' ').first);
+    return server.type?.toLowerCase() == 'navidrome' &&
+        version != null &&
+        compareSemver(version, const [0, 65, 0]) >= 0;
+  }
+
   /// The playlist's song ids on the server; throws when the read is
   /// inconclusive (the entry list does not match the reported song count).
   Future<List<String>> _entryIds(SubsonicApiClient api, String id) async {
@@ -384,7 +483,9 @@ class PlaylistActions {
   }
 
   /// Removes one occurrence of [songId]: the [occurrence]-th (0-based) entry
-  /// with that id, in a list the caller saw with [copies] of it. Removes by
+  /// with that id, in a list the caller saw with [copies] of it. With
+  /// `dropUnavailable` it rewrites the list, so the unlisted songs the user
+  /// agreed to lose are gone for certain. Otherwise it removes by
   /// index, reads back and, when the index missed (playlists built by 1.5.1
   /// may hold hidden rows that Navidrome 0.64 counts but `getPlaylist`
   /// omits), repairs by rewriting the list, which drops such rows. A song
@@ -396,6 +497,7 @@ class PlaylistActions {
     required String songId,
     required int occurrence,
     required int copies,
+    bool dropUnavailable = false,
   }) async {
     if (playlist.isLocal) {
       final db = _ref.read(navisDatabaseProvider);
@@ -419,7 +521,32 @@ class PlaylistActions {
       final ids = await _entryIds(api, playlist.id);
       final at = _occurrenceIndex(ids, songId, occurrence, copies);
       if (at < 0) return (result: null, ids: ids);
+      var hidden = 0;
+      if (!dropUnavailable) {
+        hidden = await _unavailableCount(api, playlist.id, ids.length);
+        if (hidden > 0 && !await _removalKeepsUnavailable(api)) {
+          throw PlaylistUnavailableSongsException(hidden);
+        }
+      }
       final expected = ids.toList()..removeAt(at);
+      Future<({Null result, List<String> ids})> rewrite() async {
+        await api.replacePlaylistSongs(
+          playlistId: playlist.id,
+          songIds: expected,
+        );
+        final written = await _entryIds(api, playlist.id);
+        if (!listEquals(written, expected)) {
+          throw StateError('The server did not apply the removal');
+        }
+        return (result: null, ids: written);
+      }
+
+      if (dropUnavailable) {
+        if (expected.isNotEmpty) return await rewrite();
+        // An empty replace is a no-op: drop the unlisted rows by rewriting
+        // the last song, then remove it by index.
+        await api.replacePlaylistSongs(playlistId: playlist.id, songIds: ids);
+      }
       // Navidrome 0.64 counts hidden rows that `getPlaylist` omits (left by
       // 1.5.1's multi-id adds), so an index can miss. Classify every read-back
       // before the next write: removed (maybe with rows another client added),
@@ -435,22 +562,19 @@ class PlaylistActions {
         }
         if (listEquals(now, ids)) continue;
         // A hidden row in front shifts the index to an earlier row.
-        if (!List.generate(
-          at,
-          (j) => j,
-        ).any((j) => listEquals(now, ids.toList()..removeAt(j)))) {
-          throw const PlaylistChangedException();
+        var wrong = 0;
+        while (wrong < at && !listEquals(now, ids.toList()..removeAt(wrong))) {
+          wrong++;
         }
-        // The replace drops the hidden rows, so later removals are exact.
-        await api.replacePlaylistSongs(
-          playlistId: playlist.id,
-          songIds: expected,
-        );
-        final repaired = await _entryIds(api, playlist.id);
-        if (!listEquals(repaired, expected)) {
-          throw StateError('The server did not apply the removal');
+        if (wrong == at) throw const PlaylistChangedException();
+        // The replace drops the hidden rows, so later removals are exact. It
+        // would drop unavailable songs too, which this server was trusted to
+        // keep: put the wrongly removed song back (at the end) and ask.
+        if (hidden > 0) {
+          await api.updatePlaylist(id: playlist.id, songIdsToAdd: [ids[wrong]]);
+          throw PlaylistUnavailableSongsException(hidden);
         }
-        return (result: null, ids: repaired);
+        return await rewrite();
       }
       throw StateError('The server kept the song');
     });
@@ -517,8 +641,9 @@ class PlaylistActions {
     PlaylistsTableData playlist,
     List<String> currentIds,
     int from,
-    int to,
-  ) async {
+    int to, {
+    bool dropUnavailable = false,
+  }) async {
     if (from == to) return;
     final reordered = currentIds.toList();
     final songId = reordered.removeAt(from);
@@ -542,6 +667,10 @@ class PlaylistActions {
     await _serverEdit(playlist.id, () async {
       final ids = await _entryIds(api, playlist.id);
       if (!listEquals(ids, currentIds)) throw const PlaylistChangedException();
+      if (!dropUnavailable) {
+        final hidden = await _unavailableCount(api, playlist.id, ids.length);
+        if (hidden > 0) throw PlaylistUnavailableSongsException(hidden);
+      }
       await api.replacePlaylistSongs(
         playlistId: playlist.id,
         songIds: reordered,

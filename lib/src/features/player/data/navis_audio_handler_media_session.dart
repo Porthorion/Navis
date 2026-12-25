@@ -175,7 +175,11 @@ extension _NavisMediaSession on NavisAudioHandler {
               _focusDeniedGeneration == _transportGeneration) &&
           !_player.playing;
       _interruptedTransportGeneration = null;
-      if (shouldResume) {
+      // iOS ends with `unknown` when it must not resume (Android never does).
+      // Pause, so that neither a focus retry nor a recovery starts it later.
+      if (shouldResume && event.type == AudioInterruptionType.unknown) {
+        unawaited(pause());
+      } else if (shouldResume) {
         // An earlier denial's budget does not cover this resume.
         _focusDeniedSince = null;
         _focusRetries = 0;

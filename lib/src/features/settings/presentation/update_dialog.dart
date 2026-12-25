@@ -510,6 +510,10 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
       case _DownloadPhase.error:
         return [
           TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l10n.updateDismiss),
+          ),
+          TextButton(
             onPressed: () => launchExternalHttpUrl(widget.info.htmlUrl),
             child: Text(l10n.updateDownloadManually),
           ),

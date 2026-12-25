@@ -889,7 +889,19 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
     }
     if (toServer) {
       await _runPlaylistAction(() async {
-        final result = await actions.uploadToServer(playlist.id);
+        PlaylistUploadResult result;
+        try {
+          result = await actions.uploadToServer(playlist.id);
+        } on PlaylistUnavailableSongsException catch (error) {
+          if (!mounted ||
+              !await confirmRemoveUnavailableSongs(context, error.count)) {
+            return;
+          }
+          result = await actions.uploadToServer(
+            playlist.id,
+            dropUnavailable: true,
+          );
+        }
         if (!mounted) return;
         final messages = [
           if (result.deviceCopyKept) l10n.playlistsChangedWhileSaving,

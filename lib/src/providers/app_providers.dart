@@ -1348,7 +1348,6 @@ final listenBrainzFeedbackServiceProvider =
             database.appSettingsDao.updateListenBrainzScrobblingState(
               enabled: false,
               tokenValid: false,
-              clearUserName: true,
             ),
           );
         },

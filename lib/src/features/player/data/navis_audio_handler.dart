@@ -2734,7 +2734,7 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void> click([MediaButton button = MediaButton.media]) async {
     switch (button) {
       case MediaButton.media:
-        // Android maps media-key Pause to a toggle even during focus loss.
+        // A headset button or play/pause key toggles, also during focus loss.
         // A pending focus retry is a Play the user can cancel.
         if (_visiblePlaying ||
             _interruptedTransportGeneration == _transportGeneration ||
