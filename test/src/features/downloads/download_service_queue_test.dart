@@ -3069,6 +3069,31 @@ void main() {
       );
     });
 
+    test('a moved folder keeps files that grew after they were indexed, and '
+        'the recorded file whatever the index says', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      // As Navis before 1.4 did with every FLAC, or a tag editor does.
+      final grown = (await database.cacheDao.getCachedTrack('song-0'))!;
+      await File(grown.filePath).writeAsBytes([1, 2, 3], mode: FileMode.append);
+      final kept = (await database.cacheDao.getCachedTrack('song-1'))!;
+      final index =
+          sqlite3.open(p.join(drive.path, permanentDownloadManifestFileName))
+            ..execute(
+              "UPDATE download_records SET file_size = 99 WHERE song_id = 'song-1'",
+            );
+      index.close();
+      final moved = await drive.rename(p.join(supportDir.path, 'moved'));
+
+      expect(await importTwice(moved), [3, 0]);
+      for (final old in [grown, kept]) {
+        expect(
+          (await database.cacheDao.getCachedTrack(old.songId))!.filePath,
+          p.join(moved.path, p.relative(old.filePath, from: drive.path)),
+        );
+      }
+    });
+
     test('a lost index is rewritten with the sizes on disk', () async {
       final drive = await folder('usb');
       await downloadThree(drive);

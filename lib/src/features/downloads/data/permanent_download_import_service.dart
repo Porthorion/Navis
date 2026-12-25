@@ -56,7 +56,7 @@ class PermanentDownloadImportItem {
     this.sourceTitle,
     this.sourceArtist,
     this.identityHint,
-    this.differsFromIndex = false,
+    this.isCutShort = false,
     this.tags = const <String, String>{},
   });
 
@@ -79,9 +79,10 @@ class PermanentDownloadImportItem {
   /// an unmatched download so a later catalog with that id heals the row.
   final String? identityHint;
 
-  /// The folder index lists this path with the same format but another size:
-  /// the file is cut short or was replaced.
-  final bool differsFromIndex;
+  /// The folder index lists this path with the same format but more bytes. A
+  /// larger file is fine: tags added later grow it, and Navis before 1.4
+  /// indexed FLACs before it tagged them.
+  final bool isCutShort;
 
   /// The FLAC comments read from the file (empty for other formats and for
   /// files a manifest record matched).
@@ -272,11 +273,7 @@ class PermanentDownloadImportService {
         }
       }
 
-      final differsFromIndex = _differsFromIndex(
-        manifestRecord,
-        format,
-        stat.size,
-      );
+      final isCutShort = _isCutShort(manifestRecord, format, stat.size);
       final Map<String, String> tags;
       try {
         tags = await _mediaIdentity.read(entity);
@@ -320,7 +317,7 @@ class PermanentDownloadImportService {
                   : PermanentDownloadImportDisposition.recognized,
               songId: taggedSongId,
               matchOrigin: PermanentDownloadMatchOrigin.embeddedIdentity,
-              differsFromIndex: differsFromIndex,
+              isCutShort: isCutShort,
             ),
           );
           continue;
@@ -357,7 +354,7 @@ class PermanentDownloadImportService {
           sourceTitle: match.title,
           sourceArtist: match.artist,
           identityHint: manifestRecord?.songId ?? taggedSongId,
-          differsFromIndex: differsFromIndex,
+          isCutShort: isCutShort,
           tags: tags,
         ),
       );
@@ -518,11 +515,7 @@ class PermanentDownloadImportService {
                   : PermanentDownloadMatchOrigin.ambiguous,
               sourceTitle: match.title,
               sourceArtist: match.artist,
-              differsFromIndex: _differsFromIndex(
-                manifestRecord,
-                format,
-                document.size,
-              ),
+              isCutShort: _isCutShort(manifestRecord, format, document.size),
             ),
           );
         } on Object {
@@ -683,9 +676,9 @@ class PermanentDownloadImportService {
   /// as after the download folder moved. At most one file per song; a record
   /// whose file is there stays, and no file is touched.
   ///
-  /// While a record exists, a file that is empty, differs from its index entry
-  /// or matches by title alone without the recorded size and format is
-  /// unproven: it neither takes over nor is indexed, as the index entry would
+  /// While a record exists, a file that is empty, or that is smaller than its
+  /// index entry or matches by title alone without having the recorded size and
+  /// format, is unproven: it neither takes over nor is indexed, as the index entry would
   /// vouch for it at the next scan.
   ///
   /// The bitrate is the recorded one when it is the same file, else unknown.
@@ -719,9 +712,10 @@ class PermanentDownloadImportService {
       if (tracks.containsKey(songId) &&
           item.matchOrigin != PermanentDownloadMatchOrigin.alreadyRegistered &&
           (item.fileSize == 0 ||
-              item.differsFromIndex ||
-              item.matchOrigin == PermanentDownloadMatchOrigin.filenameOnly &&
-                  !isSame(item))) {
+              !isSame(item) &&
+                  (item.isCutShort ||
+                      item.matchOrigin ==
+                          PermanentDownloadMatchOrigin.filenameOnly))) {
         unproven.add(item);
         continue;
       }
@@ -1168,9 +1162,9 @@ class PermanentDownloadImportService {
 
   bool _isSafTreeUri(String value) => value.startsWith('content://');
 
-  bool _differsFromIndex(_ManifestRecord? record, String format, int size) =>
+  bool _isCutShort(_ManifestRecord? record, String format, int size) =>
       record != null &&
-      record.fileSize != size &&
+      record.fileSize > size &&
       sameAudioFormat(record.format, format);
 
   Map<String, _ManifestRecord> _readManifestRecords(Database db) {

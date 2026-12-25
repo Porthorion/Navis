@@ -9562,10 +9562,12 @@ chosen or rescanned, a file of a song whose recorded file cannot be reached
 becomes its download (`_registeredFilesToAdopt`), which is how a moved or copied
 folder is taken over: of several files the one with the recorded size and format
 wins, the old file is never touched, and a record whose file is there stays.
-While a record exists, an empty file, one whose index entry has the same format
-but another size, or one matched by title alone without the recorded size and
-format is neither taken over nor indexed. A download the user asks for replaces
-a record whose file is gone; an automatic one does not. Removing downloads drops such a record too, except while the
+While a record exists, an empty file is neither taken over nor indexed; nor is
+one that is smaller than its index entry or matched by title alone, unless it has
+the recorded size and format. A larger file is fine: tags added later grow it,
+and Navis before 1.4 indexed FLACs before tagging them. A download the user asks
+for replaces a record whose file is gone; an automatic one does not. Removing
+downloads drops such a record too, except while the
 active folder is away. A sign-out wipe deletes files only in app storage.
 
 **Permanent artwork store.** `PermanentArtworkStore` keeps one 768 px copy of
