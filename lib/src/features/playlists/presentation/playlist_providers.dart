@@ -276,6 +276,8 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
           ref.mounted) {
         try {
           await ref.read(subsonicApiProvider)?.getPlaylist(playlistId);
+        } on SubsonicEndpointNotFoundException {
+          // A plain 404, for example a proxy whose server is away: offer Retry.
         } on SubsonicNotFoundException {
           throw const PlaylistGoneException();
         } on Object {

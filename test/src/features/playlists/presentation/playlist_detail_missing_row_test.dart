@@ -167,6 +167,7 @@ void main() {
     ('offline', const SubsonicConnectionException('offline')),
     ('timeout', TimeoutException('slow')),
     ('server error', const SubsonicGenericException(message: 'no', code: 0)),
+    ('proxy 404, server away', const SubsonicEndpointNotFoundException()),
   ]) {
     testWidgets('$name: Could Not Load with Retry', (tester) async {
       serverAnswers(error);
