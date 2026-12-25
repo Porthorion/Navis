@@ -4593,7 +4593,17 @@ works like the weekly playlists. `homeTrendingProvider`
   list held:
   none left removes nothing, and a different count throws
   `PlaylistChangedException` without writing, so a stale or repeated tap never
-  removes a copy the user kept. Reorder sends
+  removes a copy the user kept. A server can hide songs from `getPlaylist`
+  that its `getPlaylists` header still counts (Navidrome: files marked
+  missing), and a rewrite from the listed songs would delete them for good. So
+  reorder, removal and the rewrite of a kept upload compare the header count
+  with the listed count before writing; a higher one throws
+  `PlaylistUnavailableSongsException`, and the screen asks before repeating the
+  edit with `dropUnavailable`. No header row or count, or an equal one, edits as
+  before. Navidrome 0.65 and later (from the stored server fingerprint) counts
+  removal indexes among listed songs only, so removals there do not ask unless
+  the repair rewrite is needed; it then adds the wrongly removed song back (at
+  the end) before asking. Reorder sends
   the list the screen showed; inside the chain it re-reads the playlist and, if
   that differs (an add or remove landed meanwhile), throws
   `PlaylistChangedException` without writing, so a stale list can never

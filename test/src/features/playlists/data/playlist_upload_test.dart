@@ -368,6 +368,70 @@ void main() {
     });
   });
 
+  for (final emptied in [false, true]) {
+    test('a kept copy asks before dropping unavailable songs '
+        '(emptied: $emptied)', () async {
+      var writes = 0;
+      var hidden = 0;
+      var server = const Playlist(
+        id: 'srv1',
+        name: 'Mix',
+        entries: [Song(id: 'b', title: 'B')],
+      );
+      when(() => api.createPlaylist(any(), songIds: any(named: 'songIds')))
+          .thenAnswer((_) async {
+            await database.playlistDao.setLocalPlaylistSongs(
+              localId,
+              emptied ? [] : ['a'],
+            );
+            return server;
+          });
+      when(() => api.getPlaylists()).thenAnswer(
+        (_) async => [
+          if (hidden > 0)
+            Playlist(
+              id: 'srv1',
+              name: 'Mix',
+              songCount: server.entries.length + hidden,
+            ),
+        ],
+      );
+      when(() => api.getPlaylist('srv1')).thenAnswer((_) async => server);
+      when(() => api.replacePlaylistSongs(playlistId: 'srv1', songIds: ['a']))
+          .thenAnswer((_) async {
+            writes++;
+            server = const Playlist(
+              id: 'srv1',
+              name: 'Mix',
+              entries: [Song(id: 'a', title: 'A')],
+            );
+          });
+      when(() => api.updatePlaylist(id: 'srv1', songIndexesToRemove: [0]))
+          .thenAnswer((_) async {
+            writes++;
+            return server = const Playlist(id: 'srv1', name: 'Mix');
+          });
+      when(() => api.updatePlaylist(id: 'srv1', name: 'Mix'))
+          .thenAnswer((_) async => server);
+      expect((await actions.uploadToServer(localId)).deviceCopyKept, isTrue);
+      hidden = 2;
+      await expectLater(
+        actions.uploadToServer(localId),
+        throwsA(
+          isA<PlaylistUnavailableSongsException>().having(
+            (e) => e.count,
+            'count',
+            2,
+          ),
+        ),
+      );
+      expect(writes, 0);
+      await actions.uploadToServer(localId, dropUnavailable: true);
+      expect(writes, 1);
+      expect(await row(localId), isNull);
+    });
+  }
+
   test('bodyless success resolves only a new matching id', () async {
     var reads = 0;
     when(() => api.getPlaylists()).thenAnswer(

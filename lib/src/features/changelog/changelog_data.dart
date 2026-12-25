@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Reordering or removing songs in a server playlist no longer silently deletes songs the server cannot list at the moment: Navis asks first.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Save on Server works again after a dropped connection without restarting Navis, and no longer takes over another playlist or radio station with the same name.',
         type: ChangelogEntryType.fix,
       ),

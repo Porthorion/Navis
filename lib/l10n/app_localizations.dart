@@ -5727,6 +5727,24 @@ abstract class AppLocalizations {
   /// **'Failed to reorder tracks'**
   String get playlistDetailReorderFailed;
 
+  /// No description provided for @playlistUnavailableSongsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Songs Are Unavailable'**
+  String get playlistUnavailableSongsTitle;
+
+  /// No description provided for @playlistUnavailableSongsMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 song in this playlist is unavailable on the server. Saving this change removes it from the playlist for good.} other{{count} songs in this playlist are unavailable on the server. Saving this change removes them from the playlist for good.}}'**
+  String playlistUnavailableSongsMessage(int count);
+
+  /// No description provided for @playlistUnavailableSongsAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove and Save'**
+  String get playlistUnavailableSongsAction;
+
   /// No description provided for @addToPlaylistTitle.
   ///
   /// In en, this message translates to:
