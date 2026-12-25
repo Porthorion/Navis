@@ -451,7 +451,11 @@ extension _NavisMediaSession on NavisAudioHandler {
       _applyReplayGainVolume();
       _broadcastPlaybackState();
       _emitSnapshot();
-      _saveRowIfChanged();
+      if (_isDesktopRuntime) {
+        _saveRowIfChanged();
+      } else {
+        _scheduleTransportPersistence(context: 'current index update');
+      }
       _maybeReleaseTail();
     });
 
