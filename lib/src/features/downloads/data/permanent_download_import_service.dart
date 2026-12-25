@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Value;
@@ -756,9 +757,10 @@ class PermanentDownloadImportService {
       int rank(PermanentDownloadImportItem file) => isSame(file)
           ? 0
           : switch (file.matchOrigin) {
-              PermanentDownloadMatchOrigin.filenameArtist => 2,
-              PermanentDownloadMatchOrigin.filenameOnly => 3,
-              _ => 1,
+              PermanentDownloadMatchOrigin.manifest => 1,
+              PermanentDownloadMatchOrigin.filenameArtist => 3,
+              PermanentDownloadMatchOrigin.filenameOnly => 4,
+              _ => 2,
             };
       final best = files.reduce((a, b) => rank(b) < rank(a) ? b : a);
       adopted[best] = (bitRate: isSame(best) ? track!.bitRate : null);
@@ -1193,7 +1195,7 @@ class PermanentDownloadImportService {
     }
     // Navis' own tag write can also shrink a FLAC, by merging repeated tags.
     final tagSlack = origin == PermanentDownloadMatchOrigin.embeddedIdentity
-        ? 64 * 1024
+        ? math.min(64 * 1024, record.fileSize ~/ 16)
         : 0;
     return size < record.fileSize - tagSlack ||
         origin == PermanentDownloadMatchOrigin.filenameOnly &&

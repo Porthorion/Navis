@@ -9567,8 +9567,8 @@ becomes its download (`_registeredFilesToAdopt`), which is how a moved or copied
 folder is taken over: of several files the one with the recorded size and format
 wins, the old file is never touched, and a record whose file is there stays.
 While a record exists, an empty file is neither taken over nor indexed; nor is
-one that is smaller than its index entry (by more than 64 KiB when its
-`NAVIS_SONG_ID` tag matches, as tagging can shrink a FLAC), or matched by title
+one that is smaller than its index entry (by more than a sixteenth or 64 KiB
+when its `NAVIS_SONG_ID` tag matches, as tagging can shrink a FLAC), or matched by title
 alone without the index naming the song, unless it has the recorded size and
 format. A larger file is fine: tags added later grow it, and Navis before 1.4
 indexed FLACs before tagging them. A download the user asks

@@ -3096,13 +3096,18 @@ void main() {
     });
 
     test('a moved folder keeps a retagged file without an artist folder and a '
-        'FLAC that tagging made smaller', () async {
+        'FLAC that tagging made smaller, not one cut short', () async {
       final drive = await folder('usb');
       await downloadThree(drive);
       final index = sqlite3.open(
         p.join(drive.path, permanentDownloadManifestFileName),
       );
-      Future<void> replace(int i, String name, List<int> bytes) async {
+      Future<void> replace(
+        int i,
+        String name,
+        List<int> bytes, {
+        int lost = 250,
+      }) async {
         final file = File(p.join(drive.path, name));
         await File(
           (await database.cacheDao.getCachedTrack('song-$i'))!.filePath,
@@ -3127,7 +3132,7 @@ void main() {
         index.execute(
           'UPDATE download_records SET relative_path = ?, format = ?, '
           "file_size = ? WHERE song_id = 'song-$i'",
-          [name, format, format == 'flac' ? await file.length() + 250 : 4],
+          [name, format, format == 'flac' ? await file.length() + lost : 4],
         );
         await (database.update(
           database.cachedTracksTable,
@@ -3141,21 +3146,28 @@ void main() {
       }
 
       await replace(1, 'Song 1.mp3', List.filled(9, 1));
-      await replace(2, 'Song 2.flac', [
+      final flac = [
         ...'fLaC'.codeUnits,
         ...[0, 0, 0, 0],
         // An empty comment block, then the audio.
         ...[0x84, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0],
-        ...[0xff, 0xf8, 0, 0],
-      ]);
+        ...[0xff, 0xf8, ...List.filled(8000, 0)],
+      ];
+      await replace(2, 'Song 2.flac', flac);
+      await replace(0, 'Song 0.flac', flac, lost: 1000);
+      final away = (await database.cacheDao.getCachedTrack('song-0'))!.filePath;
       index.close();
       final moved = await drive.rename(p.join(supportDir.path, 'moved'));
 
-      expect(await importTwice(moved), [3, 0]);
-      for (final (i, name) in [(1, 'Song 1.mp3'), (2, 'Song 2.flac')]) {
+      expect(await importTwice(moved), [2, 0]);
+      for (final (i, path) in [
+        (1, p.join(moved.path, 'Song 1.mp3')),
+        (2, p.join(moved.path, 'Song 2.flac')),
+        (0, away),
+      ]) {
         expect(
           (await database.cacheDao.getCachedTrack('song-$i'))!.filePath,
-          p.join(moved.path, name),
+          path,
         );
       }
     });
