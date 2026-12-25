@@ -1203,6 +1203,44 @@ void main() {
       unawaited(sub.cancel());
     });
 
+    _t('after a failed SET_VOLUME the receiver is asked for its level', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.cast.volumeInvalid = true;
+      unawaited(h.r.controller.setVolume(0.9));
+      h.cast.volume = {'level': 0.2, 'muted': false};
+      h.pump(_s);
+      expect(h.volumeFrames, [0.9]);
+      expect(h.s.volume, 0.2);
+      h.cast.volumeInvalid = false;
+      unawaited(h.r.controller.stepVolume(1));
+      h.pump(_s);
+      expect(h.volumeFrames, [0.9, 0.25]);
+    });
+
+    _t('presses past the end of the range do not eat the ones back', (h) {
+      h.discover();
+      unawaited(h.connect());
+      unawaited(h.r.controller.setVolume(0.95));
+      for (final d in [1, 1, 1, 1, -1, -1]) {
+        unawaited(h.r.controller.stepVolume(d));
+      }
+      h.pump(_s);
+      expect(h.volumeFrames, [0.95, closeTo(0.9, 1e-9)]);
+    });
+
+    _t('a receiver that snaps the level does not hold the presses back', (h) {
+      h.discover();
+      unawaited(h.connect());
+      for (var i = 0; i < 4; i++) {
+        unawaited(h.r.controller.stepVolume(1));
+        h.pump(const Duration(seconds: 7));
+        // Still at 4 of 8, and no change is pushed.
+        h.cast.volume = {'level': 0.5, 'muted': false};
+      }
+      expect(h.volumeFrames.last, closeTo(0.7, 1e-9));
+    });
+
     _t('a burst of setVolume coalesces to the latest level', (h) {
       h.discover();
       unawaited(h.connect());

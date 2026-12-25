@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
@@ -424,6 +425,14 @@ void main() {
     await r.controller.connect(r.kitchen.id);
     expect(r.controller.session.status, CastStatus.casting);
     expect(r.controller.session.capabilities.volume, isFalse);
+    // Not even once the app resumes and reads the level it reports.
+    r.living.t.log.clear();
+    r.controller
+      ..onLifecycle(AppLifecycleState.paused)
+      ..onLifecycle(AppLifecycleState.resumed);
+    await until(() => r.living.t.calls('GetGroupVolume').isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(r.controller.session.capabilities.volume, isFalse);
   });
 
   test('c: a 501 topology casts to that room alone', () async {
@@ -440,6 +449,14 @@ void main() {
       'SetAVTransportURI:x-rincon-queue:${r.kitchen.rincon}#0',
     ]);
     expect(r.living.t.calls('SetAVTransportURI'), isEmpty);
+  });
+
+  test('c: a room cast alone follows its own volume buttons', () async {
+    final r = await make(poll: const Duration(milliseconds: 100));
+    r.io.zgs.updateAll((_, _) => StateError('501'));
+    await r.controller.connect(r.kitchen.id);
+    r.kitchen.t.groupVolume = 10;
+    await until(() => r.controller.session.volume == 0.1);
   });
 
   test('d: a station toggle and a volume change keep the rooms', () async {
@@ -1018,6 +1035,92 @@ void main() {
         expect(first.volume, 0.4);
       },
     );
+
+    test('g: volumes unread at connect are not adjustable until a poll reads '
+        'them', () async {
+      final r = await make(poll: fast);
+      r.living.t.faults['GetGroupVolume'] = List.filled(
+        40,
+        501,
+        growable: true,
+      );
+      r.kitchen.t.faults['GetVolume'] = List.filled(40, 501, growable: true);
+      await r.controller.connect(r.kitchen.id);
+      var s = r.controller.session;
+      expect(s.capabilities.volume, isFalse);
+      expect(s.members.map((m) => m.fixedVolume), [false, true]);
+      final seen = await record(r);
+      await r.controller.stepVolume(-1);
+      await r.controller.setMemberVolume(r.kitchen.id, 0.95);
+      expect(r.living.t.calls('SetGroupVolume'), isEmpty);
+      expect(r.kitchen.t.calls('SetVolume'), isEmpty);
+      r.living.t.faults.remove('GetGroupVolume');
+      r.kitchen.t.faults.remove('GetVolume');
+      await until(() {
+        s = r.controller.session;
+        return s.capabilities.volume && !s.members.last.fixedVolume;
+      });
+      expect(s.volume, 0.3);
+      expect(
+        seen.where((s) => s.capabilities.volume && s.volume != 0.3),
+        isEmpty,
+      );
+    });
+
+    test('h: a room turned up right after a group set counts for the next '
+        'step', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setVolume(0.1);
+      await r.controller.setMemberVolume(r.kitchen.id, 0.6);
+      r.living.t.groupVolume = 40;
+      await r.controller.stepVolume(1);
+      expect(r.living.t.calls('SetGroupVolume').last, 'SetGroupVolume:45');
+    });
+
+    test('h: after a group operation the level written before it no longer '
+        'counts', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setVolume(0.1);
+      r.bath.t.after['SetAVTransportURI'] = () {
+        r.house(bathJoins: true);
+        r.living.t.groupVolume = 40;
+      };
+      await r.controller.joinGroup(r.bath.id);
+      expect(r.controller.session.volume, 0.4);
+      await r.controller.stepVolume(1);
+      expect(r.living.t.calls('SetGroupVolume').last, 'SetGroupVolume:45');
+    });
+
+    test('h: a refused group set is not taken for the level', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      r.living.t.faults['SetGroupVolume'] = [501];
+      await r.controller.setVolume(0.9);
+      expect(r.controller.session.volume, 0.3);
+      await r.controller.stepVolume(-1);
+      expect(r.living.t.groupVolume, 25);
+    });
+
+    test('h: a poll right after a group set never raises it', () async {
+      final r = await make(poll: fast);
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setVolume(0.1);
+      final seen = await record(r);
+      r.living.t.groupVolume = 40;
+      r.kitchen.t.volume = 41;
+      await until(() => r.controller.session.members.last.volume == 0.41);
+      expect(seen.map((s) => s.volume), everyElement(0.1));
+    });
+
+    test('h: a step counts from the level another app left', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      r.living.t.groupVolume = 10;
+      await r.controller.stepVolume(-1);
+      expect(r.living.t.calls('SetGroupVolume'), ['SetGroupVolume:5']);
+    });
 
     test('h: writes are read back once, after the last one settles', () async {
       final r = await make();

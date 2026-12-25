@@ -2097,6 +2097,25 @@ void main() {
       rig.pump();
       expect(rig.r.calls, contains('setVolume:0.5'));
     });
+
+    rigTest('a volume the renderer refused is reported to the caller', (rig) {
+      rig.load(1, next: null);
+      rig.r.faults['setVolume'] = [
+        _fault('SetVolume', RendererErrorKind.rejected),
+      ];
+      Object? error;
+      unawaited(
+        rig.t
+            .setVolume(0.5)
+            .then<void>((_) {}, onError: (Object e) => error = e),
+      );
+      rig.pump();
+      expect(error, isA<RendererException>());
+      // The lane goes on.
+      unawaited(rig.t.setVolume(0.4));
+      rig.pump();
+      expect(rig.r.calls, contains('setVolume:0.4'));
+    });
   });
 
   group('review fixes (B6b round 1)', () {
