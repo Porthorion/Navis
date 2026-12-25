@@ -151,7 +151,7 @@ void main() {
       'notes': '**Release notes**',
       'notes_url': 'https://navis.porthorion.com/releases/v1.5.1',
       'assets': {
-        for (final key in ['linuxPortable', 'androidApk', 'linuxDeb-amd64'])
+        for (final key in ['linuxBundle', 'androidApk', 'linuxDeb-amd64'])
           key: {'url': _assetUrl, 'sha256': _hash, 'size': 123},
       },
     };
@@ -230,7 +230,7 @@ void main() {
 
   for (final source in UpdateSource.values) {
     test('$source rejects off-prefix signed assets', () async {
-      (payload['assets']! as Map)['linuxPortable'] = {
+      (payload['assets']! as Map)['linuxBundle'] = {
         'url':
             'https://github.com/evil/Navis/releases/download/v1.5.1/navis.apk',
         'sha256': _hash,
@@ -289,7 +289,7 @@ void main() {
     '%23fragment',
   ]) {
     test('GitHub rejects signed asset basename carrying $suffix', () async {
-      (payload['assets']! as Map)['linuxPortable'] = {
+      (payload['assets']! as Map)['linuxBundle'] = {
         'url': '$_assetUrl$suffix',
         'sha256': _hash,
         'size': 123,
@@ -373,7 +373,7 @@ void main() {
       expect(store.recordCount, 1);
       expect(repo.lastCheck!.signatureValid, isTrue);
       expect(repo.lastCheck!.payloadVersion, '1.5.1');
-      expect(repo.lastCheck!.assetKey, 'linuxPortable');
+      expect(repo.lastCheck!.assetKey, 'linuxBundle');
       expect(repo.lastCheck!.rejectReason, isNull);
       expect(repo.lastCheck!.tag, 'v1.5.1');
       expect(repo.lastCheck!.timestamp.isUtc, isTrue);
@@ -439,7 +439,7 @@ void main() {
     });
 
     test('never falls back to another platform asset', () async {
-      // The fixture manifest carries linuxPortable, androidApk and linuxDeb.
+      // The fixture manifest carries linuxBundle, androidApk and linuxDeb.
       final repo = repository(isIOS: true, iosSideload: true);
       expect(await repo.checkForUpdate(), isNull);
       expect(repo.lastCheck!.rejectReason, 'missing_asset');
@@ -923,7 +923,7 @@ void main() {
     ('size', '123', 'invalid_asset_size'),
   ]) {
     test('rejects invalid asset $field=$value', () async {
-      ((payload['assets']! as Map)['linuxPortable'] as Map)[field] = value;
+      ((payload['assets']! as Map)['linuxBundle'] as Map)[field] = value;
       envelope = await sign(payload);
       final repo = repository();
       expect(await repo.checkForUpdate(), isNull);
@@ -967,9 +967,23 @@ void main() {
       expect(result, isNotNull);
       expect(result!.tagName, 'v1.5.1');
       expect(result.releaseNotes, '**Release notes**');
-      expect(repo.lastCheck!.assetKey, 'linuxPortable');
+      expect(repo.lastCheck!.assetKey, 'linuxBundle');
     },
   );
+
+  for (final mode in [
+    UpdateInstallMode.linuxPortable,
+    UpdateInstallMode.linuxPackageManaged,
+  ]) {
+    test('${mode.name} ignores the key read by the old updater', () async {
+      final assets = payload['assets']! as Map;
+      assets['linuxPortable'] = assets.remove('linuxBundle');
+      envelope = await sign(payload);
+      final repo = repository(mode: mode);
+      expect(await repo.checkForUpdate(), isNull);
+      expect(repo.lastCheck!.rejectReason, 'missing_asset');
+    });
+  }
 
   test('Deb selection never falls back from arm64 to amd64', () async {
     final repo = repository(mode: UpdateInstallMode.linuxDeb, arch: 'arm64');

@@ -812,7 +812,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
 
     for (var index = 0; index < _queueItems.length; index++) {
-      _queueItems.replaceAt(index, remap(_queueItems[index]));
+      _replaceQueueItem(index, remap(_queueItems[index]));
     }
     // Deferred entries too, head and tail, even when they carry a remote row:
     // a retired id would fail every queue save (the row is gone). A canonical
@@ -873,7 +873,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       final gains = navisResolvedPlaybackExtras(song: row)
         ..removeWhere((key, _) => !key.startsWith('replayGain'));
       if (gains.entries.every((e) => item.extras?[e.key] == e.value)) continue;
-      _queueItems.replaceAt(
+      _replaceQueueItem(
         i,
         item.copyWith(extras: <String, Object?>{...?item.extras, ...gains}),
       );
