@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/external_artwork_image.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -1282,6 +1283,14 @@ void main() {
       await pumpCover(tester, artUrl: 'https://x.test/a');
       expect(radioArt(), findsOneWidget);
       expect(find.byType(CoverArtImage), findsNothing);
+      // Art that fails to load is a song's, not a station's (#1468).
+      final art = tester.widget<ExternalArtworkImage>(
+        find.byType(ExternalArtworkImage),
+      );
+      final fallback = art.fallbackBuilder(
+        tester.element(find.byType(ExternalArtworkImage)),
+      ) as CoverArtImage;
+      expect(fallback.placeholderIcon, Icons.album_outlined);
     }, skip: !sqliteAvailable);
 
     testWidgets('neither id nor url renders the placeholder cover', (

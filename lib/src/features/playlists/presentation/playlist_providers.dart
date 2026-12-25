@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -249,6 +250,11 @@ final playlistSyncProvider = FutureProvider.autoDispose<void>((ref) async {
   }
 });
 
+/// The server answered that it has no such playlist.
+class PlaylistGoneException implements Exception {
+  const new();
+}
+
 /// Hydrates server playlist songs; device playlists use only stored rows.
 final playlistDetailSyncProvider = FutureProvider.autoDispose
     .family<void, String>((ref, playlistId) async {
@@ -263,6 +269,22 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
       final result = await ref
           .read(librarySyncControllerProvider.notifier)
           .requestTarget(LibrarySyncTarget.playlist(playlistId));
+      // The sync result does not say why it failed. With no stored row, ask
+      // once more: only a "not found" answer means the playlist is gone.
+      if (result.status == LibrarySyncStatus.failed &&
+          playlist == null &&
+          ref.mounted) {
+        try {
+          await ref.read(subsonicApiProvider)?.getPlaylist(playlistId);
+        } on SubsonicEndpointNotFoundException {
+          // A plain 404, for example a proxy whose server is away: offer Retry.
+        } on SubsonicNotFoundException {
+          throw const PlaylistGoneException();
+        } on Object {
+          // Not reached: the failure below offers Retry.
+        }
+        if (!ref.mounted) return;
+      }
       if (result.status == LibrarySyncStatus.failed &&
           !result.isSilentFailure) {
         throw StateError(result.errorMessage ?? 'Playlist refresh failed.');

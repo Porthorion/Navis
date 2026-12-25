@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -243,7 +244,12 @@ void main() {
             await tester.pumpAndSettle();
           }
           expect(tester.takeException(), isNull);
-          // The tabs keep a usable share of the short screen.
+          // The tabs keep a usable share of the short screen, reachable by
+          // scrolling when the card is taller than it.
+          await tester.ensureVisible(
+            find.byType(TabBarView, skipOffstage: false),
+          );
+          await tester.pump();
           expect(
             tester.getSize(find.byType(TabBarView)).height,
             greaterThanOrEqualTo(size.height > size.width ? 200 : 140),
@@ -282,6 +288,115 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       }
     }
+  });
+
+  group('folder hold card leaves room for the tabs (#1468)', () {
+    const banner = ValueKey<String>('downloadsFolderHoldBanner');
+    final cases = <(Size, double, {bool paused, double keyboard})>[
+      for (final scale in [1.0, 1.3, 2.0]) ...[
+        (const Size(360, 640), scale, paused: false, keyboard: 0),
+        (const Size(360, 640), scale, paused: true, keyboard: 0),
+      ],
+      for (final scale in [1.0, 1.3, 1.6, 2.0])
+        (const Size(390, 844), scale, paused: true, keyboard: 336),
+      (const Size(640, 360), 1.0, paused: false, keyboard: 0),
+      (const Size(640, 360), 1.0, paused: true, keyboard: 0),
+      (const Size(844, 390), 2.0, paused: false, keyboard: 0),
+      (const Size(844, 390), 2.0, paused: true, keyboard: 0),
+    ];
+    for (final (size, scale, :paused, :keyboard) in cases) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} x$scale'
+          '${paused ? ' paused' : ''}${keyboard > 0 ? ' keyboard' : ''}', (
+        tester,
+      ) async {
+        if (keyboard > 0) {
+          tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+          addTearDown(tester.view.resetViewInsets);
+        }
+        await pump(
+          tester,
+          size: size,
+          queue: mixed,
+          paused: paused,
+          problem: DownloadFolderProblem.missing,
+          textScale: scale,
+        );
+        expect(tester.takeException(), isNull);
+        if (size.width > size.height) {
+          // Noticeable without scrolling.
+          final title = find.descendant(
+            of: find.byKey(banner),
+            matching: find.byType(Text),
+          );
+          expect(tester.getRect(title.first).top, lessThan(size.height - 24));
+        }
+        await tester.ensureVisible(
+          find.byType(TabBarView, skipOffstage: false),
+        );
+        await tester.pump();
+        final row = find
+            .byType(DownloadQueueItemTile, skipOffstage: false)
+            .first;
+        await tester.ensureVisible(row);
+        await tester.pump();
+        final list = find.ancestor(of: row, matching: find.byType(ListView));
+        final visible = tester
+            .getRect(row)
+            .intersect(tester.getRect(list))
+            .intersect(Offset.zero & Size(size.width, size.height - keyboard));
+        expect(visible.height, greaterThanOrEqualTo(48));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('dragging the card reaches the rows and the bottom bar', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(360, 640),
+        queue: [for (var i = 0; i < 30; i++) _item(i, DownloadStatus.queued)],
+        songCount: 30,
+        problem: DownloadFolderProblem.missing,
+      );
+      await tester.drag(find.byKey(banner), const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(DownloadQueueItemTile).hitTestable(),
+        findsAtLeastNWidgets(1),
+      );
+      expect(find.byKey(_clear).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('keyboard focus never lands off screen', (tester) async {
+      for (final size in const [Size(640, 360), Size(844, 390)]) {
+        await pump(
+          tester,
+          size: size,
+          queue: mixed,
+          problem: DownloadFolderProblem.missing,
+          textScale: size.width > 700 ? 2 : 1,
+        );
+        for (var i = 0; i < 40; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle(
+            const Duration(milliseconds: 100),
+            EnginePhase.sendSemanticsUpdate,
+            const Duration(seconds: 2),
+          );
+          final focus = FocusManager.instance.primaryFocus!;
+          if (focus.context?.widget == null || focus is FocusScopeNode) {
+            continue;
+          }
+          expect(
+            (Offset.zero & size).overlaps(focus.rect),
+            isTrue,
+            reason: '$size step $i ${focus.context!.widget} ${focus.rect}',
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
   });
 
   testWidgets('normal text: the whole hold card shows above the tabs', (

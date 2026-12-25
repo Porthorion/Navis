@@ -40,12 +40,7 @@ Widget _miniPlayerArtwork({
   // art, so the placeholder extent is separate.
   final fallbackSize = placeholderSize ?? size;
   if (isRadio) {
-    return _MiniRadioArt(
-      artUrl: radioArtUrl,
-      colorScheme: colorScheme,
-      size: fallbackSize,
-      shape: shape,
-    );
+    return _MiniRadioArt(artUrl: radioArtUrl, size: fallbackSize, shape: shape);
   }
   if (coverArtId == null || coverArtId.trim().isEmpty) {
     return _MiniRemoteArt(
@@ -1310,13 +1305,11 @@ class _MiniProgressPaint extends ConsumerWidget {
 class _MiniRadioArt extends ConsumerWidget {
   const new({
     required this.artUrl,
-    required this.colorScheme,
     this.size = 48,
     this.shape = ArtworkShapeRole.cover,
   });
 
   final String? artUrl;
-  final ColorScheme colorScheme;
   final double size;
   final ArtworkShapeRole shape;
 

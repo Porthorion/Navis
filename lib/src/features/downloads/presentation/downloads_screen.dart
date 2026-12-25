@@ -93,6 +93,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     setState(() => _query = '');
   }
 
+  void _revealFocus(bool hasFocus) {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (!hasFocus || focused == null) return;
+    Scrollable.ensureVisible(
+      focused,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    );
+  }
+
   /// Equal-share tabs while the labels fit, scrollable ones otherwise (large
   /// text on a narrow phone), so a label is never faded out.
   TabBar _narrowTabBar(
@@ -183,84 +192,101 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
               children: <Widget>[
                 Expanded(
                   child: LayoutBuilder(
-                    builder: (context, body) => Column(
-                      children: <Widget>[
-                        // At large text on a short screen the hold card would
-                        // push the tabs off: the header then scrolls on its
-                        // own and leaves them up to half.
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight:
-                                body.maxHeight -
-                                (problem == null
-                                    ? 0
-                                    : math.min(
-                                        body.maxHeight / 2,
-                                        288 * math.max(0.0, textScale - 1),
-                                      )),
-                          ),
-                          child: SingleChildScrollView(
-                            primary: false,
-                            child: Column(
-                              children: <Widget>[
-                                if (wide)
-                                  _DownloadsDesktopCommandStrip(
-                                    controller: _tabController,
-                                    tabs: tabs,
-                                    gutter: gutter,
-                                    showTitle: desktopMode,
-                                    searchController: _searchController,
-                                    searchHint: searchHint,
-                                    query: _query,
-                                    onSearchChanged: (value) =>
-                                        setState(() => _query = value),
-                                    onClearSearch: _clearSearch,
-                                  )
-                                else if (!inDock)
-                                  field,
-                                if (problem != null)
-                                  Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: wide ? gutter - 16 : 0,
-                                    ),
-                                    child: DownloadFolderHoldBanner(
-                                      problem: problem,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          // Stable key + one MediaQuery wrapper: `inDock` flipping on
-                          // rotate/resize must not remount the tab views (it reset
-                          // the Downloaded scroll offset).
-                          key: const ValueKey<String>('downloadsTabViews'),
-                          // In the dock the card takes the shell's slot: the lists
-                          // clear its halo (the flat Docked block has none) instead.
-                          // The Builder reads the Scaffold body's MediaQuery (AppBar
-                          // inset and keyboard already consumed), not the window's.
-                          child: Builder(
-                            builder: (bodyContext) => MediaQuery(
-                              data: inDock
-                                  ? MediaQuery.of(bodyContext).copyWith(
-                                      padding: MediaQuery.paddingOf(bodyContext)
-                                          .copyWith(
-                                            bottom:
-                                                (DockFrame.maybeOf(bodyContext)
-                                                        ?.docked ??
-                                                    false)
-                                                ? 0
-                                                : kDockHaloReach,
-                                          ),
+                    builder: (context, body) {
+                      final card = problem == null
+                          ? null
+                          : Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: wide ? gutter - 16 : 0,
+                              ),
+                              child: DownloadFolderHoldBanner(problem: problem),
+                            );
+                      // While the hold card shows, the tabs keep this much
+                      // and the whole page scrolls when that does not fit.
+                      // The 48 leaves some header to drag it back by.
+                      final minTabs = card == null
+                          ? 0.0
+                          : math.max(
+                              0.0,
+                              math.min(body.maxHeight - 48, 280 * textScale),
+                            );
+                      return CustomScrollView(
+                        primary: false,
+                        slivers: <Widget>[
+                          SliverToBoxAdapter(
+                            // Tab traversal only ever scrolls onwards, so a
+                            // wrap back to the header would land off screen.
+                            child: Focus(
+                              canRequestFocus: false,
+                              skipTraversal: true,
+                              onFocusChange: _revealFocus,
+                              child: Column(
+                                children: <Widget>[
+                                  // Above the header on touch, so it shows
+                                  // without scrolling in landscape.
+                                  if (!desktopMode && card != null) card,
+                                  if (wide)
+                                    _DownloadsDesktopCommandStrip(
+                                      controller: _tabController,
+                                      tabs: tabs,
+                                      gutter: gutter,
+                                      showTitle: desktopMode,
+                                      searchController: _searchController,
+                                      searchHint: searchHint,
+                                      query: _query,
+                                      onSearchChanged: (value) =>
+                                          setState(() => _query = value),
+                                      onClearSearch: _clearSearch,
                                     )
-                                  : MediaQuery.of(bodyContext),
-                              child: tabViews,
+                                  else if (!inDock)
+                                    field,
+                                  if (desktopMode && card != null) card,
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                          SliverLayoutBuilder(
+                            // Stable key + one MediaQuery wrapper: `inDock` flipping on
+                            // rotate/resize must not remount the tab views (it reset
+                            // the Downloaded scroll offset).
+                            key: const ValueKey<String>('downloadsTabViews'),
+                            builder: (_, sliver) => SliverToBoxAdapter(
+                              child: SizedBox(
+                                height: math.max(
+                                  minTabs,
+                                  body.maxHeight - sliver.precedingScrollExtent,
+                                ),
+                                // In the dock the card takes the shell's slot: the lists
+                                // clear its halo (the flat Docked block has none) instead.
+                                // The Builder reads the Scaffold body's MediaQuery (AppBar
+                                // inset and keyboard already consumed), not the window's.
+                                child: Builder(
+                                  builder: (bodyContext) => MediaQuery(
+                                    data: inDock
+                                        ? MediaQuery.of(bodyContext).copyWith(
+                                            padding:
+                                                MediaQuery.paddingOf(
+                                                  bodyContext,
+                                                ).copyWith(
+                                                  bottom:
+                                                      (DockFrame.maybeOf(
+                                                            bodyContext,
+                                                          )?.docked ??
+                                                          false)
+                                                      ? 0
+                                                      : kDockHaloReach,
+                                                ),
+                                          )
+                                        : MediaQuery.of(bodyContext),
+                                    child: tabViews,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
                 // Pinned above the keyboard (the Scaffold shrinks the body).

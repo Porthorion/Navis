@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/providers/provider_retry.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -38,6 +39,7 @@ Map<String, Object?> _song(int i) => {
 Future<(ProviderContainer, NavisDatabase)> _open(
   int count, {
   bool metered = false,
+  bool gone = false,
 }) async {
   List<int> answer(Map<String, Object?> node) => gzip.encode(
     utf8.encode(
@@ -48,7 +50,16 @@ Future<(ProviderContainer, NavisDatabase)> _open(
   );
   final songs = [for (var i = 0; i < count; i++) _song(i)];
   final playlist = answer({
-    'playlist': {'id': 'p', 'name': 'All', 'songCount': count, 'entry': songs},
+    if (gone) ...{
+      'status': 'failed',
+      'error': {'code': 70, 'message': 'not found'},
+    } else
+      'playlist': {
+        'id': 'p',
+        'name': 'All',
+        'songCount': count,
+        'entry': songs,
+      },
   });
   final starred = answer({
     'starred2': {'song': songs},
@@ -95,6 +106,7 @@ Future<(ProviderContainer, NavisDatabase)> _open(
   );
   final network = metered ? NetworkType.cellular : NetworkType.wifi;
   final container = ProviderContainer(
+    retry: navisProviderRetry,
     overrides: [
       ...withTestDatabase(db),
       serverConfigRepositoryProvider.overrideWithValue(repository),
@@ -132,6 +144,12 @@ Future<Object?> _openPage(ProviderContainer container) async {
 }
 
 void main() {
+  test('a playlist the server no longer has is reported as gone', () async {
+    final (container, _) = await _open(0, gone: true);
+
+    expect(await _openPage(container), isA<PlaylistGoneException>());
+  });
+
   const count = 14000;
 
   test('a playlist answer over 16 MiB loads on Wi-Fi', () async {

@@ -244,6 +244,19 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'While the download folder card shows on a small screen or with large '
+        'text, the Downloads page scrolls so the queue and downloads stay '
+        'reachable, and a song whose artwork fails to load no longer shows a '
+        'radio icon.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A playlist page that is still loading no longer says Playlist Not '
+        'Found. It says so only once your server confirms the playlist is '
+        'gone, and offers Retry when it cannot be loaded.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
         type: ChangelogEntryType.fix,
       ),
