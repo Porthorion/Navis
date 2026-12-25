@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/providers/provider_retry.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -45,6 +46,7 @@ Future<AppNoticeController> pumpPlaylistDetail(
   addTearDown(notices.dispose);
   await tester.pumpWidget(
     ProviderScope(
+      retry: navisProviderRetry,
       overrides: withTestDatabase(
         database,
         overrides: [
@@ -57,7 +59,9 @@ Future<AppNoticeController> pumpPlaylistDetail(
           ),
           playlistSongsProvider(playlist.id)
               .overrideWith((ref) => Stream.value(songs)),
-          playlistDetailSyncProvider(playlist.id).overrideWith((ref) async {}),
+          playlistDetailSyncProvider(playlist.id).overrideWith((ref) async {
+            if (playlistMissing) throw const PlaylistGoneException();
+          }),
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),

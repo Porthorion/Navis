@@ -179,11 +179,44 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
       },
     );
 
+    // Deleted or synced away while open: ask the server again. The answer
+    // from before says nothing about that.
+    ref.listen(
+      playlistByIdProvider(widget.playlistId)
+          .select((row) => row.asData?.value != null),
+      (had, has) {
+        if ((had ?? false) && !has) _retryHydration();
+      },
+    );
+
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final playlistBody = playlistAsync.when(
       data: (playlist) {
         if (playlist == null) {
           _editable = null;
+          // A device playlist has no server to ask.
+          final gone =
+              widget.playlistId.startsWith('local:') ||
+              (!syncAsync.isLoading &&
+                  syncAsync.error is PlaylistGoneException);
+          if (!gone) {
+            if (!_hydrationTimedOut &&
+                (syncAsync.isLoading || !syncAsync.hasError)) {
+              // No answer yet, or the stored row is not out of the database.
+              return const ShimmerListPage(count: 8);
+            }
+            return DetailLoadFailedView(
+              title: l10n.playlistDetailLoadError,
+              artwork: const CoverArtImage(
+                coverArtId: null,
+                width: kDetailStateArtworkExtent,
+                height: kDetailStateArtworkExtent,
+                shape: ArtworkShapeRole.cover,
+                placeholderIcon: Icons.queue_music_outlined,
+              ),
+              onRetry: _retryHydration,
+            );
+          }
           return EmptyState(
             title: l10n.playlistDetailNotFound,
             subtitle: l10n.playlistDetailNotFoundSubtitle,
