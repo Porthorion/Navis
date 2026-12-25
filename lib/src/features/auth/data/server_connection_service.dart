@@ -57,7 +57,10 @@ class SubsonicServerConnectionService extends ServerConnectionService {
 
   final Dio Function(String url)? _createDio;
 
-  static const _defaultApiVersion = '1.16.1';
+  /// Only for the first ping, which learns the server's own version. The oldest
+  /// one with token sign-in: servers such as Airsonic refuse a client newer
+  /// than themselves.
+  static const _firstPingApiVersion = '1.13.0';
 
   @override
   Future<ServerConnectionProbeResult> probe({
@@ -128,7 +131,7 @@ class SubsonicServerConnectionService extends ServerConnectionService {
       authConfig: SubsonicAuthConfig(
         username: username,
         password: password,
-        apiVersion: _defaultApiVersion,
+        apiVersion: _firstPingApiVersion,
         authType: authType,
       ),
     );
