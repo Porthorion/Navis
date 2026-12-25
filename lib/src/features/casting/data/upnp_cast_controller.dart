@@ -644,17 +644,20 @@ class UpnpCastController implements CastController {
   // Bumped before and after every volume write: a poll that read across one
   // keeps the session's volumes.
   var _volumeWrites = 0;
-  // Reads the level the renderer is at now, null when the read failed. Null
-  // for Google Cast (it pushes changes) and without a volume control.
+  // Reads the level the renderer is at now, null when the read failed (for
+  // Google Cast the last one it pushed). Null without a volume control.
   Future<double?> Function()? _volumeReader;
   Future<bool>? _volumeRead;
   Timer? _volumePoll;
-  // Runs right after a volume write: the level is the one just written, and a
-  // TV may still report the one before it.
-  Timer? _volumeWritten;
-  // Runs for some seconds after it: a slow renderer (one that ramps) may be
-  // read on its way, so a read never raises the level above the one written.
+  // The level last written, for the 5 s a renderer may take to get there (a TV
+  // ramps, or still reports the old level): see [_heardVolume].
+  double? _written;
   Timer? _volumeSettling;
+  // Its first second: the renderer is not even asked, so a held key counts on
+  // while its reports lag behind.
+  Timer? _volumeWritten;
+  // The renderer's own level as last reported or written, not capped.
+  double? _reportedVolume;
   // Bumped before and after every group operation's SOAP: a poll that read
   // across one is dropped (its topology predates the change).
   var _groupWrites = 0;
@@ -1508,8 +1511,11 @@ class UpnpCastController implements CastController {
       rethrow;
     }
     if (overtaken()) return;
-    final v = cast.volume;
-    final volume = v == null || v.controlType == 'fixed' ? null : v.level;
+    double? level() => switch (cast.volume) {
+      final v? when v.controlType != 'fixed' => v.level,
+      _ => null,
+    };
+    final volume = level();
     _castEventSub = cast.events.listen(_onCastEvent);
     final transport = CastTransport(
       session: cast,
@@ -1554,6 +1560,7 @@ class UpnpCastController implements CastController {
       readbackConfirmed: () => transport.nextConfirmed,
     );
     if (!live || overtaken()) return;
+    _volumeReader = () async => level();
     // Only for a cast that is really up; exclusive by mode.
     if (mode == CastStreamMode.directApiKey) {
       try {
@@ -2183,7 +2190,9 @@ class UpnpCastController implements CastController {
       }
       link.group = group;
       final device = link.deviceOf(_sessionRoom(s.device!, group));
-      final volume = kept ? s.volume : groupVolume ?? s.volume;
+      final volume = kept || groupVolume == null
+          ? s.volume
+          : _heardVolume(groupVolume);
       if (listEquals(nextMembers, s.members) &&
           device.id == s.device?.id &&
           device.group == s.device?.group &&
@@ -2361,7 +2370,7 @@ class UpnpCastController implements CastController {
     _emit(
       _copy(
         s,
-        volume: event.volume.level,
+        volume: _heardVolume(event.volume.level),
         capabilities: _with(
           s.capabilities,
           volume: event.volume.controlType != 'fixed',
@@ -2819,10 +2828,8 @@ class UpnpCastController implements CastController {
     _sonosTimer?.cancel();
     _writePoll?.cancel();
     _volumePoll?.cancel();
-    _volumeWritten?.cancel();
-    _volumeSettling?.cancel();
-    _volumePoll = _volumeWritten = _volumeSettling = null;
-    _volumeReader = _volumeRead = null;
+    _wroteVolume(null);
+    _volumePoll = _volumeReader = _volumeRead = null;
     _sonosTimer = _writePoll = _link = _pollFlight = null;
     _pollAgain = false;
     unawaited(_icy?.close());
@@ -2867,8 +2874,13 @@ class UpnpCastController implements CastController {
     final target = volume.clamp(0.0, 1.0);
     final flight = _volumeFlight;
     final flying = flight != null && _volumeFlightGen == _gen;
-    // Already there (a key pressed at 0 or 1): nothing to write.
-    if (!flying && target == _session.volume) return Future<void>.value();
+    // Already there (a key pressed at 0 or 1): nothing to write. Unless only
+    // the cap says so, and the renderer reports a louder level.
+    if (!flying &&
+        target == _session.volume &&
+        target == (_reportedVolume ?? target)) {
+      return Future<void>.value();
+    }
     _volumeTarget = target;
     if (flying) return flight;
     _volumeFlightGen = _gen;
@@ -2903,21 +2915,40 @@ class UpnpCastController implements CastController {
           return;
         }
         written = v;
-        _volumeWritten?.cancel();
-        _volumeWritten = Timer(const Duration(seconds: 1), () {});
-        _volumeSettling?.cancel();
-        _volumeSettling = Timer(const Duration(seconds: 5), () {});
+        _wroteVolume(v);
         _emit(_copy(_session, volume: v));
         // A group set moved the members: read them back.
         _pollAfterWrite();
       }
     } finally {
       if (gen == _gen) {
+        final failed = written != _volumeTarget;
         _volumeFlight = null;
         _volumeTarget = null;
+        // It may have landed all the same (a lost answer).
+        if (failed) unawaited(_refreshVolume());
       }
     }
   }
+
+  /// [level] was just written; null: forget the last write.
+  void _wroteVolume(double? level) {
+    _volumeWritten?.cancel();
+    _volumeSettling?.cancel();
+    _written = _reportedVolume = level;
+    if (level == null) return;
+    _volumeWritten = Timer(const Duration(seconds: 1), () {});
+    _volumeSettling = Timer(const Duration(seconds: 5), () {
+      _written = null;
+      // Google Cast has no poll that would show what was capped.
+      unawaited(_refreshVolume());
+    });
+  }
+
+  /// What a [level] read or pushed counts as, on every path: while a write
+  /// settles never more than the level written, so no press can go louder.
+  double _heardVolume(double level) =>
+      min(_reportedVolume = level, _written ?? level);
 
   @override
   Future<void> joinGroup(String deviceId) => _groupOp(deviceId, join: true);
@@ -3106,8 +3137,7 @@ class UpnpCastController implements CastController {
     final v = volume.clamp(0.0, 1.0);
     final gen = _gen;
     // Moves the group's level: the last one written to it no longer counts.
-    _volumeWritten?.cancel();
-    _volumeSettling?.cancel();
+    _wroteVolume(null);
     _volumeWrites++;
     try {
       await sonos.setRoomVolume(deviceId, v);
@@ -3177,14 +3207,14 @@ class UpnpCastController implements CastController {
   Future<bool> _readRenderer(Future<double?> Function() reader) async {
     final gen = _gen;
     final writes = _volumeWrites;
-    var level = await reader();
+    final read = await reader();
     final s = _session;
     if (gen != _gen || _disposed || s.status != CastStatus.casting) {
       return false;
     }
     // A write that ran meanwhile is newer than this read.
-    if (level == null || writes.isOdd || writes != _volumeWrites) return false;
-    if (_volumeSettling?.isActive ?? false) level = min(level, s.volume);
+    if (read == null || writes.isOdd || writes != _volumeWrites) return false;
+    final level = _heardVolume(read);
     if (s.capabilities.volume && level == s.volume) return true;
     // A Sonos group gains its volume in `_pollOnce` (its coordinator's output
     // may be fixed).

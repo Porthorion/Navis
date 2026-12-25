@@ -21,10 +21,18 @@ class CastRestoreVolume extends Notifier<double?> {
         (s) => s.status == CastStatus.idle ? null : s.device?.id,
       ),
     );
+    // Not `ref.listen`: Riverpod pauses it while no widget watches this.
+    final controller = ref.watch(castControllerProvider);
+    var last = controller.session.volume;
+    final sub = controller.sessionChanges.listen((s) {
+      if (s.volume != last && s.volume > 0.001) state = null;
+      last = s.volume;
+    });
+    ref.onDispose(() => unawaited(sub.cancel()));
     return null;
   }
 
-  void remember(double? volume) => state = volume;
+  void remember(double volume) => state = volume;
 }
 
 final castRestoreVolumeProvider = NotifierProvider<CastRestoreVolume, double?>(
@@ -190,11 +198,8 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
       castSessionProvider.select(
         (s) => id == null ? s.volume : _memberOf(s, id)?.volume,
       ),
-      (_, level) {
+      (_, _) {
         if (!_dragging) _release();
-        if (id == null && level != null && level > 0.001) {
-          ref.read(castRestoreVolumeProvider.notifier).remember(null);
-        }
       },
     );
     final session = ref.watch(castSessionProvider);

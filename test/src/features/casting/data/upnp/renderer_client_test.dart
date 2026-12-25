@@ -524,6 +524,21 @@ void main() {
       expect(await read(), closeTo(0.2, 1e-9));
     });
 
+    test('a failed set is never the level', () async {
+      fake.volumeRange = '';
+      for (final (raw, asked) in const [(5, 0.0), (30, 0.39)]) {
+        fake.responses['GetVolume'] = '<CurrentVolume>$raw</CurrentVolume>';
+        await client.volume();
+        fake.faults['SetVolume'] = 501;
+        await expectLater(
+          client.setVolume(asked),
+          throwsA(isA<RendererException>()),
+        );
+        fake.faults.remove('SetVolume');
+        expect(await client.volume(), raw / 100);
+      }
+    });
+
     test('no range declared falls back to 0..100', () async {
       fake.volumeRange = '';
       await client.setVolume(0.33);

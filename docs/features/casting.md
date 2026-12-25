@@ -163,7 +163,9 @@ set holds until the receiver reports a new volume or 2 s pass, so the slider
 does not snap back. While connecting it shows the local volume, disabled; with
 no receiver volume control the slider and mute button are disabled with
 "Volume is set on {device}". `castRestoreVolumeProvider` keeps the pre-mute
-level for all of them and resets when casting ends or the device changes.
+level for all of them and resets when casting ends, the device changes or the
+receiver is at another level above 0 (also with no volume control on screen).
+Disabled controls show no percentage: the level is not known.
 
 On Android the hardware volume keys drive the renderer while casting
 (`bindRemoteVolumeKeys` in `casting_providers.dart`): with a volume-capable
@@ -176,15 +178,19 @@ a burst of presses writes the first level, then only the latest target, and
 
 A press never counts from an assumed or stale level. The renderer can be moved by
 its own remote or another app, so `stepVolume` reads it before the first press
-of a burst counts (a failed read writes nothing; within 1 s of our own write
-the written level is used, as a TV may still report the old one, and for 5 s
-the quieter of the written and the read level). Plain UPnP
+of a burst counts (a failed read writes nothing). While a write settles (5 s: a
+TV ramps, or still reports the old level) a level read or pushed counts only up
+to the level written, on every path (`_heardVolume`: the poll, the Sonos topology
+poll, Google Cast's events); in its first second the renderer is not even asked,
+so a held key counts on. After the 5 s the level is read again, uncapped. A
+write that failed (`RemoteTransport.setVolume` throws) is never the level: the
+session keeps the old one and it is read back. Plain UPnP
 has no volume events here: `UpnpCastController` reads the level every 5 s while
 casting and when the app resumes, and drops a read that a write overlapped. A
 Sonos group gets it from the topology poll, Google Cast pushes it. A volume
 that cannot be read at connect (two tries) leaves `capabilities.volume` false,
 with the slider disabled and the keys on the phone, until a poll reads it. On a
-coarse range (0..10) `RendererClient.volume` answers the fraction last set
+coarse range (0..10) `RendererClient.volume` answers the fraction last taken
 while the renderer is still on that unit, so 5% steps add up, also when the
 renderer rounds more coarsely than it declares. Unmute without a level to
 restore sets one step.

@@ -1203,6 +1203,37 @@ void main() {
       unawaited(sub.cancel());
     });
 
+    _t('a late louder status waits until the write has settled', (h) {
+      h.discover();
+      unawaited(h.connect());
+      unawaited(h.r.controller.setVolume(0.1));
+      h.pump(_s);
+      h.cast.volume = {'level': 0.8, 'muted': false};
+      h.cast.channels.last.push(cs.castRecvNs, h.cast.status(0));
+      h.pump(_s);
+      expect(h.s.volume, 0.1);
+      // Quieter counts at once.
+      h.cast.volume = {'level': 0.05, 'muted': false};
+      h.cast.channels.last.push(cs.castRecvNs, h.cast.status(0));
+      h.pump(_s);
+      expect(h.s.volume, 0.05);
+      h.cast.volume = {'level': 0.8, 'muted': false};
+      h.cast.channels.last.push(cs.castRecvNs, h.cast.status(0));
+      // Nothing polls a Cast receiver: the change shows on its own.
+      h.pump(const Duration(seconds: 3));
+      expect(h.s.volume, 0.8);
+    });
+
+    _t('a refused SET_VOLUME is not taken for the level', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.cast.volumeInvalid = true;
+      unawaited(h.r.controller.setVolume(0.9));
+      h.pump(_s);
+      expect(h.volumeFrames, [0.9]);
+      expect(h.s.volume, 0.5);
+    });
+
     _t('a burst of setVolume coalesces to the latest level', (h) {
       h.discover();
       unawaited(h.connect());

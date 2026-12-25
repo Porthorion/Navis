@@ -1069,6 +1069,27 @@ void main() {
       expect(r.living.t.calls('SetGroupVolume').last, 'SetGroupVolume:45');
     });
 
+    test('h: a refused group set is not taken for the level', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      r.living.t.faults['SetGroupVolume'] = [501];
+      await r.controller.setVolume(0.9);
+      expect(r.controller.session.volume, 0.3);
+      await r.controller.stepVolume(-1);
+      expect(r.living.t.groupVolume, 25);
+    });
+
+    test('h: a poll right after a group set never raises it', () async {
+      final r = await make(poll: fast);
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setVolume(0.1);
+      final seen = await record(r);
+      r.living.t.groupVolume = 40;
+      r.kitchen.t.volume = 41;
+      await until(() => r.controller.session.members.last.volume == 0.41);
+      expect(seen.map((s) => s.volume), everyElement(0.1));
+    });
+
     test('h: a step counts from the level another app left', () async {
       final r = await make();
       await r.controller.connect(r.kitchen.id);

@@ -1106,6 +1106,56 @@ void main() {
       });
     });
 
+    test('a renderer ramping up does not hold the level low', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.8));
+        async.elapse(const Duration(milliseconds: 1200));
+        r.renderer.level = 0.5;
+        r.controller.onLifecycle(AppLifecycleState.resumed);
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.controller.session.volume, 0.5);
+        r.renderer.level = 0.8;
+        r.controller.onLifecycle(AppLifecycleState.resumed);
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.controller.session.volume, 0.8);
+      });
+    });
+
+    test(
+      'a press down after a mute the renderer left again mutes it again',
+      () {
+        live((async, r) {
+          unawaited(r.controller.setVolume(0));
+          async.elapse(const Duration(seconds: 2));
+          r.renderer.level = 0.5;
+          step(async, r, -1);
+          expect(r.transport.volumes, [0.0, 0.0]);
+          expect(r.renderer.level, 0);
+        });
+      },
+    );
+
+    test('a held key counts on while the renderer lags behind', () {
+      live((async, r) {
+        for (var i = 0; i < 6; i++) {
+          unawaited(r.controller.stepVolume(1));
+          async.elapse(const Duration(milliseconds: 100));
+          r.renderer.level = 0.4; // GetVolume lags
+        }
+        expect(r.transport.volumes.last, closeTo(0.7, 1e-9));
+      });
+    });
+
+    test('a failed write is read back at once', () {
+      live((async, r) {
+        r.transport.volumeError = StateError('boom');
+        r.renderer.level = 0.1;
+        unawaited(r.controller.setVolume(0.9));
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.controller.session.volume, 0.1);
+      });
+    });
+
     test('one failed read at connect is tried again', () {
       live(before: (r) => r.renderer.failReads = 1, (async, r) {
         expect(r.controller.session.capabilities.volume, isTrue);

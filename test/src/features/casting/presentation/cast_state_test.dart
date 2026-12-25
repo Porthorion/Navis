@@ -426,6 +426,20 @@ void main() {
       expect(fake.session.volume, 0.05);
     });
 
+    test('the unmute level is forgotten with no volume control on screen', () {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      final c = _container(fake);
+      c.read(castRestoreVolumeProvider.notifier).remember(0.4);
+      fake.forceSession(_casting()); // nothing moved
+      fake.forceSession(_casting(volume: 0));
+      expect(c.read(castRestoreVolumeProvider), 0.4);
+      fake.forceSession(_casting(volume: 0.1));
+      fake.forceSession(_casting(volume: 0));
+      expect(c.read(castRestoreVolumeProvider), isNull);
+    });
+
     testWidgets('a dragged value holds until the receiver answers', (
       tester,
     ) async {

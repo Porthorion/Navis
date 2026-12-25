@@ -112,9 +112,10 @@ class RendererClient {
   final Service? _contentDirectory;
   _VolumeRange? _volumeRange;
 
-  /// The last fraction set. A coarse range snaps it (0.45 of 0..10 is 5), so
-  /// [volume] answers it while the renderer is still where it put it: small
-  /// steps down from a read level would otherwise never leave that unit.
+  /// The last fraction the renderer took. A coarse range snaps it (0.45 of
+  /// 0..10 is 5), so [volume] answers it while the renderer is still where it
+  /// put it: small steps down from a read level would otherwise never leave
+  /// that unit.
   double? _lastSet;
 
   /// The last raw level read, and the one read before the last set until
@@ -306,10 +307,13 @@ class RendererClient {
   /// snapped to its step.
   Future<void> setVolume(double fraction) async {
     final range = await _range();
-    final f = _lastSet = fraction.clamp(0.0, 1.0);
-    _rawBeforeSet = _lastRaw;
+    final f = fraction.clamp(0.0, 1.0);
+    final before = _lastRaw;
     final desired = _toRaw(f, range);
     await _call('SetVolume', () => _rc('SetVolume').setVolume(volume: desired));
+    // Only a set the renderer took: a failed one is never the level.
+    _lastSet = f;
+    _rawBeforeSet = before;
   }
 }
 
