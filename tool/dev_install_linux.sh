@@ -7,7 +7,7 @@
 #
 # Maintainer tool, not the public linux/install.sh (that one is stable-only and
 # keeps its own manifest). Writes only: ~/.local/share/navis-dev (the bundle,
-# which the in-app updater later swaps in place), the ~/.local/bin/navis-dev
+# whose program files the in-app updater later replaces), the ~/.local/bin/navis-dev
 # symlink, applications/com.navis.app.navis.dev.desktop and icons/**/navis-dev.png.
 # Never touches ~/.local/share/navis, ~/.local/bin/navis, com.navis.app.navis.desktop,
 # navis.png or the app data dirs (com.navis.app.navis*). --uninstall keeps Navis Dev's data.
@@ -61,8 +61,8 @@ fetch_latest() { # sets TARBALL from the signed dev manifest
   "${SCRIPT_DIR}/r2_publish.sh" verify --channel=dev --manifest-out="${TMP}/envelope.json" >&2
   payload="${TMP}/payload.json"
   jq -er .payload "${TMP}/envelope.json" | base64 -d > "${payload}"
-  url="$(jq -er '.assets.linuxPortable.url' "${payload}")" || die "the dev manifest has no Linux bundle yet (run tool/dev_release.sh on a build with the Linux leg)"
-  sha="$(jq -er '.assets.linuxPortable.sha256' "${payload}")"
+  url="$(jq -er '.assets.linuxBundle.url' "${payload}")" || die "the dev manifest has no Linux bundle yet (run tool/dev_release.sh on a build with the Linux leg)"
+  sha="$(jq -er '.assets.linuxBundle.sha256' "${payload}")"
   [[ ${url} == "${PUBLIC_BASE}"* && ${url} != *..* ]] || die "unexpected download URL: ${url}"
   say "Downloading $(jq -r .tag "${payload}") (build $(jq -r '.build // "?"' "${payload}"))"
   curl -fsSL -A "${USER_AGENT}" -o "${TMP}/bundle.tar.gz" "${url}"
@@ -96,7 +96,7 @@ install_bundle() {
   if [[ -e ${APP} ]]; then mv "${APP}" "${old}/app"; fi
   mv "${new}" "${APP}" && NEW='' || { [[ ! -e ${old}/app ]] || mv "${old}/app" "${APP}"; rm -rf "${new}" "${old}"; die "could not move the new bundle into place"; }
   rm -rf "${old}"
-  # A symlink, not a wrapper: the updater replaces the directory holding the resolved executable.
+  # A symlink, not a wrapper: the updater works in the directory holding the resolved executable.
   ln -sfn "${APP}/navis" "${LAUNCHER}"
   # GLib 2.88+ wants an absolute Exec. Stage a sibling and rename it over the target.
   staged="$(mktemp "${DESKTOP}.XXXXXX")"

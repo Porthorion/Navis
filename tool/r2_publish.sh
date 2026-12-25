@@ -173,7 +173,8 @@ asset_key_for() {
     *-linux-amd64.deb) echo "linuxDeb-amd64" ;;
     *-linux-arm64.deb) echo "linuxDeb-arm64" ;;
     *-linux-x86_64.rpm) echo "linuxRpm-x86_64" ;;
-    *-linux.tar.gz) echo "linuxPortable" ;;
+    # Never linuxPortable: in-app updaters up to 1.5.5 read it and delete the user's files.
+    *-linux.tar.gz) echo "linuxBundle" ;;
     *) echo "" ;;
   esac
 }
@@ -340,7 +341,9 @@ fi
 # the channel already points at this tag, keep its assets and add the new ones.
 ASSETS_JSON='{}'
 if [[ "${PREVIOUS_TAG}" == "${TAG}" ]]; then
-  ASSETS_JSON="$(jq -c '.assets' "${WORK_DIR}/current-payload.json")"
+  # A manifest from an older copy of this script can still carry linuxPortable.
+  ASSETS_JSON="$(jq -c '.assets | (if has("linuxPortable") then {linuxBundle: .linuxPortable} + . else . end) | del(.linuxPortable)' \
+    "${WORK_DIR}/current-payload.json")"
   echo "==> Adding to the existing ${TAG} manifest ($(jq -r 'keys | join(", ")' <<< "${ASSETS_JSON}"))"
 fi
 for file in "${FILES[@]}"; do

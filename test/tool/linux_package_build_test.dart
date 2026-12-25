@@ -63,6 +63,67 @@ void main() {
     );
   }
 
+  test('the tarball lists its own files and holds nothing else', () async {
+    final fixture = await Directory.systemTemp.createTemp('navis-bundle-');
+    addTearDown(() => fixture.delete(recursive: true));
+    Future<String> write(String path, [String text = '']) async {
+      final file = await File(p.join(fixture.path, path))
+          .create(recursive: true);
+      await file.writeAsString(text);
+      return file.path;
+    }
+
+    final script = await write(
+      'tool/linux/package_bundle.sh',
+      await File('tool/linux/package_bundle.sh').readAsString(),
+    );
+    for (final path in [
+      'LICENSE',
+      'assets/licenses/LGPL-2.1.txt',
+      'assets/licenses/libmpv-ffmpeg-NOTICE.txt',
+    ]) {
+      await write(path);
+    }
+    const bundle = 'build/linux/x64/release/bundle';
+    for (final path in ['navis', 'lib/libapp.so', 'lib/libmpv.so.2']) {
+      await write('$bundle/$path');
+    }
+    final tools = [
+      p.join(fixture.path, bundle, 'navis'),
+      await write('bin/objdump', '#!/bin/sh\necho GLIBC_2.35\n'),
+      await write('bin/file', '#!/bin/sh\n'),
+    ];
+    await Process.run('chmod', ['+x', ...tools]);
+    Future<ProcessResult> package() => Process.run(
+      'bash',
+      [script, 'bundle', 'v1.5.6'],
+      environment: {
+        'PATH': '${fixture.path}/bin:${Platform.environment['PATH']}',
+      },
+    );
+
+    final result = await package();
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    final list = await File(p.join(fixture.path, bundle, 'data/.navis-files'))
+        .readAsString();
+    expect(
+      list.split('\x00')..removeLast(),
+      unorderedEquals([
+        'navis',
+        'lib/libapp.so',
+        'lib/libmpv.so.2',
+        'data/.navis-files',
+        'data/licenses/GPL-3.0.txt',
+        'data/licenses/LGPL-2.1.txt',
+        'data/licenses/libmpv-ffmpeg-NOTICE.txt',
+      ]),
+    );
+
+    // The updater would not install a fourth entry.
+    await write('$bundle/extra.txt');
+    expect((await package()).exitCode, 1);
+  }, skip: !Platform.isLinux);
+
   test('R2 handshake helpers source without running diagnostics', () async {
     final fixture = await Directory.systemTemp.createTemp('navis-handshake-');
     addTearDown(() => fixture.delete(recursive: true));

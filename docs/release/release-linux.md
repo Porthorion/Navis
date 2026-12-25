@@ -13,7 +13,10 @@ musl runtime is not supported by these bundles.
 | RPM | `navis-vX.Y.Z-linux-x86_64.rpm` | `/opt/navis` |
 | AUR binary recipe | `packaging/aur/navis-bin/` | `/opt/navis` |
 
-Keep the portable filename: 1.4.x clients discover that name. Package-manager
+Keep the portable filename: the AUR recipe and `linux/install.sh` use it. Never add a new
+Linux tarball to a Forgejo release (`release.sh --forgejo` skips it): 1.4.x clients find it there by name and apply it with the
+old updater, which deletes the user's files (see "Updating without touching the user's files").
+Package-manager
 installs also provide `/usr/bin/navis`, `/usr/share/applications/navis.desktop`
 and all existing hicolor icon sizes under `/usr/share/icons/hicolor`.
 
@@ -328,39 +331,86 @@ To create a desktop shortcut, copy the included `.desktop` file template and adj
 The auto-updater uses portable mode when the executable is **not** under `/opt/navis`.
 
 Update flow:
-1. Downloads `navis-vX.Y.Z-linux.tar.gz` (manifest key `linuxPortable`) and checks its
+1. Downloads `navis-vX.Y.Z-linux.tar.gz` (manifest key `linuxBundle`) and checks its
    size and SHA-256 against the signed manifest.
 2. Extracts to a temp staging directory using `tar -xzf`.
 3. Writes a bash updater script to temp and launches it detached, then exits.
 
-The updater script:
-- Waits 2 seconds for the app to exit.
-- Backs up the current app directory as `.backup`.
-- Moves the new directory into place.
-- Relaunches from the new binary (`navis &`).
-- Removes the backup and self-deletes.
-- If the move fails, **automatically restores the backup** so the app remains usable.
+The updater script waits 2 seconds for the app to exit, swaps the bundle as described
+below, relaunches the new binary and deletes itself. If anything fails, or it is
+terminated, it puts the old files back and relaunches the old app.
+
+### Updating without touching the user's files
+
+The folder that holds the bundle is not disposable:
+
+- `path_provider_linux` keeps the app's data in `${XDG_DATA_HOME}/com.navis.app.navis`,
+  but when that folder does not exist and `${XDG_DATA_HOME}/navis` does, it uses the latter.
+  That is the app folder of `linux/install.sh`, so for everyone whose first Navis was the
+  script (1.5.2 to 1.5.5) the database, settings and permanent downloads are next to the program.
+- The tarball is flat, so a user may have unpacked it into `~/Downloads`.
+
+The updater and `linux/install.sh` therefore share these rules:
+
+- Only files of the program are replaced or removed, one by one and by name. The app folder and
+  its `lib` and `data` are never moved, copied or deleted as a whole, so whatever else is in them
+  stays where it is, also when it is created or changed during the update.
+- `data/.navis-files` in the bundle lists its files (NUL-separated). A file the old bundle listed and
+  the new one lacks is dropped. If the new bundle needs the name of an existing file that is not Navis's and
+  differs, the update is refused. Without a list (a bundle up to 1.5.5) files only the old bundle had are kept.
+  Files behind a linked folder are never touched: updates refuse, uninstall skips them.
+- `<app folder>/.navis-update` holds the new version (`new`) and a copy of every file about to be
+  replaced or dropped (`old`). It is on the same filesystem, so the swap is only renames (about 40 ms),
+  and the parent folder need not be writable. `pid` in it keeps two updaters apart.
+- While the swap runs, `data/.navis-files` is a marker that names both versions' files. The real list goes in
+  last, and that commits. The next run of either updater, or `--uninstall`, undoes a swap whose marker
+  is still there. If Navis no longer starts after such a kill, run `install.sh`, or unpack
+  a tarball of 1.5.6 or later over the folder: that replaces the marker, so nothing is undone afterwards.
+- At startup Navis removes a leftover `.navis-update`, but not while the marker is there, and never
+  a `*.backup` folder.
+- The swap is one block of bash, the same text in `update_scripts.dart` and `linux/install.sh`; a test
+  compares them. `tool/linux/package_bundle.sh` refuses a bundle root with anything but `navis`, `lib` and `data`.
+- The update dialog says "Navis cannot update itself from this location" before downloading when the
+  app folder, `lib` or `data` is not writable, `lib` or `data` is a link, or the executable was renamed.
+
+`linux/install.sh` also looks for what the older versions left when they were interrupted
+(`navis.old.XXXXXX/app`, `navis.backup`, `navis/navis.backup`) and moves a library found there back,
+unless Navis has another library by now; then it names the folder and leaves both alone.
+It creates `com.navis.app.navis` for new users, but only when the app folder holds nothing except the
+program: with a library in there, the new folder would make Navis open an empty one.
+
+**Never publish the manifest key `linuxPortable` again.** Installed versions apply an update with
+their own script. Up to 1.5.5 it renames the whole folder, puts the new bundle in its place
+and deletes the old one, with the user's library and files. Those versions read `linuxPortable`; without
+it they offer nothing: About and Check for Updates say "Navis is up to date." (the log has
+`Update manifest rejected: missing_asset`). Their users move to 1.5.6 or later by quitting Navis and running
+`linux/install.sh`, or by unpacking the tarball over the old folder. Installed AUR
+packages up to 1.5.5 lose only the notice that a new version exists; the package manager updates them as before.
 
 ### Per-user install script
 
 `linux/install.sh` installs the portable bundle without root. It reads the signed
 stable manifest (`channels/stable/manifest.json`, or `releases/download/vX.Y.Z/manifest.json`
 on GitHub when given a local tarball), verifies the Ed25519 signature against the pinned
-`updateSigningPublicKey`, then checks the signed SHA-256 of `linuxPortable`.
+`updateSigningPublicKey`, then checks the signed SHA-256 of `linuxBundle` (or of `linuxPortable` in the manifest of a
+release up to 1.5.5, which has no `linuxBundle`).
 Only the verified payload bytes are parsed. Start URLs must be on
 `downloads.porthorion.com/navis/` or `github.com/Porthorion/Navis/releases/download/`; after
 redirects the final URL must also be one of those or GitHub's release CDN. That final-URL check
 runs once curl has the response (curl cannot veto a hop), so integrity rests on the signature and
 SHA-256, not on the host list. Requests use `--proto =https`, a connect timeout and size caps.
 
-Layout (dictated by the auto-updater, which replaces the directory holding the resolved
-executable): the app directory `${XDG_DATA_HOME:-~/.local/share}/navis` holds exactly the
-tarball root; `~/.local/bin/navis` is a symlink into it (never a wrapper script); the desktop
-entry and hicolor icons go under `${XDG_DATA_HOME}`. `navis.install-manifest` lists every path
-created, and `--uninstall` removes exactly those. `--purge` also deletes
-`com.navis.app.navis` data/config/cache after a typed confirmation read from `/dev/tty`
-(keyring entries stay). Upgrades unpack into a unique `navis.new.XXXXXX` beside the app dir, park the old copy in
-`navis.old.XXXXXX` and restore it on failure (a user's own `navis.new`/`navis.old` are never touched).
+Layout (dictated by the auto-updater, which works in the directory holding the resolved
+executable): the app directory `${XDG_DATA_HOME:-~/.local/share}/navis` holds the
+tarball root and possibly the user's library (below); `~/.local/bin/navis` is a symlink into it (never a wrapper script); the desktop
+entry and hicolor icons go under `${XDG_DATA_HOME}`. `navis.installed` lists every path
+created; it is written before the first change, so a killed first install can be repeated or removed. The scripts
+of 1.5.2 to 1.5.5 called it `navis.install-manifest`, and delete the whole app folder, library included, when they
+find that. Never write that name again: this script reads it and renames it on upgrade, so a saved
+older copy refuses `--uninstall` and `--yes`. `--uninstall` removes the listed paths, and in the app directory only the program. `--purge` also deletes
+`com.navis.app.navis` data/config/cache, and Navis's own data in the app directory, after a typed
+confirmation read from `/dev/tty` (keyring entries stay). Every mode except `--help` refuses while Navis is running.
+Upgrades replace the program's files as described above.
 An existing desktop file, launcher or app dir the script did not create needs an interactive yes;
 `--yes` never answers those.
 
@@ -387,7 +437,7 @@ If the signing key is ever rotated, update `PINNED_KEY` in the script;
 in one release. Individual formats can still be added to an existing tag via
 the owner's `--allow-existing-version` flow or `r2_publish.sh`; see
 [release-r2.md](release-r2.md). RPM maps to `linuxRpm-x86_64`, Debian to
-`linuxDeb-amd64` and the tarball to `linuxPortable`.
+`linuxDeb-amd64` and the tarball to `linuxBundle`.
 
 ## Building from a Non-Linux Host
 

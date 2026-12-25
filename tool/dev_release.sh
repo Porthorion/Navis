@@ -76,7 +76,7 @@ ACTUAL_CERT="$("${TOOLS_DIR}/apksigner" verify --print-certs "${APK}" \
 
 # Linux x64 Navis Dev bundle, built in the Ubuntu container into its own bundle
 # dir (never build/linux/x64/release/bundle, which the stable launcher runs).
-# The name makes r2_publish.sh file it under the linuxPortable manifest key, so
+# The name makes r2_publish.sh file it under the linuxBundle manifest key, so
 # the Linux Navis Dev self-updates from the same dev manifest as the phone.
 LINUX_TAR="build/dev-releases/Navis-Dev-${VERSION}-${BUILD}-linux.tar.gz"
 LINUX_SYMBOLS="${PWD}/build/dev-releases/${TAG}/symbols-linux"
