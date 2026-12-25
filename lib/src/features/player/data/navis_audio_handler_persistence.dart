@@ -427,9 +427,7 @@ extension _NavisPersistence on NavisAudioHandler {
     } else if (listEquals(ids, _logicalQueueIds)) {
       row = _logicalCurrentIndex;
     } else {
-      final id = _resolveCurrentQueueMetadata().mediaItem?.id;
-      final first = ids.indexWhere((stored) => stored == id);
-      if (first >= 0 && ids.lastIndexOf(id!) == first) row = first;
+      row = _onlyRowOf(_resolveCurrentQueueMetadata().mediaItem?.id, ids);
     }
     final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields();
     await _playQueueDao.savePlaybackState(
@@ -438,6 +436,38 @@ extension _NavisPersistence on NavisAudioHandler {
       repeatMode: repeatMode,
       positionMs: row == null ? stored.positionMs : positionMs,
     );
+  }
+
+  /// The desktop save of the songs while a load has not landed. The row is the
+  /// one being loaded, but the position is still the old song's: keep the
+  /// stored song and position when the list has it, else start the new row.
+  Future<void> _persistDesktopSongsDuringLoad() async {
+    final stored = await _playQueueDao.getQueueState();
+    final storedIds = await _playQueueDao.getQueueSongIds();
+    // A command may have run during the reads; nothing below waits.
+    if (_radioStation != null || _queueItems.isEmpty) return;
+    final songIds = _logicalQueueIds;
+    final storedRow = stored?.currentIndex ?? -1;
+    final row = storedRow >= 0 && storedRow < storedIds.length
+        ? _onlyRowOf(storedIds[storedRow], songIds)
+        : null;
+    // The row check asks again once the load has landed.
+    _requestedPlace = null;
+    final (repeatMode, shuffleMode, _) = _playbackSaveFields();
+    await _playQueueDao.saveQueue(
+      currentIndex: row ?? _logicalCurrentIndex,
+      songIds: songIds,
+      shuffleMode: shuffleMode,
+      repeatMode: repeatMode,
+      positionMs: row == null ? 0 : stored!.positionMs,
+      originalOrder: _originalRanksFor(songIds),
+    );
+  }
+
+  /// The row of [id] in [songIds], or null when it is there twice or not.
+  int? _onlyRowOf(String? id, List<String> songIds) {
+    final first = songIds.indexWhere((songId) => songId == id);
+    return first >= 0 && songIds.lastIndexOf(id!) == first ? first : null;
   }
 
   Future<void> _persistQueueState({
@@ -464,6 +494,10 @@ extension _NavisPersistence on NavisAudioHandler {
         : null;
 
     if (includeQueueItems) {
+      if (_isDesktopRuntime && _loadNotLanded) {
+        await _persistDesktopSongsDuringLoad();
+        return;
+      }
       final songIds = _logicalQueueIds;
       await _playQueueDao.saveQueue(
         currentIndex: resolvedCurrentIndex,

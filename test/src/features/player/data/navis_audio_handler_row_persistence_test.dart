@@ -754,6 +754,34 @@ void main() {
     await expectPlace(2, lessThan(2000), songs: ['song-0', 'song-3', 'song-2']);
   });
 
+  for (final quit in [false, true]) {
+    test('an edited queue saved by ${quit ? 'a quit' : 'its timer'} while a '
+        'tapped song loads keeps the heard song with its position', () async {
+      await start(songs: 9);
+      player.simulateProgress = true;
+      final ids = [for (var i = 0; i < 9; i++) 'song-$i'];
+      await handler.replaceQueue(ids);
+      await wait(600);
+      player.simulatedPosition = const Duration(seconds: 42);
+      await handler.savePlaybackNow();
+      await expectPlace(0, inInclusiveRange(42000, 44000), songs: ids);
+      await handler.removeAt(8);
+      final gate = Completer<void>();
+      player
+        ..loadGate = gate
+        ..seekGate = gate;
+      final tap = handler.playFromIndex(5);
+      await wait(quit ? 80 : 800);
+      if (quit) await handler.savePlaybackNow();
+      final edited = ids.sublist(0, 8);
+      await expectPlace(0, inInclusiveRange(42000, 44000), songs: edited);
+      gate.complete();
+      await tap;
+      await wait(1000);
+      await expectPlace(5, lessThan(3000), songs: edited);
+    });
+  }
+
   test('a row whose save fell into a tap that failed is saved later', () async {
     await playing();
     advanceTo(1);
