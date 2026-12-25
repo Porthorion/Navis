@@ -11,9 +11,14 @@ class StaticReachabilityController extends ServerReachabilityController {
   ServerReachabilityState build() => _state;
 }
 
-/// A reachability controller that always reports an online server.
+/// A reachability controller for a server that is online and answers every
+/// check.
 class OnlineReachability extends ServerReachabilityController {
   @override
   ServerReachabilityState build() =>
       const ServerReachabilityState(status: ServerReachabilityStatus.online);
+
+  @override
+  Future<void> retryNow() async =>
+      state = state.copyWith(lastOnlineAt: DateTime.now());
 }

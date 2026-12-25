@@ -45,6 +45,14 @@ Future<void> _saveProfile(NavisDatabase database) =>
       ),
     );
 
+/// The app dies while the old library is being erased.
+class _InterruptedReset extends LibraryCacheResetService {
+  new(NavisDatabase database) : super(database: database);
+
+  @override
+  Future<void> reset() => Future<void>.error(StateError('interrupted'));
+}
+
 void main() {
   for (final (version, epoch) in [
     ('1.4.3', 1004),
@@ -313,6 +321,23 @@ void main() {
       expect(await service.needsReset(), !succeeds);
     }, skip: !sqliteAvailable);
   }
+
+  test('a renewal is recorded before anything is erased', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final service = CacheSystemUpgradeService(
+      database: database,
+      cacheResetService: _InterruptedReset(database),
+      currentEpoch: () async => 1006,
+      hasCommittedCatalog: () async => true,
+      triggerFullLibraryScan: () async => true,
+    );
+    await expectLater(service.resetRecoverableCache(), throwsStateError);
+    expect(
+      await database.cacheSystemStateDao.watchRenewalUnfinished().first,
+      isTrue,
+    );
+  }, skip: !sqliteAvailable);
 
   test(
     'reset preserves device playlists, entries and provisional parents',
