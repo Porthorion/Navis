@@ -13,6 +13,7 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
   final String? lookupResult;
   final submitted = <({String recordingMbid, int score})>[];
   int lookupCalls = 0;
+  Exception? failure;
 
   @override
   Future<String?> lookupRecordingMbid({
@@ -32,6 +33,7 @@ class _FakeListenBrainzFeedbackApiClient extends ListenBrainzApiClient {
     String? recordingMsid,
     required int score,
   }) async {
+    if (failure != null) throw failure!;
     submitted.add((recordingMbid: recordingMbid!, score: score));
   }
 }
@@ -123,6 +125,44 @@ void main() {
     );
     final song = await database.libraryDao.getSongById('song-2');
     expect(song?.recordingMbid, '33333333-3333-3333-3333-333333333333');
+  });
+
+  test('a rejected token keeps the unsent like for the next token', () async {
+    final database = createTestDatabase();
+    final client = _FakeListenBrainzFeedbackApiClient();
+    addTearDown(database.close);
+    await _insertSong(
+      database,
+      id: 'song-4',
+      recordingMbid: '44444444-4444-4444-4444-444444444444',
+    );
+    var allowed = true;
+    var reachable = false;
+    client.failure = const ListenBrainzInvalidTokenException();
+    final service = ListenBrainzFeedbackService(
+      dao: database.listenBrainzFeedbackDao,
+      libraryDao: database.libraryDao,
+      readCredentials: () async => allowed
+          ? const ListenBrainzFeedbackCredentials(userToken: 'token')
+          : null,
+      createClient: () => client,
+      readReachable: () => reachable,
+      onInvalidToken: () => allowed = false,
+    );
+
+    await service.enqueueSongFeedback('song-4', liked: true);
+    reachable = true;
+    await service.flush();
+    expect(client.submitted, isEmpty);
+
+    // Unliked while the token is rejected: the waiting like must not be sent.
+    await service.enqueueSongFeedback('song-4', liked: false);
+    await pumpEventQueue();
+    client.failure = null;
+    allowed = true;
+    await service.flush();
+
+    expect(client.submitted.map((call) => call.score), [0]);
   });
 
   test('missing lookup result drops queued feedback', () async {

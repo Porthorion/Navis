@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 final listenBrainzFeedbackDispatchControllerProvider =
@@ -30,6 +31,19 @@ class ListenBrainzFeedbackDispatchController extends Notifier<int> {
         unawaited(ref.read(listenBrainzFeedbackServiceProvider).flush());
       }
     });
+
+    // Likes held for a rejected token go once a new one is validated. Watching
+    // the policy, not the save, so the flush sees the new settings.
+    ref.listen(
+      integrationPolicyProvider.select(
+        (policy) => policy.allows(IntegrationFeature.listenBrainzFeedback),
+      ),
+      (_, allowed) {
+        if (allowed) {
+          unawaited(ref.read(listenBrainzFeedbackServiceProvider).flush());
+        }
+      },
+    );
 
     unawaited(
       Future<void>.microtask(

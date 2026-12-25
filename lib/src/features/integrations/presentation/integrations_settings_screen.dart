@@ -630,6 +630,7 @@ class _IntegrationsSettingsScreenState
         await repository.updateListenBrainzConnection(
           tokenValid: false,
           scrobblingEnabled: false,
+          keepUserName: true,
         );
         if (!mounted) return;
         setState(
@@ -639,6 +640,7 @@ class _IntegrationsSettingsScreenState
       }
       final wasConnected =
           (await repository.getSettings()).listenBrainzTokenValid;
+      await repository.dropListenBrainzQueuesUnlessFor(details.userName);
       await store.saveListenBrainzToken(token);
       await repository.updateListenBrainzConnection(
         tokenValid: true,
@@ -666,12 +668,12 @@ class _IntegrationsSettingsScreenState
       await ref
           .read(externalScrobbleCredentialStoreProvider)
           .clearListenBrainzToken();
-      await ref
-          .read(settingsRepositoryProvider)
-          .updateListenBrainzConnection(
-            tokenValid: false,
-            scrobblingEnabled: false,
-          );
+      final repository = ref.read(settingsRepositoryProvider);
+      await repository.dropListenBrainzQueuesUnlessFor(null);
+      await repository.updateListenBrainzConnection(
+        tokenValid: false,
+        scrobblingEnabled: false,
+      );
     } on Object catch (error, stackTrace) {
       AppLogger.error(
         'ListenBrainz token could not be cleared',

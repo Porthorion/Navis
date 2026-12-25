@@ -376,9 +376,12 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         );
         return;
       }
+      // Read before the first await: the page may close during it.
+      final store = ref.read(externalScrobbleCredentialStoreProvider);
       await ref
-          .read(externalScrobbleCredentialStoreProvider)
-          .saveListenBrainzToken(token);
+          .read(settingsRepositoryProvider)
+          .dropListenBrainzQueuesUnlessFor(details.userName);
+      await store.saveListenBrainzToken(token);
       if (!mounted) return;
       setState(
         () => _draft = (_draft ?? current).copyWith(
