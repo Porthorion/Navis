@@ -181,26 +181,26 @@ A press never counts from an assumed or stale level. Google Cast pushes its
 level. A UPnP renderer has no volume events here and can be moved by its own
 remote or another app, so it is read before every write; a press whose read
 fails writes nothing, a level asked for (slider, mute) waits 300 ms for it at
-most. The level it reports is not always where it is going (it
-lags, ramps, or rounds a small step back), so one pure rule, `castVolumeBase`
-(`cast_volume_base.dart`), picks the level that presses count from and the
-controls show:
+most, or for the read a press before it already waits on (one that gets no
+answer ends after 3 s, 6 s while the renderer's description is not cached). The
+level it reports is not always where it is going (it lags, ramps, or rounds a
+small step back), so one pure rule, `castVolumeBase` (`cast_volume_base.dart`),
+picks the level that presses count from and the controls show:
 
 - the level last written, for 5 s while the renderer reports a louder one, for
-  2 s while it reports a quieter one (at once the reported one if that is below
-  its previous report), and as long as its report did not move at all and is
-  within 0.1 (a coarse range);
+  2 s while it reports a quieter one, and as long as its report did not move at
+  all and is within 0.1 (a coarse range);
 - otherwise the reported level.
 
 A press down also never counts from above the reported level. What cannot be
 told apart mostly ends quieter: after its remote turned it up within 5 s of a
 write, a press counts from the written level. Two cases end louder on a press
-up, which counts from the written level although the remote was used: within
-2 s of the write, down to a level between the old and the written one (looks
-like a ramp), and to the very level reported before, within 0.1 (looks like a
-coarse range). A write that failed (`RemoteTransport.setVolume` throws) is never
-the level: it is forgotten and the renderer, Google Cast included, is asked
-where it is.
+up, which counts from the written level although the remote was used: down
+within 2 s of the write (looks like a ramp, or like the late echo of a quieter
+level Navis wrote on the way), and to the very level reported before, within
+0.1 (looks like a coarse range). A write that failed
+(`RemoteTransport.setVolume` throws) is never the level: it is forgotten and
+the renderer, Google Cast included, is asked where it is.
 
 Between presses the level is read every 5 s and when the app resumes (plain
 UPnP) or comes with the topology poll (a Sonos group); a read that a press or

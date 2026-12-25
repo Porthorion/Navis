@@ -21,14 +21,16 @@ void main() {
     expect(up(0.4, 1.9), 0.8, reason: 'lags');
     expect(up(0.6, 1.9), 0.8, reason: 'ramps');
     expect(up(0.6, 2), 0.6, reason: 'never the louder one for long');
-    expect(up(0.3, 0.1), 0.3, reason: 'its remote turned it down');
+    expect(up(0.3, 1.9), 0.8, reason: 'lags behind a turn back');
+    expect(up(0.3, 2), 0.3, reason: 'its remote turned it down');
     // Written down from 0.8 to 0.3.
     double down(double heard, double since) =>
         base(heard, before: 0.8, written: 0.3, since: since);
     expect(down(0.8, 4.9), 0.3, reason: 'lags');
     expect(down(0.5, 4.9), 0.3, reason: 'ramps');
     expect(down(0.5, 5), 0.5, reason: 'its remote turned it up');
-    expect(down(0.2, 0.1), 0.2);
+    expect(down(0.2, 1.9), 0.3);
+    expect(down(0.2, 2), 0.2, reason: 'its remote turned it down');
     // A coarse renderer rounds a small step back to where it was.
     expect(base(0.5, before: 0.5, written: 0.55, since: 99), 0.55);
     expect(base(0.5, before: 0.5, written: 0.45, since: 99), 0.45);

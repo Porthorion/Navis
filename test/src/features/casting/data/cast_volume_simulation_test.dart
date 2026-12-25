@@ -487,6 +487,53 @@ void main() {
     }
   });
 
+  _seeded('turning back within the lag counts from the level written', (sim) {
+    final random = sim.random;
+    // What it reports meanwhile are the levels Navis wrote on the way.
+    double shown() => sim.rig.controller.session.volume;
+    sim
+      ..set(0.6)
+      ..wait(8000);
+    for (var i = 0; i < 10; i++) {
+      sim
+        ..down()
+        ..wait(60);
+    }
+    // Long enough for the last of them to land.
+    sim.wait([550, 700, 1000][random.nextInt(3)]);
+    final turned = shown();
+    final from = sim.writes.length;
+    for (var i = 0; i < 12; i++) {
+      sim
+        ..up()
+        ..wait([50, 200, 700][random.nextInt(3)]);
+    }
+    sim.wait(300);
+    final held = sim.writes.skip(from).toList();
+    if ((shown() - turned - 12 * sim.step).abs() > sim.device.unit + 0.011) {
+      sim.breaks('I2: 12 presses up from $turned ended at ${shown()}: $held');
+    }
+
+    // The same with a mute, and a poll that may answer in between.
+    sim
+      ..wait(random.nextInt(5000))
+      ..set(0)
+      ..wait(600)
+      ..set(0.6);
+    for (var i = 0; i < 15; i++) {
+      sim.wait(100);
+      if (i > 3 && (shown() - 0.6).abs() > sim.device.unit) {
+        sim.breaks('I4: unmuted to 0.6, shows ${shown()}');
+      }
+    }
+    sim
+      ..up()
+      ..wait(300);
+    if ((sim.writes.last - 0.6 - sim.step).abs() > sim.device.unit + 0.011) {
+      sim.breaks('I4: unmuted to 0.6, a press up wrote ${sim.writes.last}');
+    }
+  });
+
   _seeded('repeated presses reach the end of the range', (sim) {
     final random = sim.random;
     final cadence = [100, 300, 1500, 2000, 2500, 7000][random.nextInt(6)];

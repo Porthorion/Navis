@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
@@ -423,6 +424,14 @@ void main() {
     r.living.t.outputFixed = true;
     await r.controller.connect(r.kitchen.id);
     expect(r.controller.session.status, CastStatus.casting);
+    expect(r.controller.session.capabilities.volume, isFalse);
+    // Not even once the app resumes and reads the level it reports.
+    r.living.t.log.clear();
+    r.controller
+      ..onLifecycle(AppLifecycleState.paused)
+      ..onLifecycle(AppLifecycleState.resumed);
+    await until(() => r.living.t.calls('GetGroupVolume').isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(r.controller.session.capabilities.volume, isFalse);
   });
 
@@ -1065,6 +1074,21 @@ void main() {
       await r.controller.setVolume(0.1);
       await r.controller.setMemberVolume(r.kitchen.id, 0.6);
       r.living.t.groupVolume = 40;
+      await r.controller.stepVolume(1);
+      expect(r.living.t.calls('SetGroupVolume').last, 'SetGroupVolume:45');
+    });
+
+    test('h: after a group operation the level written before it no longer '
+        'counts', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setVolume(0.1);
+      r.bath.t.after['SetAVTransportURI'] = () {
+        r.house(bathJoins: true);
+        r.living.t.groupVolume = 40;
+      };
+      await r.controller.joinGroup(r.bath.id);
+      expect(r.controller.session.volume, 0.4);
       await r.controller.stepVolume(1);
       expect(r.living.t.calls('SetGroupVolume').last, 'SetGroupVolume:45');
     });
