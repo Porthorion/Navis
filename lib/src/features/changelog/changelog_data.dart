@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'An open Playback settings page now shows choices made elsewhere, such as in setup, instead of writing its old values back over them on the next change.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
         type: ChangelogEntryType.fix,
       ),

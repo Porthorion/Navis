@@ -7831,6 +7831,10 @@ handler lane. Both decks, recreation, source recovery and swaps preserve the
 pair and lock mode. Native failure rolls both values back; storage failure remains
 visible and retryable. Queue clearing does not reset adjustments.
 
+A Playback settings page that stays open (two-pane, or a tab left behind) shows
+any newer stored row while its form is clean, so setup's choices are not written
+over by the next switch; a pending edit or save wins.
+
 General settings saves omit controller-owned fields, preventing stale autosaves
 from overwriting adjustments. Schema v82 introduced pitch, user preset JSON and
 selected identity; the stepwise v82→83 migration adds lock defaulting to false.
