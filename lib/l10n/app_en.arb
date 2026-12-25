@@ -56,7 +56,7 @@
   "loginValidationPasswordRequired": "Password is required.",
   "loginErrorAuthentication": "Authentication failed. Check your credentials.",
   "loginErrorConnection": "Could not reach server. Check URL and network.",
-  "loginErrorInsecureLegacyAuth": "This server requires legacy authentication. Use HTTPS to protect your password.",
+  "loginErrorInsecureLegacyAuth": "Check your password. If it is correct, this server needs an HTTPS address to sign in safely.",
   "loginErrorUnknown": "Unexpected error while connecting.",
   "loginErrorCredentialSave": "Navis couldn't save your password securely on this device. Try again.",
   "loginTestConnectionSuccess": "Connection successful (API {apiVersion}).",

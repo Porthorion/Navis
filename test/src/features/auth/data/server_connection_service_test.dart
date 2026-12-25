@@ -96,6 +96,40 @@ void main() {
       legacyExpected: false,
     ),
   );
+
+  // Airsonic 10.6.2 and Airsonic-Advanced 11.0.0 speak 1.15.0 and refuse any
+  // newer client with code 30.
+  test('signs in to a server older than 1.16.1', () async {
+    final asked = <String>[];
+    final service = SubsonicServerConnectionService(
+      createDio: (url) =>
+          Dio(BaseOptions(baseUrl: url))
+            ..httpClientAdapter = _Adapter((request) {
+              final version = '${request.queryParameters['v']}';
+              asked.add(version);
+              final refused = int.parse(version.split('.')[1]) > 15;
+              return {
+                'subsonic-response': {
+                  'status': refused ? 'failed' : 'ok',
+                  'version': '1.15.0',
+                  if (refused)
+                    'error': {'code': 30, 'message': 'Server must upgrade.'},
+                },
+              };
+            }),
+    );
+
+    final result = await service.probe(
+      url: 'https://example.com',
+      username: 'fixture',
+      password: 'fixture-password',
+    );
+
+    expect(result.apiVersion, '1.15.0');
+    expect(result.useLegacyAuth, isFalse);
+    // Everything after the first ping speaks the server's own version.
+    expect(asked.skip(1), everyElement('1.15.0'));
+  });
 }
 
 class _Adapter implements HttpClientAdapter {
