@@ -198,7 +198,8 @@ write, a press counts from the written level. Two cases end louder on a press
 up, which counts from the written level although the remote was used: down
 within 2 s of the write (looks like a ramp, or like the late echo of a quieter
 level Navis wrote on the way), and to the very level reported before, within
-0.1 (looks like a coarse range). A write that failed
+0.1 (looks like a coarse range); a small turn down read in the first case lasts
+the same way until the level moves again. A write that failed
 (`RemoteTransport.setVolume` throws) is never the level: it is forgotten and
 the renderer, Google Cast included, is asked where it is.
 
