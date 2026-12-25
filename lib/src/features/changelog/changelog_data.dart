@@ -293,7 +293,7 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
       ),
       ChangelogEntry(
-        'Choosing or rescanning a download folder that holds FLAC files no longer crashes the app on Android 7 to 11.',
+        'Choosing or rescanning a download folder that holds FLAC files no longer crashes the app on Android 12 and older.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android},
       ),

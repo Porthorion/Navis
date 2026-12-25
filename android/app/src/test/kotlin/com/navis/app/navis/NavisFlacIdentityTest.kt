@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class NavisFlacIdentityTest {
-    /** Android 7-11 has no `InputStream.readNBytes`; reads may also be short. */
+    /** Android below 13 has no `InputStream.readNBytes`; reads may also be short. */
     private class OldAndroidStream(bytes: ByteArray) : ByteArrayInputStream(bytes) {
         override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, minOf(len, 3))
         override fun readNBytes(len: Int): ByteArray = throw NoSuchMethodError("readNBytes")

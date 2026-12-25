@@ -914,7 +914,7 @@ class MainActivity : AudioServiceActivity() {
     }
 }
 
-// InputStream.readNBytes is Android 13; calling it crashed Android 7-11.
+// InputStream.readNBytes is Android 13; calling it crashed older versions.
 private fun readUpTo(input: java.io.InputStream, count: Int): ByteArray {
     val buffer = ByteArray(count)
     var filled = 0
