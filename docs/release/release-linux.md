@@ -401,7 +401,9 @@ entry and hicolor icons go under `${XDG_DATA_HOME}`. `navis.installed` lists eve
 created; it is written before the first change, so a killed first install can be repeated or removed. The scripts
 of 1.5.2 to 1.5.5 called it `navis.install-manifest`, and delete the whole app folder, library included, when they
 find that. Never write that name again: this script reads it and renames it on upgrade, so a saved
-older copy refuses `--uninstall` and `--yes`. `--uninstall` removes the listed paths, and in the app directory only the program. `--purge` also deletes
+older copy refuses `--uninstall`, and `--yes` does not answer for it: it asks to replace the folder, and a yes deletes
+everything in it. On an install that a 1.5.2 to 1.5.5 script made itself, those copies delete the folder without that question.
+`--uninstall` removes the listed paths, and in the app directory only the program. `--purge` also deletes
 `com.navis.app.navis` data/config/cache, and Navis's own data in the app directory, after a typed
 confirmation read from `/dev/tty` (keyring entries stay). Every mode except `--help` refuses while Navis is running,
 and when it cannot list the running programs (no readable `/proc`).
