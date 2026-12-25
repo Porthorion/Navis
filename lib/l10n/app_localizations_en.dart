@@ -3601,6 +3601,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playlistDetailReorderFailed => 'Failed to reorder tracks';
 
   @override
+  String get playlistUnavailableSongsTitle => 'Songs Are Unavailable';
+
+  @override
+  String playlistUnavailableSongsMessage(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count songs in this playlist are unavailable on the server. Saving this change removes them from the playlist for good.',
+      one: '1 song in this playlist is unavailable on the server. Saving this change removes it from the playlist for good.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get playlistUnavailableSongsAction => 'Remove and Save';
+
+  @override
   String get addToPlaylistTitle => 'Add to Playlist';
 
   @override
