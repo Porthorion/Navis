@@ -229,6 +229,24 @@ cmp "${tmp}/exported-sums" "${FAKE_STORE}/navis/releases/v1.5.0/SHA256SUMS" || f
 printf 'different envelope' > "${FAKE_STORE}/Porthorion/Navis/releases/download/v1.5.0/manifest.json"
 refused "${r2}" verify --channel=stable --github
 rg -q 'manifest bytes differ' "${tmp}/refused.log" || fail 'manifest mismatch was not detected'
+# Installed updaters up to 1.5.5 read linuxPortable and delete the user's files, so
+# the tarball is published as linuxBundle only, also when the tag is completed later.
+seed
+printf 'bundle bytes' > navis-v1.5.0-linux.tar.gz
+printf 'deb bytes' > navis-v1.5.0-linux-amd64.deb
+for channel in stable staging; do
+  "${r2}" publish --channel="${channel}" --tag=v1.5.0 navis-v1.5.0-linux.tar.gz > "${tmp}/linux"
+  jq -r .payload "${FAKE_STORE}/navis/channels/${channel}/manifest.json" | base64 -d \
+    | jq -e '.assets | keys == ["linuxBundle"] and (.linuxBundle.url | endswith("/v1.5.0/navis-v1.5.0-linux.tar.gz"))' >/dev/null || fail "linux tarball key on ${channel}"
+done
+jq -r .payload "${FAKE_STORE}/navis/channels/stable/manifest.json" | base64 -d \
+  | jq -c '.assets |= {linuxPortable: .linuxBundle}' > "${tmp}/payload"
+openssl pkeyutl -sign -inkey "${tmp}/test.pem" -rawin -in "${tmp}/payload" -out "${tmp}/signature"
+jq -cn --arg payload "$(base64 -w0 "${tmp}/payload")" --arg signature "$(base64 -w0 "${tmp}/signature")" \
+  '{payload:$payload,signature:$signature}' > "${FAKE_STORE}/navis/channels/stable/manifest.json"
+"${r2}" publish --channel=stable --tag=v1.5.0 navis-v1.5.0-linux-amd64.deb > "${tmp}/linux"
+jq -r .payload "${FAKE_STORE}/navis/channels/stable/manifest.json" | base64 -d \
+  | jq -e '.assets | keys == ["linuxBundle", "linuxDeb-amd64"]' >/dev/null || fail 'an older manifest carried linuxPortable over'
 # The macOS DMG is uploaded and listed in SHA256SUMS, but never enters the signed manifest.
 seed
 printf 'zip bytes' > navis-v1.5.0-macos.zip

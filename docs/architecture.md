@@ -6575,13 +6575,15 @@ unsigned derived fields.
     or `dnf`, then relaunches. An EXIT trap removes the root copy. Artifact paths,
     hashes and package kind are positional arguments, never script interpolation.
   - **Linux AUR/unknown package owner:** `linuxPackageManaged` shows the system
-    package-manager instructions without downloading. Its offer uses `linuxPortable`
+    package-manager instructions without downloading. Its offer uses `linuxBundle`
     for version/notes. See [release-linux.md](release/release-linux.md).
   - **Linux portable / Windows portable:** extracts the archive to a staging
     subdirectory of the downloaded artifact's private work directory, writes a
     self-deleting shell/batch script inside that same work directory, launches it
-    detached, and exits. The script replaces the running bundle, relaunches the app, and
-    cleans up automatically.
+    detached, and exits. On Windows the script replaces the whole folder. On Linux it replaces only
+    the program's own files, by name, because the folder can hold the listener's files and
+    even the library; any failure restores and reopens the old app. Rules:
+    [release-linux.md](release/release-linux.md#updating-without-touching-the-users-files).
   - **macOS (`macosBundle`):** an app running from `/Volumes/...` or App
     Translocation is read-only, so the dialog asks the user to move Navis to
     Applications instead. Otherwise the zip is extracted with `ditto` and the staged
@@ -6638,7 +6640,7 @@ these hold; each failure is recorded as a reject reason and nothing is offered:
   `PackageInfo.buildNumber` (`version_not_newer`). Stable and manifests without
   `build` use semver alone; malformed build values reject as `malformed_payload`;
 - the platform's asset key exists (`missing_asset`). Keys are the `UpdateInstallMode`
-  names, with `linuxDeb-<arch>` (`amd64` or `arm64`) for Debian and
+  names, except that both `linuxPortable` and `linuxPackageManaged` read `linuxBundle`, with `linuxDeb-<arch>` (`amd64` or `arm64`) for Debian and
   `linuxRpm-<arch>` (`x86_64` or `aarch64`) for RPM. Packages never fall back
   across architectures or package families. Android's existing `com.navis.app/distribution`
   `getInstallSource` response includes `primaryAbi` from `Build.SUPPORTED_ABIS[0]`.
@@ -6690,7 +6692,8 @@ an apply error with Download Manually. Shipped builds fix the elevator to
 and is rejected by the release script.
 
 For other desktop modes, the service probes the target directory for write
-access. If the directory is not writable (e.g. app installed to
+access (on Linux also `lib` and `data`, which must be real folders, and the executable must
+still be called `navis`). If the check fails (e.g. app installed to
 `/Applications` by an admin user, or a read-only portable location), the update dialog
 shows a "Download Manually" prompt linking to the release notes page (or the website
 download page) instead of attempting
@@ -6698,8 +6701,10 @@ a doomed automatic update.
 
 ### Startup cleanup
 
-`UpdateService.cleanupStaledUpdates()` is called on every desktop app launch. It removes
-`.backup` directories next to the bundle and leftover `navis_update_*` directories
+`UpdateService.cleanupStaledUpdates()` is called on every desktop app launch. On Linux
+it removes the updater's own leftover `.navis-update` in the app folder (never one with an
+unfinished swap, and never a `*.backup` folder); on macOS, the leftover
+`.app.backup`. It also removes leftover `navis_update_*` directories
 under the same `getTemporaryDirectory()` base, including legacy staging directories.
 POSIX cleanup checks the directory owner against the current UID; Windows uses its
 per-user temp base. Cleanup skips symlinks, does not follow nested symlinks, and

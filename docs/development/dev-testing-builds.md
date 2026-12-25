@@ -174,7 +174,7 @@ Updater behavior is controlled by compile-time channel:
 
 Each manifest is signed and names its channel; a build rejects a manifest for another
 channel. Assets are picked by manifest key (`androidApk`, `windowsInstaller`,
-`windowsPortable`, `macosBundle`, `linuxDeb-<arch>`, `linuxPortable`), not by file name.
+`windowsPortable`, `macosBundle`, `linuxDeb-<arch>`, `linuxBundle`), not by file name.
 Stable release tags stay plain `vX.Y.Z`; dev/staging additionally accept
 `vX.Y.Z-<channel>.<build>`. Equal-version dev/staging offers compare the signed
 manifest build with the installed build number. See [release-r2.md](../release/release-r2.md)
