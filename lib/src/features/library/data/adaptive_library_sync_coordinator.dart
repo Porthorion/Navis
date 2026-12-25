@@ -13,6 +13,7 @@ import 'package:navis/src/features/library/data/sync_attempt_recorder.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/data/library_sync_planner.dart';
+import 'package:navis/src/features/library/data/sync_lease_process.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/sync_run_contract.dart';
@@ -167,6 +168,39 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     final random = Random.secure();
     final bytes = List<int>.generate(24, (_) => random.nextInt(256));
     return hex.encode(bytes);
+  }
+
+  /// Marks the foreground app's lease tokens with its process.
+  @visibleForTesting
+  late SyncLeaseProcess leaseProcess = SyncLeaseProcess(_readDatabasePath);
+
+  Future<String> _readDatabasePath() async {
+    final row = await _database
+        .customSelect(
+          "SELECT file FROM pragma_database_list WHERE name = 'main'",
+        )
+        .getSingle();
+    return row.read<String>('file');
+  }
+
+  /// Acquires the lease, also from an app process that was killed while it
+  /// held it; a process that still runs keeps it.
+  Future<bool> _acquireLease(int serverId, String ownerToken) async {
+    Future<bool> acquire({String? abandonedToken}) =>
+        _database.librarySyncDao.acquireExecutionLease(
+          serverId: serverId,
+          ownerToken: ownerToken,
+          ownerKind: _executionOwnerKind,
+          now: _now(),
+          ttl: _executionLeaseTtl,
+          abandonedToken: abandonedToken,
+        );
+    if (await acquire()) return true;
+    if (_executionOwnerKind != 'foreground') return false;
+    final holder = await _database.librarySyncDao.getExecutionLease(serverId);
+    return holder?.ownerKind == 'foreground' &&
+        await leaseProcess.isGone(holder!.ownerToken) &&
+        await acquire(abandonedToken: holder.ownerToken);
   }
 
   SyncNetworkPolicy get _syncPolicy {
@@ -1446,16 +1480,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     required Future<T> Function({required bool busy}) unavailable,
     bool heartbeat = false,
   }) async {
-    final ownerToken = _newLeaseToken();
+    final String ownerToken;
     final bool acquired;
     try {
-      acquired = await _database.librarySyncDao.acquireExecutionLease(
-        serverId: serverId,
-        ownerToken: ownerToken,
-        ownerKind: _executionOwnerKind,
-        now: _now(),
-        ttl: _executionLeaseTtl,
-      );
+      ownerToken = _executionOwnerKind == 'foreground'
+          ? await leaseProcess.mark(_newLeaseToken())
+          : _newLeaseToken();
+      acquired = await _acquireLease(serverId, ownerToken);
     } on Object catch (error) {
       // Another engine's long transaction (a worker promotion) holds the
       // writer lock: that is lease contention, not a sync failure.
