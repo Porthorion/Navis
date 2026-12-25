@@ -9527,10 +9527,14 @@ root that is empty apart from hidden files, while its index lists none of the
 downloads recorded in it, is an unmounted mount point. It is held as `missing`,
 and rescanning or choosing it is refused; a folder that was really emptied, index
 included, looks the same, and the ways out are app storage or another folder.
-Leaving a folder forgets only downloads whose files are there. A download the
-user asks for replaces a record whose file is gone; an automatic one does not.
-Removing downloads drops such a record too, except while the active folder is
-away. A sign-out wipe deletes files only in app storage.
+Leaving a folder forgets only downloads whose files are there. When a folder is
+chosen or rescanned, a file of a song whose recorded file cannot be reached
+becomes its download (`_registeredFilesToAdopt`), which is how a moved or copied
+folder is taken over: of several files the one with the recorded size and format
+wins, the old file is never touched, and a record whose file is there stays. A
+download the user asks for replaces a record whose file is gone; an automatic
+one does not. Removing downloads drops such a record too, except while the
+active folder is away. A sign-out wipe deletes files only in app storage.
 
 **Permanent artwork store.** `PermanentArtworkStore` keeps one 768 px copy of
 each downloaded song's cover in `<app support>/artwork/permanent/<key>.<ext>`

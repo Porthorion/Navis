@@ -11,6 +11,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_path_identity.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_media_identity.dart';
 import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
+import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
@@ -183,6 +184,10 @@ class PermanentDownloadImportService {
           identity.lookupKey(key): track.songId,
     };
     final registeredSongIds = registered.map((track) => track.songId).toSet();
+    // A download can outlive its song on the server.
+    Future<bool> isKnown(String songId) async =>
+        registeredSongIds.contains(songId) ||
+        await songIndex.containsId(songId);
     final items = <PermanentDownloadImportItem>[];
 
     await for (final found in _walkFolder(canonicalRoot)) {
@@ -245,7 +250,7 @@ class PermanentDownloadImportService {
           continue;
         }
         if (manifestRecord.fileSize == stat.size &&
-            await songIndex.containsId(manifestRecord.songId)) {
+            await isKnown(manifestRecord.songId)) {
           items.add(
             PermanentDownloadImportItem(
               relativePath: relativePath,
@@ -294,7 +299,7 @@ class PermanentDownloadImportService {
           );
           continue;
         }
-        if (await songIndex.containsId(taggedSongId)) {
+        if (await isKnown(taggedSongId)) {
           items.add(
             PermanentDownloadImportItem(
               relativePath: relativePath,
@@ -367,6 +372,10 @@ class PermanentDownloadImportService {
       for (final track in registered) track.filePath: track.songId,
     };
     final registeredSongIds = registered.map((track) => track.songId).toSet();
+    // A download can outlive its song on the server.
+    Future<bool> isKnown(String songId) async =>
+        registeredSongIds.contains(songId) ||
+        await songIndex.containsId(songId);
     final documents = await _safStorage.listRecursively(treeUri);
     final sidecar = documents.where(
       (document) => document.relativePath == permanentDownloadManifestFileName,
@@ -419,7 +428,7 @@ class PermanentDownloadImportService {
         }
         if (manifestRecord != null &&
             manifestRecord.fileSize == document.size &&
-            await songIndex.containsId(manifestRecord.songId)) {
+            await isKnown(manifestRecord.songId)) {
           items.add(
             PermanentDownloadImportItem(
               relativePath: document.relativePath,
@@ -466,26 +475,25 @@ class PermanentDownloadImportService {
           final recognizedTag =
               taggedSongId != null &&
               taggedSongId.isNotEmpty &&
-              await songIndex.containsId(taggedSongId);
+              await isKnown(taggedSongId);
+          final songId = recognizedTag
+              ? taggedSongId
+              : match.candidates.length == 1
+              ? match.candidates.single.id
+              : null;
           items.add(
             PermanentDownloadImportItem(
               relativePath: document.relativePath,
               fileSize: document.size,
               format: format,
-              disposition: recognizedTag || match.candidates.length == 1
-                  ? (registeredSongIds.contains(
-                          taggedSongId ?? match.candidates.single.id,
-                        )
+              disposition: songId != null
+                  ? registeredSongIds.contains(songId)
                         ? PermanentDownloadImportDisposition.alreadyRegistered
-                        : PermanentDownloadImportDisposition.recognized)
+                        : PermanentDownloadImportDisposition.recognized
                   : match.candidates.isEmpty
                   ? PermanentDownloadImportDisposition.unmatched
                   : PermanentDownloadImportDisposition.ambiguous,
-              songId: recognizedTag
-                  ? taggedSongId
-                  : match.candidates.length == 1
-                  ? match.candidates.single.id
-                  : null,
+              songId: songId,
               sourceUri: document.uri,
               matchOrigin: recognizedTag
                   ? PermanentDownloadMatchOrigin.embeddedIdentity
@@ -544,9 +552,7 @@ class PermanentDownloadImportService {
     }
     final root = Directory(preview.rootPath);
     final identity = await DownloadRootIdentity.resolve(preview.rootPath);
-    // The scan can predate a folder switch that forgot a song's download, so
-    // registration is checked again now.
-    final registered = await _cacheDao.getPermanentlyCachedSongIds();
+    final adopted = await _registeredFilesToAdopt(preview);
     final manifest = _openManifest(root);
     var imported = 0;
     var skipped = 0;
@@ -578,13 +584,15 @@ class PermanentDownloadImportService {
                   updatedAt: DateTime.now(),
                 ),
               );
-              if (registered.add(songId)) {
+              if (adopted[item] case (:final bitRate)?) {
                 rows.add(
                   CachedTracksTableCompanion.insert(
                     songId: songId,
                     filePath: file.path,
+                    storageKind: const Value('filesystem'),
                     fileSize: stat.size,
                     format: item.format,
+                    bitRate: Value(bitRate),
                     cacheType: CacheType.permanent,
                     downloadStatus: DownloadStatus.complete,
                     lastAccessedAt: DateTime.now(),
@@ -652,13 +660,79 @@ class PermanentDownloadImportService {
     }
   }
 
+  /// The already registered files that become their song's download: its
+  /// record is gone (the scan can predate a folder switch that forgot it), or
+  /// the recorded file cannot be reached and this folder holds another copy,
+  /// as after the download folder moved. At most one file per song; a record
+  /// whose file is there stays, and no file is touched.
+  ///
+  /// The bitrate is the recorded one when it is the same file, else unknown.
+  Future<Map<PermanentDownloadImportItem, ({int? bitRate})>>
+  _registeredFilesToAdopt(PermanentDownloadImportPreview preview) async {
+    final tracks = {
+      for (final track in await _cacheDao.getPermanentEntries())
+        track.songId: track,
+    };
+    final filesBySong = <String, List<PermanentDownloadImportItem>>{};
+    for (final item in preview.items) {
+      final songId = item.songId;
+      if (songId == null ||
+          item.disposition !=
+              PermanentDownloadImportDisposition.alreadyRegistered ||
+          // An empty file is no download. Android may not know the size.
+          (item.fileSize == 0 && item.sourceUri == null)) {
+        continue;
+      }
+      (filesBySong[songId] ??= []).add(item);
+    }
+    final adopted = <PermanentDownloadImportItem, ({int? bitRate})>{};
+    for (final MapEntry(key: songId, value: files) in filesBySong.entries) {
+      final track = tracks[songId];
+      if (track != null &&
+          // The scan just listed the recorded file itself, or it is elsewhere.
+          (files.any(
+                (file) =>
+                    file.matchOrigin ==
+                    PermanentDownloadMatchOrigin.alreadyRegistered,
+              ) ||
+              await _isThere(track.filePath))) {
+        continue;
+      }
+      bool isSame(PermanentDownloadImportItem file) =>
+          track != null &&
+          file.fileSize == track.fileSize &&
+          sameAudioFormat(file.format, track.format);
+      int rank(PermanentDownloadImportItem file) => isSame(file)
+          ? 0
+          : switch (file.matchOrigin) {
+              PermanentDownloadMatchOrigin.filenameArtist => 2,
+              PermanentDownloadMatchOrigin.filenameOnly => 3,
+              _ => 1,
+            };
+      final best = files.reduce((a, b) => rank(b) < rank(a) ? b : a);
+      adopted[best] = (bitRate: isSame(best) ? track!.bitRate : null);
+    }
+    return adopted;
+  }
+
+  /// Whether a recorded file can be reached now, for whatever reason not.
+  Future<bool> _isThere(String locator) async {
+    try {
+      return _isSafTreeUri(locator)
+          ? await _safStorage.exists(locator)
+          : await File(locator).length() > 0;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
   Future<PermanentDownloadImportResult> _commitSaf(
     PermanentDownloadImportPreview preview, {
     required Map<String, String> manualSongIds,
     required bool includeRecognized,
   }) async {
     final (manifestFile, manifest) = await _openSafManifest(preview.rootPath);
-    final registered = await _cacheDao.getPermanentlyCachedSongIds();
+    final adopted = await _registeredFilesToAdopt(preview);
     var imported = 0;
     var skipped = 0;
     final rows = <CachedTracksTableCompanion>[];
@@ -684,8 +758,10 @@ class PermanentDownloadImportService {
                 updatedAt: DateTime.now(),
               ),
             );
-            if (item.sourceUri case final document?
-                when registered.add(songId)) {
+            if ((item.sourceUri, adopted[item]) case (
+              final document?,
+              (:final bitRate),
+            )) {
               rows.add(
                 CachedTracksTableCompanion.insert(
                   songId: songId,
@@ -693,6 +769,7 @@ class PermanentDownloadImportService {
                   storageKind: const Value('androidSaf'),
                   fileSize: item.fileSize,
                   format: item.format,
+                  bitRate: Value(bitRate),
                   cacheType: CacheType.permanent,
                   downloadStatus: DownloadStatus.complete,
                   lastAccessedAt: DateTime.now(),
@@ -783,31 +860,49 @@ class PermanentDownloadImportService {
   }
 
   /// The records of [folder]'s index by lookup key; empty without an index.
-  Map<String, _ManifestRecord> _readIndex(DownloadRootIdentity folder) {
+  Map<String, _ManifestRecord> _readIndex(DownloadRootIdentity folder) =>
+      _withIndex(
+        folder,
+        (manifest) => {
+          for (final record in _readManifestRecords(manifest).values)
+            folder.lookupKey(record.relativePath): record,
+        },
+      ) ??
+      const {};
+
+  /// The result of [read] on [folder]'s index; null without a readable one.
+  T? _withIndex<T>(DownloadRootIdentity folder, T Function(Database) read) {
     final file = File(
       p.join(folder.canonicalRoot, permanentDownloadManifestFileName),
     );
-    if (!file.existsSync()) return const {};
+    if (!file.existsSync()) return null;
     Database? manifest;
     try {
       manifest = sqlite3.open(file.path);
-      return {
-        for (final record in _readManifestRecords(manifest).values)
-          folder.lookupKey(record.relativePath): record,
-      };
+      return read(manifest);
     } on Object catch (error) {
       // A damaged sidecar only loses its shortcut: embedded tags and names
       // still identify files.
       AppLogger.warning('Download folder manifest is unreadable: $error');
-      return const {};
+      return null;
     } finally {
       manifest?.close();
     }
   }
 
-  /// The lookup keys of the files [folder]'s index lists.
+  /// The lookup keys of the files [folder]'s index lists. Read at start on
+  /// the UI isolate, so without the other columns.
   Set<String> indexedKeys(DownloadRootIdentity folder) =>
-      _readIndex(folder).keys.toSet();
+      _withIndex(
+        folder,
+        (manifest) => {
+          for (final row in manifest.select(
+            'SELECT relative_path FROM download_records',
+          ))
+            folder.lookupKey(row.columnAt(0) as String),
+        },
+      ) ??
+      const {};
 
   /// Adds index records for downloads that are in [folder] but not listed.
   Future<void> indexDownloads(

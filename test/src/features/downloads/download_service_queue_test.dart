@@ -2896,6 +2896,129 @@ void main() {
       );
     }
 
+    // The folder was active when it moved, or (after a choice that adopted
+    // nothing) only its new place is.
+    for (final rescanOnly in [false, true]) {
+      test('the new place of a moved folder is adopted: '
+          'rescan=$rescanOnly', () async {
+        final drive = await folder('usb');
+        await downloadThree(drive);
+        // The server has lost one song, which lives on as a download.
+        await (database.update(database.songsTable)
+              ..where((song) => song.id.equals('song-0')))
+            .write(SongsTableCompanion(serverDeletedAt: Value(DateTime(2026))));
+        final before = {
+          for (final entry in await database.cacheDao.getPermanentEntries())
+            entry.songId: entry,
+        };
+        final moved = await drive.rename(p.join(supportDir.path, 'moved'));
+        var active = rescanOnly ? moved : drive;
+        final service = serviceFor(() => active);
+        await service.start();
+
+        final preview = await service.previewCustomDownloadFolder(moved.path);
+        if (!rescanOnly) {
+          await service.configureCustomDownloadFolder(
+            enabled: true,
+            path: moved.path,
+          );
+          active = moved;
+        }
+        final result = await service.importCustomDownloadFolder(preview);
+
+        expect(result.importedCount, 3);
+        for (final entry in await database.cacheDao.getPermanentEntries()) {
+          final old = before[entry.songId]!;
+          expect(
+            entry.filePath,
+            p.join(moved.path, p.relative(old.filePath, from: drive.path)),
+          );
+          expect(File(entry.filePath).existsSync(), isTrue);
+          expect(entry.bitRate, old.bitRate);
+        }
+        expect(await service.enqueueSongs(['song-1', 'song-2']), 0);
+        await service.processQueuedDownloads();
+        await service.stop();
+        final next = serviceFor(() => moved);
+        await next.start();
+        await next.processQueuedDownloads();
+        expect(server.requests, isEmpty);
+        expect(await rows(), 3);
+
+        // Nothing is left to do for a further rescan.
+        final again = await next.importCustomDownloadFolder(
+          await next.previewCustomDownloadFolder(moved.path),
+        );
+        expect(again.importedCount, 0);
+      });
+    }
+
+    test('a copy takes over from an away folder: the same file first, else '
+        'another quality, and a waiting download is not needed', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      final old = {
+        for (final entry in await database.cacheDao.getPermanentEntries())
+          entry.songId: File(entry.filePath),
+      };
+      final copy = await folder('copy');
+      Future<String> put(String name, List<int> bytes) async {
+        final file = await File(p.join(copy.path, 'Artist', name))
+            .create(recursive: true);
+        await file.writeAsBytes(bytes);
+        return file.path;
+      }
+
+      // Without the index, so files are matched by name.
+      await put('song 0.mp3', [1]);
+      final same = await put('Song 0.mp3', await old['song-0']!.readAsBytes());
+      await put('song  0.mp3', [1, 2]);
+      final smaller = await put('Song 1.mp3', [1, 2]);
+      await put('Song 2.mp3', []);
+      await drive.rename('${drive.path}_away');
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-0'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+        ),
+      );
+
+      final service = serviceFor(() => copy);
+      final result = await service.importCustomDownloadFolder(
+        await service.previewCustomDownloadFolder(copy.path),
+      );
+
+      expect(result.importedCount, 2);
+      Future<CachedTracksTableData> row(String id) async =>
+          (await database.cacheDao.getCachedTrack(id))!;
+      expect((await row('song-0')).filePath, same);
+      expect((await row('song-0')).bitRate, 1411);
+      expect((await row('song-1')).filePath, smaller);
+      expect((await row('song-1')).fileSize, 2);
+      expect((await row('song-1')).bitRate, isNull);
+      // An empty file is no download.
+      expect((await row('song-2')).filePath, old['song-2']!.path);
+
+      // The old drive comes back: its files are the user's.
+      await Directory('${drive.path}_away').rename(drive.path);
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(await queue(), isEmpty);
+      expect(server.requests, isEmpty);
+      expect((await row('song-0')).filePath, same);
+      for (final file in old.values) {
+        expect(file.existsSync(), isTrue);
+      }
+      // A download whose file is there stays with it.
+      await put('Song 2.mp3', [1, 2, 3, 4]);
+      final again = await service.importCustomDownloadFolder(
+        await service.previewCustomDownloadFolder(copy.path),
+      );
+      expect(again.importedCount, 0);
+      expect((await row('song-2')).filePath, old['song-2']!.path);
+    });
+
     test('downloads kept from another folder are left alone', () async {
       final first = await folder('first');
       await downloadThree(first);
@@ -3300,6 +3423,7 @@ void main() {
     const other = 'content://fixture/tree/primary%3AMusic';
     late Set<String> documents;
     late Set<String> away;
+    late int indexed;
     // Runs before each native call.
     void Function(String method)? onCall;
 
@@ -3308,6 +3432,7 @@ void main() {
     setUp(() async {
       documents = {for (var i = 0; i < 3; i++) document(card, i)};
       away = {};
+      indexed = 0;
       onCall = null;
       bool there(String uri) => !away.any((tree) => uri.startsWith(tree));
       Future<Object?> native(MethodCall call) async {
@@ -3328,6 +3453,22 @@ void main() {
                 documents.contains(arguments['uri']),
           'delete' => documents.remove(arguments!['uri']),
           'isDescendant' => false,
+          'listRecursively' => [
+            for (var i = 0; i < 3; i++)
+              if (documents.contains(document('${arguments!['treeUri']}', i)))
+                {
+                  'uri': document('${arguments['treeUri']}', i),
+                  'relativePath': 'Artist/Song $i.mp3',
+                  'displayName': 'Song $i.mp3',
+                  'size': 4,
+                },
+          ],
+          'writeFromFile' => () {
+            final index = sqlite3.open(arguments!['sourcePath'] as String);
+            indexed = index.select('SELECT * FROM download_records').length;
+            index.close();
+            return '${arguments['treeUri']}/document/index';
+          }(),
           _ => null,
         };
       }
@@ -3424,6 +3565,32 @@ void main() {
         await service.configureCustomDownloadFolder(enabled: true, path: other);
         expect(await rows(), cardAway ? 3 : 0);
         expect(documents, hasLength(3));
+      });
+    }
+
+    for (final cardAway in [true, false]) {
+      test('copies in another tree take over only from a card that is away: '
+          'away=$cardAway', () async {
+        documents.addAll([for (var i = 0; i < 3; i++) document(other, i)]);
+        if (cardAway) away = {card};
+        final service = serviceFor(other);
+        await service.start();
+
+        final result = await service.importCustomDownloadFolder(
+          await service.previewCustomDownloadFolder(other),
+        );
+
+        expect(result.importedCount, cardAway ? 3 : 0);
+        for (final entry in await database.cacheDao.getPermanentEntries()) {
+          expect(
+            entry.filePath,
+            startsWith(cardAway ? '$other/document/' : '$card/document/'),
+          );
+          expect(entry.storageKind, 'androidSaf');
+          expect(entry.bitRate, 1411);
+        }
+        expect(documents, hasLength(6));
+        expect(indexed, 3);
       });
     }
 
