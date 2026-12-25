@@ -598,6 +598,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The native index before the edit that set [_reorderMetadataAnchor].
   int? _reorderStaleIndex;
 
+  /// Runs while a pinned edit may still report rows it only passes: media_kit
+  /// moves the index one song at a time, during a removal and after an insert.
+  Timer? _reorderStepsTimer;
+
   _SeekPreview? _seekPreview;
   Timer? _seekPreviewExpiry;
 
@@ -2475,18 +2479,15 @@ class NavisAudioHandler extends BaseAudioHandler
         }
         if (prepared.isEmpty) continue;
         final at = math.min(index, _queueItems.length);
-        _anchorPlayingRow((row) => at <= row ? row + prepared.length : row);
-        var inserted = const <_PreparedQueueItem>[];
-        try {
-          inserted = await _applyMaterialisedInsert(
-            prepared,
-            at: at,
-            operation: 'insert queue run',
-          );
-        } finally {
-          // Nothing landed, so the playing row did not move.
-          if (inserted.isEmpty) _reorderMetadataAnchor = null;
-        }
+        _anchorPlayingRow(
+          (row) => at <= row ? row + prepared.length : row,
+          steps: true,
+        );
+        final inserted = await _applyMaterialisedInsert(
+          prepared,
+          at: at,
+          operation: 'insert queue run',
+        );
         skipped.addAll(
           prepared
               .where((item) => !inserted.contains(item))
@@ -4399,6 +4400,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _disposeRemotePrefetch();
     _positionPersistTimer?.cancel();
     _transportPersistTimer?.cancel();
+    _reorderStepsTimer?.cancel();
     _cancelCachedExtentTimer();
     _radioStation = null;
     _radioMetadataService.dispose();

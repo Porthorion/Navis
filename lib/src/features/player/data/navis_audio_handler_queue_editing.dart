@@ -71,7 +71,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// Inserts prepared songs at materialised index [at] with one native call
   /// (and one mirror call on an in-sync crossfade deck). A successful native
   /// call is always committed. When the batch fails, songs are inserted one by
-  /// one and the failing ones skipped. Returns the songs that were inserted.
+  /// one and the failing ones skipped. Returns the songs that were inserted. An
+  /// anchor for the playing row is left on the row it really has.
   Future<List<_PreparedQueueItem>> _applyMaterialisedInsert(
     List<_PreparedQueueItem> prepared, {
     required int at,
@@ -153,6 +154,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
         if (!backwards) index++;
       }
     }
+    // Songs that failed did not move the playing row.
+    if (_reorderMetadataAnchor != null) _anchorPlayingRow((row) => row);
     // Register before the (bounded) deck mirror: the native insert is final.
     _observeLockCacheForPrepared(inserted);
     if (deckInSync && mirrorDeck && inserted.isNotEmpty) {
@@ -471,7 +474,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       position: row == null ? Duration.zero : _player.position,
       playing: _player.playing,
     );
-    _anchorPlayingRow(landing);
+    _anchorPlayingRow(landing, steps: true);
     final kept = _queueItems.sublist(from, to);
     _queueItems
       ..clear()

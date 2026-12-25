@@ -428,7 +428,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
 
     var inserted = const <_PreparedQueueItem>[];
     if (released.isNotEmpty) {
-      _anchorPlayingRow((row) => row + released.length);
+      _anchorPlayingRow((row) => row + released.length, steps: true);
       inserted = await _applyMaterialisedInsert(
         released,
         at: 0,
@@ -439,8 +439,6 @@ extension _NavisQueueWindow on NavisAudioHandler {
     } else {
       leaveHead(releaseFrom);
     }
-    // The songs in front moved the playing row: a pin from a cut moves along.
-    _anchorPlayingRow((row) => row);
     final insertedIds = <_PreparedQueueItem>{...inserted};
     _reportDroppedSongs(<String>[
       for (var i = releaseFrom; i < entries.length; i++)
@@ -458,7 +456,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
     if (current == null || !_shouldTrimPlayedSongs()) return;
     final count = current - _queueWindow.behind;
     final moved = _queueItems.sublist(0, count);
-    _anchorPlayingRow((row) => row - count);
+    _anchorPlayingRow((row) => row - count, steps: true);
     // Dart first, so a timed-out removal reloads the trimmed queue.
     _queueItems.removeRange(0, count);
     _deferredHead.addAll(moved.map(_deferredEntryForItem));
