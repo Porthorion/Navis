@@ -218,6 +218,14 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Play no longer replaces your last queue with other songs when some of its songs cannot be played, for example while you are offline. It skips those songs and plays the rest.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pressing Play again while the last queue is still loading no longer leaves it paused.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Changes to the queue are saved again after a song in it was removed from your library. Before, the old queue came back when you next opened Navis.',
         type: ChangelogEntryType.fix,
       ),

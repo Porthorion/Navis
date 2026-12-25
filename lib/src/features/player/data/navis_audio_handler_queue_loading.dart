@@ -1245,22 +1245,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
     List<SongsTableData> songs, {
     required int startIndex,
     required bool autoPlay,
-    Duration initialPosition = Duration.zero,
     required bool persist,
-    bool preloadWhenPaused = true,
-    bool forcePreloadWhenPaused = false,
-    int generation = 0,
-    OperationToken? token,
     int? asked,
-    bool restoring = false,
   }) async {
     final wasLoading = _isLoading;
-    final selectionGeneration = generation > 0
-        ? generation
-        : _activeLoadGeneration;
+    final generation = _activeLoadGeneration;
     if (songs.isNotEmpty) {
-      token?.checkCancelled();
-      if (!_isActiveLoadGeneration(selectionGeneration)) {
+      if (!_isActiveLoadGeneration(generation)) {
         throw OperationCancelledException();
       }
       final start = startIndex.clamp(0, songs.length - 1);
@@ -1279,10 +1270,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
       try {
         prepared = await _prepareQueueItems(songs, preferLockCaching: true);
       } on PlaybackSourceUnavailableException {
-        token?.checkCancelled();
         rethrow;
       } on Object catch (error, stackTrace) {
-        token?.checkCancelled();
         AppLogger.warning(
           'Queue preparation failed while lock-cached sources were enabled. '
           'Retrying with direct-stream sources. '
@@ -1291,8 +1280,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         prepared = await _prepareQueueItems(songs, preferLockCaching: false);
       }
 
-      token?.checkCancelled();
-      if (!_isActiveLoadGeneration(selectionGeneration)) {
+      if (!_isActiveLoadGeneration(generation)) {
         throw OperationCancelledException();
       }
       if (prepared.isEmpty) {
@@ -1305,18 +1293,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
         prepared,
         startIndex: clampedIndex,
         autoPlay: autoPlay,
-        initialPosition: initialPosition,
-        preloadWhenPaused: preloadWhenPaused,
-        forcePreloadWhenPaused: forcePreloadWhenPaused,
-        generation: selectionGeneration,
-        token: token,
+        generation: generation,
         asked: asked,
-        restoring: restoring,
       );
       try {
         await apply();
       } on Object catch (error, stackTrace) {
-        token?.checkCancelled();
         final sourceKinds = prepared
             .map((item) => item.source.kind)
             .toList(growable: false);
@@ -1352,7 +1334,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
         try {
           await apply();
         } on Object catch (retryError, retryStackTrace) {
-          token?.checkCancelled();
           if (!_isAndroidDspRecoverableFailure(retryError)) {
             rethrow;
           }
@@ -1375,7 +1356,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _broadcastPlaybackState();
       _emitSnapshot();
     } finally {
-      if (!wasLoading) _completeQueueLoad(selectionGeneration);
+      if (!wasLoading) _completeQueueLoad(generation);
     }
   }
 
@@ -2212,25 +2193,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
     List<_PreparedQueueItem> prepared, {
     required int startIndex,
     required bool autoPlay,
-    required Duration initialPosition,
-    required bool preloadWhenPaused,
-    bool forcePreloadWhenPaused = false,
-    int generation = 0,
-    OperationToken? token,
+    required int generation,
     int? asked,
-    bool restoring = false,
   }) async {
-    token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
     _listQueue(
       items: [for (final entry in prepared) entry.mediaItem],
       start: startIndex,
-      restoredAt: restoring ? initialPosition : null,
     );
     await _clearDeferredTail();
-    token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
@@ -2243,17 +2216,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
       audioSources: audioSources,
       preload: navisShouldPreloadQueue(
         autoPlay: autoPlay,
-        preloadWhenPaused: preloadWhenPaused,
         gaplessEnabled: _gaplessEnabled,
-        forcePreloadWhenPaused: forcePreloadWhenPaused,
       ),
       initialIndex: startIndex,
-      initialPosition: initialPosition,
+      initialPosition: Duration.zero,
       generation: generation,
       songId: prepared[startIndex].song.id,
-      token: token,
     );
-    token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
@@ -2262,7 +2231,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
       songId: prepared[startIndex].song.id,
     );
 
-    token?.checkCancelled();
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }
@@ -2293,7 +2261,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     int generation = 0,
     String? songId,
     Duration? timeout,
-    OperationToken? token,
   }) async {
     // A new load replaces the failed source, even one left unprepared.
     _loadedSourceFailed = false;
@@ -2310,7 +2277,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
       initialIndex: initialIndex,
       initialPosition: initialPosition,
     );
-    token?.checkCancelled();
     _abortLoadIfDisposing(audioSources);
     _tracedNativeIndex = null;
     _tracedCurrentSong = null;
@@ -2349,7 +2315,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
               unlevelled = true;
               _unlevelledPlayer = null;
             }
-            token?.checkCancelled();
             _abortLoadIfDisposing(audioSources);
           }
           // Per attempt: a DSP rebuild can move the cut out of the pipeline.
@@ -2373,7 +2338,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
             break;
           } on Object catch (error, stackTrace) {
             if (attempt == operations.length - 1) rethrow;
-            token?.checkCancelled();
             if (!_isAndroidDspRecoverableFailure(error)) rethrow;
             AppLogger.warning(
               attempt == 0
@@ -2390,7 +2354,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
       } finally {
         _sourceAppliesInFlight--;
       }
-      token?.checkCancelled();
       // Dispose began during the apply: its snapshot of writers predates these.
       _abortLoadIfDisposing(audioSources);
       _loadedSourceApplied = true;

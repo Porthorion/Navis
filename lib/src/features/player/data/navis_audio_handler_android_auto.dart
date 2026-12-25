@@ -92,6 +92,10 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           _invalidatePendingStartupSelection();
           _completeQueueLoad(_supersedeQueueWork());
         }
+        // The station's Play is not one for the songs that replace it.
+        if (!autoPlay && _radioStation != null) {
+          _supersedeTransportIntent(shouldPlay: false);
+        }
         final intent = _userPlaybackIntent;
         if (!autoPlay || _radioStation != null || _queueItems.isEmpty) {
           await _restoreQueueInLane(reload: true);

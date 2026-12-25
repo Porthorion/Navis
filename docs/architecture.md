@@ -9142,22 +9142,24 @@ write. `GET /v1/playback/status` reports `queueFill` stage timings,
 cost roughly linear time per inserted child; the released window keeps that
 cost to the materialised part of a queue.
 
-A saved queue larger than 64 songs is restored the same way at startup: the
+A saved queue of any length is loaded the same way: the
 current song is prepared at its saved position first, and the rest is filled
-in the queue lane, so handler readiness and media-session Play do not wait for
-every source. A startup, deferred-retry or post-radio restore timeout keeps the
+in the queue lane, so media-session Play does not wait for every source. When
+the current song has no playable source, the next one that has (wrapping at the
+end) starts from its beginning; the songs passed over leave the queue as the
+fill reaches them. Only when no song can play does the queue stay listed at its
+saved place and Play fall back to recent songs. The last Play or Pause pressed
+while it loads decides whether it plays: the restore itself never pauses it
+afterwards. A startup, deferred-retry or post-radio restore timeout keeps the
 saved queue instead of deleting it. Radio Stop returns after stopping the stream; its
 background restore and the restore after a terminal radio failure share this
 preservation policy. Stopping radio, or a terminal radio failure, restores the
-previous queue paused, including when the initial station source load fails and
-for queues larger than 64 songs, exactly like startup restore: it never resumes playback
-on its own.
+previous queue paused, including when the initial station source load fails,
+exactly like startup restore: it never resumes playback on its own, only for a
+Play pressed since.
 This is intended (owner decision 2026-10-09), not a gap to close. Before releasing the lane it cancels the restore token,
 retires its load generation, and replaces the native player, so a late native
-load or its inner deadline cannot change a newer selection. Eager restores
-(up to 64 songs) carry the same cancellation ownership through source
-preparation and native apply; late completions and failures cannot pause
-playback, publish metadata, or clear saved state.
+load or its inner deadline cannot change a newer selection.
 Permanent-download pruning and orphan rolling-file cleanup still run before
 readiness because they guard partial-file ownership.
 

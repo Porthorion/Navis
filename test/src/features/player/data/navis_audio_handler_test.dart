@@ -1053,42 +1053,18 @@ void main() {
       expect(logs.single, contains('write failed'));
     });
 
-    test('queue preload decision respects autoplay, gapless, and forced restore preloading', () {
+    test('queue preload decision respects autoplay and gapless', () {
       expect(
-        navisShouldPreloadQueue(
-          autoPlay: true,
-          preloadWhenPaused: false,
-          gaplessEnabled: false,
-        ),
+        navisShouldPreloadQueue(autoPlay: true, gaplessEnabled: false),
         isTrue,
       );
-
       expect(
-        navisShouldPreloadQueue(
-          autoPlay: false,
-          preloadWhenPaused: true,
-          gaplessEnabled: true,
-        ),
+        navisShouldPreloadQueue(autoPlay: false, gaplessEnabled: true),
         isTrue,
       );
-
       expect(
-        navisShouldPreloadQueue(
-          autoPlay: false,
-          preloadWhenPaused: true,
-          gaplessEnabled: false,
-        ),
+        navisShouldPreloadQueue(autoPlay: false, gaplessEnabled: false),
         isFalse,
-      );
-
-      expect(
-        navisShouldPreloadQueue(
-          autoPlay: false,
-          preloadWhenPaused: false,
-          gaplessEnabled: false,
-          forcePreloadWhenPaused: true,
-        ),
-        isTrue,
       );
     });
 
