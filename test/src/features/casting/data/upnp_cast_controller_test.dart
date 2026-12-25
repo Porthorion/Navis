@@ -385,8 +385,10 @@ class Rig {
     this.now,
     this.castReceiverAppId = '',
     FakeTransport? withTransport,
+    FakeRenderer? withRenderer,
     this.upnp,
   }) : transport = withTransport ?? FakeTransport(),
+       renderer = withRenderer ?? FakeRenderer(),
        noteClaimed = shown ?? {},
        store =
            castStore ??
@@ -566,7 +568,7 @@ class Rig {
   final castKeyNoteClaimed = <bool>{};
   final io = FakeSsdpIo();
   var session = FakeSession();
-  final renderer = FakeRenderer();
+  final FakeRenderer renderer;
   final FakeTransport transport;
 
   /// A UPnP-typed transport (the controller wires the crossfade hooks to it).
@@ -913,10 +915,9 @@ void main() {
     await r.connect();
     final gate = Completer<void>();
     r.transport.volumeHold = gate.future;
-    final writes = [
-      for (final v in [0.2, 0.5, 0.9]) r.controller.setVolume(v),
-    ];
+    final writes = [r.controller.setVolume(0.2)];
     await r.settle();
+    writes.addAll([r.controller.setVolume(0.5), r.controller.setVolume(0.9)]);
     gate.complete();
     await Future.wait(writes);
     expect(r.transport.volumes, [0.2, 0.9]);
@@ -929,8 +930,8 @@ void main() {
     final gate = Completer<void>();
     r.transport.volumeHold = gate.future;
     final first = r.controller.setVolume(0.2);
-    final second = r.controller.setVolume(0.9);
     await r.settle();
+    final second = r.controller.setVolume(0.9);
     await r.controller.disconnect();
     gate.complete();
     await Future.wait([first, second]);
@@ -948,20 +949,21 @@ void main() {
     expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
   });
 
-  test('a failed first write keeps pumping toward the newest target', () async {
+  test('presses after a write that fails count from a fresh read', () async {
     final r = await make();
     await r.connect();
     final gate = Completer<void>();
     r.transport.volumeHold = gate.future;
     r.transport.volumeError = StateError('boom');
-    final steps = [for (var i = 0; i < 3; i++) r.controller.stepVolume(1)];
+    final steps = [r.controller.stepVolume(1)];
     await r.settle();
+    steps.addAll([r.controller.stepVolume(1), r.controller.stepVolume(1)]);
+    // The failed write landed nowhere, and its remote was used meanwhile.
+    r.renderer.level = 0.2;
     gate.complete();
     await Future.wait(steps);
-    expect(r.transport.volumes, hasLength(2));
-    expect(r.transport.volumes.first, closeTo(0.45, 1e-9));
-    expect(r.transport.volumes.last, closeTo(0.55, 1e-9));
-    expect(r.controller.session.volume, closeTo(0.55, 1e-9));
+    expect(r.transport.volumes, [closeTo(0.45, 1e-9), closeTo(0.3, 1e-9)]);
+    expect(r.controller.session.volume, closeTo(0.3, 1e-9));
   });
 
   test('a write that throws synchronously leaves the pump usable', () async {
@@ -980,7 +982,7 @@ void main() {
       void Function(FakeAsync async, Rig r) body, {
       void Function(Rig r)? before,
     }) => fakeAsync((async) {
-      final r = Rig();
+      final r = Rig(now: async.getClock(DateTime(2026)).now);
       before?.call(r);
       unawaited(r.connect());
       async.elapse(const Duration(seconds: 1));
@@ -1106,18 +1108,101 @@ void main() {
       });
     });
 
-    test('a renderer ramping up does not hold the level low', () {
+    test('on a renderer ramping up a press down counts from where it is', () {
       live((async, r) {
         unawaited(r.controller.setVolume(0.8));
         async.elapse(const Duration(milliseconds: 1200));
         r.renderer.level = 0.5;
         r.controller.onLifecycle(AppLifecycleState.resumed);
         async.elapse(const Duration(milliseconds: 100));
-        expect(r.controller.session.volume, 0.5);
-        r.renderer.level = 0.8;
-        r.controller.onLifecycle(AppLifecycleState.resumed);
+        expect(r.controller.session.volume, 0.8, reason: 'on its way');
+        step(async, r, -1);
+        expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
+      });
+    });
+
+    test('a write that failed right after a good one: the next press counts '
+        'from where the renderer is', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.5));
+        async.elapse(const Duration(milliseconds: 200));
+        r.transport.volumeError = StateError('reset');
+        unawaited(r.controller.setVolume(0.2));
+        r.renderer.level = 0.2; // It landed all the same.
+        async.elapse(const Duration(milliseconds: 200));
+        step(async, r, 1);
+        expect(r.transport.volumes.last, closeTo(0.25, 1e-9));
+      });
+    });
+
+    test('a mute does not wait for a renderer that does not say its level', () {
+      live((async, r) {
+        r.renderer.readHold = Completer<void>().future;
+        unawaited(r.controller.setVolume(0));
+        async.elapse(const Duration(milliseconds: 300));
+        expect(r.transport.volumes, [0.0]);
+        expect(r.controller.session.volume, 0);
+      });
+    });
+
+    test('a mute shows the level the remote left first, for the unmute', () {
+      live((async, r) {
+        final seen = <double>[];
+        r.controller.sessionChanges.listen((s) => seen.add(s.volume));
+        r.renderer.level = 0.1;
+        unawaited(r.controller.setVolume(0));
         async.elapse(const Duration(milliseconds: 100));
-        expect(r.controller.session.volume, 0.8);
+        expect(seen, [0.1, 0.0]);
+      });
+    });
+
+    test('presses past the end of the range do not eat the ones back', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.95));
+        async.elapse(const Duration(milliseconds: 100));
+        final gate = Completer<void>();
+        r.transport.volumeHold = gate.future;
+        for (final d in [1, 1, 1, 1, 1, 1, 1, 1, -1, -1]) {
+          unawaited(r.controller.stepVolume(d));
+          async.elapse(const Duration(milliseconds: 50));
+        }
+        gate.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.renderer.level, closeTo(0.9, 1e-9));
+      });
+    });
+
+    test('back to the level before a lost answer is sent again', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.2));
+        async.elapse(const Duration(milliseconds: 100));
+        final gate = Completer<void>();
+        r.transport
+          ..volumeHold = gate.future
+          ..volumeError = StateError('no answer');
+        unawaited(r.controller.setVolume(0.8));
+        async.elapse(const Duration(milliseconds: 100));
+        unawaited(r.controller.setVolume(0.2));
+        r.renderer.level = 0.8;
+        gate.complete();
+        async.elapse(const Duration(milliseconds: 100));
+        expect(r.transport.volumes, [0.2, 0.8, 0.2]);
+        expect(r.renderer.level, 0.2);
+      });
+    });
+
+    test('nothing written to one session counts in the next', () {
+      live((async, r) {
+        unawaited(r.controller.setVolume(0.1));
+        async.elapse(const Duration(milliseconds: 100));
+        unawaited(r.controller.disconnect());
+        async.elapse(const Duration(seconds: 1));
+        r.renderer.level = 0.4;
+        unawaited(r.connect());
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.volume, 0.4);
+        step(async, r, 1);
+        expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
       });
     });
 

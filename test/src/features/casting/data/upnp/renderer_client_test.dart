@@ -459,26 +459,6 @@ void main() {
       },
     );
 
-    test('small steps from a read level leave a coarse unit', () async {
-      fake.volumeRange =
-          '<allowedValueRange><minimum>0</minimum><maximum>10</maximum>'
-          '</allowedValueRange>';
-      Future<double> read(String raw) {
-        fake.responses['GetVolume'] = '<CurrentVolume>$raw</CurrentVolume>';
-        return client.volume();
-      }
-
-      final sent = <String>[];
-      var raw = '5';
-      for (var i = 0; i < 4; i++) {
-        await client.setVolume(await read(raw) - 0.05);
-        sent.add(raw = fake.args['SetVolume']!['DesiredVolume']!);
-      }
-      expect(sent.last, '3', reason: '$sent');
-      // Its own remote moved it: the last fraction set no longer counts.
-      expect(await read('1'), 0.1);
-    });
-
     test('a non-zero minimum', () async {
       fake.volumeRange =
           '<allowedValueRange><minimum>10</minimum><maximum>50</maximum>'
@@ -487,56 +467,6 @@ void main() {
       expect(fake.args['SetVolume']!['DesiredVolume'], '30');
       fake.responses['GetVolume'] = '<CurrentVolume>30</CurrentVolume>';
       expect(await client.volume(), 0.5);
-    });
-
-    test('a renderer coarser than it declares still moves step by step, and '
-        'its own remote still counts', () async {
-      // 15 real steps, rounded down, reported on an undeclared 0..100.
-      fake.volumeRange = '';
-      var unit = 8;
-      Future<double> read() {
-        final raw = unit * 100 ~/ 15;
-        fake.responses['GetVolume'] = '<CurrentVolume>$raw</CurrentVolume>';
-        return client.volume();
-      }
-
-      Future<void> set(double fraction) async {
-        await client.setVolume(fraction);
-        unit = int.parse(fake.args['SetVolume']!['DesiredVolume']!) * 15 ~/ 100;
-      }
-
-      for (var i = 0; i < 6; i++) {
-        await set(await read() + 0.05);
-      }
-      expect(unit, greaterThanOrEqualTo(11));
-
-      // Moved back by its remote after the write was seen to land.
-      unit = 3;
-      await read();
-      await set(0.29);
-      expect(await read(), closeTo(0.26, 1e-9));
-      unit = 3;
-      expect(await read(), closeTo(0.2, 1e-9));
-
-      // Far from what was written: never the written level.
-      await set(0.6);
-      unit = 3;
-      expect(await read(), closeTo(0.2, 1e-9));
-    });
-
-    test('a failed set is never the level', () async {
-      fake.volumeRange = '';
-      for (final (raw, asked) in const [(5, 0.0), (30, 0.39)]) {
-        fake.responses['GetVolume'] = '<CurrentVolume>$raw</CurrentVolume>';
-        await client.volume();
-        fake.faults['SetVolume'] = 501;
-        await expectLater(
-          client.setVolume(asked),
-          throwsA(isA<RendererException>()),
-        );
-        fake.faults.remove('SetVolume');
-        expect(await client.volume(), raw / 100);
-      }
     });
 
     test('no range declared falls back to 0..100', () async {

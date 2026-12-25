@@ -163,8 +163,9 @@ set holds until the receiver reports a new volume or 2 s pass, so the slider
 does not snap back. While connecting it shows the local volume, disabled; with
 no receiver volume control the slider and mute button are disabled with
 "Volume is set on {device}". `castRestoreVolumeProvider` keeps the pre-mute
-level for all of them and resets when casting ends, the device changes or the
-receiver is at another level above 0 (also with no volume control on screen).
+level for all of them, lowered when the receiver is heard at a quieter one above
+0 (also with no volume control on screen), and resets when casting ends or the
+device changes.
 Disabled controls show no percentage: the level is not known.
 
 On Android the hardware volume keys drive the renderer while casting
@@ -172,28 +173,42 @@ On Android the hardware volume keys drive the renderer while casting
 renderer the media session reports remote playback (absolute, 0..100) through
 `OutputSwitchingHandler.setRemoteVolume`, and a key press becomes
 `setVolume` / `stepVolume` (the device's volume step). A fixed-volume renderer
-leaves the keys on the phone. `UpnpCastController.setVolume` is single-flight:
-a burst of presses writes the first level, then only the latest target, and
-`stepVolume` counts from that target.
+leaves the keys on the phone. `UpnpCastController` writes one volume at a time
+(`_pumpVolume`); what is asked for meanwhile, a level or key presses, becomes
+the next write.
 
-A press never counts from an assumed or stale level. The renderer can be moved by
-its own remote or another app, so `stepVolume` reads it before the first press
-of a burst counts (a failed read writes nothing). While a write settles (5 s: a
-TV ramps, or still reports the old level) a level read or pushed counts only up
-to the level written, on every path (`_heardVolume`: the poll, the Sonos topology
-poll, Google Cast's events); in its first second the renderer is not even asked,
-so a held key counts on. After the 5 s the level is read again, uncapped. A
-write that failed (`RemoteTransport.setVolume` throws) is never the level: the
-session keeps the old one and it is read back. Plain UPnP
-has no volume events here: `UpnpCastController` reads the level every 5 s while
-casting and when the app resumes, and drops a read that a write overlapped. A
-Sonos group gets it from the topology poll, Google Cast pushes it. A volume
-that cannot be read at connect (two tries) leaves `capabilities.volume` false,
-with the slider disabled and the keys on the phone, until a poll reads it. On a
-coarse range (0..10) `RendererClient.volume` answers the fraction last taken
-while the renderer is still on that unit, so 5% steps add up, also when the
-renderer rounds more coarsely than it declares. Unmute without a level to
-restore sets one step.
+A press never counts from an assumed or stale level. Google Cast pushes its
+level. A UPnP renderer has no volume events here and can be moved by its own
+remote or another app, so it is read before every write; a press whose read
+fails writes nothing, a level asked for (slider, mute) waits 300 ms for it at
+most. The level it reports is not always where it is going (it
+lags, ramps, or rounds a small step back), so one pure rule, `castVolumeBase`
+(`cast_volume_base.dart`), picks the level that presses count from and the
+controls show:
+
+- the level last written, for 5 s while the renderer reports a louder one, for
+  2 s while it reports a quieter one (at once the reported one if that is below
+  its previous report), and as long as its report did not move at all and is
+  within 0.1 (a coarse range);
+- otherwise the reported level.
+
+A press down also never counts from above the reported level. What cannot be
+told apart mostly ends quieter: after its remote turned it up within 5 s of a
+write, a press counts from the written level. Two cases end louder on a press
+up, which counts from the written level although the remote was used: within
+2 s of the write, down to a level between the old and the written one (looks
+like a ramp), and to the very level reported before, within 0.1 (looks like a
+coarse range). A write that failed (`RemoteTransport.setVolume` throws) is never
+the level: it is forgotten and the renderer, Google Cast included, is asked
+where it is.
+
+Between presses the level is read every 5 s and when the app resumes (plain
+UPnP) or comes with the topology poll (a Sonos group); a read that a press or
+write overlapped is dropped. A volume that cannot be read at connect (two tries)
+leaves `capabilities.volume` false, with the slider disabled and the keys on the
+phone, until a poll reads it. Unmute without a level to restore sets one step.
+`cast_volume_simulation_test.dart` checks all this with random presses on
+simulated renderers.
 
 On Android 11+ the same state is also published as a system media route
 (`AndroidCastRoute`, channel `com.navis.app/cast_route`; updated before the

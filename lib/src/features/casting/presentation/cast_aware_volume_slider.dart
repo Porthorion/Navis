@@ -9,8 +9,9 @@ import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/player/presentation/desktop_volume_slider.dart';
 
 /// Receiver volume before a mute, restored by the next unmute. One value for
-/// every volume control; it resets when the receiver is turned up again,
-/// casting stops or the device changes, not when the same device reconnects.
+/// every volume control, never louder than the receiver was since; it resets
+/// when casting stops or the device changes, not when the same device
+/// reconnects.
 class CastRestoreVolume extends Notifier<double?> {
   @override
   double? build() {
@@ -22,11 +23,8 @@ class CastRestoreVolume extends Notifier<double?> {
       ),
     );
     // Not `ref.listen`: Riverpod pauses it while no widget watches this.
-    final controller = ref.watch(castControllerProvider);
-    var last = controller.session.volume;
-    final sub = controller.sessionChanges.listen((s) {
-      if (s.volume != last && s.volume > 0.001) state = null;
-      last = s.volume;
+    final sub = ref.watch(castControllerProvider).sessionChanges.listen((s) {
+      if (s.volume > 0.001 && s.volume < (state ?? 0)) state = s.volume;
     });
     ref.onDispose(() => unawaited(sub.cancel()));
     return null;
