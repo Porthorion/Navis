@@ -6067,9 +6067,8 @@ works like the weekly playlists. `homeTrendingProvider`
   means another client edited meanwhile and throws `PlaylistChangedException`
   without writing. Accepted limits, both only on a playlist that already has a
   hidden row: a network failure between the index call and the repair can leave
-  the wrong row deleted (once per hidden row), and the repair replace is a GET,
-  so a very large playlist (about 500+ songs behind Cloudflare) can fail it,
-  the same limit reorder has. Subsonic has no compare-and-set, so another
+  the wrong row deleted (once per hidden row), and a repair that has to go in
+  steps (below) stops there. Subsonic has no compare-and-set, so another
   client's edit landing inside the index call on such a playlist can also go
   wrong. If it removes a row above the chosen one, the repair restores that row.
   If the read-back is unrecognised, the wrongly removed row stays deleted.
@@ -6096,6 +6095,28 @@ works like the weekly playlists. `homeTrendingProvider`
   `PlaylistChangedException` without writing, so a stale list can never
   resurrect a removed song or drop an added one. Device playlists make the same
   check against the stored list in one transaction.
+- Long playlists: `createPlaylist` and `replacePlaylistSongs` send the whole song
+  list in one request. Proxies refuse long request lines (nginx and Apache by
+  default above 8 KB, about 260 Navidrome songs), so a query above 1,800
+  characters goes as a form-encoded POST when the server advertises OpenSubsonic
+  `formPost` (`ServerCapabilities.supportsFormPost`); only the auth parameters stay
+  in the URL, and a redirect is not followed because it would drop the body.
+  Without the extension the single GET is tried first, since it works on a direct
+  connection. A 3xx or 4xx (not 401 or 429) without a Subsonic answer to such a
+  long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
+  goes in steps (`_rewriteInSteps`), one song per request: add everything from the
+  first difference on at the end, read back, then remove the old rows by index,
+  last first. A failed request may have landed, so the list is read before it is
+  sent again (three tries). The list never gets shorter than it was: a failure
+  while adding takes the added rows out again, one while removing leaves songs
+  twice, and both are reported. Steps need exact indexes, so they write nothing
+  when the header counts unlisted songs. A song the server
+  answers "not found" for is skipped if the playlist did not have it. Save as
+  Playlist creates the playlist with the first 20 songs and adds the rest; on
+  failure it deletes the playlist again, unless the server answered the create
+  with one it already had. An upload keeps the short server playlist and the
+  device copy, and the next save completes it. Whenever a playlist stays short,
+  `PlaylistPartlySavedException` makes the notice "Saved on server: N of M songs".
 - The phone song-actions sheet on the playlist detail screen
   (`_showSongActions`) is scrollable like `showSongContextMenu`:
   `isScrollControlled`, `useSafeArea`, a 0.85 x screen-height cap and a

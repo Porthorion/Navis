@@ -7,6 +7,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/playlist.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -207,6 +208,29 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
 
     expect(notices.notice, isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a playlist saved without all songs says how many are there', (
+    tester,
+  ) async {
+    var creates = 0;
+    const partial = Playlist(id: 'srv', name: 'Long');
+    when(() => api.createPlaylist(any(), songIds: any(named: 'songIds')))
+        .thenAnswer((_) async {
+          if (creates++ == 0) throw const SubsonicRequestTooLongException();
+          return partial;
+        });
+    when(() => api.getPlaylists()).thenAnswer((_) async => []);
+    when(() => api.getPlaylist('srv')).thenAnswer((_) async => partial);
+    when(() => api.updatePlaylist(id: 'srv', songIdsToAdd: ['a']))
+        .thenAnswer((_) async => partial);
+    await _pump(tester, database, api, notices);
+
+    await _create(tester, 'Long');
+    await _submit(tester);
+
+    expect(notices.notice?.message, 'Saved on server: 0 of 1 songs');
+    notices.dismiss();
   }, skip: !sqliteAvailable);
 
   testWidgets('a failed creation shows a notice', (tester) async {

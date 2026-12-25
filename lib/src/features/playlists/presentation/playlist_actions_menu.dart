@@ -250,7 +250,10 @@ Future<bool> _runPlaylistAction(
     if (context.mounted) {
       showAppNotice(
         context,
-        message: failureMessage,
+        message: error is PlaylistPartlySavedException
+            ? AppLocalizations.of(context)!
+                  .playlistsSavedSongCount(error.kept, error.total)
+            : failureMessage,
         level: AppNoticeLevel.error,
       );
     }

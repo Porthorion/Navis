@@ -1012,6 +1012,10 @@ const List<ChangelogVersion> changelogs = [
         'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
+        type: ChangelogEntryType.fix,
+      ),
     ],
   ),
   ChangelogVersion(

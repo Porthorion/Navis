@@ -34,6 +34,14 @@ Future<void> showCreatePlaylistDialog(
       message: l10n.playlistsCreateSuccess,
       level: AppNoticeLevel.success,
     );
+  } on PlaylistPartlySavedException catch (error) {
+    AppLogger.warning('Playlist creation incomplete: $error');
+    if (!context.mounted) return;
+    showAppNotice(
+      context,
+      message: l10n.playlistsSavedSongCount(error.kept, error.total),
+      level: AppNoticeLevel.error,
+    );
   } on Object catch (error) {
     AppLogger.warning('Playlist creation failed: $error');
     if (!context.mounted) return;

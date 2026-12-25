@@ -36,6 +36,14 @@ void main() {
     };
   }
 
+  test('formPost capability parses with and without the extension', () {
+    const json = '{"extensions":[{"name":"formPost","versions":["1"]}]}';
+    expect(ServerCapabilities.supportsFormPostIn(json), isTrue);
+    for (final other in <String?>[null, '', 'not json', '{"extensions":[]}']) {
+      expect(ServerCapabilities.supportsFormPostIn(other), isFalse);
+    }
+  });
+
   group('sonicSimilarity', () {
     const sonicJson =
         '{"extensions":[{"name":"sonicSimilarity","versions":["1"]}]}';

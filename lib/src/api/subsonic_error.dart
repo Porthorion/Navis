@@ -51,6 +51,12 @@ class SubsonicGenericException extends SubsonicApiException {
   const new({required super.message, super.code, super.retryAt});
 }
 
+/// The server, or a proxy in front of it, refused a request because of its
+/// length. Nothing was applied.
+class SubsonicRequestTooLongException extends SubsonicException {
+  const new() : super('The request is too long for this server.');
+}
+
 /// Transport-layer connectivity failure (DNS, timeout, etc.).
 class SubsonicConnectionException extends SubsonicException {
   const new(super.message);
