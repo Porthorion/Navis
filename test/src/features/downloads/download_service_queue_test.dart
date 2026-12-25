@@ -22,6 +22,7 @@ import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_media_identity.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
@@ -3090,6 +3091,71 @@ void main() {
         expect(
           (await database.cacheDao.getCachedTrack(old.songId))!.filePath,
           p.join(moved.path, p.relative(old.filePath, from: drive.path)),
+        );
+      }
+    });
+
+    test('a moved folder keeps a retagged file without an artist folder and a '
+        'FLAC that tagging made smaller', () async {
+      final drive = await folder('usb');
+      await downloadThree(drive);
+      final index = sqlite3.open(
+        p.join(drive.path, permanentDownloadManifestFileName),
+      );
+      Future<void> replace(int i, String name, List<int> bytes) async {
+        final file = File(p.join(drive.path, name));
+        await File(
+          (await database.cacheDao.getCachedTrack('song-$i'))!.filePath,
+        ).delete();
+        await file.writeAsBytes(bytes);
+        final format = p.extension(name).substring(1);
+        if (format == 'flac') {
+          await PermanentDownloadMediaIdentity().write(
+            file: file,
+            songId: 'song-$i',
+            profileFingerprint:
+                index
+                        .select(
+                          'SELECT profile_fingerprint FROM download_records',
+                        )
+                        .first
+                        .values
+                        .single!
+                    as String,
+          );
+        }
+        index.execute(
+          'UPDATE download_records SET relative_path = ?, format = ?, '
+          "file_size = ? WHERE song_id = 'song-$i'",
+          [name, format, format == 'flac' ? await file.length() + 250 : 4],
+        );
+        await (database.update(
+          database.cachedTracksTable,
+        )..where((track) => track.songId.equals('song-$i'))).write(
+          CachedTracksTableCompanion(
+            filePath: Value(file.path),
+            format: Value(format),
+            fileSize: const Value(5000),
+          ),
+        );
+      }
+
+      await replace(1, 'Song 1.mp3', List.filled(9, 1));
+      await replace(2, 'Song 2.flac', [
+        ...'fLaC'.codeUnits,
+        ...[0, 0, 0, 0],
+        // An empty comment block, then the audio.
+        ...[0x84, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0],
+        ...[0xff, 0xf8, 0, 0],
+      ]);
+      index.close();
+      final moved = await drive.rename(p.join(supportDir.path, 'moved'));
+
+      expect(await importTwice(moved), [3, 0]);
+      for (final (i, name) in [(1, 'Song 1.mp3'), (2, 'Song 2.flac')]) {
+        expect(
+          (await database.cacheDao.getCachedTrack('song-$i'))!.filePath,
+          p.join(moved.path, name),
         );
       }
     });

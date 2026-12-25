@@ -56,7 +56,7 @@ class PermanentDownloadImportItem {
     this.sourceTitle,
     this.sourceArtist,
     this.identityHint,
-    this.isCutShort = false,
+    this.isWeak = false,
     this.tags = const <String, String>{},
   });
 
@@ -79,10 +79,11 @@ class PermanentDownloadImportItem {
   /// an unmatched download so a later catalog with that id heals the row.
   final String? identityHint;
 
-  /// The folder index lists this path with the same format but more bytes. A
-  /// larger file is fine: tags added later grow it, and Navis before 1.4
-  /// indexed FLACs before it tagged them.
-  final bool isCutShort;
+  /// The file is smaller than its entry in the folder index, or only its title
+  /// matched the song and the index does not name it. A larger file is fine:
+  /// tags added later grow it, and Navis before 1.4 indexed FLACs before it
+  /// tagged them.
+  final bool isWeak;
 
   /// The FLAC comments read from the file (empty for other formats and for
   /// files a manifest record matched).
@@ -273,7 +274,6 @@ class PermanentDownloadImportService {
         }
       }
 
-      final isCutShort = _isCutShort(manifestRecord, format, stat.size);
       final Map<String, String> tags;
       try {
         tags = await _mediaIdentity.read(entity);
@@ -317,7 +317,13 @@ class PermanentDownloadImportService {
                   : PermanentDownloadImportDisposition.recognized,
               songId: taggedSongId,
               matchOrigin: PermanentDownloadMatchOrigin.embeddedIdentity,
-              isCutShort: isCutShort,
+              isWeak: _isWeak(
+                manifestRecord,
+                taggedSongId,
+                PermanentDownloadMatchOrigin.embeddedIdentity,
+                format,
+                stat.size,
+              ),
             ),
           );
           continue;
@@ -329,6 +335,16 @@ class PermanentDownloadImportService {
         format: format,
         tags: tags,
       );
+      final songId = match.candidates.length == 1
+          ? match.candidates.single.id
+          : null;
+      final matchOrigin = match.candidates.length == 1
+          ? match.usedArtist
+                ? PermanentDownloadMatchOrigin.filenameArtist
+                : PermanentDownloadMatchOrigin.filenameOnly
+          : match.candidates.isEmpty
+          ? PermanentDownloadMatchOrigin.unmatched
+          : PermanentDownloadMatchOrigin.ambiguous;
       items.add(
         PermanentDownloadImportItem(
           relativePath: relativePath,
@@ -341,20 +357,18 @@ class PermanentDownloadImportService {
               : match.candidates.isEmpty
               ? PermanentDownloadImportDisposition.unmatched
               : PermanentDownloadImportDisposition.ambiguous,
-          songId: match.candidates.length == 1
-              ? match.candidates.single.id
-              : null,
-          matchOrigin: match.candidates.length == 1
-              ? match.usedArtist
-                    ? PermanentDownloadMatchOrigin.filenameArtist
-                    : PermanentDownloadMatchOrigin.filenameOnly
-              : match.candidates.isEmpty
-              ? PermanentDownloadMatchOrigin.unmatched
-              : PermanentDownloadMatchOrigin.ambiguous,
+          songId: songId,
+          matchOrigin: matchOrigin,
           sourceTitle: match.title,
           sourceArtist: match.artist,
           identityHint: manifestRecord?.songId ?? taggedSongId,
-          isCutShort: isCutShort,
+          isWeak: _isWeak(
+            manifestRecord,
+            songId,
+            matchOrigin,
+            format,
+            stat.size,
+          ),
           tags: tags,
         ),
       );
@@ -490,6 +504,15 @@ class PermanentDownloadImportService {
               : match.candidates.length == 1
               ? match.candidates.single.id
               : null;
+          final matchOrigin = recognizedTag
+              ? PermanentDownloadMatchOrigin.embeddedIdentity
+              : match.candidates.length == 1
+              ? match.usedArtist
+                    ? PermanentDownloadMatchOrigin.filenameArtist
+                    : PermanentDownloadMatchOrigin.filenameOnly
+              : match.candidates.isEmpty
+              ? PermanentDownloadMatchOrigin.unmatched
+              : PermanentDownloadMatchOrigin.ambiguous;
           items.add(
             PermanentDownloadImportItem(
               relativePath: document.relativePath,
@@ -504,18 +527,16 @@ class PermanentDownloadImportService {
                   : PermanentDownloadImportDisposition.ambiguous,
               songId: songId,
               sourceUri: document.uri,
-              matchOrigin: recognizedTag
-                  ? PermanentDownloadMatchOrigin.embeddedIdentity
-                  : match.candidates.length == 1
-                  ? match.usedArtist
-                        ? PermanentDownloadMatchOrigin.filenameArtist
-                        : PermanentDownloadMatchOrigin.filenameOnly
-                  : match.candidates.isEmpty
-                  ? PermanentDownloadMatchOrigin.unmatched
-                  : PermanentDownloadMatchOrigin.ambiguous,
+              matchOrigin: matchOrigin,
               sourceTitle: match.title,
               sourceArtist: match.artist,
-              isCutShort: _isCutShort(manifestRecord, format, document.size),
+              isWeak: _isWeak(
+                manifestRecord,
+                songId,
+                matchOrigin,
+                format,
+                document.size,
+              ),
             ),
           );
         } on Object {
@@ -676,9 +697,8 @@ class PermanentDownloadImportService {
   /// as after the download folder moved. At most one file per song; a record
   /// whose file is there stays, and no file is touched.
   ///
-  /// While a record exists, a file that is empty, or that is smaller than its
-  /// index entry or matches by title alone without having the recorded size and
-  /// format, is unproven: it neither takes over nor is indexed, as the index entry would
+  /// While a record exists, a file that is empty, or that is weak without
+  /// having the recorded size and format, is unproven: it neither takes over nor is indexed, as the index entry would
   /// vouch for it at the next scan.
   ///
   /// The bitrate is the recorded one when it is the same file, else unknown.
@@ -711,15 +731,12 @@ class PermanentDownloadImportService {
       }
       if (tracks.containsKey(songId) &&
           item.matchOrigin != PermanentDownloadMatchOrigin.alreadyRegistered &&
-          (item.fileSize == 0 ||
-              !isSame(item) &&
-                  (item.isCutShort ||
-                      item.matchOrigin ==
-                          PermanentDownloadMatchOrigin.filenameOnly))) {
+          (item.fileSize == 0 || item.isWeak && !isSame(item))) {
         unproven.add(item);
         continue;
       }
-      // An empty file is no download. Android may not know the size.
+      // An empty file is no download. Without a record, a document whose
+      // provider gives no size still counts.
       if (item.fileSize == 0 && item.sourceUri == null) continue;
       (filesBySong[songId] ??= []).add(item);
     }
@@ -1162,10 +1179,26 @@ class PermanentDownloadImportService {
 
   bool _isSafTreeUri(String value) => value.startsWith('content://');
 
-  bool _isCutShort(_ManifestRecord? record, String format, int size) =>
-      record != null &&
-      record.fileSize > size &&
-      sameAudioFormat(record.format, format);
+  /// See [PermanentDownloadImportItem.isWeak]. [record] is the index entry of
+  /// the file's own path.
+  bool _isWeak(
+    _ManifestRecord? record,
+    String? songId,
+    PermanentDownloadMatchOrigin origin,
+    String format,
+    int size,
+  ) {
+    if (record == null || !sameAudioFormat(record.format, format)) {
+      return origin == PermanentDownloadMatchOrigin.filenameOnly;
+    }
+    // Navis' own tag write can also shrink a FLAC, by merging repeated tags.
+    final tagSlack = origin == PermanentDownloadMatchOrigin.embeddedIdentity
+        ? 64 * 1024
+        : 0;
+    return size < record.fileSize - tagSlack ||
+        origin == PermanentDownloadMatchOrigin.filenameOnly &&
+            record.songId != songId;
+  }
 
   Map<String, _ManifestRecord> _readManifestRecords(Database db) {
     final rows = db.select(
