@@ -16,6 +16,7 @@ import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -2424,6 +2425,24 @@ void main() {
         expect(failed.errorMessage, 'Playback initialization failed.');
       },
     );
+
+    test('audio bootstrap gives up on a library a newer Navis used', () async {
+      final container = ProviderContainer(
+        overrides: [
+          audioHandlerInitializerProvider.overrideWithValue(
+            () async => throw const DatabaseNewerException(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(audioBootstrapControllerProvider.notifier).retry();
+
+      final controller = container.read(
+        audioBootstrapControllerProvider.notifier,
+      );
+      expect(controller.isRetryScheduled, isFalse);
+    });
 
     test('audio bootstrap retries automatically after a failure', () async {
       final handler = _FakePlaybackHandler();

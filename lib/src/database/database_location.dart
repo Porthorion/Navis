@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/navis_database.dart' show NavisDatabase;
 import 'package:navis/src/features/downloads/data/rename_with_retry.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:path/path.dart' as p;
@@ -73,6 +74,9 @@ Future<File> resolveDatabaseFile({
     }
     await support.create(recursive: true);
     if (!await _exists(legacy)) return target;
+    // A newer Navis's library is refused where it lies, never moved.
+    final version = readSchemaVersion(legacy, mainFileOnly: true) ?? 0;
+    if (version > NavisDatabase.currentSchemaVersion) return legacy;
     for (final suffix in _suffixes) {
       final source = File('${legacy.path}$suffix');
       final destination = File('${target.path}$suffix');

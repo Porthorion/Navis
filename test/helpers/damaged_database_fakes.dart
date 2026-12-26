@@ -32,6 +32,11 @@ class DamagedDatabaseFake implements NavisDatabase {
   @override
   ValueListenable<DatabaseDamage?> get damage => _damage;
 
+  final newer = ValueNotifier<bool>(false);
+
+  @override
+  ValueListenable<bool> get newerFile => newer;
+
   @override
   Future<DamageVerdict> reverifyDamage() async {
     calls?.add('reverify');
