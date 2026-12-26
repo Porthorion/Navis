@@ -6,6 +6,7 @@ import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../../helpers/expect_owned.dart';
 import '../../../helpers/test_database.dart';
 
 /// A database written by 1.5.5 (schema 122 plus `parent_moves` and
@@ -20,6 +21,10 @@ void main() {
     registerSearchFoldFunction(raw);
     raw
       ..execute(File('test/fixtures/navis_155_database.sql').readAsStringSync())
+      // The fixture has no server playlist, and it must get an owner too.
+      ..execute(
+        "INSERT INTO playlists (id, name, is_local) VALUES ('mix', 'n', 0)",
+      )
       ..execute('PRAGMA user_version = 122')
       ..close();
 
@@ -133,24 +138,16 @@ void main() {
     );
 
     // Every server row has its owner (schema 144).
-    for (final table in ['songs', 'albums', 'artists', 'playlists']) {
-      expect(
-        await rows(
-          'SELECT COUNT(*) FROM $table WHERE server_id IS NOT '
-          '(SELECT id FROM server_config)'
-          '${table == 'playlists' ? ' AND is_local = 0' : ''}',
-        ),
-        ['0'],
-        reason: table,
-      );
-    }
+    await expectOwned(db);
 
     await LibraryCacheResetService(database: db).reset();
     await expectChoices(reset: true);
+    await expectOwned(db);
 
     await db.close();
     db = createTestDatabase(file: file);
     await expectChoices(reset: true);
+    await expectOwned(db);
     await db.close();
   });
 }

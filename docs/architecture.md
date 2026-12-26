@@ -985,6 +985,22 @@ hash of its own, or none, so the index can never stop the database from
 opening. It is not the importer's manifest hash and not the capabilities JSON's
 `serverFingerprint`.
 
+Schema v144 gives `songs`, `albums`, `artists` and `playlists` their owner,
+`server_id`. The DAOs set it on insert from the row's id (`parseSourceId`,
+through `SnapshotWriteGuard`), so callers pass none; an update never clears it.
+The migration gives existing rows to the unkeyed server. It is null only for
+device playlists, or while no server row exists (a library whose server row an
+old version's keep-data sign-out deleted, or rows 1.5.x wrote after a
+downgrade until they are written again). The sign-in that inserts a server row
+claims all ownerless rows in the same transaction and deletes what waited to be
+sent to, or was read for, an earlier account: likes, ratings, scrobbles,
+ListenBrainz feedback, sync work and candidates, queued downloads and moved
+parent evidence. Signing in again to a kept row claims and deletes nothing.
+No query reads `server_id` yet. The foreign key is `ON DELETE RESTRICT`: the
+full wipe empties the four tables before it deletes the server row, and if it
+fails, the row stays with its library, signed out, so another account is still
+refused until a Replace succeeds.
+
 Schema v120 adds an optional second address of the same server
 (`server_config.alternate_url`, credential-free, plus `alternate_is_internal`:
 true when it is the home address and `url` the outside one). `url` stays the

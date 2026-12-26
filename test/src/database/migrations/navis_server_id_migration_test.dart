@@ -37,8 +37,9 @@ void main() {
     }
   }
 
-  /// A current file holding [statements], made a schema 143 file again.
-  Future<File> fixture(List<String> statements) async {
+  /// A current file holding [statements], made a schema [version] file again
+  /// if that is older.
+  Future<File> fixture(List<String> statements, {int version = 143}) async {
     final directory = await Directory.systemTemp.createTemp('navis_v144_');
     addTearDown(() => directory.delete(recursive: true));
     final file = File(p.join(directory.path, 'fixture.sqlite'));
@@ -47,9 +48,10 @@ void main() {
     await seed.close();
     onFile(file, [
       for (final table in _tables)
-        if (_hasColumn(file, table)) 'ALTER TABLE $table DROP COLUMN server_id',
+        if (version < 144 && _hasColumn(file, table))
+          'ALTER TABLE $table DROP COLUMN server_id',
       ...statements,
-      'PRAGMA user_version = 143',
+      if (version < 144) 'PRAGMA user_version = $version',
     ]);
     return file;
   }
@@ -216,6 +218,90 @@ void main() {
 
     // AUTOINCREMENT: the new row is not 7 again.
     expect(await owners(file), unorderedEquals(owned('3', 8)));
+  });
+
+  group('1.5.5 wipes a schema 144 file, with foreign keys on', () {
+    // v1.5.5 `ServerDataResetService.reset`, in its order and in one
+    // transaction; `clearServer` follows outside it.
+    final reset155 = [
+      'BEGIN',
+      for (final table in [
+        'library_sync_work',
+        'library_sync_local_mutations',
+        'library_sync_candidate_songs',
+        'library_sync_candidate_albums',
+        'library_sync_candidate_artists',
+        'listenbrainz_feedback_queue',
+        'scrobble_queue',
+        'star_sync_queue',
+        'download_queue',
+        'play_queue_items',
+        'play_queue',
+        'match_flow_songs',
+        'match_flows',
+        'playlist_songs',
+        'playlists',
+        'local_radio_stations',
+        'play_history',
+        'recent_searches',
+        'album_info_cache',
+        'external_lyrics_cache',
+        'listenbrainz_weekly_cache',
+        'network_usage_events',
+        'entity_identity_aliases',
+        'parent_moves',
+        'cached_tracks',
+        'song_genre_index',
+        'songs',
+        'albums',
+        'artists',
+        'library_sync_state',
+      ])
+        'DELETE FROM $table',
+      'UPDATE server_config SET last_synced = NULL, last_full_synced = NULL',
+      'COMMIT',
+    ];
+    const clearServer = 'DELETE FROM server_config';
+
+    Future<File> ownedFile() => fixture([
+      server(7),
+      ...library('1'),
+      for (final table in ['songs', 'albums', 'artists'])
+        'UPDATE $table SET server_id = 7',
+      'UPDATE playlists SET server_id = 7 WHERE is_local = 0',
+    ], version: NavisDatabase.currentSchemaVersion);
+
+    test('the whole wipe goes through, and so does the next sign-in', () async {
+      final file = await ownedFile();
+
+      // v1.5.5 `saveServer` deletes before it inserts.
+      onFile(file, [...reset155, clearServer, clearServer, server(8)]);
+
+      expect(await owners(file), isEmpty);
+    });
+
+    test('a rolled-back reset leaves the server row with its rows, and the '
+        'next wipe goes through', () async {
+      final file = await ownedFile();
+      final before = await owners(file);
+      onFile(file, [...reset155.take(reset155.length - 1), 'ROLLBACK']);
+
+      // 1.5.5 goes on to delete the server row. RESTRICT refuses.
+      expect(
+        () => onFile(file, [clearServer]),
+        throwsA(
+          isA<SqliteException>().having(
+            (error) => error.message,
+            'message',
+            contains('FOREIGN KEY'),
+          ),
+        ),
+      );
+      expect(await owners(file), before);
+
+      onFile(file, [...reset155, clearServer]);
+      expect(await owners(file), isEmpty);
+    });
   });
 }
 
