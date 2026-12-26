@@ -501,6 +501,13 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       serverReachabilityControllerProvider,
       (_, next) => _onReachabilityChanged(next),
     );
+    // A server with two addresses can be back at the other one while the
+    // status never left online.
+    ref.listen<ServerAddressRole>(
+      activeServerAddressProvider,
+      (_, _) =>
+          _trackSyncStateTask(_resumeActivePlaylistLoads(serverBack: true)),
+    );
     ref.listen<AsyncValue<bool>>(
       initialSyncRequiredProvider,
       Zone.current.bindBinaryCallback((previous, next) {

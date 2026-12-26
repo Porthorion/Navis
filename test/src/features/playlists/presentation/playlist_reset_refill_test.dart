@@ -16,8 +16,10 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
@@ -90,6 +92,9 @@ class _Fixture {
 
   /// getPlaylist gets no answer at all.
   bool dead = false;
+
+  /// Playlists whose getPlaylist alone gets no answer.
+  final mute = <String>{};
   int interval = 60;
   bool? loadingAtReset;
   late final SubsonicApiClient api;
@@ -359,7 +364,8 @@ Future<_Fixture> _open({
   addTearDown(() => server.close(force: true));
   server.listen((r) async {
     final node = f.answer(r.uri);
-    if (f.dead && r.uri.path.contains('getPlaylist.view')) {
+    if (r.uri.path.contains('getPlaylist.view') &&
+        (f.dead || f.mute.contains(r.uri.queryParameters['id']))) {
       (await r.response.detachSocket(writeHeaders: false)).destroy();
       return;
     }
@@ -1603,5 +1609,205 @@ void main() {
     await pull();
     expect(f.loaded, hasLength(2));
     expect(await f.stored('p0'), _ids(0, 2));
+  });
+
+  Future<void> endBackoff(_Fixture f) => f.db.customStatement(
+    "UPDATE library_sync_work SET not_before = 1 WHERE status = 'failed'",
+  );
+
+  /// p0 got no answer in a pass, so the engine keeps its id.
+  Future<(_Fixture, AdaptiveLibrarySyncCoordinator)> unanswered() async {
+    final f = await _open();
+    await f.queue(1);
+    f.dead = true;
+    final engine = f.engine();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect((await f.work('p0'))!.status, 'failed');
+    f.dead = false;
+    return (f, engine);
+  }
+
+  test('stale id: answered with an error since, keeps its backoff', () async {
+    final (f, engine) = await unanswered();
+    await endBackoff(f);
+    f.broken.add('p0');
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    final failed = (await f.work('p0'))!;
+    expect((failed.status, failed.attemptCount), ('failed', 2));
+    await engine.releaseUnanswered();
+    final after = (await f.work('p0'))!;
+    expect((after.status, after.notBefore), ('failed', failed.notBefore));
+  });
+
+  for (final refresh in [false, true]) {
+    test('a size hold outlives an outage, header refresh=$refresh', () async {
+      final (f, engine) = await unanswered();
+      f.playlists['p0'] = [for (var i = 0; i < 130000; i++) 's${i % _songs}'];
+      // Another path than the engine's own pass meets the limit.
+      await f.openPlaylist('p0');
+      Future<void> headers() async {
+        await f.controller.requestTarget(
+          const LibrarySyncTarget.playlistHeaders(),
+        );
+        await f.drain();
+      }
+
+      if (refresh) {
+        // The first sees the grown playlist and asks once more, the second
+        // finds nothing changed on the server.
+        await headers();
+        expect((await f.work('p0'))!.lastErrorType, 'responseBudget');
+        await headers();
+      }
+      final held = (await f.work('p0'))!;
+      expect(held.status, 'failed');
+      expect(held.notBefore!.isAfter(DateTime.now()), isTrue);
+      f.loaded.clear();
+      await engine.releaseUnanswered();
+      await engine.resumePlaylistLoads();
+      await engine.playlistLoads;
+      expect(f.loaded, isEmpty);
+      expect((await f.work('p0'))!.notBefore, held.notBefore);
+    }, timeout: const Timeout(Duration(minutes: 4)));
+  }
+
+  for (final cancel in [false, true]) {
+    test('replaced during the refresh, cancelled=$cancel', () async {
+      final f = await _open();
+      await f.queue(1);
+      f.playlists['p9'] = _ids(0, 3);
+      final engine = f.engine();
+      final handed = <int>[];
+      engine.onLoadsAfterStop = (id, {required meteredAllowed}) =>
+          handed.add(id);
+      f.onRequest = (endpoint) {
+        if (endpoint != 'getPlaylists') return;
+        f.onRequest = null;
+        engine.stopPlaylistLoads();
+        if (cancel) engine.cancelSync();
+      };
+      await engine.requestSync(
+        const LibrarySyncRequest(
+          origin: SyncRunOrigin.libraryPullToRefresh,
+          intent: SyncRunIntent.manualCatalogCheck,
+        ),
+      );
+      await engine.playlistLoads;
+      expect(f.onRequest, isNull);
+      expect(handed, cancel ? isEmpty : [1]);
+      expect(f.loaded, isEmpty);
+    });
+  }
+
+  for (final back in [false, true]) {
+    test('a cancel stays a cancel, server came back=$back', () async {
+      final f = await startedApp(0);
+      await f.queue(6);
+      final reach = f.container.read(
+        serverReachabilityControllerProvider.notifier,
+      ) as _Reachability;
+      f.dead = true;
+      final gate = Completer<void>();
+      f.onLoad = (id) {
+        // p0 gets no answer (asked twice), the next one hangs.
+        if (f.loaded.toSet().length == 2) {
+          f.dead = false;
+          f.hold ??= gate;
+          f.onLoad = null;
+        }
+      };
+      unawaited(f.controller.syncIfStale());
+      await f.held.future;
+      if (back) {
+        reach.to(ServerReachabilityStatus.checking);
+        reach.to(ServerReachabilityStatus.online);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      f.loaded.clear();
+      f.controller.cancelSync();
+      gate.complete();
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await f.drain();
+      expect(f.loaded, isEmpty);
+    });
+  }
+
+  test('answered at another address: what was held loads', () async {
+    final f = await startedApp(6, dead: true);
+    expect(f.loaded.toSet(), hasLength(3));
+    f.dead = false;
+    f.loaded.clear();
+    // The status stays online.
+    f.container
+        .read(activeServerAddressProvider.notifier)
+        .use(
+          f.container.read(activeServerAddressProvider) ==
+                  ServerAddressRole.internal
+              ? ServerAddressRole.external
+              : ServerAddressRole.internal,
+        );
+    await until(() => f.loaded.toSet().length == 6);
+    await f.drain();
+    expect(f.loaded.toSet(), hasLength(6));
+  });
+
+  test('a sync that may ask nothing leaves the hold', () async {
+    final f = await _open();
+    await f.queue(9);
+    f.dead = true;
+    var playing = false;
+    final engine = f.engine(playing: () => playing);
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(3));
+    playing = true;
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(3));
+    playing = false;
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(3));
+  });
+
+  test('a sync the server answered releases what was held', () async {
+    final f = await _open();
+    await f.queue(6);
+    f.dead = true;
+    final engine = f.engine();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(3));
+    f.dead = false;
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await engine.playlistLoads;
+    for (final id in f.playlists.keys) {
+      expect((await f.work(id))!.status, 'completed', reason: id);
+    }
+  });
+
+  test('one playlist that never answers keeps its backoff', () async {
+    final f = await _open();
+    await f.queue(2);
+    f.mute.add('p0');
+    final engine = f.engine();
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await engine.playlistLoads;
+    final failed = (await f.work('p0'))!;
+    expect((await f.work('p1'))!.status, 'completed');
+    f.loaded.clear();
+    // The user's own check succeeds; no hold was ever set.
+    final result = await engine.requestSync(
+      const LibrarySyncRequest(
+        origin: SyncRunOrigin.libraryPullToRefresh,
+        intent: SyncRunIntent.manualCatalogCheck,
+      ),
+    );
+    expect(result.status, LibrarySyncStatus.succeeded);
+    await engine.playlistLoads;
+    expect(f.loaded, isNot(contains('p0')));
+    expect((await f.work('p0'))!.notBefore, failed.notBefore);
   });
 }

@@ -1206,7 +1206,12 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
             WHEN ? = 1 THEN NULL
             ELSE library_sync_work.not_before
           END,
-          last_error_type = NULL,
+          -- A row that stays failed keeps why: a size hold is not released
+          -- with those that got no answer.
+          last_error_type = CASE
+            WHEN library_sync_work.status = 'failed'
+            THEN library_sync_work.last_error_type
+          END,
           updated_at = excluded.updated_at;
         ''',
         <Object?>[

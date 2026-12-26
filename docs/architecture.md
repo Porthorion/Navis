@@ -8486,21 +8486,29 @@ collaborators does not read locale settings or open the database for localizatio
     by the next header refresh, and a library reset from the app cancels these
     loads and waits for them before it erases.
     Three loads in a row without an answer from the server end the pass, and
-    the triggers above ask nothing until the first of their backoffs has run;
-    a sync or a playlist pull still starts its own pass. When the server is
-    reachable again, the playlists that got no answer load at once. A failing
-    playlist otherwise only backs off itself. A playlist over its
-    byte or time limit is held with the same growing backoff, on every network
-    if the limit was hit on an unmetered link. A hold made on a metered link
-    (`overBudgetUntil` in the checkpoint) binds only there. The user's own
-    open or pull always asks. The Android worker does not load playlists: its
-    run is short and the app does it. A library reset
-    drops the server playlists' work rows with their songs, so the next header refresh queues each again, also
-    without `songCount`. An answer without its entries or an explicit zero
-    count empties nothing. A server that sends no `songCount` cannot empty a
-    playlist at all: an answer without songs looks incomplete there, so the
-    stored songs are kept. Server playlist edits go straight to the server and
-    have no unsent state on the device; device playlists are not part of this.
+    the triggers above ask nothing until the first of their backoffs has run; a
+    sync or a playlist pull still starts its own pass. The playlists that got
+    no answer are queued again without their backoff, and the hold ends, when
+    the reachability status returns to online or the app switches to the
+    server's other address. A sync, check or pull in the same engine that
+    succeeds does the same, but only while such a hold is set (and not an
+    automatic one during playback, nor one the network rules keep from asking
+    for content). With one address, a server that comes back while the status
+    never left online is therefore noticed only that way; one or two unanswered
+    playlists then wait for their own backoff. A cancel made while this release
+    waits for a running pass stops it. A failing playlist otherwise only backs
+    off itself. A playlist over its byte or time limit is held with the same
+    growing backoff, on every network if the limit was hit on an unmetered
+    link. A hold made on a metered link (`overBudgetUntil` in the checkpoint)
+    binds only there. The user's own open or pull always asks. The Android
+    worker does not load playlists: its run is short and the app does it. A
+    library reset drops the server playlists' work rows with their songs, so
+    the next header refresh queues each again, also without `songCount`. An
+    answer without its entries or an explicit zero count empties nothing. A
+    server that sends no `songCount` cannot empty a playlist at all: an answer
+    without songs looks incomplete there, so the stored songs are kept. Server
+    playlist edits go straight to the server and have no unsent state on the
+    device; device playlists are not part of this.
 12. Home ListenBrainz discovery polls the startup sync gate and uses the sync
     completion bridge for refreshes instead of subscribing the stream to sync
     progress. Its derived showcase watches the discovery stream once, avoiding

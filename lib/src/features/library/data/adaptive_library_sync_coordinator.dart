@@ -273,6 +273,21 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       if (!isDatabaseLockTimeout(error)) rethrow;
       return _busyDeferral();
     }
+    // The server answered, so a hold is over, whatever the reachability status
+    // said. Without one, a playlist that alone gets no answer keeps its
+    // backoff. An automatic sync during playback may not ask, and only went on
+    // with older work. Not awaited: a running pass is not this one's to await.
+    if (_unansweredUntil != null &&
+        (result.status == LibrarySyncStatus.succeeded ||
+            result.status == LibrarySyncStatus.partial) &&
+        _workAllowed(
+          'background',
+          _syncPolicy,
+          request,
+          planKind: LibrarySyncPlanKind.targetedHydration,
+        )) {
+      releaseUnanswered().ignore();
+    }
     // The user's own playlist refresh (a pull or an edit) loads what it
     // queued, on mobile data only with the one-time consent.
     if (request.target.kind == LibrarySyncTargetKind.playlistHeaders &&
@@ -448,8 +463,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   /// The server is reachable again: what failed only for want of an answer
   /// loads now, not after its backoff. False when nothing waited for that.
   Future<bool> releaseUnanswered() async {
+    // Read before the wait: a cancel made during it stays a cancel.
+    final cancellationGeneration = _cancellationGeneration;
     await playlistLoads;
-    if (_unansweredUntil == null && _unanswered.isEmpty) return false;
+    if (cancellationGeneration != _cancellationGeneration ||
+        (_unansweredUntil == null && _unanswered.isEmpty)) {
+      return false;
+    }
     _unansweredUntil = null;
     await _database.librarySyncDao.requeueFailed(_unanswered, now: _now());
     _unanswered.clear();
@@ -499,8 +519,6 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         .then((_) async {
           // Asked again here: the pass before may have just ended on it.
           if (resumed && _isUnanswered) return;
-          // A sync starts its pass whatever the last one met.
-          _unansweredUntil = null;
           await _loadQueuedPlaylists(
             serverId,
             cancellationGeneration,
@@ -562,6 +580,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
           !_mayLoadPlaylists(meteredAllowed: meteredAllowed)) {
         return;
       }
+      // A sync asks whatever the last pass met; the hold ends only here, where
+      // something is really asked.
+      _unansweredUntil = null;
       try {
         final result = await _requestSync(
           LibrarySyncRequest(
