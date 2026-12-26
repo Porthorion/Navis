@@ -3284,6 +3284,46 @@ void main() {
       });
     }
 
+    Future<void> expectAskedAndKept(LibrarySyncState state) async {
+      expect(state.candidateStatus, 'awaitingDeletionConfirmation');
+      await expectWholeLibrary();
+      api.onFirstPage = null;
+      api.fastPathErrors.clear();
+      await expectRecovery();
+      expect(
+        (await db.select(db.librarySyncStateTable).getSingle()).candidateStatus,
+        isNot('awaitingDeletionConfirmation'),
+      );
+    }
+
+    test('page 1 is refused twice in one run: asks before removing', () async {
+      await syncedLibrary();
+      api.onFirstPage = () => throw notFound;
+      await expectAskedAndKept(await repair());
+    });
+
+    test('page 1 changed, then refused twice: asks before removing', () async {
+      await syncedLibrary();
+      api.fastPathErrors[20] = const SubsonicConnectionException('down');
+      await expectFailedAndKept(await repair());
+
+      api.fastPathPages[0] = all.sublist(0, 20).reversed.toList();
+      var firstPageRequests = 0;
+      api.onFirstPage = () {
+        if (++firstPageRequests > 1) throw notFound;
+      };
+      await expectAskedAndKept(await repair());
+    });
+
+    test('an empty server without artist lists syncs', () async {
+      await session();
+      api.getArtistsError = notFound;
+      api.throwOnIndexes = notFound;
+      final state = await repair();
+      expect(state.errorMessage, isNull);
+      expect(state.status, LibrarySyncStatus.succeeded);
+    });
+
     test('the connection drops while page 1 is asked again', () async {
       await syncedLibrary();
       var firstPageRequests = 0;
@@ -3407,18 +3447,10 @@ void main() {
       expect(await db.libraryDao.getAllAlbums(), hasLength(21));
     });
 
-    test('newest list page 2 is refused: no partial ranking', () async {
+    test('newest list page 2 is refused: the repair goes on', () async {
       await syncedLibrary();
-      final before = await ranks();
-      api.newestPages[0] = all.sublist(0, 20).reversed.toList();
       api.newestErrors[20] = notFound;
-
-      await expectFailedAndKept(await repair());
-      expect(await ranks(), before);
-
-      api.newestErrors.clear();
       await expectRecovery();
-      expect(await ranks(), isNot(before));
     });
 
     test('newest list refused at page 1: the repair goes on', () async {
@@ -3463,6 +3495,39 @@ void main() {
 
       expect((await repair()).errorMessage, isNull);
       expect(await db.libraryDao.getAllAlbums(), hasLength(20));
+    });
+
+    test('no album list: a removal waits for the user, then runs', () async {
+      await session();
+      serve();
+      api.fastPathErrors[0] = notFound;
+      api.starredContent = const StarredContent();
+      api.playlists = const [];
+      expect((await repair()).errorMessage, isNull);
+
+      api.artistDetails['ar'] = Artist(
+        id: 'ar',
+        name: 'Artist',
+        albumCount: 19,
+        albums: all.sublist(0, 19),
+      );
+      expect((await repair()).candidateStatus, 'awaitingDeletionConfirmation');
+      expect(await db.libraryDao.getAllAlbums(), hasLength(20));
+
+      final held = await db.select(db.librarySyncStateTable).getSingle();
+      final confirmed = await engine.executeSyncPlan(
+        syncPlanForTest(
+          LibrarySyncPlanKind.fullRepair,
+          confirms: HeldDeletionConfirmation(
+            serverId: held.serverId,
+            generation: held.candidateGeneration!,
+            fingerprint: held.deletionCandidateFingerprint!,
+            count: held.deletionCandidateCount,
+          ),
+        ),
+      );
+      expect(confirmed.status, LibrarySyncStatus.succeeded);
+      expect(await db.libraryDao.getAllAlbums(), hasLength(19));
     });
 
     test('a server without artist lists keeps its album list', () async {

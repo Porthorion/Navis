@@ -8164,10 +8164,12 @@ collaborators does not read locale settings or open the database for localizatio
    boundary. Only a refused first album page starts that fallback, and the
    page is asked once more before its result counts: a server that answers
    then had a hiccup. That, and a later page refused, fail the run without
-   removing anything (#1628).
+   removing anything. Whatever the artist pages leave out is held for
+   confirmation, however little it is (#1628).
    If `getArtists` is unsupported, the collector falls back to the compatible
    `getIndexes` artist index before treating the catalog as unavailable.
-   With both refused and no album listed, the run fails.
+   With both refused and no album listed, the run fails unless the local
+   library is empty too.
 5. Unhydrated artist, album, and playlist interactions upgrade matching work to
    interactive priority instead of starting parallel hydrators. Artist detail
    fetches `getArtist` on its first open in each server session (an in-memory

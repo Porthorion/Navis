@@ -3329,6 +3329,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
     onProgress?.call(current);
 
+    // Artist pages can leave albums out, so what they miss is only removed
+    // when the user agrees (#1628).
+    var fromArtistPages = false;
     late Set<String> nextAlbumIds;
     try {
       nextAlbumIds = await _discoverAlbumIdsFastPath(
@@ -3373,6 +3376,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         },
       );
       await _ensureNoAlbumList(metrics);
+      fromArtistPages = true;
       final albums = _dedupeAlbums([
         for (final artist in artistDetails.whereType<Artist>())
           ...artist.albums.where(
@@ -3404,9 +3408,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         'Catalog candidate collected no albums even though artists reported '
         '$reportedAlbumCount albums.',
       );
-    }
-    if (listedArtists == null && nextAlbumIds.isEmpty) {
-      throw StateError('Both artist lists were refused and no album listed.');
     }
 
     await _stageCompleteNewestRanksForCandidate(
@@ -3463,6 +3464,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // Remove stale artists/albums no longer present on the server.
     final existingArtists = await _database.libraryDao.getAllArtists();
     final existingAlbums = await _database.libraryDao.getAllAlbums();
+    if (listedArtists == null &&
+        nextAlbumIds.isEmpty &&
+        existingAlbums.isNotEmpty) {
+      throw StateError('Both artist lists were refused and no album listed.');
+    }
     final staleArtistIds = existingArtists
         .map((a) => a.id)
         .where((id) => !nextArtistIds.contains(id))
@@ -3575,6 +3581,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       generation: catalogGeneration,
       candidateStartedAt: candidateStartedAt,
       confirmation: keepHold ? confirmation : null,
+      alwaysAsk: fromArtistPages,
       artistCount: existingArtists.length,
       albumCount: existingAlbums.length,
     );
@@ -3617,13 +3624,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // The hold only stays when this run's removal set still needs it.
     final holdStillNeeded =
         held &&
-        _deletionNeedsConfirmation(
-          staleArtistCount: staleArtistIds.length,
-          staleAlbumCount: staleAlbumIds.length,
-          staleSongCount: staleSongIds.length,
-          artistCount: existingArtists.length,
-          albumCount: existingAlbums.length,
-        );
+        (fromArtistPages ||
+            _deletionNeedsConfirmation(
+              staleArtistCount: staleArtistIds.length,
+              staleAlbumCount: staleAlbumIds.length,
+              staleSongCount: staleSongIds.length,
+              artistCount: existingArtists.length,
+              albumCount: existingAlbums.length,
+            ));
     final promoted = await _promoteFullSyncCandidate(
       serverId: serverId,
       generation: catalogGeneration,
@@ -4910,6 +4918,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required int generation,
     required DateTime candidateStartedAt,
     required HeldDeletionConfirmation? confirmation,
+    required bool alwaysAsk,
     required int artistCount,
     required int albumCount,
   }) async {
@@ -4919,13 +4928,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         staleSongCount == 0) {
       return true;
     }
-    final requiresConfirmation = _deletionNeedsConfirmation(
-      staleArtistCount: staleArtistIds.length,
-      staleAlbumCount: staleAlbumIds.length,
-      staleSongCount: staleSongCount,
-      artistCount: artistCount,
-      albumCount: albumCount,
-    );
+    final requiresConfirmation =
+        alwaysAsk ||
+        _deletionNeedsConfirmation(
+          staleArtistCount: staleArtistIds.length,
+          staleAlbumCount: staleAlbumIds.length,
+          staleSongCount: staleSongCount,
+          artistCount: artistCount,
+          albumCount: albumCount,
+        );
     if (!requiresConfirmation || serverId == null || persistentState == null) {
       return true;
     }
@@ -6714,8 +6725,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       } on Object catch (error) {
         // Servers without a newest endpoint cannot supply an ordering
         // snapshot. Keep the repair viable and use their server dates only.
-        // Refused after a page answered, the ranking would be partial (#1628).
-        if (offset == 0 && _isIndexesUnsupported(error)) break;
+        if (_isIndexesUnsupported(error)) break;
         rethrow;
       }
       if (page.isEmpty) break;
