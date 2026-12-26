@@ -2741,6 +2741,22 @@ void main() {
       expect(service.heldNotices, 2);
     }, skip: !sqliteAvailable);
 
+    test('choosing the folder again ends the quiet return check', () async {
+      stubTransfers();
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+      final service = folderService(path: custom.path);
+      await holdOnWrite(service);
+      await service.recheckAfterReturn();
+      expect(service.heldNotices, 1);
+
+      await service.configureCustomDownloadFolder(
+        enabled: true,
+        path: custom.path,
+      );
+      await waitUntil(() => service.heldNotices == 2);
+    }, skip: !sqliteAvailable);
+
     test('a check beside the return check starts no timed rechecks', () async {
       stubTransfers();
       final service = folderService();
@@ -2919,6 +2935,43 @@ void main() {
       expect(attempts, 0);
     }, skip: !sqliteAvailable);
   });
+
+  test(
+    'startup checks the folder once for several unreadable downloads',
+    () async {
+      await database.appSettingsDao.updateDownloadsPaused(paused: true);
+      await addSongs(3);
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      final locked = Directory(p.join(custom.path, 'Locked'));
+      await locked.create(recursive: true);
+      for (var i = 0; i < 3; i++) {
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-$i',
+            filePath: p.join(locked.path, '$i.mp3'),
+            fileSize: 4,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
+        );
+      }
+      expect((await Process.run('chmod', ['000', locked.path])).exitCode, 0);
+      addTearDown(() => Process.run('chmod', ['700', locked.path]));
+      var probes = 0;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async => probes++,
+      );
+      await service.start();
+      // Start, partial cleanup, one for the whole scan, normalize.
+      expect(probes, 4);
+      expect(await database.cacheDao.getPermanentEntries(), hasLength(3));
+    },
+    skip: !sqliteAvailable || !Platform.isLinux,
+  );
 
   group('startup recovery with one unreadable file', () {
     late Directory custom;

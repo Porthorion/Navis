@@ -9631,8 +9631,8 @@ paused; unset, missing and inaccessible folder problems persist with an empty
 queue. The service exposes hold changes through `downloadFolderProblemProvider`,
 and Downloads shows the existing filled-card notice pattern with **Try Again**,
 **Choose folder** and **Use app storage** actions across tabs. **Try Again** is
-the explicit repair (`refreshDownloadFolder`); Retry on a failed download does
-the same while a hold is active. The other two reuse the same picker,
+the explicit repair (`refreshDownloadFolder`); Retry on a failed download runs
+it too. The other two reuse the same picker,
 confirmation and app-lifetime `CustomDownloadFolderController` as Settings. The
 banner takes at most half the screen height and scrolls beyond that.
 **Use app storage** skips confirmation when the configured path is unset or

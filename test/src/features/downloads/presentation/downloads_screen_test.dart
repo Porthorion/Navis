@@ -2307,16 +2307,15 @@ void main() {
     verify(() => service.setPaused(paused: false)).called(1);
   });
 
-  testWidgets('a held folder: large text wraps the banner buttons and Retry '
-      'tries the folder again', (tester) async {
+  testWidgets('a held folder: large text wraps the banner buttons', (
+    tester,
+  ) async {
     setAdaptiveTestViewport(tester, const Size(360, 800));
-    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final service = _MockDownloadService();
-    when(service.refreshDownloadFolder).thenAnswer((_) async {});
     await tester.pumpWidget(
       mobileDownloads([
-        downloadServiceProvider.overrideWithValue(service),
+        downloadServiceProvider.overrideWithValue(_MockDownloadService()),
         downloadsPausedProvider.overrideWithValue(const AsyncData(false)),
         downloadQueueProvider.overrideWithValue(
           AsyncData(<DownloadQueueTableData>[
@@ -2348,14 +2347,57 @@ void main() {
       expect(find.text(label).hitTestable(), findsOneWidget);
       expect(tester.getRect(find.text(label)).right, lessThanOrEqualTo(360));
     }
+    // The tabs keep their place under the banner.
     expect(
       find.byKey(const ValueKey<String>('downloadsClear')),
       findsOneWidget,
     );
+    expect(tester.takeException(), isNull);
+  });
 
+  testWidgets('Retry on a row outside Downloads tries a held folder again', (
+    tester,
+  ) async {
+    final service = _MockDownloadService();
+    when(service.refreshDownloadFolder).thenAnswer((_) async {});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            downloadServiceProvider.overrideWithValue(service),
+            songByIdProvider.overrideWith((ref, songId) => Stream.value(null)),
+            playerStateProvider.overrideWithValue(
+              const PlaybackSnapshot.idle(),
+            ),
+          ],
+        ),
+        child: MaterialApp(
+          theme: testTheme(),
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: DownloadQueueItemTile(
+              item: DownloadQueueTableData(
+                id: 7,
+                songId: 'song-1',
+                status: DownloadStatus.failed,
+                progress: 0,
+                addedAt: DateTime(2026),
+                priority: 0,
+                retryCount: 3,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
     await tester.tap(find.byTooltip('Retry Failed'));
     await tester.pumpAndSettle();
     verify(service.refreshDownloadFolder).called(1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
   });
 
   for (final paused in <bool>[false, true]) {

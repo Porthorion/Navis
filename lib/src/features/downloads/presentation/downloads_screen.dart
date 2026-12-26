@@ -361,12 +361,10 @@ String downloadFolderProblemMessage(
   DownloadFolderProblem.noSpace => l10n.downloadsFolderHoldNoSpace,
 };
 
-/// A retry also tries a held download folder again, or the retried download
-/// would only sit in the queue.
-void _repairHeldFolder(WidgetRef ref) {
-  if (ref.read(downloadFolderProblemProvider).asData?.value == null) return;
-  unawaited(ref.read(downloadServiceProvider).refreshDownloadFolder());
-}
+/// Try Again and Retry: the user's repair of a held download folder. Without a
+/// hold it only checks the folder and starts the queue.
+void _repairHeldFolder(WidgetRef ref) =>
+    unawaited(ref.read(downloadServiceProvider).refreshDownloadFolder());
 
 class _DownloadFolderHoldBanner extends ConsumerWidget {
   const new({required this.problem});

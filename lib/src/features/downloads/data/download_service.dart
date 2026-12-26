@@ -988,6 +988,7 @@ class DownloadService {
           );
         });
         _setFolderProblem(null);
+        _endReturnCheck();
       });
       return;
     }
@@ -1028,6 +1029,7 @@ class DownloadService {
         );
       });
       _setFolderProblem(null);
+      _endReturnCheck();
     });
   }
 
@@ -3176,6 +3178,9 @@ class DownloadService {
 
     var missing = <CachedTracksTableData>[];
     final present = <CachedTracksTableData>[];
+    // One good folder check covers the rest of the scan: an unreadable record
+    // stays either way.
+    var folderChecksOut = false;
     for (final entry in entries) {
       _checkRecovery(generation);
       try {
@@ -3184,7 +3189,10 @@ class DownloadService {
       } on FileSystemException catch (error) {
         _checkRecovery(generation);
         // Unreadable is neither present nor deleted: the record stays.
-        if (!await _refusesOneFileOnly(error)) {
+        if (folderChecksOut && _isPermissionError(error)) continue;
+        if (await _refusesOneFileOnly(error)) {
+          folderChecksOut = true;
+        } else {
           await _holdForFolderFailure(error);
         }
       }
