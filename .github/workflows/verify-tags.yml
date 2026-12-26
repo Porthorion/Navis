@@ -1,0 +1,76 @@
+# Throwaway: runs the tag reader's tests on Windows and macOS and loads it in
+# an iOS app. Lives only on this branch.
+name: verify-tags
+on:
+  push:
+    branches: [verify/tags-platforms]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.5
+          cache: true
+      - run: cd third_party/navis_tags && dart pub get && dart test -r expanded
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.5
+          cache: true
+      - run: |
+          set -eux
+          cd "$RUNNER_TEMP"
+          flutter create --platforms=ios --org com.example tagscheck
+          cd tagscheck
+          flutter pub add "navis_tags:{\"path\":\"$GITHUB_WORKSPACE/third_party/navis_tags\"}"
+          flutter pub add 'dev:integration_test:{"sdk":"flutter"}'
+          mkdir -p integration_test assets
+          cp "$GITHUB_WORKSPACE"/third_party/navis_tags/test/fixtures/full.* assets/
+          sed -i '' 's/^  uses-material-design: true/  uses-material-design: true\n  assets:\n    - assets\//' pubspec.yaml
+          cat > integration_test/load_test.dart <<'D'
+          import 'dart:io';
+          import 'package:flutter/services.dart';
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:integration_test/integration_test.dart';
+          import 'package:navis_tags/navis_tags.dart';
+          void main() {
+            IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+            testWidgets('reads files in an app', (_) async {
+              final dir = await Directory.systemTemp.createTemp('tags');
+              final paths = <String>[];
+              for (final ext in ['mp3', 'flac', 'ogg', 'opus', 'm4a', 'wav']) {
+                final data = await rootBundle.load('assets/full.$ext');
+                final file = File('${dir.path}/full.$ext')
+                  ..writeAsBytesSync(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+                paths.add(file.path);
+              }
+              final results = await readTagsBatch(paths, journalPath: '${dir.path}/journal').toList();
+              for (final r in results) {
+                expect(r, isA<TrackTags>(), reason: r.path);
+                expect((r as TrackTags).title, 'T\u00eftle \u2013 \u6771\u4eac \u03a9\u043c\u0435\u0433\u0430');
+              }
+              expect(results, hasLength(6));
+            });
+          }
+          D
+          flutter build ios --release --no-codesign
+          lib="$(find build/ios/iphoneos -path '*navis_tags*' -type f -perm +111 | head -1)"
+          file "$lib"; ls -l "$lib"; nm -gU "$lib"; otool -L "$lib"
+          udid="$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r,l in json.load(sys.stdin)['devices'].items() if 'iOS' in r for d in l if 'iPhone' in d['name']))")"
+          xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b
+          flutter test integration_test/load_test.dart -d "$udid"
