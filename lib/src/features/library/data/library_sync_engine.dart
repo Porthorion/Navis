@@ -1981,8 +1981,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// Gets catalog artists while tolerating servers that only expose them in
-  /// the standard `getIndexes` response.
-  Future<List<Artist>> _loadCatalogArtists(_SyncRunMetrics metrics) async {
+  /// the standard `getIndexes` response. Null when the server refused both,
+  /// which is not the same as an empty library.
+  Future<List<Artist>?> _loadCatalogArtists(_SyncRunMetrics metrics) async {
     try {
       return await _request(
         _api.getArtists,
@@ -2010,7 +2011,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           AppLogger.info(
             'Artist-list endpoints unavailable; deriving artists from album pages.',
           );
-          return const <Artist>[];
+          return null;
         }
         rethrow;
       }
@@ -3319,7 +3320,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
     onProgress?.call(current);
 
-    final observedArtists = await _loadCatalogArtists(metrics);
+    final listedArtists = await _loadCatalogArtists(metrics);
+    final observedArtists = listedArtists ?? const <Artist>[];
     await _repairExternalSourceEvidence(artists: observedArtists);
     var artists = observedArtists
         .where(
@@ -3349,6 +3351,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
     onProgress?.call(current);
 
+    // Artist pages can leave albums out, so what they miss is only removed
+    // when the user agrees (#1628).
+    var fromArtistPages = false;
     late Set<String> nextAlbumIds;
     try {
       nextAlbumIds = await _discoverAlbumIdsFastPath(
@@ -3392,6 +3397,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           return detail;
         },
       );
+      await _ensureNoAlbumList(metrics);
+      fromArtistPages = true;
       final albums = _dedupeAlbums([
         for (final artist in artistDetails.whereType<Artist>())
           ...artist.albums.where(
@@ -3479,6 +3486,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // Remove stale artists/albums no longer present on the server.
     final existingArtists = await _database.libraryDao.getAllArtists();
     final existingAlbums = await _database.libraryDao.getAllAlbums();
+    if (listedArtists == null &&
+        nextAlbumIds.isEmpty &&
+        await _database.libraryDao.hasLiveCatalogRows()) {
+      throw StateError('Both artist lists were refused and no album listed.');
+    }
     final staleArtistIds = existingArtists
         .map((a) => a.id)
         .where((id) => !nextArtistIds.contains(id))
@@ -3591,6 +3603,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       generation: catalogGeneration,
       candidateStartedAt: candidateStartedAt,
       confirmation: keepHold ? confirmation : null,
+      alwaysAsk: fromArtistPages,
       artistCount: existingArtists.length,
       albumCount: existingAlbums.length,
     );
@@ -3634,6 +3647,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final holdStillNeeded =
         held &&
         _deletionNeedsConfirmation(
+          alwaysAsk: fromArtistPages,
           staleArtistCount: staleArtistIds.length,
           staleAlbumCount: staleAlbumIds.length,
           staleSongCount: staleSongIds.length,
@@ -3647,6 +3661,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       scanTokenAtCollection: scanTokenAtCollection,
       startedHeld: holdStillNeeded,
       droppedHold: held && !holdStillNeeded,
+      artistPageAlbumIds: fromArtistPages ? nextAlbumIds : null,
       // With the current scan unknown, a resumed candidate still reconciles
       // only the scan its pages were collected under.
       reconcileToken:
@@ -4119,6 +4134,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required _ScanObservation scanTokenAtCollection,
     required bool startedHeld,
     required bool droppedHold,
+    required Set<String>? artistPageAlbumIds,
     required DateTime? collectionStartedAt,
     required String? reconcileToken,
     required bool explicitRepair,
@@ -4641,7 +4657,15 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       )) {
         final unlisted = [
           for (final song in staleSongs)
-            if (!metrics.listedSongIds.contains(song.id)) song,
+            // A song waiting since a library reset goes on waiting when no
+            // artist page lists its album: that does not show it is gone
+            // (#1628).
+            if (!metrics.listedSongIds.contains(song.id) &&
+                (artistPageAlbumIds == null ||
+                    artistPageAlbumIds.contains(song.albumId) ||
+                    song.catalogAvailability !=
+                        CatalogAvailability.pendingRebuild.name))
+              song,
         ];
         final removal = await _database.libraryDao.retainOrRemoveServerSongs(
           unlisted,
@@ -4882,14 +4906,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// A removal of over 10% of the artists or albums, or over 500 songs, waits
-  /// for the user's confirmation.
+  /// for the user's confirmation; with [alwaysAsk], any removal does.
   bool _deletionNeedsConfirmation({
+    required bool alwaysAsk,
     required int staleArtistCount,
     required int staleAlbumCount,
     required int staleSongCount,
     required int artistCount,
     required int albumCount,
   }) =>
+      (alwaysAsk && staleArtistCount + staleAlbumCount + staleSongCount > 0) ||
       staleArtistCount * 10 > artistCount ||
       staleAlbumCount * 10 > albumCount ||
       staleSongCount > 500;
@@ -4926,6 +4952,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required int generation,
     required DateTime candidateStartedAt,
     required HeldDeletionConfirmation? confirmation,
+    required bool alwaysAsk,
     required int artistCount,
     required int albumCount,
   }) async {
@@ -4936,6 +4963,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       return true;
     }
     final requiresConfirmation = _deletionNeedsConfirmation(
+      alwaysAsk: alwaysAsk,
       staleArtistCount: staleArtistIds.length,
       staleAlbumCount: staleAlbumIds.length,
       staleSongCount: staleSongCount,
@@ -6781,6 +6809,23 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     metrics.addDbWriteBatch();
   }
 
+  /// Asks for the first album page once more before artist pages may stand in
+  /// for the album list. A server that answers now only had a hiccup, and the
+  /// artist pages would drop every album they do not list (#1628).
+  Future<void> _ensureNoAlbumList(_SyncRunMetrics metrics) async {
+    try {
+      await _request(
+        () => _api.getAlbumListPage(size: fastPathPageSize, offset: 0),
+        metrics: metrics,
+        endpoint: 'getAlbumListPage',
+      );
+    } on Object catch (error) {
+      if (_isIndexesUnsupported(error)) return;
+      rethrow;
+    }
+    throw StateError('Album list was refused only for a moment.');
+  }
+
   Future<Set<String>> _discoverAlbumIdsFastPath({
     required int serverId,
     required int catalogGeneration,
@@ -6826,11 +6871,20 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         }
       }
 
-      final page = await _request(
-        () => _api.getAlbumListPage(size: fastPathPageSize, offset: offset),
-        metrics: metrics,
-        endpoint: 'getAlbumListPage',
-      );
+      final List<Album> page;
+      try {
+        page = await _request(
+          () => _api.getAlbumListPage(size: fastPathPageSize, offset: offset),
+          metrics: metrics,
+          endpoint: 'getAlbumListPage',
+        );
+      } on Object catch (error) {
+        // Only a refused first page means the server has no album list. Later
+        // it is a hiccup, and the artist pages would drop every album they do
+        // not list (#1628).
+        if (offset == 0 || !_isIndexesUnsupported(error)) rethrow;
+        throw StateError('Album list refused at offset $offset: $error');
+      }
       await _repairExternalSourceEvidence(albums: page);
       final catalogPage = page
           .where(

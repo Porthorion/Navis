@@ -1097,6 +1097,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Downloaded FLAC files keep all their tags, such as several artists or genres. Files downloaded earlier need to be downloaded again to get the lost tags back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
@@ -1107,6 +1111,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Files in a download folder you used earlier stay there when you choose another folder, or sign out and delete your local data.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When Navis may no longer write to the download folder, downloads now wait until you choose the folder again or resume them, instead of starting over again and again.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1142,7 +1150,15 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Weekly Jams and Weekly Exploration stay when ListenBrainz cannot be reached, instead of disappearing until the next successful refresh.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A server that answers "not found" for a moment during a library sync no longer makes Navis remove albums.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1264,6 +1280,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Adding a second server address no longer leaves Navis offline when the first address redirects, for example from http to https.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Pulling down on Playlists refreshes them even when you only have a few.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
@@ -1272,6 +1292,18 @@ const List<ChangelogVersion> changelogs = [
         'On mobile data and other metered connections, your server playlists now update when you pull down on Playlists, tap Sync Library Now, or create, rename or delete a playlist.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Signing in works when the server passes the password check but cannot list its extensions, and signing in again keeps the features Navis already knew it has.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'After music fails to load, for example on a server error, you can start playing again without restarting Navis.',
+        type: ChangelogEntryType.fix,
       ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],

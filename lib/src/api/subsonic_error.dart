@@ -73,6 +73,12 @@ class SubsonicConnectionException extends SubsonicException {
   const new(super.message);
 }
 
+/// The server answered, but not with something readable (an HTML page).
+/// A connection failure to everything that does not ask for the difference.
+class SubsonicUnreadableResponseException extends SubsonicConnectionException {
+  const new(super.message);
+}
+
 class SubsonicSyncLimitException extends SubsonicException {
   const new(this.reason) : super('Sync paused at its execution limit.');
   final String reason;

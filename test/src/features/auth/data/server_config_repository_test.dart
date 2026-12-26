@@ -809,6 +809,85 @@ void main() {
         skip: !sqliteAvailable,
       );
 
+      group('extensions at sign-in', () {
+        const stored =
+            '{"extensions":[{"name":"transcodeOffset","versions":["1"]}]}';
+
+        Future<String> signInAgain(
+          String probed, {
+          Future<void> Function()? leave,
+          ServerConfigModel? as,
+        }) async {
+          await repository.save(
+            twoAddresses.copyWith(capabilitiesJson: stored),
+          );
+          await (leave ?? repository.signOutKeepData)();
+          await repository.save(
+            (as ?? twoAddresses).copyWith(capabilitiesJson: probed),
+          );
+          return (await database.serverDao.getActiveServer())!.capabilities!;
+        }
+
+        test("an unknown answer keeps the kept account's list", () async {
+          expect(await signInAgain('{}'), contains('transcodeOffset'));
+        }, skip: !sqliteAvailable);
+
+        test('a real empty answer overwrites it', () async {
+          expect(await signInAgain('{"extensions":[]}'), '{"extensions":[]}');
+        }, skip: !sqliteAvailable);
+
+        for (final (type, kept) in [
+          ('navidrome', true), // An upgrade: only the version changed.
+          ('airsonic', false),
+          (null, false),
+        ]) {
+          test('from navidrome to type $type, list kept: $kept', () async {
+            String on(String? type, String version, String json) =>
+                withStoredServerFingerprint(json, (
+                  type: type,
+                  serverVersion: version,
+                  openSubsonic: false,
+                  version: null,
+                  error: null,
+                ));
+            await repository.save(
+              twoAddresses.copyWith(
+                capabilitiesJson: on('navidrome', '1', stored),
+              ),
+            );
+            await repository.signOutKeepData();
+            await repository.save(
+              twoAddresses.copyWith(capabilitiesJson: on(type, '2', '{}')),
+            );
+            final row = await database.serverDao.getActiveServer();
+            expect(row!.capabilities!.contains('transcodeOffset'), kept);
+          }, skip: !sqliteAvailable);
+        }
+
+        test('after Replace nothing is carried over', () async {
+          expect(
+            await signInAgain('{}', leave: repository.clear),
+            isNot(contains('transcodeOffset')),
+          );
+        }, skip: !sqliteAvailable);
+
+        test('another server is refused and gets nothing', () async {
+          await expectLater(
+            signInAgain(
+              '{}',
+              as: twoAddresses.copyWith(
+                url: 'https://other.example.org',
+                alternateUrl: null,
+              ),
+            ),
+            throwsA(isA<RetainedServerMismatchException>()),
+          );
+          final row = (await database.serverDao.getRetainedServer())!;
+          expect(row.url, outside);
+          expect(row.isAuthenticated, isFalse);
+        }, skip: !sqliteAvailable);
+      });
+
       test(
         'keep-data sign-out keeps both addresses; either signs back in',
         () async {

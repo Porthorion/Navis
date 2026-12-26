@@ -27,7 +27,19 @@ import '../../../../helpers/library_sync_fakes.dart';
 
 class _AuditApi extends FakeLibrarySyncApi {
   Object? newestError;
+  final Map<int, Object> newestErrors = {};
   void Function()? onNewestPage;
+  void Function()? onFirstPage;
+  @override
+  Future<List<Album>> getAlbumListPage({
+    required int size,
+    required int offset,
+  }) async {
+    final page = await super.getAlbumListPage(size: size, offset: offset);
+    if (offset == 0) onFirstPage?.call();
+    return page;
+  }
+
   final Map<int, List<Album>> newestPages = {};
   @override
   Future<List<Album>> getNewestAlbumListPage({
@@ -36,8 +48,9 @@ class _AuditApi extends FakeLibrarySyncApi {
   }) async {
     calls.add('newest:$offset:$size');
     onNewestPage?.call();
-    if (newestError != null) {
-      Error.throwWithStackTrace(newestError!, StackTrace.current);
+    final failure = newestErrors[offset] ?? newestError;
+    if (failure != null) {
+      Error.throwWithStackTrace(failure, StackTrace.current);
     }
     return newestPages[offset] ?? const [];
   }
@@ -3124,5 +3137,473 @@ void main() {
 
     await repair();
     await expectWholeLibrary();
+  });
+
+  group('a catalog page refused after the server answered (#1628)', () {
+    // 21 albums in two pages; the last one has no artist, so no artist page
+    // lists it.
+    Album listed(int i) => Album(
+      id: 'al$i',
+      name: 'Album $i',
+      artistId: i == 20 ? null : 'ar',
+      artist: i == 20 ? null : 'Artist',
+      songCount: 1,
+      starred: i == 20 ? DateTime.utc(2026) : null,
+    );
+    Song track(int i) => Song(
+      id: 'so$i',
+      title: 'Song $i',
+      albumId: 'al$i',
+      artistId: i == 20 ? null : 'ar',
+      starred: i == 20 ? DateTime.utc(2026) : null,
+    );
+    final all = [for (var i = 0; i < 21; i++) listed(i)];
+    const notFound = SubsonicNotFoundException(message: 'not found');
+    const refusals = <String, Exception>{
+      'error 70': notFound,
+      'HTTP 404': SubsonicGenericException(message: 'gone', code: 404),
+      'HTTP 501': SubsonicGenericException(message: 'nope', code: 501),
+    };
+
+    void serve() {
+      const artist = Artist(id: 'ar', name: 'Artist', albumCount: 20);
+      api.artists.add(artist);
+      api.indexes = const Indexes(
+        indexes: [
+          IndexesIndex(artists: [artist]),
+        ],
+      );
+      api.artistDetails['ar'] = artist.copyWith(albums: all.sublist(0, 20));
+      for (var i = 0; i < 21; i++) {
+        api.albumDetails['al$i'] = all[i].copyWith(songs: [track(i)]);
+      }
+      api.fastPathPages[0] = all.sublist(0, 20);
+      api.fastPathPages[20] = all.sublist(20);
+      api.newestPages[0] = all.sublist(0, 20);
+      api.newestPages[20] = all.sublist(20);
+      api.starredContent = StarredContent(
+        albums: [all[20]],
+        songs: [track(20)],
+      );
+      api.playlists = const [Playlist(id: 'p', name: 'Kept', songCount: 1)];
+      api.playlistDetails['p'] = Playlist(
+        id: 'p',
+        name: 'Kept',
+        songCount: 1,
+        entries: [track(20)],
+      );
+    }
+
+    Future<LibrarySyncState> repair() =>
+        engine.executeSyncPlan(syncPlanForTest(LibrarySyncPlanKind.fullRepair));
+
+    Future<void> expectWholeLibrary() async {
+      expect(
+        (await db.libraryDao.getAllAlbums()).map((row) => row.id).toSet(),
+        all.map((album) => album.id).toSet(),
+      );
+      expect(await db.libraryDao.getAllSongs(), hasLength(21));
+      expect(await db.libraryDao.getStarredIds('song'), {'so20'});
+      expect(await db.libraryDao.getStarredIds('album'), {'al20'});
+      expect(
+        (await db.select(db.playlistSongsTable).get()).map((row) => row.songId),
+        ['so20'],
+      );
+    }
+
+    Future<void> syncedLibrary() async {
+      await session();
+      serve();
+      final first = await repair();
+      expect(first.errorMessage, isNull);
+      await db.playlistDao.upsertPlaylists([
+        PlaylistsTableCompanion.insert(id: 'p', name: 'Kept'),
+      ]);
+      await db
+          .into(db.playlistSongsTable)
+          .insert(
+            PlaylistSongsTableCompanion.insert(
+              playlistId: 'p',
+              songId: 'so20',
+              sortOrder: 0,
+            ),
+          );
+      await expectWholeLibrary();
+      api.calls.clear();
+    }
+
+    Future<void> expectFailedAndKept(LibrarySyncState state) async {
+      expect(state.status, LibrarySyncStatus.failed);
+      await expectWholeLibrary();
+      final row = await db.select(db.librarySyncStateTable).getSingle();
+      expect(row.candidateStatus, isNot('awaitingDeletionConfirmation'));
+    }
+
+    Future<void> expectRecovery() async {
+      api.calls.clear();
+      final state = await repair();
+      expect(state.errorMessage, isNull);
+      expect(state.status, LibrarySyncStatus.succeeded);
+      await expectWholeLibrary();
+    }
+
+    for (final MapEntry(key: name, value: refusal) in refusals.entries) {
+      test('album list page 2 answers $name', () async {
+        await syncedLibrary();
+        api.fastPathErrors[20] = refusal;
+
+        await expectFailedAndKept(await repair());
+        expect(
+          api.calls.where((call) => call.startsWith('getArtist:')),
+          isEmpty,
+        );
+
+        api.fastPathErrors.clear();
+        await expectRecovery();
+      });
+    }
+
+    for (final MapEntry(key: name, value: refusal) in refusals.entries) {
+      test('only page 1 answers $name, once', () async {
+        await syncedLibrary();
+        var firstPageRequests = 0;
+        api.onFirstPage = () {
+          if (++firstPageRequests == 1) throw refusal;
+        };
+
+        await expectFailedAndKept(await repair());
+        expect(firstPageRequests, 2);
+
+        api.onFirstPage = null;
+        await expectRecovery();
+      });
+    }
+
+    Future<void> expectAskedAndKept(LibrarySyncState state) async {
+      expect(state.candidateStatus, 'awaitingDeletionConfirmation');
+      await expectWholeLibrary();
+      api.onFirstPage = null;
+      api.fastPathErrors.clear();
+      await expectRecovery();
+      expect(
+        (await db.select(db.librarySyncStateTable).getSingle()).candidateStatus,
+        isNot('awaitingDeletionConfirmation'),
+      );
+    }
+
+    test('page 1 is refused twice in one run: asks before removing', () async {
+      await syncedLibrary();
+      api.onFirstPage = () => throw notFound;
+      await expectAskedAndKept(await repair());
+    });
+
+    test('page 1 changed, then refused twice: asks before removing', () async {
+      await syncedLibrary();
+      api.fastPathErrors[20] = const SubsonicConnectionException('down');
+      await expectFailedAndKept(await repair());
+
+      api.fastPathPages[0] = all.sublist(0, 20).reversed.toList();
+      var firstPageRequests = 0;
+      api.onFirstPage = () {
+        if (++firstPageRequests > 1) throw notFound;
+      };
+      await expectAskedAndKept(await repair());
+    });
+
+    test('after a library reset, page 1 refused twice loses nothing', () async {
+      await syncedLibrary();
+      await db.libraryDao.clearLibraryData();
+      api.onFirstPage = () => throw notFound;
+
+      expect((await repair()).errorMessage, isNull);
+      final song = await db.libraryDao.getSongById('so20');
+      expect(song?.catalogAvailability, 'pendingRebuild');
+
+      // The liked album is listed as unavailable until the next good run.
+      api.onFirstPage = null;
+      await expectRecovery();
+      expect(await db.select(db.libraryRecoveryReviewTable).get(), isEmpty);
+    });
+
+    test('no album list: a reset still notices a song that is gone', () async {
+      await session();
+      serve();
+      api.fastPathErrors[0] = notFound;
+      final liked = track(5).copyWith(starred: DateTime.utc(2026));
+      api.albumDetails['al5'] = all[5].copyWith(songs: [liked]);
+      api.starredContent = StarredContent(songs: [liked]);
+      api.playlists = const [];
+      expect((await repair()).errorMessage, isNull);
+      expect(await db.libraryDao.getStarredIds('song'), {'so5'});
+
+      await db.libraryDao.clearLibraryData();
+      api.starredContent = const StarredContent();
+      api.albumDetails['al5'] = all[5].copyWith(
+        songs: [const Song(id: 'other', title: 'Other', albumId: 'al5')],
+      );
+      expect((await repair()).errorMessage, isNull);
+      expect(
+        (await db.libraryDao.getSongById('so5'))?.catalogAvailability,
+        'confirmedMissing',
+      );
+    });
+
+    test('after a library reset, everything refused loses nothing', () async {
+      await syncedLibrary();
+      await db.libraryDao.clearLibraryData();
+      api.getArtistsError = notFound;
+      api.throwOnIndexes = notFound;
+      api.fastPathErrors[0] = notFound;
+
+      expect((await repair()).status, LibrarySyncStatus.failed);
+      final song = await db.libraryDao.getSongById('so20');
+      expect(song?.catalogAvailability, 'pendingRebuild');
+
+      api.getArtistsError = null;
+      api.throwOnIndexes = null;
+      api.fastPathErrors.clear();
+      await expectRecovery();
+    });
+
+    test('an empty server without artist lists syncs', () async {
+      await session();
+      api.getArtistsError = notFound;
+      api.throwOnIndexes = notFound;
+      final state = await repair();
+      expect(state.errorMessage, isNull);
+      expect(state.status, LibrarySyncStatus.succeeded);
+    });
+
+    test('the connection drops while page 1 is asked again', () async {
+      await syncedLibrary();
+      var firstPageRequests = 0;
+      api.onFirstPage = () {
+        throw ++firstPageRequests == 1
+            ? notFound
+            : const SubsonicConnectionException('down');
+      };
+
+      await expectFailedAndKept(await repair());
+
+      api.onFirstPage = null;
+      await expectRecovery();
+    });
+
+    test('page 1 answered in an earlier run, page 2 refused now', () async {
+      await syncedLibrary();
+      api.fastPathErrors[20] = const SubsonicConnectionException('down');
+      await expectFailedAndKept(await repair());
+
+      api.calls.clear();
+      api.fastPathErrors[20] = notFound;
+      await expectFailedAndKept(await repair());
+      // Only the resume check asks for page 1 again; discovery replays it.
+      expect(
+        api.calls.where((call) => call.startsWith('getAlbumListPage:0:')),
+        hasLength(1),
+      );
+
+      api.fastPathErrors.clear();
+      await expectRecovery();
+    });
+
+    test('a changed page 1 drops the candidate, then it is refused', () async {
+      await syncedLibrary();
+      api.fastPathErrors[20] = const SubsonicConnectionException('down');
+      await expectFailedAndKept(await repair());
+
+      // The resume check reads page 1 and finds it changed; the fresh read of
+      // the same page right after is refused.
+      api.fastPathPages[0] = all.sublist(0, 20).reversed.toList();
+      var firstPageRequests = 0;
+      api.onFirstPage = () {
+        if (++firstPageRequests == 2) throw notFound;
+      };
+      await expectFailedAndKept(await repair());
+      // The third one asks whether the refusal was only a hiccup.
+      expect(firstPageRequests, 3);
+
+      // That run dropped the pages of the earlier one; refused once more, the
+      // artist pages still do not stand in for the list.
+      firstPageRequests = 1;
+      await expectFailedAndKept(await repair());
+
+      api.onFirstPage = null;
+      api.fastPathErrors.clear();
+      await expectRecovery();
+    });
+
+    test('the refused run waits for its retry', () async {
+      await syncedLibrary();
+      api.fastPathErrors[20] = notFound;
+
+      final result = await coordinator.requestSync(
+        const LibrarySyncRequest(
+          origin: SyncRunOrigin.settingsRepair,
+          intent: SyncRunIntent.repairLibrary,
+        ),
+      );
+
+      await expectFailedAndKept(result);
+      expect(result.nextRetryAt!.isAfter(DateTime.now()), isTrue);
+      final row = await db.select(db.librarySyncStateTable).getSingle();
+      expect(row.failureStreak, 1);
+
+      // Pressing repair again resumes the candidate and finishes.
+      api.fastPathErrors.clear();
+      final again = await coordinator.requestSync(
+        const LibrarySyncRequest(
+          origin: SyncRunOrigin.settingsRepair,
+          intent: SyncRunIntent.repairLibrary,
+        ),
+      );
+      expect(again.errorMessage, isNull);
+      await expectWholeLibrary();
+    });
+
+    test('a refused first sync is retried by an automatic pass', () async {
+      await session(initial: true);
+      serve();
+      api.fastPathErrors[20] = notFound;
+
+      final first = await coordinator.requestSync(
+        const LibrarySyncRequest.automatic(),
+      );
+      expect(first.status, LibrarySyncStatus.failed);
+      expect(first.nextRetryAt!.isAfter(DateTime.now()), isTrue);
+      final row = await db.select(db.librarySyncStateTable).getSingle();
+      Future<LibrarySyncWorkTableData?> work() => db.librarySyncDao.getWork(
+        serverId: row.serverId,
+        kind: LibrarySyncPlanKind.catalogSnapshot.name,
+      );
+      expect((await work())!.status, 'failed');
+      expect((await work())!.notBefore!.isAfter(DateTime.now()), isTrue);
+
+      final past = Value(DateTime.now().subtract(const Duration(minutes: 1)));
+      await db
+          .update(db.librarySyncStateTable)
+          .write(LibrarySyncStateTableCompanion(nextEligibleAt: past));
+      await db
+          .update(db.librarySyncWorkTable)
+          .write(LibrarySyncWorkTableCompanion(notBefore: past));
+      api.fastPathErrors.clear();
+
+      final retried = await coordinator.requestSync(
+        const LibrarySyncRequest.automatic(),
+      );
+
+      expect(retried.errorMessage, isNull);
+      expect((await work())!.status, 'completed');
+      expect(await db.libraryDao.getAllAlbums(), hasLength(21));
+    });
+
+    test('newest list page 2 is refused: the repair goes on', () async {
+      await syncedLibrary();
+      api.newestErrors[20] = notFound;
+      await expectRecovery();
+    });
+
+    test('newest list refused at page 1: the repair goes on', () async {
+      await syncedLibrary();
+      api.newestErrors[0] = notFound;
+      await expectRecovery();
+    });
+
+    for (final (name, pages) in [
+      ('an empty album list', false),
+      ('a refused album list', true),
+    ]) {
+      test('both artist lists refused with $name', () async {
+        await syncedLibrary();
+        api.getArtistsError = notFound;
+        api.throwOnIndexes = notFound;
+        final served = Map.of(api.fastPathPages);
+        api.fastPathPages.clear();
+        if (pages) api.fastPathErrors[0] = notFound;
+
+        await expectFailedAndKept(await repair());
+
+        // The server is back, and its artists carry no album count: nothing
+        // of the empty run may be replayed.
+        api.getArtistsError = null;
+        api.throwOnIndexes = null;
+        api.fastPathErrors.clear();
+        api.fastPathPages.addAll(served);
+        api.artists
+          ..clear()
+          ..add(const Artist(id: 'ar', name: 'Artist'));
+        await expectRecovery();
+      });
+    }
+
+    test('a server without an album list uses the artist pages', () async {
+      await session();
+      serve();
+      api.fastPathErrors[0] = notFound;
+      api.starredContent = const StarredContent();
+      api.playlists = const [];
+
+      expect((await repair()).errorMessage, isNull);
+      expect(await db.libraryDao.getAllAlbums(), hasLength(20));
+    });
+
+    test('no album list: a removal waits for the user, then runs', () async {
+      await session();
+      serve();
+      api.fastPathErrors[0] = notFound;
+      api.starredContent = const StarredContent();
+      api.playlists = const [];
+      expect((await repair()).errorMessage, isNull);
+
+      api.artistDetails['ar'] = Artist(
+        id: 'ar',
+        name: 'Artist',
+        albumCount: 19,
+        albums: all.sublist(0, 19),
+      );
+      expect((await repair()).candidateStatus, 'awaitingDeletionConfirmation');
+      expect(await db.libraryDao.getAllAlbums(), hasLength(20));
+
+      final held = await db.select(db.librarySyncStateTable).getSingle();
+      Future<LibrarySyncState> confirm() => engine.executeSyncPlan(
+        syncPlanForTest(
+          LibrarySyncPlanKind.fullRepair,
+          confirms: HeldDeletionConfirmation(
+            serverId: held.serverId,
+            generation: held.candidateGeneration!,
+            fingerprint: held.deletionCandidateFingerprint!,
+            count: held.deletionCandidateCount,
+          ),
+        ),
+      );
+      // A scan that lands meanwhile keeps the hold, however small it is.
+      api.scanStatusQueue.add(const ScanStatus(scanning: true, count: 1));
+      expect((await confirm()).candidateStatus, 'awaitingDeletionConfirmation');
+      expect(await db.libraryDao.getAllAlbums(), hasLength(20));
+      api.scanStatusQueue.clear();
+
+      final confirmed = await confirm();
+      expect(confirmed.status, LibrarySyncStatus.succeeded);
+      expect(await db.libraryDao.getAllAlbums(), hasLength(19));
+    });
+
+    test('a server without artist lists keeps its album list', () async {
+      await syncedLibrary();
+      api.getArtistsError = notFound;
+      api.throwOnIndexes = notFound;
+      await expectRecovery();
+    });
+
+    test('a server that really is empty asks before removing', () async {
+      await syncedLibrary();
+      api.artists.clear();
+      api.indexes = const Indexes();
+      api.fastPathPages.clear();
+      api.newestPages.clear();
+
+      final state = await repair();
+      expect(state.candidateStatus, 'awaitingDeletionConfirmation');
+      await expectWholeLibrary();
+    });
   });
 }

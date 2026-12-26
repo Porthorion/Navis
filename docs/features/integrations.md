@@ -44,7 +44,9 @@ Navis only talks to your server. Everything is on by default.
   playlists; it needs Weekly Playlists on and otherwise reads "Needs a
   ListenBrainz account with weekly playlists"; its remote picks ask Deezer,
   so they also follow the Deezer switch and Show Remote Results), after its
-  User Token validates.
+  User Token validates. A weekly-playlist request that fails keeps the
+  stored playlists and their matches; only an answer from ListenBrainz replaces
+  or clears them, and a rejected token still turns ListenBrainz off.
 - **LRCLIB** synced lyrics (server lyrics as fallback), **update checks**,
   **AutoEQ** headphone profiles, **internet radio** now-playing info and
   **artwork** your server links from other sites.
