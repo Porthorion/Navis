@@ -5,6 +5,7 @@ import 'package:navis/src/database/tables/annotation_dispatch_lease_table.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart'
@@ -227,11 +228,17 @@ class NavisDatabase extends _$NavisDatabase {
 
   static final _reopening = Expando<_ReopeningExecutor>('reopening');
   static final _noDamage = ValueNotifier<DatabaseDamage?>(null);
+  static final _notNewer = ValueNotifier<bool>(false);
 
   /// The proven damage that blocks this database, or null. Executors that are
   /// not file-backed (in-memory tests) never report damage.
   ValueListenable<DatabaseDamage?> get damage =>
       _reopening[executor]?.damage ?? _noDamage;
+
+  /// True once the file proved to come from a newer Navis; it is then never
+  /// opened, moved or repaired.
+  ValueListenable<bool> get newerFile =>
+      _reopening[executor]?.newer ?? _notNewer;
 
   /// The file this database opens (resolved once, the same file every reopen,
   /// check and marker uses), or null when it is not file-backed. A database
@@ -267,21 +274,8 @@ class NavisDatabase extends _$NavisDatabase {
 
   /// Only the app engine migrates. A background engine must not race it, so
   /// any version other than the current one (or an unreadable file) defers.
-  static bool schemaUpgradePending(File file) {
-    if (!file.existsSync()) return true;
-    try {
-      // readWrite never creates the file; a read-only open of a WAL database
-      // can fail when its -shm is missing. Reading user_version takes no lock.
-      final db = sqlite3.open(file.path, mode: OpenMode.readWrite);
-      try {
-        return db.userVersion != currentSchemaVersion;
-      } finally {
-        db.close();
-      }
-    } on SqliteException {
-      return true;
-    }
-  }
+  static bool schemaUpgradePending(File file) =>
+      readSchemaVersion(file) != currentSchemaVersion;
 
   static QueryExecutor _openFileConnection(
     File file, [
@@ -302,6 +296,11 @@ class NavisDatabase extends _$NavisDatabase {
 
   static const currentSchemaVersion = 122;
 
+  /// Whether a file at [version] was used by a newer Navis. A number no Navis
+  /// will reach is damage, which the repair page handles.
+  static bool isNewerSchema(int? version) =>
+      version != null && version > currentSchemaVersion && version < 100000;
+
   @override
   int get schemaVersion => currentSchemaVersion;
 
@@ -309,6 +308,9 @@ class NavisDatabase extends _$NavisDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: _createFreshDatabase,
     onUpgrade: (m, from, to) async {
+      // Drift also calls this for a newer file and would then write the
+      // version down. Reached only when the read before the open failed.
+      if (isNewerSchema(from)) throw const DatabaseNewerException();
       if (from < 43) {
         await _resetPreReleaseDatabase(m);
         return;
@@ -2482,6 +2484,11 @@ void _configureNativeDatabase(Database database, Duration busyLimit) {
   database.execute('PRAGMA journal_size_limit = 67108864');
 }
 
+// Top level, so the closure sends nothing but the path. An isolate, because a
+// killed app leaves a `-wal` to recover.
+Future<int?> _readVersionInIsolate(String path) =>
+    Isolate.run(() => readSchemaVersion(File(path)));
+
 /// Drift caches an opening or migration failure on its executor for good
 /// (`DelegatedDatabase._migrationError`, `LazyDatabase._openDelegate`). A lock
 /// timeout is transient: discard that executor and open a fresh connection, a
@@ -2531,6 +2538,9 @@ class _ReopeningExecutor extends QueryExecutor {
   /// Non-null while proven damage blocks this executor.
   final damage = ValueNotifier<DatabaseDamage?>(null);
 
+  /// True once the file proved to come from a newer Navis, for good.
+  final newer = ValueNotifier<bool>(false);
+
   Future<File> _resolve() => _fileFuture ??= () async {
     try {
       return await _resolveFile();
@@ -2557,7 +2567,19 @@ class _ReopeningExecutor extends QueryExecutor {
   }
 
   Future<bool> _open(QueryExecutorUser user) async {
+    if (newer.value) throw const DatabaseNewerException();
     final file = await _resolve();
+    // Before the marker check and Drift, which both open the file to write.
+    // Never while damage blocks: a query would open the file a repair renames.
+    if (!_repairing && !_opened && damage.value == null) {
+      final version = await _readVersionInIsolate(file.path);
+      // Closed while reading: a closed executor must not open.
+      if (_closed) throw StateError('database closed');
+      if (NavisDatabase.isNewerSchema(version)) {
+        newer.value = true;
+        throw const DatabaseNewerException();
+      }
+    }
     if (!_repairing) {
       if (damage.value case final confirmed?) {
         throw DatabaseDamagedException(confirmed);
@@ -2610,6 +2632,15 @@ class _ReopeningExecutor extends QueryExecutor {
         }
         return opened;
       } on Object catch (error) {
+        var cause = error;
+        while (cause is DriftRemoteException) {
+          cause = cause.remoteCause;
+        }
+        // From `onUpgrade`, wrapped by Drift's isolate.
+        if (cause is DatabaseNewerException) {
+          newer.value = true;
+          throw const DatabaseNewerException();
+        }
         final corrupt = isDatabaseCorruption(error);
         if (!corrupt && !isDatabaseLockTimeout(error)) rethrow;
         // Replaced before any rethrow: the next query anywhere opens afresh.
@@ -2649,6 +2680,8 @@ class _ReopeningExecutor extends QueryExecutor {
     Object? error,
     bool force = false,
   }) {
+    // The check opens the file to write.
+    if (newer.value) return Future.value(DamageVerdict.unknown);
     if (damage.value != null) return Future.value(DamageVerdict.damaged);
     final running = _checking;
     if (running != null) return running;
@@ -2701,6 +2734,7 @@ class _ReopeningExecutor extends QueryExecutor {
 
   /// Step 0 of a repair (see [NavisDatabase.reverifyDamage]).
   Future<DamageVerdict> reverify() async {
+    if (newer.value) return DamageVerdict.unknown;
     final file = await _resolve();
     final marker = damage.value ?? readDamageMarker(file);
     if (marker == null) return DamageVerdict.clean;
@@ -2737,6 +2771,7 @@ class _ReopeningExecutor extends QueryExecutor {
       _repair ??= _runRepair(probe).whenComplete(() => _repair = null);
 
   Future<void> _runRepair(Future<void> Function() probe) async {
+    if (newer.value) throw const DatabaseNewerException();
     final file = await _resolve();
     // The file wins: a failed earlier call recorded its claimed N there.
     final marker = readDamageMarker(file) ?? damage.value;

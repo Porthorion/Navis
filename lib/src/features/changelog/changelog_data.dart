@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'A library that a newer Navis has used is now left untouched: Navis asks you to update instead of opening it.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Downloaded FLAC files keep all their tags, such as several artists or genres. Files downloaded earlier need to be downloaded again to get the lost tags back.',
         type: ChangelogEntryType.fix,
       ),
@@ -258,6 +262,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'With ReplayGain on, the song you are hearing no longer jumps in volume if the volume changes while the next song is still loading.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A server that answers "not found" for a moment during a library sync no longer makes Navis remove albums.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -355,6 +363,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'On Linux without NetworkManager, Navis no longer thinks it is on mobile data. On connections that may be mobile data, Force Rescan now asks first instead of doing nothing.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
@@ -371,6 +384,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'You can sign in to Airsonic and Airsonic-Advanced: they refused Navis as too new. Airsonic-Advanced may need an HTTPS address.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Adding a second server address no longer leaves Navis offline when the first address redirects, for example from http to https.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -393,6 +410,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Signing in works when the server passes the password check but cannot list its extensions, and signing in again keeps the features Navis already knew it has.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'After music fails to load, for example on a server error, you can start playing again without restarting Navis.',
         type: ChangelogEntryType.fix,
       ),
     ],

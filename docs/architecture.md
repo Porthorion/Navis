@@ -581,7 +581,10 @@ session or disposed controller are ignored.
 error, so a resume reconciliation with unchanged connectivity does not replace
 `subsonicApiProvider`'s client. Before any connectivity value exists it uses
 `NetworkType.other`: probes can run, while unknown transport cost remains
-conservatively metered. A real `none`/empty connectivity result still resolves
+conservatively metered. On desktop an error instead of a first value (Linux
+without NetworkManager) reads as `NetworkType.wifi` (#1631); an answer the
+system cannot name stays `other`, since it can be a mobile modem. A real
+`none`/empty connectivity result still resolves
 to offline. A first resolved interface can still replace the initial client;
 the reachability replacement check handles that startup transition.
 
@@ -637,7 +640,11 @@ unreadable answer is "unknown" and a kept account keeps its stored list; only a
 successful answer, empty or not, replaces it. The other address gets credentials only when its
 unauthenticated envelope equals that fingerprint on every field; a
 mismatch, or no stored fingerprint, makes it unreachable for the check (the
-safe direction: stay on or fall back to the primary). Settings shows the
+safe direction: stay on or fall back to the primary).
+The probe follows redirects of the primary address only (for example http to
+https), as the normal client does. A second address that redirects is
+unreachable: the redirect target was never compared with the fingerprint.
+Settings shows the
 second address as "Could not confirm it is the same server" rather than "Not
 reachable" when it was not contacted or showed another identity. Known limits: a
 same-type, same-version server on a foreign network, and a deliberate
@@ -3708,6 +3715,25 @@ Failure restores transferred files and falls back to documents; a rollback
 failure preserves the remaining copy and fails opening rather than choosing an
 incomplete database. An existing support database wins and leaves legacy files
 untouched. No schema changes are involved.
+
+## Newer database (downgrade guard)
+
+A library whose `user_version` is above `NavisDatabase.currentSchemaVersion`
+(`isNewerSchema`; 100000 and up is damage, not a version) is refused and left
+unchanged, because Drift would run `onUpgrade` for it and write
+the version down. Until its first successful open, `_ReopeningExecutor` reads the
+version before the damage marker and before Drift, but not while proven damage
+already blocks it: a repair may be renaming the file (`readSchemaVersion`, shared
+with `schemaUpgradePending`; a present `-wal` is not checkpointed, only its
+`-shm` index is rebuilt). A newer file throws `DatabaseNewerException`, which is
+neither a SQLite error nor a `StateError`: no lock retry, damage check, repair or
+reset applies, and audio bootstrap schedules no retry. A missing or unreadable
+version opens as before; should a busy file turn out to be newer, `onUpgrade`
+throws the same exception. A newer file still in the documents location is not
+moved (that check reads the main file only, so a version still in a `-wal` moves
+with the whole set and is refused afterwards). `NavisDatabase.newerFile` makes
+`NavisApp` show `DatabaseNewerScreen`, which offers no action. Versions before
+this guard cannot refuse.
 
 ## Damaged database recovery
 
@@ -8138,9 +8164,16 @@ collaborators does not read locale settings or open the database for localizatio
    song hydration.
    Incompatible providers fall back to
    bounded `getArtists → getArtist → getAlbum` work using the same candidate
-   boundary.
+   boundary. Only a refused first album page starts that fallback, and the
+   page is asked once more before its result counts: a server that answers
+   then had a hiccup. That, and a later page refused, fail the run without
+   removing anything. Whatever the artist pages leave out is held for
+   confirmation, however little it is, and a song waiting since a library
+   reset goes on waiting when they do not list its album (#1628).
    If `getArtists` is unsupported, the collector falls back to the compatible
    `getIndexes` artist index before treating the catalog as unavailable.
+   With both refused and no album listed, the run fails unless the local
+   library is empty too, with no song waiting since a reset.
 5. Unhydrated artist, album, and playlist interactions upgrade matching work to
    interactive priority instead of starting parallel hydrators. Artist detail
    fetches `getArtist` on its first open in each server session (an in-memory

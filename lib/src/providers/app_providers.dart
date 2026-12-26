@@ -10,7 +10,12 @@ import 'package:dio/dio.dart' show BaseOptions;
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart'
-    show mapEquals, setEquals, visibleForTesting;
+    show
+        TargetPlatform,
+        defaultTargetPlatform,
+        mapEquals,
+        setEquals,
+        visibleForTesting;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -30,6 +35,7 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/daos/match_flow_dao.dart';
 import 'package:navis/src/database/daos/network_usage_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -400,6 +406,13 @@ final connectivityProvider = StreamProvider<List<ConnectivityResult>>((ref) {
   });
 });
 
+bool get _isDesktop => switch (defaultTargetPlatform) {
+  TargetPlatform.linux ||
+  TargetPlatform.macOS ||
+  TargetPlatform.windows => true,
+  _ => false,
+};
+
 final networkTypeProvider = Provider<NetworkType>((ref) {
   if (_syncDiagnosticsEnabled) {
     final override = ref.watch(syncDiagnosticsOverridesProvider).networkType;
@@ -409,8 +422,13 @@ final networkTypeProvider = Provider<NetworkType>((ref) {
   }
   final connectivity = ref.watch(connectivityProvider);
   final results = connectivity.value;
+  if (results != null) return resolveNetworkType(results);
+  // Linux without NetworkManager answers with an error, for good: an ordinary
+  // connection, not mobile data. An unnamed type (`other`) is no error; it can
+  // be a mobile modem.
+  if (connectivity.hasError && _isDesktop) return NetworkType.wifi;
   // Unknown connectivity permits probes but retains conservative metering.
-  return results == null ? NetworkType.other : resolveNetworkType(results);
+  return NetworkType.other;
 });
 
 /// Streaming is allowed when the device reads connected or the server answered
@@ -2033,7 +2051,10 @@ class AudioBootstrapController extends Notifier<AudioBootstrapState> {
           elapsedMs: stopwatch.elapsedMilliseconds,
           timedOut: timedOut || error is TimeoutException,
         );
-        if (error is! TimeoutException) _scheduleRetry();
+        // Neither a timeout nor a newer library is cured by trying again.
+        if (error is! TimeoutException && error is! DatabaseNewerException) {
+          _scheduleRetry();
+        }
       } finally {
         deadline.cancel();
         stopwatch.stop();
