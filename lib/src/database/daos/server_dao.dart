@@ -66,6 +66,22 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// Gives every library row and server playlist that has no owner to
+  /// [serverId]. A device playlist has none.
+  Future<void> claimOwnerlessRows(int serverId) async {
+    final db = attachedDatabase;
+    final owner = Value<int?>(serverId);
+    await (db.update(db.songsTable)..where((row) => row.serverId.isNull()))
+        .write(SongsTableCompanion(serverId: owner));
+    await (db.update(db.albumsTable)..where((row) => row.serverId.isNull()))
+        .write(AlbumsTableCompanion(serverId: owner));
+    await (db.update(db.artistsTable)..where((row) => row.serverId.isNull()))
+        .write(ArtistsTableCompanion(serverId: owner));
+    await (db.update(db.playlistsTable)
+          ..where((row) => row.serverId.isNull() & row.isLocal.equals(false)))
+        .write(PlaylistsTableCompanion(serverId: owner));
+  }
+
   /// [fingerprint] if no row has it, else a value of the row's own, else null:
   /// the unique index must never make a write fail. Plain SQL, because the
   /// migration to schema 143 runs this too.

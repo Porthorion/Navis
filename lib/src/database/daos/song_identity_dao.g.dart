@@ -4,11 +4,11 @@ part of 'song_identity_dao.dart';
 
 // ignore_for_file: type=lint
 mixin _$SongIdentityDaoMixin on DatabaseAccessor<NavisDatabase> {
+  $ServerConfigTableTable get serverConfigTable =>
+      attachedDatabase.serverConfigTable;
   $ArtistsTableTable get artistsTable => attachedDatabase.artistsTable;
   $AlbumsTableTable get albumsTable => attachedDatabase.albumsTable;
   $SongsTableTable get songsTable => attachedDatabase.songsTable;
-  $ServerConfigTableTable get serverConfigTable =>
-      attachedDatabase.serverConfigTable;
   $EntityIdentityAliasTableTable get entityIdentityAliasTable =>
       attachedDatabase.entityIdentityAliasTable;
   $CachedTracksTableTable get cachedTracksTable =>
@@ -43,17 +43,17 @@ mixin _$SongIdentityDaoMixin on DatabaseAccessor<NavisDatabase> {
 class SongIdentityDaoManager {
   final _$SongIdentityDaoMixin _db;
   SongIdentityDaoManager(this._db);
+  $$ServerConfigTableTableTableManager get serverConfigTable =>
+      $$ServerConfigTableTableTableManager(
+        _db.attachedDatabase,
+        _db.serverConfigTable,
+      );
   $$ArtistsTableTableTableManager get artistsTable =>
       $$ArtistsTableTableTableManager(_db.attachedDatabase, _db.artistsTable);
   $$AlbumsTableTableTableManager get albumsTable =>
       $$AlbumsTableTableTableManager(_db.attachedDatabase, _db.albumsTable);
   $$SongsTableTableTableManager get songsTable =>
       $$SongsTableTableTableManager(_db.attachedDatabase, _db.songsTable);
-  $$ServerConfigTableTableTableManager get serverConfigTable =>
-      $$ServerConfigTableTableTableManager(
-        _db.attachedDatabase,
-        _db.serverConfigTable,
-      );
   $$EntityIdentityAliasTableTableTableManager get entityIdentityAliasTable =>
       $$EntityIdentityAliasTableTableTableManager(
         _db.attachedDatabase,

@@ -1,8 +1,16 @@
 import 'package:drift/drift.dart';
+import 'package:navis/src/database/tables/server_config_table.dart';
 
 class PlaylistsTable extends Table {
   @override
   String get tableName => 'playlists';
+
+  /// The server this row came from, null for a row with no owner yet.
+  IntColumn get serverId => integer().nullable().references(
+    ServerConfigTable,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
 
   TextColumn get id => text()();
 

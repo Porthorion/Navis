@@ -5,6 +5,8 @@ part of 'play_queue_dao.dart';
 // ignore_for_file: type=lint
 mixin _$PlayQueueDaoMixin on DatabaseAccessor<NavisDatabase> {
   $PlayQueueTableTable get playQueueTable => attachedDatabase.playQueueTable;
+  $ServerConfigTableTable get serverConfigTable =>
+      attachedDatabase.serverConfigTable;
   $ArtistsTableTable get artistsTable => attachedDatabase.artistsTable;
   $AlbumsTableTable get albumsTable => attachedDatabase.albumsTable;
   $SongsTableTable get songsTable => attachedDatabase.songsTable;
@@ -20,6 +22,11 @@ class PlayQueueDaoManager {
       $$PlayQueueTableTableTableManager(
         _db.attachedDatabase,
         _db.playQueueTable,
+      );
+  $$ServerConfigTableTableTableManager get serverConfigTable =>
+      $$ServerConfigTableTableTableManager(
+        _db.attachedDatabase,
+        _db.serverConfigTable,
       );
   $$ArtistsTableTableTableManager get artistsTable =>
       $$ArtistsTableTableTableManager(_db.attachedDatabase, _db.artistsTable);

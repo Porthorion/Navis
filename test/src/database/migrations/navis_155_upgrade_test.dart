@@ -132,6 +132,19 @@ void main() {
       ],
     );
 
+    // Every server row has its owner (schema 144).
+    for (final table in ['songs', 'albums', 'artists', 'playlists']) {
+      expect(
+        await rows(
+          'SELECT COUNT(*) FROM $table WHERE server_id IS NOT '
+          '(SELECT id FROM server_config)'
+          '${table == 'playlists' ? ' AND is_local = 0' : ''}',
+        ),
+        ['0'],
+        reason: table,
+      );
+    }
+
     await LibraryCacheResetService(database: db).reset();
     await expectChoices(reset: true);
 
