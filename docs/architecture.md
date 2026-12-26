@@ -8429,7 +8429,13 @@ collaborators does not read locale settings or open the database for localizatio
     are excluded from header reconciliation and fetch scheduling. The
     authoritative header list prunes confirmed server deletions and queues new, count-changed,
     or metadata-changed playlist contents for resumable targeted hydration.
-    A server that sends no `changed` date is not reloaded for age.
+    A playlist is queued when its `getPlaylists` entry differs from the one it
+    was last queued with. That evidence is kept in its work row, which is not
+    pruned while the playlist exists, so a server that sends no `changed` date
+    is not reloaded for age. The stored playlist row is not compared, since the
+    `getPlaylist` answer overwrites it and some servers' two answers disagree.
+    A song count that differs from the device's queues a reload only if the
+    device also differs from what the last load left (`loadedCount`).
     Explicit favorites include referenced external/provisional identities while
     ordinary library enumeration remains canonical. Best-effort detail
     hydration of incomplete starred songs stops at the first non-successful
@@ -8463,30 +8469,33 @@ collaborators does not read locale settings or open the database for localizatio
     it (a rebuild screen or Sync Library Now is done before them), one load at
     a time over the runnable `playlist:` work rows: never-failed rows first,
     each an ordinary targeted request with its own execution lease, budgets
-    and backoff, so another sync can take the lease between two. They are
-    background work: playback, a hidden app, offline, a restricted metered
-    link (unless the request held the one-time `broadMeteredOnce` grant),
-    cancel, sign-out, an account change or a held lease stop the load, and a
-    stopped row stays `queued` for the next catalog request, also after a
-    kill. A budget stop passes on to the next playlist. A cancelled open of a
-    playlist is queued again by the next header refresh, and a library reset
-    from the app cancels these loads and waits for them first.
+    and backoff, so another sync can take the lease between two. A successful
+    playlist-list refresh the user asked for (pull or edit) starts them too.
+    They are background work: playback, a hidden app, offline, a restricted
+    metered link (unless the request held the one-time `broadMeteredOnce`
+    grant), cancel, sign-out, an account change or a held lease stop the pass,
+    and a stopped row stays `queued`, also after a kill. These automatic loads
+    never preempt a live Android worker; the worker watch goes on with them
+    when it ends. They also go on at app start, on a check that finds nothing
+    due, when the app returns, and with a new engine after the sync interval
+    changes, all without a catalog request and also with automatic sync off.
+    Playback stopping has no trigger of its own: the next of those does it.
+    A cancelled open of a playlist is queued again by the next header refresh,
+    and a library reset from the app cancels these loads and waits for them
+    before it erases.
     Three loads in a row without an answer from the server end the pass;
-    a failing playlist otherwise only backs off itself. The Android worker
-    does not load them: its run is short and the app does it. A library reset
-    drops the server playlists' work rows with their songs, so the next header
-    refresh queues each again, also without `songCount`. An answer without its
-    entries or an explicit zero count empties nothing. A server that sends no
-    `songCount` cannot empty a playlist at all: an answer without songs looks
-    incomplete there, so the stored songs are kept. A playlist stopped at the
-    mobile-data limit stays `queued` with `overBudgetUntil` in its checkpoint:
-    the loads skip it on a metered link until that backoff has run, and ask at
-    once on an unmetered one; the user's own open or pull always asks. At app
-    start, and on each later check that finds no catalog check due, a
-    non-empty queue resumes these loads under the same limits (no metered
-    grant) without a catalog request. Server playlist edits
-    go straight to the server and have no unsent state on the device; device
-    playlists are not part of this.
+    a failing playlist otherwise only backs off itself. A playlist over its
+    byte or time limit is held with the same growing backoff, on every network
+    if the limit was hit on an unmetered link. A hold made on a metered link
+    (`overBudgetUntil` in the checkpoint) binds only there. The user's own
+    open or pull always asks. The Android worker does not load playlists: its
+    run is short and the app does it. A library reset drops the server
+    playlists' songs, so the next header refresh queues each again, also
+    without `songCount`. An answer without its entries or an explicit zero
+    count empties nothing. A server that sends no `songCount` cannot empty a
+    playlist at all: an answer without songs looks incomplete there, so the
+    stored songs are kept. Server playlist edits go straight to the server and
+    have no unsent state on the device; device playlists are not part of this.
 12. Home ListenBrainz discovery polls the startup sync gate and uses the sync
     completion bridge for refreshes instead of subscribing the stream to sync
     progress. Its derived showcase watches the discovery stream once, avoiding
