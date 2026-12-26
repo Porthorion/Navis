@@ -2125,12 +2125,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// the number of sources applied, and whether the fill ends here.
   ///
   /// With [keepUnavailable] a song that only cannot play for now stays
-  /// deferred with every song beyond it, as in a release, and ends the fill. So
-  /// does a batch the player refuses: a saved queue must not lose it.
+  /// deferred with every song beyond it, as in a release, and ends the fill.
   ///
   /// A timeout leaves the player in an uncertain state and is rethrown, as is
-  /// cancellation. Any other failure of a new queue skips the whole batch,
-  /// matching the previous per-song skip semantics at batch granularity.
+  /// cancellation. Any other failure skips the whole batch, matching the
+  /// previous per-song skip semantics at batch granularity; a desktop keeps
+  /// those songs stored until the queue is edited, and loads them next time.
   Future<({int applied, bool ended})> _fillQueueBatch({
     required List<SongsTableData> batch,
     required bool before,
@@ -2177,7 +2177,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     _shareLockCacheSources(prepared);
     _checkQueueWorkCurrent(token, generation);
-    void commit(List<_PreparedQueueItem> added) {
+    void commit(List<_PreparedQueueItem> added, {bool keepStored = false}) {
       final items = added.map((item) => item.mediaItem);
       if (before) {
         _queueItems.insertAll(0, items);
@@ -2189,7 +2189,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
       queue.add(List<MediaItem>.unmodifiable(_queueItems));
       final skipped = batch.length - added.length;
       if (skipped == 0) return;
-      _scheduleQueueItemsPersistence(context: 'songs skipped');
+      if (keepStored) {
+        _savedQueueIds = _listedQueueIds;
+      } else {
+        _scheduleQueueItemsPersistence(context: 'songs skipped');
+      }
       final anchor = _queueReplacementMetadataAnchor;
       if (before && anchor != null) {
         _setQueueReplacementMetadataAnchor(
@@ -2239,25 +2243,25 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // A superseded fill drops nothing: its songs stay deferred.
       _checkQueueWorkCurrent(token, generation);
       for (final item in prepared) {
+        skippedSongIds.add(item.song.id);
         _markSongLockCachingBypassed(
           item.song.id,
           reason: 'queue fill batch failed',
         );
       }
-      if (keepUnavailable) {
-        AppLogger.warning(
-          'Queue fill "$operation" failed for ${prepared.length} songs; '
-          'they wait for a later release. $error\n$stackTrace',
-        );
-        prepared.forEach(_disposeUnattached);
-        return (applied: 0, ended: true);
-      }
-      skippedSongIds.addAll(prepared.map((item) => item.song.id));
       AppLogger.warning(
         'Queue fill "$operation" failed for ${prepared.length} songs; '
         'skipping the batch. $error\n$stackTrace',
       );
-      commit(const <_PreparedQueueItem>[]);
+      final keepsStored = _isDesktopRuntime && keepUnavailable;
+      if (keepsStored && _songsUnsaved) {
+        await _saveQueueSongs('before songs are skipped');
+        _checkQueueWorkCurrent(token, generation);
+      }
+      commit(
+        const <_PreparedQueueItem>[],
+        keepStored: keepsStored && !_songsUnsaved,
+      );
       return (applied: 0, ended: ended);
     }
     _queueFillNativeMs += applyWatch.elapsedMilliseconds;

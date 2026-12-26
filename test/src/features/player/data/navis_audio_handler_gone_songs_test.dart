@@ -4,8 +4,10 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auto/data/auto_media_id.dart';
+import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 
 import '../../../../helpers/test_database.dart';
@@ -22,12 +24,14 @@ void main() {
     required List<String> gone,
     int savedQueueIndex = 0,
     Future<void> Function(NavisDatabase db)? seed,
+    RollingCacheManager Function(CacheDao dao)? rollingCache,
   }) async {
     final dir = await Directory.systemTemp.createTemp('navis-gone-');
     final (handler, player, db) = await createHandler(
       dir,
       count,
       savedQueueIndex: savedQueueIndex,
+      rollingCache: rollingCache,
       seed: (db) async {
         for (final id in gone) {
           await db.customStatement(
@@ -192,13 +196,19 @@ void main() {
     final (handler, player, db) = await open(
       3,
       gone: [],
+      // Its folder is there, unlike a drive that is away (#1576).
+      rollingCache: (dao) => RollingCacheManager(
+        cacheDao: dao,
+        readSupportDirectory: () async => Directory('/nowhere'),
+        isIOS: false,
+      ),
       seed: (db) async {
         await db.customStatement(
           "UPDATE songs SET starred = 1, server_deleted_at = 1 "
           "WHERE id = 'song-1'",
         );
         await db.customStatement(
-          "UPDATE cached_tracks SET file_path = '/nowhere/1.mp3' "
+          "UPDATE cached_tracks SET file_path = '/nowhere/audio/1.mp3' "
           "WHERE song_id = 'song-1'",
         );
       },

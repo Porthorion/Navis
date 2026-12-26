@@ -573,6 +573,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// The song ids last written to the saved queue, null while its songs may
   /// differ from the listed ones: a place is then never saved without them.
+  /// The stored list can still hold more: see `_storedRow`.
   List<String>? _savedQueueIds;
   NavisQueueReplacementMetadataAnchor? _queueReplacementMetadataAnchor;
 

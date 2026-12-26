@@ -362,19 +362,30 @@ void main() {
     await expectReopensOn(songIds(80), 'song-41');
   });
 
-  test('a song the player refuses while a reopened queue loads stays '
-      'stored', () async {
-    await open(80, row: 40);
-    deck().failAppendSongId = 'song-45';
-    await handler.play();
-    await until(() => !handler.snapshot.isLoading);
-    await wait(700);
-    expect(await storedSongs(), songIds(80));
-    expect(handler.snapshot.queueSongIds, songIds(80));
-    deck().failAppendSongId = null;
-    await handler.skipToNext();
-    await expectReopensOn(songIds(80), 'song-41');
-  });
+  for (final station in [false, true]) {
+    test('songs the player refuses while a reopened queue loads stay stored, '
+        'also through Next, station: $station', () async {
+      await open(80, row: 40);
+      deck().failAppendSongId = 'song-41';
+      await handler.play();
+      await until(() => !handler.snapshot.isLoading);
+      final listed = handler.snapshot.queueSongIds;
+      expect(listed, isNot(contains('song-41')));
+      expect(listed, contains('song-79'));
+      deck().failAppendSongId = null;
+      await handler.skipToNext();
+      final next = listed[listed.indexOf('song-40') + 1];
+      await until(() => deck().audibleSongId == next);
+      if (station) {
+        await handler.playRadioStream(
+          stationId: 'r1',
+          stationName: 'Radio',
+          streamUrl: 'https://radio.example/stream',
+        );
+      }
+      await expectReopensOn(songIds(80), next);
+    });
+  }
 
   test('closing while a song is dragged into the loaded part keeps '
       'it', () async {

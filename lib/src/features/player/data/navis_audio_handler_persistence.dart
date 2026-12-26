@@ -460,9 +460,20 @@ extension _NavisPersistence on NavisAudioHandler {
     final save = _queueSaveAt(_listedIndex, _listedPosition.inMilliseconds);
     unawaited(
       _persistSafely(() async {
-        if (stale || listEquals(_savedQueueIds, save.songIds)) {
-          await _writeQueue(save, withSongs: stale);
-        }
+        if (stale) return await _writeQueue(save, withSongs: true);
+        if (!listEquals(_savedQueueIds, save.songIds)) return;
+        final row = _storedRow(
+          save.row,
+          _canonicalIds(save.songIds),
+          await _playQueueDao.getQueueSongIds(),
+        );
+        if (row == null) return;
+        await _playQueueDao.savePlaybackState(
+          currentIndex: row,
+          shuffleMode: save.shuffle,
+          repeatMode: save.repeat,
+          positionMs: save.positionMs,
+        );
       }, context: 'before a load'),
     );
   }
@@ -566,10 +577,7 @@ extension _NavisPersistence on NavisAudioHandler {
       } else {
         // Nothing is stored any more.
         if (stored == null) return;
-        // The library can have removed stored songs: count the row there.
-        if (!listEquals(storedIds, songIds)) {
-          row = _onlyRowOf(songIds.elementAtOrNull(row ?? -1), storedIds);
-        }
+        row = _storedRow(row, songIds, storedIds);
         if (!_placeKnown || row == null) {
           row = stored.currentIndex;
           positionMs = stored.positionMs;
@@ -580,6 +588,13 @@ extension _NavisPersistence on NavisAudioHandler {
     }
     await _writeQueue(_queueSaveAt(row, positionMs), withSongs: withSongs);
   }
+
+  /// The row of listed row [row] in the stored list. The library can have
+  /// removed stored songs, or the player refused some that stay stored.
+  int? _storedRow(int? row, List<String> songIds, List<String> storedIds) =>
+      listEquals(storedIds, songIds)
+      ? row
+      : _onlyRowOf(songIds.elementAtOrNull(row ?? -1), storedIds);
 
   /// Where [songIds] has the stored song whose position is stored with it. A
   /// song that is there twice counts only on its own row, or on the one that

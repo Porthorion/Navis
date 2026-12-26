@@ -9295,8 +9295,9 @@ is asked of the whole list (`_hasQueue`): the player may hold none of it. A
 new queue still leaves such songs out, so it plays gapless, and a song that is
 gone for good leaves any queue, shown at once. A downloaded song the server
 lost is not gone while its file is only out of reach (`mayForget`: a user
-folder whose drive is away): it waits like an offline one. So do the songs of a
-batch the player refuses. Only when no song can play does the queue stay listed at its
+folder whose drive is away): it waits like an offline one. A batch the player
+refuses leaves the listed queue, but a desktop keeps it stored until the queue is
+edited. Only when no song can play does the queue stay listed at its
 saved place and Play fall back to recent songs. A tap, Next or Previous made
 while Play, a seek or Android Auto still prepares the queue wins: that
 preparation stands back for it. Preparing Resume Queue leaves a queue the
