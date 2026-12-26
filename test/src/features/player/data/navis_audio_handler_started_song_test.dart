@@ -429,7 +429,9 @@ void main() {
       ];
       for (final (name, above, edit, last) in [
         for (final (name, above, edit) in cases) (name, above, edit, false),
-        for (final (name, above, edit) in cases.take(1))
+        // Not an insert: its rows wait below the missing file for a moment, so
+        // mpv can play one of them.
+        for (final (name, above, edit) in cases.skip(2).take(1))
           ('$name, nothing after it', above, edit, true),
       ]) {
         test(name, () async {
