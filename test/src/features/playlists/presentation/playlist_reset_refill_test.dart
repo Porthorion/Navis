@@ -7,13 +7,18 @@ import 'dart:io';
 
 import 'dart:ui' show AppLifecycleState;
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show DatabaseConnection, Value, driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
+import 'package:navis/src/database/daos/library_sync_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
@@ -36,6 +41,7 @@ import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
+import '../../../../helpers/damaged_database_fakes.dart';
 import '../../../../helpers/fake_playback_handler.dart';
 import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/reachability_fakes.dart';
@@ -102,6 +108,10 @@ class _Fixture {
   final mute = <String>{};
   int interval = 60;
   bool? loadingAtReset;
+
+  /// The 1.6 cache renewal: required, or still being decided (null).
+  bool? renewal = false;
+  final decision = Completer<bool>();
   late final SubsonicApiClient api;
   late ServerConfigRepository repository;
   late ProviderContainer container;
@@ -399,7 +409,11 @@ Future<_Fixture> _open({
   );
   addTearDown(api.close);
   f.api = api;
-  f.db = createTestDatabase();
+  // As createTestDatabase does: CI scans the log for drift's warning.
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  f.db = _Database();
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned;
   addTearDown(f.db.close);
   final repository = ServerConfigRepository(
     f.db,
@@ -416,6 +430,50 @@ Future<_Fixture> _open({
   );
   f.repository = repository;
   return _container(f, metered);
+}
+
+/// A real database that counts the looks for queued work, and can be marked
+/// damaged while its queries still answer.
+class _Database extends NavisDatabase {
+  new()
+    : super(
+        DatabaseConnection(
+          NativeDatabase.memory(setup: registerSearchFoldFunction),
+          closeStreamsSynchronously: true,
+        ),
+      );
+
+  final flag = ValueNotifier<DatabaseDamage?>(null);
+
+  @override
+  ValueListenable<DatabaseDamage?> get damage => flag;
+
+  @override
+  // The generated dao is a field; the spy replaces it.
+  // ignore: overridden_fields
+  late final _WorkDao librarySyncDao = _WorkDao(this);
+}
+
+class _WorkDao extends LibrarySyncDao {
+  new(super.attachedDatabase);
+
+  int looks = 0;
+
+  @override
+  Future<bool> hasWaitingPlaylistLoad(int serverId, {required DateTime now}) {
+    looks++;
+    return super.hasWaitingPlaylistLoad(serverId, now: now);
+  }
+
+  @override
+  Future<List<LibrarySyncWorkTableData>> getRunnableWork({
+    required int serverId,
+    required DateTime now,
+    int limit = 100,
+  }) {
+    looks++;
+    return super.getRunnableWork(serverId: serverId, now: now, limit: limit);
+  }
 }
 
 class _Reachability extends StaticReachabilityController {
@@ -491,7 +549,8 @@ Future<_Fixture> _container(_Fixture f, bool metered) async {
       subsonicApiProvider.overrideWithValue(f.api),
       syncIntervalMinutesProvider.overrideWithValue(f.interval),
       // Nor the 1.6 cache renewal, which holds the startup pass.
-      cacheSystemUpgradeRequiredProvider.overrideWithValue(false),
+      cacheSystemUpgradeRequiredProvider.overrideWith((ref) => f.renewal),
+      cacheSystemUpgradeNeededProvider.overrideWith((ref) => f.decision.future),
       // No sync-model repair of its own at startup.
       requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
       networkTypeProvider.overrideWithValue(network),
@@ -1388,6 +1447,12 @@ void main() {
     for (final id in f.playlists.keys) {
       expect(await f.work(id), isNotNull, reason: 'its rows are still there');
     }
+    final checkpoint = (await f.work(f.loaded.single))!.checkpointJson!;
+    expect(
+      (jsonDecode(checkpoint) as Map)['loadedCount'],
+      3,
+      reason: 'counted on the row of the server that was asked',
+    );
   });
 
   test('a user open over a limit holds the playlist too', () async {
@@ -1431,11 +1496,20 @@ void main() {
     await f.drain();
   }
 
+  void require(_Fixture f, bool? renewal) {
+    f.renewal = renewal;
+    f.container.invalidate(cacheSystemUpgradeRequiredProvider);
+  }
+
+  Future<void> settle() =>
+      Future<void>.delayed(const Duration(milliseconds: 1500));
+
   Future<_Fixture> startedApp(
     int count, {
     _Player? player,
     bool dead = false,
     bool offline = false,
+    bool renewal = false,
   }) async {
     final binding = TestWidgetsFlutterBinding.ensureInitialized();
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -1449,6 +1523,7 @@ void main() {
       f.serverOffline = true;
       f.container.invalidate(serverReachabilityControllerProvider);
     }
+    if (renewal) require(f, true);
     f.container.listen(librarySyncControllerProvider, (_, _) {});
     await Future<void>.delayed(const Duration(milliseconds: 500));
     await f.drain();
@@ -1830,5 +1905,160 @@ void main() {
     await engine.playlistLoads;
     expect(f.loaded, isNot(contains('p0')));
     expect((await f.work('p0'))!.notBefore, failed.notBefore);
+  });
+
+  for (final way in [
+    'playback stops',
+    'the app returns',
+    'the server is back',
+  ]) {
+    test('a cache renewal due: nothing loads when $way', () async {
+      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      final back = way == 'the server is back';
+      final player = _Player()..emit(playing: true);
+      // For the server to come back, one pass has to meet it dead first.
+      final f = await startedApp(2, player: back ? null : player, dead: back);
+      require(f, true);
+      f.dead = false;
+      f.loaded.clear();
+      switch (way) {
+        case 'playback stops':
+          player.emit(playing: false);
+        case 'the app returns':
+          binding
+            ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+            ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+          player.emit(playing: false);
+          binding
+            ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+            ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        default:
+          (f.container.read(serverReachabilityControllerProvider.notifier)
+                as _Reachability)
+            ..to(ServerReachabilityStatus.offline)
+            ..to(ServerReachabilityStatus.online);
+      }
+      await settle();
+      await f.drain();
+      expect(f.loaded, isEmpty);
+    });
+  }
+
+  test('a playlist resume keeps the pass a cache renewal held', () async {
+    final player = _Player()..emit(playing: true);
+    final f = await startedApp(2, player: player, renewal: true);
+    require(f, false);
+    // Not yet resumed by the renewal, another trigger asks.
+    player.emit(playing: false);
+    await until(() => f.loaded.length == 2);
+    await f.drain();
+    f.requests.clear();
+    f.controller.resumeAfterCacheRenewal();
+    await until(() => f.requests.isNotEmpty);
+    expect(f.requests, isNotEmpty, reason: 'the held startup pass runs');
+    await settle();
+    await f.drain();
+  });
+
+  for (final account in ['signed out', 'changed']) {
+    test('the account $account as the renewal is decided: no load', () async {
+      final player = _Player()..emit(playing: true);
+      final f = await startedApp(2, player: player);
+      require(f, null);
+      player.emit(playing: false);
+      await settle();
+      expect(f.loaded, isEmpty);
+      Future<void>? signedOut;
+      if (account == 'changed') {
+        // Offline, so the new session's own startup pass asks nothing.
+        (f.container.read(
+          serverReachabilityControllerProvider.notifier,
+        ) as _Reachability).to(ServerReachabilityStatus.offline);
+        // The rows stay, so only the change of session stops the resume.
+        await f.db
+            .update(f.db.serverConfigTable)
+            .write(const ServerConfigTableCompanion(username: Value('other')));
+        f.container.invalidate(serverConfigStateProvider);
+        await until(
+          () =>
+              f.container.read(serverConfigStateProvider).value?.username ==
+              'other',
+        );
+      } else {
+        signedOut = f.controller.cancelAndWait();
+      }
+      require(f, false);
+      f.decision.complete(false);
+      await signedOut;
+      await settle();
+      await f.drain();
+      expect(f.loaded, isEmpty);
+    });
+  }
+
+  test('first setup pending: a trigger loads nothing', () async {
+    final player = _Player()..emit(playing: true);
+    final f = await startedApp(2, player: player);
+    await f.db
+        .update(f.db.serverConfigTable)
+        .write(const ServerConfigTableCompanion(lastSynced: Value(null)));
+    await f.db.delete(f.db.librarySyncStateTable).go();
+    f.container.invalidate(serverConfigStateProvider);
+    await until(
+      () =>
+          f.container.read(serverConfigStateProvider).value?.lastSynced == null,
+    );
+    await settle();
+    f.loaded.clear();
+    player.emit(playing: false);
+    await settle();
+    await f.drain();
+    expect(f.loaded, isEmpty);
+  });
+
+  test('damaged: a trigger does not look for queued playlists', () async {
+    final player = _Player()..emit(playing: true);
+    final f = await startedApp(2, player: player);
+    final db = f.db as _Database;
+    db.flag.value = DamagedDatabaseFake.testDamage();
+    final looks = db.librarySyncDao.looks;
+    player.emit(playing: false);
+    await settle();
+    expect(db.librarySyncDao.looks, looks);
+  });
+
+  test('damage during a load: the pass does not look again', () async {
+    final f = await _open();
+    await f.queue(3);
+    final db = f.db as _Database;
+    var looks = 0;
+    f.onLoad = (_) {
+      db.flag.value = DamagedDatabaseFake.testDamage();
+      looks = db.librarySyncDao.looks;
+    };
+    final engine = f.engine();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(1));
+    expect(db.librarySyncDao.looks, looks);
+  });
+
+  test('damaged: a returned server releases no held playlist', () async {
+    final (f, engine) = await unanswered();
+    final held = (await f.work('p0'))!;
+    (f.db as _Database).flag.value = DamagedDatabaseFake.testDamage();
+    expect(await engine.releaseUnanswered(), isFalse);
+    final after = (await f.work('p0'))!;
+    expect((after.status, after.notBefore), ('failed', held.notBefore));
+  });
+
+  test('an answer between two silences starts the count again', () async {
+    final f = await _open();
+    await f.queue(5);
+    f.mute.addAll({'p0', 'p1', 'p3', 'p4'});
+    final engine = f.engine();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(5));
   });
 }

@@ -1687,6 +1687,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     bool serverBack = false,
   }) async {
     if (!ref.mounted || _standDownForDamage()) return;
+    final generation = _sessionGeneration;
     // A server known to be offline is not asked, as by the startup pass.
     if (ref.read(serverReachabilityControllerProvider).status ==
         ServerReachabilityStatus.offline) {
@@ -1709,7 +1710,13 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         return;
       }
       if (!ref.mounted || await _setupPending()) return;
-      if (!ref.mounted || _startupSyncSuppressed) return;
+      // Nothing loads into a library a cache renewal is about to erase.
+      if (await _holdForCacheRenewal() ||
+          !ref.mounted ||
+          _startupSyncSuppressed ||
+          generation != _sessionGeneration) {
+        return;
+      }
       final engine = ref.read(librarySyncEngineProvider);
       if (engine is AdaptiveLibrarySyncCoordinator) {
         await engine.resumePlaylistLoads(meteredAllowed: meteredAllowed);
@@ -1766,8 +1773,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       }
       if (!ref.mounted) return true;
     }
-    return _heldForCacheRenewal =
-        ref.read(cacheSystemUpgradeRequiredProvider) == true;
+    final held = ref.read(cacheSystemUpgradeRequiredProvider) == true;
+    // Only resumeAfterCacheRenewal clears it: a later caller must not.
+    if (held) _heldForCacheRenewal = true;
+    return held;
   }
 
   /// Runs the automatic pass that stood down for a cache renewal, now done.

@@ -10555,9 +10555,11 @@ collaborators does not read locale settings or open the database for localizatio
     changes, all without a catalog request and also with automatic sync off.
     Playback stopping does the same. An engine replaced while it still refreshes
     the list hands what it queued to the new one. None of these asks a server
-    that is known to be offline. A cancelled open of a playlist is queued again
-    by the next header refresh, and a library reset from the app cancels these
-    loads and waits for them before it erases.
+    that is known to be offline. While a cache renewal is required or still being
+    decided they wait too, so nothing loads into a library about to be erased. A
+    cancelled open of a playlist is queued again by the next header refresh, and
+    a library reset from the app cancels these loads and waits for them before it
+    erases.
     Three loads in a row without an answer from the server end the pass, and
     the triggers above ask nothing until the first of their backoffs has run; a
     sync or a playlist pull still starts its own pass. The playlists that got
