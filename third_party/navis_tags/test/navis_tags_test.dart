@@ -740,6 +740,9 @@ void main() {
       ('text.mp3', 'tooLarge'),
       ('text8.mp3', 'tooLarge'),
       ('atoms.m4a', 'tooLarge'),
+      // Healthy, but once quadratic to clean up.
+      ('newlines.mp3', null),
+      ('newline-values.mp3', null),
     ]) {
       test(name, () async {
         final path = '${temp.path}/$name';

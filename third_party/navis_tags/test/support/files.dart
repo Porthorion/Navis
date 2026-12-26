@@ -261,6 +261,23 @@ final Map<String, void Function(String path)> hostile = {
       ]),
     ),
   ),
+  // Long runs of line breaks that do not end the value.
+  'newlines.mp3': (path) => File(path).writeAsBytesSync(
+    _mp3(frame('TIT2', [3, 97, ...List.filled(1000000, 10), 97])),
+  ),
+  'newline-values.mp3': (path) => File(path).writeAsBytesSync(
+    _mp3(
+      frame('TIT2', [
+        3,
+        for (var i = 0; i < 5; i++) ...[
+          97,
+          ...List.filled(200000, 10),
+          97,
+          0,
+        ],
+      ]),
+    ),
+  ),
   // Each genre is compared with all before it.
   'genres.wma': (path) => File(path).writeAsBytesSync(_wma(60000, 8)),
   'long-genres.wma': (path) => File(path).writeAsBytesSync(_wma(60000, 170)),

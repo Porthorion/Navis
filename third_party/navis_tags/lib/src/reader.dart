@@ -103,7 +103,22 @@ final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]');
 
 // Outside lyrics these part words, so they become a space, not nothing.
 final _breaks = RegExp(r'\r\n|[\t\n\r]');
-final _outerBreaks = RegExp(r'^[\t\n\r]+|[\t\n\r]+$');
+
+bool _isBreak(int unit) => unit == 0x09 || unit == 0x0a || unit == 0x0d;
+
+// By index: a RegExp anchored at the end is quadratic on a long run of breaks
+// that is not there.
+String _partWords(String value) {
+  var start = 0;
+  var end = value.length;
+  while (start < end && _isBreak(value.codeUnitAt(start))) {
+    start++;
+  }
+  while (end > start && _isBreak(value.codeUnitAt(end - 1))) {
+    end--;
+  }
+  return value.substring(start, end).replaceAll(_breaks, ' ');
+}
 
 // The same, but lyrics keep their tabs and line breaks.
 final _lyricControls = RegExp(
@@ -142,9 +157,7 @@ TagResult _decode(String path, Uint8List records) {
             : TagFailure(path, error);
       case 'P':
         var string = utf8.decode(value, allowMalformed: true);
-        if (!lyrics) {
-          string = string.replaceAll(_outerBreaks, '').replaceAll(_breaks, ' ');
-        }
+        if (!lyrics) string = _partWords(string);
         string = string.replaceAll(lyrics ? _lyricControls : _controls, '');
         if (string.isNotEmpty) (properties[key] ??= []).add(string);
       case 'N':
