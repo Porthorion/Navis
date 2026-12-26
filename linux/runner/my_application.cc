@@ -1,5 +1,7 @@
 #include "my_application.h"
+#include <stdio.h>
 #include <sys/statvfs.h>
+#include <unistd.h>
 
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
@@ -56,11 +58,20 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// The app has saved its state before it lets the window close
+// (DesktopWindowController._persistThenClose). Tearing the engine down while
+// libmpv still runs crashes: its threads call back into a stopped Dart VM.
+static void window_destroy_cb(GtkWidget* window, gpointer user_data) {
+  fflush(nullptr);
+  _exit(0);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  g_signal_connect(window, "destroy", G_CALLBACK(window_destroy_cb), nullptr);
 
   // Register the bundled icon directory in the GTK icon theme search path.
   // This lets gtk_window_set_icon_name() resolve "navis" from the bundle's

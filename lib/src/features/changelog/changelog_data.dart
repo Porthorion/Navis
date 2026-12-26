@@ -217,6 +217,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
       ChangelogEntry(
+        'Closing the window no longer sometimes ends in a crash.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
