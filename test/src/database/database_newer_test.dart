@@ -7,6 +7,8 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import '../../helpers/corrupt_database_fixture.dart';
+
 /// The downgrade guard: a library a newer Navis used is refused, unchanged.
 void main() {
   const newer = NavisDatabase.currentSchemaVersion + 1;
@@ -205,6 +207,64 @@ void main() {
     );
     expect(database.newerFile.value, isFalse);
     expect(checked, isNotEmpty);
+  });
+
+  // Damage can hit the version itself; the repair page must still come.
+  const garbageVersion = 0x5A010203;
+  DatabaseDamage marker([int? setAside]) => DatabaseDamage(
+    code: 11,
+    stage: 'query',
+    at: DateTime.utc(2026),
+    setAside: setAside,
+  );
+  Future<File> damagedLibrary() async {
+    final file = await library(version: NavisDatabase.currentSchemaVersion);
+    garbagePage(file, 'songs');
+    return file;
+  }
+
+  for (final (name, mark) in <(String, DatabaseDamage?)>[
+    ('without a marker', null),
+    ('after a restart', marker()),
+    ('with a repair begun', marker(1)),
+  ]) {
+    test('a damaged library with a garbage version is repaired, '
+        '$name', () async {
+      final file = await damagedLibrary();
+      // Written as bytes: SQLite refuses to write to some damaged files.
+      final raw = file.openSync(mode: FileMode.append)
+        ..setPositionSync(60)
+        ..writeFromSync([0x5A, 1, 2, 3]);
+      raw.closeSync();
+      expect(readSchemaVersion(file), garbageVersion);
+      if (mark != null) await writeDamageMarker(file, mark);
+      final database = NavisDatabase.atPath(file.path);
+      addTearDown(database.close);
+
+      Future<void> read() =>
+          database.customSelect('SELECT count(title) FROM songs').get();
+      await expectLater(read(), throwsA(anything));
+      await database.confirmDamage();
+      expect(database.newerFile.value, isFalse);
+      expect(database.damage.value, isNotNull);
+
+      await database.repairDamagedFile();
+      await read();
+      expect(versionOf(file.path), NavisDatabase.currentSchemaVersion);
+    });
+  }
+
+  test('the version of a blocked library is not read again', () async {
+    final file = await damagedLibrary();
+    await writeDamageMarker(file, marker());
+    final database = NavisDatabase.atPath(file.path);
+    addTearDown(database.close);
+    final blocked = throwsA(isA<DatabaseDamagedException>());
+    await expectLater(database.customSelect('SELECT 1').get(), blocked);
+
+    setVersion(file.path, newer); // Seen only by a query that opens the file.
+    await expectLater(database.customSelect('SELECT 1').get(), blocked);
+    expect(database.newerFile.value, isFalse);
   });
 
   test('the background gate does not change a newer library', () async {

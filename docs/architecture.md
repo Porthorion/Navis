@@ -3704,10 +3704,12 @@ untouched. No schema changes are involved.
 
 ## Newer database (downgrade guard)
 
-A library whose `user_version` is above `NavisDatabase.currentSchemaVersion` is
-refused and left unchanged, because Drift would run `onUpgrade` for it and write
+A library whose `user_version` is above `NavisDatabase.currentSchemaVersion`
+(`isNewerSchema`; 100000 and up is damage, not a version) is refused and left
+unchanged, because Drift would run `onUpgrade` for it and write
 the version down. Until its first successful open, `_ReopeningExecutor` reads the
-version before the damage marker and before Drift (`readSchemaVersion`, shared
+version before the damage marker and before Drift, but not while proven damage
+already blocks it: a repair may be renaming the file (`readSchemaVersion`, shared
 with `schemaUpgradePending`; a present `-wal` is not checkpointed, only its
 `-shm` index is rebuilt). A newer file throws `DatabaseNewerException`, which is
 neither a SQLite error nor a `StateError`: no lock retry, damage check, repair or

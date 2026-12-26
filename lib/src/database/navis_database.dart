@@ -296,6 +296,11 @@ class NavisDatabase extends _$NavisDatabase {
 
   static const currentSchemaVersion = 122;
 
+  /// Whether a file at [version] was used by a newer Navis. A number no Navis
+  /// will reach is damage, which the repair page handles.
+  static bool isNewerSchema(int? version) =>
+      version != null && version > currentSchemaVersion && version < 100000;
+
   @override
   int get schemaVersion => currentSchemaVersion;
 
@@ -305,7 +310,7 @@ class NavisDatabase extends _$NavisDatabase {
     onUpgrade: (m, from, to) async {
       // Drift also calls this for a newer file and would then write the
       // version down. Reached only when the read before the open failed.
-      if (from > to) throw const DatabaseNewerException();
+      if (isNewerSchema(from)) throw const DatabaseNewerException();
       if (from < 43) {
         await _resetPreReleaseDatabase(m);
         return;
@@ -2565,11 +2570,12 @@ class _ReopeningExecutor extends QueryExecutor {
     if (newer.value) throw const DatabaseNewerException();
     final file = await _resolve();
     // Before the marker check and Drift, which both open the file to write.
-    if (!_repairing && !_opened) {
+    // Never while damage blocks: a query would open the file a repair renames.
+    if (!_repairing && !_opened && damage.value == null) {
       final version = await _readVersionInIsolate(file.path);
       // Closed while reading: a closed executor must not open.
       if (_closed) throw StateError('database closed');
-      if (version != null && version > NavisDatabase.currentSchemaVersion) {
+      if (NavisDatabase.isNewerSchema(version)) {
         newer.value = true;
         throw const DatabaseNewerException();
       }

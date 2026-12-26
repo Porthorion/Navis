@@ -75,8 +75,8 @@ Future<File> resolveDatabaseFile({
     await support.create(recursive: true);
     if (!await _exists(legacy)) return target;
     // A newer Navis's library is refused where it lies, never moved.
-    final version = readSchemaVersion(legacy, mainFileOnly: true) ?? 0;
-    if (version > NavisDatabase.currentSchemaVersion) return legacy;
+    final version = readSchemaVersion(legacy, mainFileOnly: true);
+    if (NavisDatabase.isNewerSchema(version)) return legacy;
     for (final suffix in _suffixes) {
       final source = File('${legacy.path}$suffix');
       final destination = File('${target.path}$suffix');
