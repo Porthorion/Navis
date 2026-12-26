@@ -575,5 +575,7 @@ interrupted" until restart. The clear marks the failed load request as
 interrupted while the switch to the idle player is still tearing down the
 failed one; that switch now ends silently and still subscribes to the idle
 player's events. One other, older way to a failed `_platform` remains: a second
-`setAudioSources` while the native player is still being created. The handler
-could not be made to reach it in our tests.
+`setAudioSources` while the native player is still being created. It needs two
+commands within about a tenth of a second: Clear Queue while the crossfade
+player is being created, or Play while a new album is replacing the old one
+(#1619).
