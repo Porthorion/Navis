@@ -16,9 +16,11 @@ from unittest.mock import patch
 # Hermetic: never touch the real heavy-job locks or harness cache, whatever HOME is.
 _ISOLATED = tempfile.TemporaryDirectory(prefix='navis-selfcheck-')
 os.environ['NAVIS_HARNESS_CACHE'] = str(Path(_ISOLATED.name) / 'cache')
+os.environ.pop('HEAVY_JOB', None)  # set per test; inherited, it would let an in-process main() exec its command
 import heavy_lock as locks
 locks.HEAVY_LOCK = Path(_ISOLATED.name) / 'heavy.lock'
 locks.LEGACY_LOCK = Path(_ISOLATED.name) / 'legacy' / 'lock'
+locks.WORKTREE_LOCK = Path(_ISOLATED.name) / 'worktree.lock'
 import playback_harness as h
 
 
@@ -34,6 +36,9 @@ class Ownership(unittest.TestCase):
         self.legacy_patch = patch.object(locks, 'LEGACY_LOCK', self.cache / 'lock')
         self.legacy_patch.start()
         self.addCleanup(self.legacy_patch.stop)
+        worktree = patch.object(locks, 'WORKTREE_LOCK', self.root / 'worktree.lock')
+        worktree.start()
+        self.addCleanup(worktree.stop)
 
     def child(self, descriptors=()):
         code = (f'import sys; sys.path.insert(0, {str(Path(__file__).parent)!r}); '
@@ -43,6 +48,57 @@ class Ownership(unittest.TestCase):
                 f'c=h.heavy_lock("child", Path({str(self.cache)!r})); c.__enter__()')
         return subprocess.run([sys.executable, '-c', code], pass_fds=descriptors,
                               capture_output=True, text=True, timeout=5)
+
+    def cli(self, *arguments):
+        """Argv of heavy_lock.py's main() in a new process, on this test's lock files."""
+        code = (f'import sys; sys.path.insert(0, {str(Path(__file__).parent)!r}); '
+                f'import heavy_lock as h; from pathlib import Path; '
+                f'h.HEAVY_LOCK=Path({str(locks.HEAVY_LOCK)!r}); '
+                f'h.LEGACY_LOCK=Path({str(locks.LEGACY_LOCK)!r}); '
+                f'h.WORKTREE_LOCK=Path({str(locks.WORKTREE_LOCK)!r}); '
+                f'sys.exit(h.main(sys.argv[1:]))')
+        return [sys.executable, '-c', code, *arguments]
+
+    def run_cli(self, *arguments, job=None):
+        env = dict(os.environ) if job is None else {**os.environ, 'HEAVY_JOB': job}
+        return subprocess.run(self.cli(*arguments), env=env, capture_output=True, text=True, timeout=10)
+
+    def test_machine_wide_locks_are_skipped_only_under_heavy(self):
+        for path in (locks.HEAVY_LOCK, locks.LEGACY_LOCK):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with self.subTest(path=path.name), path.open('a') as other:
+                fcntl.flock(other, fcntl.LOCK_EX)
+                inside = self.run_cli('true', job='test')
+                self.assertEqual(inside.returncode, 0, inside.stderr)
+                for job in (None, ''):
+                    outside = self.run_cli('true', job=job)
+                    self.assertNotEqual(outside.returncode, 0, job)
+                    self.assertIn(str(path), outside.stderr)
+
+    def test_a_second_run_in_the_same_worktree_is_refused(self):
+        locks.WORKTREE_LOCK.parent.mkdir(parents=True, exist_ok=True)
+        with locks.WORKTREE_LOCK.open('a') as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            for job in ('test', None):
+                done = self.run_cli('true', job=job)
+                self.assertNotEqual(done.returncode, 0, job)
+                self.assertIn('already running in this worktree', done.stderr)
+                self.assertIn(f'lslocks | grep {locks.WORKTREE_LOCK}', done.stderr)
+
+    def test_verify_checks_what_the_outer_call_took(self):
+        for job in ('test', None):
+            with self.subTest(job=job):
+                inside = self.run_cli(*self.cli('--verify'), job=job)
+                self.assertEqual(inside.returncode, 0, inside.stderr)
+                outside = self.run_cli('--verify', job=job)
+                self.assertNotEqual(outside.returncode, 0)
+                self.assertIn('no verified inherited', outside.stderr)
+
+    def test_direct_callers_keep_the_machine_wide_locks_under_heavy(self):
+        with patch.dict(os.environ, {'HEAVY_JOB': 'test'}), locks.heavy_lock('harness', self.cache):
+            busy = self.child()
+            self.assertNotEqual(busy.returncode, 0)
+            self.assertIn(str(locks.HEAVY_LOCK), busy.stderr)
 
     def test_contention_and_verified_nesting(self):
         with locks.heavy_lock('evidence/run-1', self.cache) as descriptors:
