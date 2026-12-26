@@ -5686,7 +5686,12 @@ duplicated songs remain distinct native sources. Queue edits, replacements and
 explicit navigation invalidate the capture, including delayed discontinuities
 whose previous backend event predates the edit. A cut during queue tail release,
 trim or fill retains the source occurrence and departure position while that
-lane finishes. That allowance applies to background queue work only: while a
+lane finishes. An edit publishes the new list before the player's new row, so
+until then the old row still means the song that plays: just_audio reports no
+advance for it, the capture keeps its occurrence, and the desktop adapter sends
+no event during the edit and one at its end, with mpv's own row. Otherwise
+rows filled in front of the playing song read as advances and the retry reopens
+another song. That allowance applies to background queue work only: while a
 navigation is in flight (`_navigationInFlightRevision`) the busy lane and
 load flag belong to it, so the departed song's end or index event is never a
 premature cut and is not reopened. The flag covers every

@@ -190,3 +190,11 @@ String? _readString(NativePlayer native, String property) {
   native.mpv.mpv_free(value.cast());
   return result;
 }
+
+/// mpv's playlist row of the file it plays, or null between files.
+int? nativePlayingRow(Player player) {
+  final native = player.platform;
+  if (native is! NativePlayer) return null;
+  final row = int.tryParse(_readString(native, 'playlist-playing-pos') ?? '');
+  return row == null || row < 0 ? null : row;
+}

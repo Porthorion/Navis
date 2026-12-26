@@ -44,9 +44,13 @@ void main() {
   late StreamController<Playlist> playlists;
   late PlayerState state;
   Duration? nativeAt;
+  int? nativeRow;
+  var idle = false;
 
   setUp(() async {
     nativeAt = null;
+    nativeRow = null;
+    idle = false;
     player = _Player();
     final streams = _Streams();
     duration = StreamController<Duration>.broadcast();
@@ -100,6 +104,7 @@ void main() {
       player: player,
       icyPropertySource: properties,
       positionReader: (_) => nativeAt,
+      playingRowReader: (_) => idle ? null : nativeRow,
     );
     await adapter.load(
       LoadRequest(
@@ -282,6 +287,209 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(events.last.updatePosition, at);
       expect(events.last.bufferedPosition, buffered);
+    });
+
+    // media_kit's `add` and `move`: the list changes at once, the row only
+    // with a later property event of mpv (here: one step behind).
+    void fakeInsert() {
+      when(() => player.add(any())).thenAnswer((invocation) async {
+        final media = invocation.positionalArguments.single as Media;
+        await emit(
+          Playlist([
+            ...state.playlist.medias,
+            media,
+          ], index: state.playlist.index),
+        );
+      });
+      when(() => player.move(any(), any())).thenAnswer((invocation) async {
+        final [from as int, to as int] = invocation.positionalArguments;
+        final medias = [...state.playlist.medias];
+        medias.insert(to > from ? to - 1 : to, medias.removeAt(from));
+        await emit(Playlist(medias, index: nativeRow!));
+        nativeRow = nativeRow! + 1;
+        if (!idle) position.add(at);
+        await Future<void>.delayed(Duration.zero);
+      });
+    }
+
+    Future<void> insertInFront(int rows) => adapter.concatenatingInsertAll(
+      ConcatenatingInsertAllRequest(
+        id: 'queue',
+        index: 0,
+        children: [
+          for (var i = 0; i < rows; i++)
+            ProgressiveAudioSourceMessage(
+              id: '$i',
+              uri: 'https://stream.example.invalid/$i',
+              headers: null,
+            ),
+        ],
+        shuffleOrder: [],
+      ),
+    );
+
+    test(
+      'rows inserted in front send one event, with the row of mpv',
+      () async {
+        registerFallbackValue(Media('https://stream.example.invalid/x'));
+        await playTo90();
+        nativeAt = at;
+        nativeRow = 0;
+        fakeInsert();
+        await insertInFront(3);
+        await Future<void>.delayed(Duration.zero);
+        expect(state.playlist.index, 2, reason: 'media_kit is one row short');
+        expect([for (final event in events) event.currentIndex], [3]);
+        expect(events.single.updatePosition, at);
+      },
+    );
+
+    test('a song that ends during an insert is not the next one yet', () async {
+      registerFallbackValue(Media('https://stream.example.invalid/x'));
+      await playTo90();
+      nativeRow = 0;
+      fakeInsert();
+      final add = insertInFront(3);
+      nativeRow = 1; // mpv goes on to the next song
+      position.add(Duration.zero);
+      await add;
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        [
+          for (final event in events)
+            (event.currentIndex, event.updatePosition),
+        ],
+        [(4, Duration.zero)],
+      );
+    });
+
+    test('the last song ending during an insert ends the queue', () async {
+      registerFallbackValue(Media('https://stream.example.invalid/x'));
+      await emit(
+        Playlist([Media('https://stream.example.invalid/only')], index: 0),
+      );
+      await playTo90();
+      nativeRow = 0;
+      fakeInsert();
+      final add = insertInFront(3);
+      await Future<void>.delayed(Duration.zero);
+      idle = true; // mpv names no row
+      state = state.copyWith(completed: true);
+      completed.add(true);
+      await add;
+      await Future<void>.delayed(Duration.zero);
+      expect(state.playlist.index, 2);
+      expect(events.last.currentIndex, 3);
+      expect(events.last.updatePosition, at);
+      expect(events.last.processingState, ProcessingStateMessage.completed);
+    });
+
+    test('a song ending while a row above goes is not the last one', () async {
+      await emit(
+        Playlist([
+          for (final id in ['a', 'b', 'c', 'd'])
+            Media('https://stream.example.invalid/$id'),
+        ], index: 2),
+      );
+      await playTo90();
+      fakeRemove();
+      final removed = adapter.concatenatingRemoveRange(
+        ConcatenatingRemoveRangeRequest(
+          id: 'queue',
+          startIndex: 0,
+          endIndex: 1,
+          shuffleOrder: [],
+        ),
+      );
+      completed.add(true); // media_kit sends it at each end of a song
+      nativeRow = 2; // mpv goes on to the last one
+      await removed;
+      await Future<void>.delayed(Duration.zero);
+      expect(events.last.currentIndex, 2);
+      expect(
+        events.last.processingState,
+        isNot(ProcessingStateMessage.completed),
+      );
+    });
+
+    test('a moved row sends one event, with the row of mpv', () async {
+      await playTo90();
+      nativeAt = at;
+      nativeRow = 0;
+      fakeInsert();
+      await adapter.concatenatingMove(
+        ConcatenatingMoveRequest(
+          id: 'queue',
+          currentIndex: 1,
+          newIndex: 0,
+          shuffleOrder: [],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect([for (final event in events) event.currentIndex], [1]);
+      expect(events.single.updatePosition, at);
+    });
+
+    test('the last song ending while rows above go ends the queue', () async {
+      await emit(
+        Playlist([
+          for (final id in ['a', 'b', 'c', 'd'])
+            Media('https://stream.example.invalid/$id'),
+        ], index: 3),
+      );
+      await playTo90();
+      fakeRemove();
+      final removed = adapter.concatenatingRemoveRange(
+        ConcatenatingRemoveRangeRequest(
+          id: 'queue',
+          startIndex: 0,
+          endIndex: 3,
+          shuffleOrder: [],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      state = state.copyWith(completed: true);
+      completed.add(true);
+      await removed;
+      await Future<void>.delayed(Duration.zero);
+      expect(events.last.currentIndex, 0);
+      expect(events.last.processingState, ProcessingStateMessage.completed);
+    });
+
+    for (final (name, from, to, row) in [
+      ('from below to above', 3, 0, 2),
+      ('from above to below', 0, 3, 0),
+      ('of the playing row', 1, 3, 3),
+      ('elsewhere', 2, 3, 1),
+    ]) {
+      test('a move $name keeps the entry mpv names no row for', () async {
+        await emit(
+          Playlist([
+            for (final id in ['a', 'b', 'c', 'd'])
+              Media('https://stream.example.invalid/$id'),
+          ], index: 1),
+        );
+        await playTo90();
+        idle = true;
+        when(() => player.move(any(), any())).thenAnswer((_) async {});
+        await adapter.concatenatingMove(
+          ConcatenatingMoveRequest(
+            id: 'queue',
+            currentIndex: from,
+            newIndex: to,
+            shuffleOrder: [],
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(events.last.currentIndex, row);
+        expect(events.last.updatePosition, at);
+      });
+    }
+
+    test('a row past the shortened list is no error', () async {
+      await playTo90();
+      await emit(Playlist([state.playlist.medias.first], index: 1));
+      expect(events, isNotEmpty);
     });
 
     test('the same index changes nothing', () async {

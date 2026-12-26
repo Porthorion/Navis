@@ -72,3 +72,16 @@ index while mpv still holds the removed file).
 Removing a range that holds the playing row resets both before the range's
 event: media_kit keeps the row index, or moves it while mpv still answers for
 the removed file.
+
+Playlist edits (insert, remove range, move) run in `_editPlaylist`: no playback
+event while the edit runs, one at its end. just_audio already holds the edited
+list, so the rows mpv passes through name other songs there and read as
+automatic advances. The row of that last event is mpv's own
+`playlist-playing-pos` (`nativePlayingRow`, injectable as `playingRowReader`):
+media_kit's is one short after an insert in front, until a later property event.
+A song that ends during the edit is reported with it, row and position together.
+mpv names no row once its last song has ended; the playing entry then keeps its
+own row, moved by the edit, and the queue is reported completed. Before, the end
+was lost and media_kit's row named another song.
+`_currentMedia` is null while media_kit's row lies past a list it has already
+shortened (a `RangeError` in the playlist listener before).

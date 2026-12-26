@@ -31,3 +31,5 @@ bool nativeCommandSync(Player player, String line) => false;
 String? nativeAudioFilters(Player player) => null;
 
 Duration? nativePosition(Player player) => null;
+
+int? nativePlayingRow(Player player) => null;

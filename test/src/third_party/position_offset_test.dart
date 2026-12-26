@@ -5,15 +5,17 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart'
     as platform;
 
+import 'fake_just_audio_platform.dart';
+
 const _offset = Duration(seconds: 120);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late _OffsetPlatform native;
+  late FakeJustAudioPlatform native;
 
   setUp(() {
-    native = _OffsetPlatform();
+    native = FakeJustAudioPlatform();
     final previous = platform.JustAudioPlatform.instance;
     platform.JustAudioPlatform.instance = native;
     addTearDown(() => platform.JustAudioPlatform.instance = previous);
@@ -33,6 +35,11 @@ void main() {
 
   UriAudioSource plainSource() =>
       AudioSource.uri(Uri.parse('https://music.example.invalid/rest/b.view'));
+
+  UriAudioSource song(int i) => AudioSource.uri(
+    Uri.parse('https://music.example.invalid/rest/$i.view'),
+    tag: 'song-$i',
+  );
 
   test('live radio can retain the default Android retry policy', () async {
     final player = newPlayer();
@@ -411,6 +418,83 @@ void main() {
     },
   );
 
+  // Android (ExoPlayer's timeline listener) and iOS (broadcastPlaybackEvent)
+  // send the event of an edit before its method result, on the same thread;
+  // the desktop adapter does the same. Anything sent earlier, and every local
+  // play(), pause() and setSpeed(), still carries the old index.
+  group('a playlist edit around the playing song', () {
+    late AudioPlayer player;
+    late List<String> advances;
+    String? tagAt(int? index) =>
+        player.sequence.elementAtOrNull(index ?? -1)?.tag as String?;
+
+    /// Plays row [playing] of [rows] songs named by their first row.
+    Future<void> start(int rows, int playing) async {
+      player = newPlayer();
+      await player.setAudioSources([
+        for (var i = 0; i < rows; i++) song(i),
+      ], initialIndex: playing);
+      unawaited(player.play());
+      native.player.emit(position: const Duration(seconds: 1), index: playing);
+      await pumpEventQueue();
+      advances = [];
+      final subscription = player.positionDiscontinuityStream.listen(
+        (d) => advances.add('${tagAt(d.event.currentIndex)}'),
+      );
+      addTearDown(subscription.cancel);
+    }
+
+    final edits = <(String, Future<void> Function(AudioPlayer), int)>[
+      ('insert', (p) => p.insertAudioSources(0, [song(7), song(8)]), 4),
+      ('remove', (p) => p.removeAudioSourceAt(0), 1),
+      ('remove a range', (p) => p.removeAudioSourceRange(0, 2), 0),
+      ('move', (p) => p.moveAudioSource(0, 3), 1),
+      ('move the playing row', (p) => p.moveAudioSource(2, 0), 0),
+    ];
+    for (final (name, edit, row) in edits) {
+      test('$name: no advance, whatever repeats the old row', () async {
+        await start(4, 2);
+        native.player.onEdit = (_) async {
+          // Not applied yet: the platform reports the old row, and so do the
+          // local events of a user who pauses, plays or changes the speed.
+          native.player.emit(position: const Duration(seconds: 2));
+          await pumpEventQueue();
+          await player.pause();
+          unawaited(player.play());
+          await player.setSpeed(1.5);
+          await pumpEventQueue();
+          native.player.emit(position: const Duration(seconds: 3), index: row);
+        };
+        await edit(player);
+        native.player.emit(position: const Duration(seconds: 4));
+        await pumpEventQueue();
+        expect(tagAt(player.currentIndex), 'song-2');
+        expect(advances, isEmpty);
+      });
+
+      test('$name: a real advance during it is still one advance', () async {
+        await start(4, 2);
+        final next = name == 'move' ? 2 : row + 1;
+        native.player.onEdit = (_) async =>
+            native.player.emit(position: Duration.zero, index: next);
+        await edit(player);
+        final expected = tagAt(next);
+        native.player.emit(position: const Duration(milliseconds: 200));
+        await pumpEventQueue();
+        expect(advances, [expected]);
+      });
+    }
+
+    test('removing the playing row is an advance at once', () async {
+      await start(3, 1);
+      native.player.onEdit = (_) async => native.player.emit(index: 1);
+      await player.removeAudioSourceAt(1);
+      await pumpEventQueue();
+      expect(tagAt(player.currentIndex), 'song-2');
+      expect(advances, ['song-2']);
+    });
+  });
+
   group('stale native position stamp (I32d)', () {
     final stale = DateTime.now().subtract(const Duration(seconds: 5));
 
@@ -504,117 +588,4 @@ void main() {
     await player.seek(const Duration(seconds: 30));
     expect(native.player.seeks.single.position, const Duration(seconds: 30));
   });
-}
-
-class _OffsetPlatform extends platform.JustAudioPlatform {
-  late _OffsetPlayer player;
-  int initializations = 0;
-
-  @override
-  Future<platform.AudioPlayerPlatform> init(
-    platform.InitRequest request,
-  ) async {
-    initializations++;
-    return player = _OffsetPlayer(request.id);
-  }
-
-  @override
-  Future<platform.DisposeAllPlayersResponse> disposeAllPlayers(
-    platform.DisposeAllPlayersRequest request,
-  ) async => platform.DisposeAllPlayersResponse();
-
-  @override
-  Future<platform.DisposePlayerResponse> disposePlayer(
-    platform.DisposePlayerRequest request,
-  ) async => platform.DisposePlayerResponse();
-}
-
-class _OffsetPlayer extends platform.AudioPlayerPlatform {
-  new(super.id);
-
-  /// While set, `concatenatingInsertAll` waits for it: the window in which
-  /// the platform has not applied a playlist edit yet.
-  Completer<void>? insertGate;
-  final loads = <platform.LoadRequest>[];
-  final seeks = <platform.SeekRequest>[];
-  final _events = StreamController<platform.PlaybackEventMessage>.broadcast();
-  var _index = 0;
-
-  @override
-  Stream<platform.PlaybackEventMessage> get playbackEventMessageStream =>
-      _events.stream;
-
-  void emit({
-    Duration position = Duration.zero,
-    Duration buffered = Duration.zero,
-    Duration? duration,
-    int? index,
-    DateTime? at,
-    platform.ProcessingStateMessage state =
-        platform.ProcessingStateMessage.ready,
-  }) {
-    _index = index ?? _index;
-    _events.add(
-      platform.PlaybackEventMessage(
-        processingState: state,
-        updateTime: at ?? DateTime.now(),
-        updatePosition: position,
-        bufferedPosition: buffered,
-        duration: duration,
-        icyMetadata: null,
-        currentIndex: _index,
-        androidAudioSessionId: null,
-      ),
-    );
-  }
-
-  @override
-  Future<platform.LoadResponse> load(platform.LoadRequest request) async {
-    loads.add(request);
-    _index = request.initialIndex ?? 0;
-    emit(position: request.initialPosition ?? Duration.zero);
-    return platform.LoadResponse(duration: null);
-  }
-
-  @override
-  Future<platform.ConcatenatingInsertAllResponse> concatenatingInsertAll(
-    platform.ConcatenatingInsertAllRequest request,
-  ) async {
-    await insertGate?.future;
-    return platform.ConcatenatingInsertAllResponse();
-  }
-
-  @override
-  Future<platform.SeekResponse> seek(platform.SeekRequest request) async {
-    seeks.add(request);
-    return platform.SeekResponse();
-  }
-
-  @override
-  Future<platform.PlayResponse> play(platform.PlayRequest request) async =>
-      platform.PlayResponse();
-
-  @override
-  Future<platform.PauseResponse> pause(platform.PauseRequest request) async =>
-      platform.PauseResponse();
-
-  @override
-  Future<platform.SetVolumeResponse> setVolume(
-    platform.SetVolumeRequest request,
-  ) async => platform.SetVolumeResponse();
-
-  @override
-  Future<platform.SetSpeedResponse> setSpeed(
-    platform.SetSpeedRequest request,
-  ) async => platform.SetSpeedResponse();
-
-  @override
-  Future<platform.SetLoopModeResponse> setLoopMode(
-    platform.SetLoopModeRequest request,
-  ) async => platform.SetLoopModeResponse();
-
-  @override
-  Future<platform.SetShuffleModeResponse> setShuffleMode(
-    platform.SetShuffleModeRequest request,
-  ) async => platform.SetShuffleModeResponse();
 }
