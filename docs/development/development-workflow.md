@@ -157,8 +157,8 @@ Run bootstrap before checking a fresh checkout. It also resolves development
 dependencies in `third_party/navis_windows_smtc`,
 `third_party/just_audio_media_kit`, `third_party/navis_tags`, and the nested
 CargoKit build tool. The root dependency graph does not include these packages'
-dependencies. The gate analyzes `navis_tags` but does not run its tests (`dart
-test` in its directory). For an isolated package update, run `flutter pub get` in the corresponding Flutter
+dependencies. The gate and the CI `static` job also run `navis_tags`' tests
+(`dart test` in its directory). For an isolated package update, run `flutter pub get` in the corresponding Flutter
 package or `dart pub get` in CargoKit before checking it.
 
 For Rust changes, use the SMTC workspace manifest and its tracked `Cargo.lock`.

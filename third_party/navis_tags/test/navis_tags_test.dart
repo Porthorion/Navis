@@ -109,6 +109,7 @@ List<int> ogg(
   int pageSize = 4000,
   int sequence = 0,
   bool splitHeaders = false,
+  List<int>? id,
   List<int>? comment,
 }) {
   final file = fixture('full.ogg');
@@ -148,6 +149,9 @@ List<int> ogg(
           );
         }(),
     ]);
+  }
+  if (id != null) {
+    headers[0] = (flags: 2, lacing: [id.length], body: id);
   }
   final pages = [
     ...headers,
@@ -357,22 +361,30 @@ void main() {
         ],
       ];
       final flac = fixture('full.flac').sublist(0, 42); // fLaC and STREAMINFO
+      // The first packet of a Speex and of an Ogg FLAC stream.
+      final speex = [...ascii.encode('Speex   '), ...List.filled(72, 0)];
+      final oggFlac = [
+        0x7f, ...ascii.encode('FLAC'), 1, 0, 0, 1, ...flac, //
+      ];
       for (final (count, fails) in [(200000, true), (40000, false)]) {
         final block = fields(count);
+        final flacBlock = [0x84, ...be32(block.length).sublist(1), ...block];
+        List<int> stream(List<int> comment, [List<int>? id]) =>
+            ogg(List.filled(100, 0), id: id, comment: comment);
         for (final path in [
-          write('many.flac', [
-            ...flac,
-            0x84,
-            ...be32(block.length).sublist(1),
-            ...block,
-          ]),
+          write('many.flac', [...flac, ...flacBlock]),
           write(
             'many.ogg',
-            ogg(
-              List.filled(100, 0),
-              comment: [3, ...ascii.encode('vorbis'), ...block, 1],
-            ),
+            stream([3, ...ascii.encode('vorbis'), ...block, 1]),
           ),
+          write('many.opus', [
+            ...stream(
+              [...ascii.encode('OpusTags'), ...block],
+              [...ascii.encode('OpusHead'), 1, 1, 0, 0, ...u32(48000), 0, 0, 0],
+            ),
+          ]),
+          write('many.spx', stream(block, speex)),
+          write('many.oga', stream(flacBlock, oggFlac)),
         ]) {
           final result = readTags(path);
           if (fails) {

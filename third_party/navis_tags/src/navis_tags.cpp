@@ -31,6 +31,8 @@
 #include "flacproperties.h"
 #include "mp4properties.h"
 #include "oggfile.h"
+#include "oggflacfile.h"
+#include "speexfile.h"
 #include "shortenproperties.h"
 #include "tagunion.h"
 #include "tiostream.h"
@@ -248,14 +250,25 @@ TagLib::PropertyMap properties(const TagLib::File *file) {
   return all;
 }
 
-// Whether the Vorbis comment of a FLAC, Vorbis or Opus file has more fields
-// than TagLib reads.
+// Whether the Vorbis comment of a FLAC or Ogg file has more fields than TagLib
+// reads.
 bool tooManyComments(TagLib::File *file, Stream &stream) {
   TagLib::ByteVector block;
   uint64_t at = 0;  // of the vendor string length
   if (auto *ogg = dynamic_cast<TagLib::Ogg::File *>(file)) {
     block = ogg->packet(1);
-    at = block.startsWith("OpusTags") ? 8 : 7;
+    if (dynamic_cast<TagLib::Ogg::Speex::File *>(file)) {
+      at = 0;
+    } else if (dynamic_cast<TagLib::Ogg::FLAC::File *>(file)) {
+      if (block.isEmpty() || (block[0] & 0x7f) != 4) return false;
+      at = 4;
+    } else if (block.startsWith("\x03vorbis")) {
+      at = 7;
+    } else if (block.startsWith("OpusTags")) {
+      at = 8;
+    } else {
+      return false;
+    }
   } else if (dynamic_cast<TagLib::FLAC::File *>(file)) {
     auto offset = file->find("fLaC") + 4;
     for (int i = 0; i < 1024; ++i) {

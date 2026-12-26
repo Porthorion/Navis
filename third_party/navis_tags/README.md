@@ -52,8 +52,11 @@ read-only stream in place of TagLib's `FileStream`. There is no zlib, so compres
 - 7-minute 96 kHz WAV,
   AIFF, FLAC, WavPack and ALAC files (120 to 242 MB) and a 108 MB MP3 read
   normally, with and without the fingerprint.
-- TagLib is not proven safe. Under UBSan it passes null to `memcpy` in
-  `tbytevector.cpp` on some damaged input.
+- TagLib is not proven safe. UBSan has reported null passed to `memcpy` in
+  `tbytevector.cpp` on damaged input; 8,250 damaged files run under ASan and
+  UBSan against this version reported nothing.
+- It also caps APE items (and some ASF, MP4 and Matroska elements) at 50,000:
+  an APE tag over that keeps the first 50,000, without saying so.
 
 ## Fingerprint
 
@@ -65,16 +68,17 @@ nothing.
 
 | Format | Sampled | Retag by mutagen | `ffmpeg -c copy` | Cost per file |
 |---|---|---|---|---|
-| MP3 (CBR, VBR) | frames without ID3, APE, Lyrics3 or the Xing frame | equal | equal | 0.07 ms |
+| MP3 (CBR, VBR) | frames without ID3, APE, Lyrics3 or the Xing frame | equal | equal | 0.7 ms |
 | FLAC | the audio MD5 and sample count (frames if no MD5) | equal | equal | 0.02 ms |
-| M4A | the one `mdat` atom | equal | equal | 0.1 ms |
-| Ogg Vorbis | length, start, middle and end of the audio page bodies | equal | equal | 0.25 ms; 1 h file: 3 ms |
-| Opus | as Vorbis | equal | equal | 0.25 ms |
-| WAV, AIFF, WavPack | the audio chunk or blocks | equal | equal | 0.05 ms |
-| ADTS AAC | frames | equal | not tried | 0.25 ms |
+| M4A | the one `mdat` atom | equal | equal | 0.75 ms |
+| Ogg Vorbis | length, start, middle and end of the audio page bodies | equal | equal | 0.85 ms; 1 h file: 3 ms |
+| Opus | as Vorbis | equal | equal | 0.85 ms |
+| WAV, AIFF, WavPack | the audio chunk or blocks | equal | equal | 0.7 ms |
+| ADTS AAC | frames | equal | not tried | 0.8 ms |
 
-Measured on 200 s files on Linux x64 with a warm cache and NVMe (cost includes
-reading the tags, under 0.1 ms without the fingerprint). Ogg reads every page
+Measured with `readTags` from Dart on 200 s files, Linux x64, warm cache (cost
+includes reading the tags; 0.01 to 0.06 ms without the fingerprint, and most of
+the rest is SHA-256 over up to 96 KB). Ogg reads every page
 header once, so its cost grows with the length. Two different songs of equal
 length with the same 8 s of silence at the start differed in every format. Null
 for other formats, fragmented or multi-`mdat` MP4, chained, multiplexed or
@@ -97,7 +101,7 @@ run them (`tool/bootstrap.sh` resolves the package).
 | Platform | State |
 |---|---|
 | Linux x64 | built and tested; 1.15 MB stripped |
-| Android arm64, armv7 | compiled and linked through the hook (NDK 28.2, 16 KB pages, static libc++; 1.78 / 1.26 MB stripped); **never run** |
+| Android arm64, armv7 | compiled and linked (NDK 28.2, API 24, 16 KB pages, static libc++; 1.79 / 1.28 MB stripped, built directly with the hook's flags; the hook itself last ran before the shim got its own stream); **never run** |
 | Windows, macOS, iOS | **not built, not run** (the Windows branch is only syntax-checked against a stub `windows.h`). The descriptor reader is refused on Windows |
 
 Speed of a whole library, phones, SAF descriptors and network drives are not
