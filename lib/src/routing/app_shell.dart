@@ -1539,9 +1539,22 @@ class _AppShellState extends ConsumerState<AppShell> {
             message: l10n.syncSettingsRepairLibraryMetadataDescription,
             confirmLabel: l10n.syncSettingsRepairLibraryMetadata,
           );
-          if (!confirmed || !mounted) return;
+          if (!confirmed || !mounted || !context.mounted) return;
+          // Without this consent a metered full resync is refused silently.
+          final metered = ref.read(syncNetworkPolicyProvider).isMetered;
+          if (metered) {
+            final allowed = await showConfirmDialog(
+              context,
+              title: l10n.syncSettingsRepairMeteredConfirmTitle,
+              message: l10n.syncSettingsRepairMeteredConfirmBody,
+              confirmLabel: l10n.syncSettingsRepairMeteredConfirmAction,
+            );
+            if (!allowed || !mounted) return;
+          }
           unawaited(
-            ref.read(librarySyncControllerProvider.notifier).forceFullSync(),
+            ref
+                .read(librarySyncControllerProvider.notifier)
+                .forceFullSync(allowMeteredBroadOverride: metered),
           );
           return;
         case DesktopCommandAction.speedUp:

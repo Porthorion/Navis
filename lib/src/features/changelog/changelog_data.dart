@@ -355,7 +355,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'On computers where the system cannot tell the type of network, such as Linux without NetworkManager, Navis no longer thinks it is on mobile data. Force Rescan and library updates run there again.',
+        'On Linux without NetworkManager, Navis no longer thinks it is on mobile data. On connections that may be mobile data, Force Rescan now asks first instead of doing nothing.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
       ),

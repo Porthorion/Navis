@@ -405,6 +405,13 @@ final connectivityProvider = StreamProvider<List<ConnectivityResult>>((ref) {
   });
 });
 
+bool get _isDesktop => switch (defaultTargetPlatform) {
+  TargetPlatform.linux ||
+  TargetPlatform.macOS ||
+  TargetPlatform.windows => true,
+  _ => false,
+};
+
 final networkTypeProvider = Provider<NetworkType>((ref) {
   if (_syncDiagnosticsEnabled) {
     final override = ref.watch(syncDiagnosticsOverridesProvider).networkType;
@@ -414,8 +421,13 @@ final networkTypeProvider = Provider<NetworkType>((ref) {
   }
   final connectivity = ref.watch(connectivityProvider);
   final results = connectivity.value;
+  if (results != null) return resolveNetworkType(results);
+  // Linux without NetworkManager answers with an error, for good: an ordinary
+  // connection, not mobile data. An unnamed type (`other`) is no error; it can
+  // be a mobile modem.
+  if (connectivity.hasError && _isDesktop) return NetworkType.wifi;
   // Unknown connectivity permits probes but retains conservative metering.
-  return results == null ? NetworkType.other : resolveNetworkType(results);
+  return NetworkType.other;
 });
 
 /// Streaming is allowed when the device reads connected or the server answered
@@ -668,22 +680,7 @@ final backgroundSyncUnmeteredOnlyProvider = Provider<bool>((ref) {
 
 final syncNetworkPolicyProvider = Provider<SyncNetworkPolicy>((ref) {
   final networkType = ref.watch(networkTypeProvider);
-  final native = ref.watch(nativeNetworkMeteredProvider).asData;
-  final connectivity = ref.watch(connectivityProvider);
-  // A computer whose system cannot name the network (Linux without
-  // NetworkManager, a VPN) is not on mobile data. While either answer is still
-  // loading, and on phones, an unknown network stays metered.
-  final unnamedDesktopNetwork =
-      networkType == NetworkType.other &&
-      native != null &&
-      (connectivity.hasValue || connectivity.hasError) &&
-      switch (defaultTargetPlatform) {
-        TargetPlatform.linux ||
-        TargetPlatform.macOS ||
-        TargetPlatform.windows => true,
-        _ => false,
-      };
-  final nativeMetered = native?.value ?? (unnamedDesktopNetwork ? false : null);
+  final nativeMetered = ref.watch(nativeNetworkMeteredProvider).asData?.value;
   final unmeteredOnly = ref.watch(backgroundSyncUnmeteredOnlyProvider);
   final base = resolveSyncNetworkPolicy(
     networkType: networkType,

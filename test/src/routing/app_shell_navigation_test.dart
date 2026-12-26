@@ -98,6 +98,7 @@ import '../../helpers/reachability_fakes.dart';
 
 class _StaticLibrarySyncController extends LibrarySyncController {
   static int forceFullSyncCalls = 0;
+  static bool? forceFullSyncAllowedMetered;
 
   @override
   LibrarySyncState build() => const LibrarySyncState.idle();
@@ -107,6 +108,7 @@ class _StaticLibrarySyncController extends LibrarySyncController {
     bool allowMeteredBroadOverride = false,
   }) async {
     forceFullSyncCalls++;
+    forceFullSyncAllowedMetered = allowMeteredBroadOverride;
     return const LibrarySyncState.idle();
   }
 
@@ -347,6 +349,7 @@ List<Override> _authenticatedShellOverrides({
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   bool desktopRuntime = false,
   bool instrumental = false,
+  NetworkType Function()? network,
 }) {
   return <Override>[
     changelogToShowProvider.overrideWith((ref) async => null),
@@ -357,7 +360,9 @@ List<Override> _authenticatedShellOverrides({
     integrationsNoticeVisibleProvider.overrideWithValue(false),
     initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
     desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
-    networkTypeProvider.overrideWithValue(NetworkType.wifi),
+    networkTypeProvider.overrideWith(
+      (_) => network?.call() ?? NetworkType.wifi,
+    ),
     desktopShortcutBindingsProvider.overrideWith(
       _StaticDesktopShortcutBindingsNotifier.new,
     ),
@@ -6654,12 +6659,14 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     _StaticLibrarySyncController.forceFullSyncCalls = 0;
+    var network = NetworkType.wifi;
 
     final container = _createContainerWithDatabase(
       overrides: [
         ..._authenticatedShellOverrides(
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
+          network: () => network,
         ),
         radioStationsProvider.overrideWith((ref) async => []),
       ],
@@ -6694,6 +6701,25 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Repair Library'));
     await tester.pumpAndSettle();
     expect(_StaticLibrarySyncController.forceFullSyncCalls, 1);
+    expect(_StaticLibrarySyncController.forceFullSyncAllowedMetered, isFalse);
+
+    // On a connection that may be mobile data it asks for that as well: a
+    // full resync without this consent would be refused without a word.
+    network = NetworkType.other;
+    container.invalidate(networkTypeProvider);
+    for (final (answer, calls) in [
+      ('Cancel', 1),
+      ('Repair on Mobile Data', 2),
+    ]) {
+      await pressForceRescan();
+      await tester.tap(find.widgetWithText(FilledButton, 'Repair Library'));
+      await tester.pumpAndSettle();
+      expect(_StaticLibrarySyncController.forceFullSyncCalls, 1);
+      await tester.tap(find.text(answer));
+      await tester.pumpAndSettle();
+      expect(_StaticLibrarySyncController.forceFullSyncCalls, calls);
+    }
+    expect(_StaticLibrarySyncController.forceFullSyncAllowedMetered, isTrue);
   });
 
   testWidgets('desktop quick-search opens via Ctrl+F and submits query', (
