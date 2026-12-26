@@ -240,6 +240,25 @@ void cover(std::string &out, const TagLib::File *file, int64_t max) {
       data.size());
 }
 
+// Whether tags already hold what key says, under another name: an old block
+// must not add it, or the reader would prefer the stale spelling.
+bool hasSibling(const TagLib::PropertyMap &tags, const TagLib::String &key) {
+  const auto has = [&tags](const char *name) { return tags.contains(name); };
+  const auto totalIn = [&tags](const char *name) {
+    const auto value = tags.value(name);
+    return !value.isEmpty() && value.front().find("/") >= 0;
+  };
+  if (key == "ARTIST" || key == "ARTISTS")
+    return has("ARTIST") || has("ARTISTS");
+  if (key == "ALBUMARTIST" || key == "ALBUMARTISTS" || key == "ALBUM ARTIST")
+    return has("ALBUMARTIST") || has("ALBUMARTISTS") || has("ALBUM ARTIST");
+  if (key == "TRACKTOTAL" || key == "TOTALTRACKS")
+    return has("TRACKTOTAL") || has("TOTALTRACKS") || totalIn("TRACKNUMBER");
+  if (key == "DISCTOTAL" || key == "TOTALDISCS")
+    return has("DISCTOTAL") || has("TOTALDISCS") || totalIn("DISCNUMBER");
+  return false;
+}
+
 // The first tag block wins each key; later ones (APE or ID3v1 behind ID3v2,
 // RIFF INFO) only fill keys it lacks.
 TagLib::PropertyMap properties(const TagLib::File *file) {
@@ -251,8 +270,12 @@ TagLib::PropertyMap properties(const TagLib::File *file) {
       // Genre 0 is Blues, but also what a zero-filled ID3v1 holds.
       const auto *v1 = dynamic_cast<const TagLib::ID3v1::Tag *>(block);
       const bool no_genre = v1 && v1->genreNumber() == 0;
+      // Compared with the blocks before this one only, so that both spellings
+      // of one block arrive.
+      const auto before = all;
       for (const auto &[key, values] : block->properties())
-        if (!all.contains(key) && !(no_genre && key == "GENRE"))
+        if (!before.contains(key) && !hasSibling(before, key) &&
+            !(no_genre && key == "GENRE"))
           all.insert(key, values);
     }
   }

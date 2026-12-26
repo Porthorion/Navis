@@ -365,6 +365,45 @@ void main() {
       expect(tags.artists, ['AC/DC; x']);
     });
 
+    test('an old block does not replace a newer name or total', () {
+      final audio = fixture('v1.mp3');
+      final tags = ok(
+        readTags(
+          write('stale.mp3', [
+            ...id3({
+              'TPE1': 'New',
+              'TPE2': 'New album artist',
+              'TRCK': '3/12',
+              'TPOS': '1/2',
+            }),
+            ...audio.sublist(0, audio.length - 128),
+            ...ape({
+              'ARTISTS': 'Old',
+              'ALBUMARTISTS': 'Old album artist',
+              'TRACKTOTAL': '99',
+              'TOTALDISCS': '9',
+            }),
+          ]),
+        ),
+      );
+      expect(tags.artists, ['New']);
+      expect(tags.albumArtists, ['New album artist']);
+      expect((tags.trackTotal, tags.discTotal), (12, 2));
+    });
+
+    test('both spellings of one later block arrive', () {
+      final tags = ok(
+        readTags(
+          write('both.mp3', [
+            ...fixture('v1.mp3').sublist(0, fixture('v1.mp3').length - 128),
+            ...ape({'ARTIST': 'A & B', 'ARTISTS': 'A'}),
+          ]),
+        ),
+      );
+      expect(tags.raw['ARTIST'], ['A & B']);
+      expect(tags.artists, ['A']);
+    });
+
     test('a comment over 50,000 fields is a failure, not an empty success', () {
       List<int> fields(int count) => [
         ...u32(0), ...u32(count), //
