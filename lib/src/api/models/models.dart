@@ -13,5 +13,6 @@ export 'scan_status.dart';
 export 'search_result3.dart';
 export 'server_capabilities.dart';
 export 'song.dart';
+export 'source_features.dart';
 export 'starred_content.dart';
 export 'subsonic_response.dart';

@@ -9,6 +9,7 @@ import 'package:dio/io.dart';
 import 'package:navis/src/api/album_query.dart';
 import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/music_source.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
@@ -22,7 +23,7 @@ import 'package:navis/src/utils/network_usage_meter.dart';
 import 'package:uuid/uuid.dart';
 
 /// Typed Subsonic/OpenSubsonic API wrapper.
-class SubsonicApiClient {
+class SubsonicApiClient implements MusicSource {
   new({
     required String baseUrl,
     // The stable server address for [connectionIdentity]; a host switch
@@ -43,6 +44,9 @@ class SubsonicApiClient {
     // the client is built.
     this.readSupportsSonicSimilarity,
     this.readSupportsFormPost,
+    this.readFeatures,
+    // Told once when a call turns out not to exist on this server.
+    this.onUnsupported,
   }) : connectionIdentity = sha256
            .convert(
              utf8.encode(
@@ -90,7 +94,13 @@ class SubsonicApiClient {
   final NetworkUsageReporter? _reportNetworkUsage;
   final bool Function()? readSupportsSonicSimilarity;
   final bool Function()? readSupportsFormPost;
+  final SourceFeatures Function()? readFeatures;
+  final void Function(SourceCall call)? onUnsupported;
 
+  @override
+  SourceFeatures get features => readFeatures?.call() ?? const SourceFeatures();
+
+  @override
   void close({bool force = true}) {
     _dio.close(force: force);
   }
@@ -111,6 +121,7 @@ class SubsonicApiClient {
     );
   }
 
+  @override
   Future<String> ping({CancelToken? cancelToken}) async {
     final root = await _readRoot('/rest/ping.view', cancelToken: cancelToken);
     final version = root['version'] as String?;
@@ -180,6 +191,7 @@ class SubsonicApiClient {
   /// "not found" stays one: the sync engine reads that as a missing method and
   /// takes `getIndexes` instead. Airsonic ignores [libraryId] here and answers
   /// with every artist.
+  @override
   Future<List<Artist>> getArtists({
     CancelToken? cancelToken,
     String? libraryId,
@@ -212,6 +224,7 @@ class SubsonicApiClient {
     return await (libraryId == null ? read() : _strictList(read));
   }
 
+  @override
   Future<Artist> getArtist(
     String id, {
     CancelToken? cancelToken,
@@ -233,6 +246,7 @@ class SubsonicApiClient {
     });
   }
 
+  @override
   Future<Album> getAlbum(
     String id, {
     CancelToken? cancelToken,
@@ -254,6 +268,7 @@ class SubsonicApiClient {
     });
   }
 
+  @override
   Future<Song> getSong(String id, {CancelToken? cancelToken}) async {
     return Song.fromJson(await getSongPayload(id, cancelToken: cancelToken));
   }
@@ -334,7 +349,9 @@ class SubsonicApiClient {
   }
 
   /// For a library id it does not know, gonic and Airsonic answer with an empty
-  /// list, not an error; the other calls that take one do the same.
+  /// list, not an error; the other calls that take one do the same, except
+  /// [getArtists] on Airsonic, which ignores it.
+  @override
   Future<List<Album>> getAlbums(
     AlbumQuery query, {
     int size = 20,
@@ -386,8 +403,13 @@ class SubsonicApiClient {
   }
 
   /// A genre with a blank name is left out: nothing could open it.
-  Future<List<Genre>> getGenres({CancelToken? cancelToken}) =>
-      _strictList(() async {
+  @override
+  Future<List<Genre>> getGenres({CancelToken? cancelToken}) async {
+    _checkSupport(features.genres, SourceCall.genres);
+    return await _learningUnsupported(
+      SourceCall.genres,
+      cancelToken,
+      () => _strictList(() async {
         final root = await _readRoot(
           '/rest/getGenres.view',
           cancelToken: cancelToken,
@@ -407,8 +429,11 @@ class SubsonicApiClient {
                 albumCount: _toInt(genre['albumCount']),
               ),
         ];
-      });
+      }),
+    );
+  }
 
+  @override
   Future<List<Song>> getSongsByGenre(
     String genre, {
     int size = 20,
@@ -416,6 +441,7 @@ class SubsonicApiClient {
     String? libraryId,
     CancelToken? cancelToken,
   }) async {
+    _checkSupport(features.genres, SourceCall.songsByGenre);
     _checkPageSize(size);
     return await _strictList(() async {
       final root = await _readRoot(
@@ -459,6 +485,7 @@ class SubsonicApiClient {
     return Indexes.fromJson(normalized);
   }
 
+  @override
   Future<List<Song>> getRandomSongs({
     int size = 20,
     CancelToken? cancelToken,
@@ -682,6 +709,7 @@ class SubsonicApiClient {
 
   /// [search3] read strictly: a broken answer fails instead of reading as no
   /// matches.
+  @override
   Future<SearchResult3> search(
     String query, {
     int artistCount = 20,
@@ -719,26 +747,32 @@ class SubsonicApiClient {
 
   /// One page of all songs. Some servers (Airsonic-Advanced) answer an empty
   /// query with nothing, so an empty first page does not mean "no music".
+  @override
   Future<List<Song>> getAllSongsPage({
     required int size,
     int offset = 0,
     String? libraryId,
     CancelToken? cancelToken,
-  }) async => (await search(
-    '',
-    artistCount: 0,
-    albumCount: 0,
-    songCount: size,
-    songOffset: offset,
-    libraryId: libraryId,
-    cancelToken: cancelToken,
-  )).songs;
+  }) async {
+    _checkSupport(features.allSongs, SourceCall.allSongs);
+    final result = await search(
+      '',
+      artistCount: 0,
+      albumCount: 0,
+      songCount: size,
+      songOffset: offset,
+      libraryId: libraryId,
+      cancelToken: cancelToken,
+    );
+    return result.songs;
+  }
 
   Future<Map<String, dynamic>> _readSearch3(
     Map<String, dynamic> query,
     CancelToken? cancelToken,
   ) => _readRoot('/rest/search3.view', query: query, cancelToken: cancelToken);
 
+  @override
   Future<List<Playlist>> getPlaylists({CancelToken? cancelToken}) =>
       _strictList(() async {
         final root = await _readRoot(
@@ -750,6 +784,7 @@ class SubsonicApiClient {
             .toList(growable: false);
       });
 
+  @override
   Future<Playlist> getPlaylist(
     String id, {
     CancelToken? cancelToken,
@@ -797,6 +832,7 @@ class SubsonicApiClient {
     return await send(formPost: false);
   }
 
+  @override
   Future<Playlist> createPlaylist(
     String name, {
     List<String> songIds = const <String>[],
@@ -858,6 +894,7 @@ class SubsonicApiClient {
   /// Unlike the two-step remove-all + re-add through `updatePlaylist`,
   /// this is a single API call, so the playlist is never left empty on
   /// the server if the network drops.
+  @override
   Future<void> replacePlaylistSongs({
     required String playlistId,
     required List<String> songIds,
@@ -869,6 +906,7 @@ class SubsonicApiClient {
     }, cancelToken: cancelToken);
   }
 
+  @override
   Future<void> deletePlaylist(String id, {CancelToken? cancelToken}) async {
     await _readRoot(
       '/rest/deletePlaylist.view',
@@ -948,10 +986,12 @@ class SubsonicApiClient {
     );
   }
 
+  @override
   Future<LyricsList> getLyricsBySongId(
     String id, {
     CancelToken? cancelToken,
   }) async {
+    _checkSupport(features.lyricsById, SourceCall.lyricsById);
     final root = await _readRoot(
       '/rest/getLyricsBySongId.view',
       query: {'id': id},
@@ -960,6 +1000,7 @@ class SubsonicApiClient {
     return LyricsList.fromJson(_asMap(root['lyricsList']));
   }
 
+  @override
   Future<LyricsList> getLyrics({
     String? artist,
     String? title,
@@ -1122,6 +1163,159 @@ class SubsonicApiClient {
         })
         .whereType<InternetRadioStation>()
         .toList(growable: false);
+  }
+
+  // The [MusicSource] names for calls above.
+
+  @override
+  Future<List<MusicLibrary>> getLibraries({CancelToken? cancelToken}) async {
+    _checkSupport(features.libraries, SourceCall.libraries);
+    return await _learningUnsupported(
+      SourceCall.libraries,
+      cancelToken,
+      () => getMusicFolders(cancelToken: cancelToken),
+    );
+  }
+
+  @override
+  Future<StarredContent> getFavourites({
+    String? libraryId,
+    CancelToken? cancelToken,
+  }) => getStarred2(libraryId: libraryId, cancelToken: cancelToken);
+
+  @override
+  Future<void> setFavourite(
+    String id,
+    ItemKind kind,
+    bool on, {
+    CancelToken? cancelToken,
+  }) => on
+      ? star(id, itemType: kind.name, cancelToken: cancelToken)
+      : unstar(id, itemType: kind.name, cancelToken: cancelToken);
+
+  @override
+  Future<void> rate(
+    String id,
+    ItemKind kind,
+    int stars, {
+    CancelToken? cancelToken,
+  }) async {
+    RangeError.checkValueInInterval(stars, 0, 5, 'stars');
+    // Airsonic-Advanced rates an unrelated song when given an album id, so
+    // here "unknown" is not asked.
+    if (kind == ItemKind.album && features.albumRatings != Support.yes) {
+      throw const SourceUnsupportedException(SourceCall.albumRating);
+    }
+    await setRating(id, stars, cancelToken: cancelToken);
+  }
+
+  @override
+  Future<List<Song>> getSimilar(
+    String id, {
+    int count = 50,
+    CancelToken? cancelToken,
+  }) async {
+    _checkSupport(features.similarSongs, SourceCall.similarSongs);
+    return await getSimilarSongs(id, count: count, cancelToken: cancelToken);
+  }
+
+  @override
+  Future<ArtistInfo> getArtistInfo(String id, {CancelToken? cancelToken}) =>
+      getArtistInfo2(id, cancelToken: cancelToken);
+
+  @override
+  Future<AlbumInfo> getAlbumInfo(String id, {CancelToken? cancelToken}) =>
+      getAlbumInfo2(id, cancelToken: cancelToken);
+
+  @override
+  Future<void> renamePlaylist(
+    String id,
+    String name, {
+    CancelToken? cancelToken,
+  }) => updatePlaylist(id: id, name: name, cancelToken: cancelToken);
+
+  @override
+  Future<void> addToPlaylist(
+    String id,
+    List<String> songIds, {
+    CancelToken? cancelToken,
+  }) => updatePlaylist(id: id, songIdsToAdd: songIds, cancelToken: cancelToken);
+
+  @override
+  Future<void> removeFromPlaylist(
+    String id,
+    List<int> indexes, {
+    CancelToken? cancelToken,
+  }) => updatePlaylist(
+    id: id,
+    songIndexesToRemove: indexes,
+    cancelToken: cancelToken,
+  );
+
+  @override
+  Future<void> reportPlayback(
+    String id,
+    PlaybackEvent event, {
+    DateTime? at,
+    CancelToken? cancelToken,
+  }) => scrobble(
+    id,
+    submission: event == PlaybackEvent.played,
+    time: at,
+    cancelToken: cancelToken,
+  );
+
+  @override
+  Future<Uri> streamUri(
+    String id, {
+    int? maxBitRate,
+    String? format,
+    int? offsetSeconds,
+  }) async => streamUrl(
+    id: id,
+    maxBitRate: maxBitRate,
+    format: format,
+    timeOffsetSeconds: offsetSeconds,
+  );
+
+  @override
+  Future<Uri> originalUri(String id) async => downloadUrl(id: id);
+
+  @override
+  Uri artworkUri(String artKey, {int? size}) =>
+      getCoverArtUrl(id: artKey, size: size);
+
+  @override
+  Map<String, String> get mediaHeaders => const {};
+
+  static void _checkSupport(Support support, SourceCall call) {
+    if (support == Support.no) throw SourceUnsupportedException(call);
+  }
+
+  /// For a call that names no id or library, a refusal can mean that the
+  /// server does not have the method: a bare 404, a 501, or code 70 (gonic's
+  /// "view not found"). A ping that works right after tells it apart from a
+  /// server that is away.
+  Future<T> _learningUnsupported<T>(
+    SourceCall call,
+    CancelToken? cancelToken,
+    Future<T> Function() read,
+  ) async {
+    try {
+      return await read();
+    } on SubsonicApiException catch (error, stackTrace) {
+      if (!const {70, 404, 501}.contains(error.code) ||
+          (cancelToken?.isCancelled ?? false)) {
+        rethrow;
+      }
+      try {
+        await ping(cancelToken: cancelToken);
+      } on Object {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      onUnsupported?.call(call);
+      throw SourceUnsupportedException(call);
+    }
   }
 
   /// With [formPost] the whole [query] goes in the body, so a server that does

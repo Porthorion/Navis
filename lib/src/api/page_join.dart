@@ -4,7 +4,9 @@ import 'package:navis/src/api/subsonic_error.dart';
 /// a server may give smaller pages than [pageSize] asks for. A page without a
 /// new id (a server that ignores the offset), an item without an id or a failed
 /// page throws, so a cut list does not pass for the whole one. A list that
-/// changes while it is read can still miss an item: absence proves nothing.
+/// changes while it is read can still miss an item: absence proves nothing. An
+/// item added meanwhile can leave the last page with only known ids; the call
+/// then fails and can be repeated.
 Future<List<T>> joinPages<T>(
   Future<List<T>> Function(int size, int offset) fetch,
   String Function(T item) idOf,
