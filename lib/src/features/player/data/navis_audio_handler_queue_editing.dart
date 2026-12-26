@@ -826,33 +826,32 @@ extension _NavisQueueEditing on NavisAudioHandler {
       } else if (oldIndex >= materialized) {
         // Deferred song moved into the player's window: resolve it and insert
         // it with one native call.
-        final entry = _deferredTail.removeAt(oldIndex - materialized);
-        final List<_PreparedQueueItem> inserted;
-        try {
-          final rows = await _rowsForDeferredEntries(<_DeferredQueueEntry>[
-            entry,
-          ]);
-          final (:prepared, offsets: _) = await _prepareRowsConcurrently(
-            rows,
-            onRetryLater: (_) =>
-                throw const PlaybackSourceTemporarilyUnavailableException(
-                  'The moved song is not playable right now.',
-                ),
+        final entry = _deferredTail[oldIndex - materialized];
+        final rows = await _rowsForDeferredEntries(<_DeferredQueueEntry>[
+          entry,
+        ]);
+        final (:prepared, offsets: _) = await _prepareRowsConcurrently(
+          rows,
+          onRetryLater: (_) =>
+              throw const PlaybackSourceTemporarilyUnavailableException(
+                'The moved song is not playable right now.',
+              ),
+        );
+        _anchorPlayingRow(
+          (row) => prepared.isEmpty || adjustedIndex > row ? null : row + 1,
+        );
+        // Out of the tail in the step that lists it: a save made meanwhile
+        // finds the whole queue, and a failed move leaves it where it was.
+        var inserted = const <_PreparedQueueItem>[];
+        if (prepared.isEmpty) {
+          _deferredTail.remove(entry);
+        } else {
+          inserted = await _applyMaterialisedInsert(
+            prepared,
+            at: adjustedIndex,
+            operation: 'reorder into window',
+            onListed: (_) => _deferredTail.remove(entry),
           );
-          _anchorPlayingRow(
-            (row) => prepared.isEmpty || adjustedIndex > row ? null : row + 1,
-          );
-          inserted = prepared.isEmpty
-              ? const <_PreparedQueueItem>[]
-              : await _applyMaterialisedInsert(
-                  prepared,
-                  at: adjustedIndex,
-                  operation: 'reorder into window',
-                );
-        } on Object {
-          // Keep the song queued where it was.
-          _deferredTail.insert(oldIndex - materialized, entry);
-          rethrow;
         }
         if (inserted.isEmpty) {
           _tailDroppedSongCount++;

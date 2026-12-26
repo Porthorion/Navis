@@ -96,12 +96,18 @@ class AutoDownloadStarredDispatchController extends Notifier<int> {
       // emits once per call, not once per song. The flag stays set until
       // every call finishes, so a network flip cannot dispatch again midway.
       for (final album in likedAlbums) {
-        await service.enqueueAlbum(album.id, quality: quality, format: format);
+        await service.enqueueAlbum(
+          album.id,
+          quality: quality,
+          format: format,
+          skipDownloaded: true,
+        );
       }
       await service.enqueueSongs(
         [for (final song in likedSongs) song.id],
         quality: quality,
         format: format,
+        skipDownloaded: true,
       );
     } finally {
       _isDispatching = false;

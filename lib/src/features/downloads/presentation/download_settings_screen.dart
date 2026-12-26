@@ -19,7 +19,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart'
-    show expectedDownloadBytes, isCacheQualityCompatible;
+    show expectedDownloadBytes;
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/presentation/download_missing_section.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
@@ -128,19 +128,14 @@ class _DownloadSettingsScreenState
       final cached = await db.cacheDao.getCachedTracksForSongIds(
         liked.map((song) => song.id),
       );
-      // A permanent download of a compatible quality is skipped, as the
-      // download service skips it.
+      // A download is skipped whatever its quality, as the automatic
+      // download skips it.
       candidates = liked
           .where((song) {
             final track = cached[song.id];
             return track == null ||
                 track.cacheType != CacheType.permanent ||
-                !isCacheQualityCompatible(
-                  track,
-                  quality,
-                  saved?.format,
-                  song: song,
-                );
+                track.downloadStatus != DownloadStatus.complete;
           })
           .toList(growable: false);
     } on Object catch (error, stackTrace) {

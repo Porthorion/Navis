@@ -9,6 +9,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../helpers/test_database.dart';
@@ -145,6 +146,49 @@ void main() {
         file.path,
       );
     }, skip: !sqliteAvailable);
+
+    test('on iOS every missing download may be forgotten', () async {
+      // There is no user folder there, and old records lie outside Documents.
+      expect(
+        await mayForgetMissingDownload('/old/support/song.mp3', isIOS: true),
+        isTrue,
+      );
+    });
+
+    test(
+      'pruneMissingPermanentFiles forgets only downloads in app storage',
+      () async {
+        final paths = {
+          'app': p.join(tempDir.path, 'audio', 'permanent', 'gone.mp3'),
+          'folder': p.join(tempDir.path, 'usb', 'gone.mp3'),
+          'saf': 'content://navis.test/document/gone.mp3',
+        };
+        for (final MapEntry(:key, :value) in paths.entries) {
+          await _insertSong(database, key);
+          await _seedCachedTrack(
+            database,
+            key,
+            value,
+            64,
+            cacheType: CacheType.permanent,
+          );
+        }
+        manager = RollingCacheManager(
+          cacheDao: database.cacheDao,
+          readSupportDirectory: () async => tempDir,
+        );
+
+        await manager.pruneMissingPermanentFiles();
+
+        expect(
+          (await database.cacheDao.getPermanentEntries())
+              .map((entry) => entry.songId)
+              .toSet(),
+          {'folder', 'saf'},
+        );
+      },
+      skip: !sqliteAvailable,
+    );
 
     test(
       'pruneMissingPermanentFiles preserves a reachable SAF document',

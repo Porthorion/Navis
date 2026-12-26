@@ -8,6 +8,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     bool navigation = false,
     _IncomingQueue? incoming,
   }) {
+    _savePlaceBeforeLoad();
     _endIncomingReads();
     _invalidateTranscodeEndOccurrence();
     final previousAnchor = _queueReplacementMetadataAnchor;
@@ -808,6 +809,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }) async {
     await _ready;
     if (remote == null && _outputFactory == null) return;
+    _savePlaceBeforeLoad();
     final previous = _player;
     // A remote deck mid-fade hands back index and position as a pair (past
     // the fade midpoint the next track is what was heard); an explicit
@@ -2123,11 +2125,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// the number of sources applied, and whether the fill ends here.
   ///
   /// With [keepUnavailable] a song that only cannot play for now stays
-  /// deferred with every song beyond it, as in a release, and ends the fill.
+  /// deferred with every song beyond it, as in a release, and ends the fill. So
+  /// does a batch the player refuses: a saved queue must not lose it.
   ///
   /// A timeout leaves the player in an uncertain state and is rethrown, as is
-  /// cancellation. Any other failure skips the whole batch, matching the
-  /// previous per-song skip semantics at batch granularity.
+  /// cancellation. Any other failure of a new queue skips the whole batch,
+  /// matching the previous per-song skip semantics at batch granularity.
   Future<({int applied, bool ended})> _fillQueueBatch({
     required List<SongsTableData> batch,
     required bool before,
@@ -2236,12 +2239,20 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // A superseded fill drops nothing: its songs stay deferred.
       _checkQueueWorkCurrent(token, generation);
       for (final item in prepared) {
-        skippedSongIds.add(item.song.id);
         _markSongLockCachingBypassed(
           item.song.id,
           reason: 'queue fill batch failed',
         );
       }
+      if (keepUnavailable) {
+        AppLogger.warning(
+          'Queue fill "$operation" failed for ${prepared.length} songs; '
+          'they wait for a later release. $error\n$stackTrace',
+        );
+        prepared.forEach(_disposeUnattached);
+        return (applied: 0, ended: true);
+      }
+      skippedSongIds.addAll(prepared.map((item) => item.song.id));
       AppLogger.warning(
         'Queue fill "$operation" failed for ${prepared.length} songs; '
         'skipping the batch. $error\n$stackTrace',

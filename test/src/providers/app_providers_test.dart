@@ -773,6 +773,7 @@ void main() {
           const PlaybackSnapshot.idle().copyWith(
             currentSongId: 'song-1',
             processingState: AudioProcessingState.buffering,
+            queueSongIds: ['song-1', 'song-2'],
           ),
         );
         await pumpEventQueue();
@@ -780,6 +781,8 @@ void main() {
         final downloads = container.read(downloadServiceProvider);
         await pumpEventQueue();
         expect(downloads.holdingForPlayback, isTrue);
+        // Files of queued songs are kept through a quality change.
+        expect(downloads.playerQueue, ['song-1', 'song-2']);
         holder.set(const PlaybackSnapshot.idle());
         await pumpEventQueue();
         expect(downloads.holdingForPlayback, isFalse);

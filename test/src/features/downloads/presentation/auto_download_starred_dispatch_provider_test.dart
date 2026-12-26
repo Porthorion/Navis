@@ -44,6 +44,7 @@ void main() {
         any(),
         quality: any(named: 'quality'),
         format: any(named: 'format'),
+        skipDownloaded: true,
       ),
     ).thenAnswer((_) async => 0);
     await database.libraryDao.upsertSongs(<SongsTableCompanion>[
@@ -102,15 +103,41 @@ void main() {
       format: 'aac',
     );
     await dispatch();
-    verify(() => service.enqueueSongs(['liked'], quality: '256', format: 'aac'))
-        .called(1);
+    verify(
+      () => service.enqueueSongs(
+        ['liked'],
+        quality: '256',
+        format: 'aac',
+        skipDownloaded: true,
+      ),
+    ).called(1);
   }, skip: sqliteAvailable ? null : 'sqlite3 not available');
 
   test(
     'with no saved quality, liked songs download in original quality',
     () async {
       await dispatch();
-      verify(() => service.enqueueSongs(['liked'])).called(1);
+      verify(() => service.enqueueSongs(['liked'], skipDownloaded: true))
+          .called(1);
+    },
+    skip: sqliteAvailable ? null : 'sqlite3 not available',
+  );
+
+  test(
+    'songs of liked albums that are downloaded are left alone too',
+    () async {
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'album',
+          name: 'Album',
+          starred: Value(DateTime(2026)),
+        ),
+      ]);
+      when(() => service.enqueueAlbum('album', skipDownloaded: true))
+          .thenAnswer((_) async => 0);
+      await dispatch();
+      verify(() => service.enqueueAlbum('album', skipDownloaded: true))
+          .called(1);
     },
     skip: sqliteAvailable ? null : 'sqlite3 not available',
   );
@@ -131,6 +158,7 @@ void main() {
                 captureAny(),
                 quality: any(named: 'quality'),
                 format: any(named: 'format'),
+                skipDownloaded: true,
               ),
             ).captured.single
             as List<String>;
@@ -154,6 +182,7 @@ void main() {
           any(),
           quality: any(named: 'quality'),
           format: any(named: 'format'),
+          skipDownloaded: true,
         ),
       ).thenAnswer((_) => release.future);
       final container = await dispatch(flippableNetwork: true);
@@ -170,6 +199,7 @@ void main() {
           any(),
           quality: any(named: 'quality'),
           format: any(named: 'format'),
+          skipDownloaded: true,
         ),
       ).called(1);
     },

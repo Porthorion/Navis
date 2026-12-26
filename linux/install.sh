@@ -78,6 +78,23 @@ here() { [[ -e $1 || -L $1 ]]; }
 names() { # the files a NUL-separated list names, limited to where a bundle has files
   { LC_ALL=C grep -azE '^(navis$|lib/|data/)' "$1" 2>/dev/null | LC_ALL=C grep -azvE '(^|/)\.\.(/|$)' || true; } | LC_ALL=C sort -zu
 }
+# Bundles up to 1.5.5 carry no list of their files; these are the ones of 1.5.0 to 1.5.5.
+# navis goes last: while it is there, a killed uninstall still looks like a Navis install.
+unlisted_files() {
+  local f a=data/flutter_assets
+  for f in lib/{libapp,libflutter_linux_gtk,libsqlite3}.so lib/libmpv.so.2 \
+    lib/lib{flutter_secure_storage_linux,media_kit_libs_linux,screen_retriever_linux,url_launcher_linux,window_manager}_plugin.so \
+    data/icudtl.dat data/com.navis.app.navis.desktop data/icons/hicolor/{16x16,24x24,32x32,48x48,64x64,128x128,256x256,512x512}/apps/navis.png \
+    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE}.txt \
+    ${a}/{AssetManifest.bin,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
+    ${a}/assets/autoeq/{index.json,LICENSE} ${a}/assets/changelog/{chromatic.svg,navi.svg,README.md} \
+    ${a}/assets/fonts/{InterVariable.ttf,OFL.txt} ${a}/fonts/MaterialIcons-Regular.otf \
+    ${a}/assets/licenses/{color-names-MIT,LGPL-2.1,libmpv-ffmpeg-NOTICE,libmpv-macos-NOTICE,mimalloc-MIT,windows-smtc-crates}.txt \
+    ${a}/lib/src/icon/{Navis_App_Icon.png,Navis_Logo.svg} ${a}/shaders/{ink_sparkle,stretch_effect}.frag \
+    ${a}/packages/cupertino_icons/assets/CupertinoIcons.ttf ${a}/packages/material_ui/shaders/ink_sparkle.frag \
+    ${a}/packages/flutter_local_notifications_web/web/notifications_service_worker.js \
+    ${a}/packages/media_kit/assets/web/hls1.4.10.js navis; do printf '%s\0' "${f}"; done
+}
 marked() { grep -qazxF -- "${MARK}" "${APP}/${LIST}" 2>/dev/null; }
 # The marker is there and belongs to the swap prepared in ${WORK}.
 swapping() { marked && here "${WORK}/ready" && ! here "${WORK}/marker"; }
@@ -145,6 +162,10 @@ stage() { # with the new version in ${WORK}/new: refuse, or prepare all that swa
   PROBLEM="could not prepare the new version in ${WORK} (is the disk full?)"
   (cd -- "${new}" && find navis lib data ! -type d -print0 > "${LIST}") || return 1
   names "${new}/${LIST}" > "${WORK}/new.list" && names "${APP}/${LIST}" > "${WORK}/old.list" || return 1
+  # Killed updaters and uninstallers of 1.5.5 and older can leave a program without navis.
+  if ! here "${APP}/${LIST}" && { here "${APP}/navis" || here "${APP}/lib/libapp.so" || here "${APP}/data/flutter_assets"; }; then
+    unlisted_files | LC_ALL=C sort -zu > "${WORK}/old.list" || return 1
+  fi
   LC_ALL=C sort -zu -- "${WORK}/old.list" "${WORK}/new.list" > "${WORK}/both.list" || return 1
   while IFS= read -r -d '' f; do
     d="${f}"
@@ -158,7 +179,8 @@ stage() { # with the new version in ${WORK}/new: refuse, or prepare all that swa
   { cat -- "${WORK}/both.list" && printf '%s\0' "${MARK}"; } > "${WORK}/marker" && cp -- "${WORK}/marker" "${WORK}/marker.undo" || return 1
   # A power cut during the swap must not find empty files.
   sync -f "${WORK}" 2>/dev/null || sync
-  # Without a list a program from before 1.5.6 is there, and names both have are its files.
+  # A name that only the new version uses, and that is taken, is a file of the user. With an
+  # emptied list that cannot be told; then names both have count as Navis's, or no update would work again.
   if [[ -s ${WORK}/old.list ]] || ! here "${APP}/navis"; then
     while IFS= read -r -d '' f; do
       if [[ ${f} != "${LIST}" ]] && here "${APP}/${f}" && { [[ -L ${APP}/${f} || ! -f ${APP}/${f} ]] || [[ $(sha256sum < "${APP}/${f}") != "$(sha256sum < "${new}/${f}")" ]]; }; then
@@ -218,7 +240,7 @@ prompt() { # TEXT -> REPLY
 }
 confirm() { # --yes answers this one
   [[ ${YES} == 1 ]] && return 0
-  prompt "$1 [y/N]" || die "$1 Needs a terminal to ask; rerun with --yes."
+  prompt "$1 [y/N]" || die "$1 Needs a terminal to ask; rerun with --yes (after curl: | bash -s -- --yes)."
   [[ ${REPLY} =~ ^[Yy] ]]
 }
 confirm_foreign() { # replacing something we did not create: --yes never answers
@@ -374,22 +396,6 @@ refresh_caches() {
     gtk-update-icon-cache -f -t -q "${DATA}/icons/hicolor" >/dev/null 2>&1 || true
   fi
 }
-# Bundles up to 1.5.5 carry no list of their files; these are the ones of 1.5.2 to 1.5.5.
-unlisted_files() {
-  local f a=data/flutter_assets
-  for f in navis lib/{libapp,libflutter_linux_gtk,libsqlite3}.so lib/libmpv.so.2 \
-    lib/lib{flutter_secure_storage_linux,media_kit_libs_linux,screen_retriever_linux,url_launcher_linux,window_manager}_plugin.so \
-    data/icudtl.dat "data/${APP_ID}.desktop" data/icons/hicolor/*/apps/navis.png \
-    data/licenses/{GPL-3.0,LGPL-2.1,libmpv-ffmpeg-NOTICE,LicenseRef-Navis}.txt \
-    ${a}/{AssetManifest.bin,AssetManifest.json,FontManifest.json,NativeAssetsManifest.json,NOTICES.Z,LICENSE,version.json} \
-    ${a}/assets/autoeq/{index.json,LICENSE} ${a}/assets/changelog/{chromatic.svg,navi.svg,README.md} \
-    ${a}/assets/fonts/{InterVariable.ttf,OFL.txt} ${a}/fonts/MaterialIcons-Regular.otf \
-    ${a}/assets/licenses/{color-names-MIT,LGPL-2.1,libmpv-ffmpeg-NOTICE,libmpv-macos-NOTICE,mimalloc-MIT,windows-smtc-crates}.txt \
-    ${a}/lib/src/icon/{Navis_App_Icon.png,Navis_Logo.svg} ${a}/shaders/{ink_sparkle,stretch_effect}.frag \
-    ${a}/packages/cupertino_icons/assets/CupertinoIcons.ttf ${a}/packages/material_ui/shaders/ink_sparkle.frag \
-    ${a}/packages/flutter_local_notifications_web/web/notifications_service_worker.js \
-    ${a}/packages/media_kit/assets/web/hls1.4.10.js; do printf '%s\0' "${f}"; done
-}
 # Remove the program from the app folder, and the folder only if that leaves it empty.
 remove_program() {
   local e
@@ -401,7 +407,7 @@ remove_program() {
   if [[ -s ${APP}/${LIST} ]]; then
     remove_files < <(names "${APP}/${LIST}" | LC_ALL=C grep -azvxF "${LIST}") && remove_files < <(printf '%s\0' "${LIST}")
   else
-    remove_files < <(cd -- "${APP}" && unlisted_files)
+    remove_files < <(unlisted_files && printf '%s\0' "${LIST}")
   fi || echo "some program files in ${APP} could not be removed" >&2
   rmdir -- "${APP}" 2>/dev/null || true
 }
@@ -423,24 +429,31 @@ do_uninstall() {
     if [[ ${p} == "${LAUNCHER}" && ( ! -L ${p} || $(readlink "${p}") != "${APP}/navis" ) && ( -e ${p} || -L ${p} ) ]]; then
       echo "left ${p}: it no longer points at this install" >&2; continue
     fi
-    if [[ ${p} == "${DESKTOP}" && -f ${p} ]] && ! { sed -n 's/^Exec=//p' "${p}" | grep -qF -- "${APP}"; }; then
+    if [[ ${p} == "${DESKTOP}" && -f ${p} ]] && ! grep -qF -- "${APP}" < <(sed -n 's/^Exec=//p' "${p}"); then
       echo "left ${p}: it no longer starts this install" >&2; continue
     fi
     if [[ ${p} == "${APP}" ]]; then remove_program; else rm -f -- "${p}" || true; fi
   done < "${RECORD}"
   rm -f -- "${MANIFEST}" "${OLD_MANIFEST}"
   refresh_caches
+  if [[ ${MODE} == purge ]]; then say "Navis was uninstalled."; return; fi   # do_purge says what became of the data
   say "Navis was uninstalled. Settings and data were left in place (use --purge to delete them)."
   if here "${APP}"; then say "${APP} was kept: it holds files that are not part of the program, such as your Navis library and downloads."; fi
 }
 
-# What Navis itself stores in the app folder when it has no ${APP_ID} folder.
+# What Navis itself stores in the app folder when it has no ${APP_ID} folder. The exact names
+# only (see database_location.dart), because a copy the user made has a similar one.
 library_paths() {
-  find "${APP}/" -mindepth 1 -maxdepth 1 \( -name 'navis.sqlite*' -o -name integration_cache \
-    -o -name libCachedImageData.json -o -name navis_art_key -o -name 'navis_cover_art_cache*' \
-    -o -name '.navis-cover-art-*' -o -name cover_colour_fields.bin -o -name changelog_seen_version.txt \
+  local db='navis\.sqlite\.sqlite' side='(-wal|-shm|-journal)?' n='(\.[0-9]+)?'
+  LC_ALL=C find "${APP}/" -regextype posix-extended -mindepth 1 -maxdepth 1 \( \
+    -regex ".*/${db}(\.corrupt${n})?${side}(\.(late|orphaned)${n}|\.navis-part)?" \
+    -o -regex ".*/${db}\.(damage(\.tmp)?|readopt)" \
+    -o -regex ".*/navis_(cover_art|system_artwork)_cache(_v[0-9]+)?(_[a-f0-9]{16})?\.(json(\.tmp)?|db${side})" \
+    -o -regex '.*/\.navis-cover-art-credentials-purged-v[0-9]+' -o -name integration_cache \
+    -o -name libCachedImageData.json -o -name libCachedImageData.json.tmp -o -name navis_art_key \
+    -o -name cover_colour_fields.bin -o -name cover_colour_fields.bin.tmp -o -name changelog_seen_version.txt \
     -o -name startup-timeline.jsonl -o -name startup-worker.jsonl -o -name update_check_state.json \
-    -o -name window_state.json -o -name autoeq-index.json -o -name shared_preferences.json \) -print0 2>/dev/null || true
+    -o -name window_state.json -o -name autoeq-index.json -o -name autoeq-index.json.tmp -o -name shared_preferences.json \) -print0 2>/dev/null || true
   find "${APP}/audio/permanent" "${APP}/artwork/permanent" -maxdepth 0 -print0 2>/dev/null || true
 }
 do_purge() {
@@ -459,7 +472,7 @@ do_purge() {
   rmdir -- "${APP}/audio" "${APP}/artwork" 2>/dev/null || true
   rmdir -- "${APP}" 2>/dev/null || true
   say "Settings and data were deleted. Saved sign-ins live in your system keyring and were not touched."
-  if here "${APP}"; then say "${APP} was kept: it holds files that are not part of Navis."; fi
+  if here "${APP}"; then say "${APP} was kept: it holds files that this script did not put there."; fi
   for d in "${APP}".old.*/app "${APP}.backup"; do
     if has_library "${d}"; then say "An interrupted update left another Navis library in ${d}; delete it yourself if you do not need it."; fi
   done

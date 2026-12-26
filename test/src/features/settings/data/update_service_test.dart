@@ -502,6 +502,7 @@ void main() {
         '$mode invokes one positional-argument root script and relaunches',
         () async {
           var relaunched = false;
+          var savedFirst = false;
           var calls = 0;
           final updater = UpdateService(
             processRunner: (exe, args) async {
@@ -519,6 +520,10 @@ void main() {
               return ProcessResult(1, 0, '', '');
             },
             relaunchAndExit: () => relaunched = true,
+            savePlayback: () async {
+              await Future<void>.delayed(Duration.zero);
+              savedFirst = !relaunched;
+            },
           );
           await updater.applyDesktopUpdate(
             artifact,
@@ -527,6 +532,7 @@ void main() {
           );
           expect(calls, 1);
           expect(relaunched, isTrue);
+          expect(savedFirst, isTrue);
         },
       );
     }

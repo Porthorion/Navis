@@ -15,6 +15,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
+import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart'
     show serverConfigRepositoryProvider;
@@ -379,6 +380,10 @@ void main() {
         final userFile = File('${userFolder.path}/Artist/Song.flac')
           ..createSync(recursive: true)
           ..writeAsStringSync('mine');
+        final earlierFile = File('${tmpDir.path}/Old Drive/Song.flac')
+          ..createSync(recursive: true);
+        final appFile = File('${tmpDir.path}/audio/permanent/Artist/Song.flac')
+          ..createSync(recursive: true);
         await _seedAuthenticatedData(database, repository, navisFile.path);
         await database.appSettingsDao.updateCustomDownloadFolderPath(
           userFolder.path,
@@ -389,6 +394,9 @@ void main() {
         for (final (songId, path, kind) in <(String, String, String)>[
           ('song-user', userFile.path, 'filesystem'),
           ('song-saf', 'content://tree/music/document/a', 'androidSaf'),
+          // Kept from a folder used before, or unplugged when it was left.
+          ('song-earlier', earlierFile.path, 'filesystem'),
+          ('song-app', appFile.path, 'filesystem'),
         ]) {
           await database.cacheDao.upsertCachedTrack(
             CachedTracksTableCompanion.insert(
@@ -404,10 +412,24 @@ void main() {
           );
         }
 
+        service = SessionLifecycleService(
+          credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+          serverConfigRepository: repository,
+          database: database,
+          wipeServerData: ServerDataResetService(
+            database: database,
+            cacheManager: RollingCacheManager(
+              cacheDao: database.cacheDao,
+              readSupportDirectory: () async => tmpDir,
+            ),
+          ).reset,
+        );
         await service.signOut(wipeLocalData: true);
 
         expect(navisFile.existsSync(), isFalse);
         expect(userFile.existsSync(), isTrue);
+        expect(earlierFile.existsSync(), isTrue);
+        expect(appFile.existsSync(), isFalse);
         expect(
           await database.select(database.cachedTracksTable).get(),
           isEmpty,

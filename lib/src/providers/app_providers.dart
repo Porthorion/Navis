@@ -2477,6 +2477,17 @@ final guardedSystemArtworkLoaderProvider = Provider<GuardedSystemArtworkLoader>(
   ),
 );
 
+/// Saves the queue, row and position now: every normal way out of the app
+/// waits for this first. Takes two seconds at most, never throws, and does
+/// nothing before the handler exists.
+final savePlaybackNowProvider = Provider<Future<void> Function()>(
+  (ref) => () async {
+    if (!ref.mounted) return;
+    await navisAudioHandlerOf(ref.read(audioHandlerStateProvider))
+        ?.savePlaybackNow();
+  },
+);
+
 final audioHandlerProvider = Provider<NavisPlaybackHandler?>((ref) {
   return ref.watch(audioHandlerStateProvider);
 });
@@ -2497,6 +2508,7 @@ final rollingCacheManagerProvider = Provider<RollingCacheManager>((ref) {
   return RollingCacheManager(
     cacheDao: database.cacheDao,
     songIdentityDao: database.songIdentityDao,
+    readSupportDirectory: _downloadSupportDirectoryOverride,
     entryExists: (entry) => storedAudioExists(
       locator: entry.filePath,
       storageKind: entry.storageKind,
@@ -3166,6 +3178,7 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
               snapshot.processingState == AudioProcessingState.buffering),
       songId: snapshot.currentSongId,
     );
+    service.retainForPlayback(snapshot.queueSongIds);
   }, fireImmediately: true);
   ref.listen<bool>(networkReconcilingProvider, (previous, next) {
     if (previous == true && !next) {
@@ -3831,6 +3844,7 @@ final updateServiceProvider = Provider<UpdateService>((ref) {
       options: BaseOptions(headers: {'User-Agent': AppConstants.userAgent}),
     ),
     networkUsageReporter: meter.record,
+    savePlayback: ref.watch(savePlaybackNowProvider),
   );
 });
 

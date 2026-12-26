@@ -72,12 +72,16 @@ class UpdateService {
     ProcessRunner? processRunner,
     this._relaunchAndExit,
     this._executableSearchPath,
+    this._savePlayback,
   }) : _dio = dio ?? Dio(),
        _processRunner = processRunner ?? Process.run;
 
   final ProcessRunner _processRunner;
   final void Function()? _relaunchAndExit;
   final String? _executableSearchPath;
+
+  /// Saves the queue, row and position; bounded and never throws.
+  final Future<void> Function()? _savePlayback;
 
   final Dio _dio;
   final UpdateSource source;
@@ -366,11 +370,7 @@ class UpdateService {
   // ---- Windows installer ----------------------------------------------------
 
   Future<void> _applyWindowsInstaller(String exePath) async {
-    await Process.start(exePath, [
-      '/SILENT',
-      '/CLOSEAPPLICATIONS',
-    ], mode: ProcessStartMode.detached);
-    exit(0);
+    await _launchAndExit(exePath, ['/SILENT', '/CLOSEAPPLICATIONS']);
   }
 
   // ---- Windows portable (zip) -----------------------------------------------
@@ -391,8 +391,7 @@ class UpdateService {
     );
 
     AppLogger.info('Launching Windows updater script: $script');
-    await Process.start('cmd', ['/c', script], mode: ProcessStartMode.detached);
-    exit(0);
+    await _launchAndExit('cmd', ['/c', script]);
   }
 
   // ---- macOS bundle (zip) ---------------------------------------------------
@@ -429,8 +428,7 @@ class UpdateService {
     );
 
     AppLogger.info('Launching macOS updater script: $script');
-    await Process.start('bash', [script], mode: ProcessStartMode.detached);
-    exit(0);
+    await _launchAndExit('bash', [script]);
   }
 
   /// Throws [UpdateIntegrityException] unless [stagedApp] exists and passes
@@ -508,15 +506,18 @@ class UpdateService {
           result.exitCode,
         );
     }
+    await _launchAndExit(Platform.resolvedExecutable, []);
+  }
+
+  /// Hands over to [executable] and quits. Playback is saved first: what
+  /// starts here may close this app, or read the saved queue itself.
+  Future<void> _launchAndExit(String executable, List<String> arguments) async {
+    await _savePlayback?.call();
     if (_relaunchAndExit != null) {
       _relaunchAndExit();
       return;
     }
-    await Process.start(
-      Platform.resolvedExecutable,
-      [],
-      mode: ProcessStartMode.detached,
-    );
+    await Process.start(executable, arguments, mode: ProcessStartMode.detached);
     exit(0);
   }
 
@@ -541,8 +542,7 @@ class UpdateService {
     );
 
     AppLogger.info('Launching Linux updater script: $script');
-    await Process.start('bash', [script], mode: ProcessStartMode.detached);
-    exit(0);
+    await _launchAndExit('bash', [script]);
   }
 
   // ---------------------------------------------------------------------------
