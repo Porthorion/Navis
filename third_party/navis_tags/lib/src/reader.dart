@@ -97,6 +97,15 @@ const _errors = {
   'oversized': TagError.tooLarge,
 };
 
+// Control, escape and bidirectional override characters: a tag must not be
+// able to reorder or rewrite what is shown around it.
+final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]');
+
+// The same, but lyrics keep their tabs and line breaks.
+final _lyricControls = RegExp(
+  r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]',
+);
+
 /// [records] is native memory: everything kept from it is copied.
 TagResult _decode(String path, Uint8List records) {
   final view = ByteData.sublistView(records);
@@ -113,17 +122,24 @@ TagResult _decode(String path, Uint8List records) {
     return Uint8List.sublistView(records, start, at);
   }
 
-  String text(Uint8List bytes) => utf8.decode(bytes, allowMalformed: true);
+  String text(Uint8List bytes, [RegExp? drop]) => utf8
+      .decode(bytes, allowMalformed: true)
+      .replaceAll(drop ?? _controls, '');
 
   while (at < records.length) {
     final kind = String.fromCharCode(records[at++]);
     final key = text(next());
+    final lyrics = key.startsWith('LYRICS') || key == 'UNSYNCEDLYRICS';
     final value = next();
     switch (kind) {
       case 'E':
-        return TagFailure(path, _errors[key] ?? TagError.internal);
+        final error = _errors[key];
+        return error == null
+            ? TagFailure(path, TagError.internal, 'the native reader failed')
+            : TagFailure(path, error);
       case 'P':
-        (properties[key] ??= []).add(text(value));
+        final string = text(value, lyrics ? _lyricControls : null);
+        if (string.isNotEmpty) (properties[key] ??= []).add(string);
       case 'N':
         audio[key] = int.parse(text(value));
       case 'C':
@@ -145,20 +161,33 @@ TagResult _decode(String path, Uint8List records) {
   );
 }
 
-/// The path that was being read when a batch died with the process, if any.
-/// Read it before the next batch with the same journal overwrites it.
+/// The path to skip, if any: the one that was being read when batches with
+/// this journal died with the process twice in a row. One death proves
+/// nothing, as the app may have been swiped away or updated. Read it before
+/// the next batch with the same journal.
 String? readTagJournal(String journalPath) {
-  final journal = File(journalPath);
+  final last = _readJournal(File(journalPath));
+  return last != null && last.deaths >= 2 ? last.path : null;
+}
+
+/// The journal holds the path being read, a NUL, and how many batches in a row
+/// have started on it without finishing.
+({String path, int deaths})? _readJournal(File journal) {
   if (!journal.existsSync()) return null;
   // The process may have died in the middle of a character.
-  final path = utf8.decode(journal.readAsBytesSync(), allowMalformed: true);
-  return path.isEmpty ? null : path;
+  final parts = utf8
+      .decode(journal.readAsBytesSync(), allowMalformed: true)
+      .split('\u0000');
+  if (parts.first.isEmpty) return null;
+  final deaths = parts.length > 1 ? int.tryParse(parts[1]) : null;
+  return (path: parts.first, deaths: deaths ?? 1);
 }
 
 /// [readTags] for each of [paths], in order, on a worker isolate.
 ///
 /// Each path is written to [journalPath] before it is read: a native crash
-/// takes the whole process and leaves that file behind, see [readTagJournal].
+/// takes the whole process and leaves that file behind, see [readTagJournal],
+/// which names a file only after it did so twice.
 /// The journal is removed when the batch ends or is cancelled. Batches running
 /// at the same time need their own journals. A journal that cannot be written
 /// does not stop the batch: [onJournalError] hears of it once, and what the
@@ -232,10 +261,19 @@ Future<void> _worker((SendPort, List<String>, String, int, bool) job) async {
     }
   }
 
+  // What an earlier batch died on, until that path has been read once.
+  ({String path, int deaths})? died;
+  journaled(() => died = _readJournal(journal));
+
   for (final path in paths) {
     // A turn of the event loop between files is where a cancel stops the batch.
     await Future<void>(() {});
-    journaled(() => journal.writeAsStringSync(path));
+    var deaths = 1;
+    if (died?.path == path) {
+      deaths += died!.deaths;
+      died = null;
+    }
+    journaled(() => journal.writeAsStringSync('$path\u0000$deaths'));
     port.send(
       readTags(path, maxCoverBytes: maxCoverBytes, fingerprint: fingerprint),
     );

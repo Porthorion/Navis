@@ -66,6 +66,9 @@ constexpr size_t kMaxBlock = 64 * 1024 * 1024;
 #define NAVIS_MAX_MILLIS 5000
 #endif
 
+// Longest text value returned.
+constexpr size_t kMaxText = 1024 * 1024;
+
 // TagLib drops a Xiph comment with more fields than this without saying so.
 constexpr uint32_t kMaxComments = 50000;
 
@@ -99,8 +102,11 @@ class Stream : public TagLib::IOStream {
   Stream(Handle file, Name name, int64_t length)
       : file_(file), name_(std::move(name)), length_(length) {}
 
-  // The extension of this name is TagLib's first guess at the format.
-  TagLib::FileName name() const override { return name_.c_str(); }
+  // The extension of this name is TagLib's first guess at the format; while
+  // byContent is set there is none, and the content decides.
+  TagLib::FileName name() const override {
+    return byContent ? none_.c_str() : name_.c_str();
+  }
 
   TagLib::ByteVector readBlock(size_t size) override {
     if (oversized || position_ >= length_) return TagLib::ByteVector();
@@ -157,6 +163,7 @@ class Stream : public TagLib::IOStream {
 
   bool oversized = false;
   bool failed = false;
+  bool byContent = true;
 
  private:
   bool spend(uint64_t bytes) {
@@ -198,6 +205,7 @@ class Stream : public TagLib::IOStream {
 
   const Handle file_;
   const Name name_;
+  const Name none_;
   const int64_t length_;
   int64_t position_ = 0;
   TagLib::ByteVector ahead_;
@@ -357,7 +365,16 @@ const char *parse(std::string &out, Stream &stream, int64_t max_cover,
                   bool with_fingerprint) {
   TagLib::navisSplitItems = 0;
   TagLib::navisEmbeddedFrames = 0;
-  const TagLib::FileRef ref(&stream);
+  // By content first: files with another format's extension are common. What
+  // the content does not give away (MP3 with junk before the first frame) is
+  // taken by name.
+  TagLib::FileRef ref(&stream);
+  if (!stream.oversized && (ref.isNull() || !ref.audioProperties() ||
+                            ref.audioProperties()->sampleRate() <= 0)) {
+    stream.byContent = false;
+    stream.seek(0, Stream::Beginning);
+    ref = TagLib::FileRef(&stream);
+  }
   if (stream.oversized) return "oversized";
   if (ref.isNull()) return "unreadable";
   auto *file = ref.file();
@@ -373,7 +390,11 @@ const char *parse(std::string &out, Stream &stream, int64_t max_cover,
     const std::string name = key.to8Bit(true);
     for (const auto &value : values) {
       const std::string text = value.to8Bit(true);
-      put(out, 'P', name, text.data(), text.size());
+      size_t size = std::min(text.size(), kMaxText);
+      // Not in the middle of a character.
+      while (size > 0 && size < text.size() && (text[size] & 0xC0) == 0x80)
+        --size;
+      put(out, 'P', name, text.data(), size);
     }
   }
   if (audio) {
@@ -451,6 +472,10 @@ uint8_t *navis_tags_read_path(const char *path, int64_t max_cover,
     MultiByteToWideChar(CP_UTF8, 0, path, -1, &wide[0], size);
     wide.resize(static_cast<size_t>(size) - 1);
     // Past MAX_PATH only the prefixed form opens.
+    if (wide.size() >= MAX_PATH) {
+      // The prefixed form takes backslashes only.
+      std::replace(wide.begin(), wide.end(), L'/', L'\\');
+    }
     if (wide.size() >= MAX_PATH && wide.compare(0, 4, L"\\\\?\\") != 0) {
       if (wide.compare(0, 2, L"\\\\") == 0)
         wide = L"\\\\?\\UNC\\" + wide.substr(2);

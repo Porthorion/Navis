@@ -158,7 +158,9 @@ bool mp4(IOStream &stream, std::string &out) {
     }
     offset += size;
   }
-  return found == 1 && range(stream, start, end, out);
+  // Atoms past the last one looked at could hold a second mdat.
+  return offset >= stream.length() && found == 1 &&
+         range(stream, start, end, out);
 }
 
 // The named chunk of a RIFF (little endian) or AIFF (big endian) file.

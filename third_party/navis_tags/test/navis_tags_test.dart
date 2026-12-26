@@ -56,14 +56,11 @@ List<int> wav(int silence, List<int> sound) {
   ];
 }
 
-List<int> u32(int v) => [v, v >> 8, v >> 16, v >> 24];
-List<int> be32(int v) => u32(v).reversed.toList();
+List<int> u32(int v) => le(v);
+List<int> be32(int v) => be(v);
 
 /// An ID3v2.4 tag with only the text frames given.
 List<int> id3(Map<String, String> frames) {
-  List<int> syncsafe(int v) => [
-    for (var shift = 21; shift >= 0; shift -= 7) (v >> shift) & 0x7f,
-  ];
   final body = [
     for (final MapEntry(:key, :value) in frames.entries) ...[
       ...ascii.encode(key), ...syncsafe(utf8.encode(value).length + 1), //
@@ -218,6 +215,8 @@ Future<({String? error, int ms, int peakKb})> costOfReading(String path) async {
 external int _open(Pointer<Utf8> path, int flags);
 @Native<Int32 Function(Pointer<Int32>)>(symbol: 'pipe')
 external int _pipe(Pointer<Int32> fds);
+@Native<Int64 Function(Int32, Int64, Int32)>(symbol: 'lseek')
+external int _lseek(int fd, int offset, int whence);
 @Native<Int32 Function(Int32)>(symbol: 'close')
 external int _close(int fd);
 
@@ -278,6 +277,7 @@ void main() {
         // APE tags carry no MIME type.
         expect(tags.cover!.mimeType, format == 'wv' ? '' : 'image/jpeg');
         expect(tags.cover!.bytes.sublist(0, 2), [0xff, 0xd8]);
+        expect(() => tags.cover!.bytes[0] = 0, throwsUnsupportedError);
         expect(tags.coverTooLarge, isFalse);
         expect(tags.raw['TITLE'], [tags.title]);
         expect(() => tags.raw['TITLE']!.add('x'), throwsUnsupportedError);
@@ -336,6 +336,120 @@ void main() {
         ..truncateSync(size + 4096)
         ..closeSync();
       expect(failed(readTags(path)), TagError.tooLarge);
+    });
+  });
+
+  group('cover choice', () {
+    test('the front cover wins over an earlier picture', () {
+      List<int> picture(int type, int mark) => frame('APIC', [
+        0, ...ascii.encode('image/png'), 0, type, 0, mark, mark, //
+      ]);
+      final frames = [...picture(0, 1), ...picture(3, 2)];
+      final path = write('two-covers.mp3', [
+        ...ascii.encode('ID3'), 4, 0, 0, ...syncsafe(frames.length), //
+        ...frames, ...fixture('v1.mp3'),
+      ]);
+      expect(ok(readTags(path, maxCoverBytes: 100)).cover!.bytes, [2, 2]);
+    });
+  });
+
+  group('values', () {
+    TrackTags of(Map<String, String> tags) => TrackTags(
+      'x',
+      properties: {
+        for (final MapEntry(:key, :value) in tags.entries) key: [value],
+      },
+    );
+
+    test('other spellings', () {
+      expect(of({'ALBUM ARTIST': 'a'}).albumArtists, ['a']);
+      expect(of({'LYRICS:desc': 'a'}).lyrics, 'a');
+      expect(of({'UNSYNCEDLYRICS': 'b'}).lyrics, 'b');
+      expect(of({'COMPILATION': 'True'}).compilation, isTrue);
+      expect(of({'TOTALTRACKS': '7'}).trackTotal, 7);
+    });
+
+    test('ReplayGain wins over R128', () {
+      final tags = of({
+        'REPLAYGAIN_TRACK_GAIN': '-3 dB',
+        'R128_TRACK_GAIN': '256',
+      });
+      expect(tags.replayGain?.trackGain, -3);
+    });
+
+    test('broken numbers are left out', () {
+      for (final gain in ['61', '-60.5 dB', 'NaN', 'Infinity']) {
+        expect(of({'REPLAYGAIN_TRACK_GAIN': gain}).replayGain, isNull);
+      }
+      expect(of({'REPLAYGAIN_ALBUM_GAIN': '-60'}).replayGain?.albumGain, -60);
+      for (final peak in ['0', '-1', 'NaN']) {
+        expect(of({'REPLAYGAIN_TRACK_PEAK': peak}).replayGain, isNull);
+      }
+      expect(of({'R128_TRACK_GAIN': '20000'}).replayGain, isNull);
+      expect(of({'R128_TRACK_GAIN': '0x100'}).replayGain, isNull);
+      final tags = of({'TRACKNUMBER': '100000/0x7f', 'DISCNUMBER': '0x7f'});
+      expect((tags.trackNumber, tags.trackTotal), (null, null));
+      expect(tags.discNumber, isNull);
+      expect(of({'DISCTOTAL': '99999'}).discTotal, 99999);
+    });
+
+    test('control and bidi characters are dropped, long values cut', () {
+      final tags = ok(
+        readTags(
+          write('dirty.mp3', [
+            ...fixture('v1.mp3'),
+            ...ape({
+              'TITLE': 'a\x1b[1m\u202eb\u2066c\x7f\u0085\nd\u200de',
+              'ALBUM': '\x01\u202e',
+              'ARTIST': 'é' * 600000,
+              'LYRICS': 'one\r\n\ttwo\x1b',
+            }),
+          ]),
+        ),
+      );
+      expect(tags.title, 'a[1mbcd\u200de');
+      expect(tags.raw.containsKey('ALBUM'), isFalse);
+      expect(tags.artists.single, 'é' * (1 << 19));
+      expect(tags.lyrics, 'one\r\n\ttwo');
+    });
+  });
+
+  group('wrong extension', () {
+    for (final format in ['flac', 'm4a', 'ogg', 'opus', 'aiff', 'wv']) {
+      test('$format is read by content', () {
+        for (final wrong in ['mp3', 'aac', 'wav']) {
+          final path = write('$format.$wrong', fixture('full.$format'));
+          expect(ok(readTags(path)).title, startsWith('Tïtle'), reason: wrong);
+        }
+      });
+    }
+
+    test('MP3 and AAC still read', () {
+      final mp3 = fixture('full.mp3');
+      expect(ok(readTags(write('r.flac', mp3))).title, startsWith('Tïtle'));
+      final junk = [...List.filled(500, 7), ...fixture('v1.mp3')];
+      expect(ok(readTags(write('junk.mp3', junk))).title, 'Old');
+      // Words that another format is recognised by.
+      final words = [
+        ...id3({'TIT2': 'Words'}),
+        ...ascii.encode('TTA MAC wvpk fLaC'),
+        ...fixture('v1.mp3'),
+      ];
+      final tags = ok(readTags(write('words.mp3', words)));
+      expect((tags.title, tags.sampleRate), ('Words', 8000));
+      final aac = ok(readTags('$fixtures/full.aac'));
+      final other = ok(readTags(write('aac.mp3', fixture('full.aac'))));
+      expect(
+        (other.sampleRate, other.channels, other.duration),
+        (aac.sampleRate, aac.channels, aac.duration),
+      );
+    });
+
+    test('tracker modules are not audio here', () {
+      final mod = Uint8List(2108)
+        ..setAll(0, ascii.encode('A song'))
+        ..setAll(1080, ascii.encode('M.K.'));
+      expect(failed(readTags(write('song.mod', mod))), TagError.unreadable);
     });
   });
 
@@ -597,6 +711,34 @@ void main() {
       expect(File(journal).existsSync(), isFalse);
     });
 
+    test(
+      'cancelling returns only when the worker has let the file go',
+      () async {
+        final slow = '${temp.path}/held.mka';
+        hostile['seek.mka']!(slow);
+        bool open() => Directory('/proc/self/fd').listSync().any((entry) {
+          try {
+            return Link(entry.path).targetSync() == slow;
+          } on FileSystemException {
+            return false;
+          }
+        });
+        final results = StreamIterator(
+          readTagsBatch([
+            '$fixtures/full.mp3',
+            slow,
+          ], journalPath: '${temp.path}/held'),
+        );
+        await results.moveNext();
+        while (!open()) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+        await results.cancel();
+        expect(open(), isFalse);
+      },
+      testOn: 'linux',
+    );
+
     test('a journal that cannot be written is reported once', () async {
       final errors = <Object>[];
       final results = await readTagsBatch(
@@ -629,32 +771,48 @@ void main() {
       },
     );
 
-    test('a journal with a cut character is still read', () {
-      final path = write('cut.journal', [...utf8.encode('/a/'), 0xe3, 0x81]);
-      expect(readTagJournal(path), startsWith('/a/'));
+    test('a journal names a path only after it died on it twice', () {
+      String? named(List<int> bytes) =>
+          readTagJournal(write('some.journal', bytes));
+      expect(named(utf8.encode('/a/b\u00002')), '/a/b');
+      expect(named(utf8.encode('/a/b\u00001')), isNull);
+      // The one line an earlier version wrote, and one cut in a character.
+      expect(named(utf8.encode('/a/b')), isNull);
+      expect(named([...utf8.encode('/a/'), 0xe3, 0x81]), isNull);
     });
 
-    test('a killed process leaves the path it was reading', () async {
+    test('a process killed twice on a file leaves its path', () async {
       final journal = '${temp.path}/killed';
-      // Slow to read, so that the kill lands inside a read.
-      final paths = [for (var i = 0; i < 4; i++) slowFile('k$i.mp3')];
-      final child = await Process.start(Platform.resolvedExecutable, [
-        'run',
-        'test/support/endless_batch.dart',
-        journal,
-        ...paths,
-      ]);
-      final line = await child.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .firstWhere((line) => line.contains('reading '));
-      // `dart run` may be a wrapper: kill the VM that is reading.
-      Process.killPid(
-        int.parse(line.split('reading ').last),
-        ProcessSignal.sigkill,
-      );
-      await child.exitCode;
-      expect(paths, contains(readTagJournal(journal)));
+      // Over a second to read, so that the kill lands inside that read.
+      final slow = '${temp.path}/killed.mka';
+      hostile['seek.mka']!(slow);
+      Future<void> die() async {
+        final child = await Process.start(Platform.resolvedExecutable, [
+          'run',
+          'test/support/endless_batch.dart',
+          journal,
+          '$fixtures/full.mp3',
+          slow,
+        ]);
+        final line = await child.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .firstWhere((line) => line.contains('reading '));
+        // `dart run` may be a wrapper: kill the VM that is reading.
+        Process.killPid(
+          int.parse(line.split('reading ').last),
+          ProcessSignal.sigkill,
+        );
+        await child.exitCode;
+      }
+
+      await die();
+      expect(readTagJournal(journal), isNull);
+      await die();
+      expect(readTagJournal(journal), slow);
+      // Reading it to the end clears it.
+      await readTagsBatch([slow], journalPath: journal).drain<void>();
+      expect(File(journal).existsSync(), isFalse);
     });
   });
 
@@ -667,6 +825,14 @@ void main() {
         expect(tags.fingerprint, startsWith('1:flac:'));
       }
       expect(_close(fd), 0);
+    });
+
+    test('keeps the file offset of the caller', () {
+      final fd = openFd('$fixtures/full.flac');
+      expect(_lseek(fd, 100, 0), 100);
+      ok(readTagsFd(fd, fingerprint: true));
+      expect(_lseek(fd, 0, 1), 100);
+      _close(fd);
     });
 
     test('without any name hint, by content', () {
@@ -779,6 +945,15 @@ void main() {
       // One byte longer, in a part that is not sampled.
       final longer = [...sound.sublist(0, 50000), 0, ...sound.sublist(50000)];
       expect(print_(write('long.ogg', ogg(longer))), isNot(own));
+    });
+
+    test('is null for an MP4 with more atoms than are looked at', () {
+      final path = write('atoms.m4a', [
+        ...fixture('full.m4a'),
+        for (var i = 0; i < 1100; i++) ...[0, 0, 0, 8, ...ascii.encode('free')],
+      ]);
+      expect(ok(readTags(path)).title, startsWith('Tïtle'));
+      expect(print_(path), isNull);
     });
 
     test('is null for a truncated Ogg file', () {

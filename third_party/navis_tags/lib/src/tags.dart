@@ -88,7 +88,7 @@ final class TrackTags extends TagResult {
   List<String> get artists =>
       _list(raw['ARTISTS'] != null ? 'ARTISTS' : 'ARTIST');
   List<String> get albumArtists =>
-      _list(raw['ALBUMARTISTS'] != null ? 'ALBUMARTISTS' : 'ALBUMARTIST');
+      raw['ALBUMARTISTS'] ?? raw['ALBUMARTIST'] ?? _list('ALBUM ARTIST');
   String? get album => _first('ALBUM');
   int? get trackNumber => _number('TRACKNUMBER', 0);
   int? get trackTotal =>
@@ -117,9 +117,9 @@ final class TrackTags extends TagResult {
   ReplayGain? get replayGain {
     final gain = ReplayGain(
       trackGain: _gain('TRACK'),
-      trackPeak: _decimal('REPLAYGAIN_TRACK_PEAK'),
+      trackPeak: _peak('TRACK'),
       albumGain: _gain('ALBUM'),
-      albumPeak: _decimal('REPLAYGAIN_ALBUM_PEAK'),
+      albumPeak: _peak('ALBUM'),
     );
     return [
           gain.trackGain,
@@ -184,8 +184,8 @@ final class TrackTags extends TagResult {
   int? _number(String key, int index) {
     final parts = _first(key)?.split('/') ?? const [];
     if (index >= parts.length) return null;
-    final number = int.tryParse(parts[index].trim());
-    return number != null && number > 0 ? number : null;
+    final number = int.tryParse(parts[index].trim(), radix: 10);
+    return number != null && number > 0 && number <= 99999 ? number : null;
   }
 
   double? _decimal(String key) {
@@ -200,10 +200,19 @@ final class TrackTags extends TagResult {
   }
 
   /// ReplayGain, else Opus R128: q7.8 dB relative to -23 LUFS (RFC 7845).
+  /// More than 60 dB either way is a broken tag.
   double? _gain(String scope) {
-    final gain = _decimal('REPLAYGAIN_${scope}_GAIN');
-    if (gain != null) return gain;
-    final r128 = int.tryParse(_first('R128_${scope}_GAIN')?.trim() ?? '');
-    return r128 == null ? null : r128 / 256 + 5;
+    double? sane(double? gain) => gain == null || gain.abs() > 60 ? null : gain;
+    final r128 = int.tryParse(
+      _first('R128_${scope}_GAIN')?.trim() ?? '',
+      radix: 10,
+    );
+    return sane(_decimal('REPLAYGAIN_${scope}_GAIN')) ??
+        sane(r128 == null ? null : r128 / 256 + 5);
+  }
+
+  double? _peak(String scope) {
+    final peak = _decimal('REPLAYGAIN_${scope}_PEAK');
+    return peak != null && peak > 0 ? peak : null;
   }
 }
