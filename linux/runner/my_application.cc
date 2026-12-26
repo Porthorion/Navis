@@ -59,11 +59,15 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static gboolean exit_cb(gpointer user_data) { _exit(0); }
+
 // DesktopWindowController._persistThenClose saves the playback state before the
 // window closes. Tearing the engine down while libmpv still runs crashes: its
 // threads call back into a stopped Dart VM. GTK normally hands copied text to
 // the clipboard manager at shutdown, which _exit skips.
 static void window_destroy_cb(GtkWidget* window, gpointer user_data) {
+  // GTK waits 10 s for a manager that hangs, and the music would go on.
+  g_timeout_add_seconds(2, exit_cb, nullptr);
   gtk_clipboard_store(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
   _exit(0);
 }
