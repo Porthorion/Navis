@@ -10,7 +10,6 @@ import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/domain/server_identity_url.dart';
 import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
-import 'package:navis/src/utils/credential_redaction.dart';
 
 enum RetainedServerMatch { none, same, different }
 
@@ -106,7 +105,7 @@ class ServerConfigRepository {
       throw const RetainedServerMismatchException();
     }
     final uri = Uri.parse(config.url);
-    final storedUrl = _cleanUrl(config.url);
+    final storedUrl = cleanServerUrl(config.url);
     // A re-sign-in through the second address keeps the retained identity.
     final bringsIdentity =
         retained == null ||
@@ -207,11 +206,7 @@ class ServerConfigRepository {
         await _serverDao.updateRetainedServer(
           retained.id,
           ServerConfigTableCompanion(
-            url: Value(
-              credentialFreeUri(Uri.parse(retained.url))
-                  .toString()
-                  .replaceFirst(RegExp(r'\?(?=#|$)'), ''),
-            ),
+            url: Value(cleanServerUrl(retained.url)),
             isAuthenticated: const Value(false),
           ),
         );
@@ -443,11 +438,6 @@ class ServerConfigRepository {
     return keep;
   }
 
-  String _cleanUrl(String url) =>
-      credentialFreeUri(Uri.parse(url))
-          .toString()
-          .replaceFirst(RegExp(r'\?(?=#|$)'), '');
-
   /// The credential-free form of a second address, or null for none. Throws
   /// [ArgumentError] for a missing http(s) scheme or host, user-info (the second address has no credential
   /// slot) or an address equal to the [primary] one.
@@ -479,7 +469,7 @@ class ServerConfigRepository {
         'The second address must differ from the first.',
       );
     }
-    return _cleanUrl(trimmed).replaceFirst(RegExp(r'/+$'), '');
+    return cleanServerUrl(trimmed).replaceFirst(RegExp(r'/+$'), '');
   }
 
   String? _mergeCapabilities(String? retained, String? probed) {
@@ -521,9 +511,7 @@ class ServerConfigRepository {
 
   Future<ServerConfigTableData> _migrateUrl(ServerConfigTableData row) async {
     final uri = Uri.parse(row.url);
-    final cleanUrl = credentialFreeUri(uri)
-        .toString()
-        .replaceFirst(RegExp(r'\?(?=#|$)'), '');
+    final cleanUrl = cleanServerUrl(row.url);
     if (cleanUrl == row.url) return row;
     if (uri.userInfo.isNotEmpty && row.isAuthenticated) {
       if (_credentials case final ServerUrlCredentialStore store) {

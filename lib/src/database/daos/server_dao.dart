@@ -1,6 +1,10 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/server_config_table.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
 
 part 'server_dao.g.dart';
 
@@ -13,7 +17,10 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
   // once there are more.
   Stream<ServerConfigTableData?> watchActiveServer() {
     final query = select(serverConfigTable)
-      ..where((table) => table.isAuthenticated.equals(true))
+      ..where(
+        (table) =>
+            table.isAuthenticated.equals(true) & table.removedAt.isNull(),
+      )
       ..orderBy([(table) => OrderingTerm(expression: table.id)])
       ..limit(1);
     return query.watchSingleOrNull();
@@ -21,7 +28,10 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
 
   Future<ServerConfigTableData?> getActiveServer() {
     final query = select(serverConfigTable)
-      ..where((table) => table.isAuthenticated.equals(true))
+      ..where(
+        (table) =>
+            table.isAuthenticated.equals(true) & table.removedAt.isNull(),
+      )
       ..orderBy([(table) => OrderingTerm(expression: table.id)])
       ..limit(1);
     return query.getSingleOrNull();
@@ -29,20 +39,48 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
 
   Future<ServerConfigTableData?> getRetainedServer() {
     final query = select(serverConfigTable)
+      ..where((table) => table.removedAt.isNull())
       ..orderBy([(table) => OrderingTerm(expression: table.id)])
       ..limit(1);
     return query.getSingleOrNull();
   }
 
-  /// Adds the first profile. A row that exists is never replaced: deleting it
-  /// would take its sync state, review entries and aliases with it.
+  /// Adds the unkeyed profile. A row that exists is never replaced: deleting
+  /// it would take its sync state, review entries and aliases with it.
   Future<void> saveServer(ServerConfigTableCompanion companion) async {
     await transaction(() async {
-      if (await getRetainedServer() != null) {
+      final unkeyed = select(serverConfigTable)
+        ..where((table) => table.idKey.equals(''));
+      if (await unkeyed.getSingleOrNull() != null) {
         throw StateError('A server profile already exists.');
       }
-      await into(serverConfigTable).insert(companion);
+      final fingerprint = accountFingerprintFor(
+        companion.url.value,
+        companion.username.value,
+      );
+      await into(serverConfigTable).insert(
+        companion.copyWith(
+          fingerprint: Value(await freeFingerprint(fingerprint, '')),
+        ),
+      );
     });
+  }
+
+  /// [fingerprint] if no row has it, else a value of the row's own, else null:
+  /// the unique index must never make a write fail. Plain SQL, because the
+  /// migration to schema 143 runs this too.
+  Future<String?> freeFingerprint(String fingerprint, String idKey) async {
+    for (final value in [
+      fingerprint,
+      sha256.convert(utf8.encode('$fingerprint|$idKey')).toString(),
+    ]) {
+      final taken = await customSelect(
+        'SELECT 1 FROM server_config WHERE fingerprint = ?',
+        variables: [Variable<String>(value)],
+      ).get();
+      if (taken.isEmpty) return value;
+    }
+    return null;
   }
 
   Future<void> updateRetainedServer(

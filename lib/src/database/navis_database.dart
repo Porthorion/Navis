@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart'
@@ -13,7 +14,9 @@ import 'package:flutter/foundation.dart'
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/database_utils.dart'
     show isCorruptResultCode;
+import 'package:navis/src/database/source_id.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:drift/native.dart';
 import 'package:navis/src/utils/search_text.dart';
 // ignore: experimental_member_use, reason: DriftRemoteException is how drift's isolates report a SQLite error.
@@ -296,7 +299,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 142;
+  static const currentSchemaVersion = 143;
 
   /// Whether a file at [version] was used by a newer Navis. A number no Navis
   /// will reach is damage, which the repair page handles.
@@ -320,6 +323,7 @@ class NavisDatabase extends _$NavisDatabase {
       // One transaction: a failure or lock timeout part-way leaves the old
       // schema intact. v75 and the v46 scrobble rebuild cannot be re-entered
       // after a partial run.
+      final watch = Stopwatch()..start();
       await transaction(() async {
         await _runMigrations(m, from, to);
         await _createIndexes();
@@ -328,6 +332,10 @@ class NavisDatabase extends _$NavisDatabase {
         // then a same-value no-op that a reopen can safely repeat.
         await customStatement('PRAGMA user_version = $to');
       });
+      AppLogger.info(
+        'Database upgraded from $from to $to in '
+        '${watch.elapsedMilliseconds} ms.',
+      );
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -507,6 +515,7 @@ class NavisDatabase extends _$NavisDatabase {
       from139To140,
       from140To141,
       from141To142,
+      from142To143,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -995,6 +1004,73 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         appSettingsTable,
         appSettingsTable.androidAutoLayout,
+      );
+    }
+  }
+
+  /// Identity columns on the server row. Re-running changes nothing. A
+  /// statement that throws here means the app never opens: extra rows are
+  /// marked removed, not deleted (a delete cascades into review entries and
+  /// aliases), and an address without a usable fingerprint gets none. Plain SQL
+  /// for the rows, so later columns cannot change this step.
+  Future<void> from142To143(Migrator migrator) async {
+    for (final (name, column) in [
+      ('source_type', serverConfigTable.sourceType),
+      ('id_key', serverConfigTable.idKey),
+      ('fingerprint', serverConfigTable.fingerprint),
+      ('source_data', serverConfigTable.sourceData),
+      ('removed_at', serverConfigTable.removedAt),
+      ('sort_order', serverConfigTable.sortOrder),
+    ]) {
+      if (!await _columnExists('server_config', name)) {
+        await migrator.addColumn(serverConfigTable, column);
+      }
+    }
+
+    // Only one row may stay unkeyed: the signed-in one, else the oldest.
+    final unkeyed = await customSelect(
+      "SELECT id FROM server_config WHERE id_key = '' "
+      'ORDER BY is_authenticated DESC, id',
+    ).get();
+    final random = Random.secure();
+    for (final row in unkeyed.skip(1)) {
+      await customStatement(
+        'UPDATE server_config SET id_key = ?, is_authenticated = 0, '
+        'removed_at = ? WHERE id = ?',
+        [
+          newIdKey(random),
+          DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          row.read<int>('id'),
+        ],
+      );
+    }
+
+    final unmarked = await customSelect(
+      'SELECT id, url, username, id_key FROM server_config '
+      "WHERE fingerprint IS NULL AND url <> '' AND removed_at IS NULL "
+      'ORDER BY id',
+    ).get();
+    for (final row in unmarked) {
+      final String fingerprint;
+      try {
+        fingerprint = accountFingerprintFor(
+          row.read<String>('url'),
+          row.read<String>('username'),
+        );
+      } on Object catch (error) {
+        // The type only: the message would repeat the address.
+        AppLogger.warning('No account fingerprint: ${error.runtimeType}.');
+        continue;
+      }
+      await customStatement(
+        'UPDATE server_config SET fingerprint = ? WHERE id = ?',
+        [
+          await serverDao.freeFingerprint(
+            fingerprint,
+            row.read<String>('id_key'),
+          ),
+          row.read<int>('id'),
+        ],
       );
     }
   }
@@ -2522,6 +2598,15 @@ FROM scrobble_queue;
   }
 
   Future<void> _createIndexes() async {
+    // One unkeyed profile, one row per account. NULL fingerprints don't count.
+    await customStatement(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_server_config_id_key '
+      'ON server_config(id_key);',
+    );
+    await customStatement(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_server_config_fingerprint '
+      'ON server_config(fingerprint);',
+    );
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_artists_name ON artists(name);',
     );

@@ -344,6 +344,30 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test(
+      'a re-sign-in with a re-spelled address keeps the row identity',
+      () async {
+        Future<ServerConfigTableData> row() =>
+            database.select(database.serverConfigTable).getSingle();
+        await repository.save(proxyConfig);
+        final first = await row();
+        expect(
+          first.fingerprint,
+          accountFingerprintFor('https://example.com/music', 'alice'),
+        );
+
+        await repository.save(
+          proxyConfig.copyWith(url: 'https://example.com/music/'),
+        );
+
+        final second = await row();
+        expect(second.url, isNot(first.url));
+        expect(second.fingerprint, first.fingerprint);
+        expect(second.idKey, first.idKey);
+      },
+      skip: !sqliteAvailable,
+    );
+
     for (final wipe in [false, true]) {
       test('sign-out wipes URL credentials (wipe: $wipe)', () async {
         await repository.save(proxyConfig);

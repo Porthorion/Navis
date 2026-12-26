@@ -5166,6 +5166,303 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('142 to 143 server identity', () {
+    // sha256 of 'https://example.com/music|alice', computed outside Dart.
+    const alice =
+        '4c45eb6e8177314fcb0f8ae2824967ed9e3a33a9309bfa210c9b7dec94d18157';
+    // sha256 of '<alice>|bbbbbbbb', the value for a second row of that account.
+    const aliceAgain =
+        '4ed071c07f55af9c46e45afaf1b75538a41813125aff7c668df29f9149d7a1c3';
+    const added = [
+      'source_type',
+      'id_key',
+      'fingerprint',
+      'source_data',
+      'removed_at',
+      'sort_order',
+    ];
+    const everyRow = 'SELECT * FROM server_config ORDER BY id';
+
+    String insert(
+      int id, {
+      String url = 'https://Example.com/music',
+      int auth = 1,
+      Map<String, String> more = const {},
+    }) =>
+        'INSERT INTO server_config (id, url, username, api_version, '
+        'is_authenticated${more.keys.map((key) => ', $key').join()}) '
+        "VALUES ($id, '$url', 'Alice', '1.16.1', $auth"
+        "${more.values.map((value) => ", '$value'").join()})";
+
+    void onFile(File file, List<String> statements) {
+      final raw = sqlite3.open(file.path);
+      try {
+        statements.forEach(raw.execute);
+      } finally {
+        raw.close();
+      }
+    }
+
+    /// A current file holding [statements], set back to [version]. With
+    /// [drop] it is the schema 142 `server_config` again.
+    Future<File> fixture(
+      List<String> statements, {
+      bool drop = true,
+      int version = 142,
+    }) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v143_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customSelect('SELECT 1').get();
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (drop) {
+          raw
+            ..execute('DROP INDEX IF EXISTS idx_server_config_id_key')
+            ..execute('DROP INDEX IF EXISTS idx_server_config_fingerprint');
+          final present = {
+            for (final row in raw.select('PRAGMA table_info(server_config)'))
+              row['name'],
+          };
+          for (final column in added.where(present.contains)) {
+            raw.execute('ALTER TABLE server_config DROP COLUMN $column');
+          }
+        }
+        statements.forEach(raw.execute);
+        raw.execute('PRAGMA user_version = $version');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    Future<List<Map<String, Object?>>> rows(
+      NavisDatabase db, [
+      String sql = everyRow,
+    ]) async => [for (final row in await db.customSelect(sql).get()) row.data];
+
+    NavisDatabase open(File file) {
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      return db;
+    }
+
+    test('adds the columns and the fingerprint, keeps the rest', () async {
+      final db = open(
+        await fixture([
+          insert(
+            1,
+            more: {
+              'name': 'Home',
+              'alternate_url': 'http://192.168.1.2',
+              'capabilities': '{}',
+            },
+          ),
+        ]),
+      );
+
+      final row = (await rows(db)).single;
+      expect(row['source_type'], 'subsonic');
+      expect(row['id_key'], '');
+      expect(row['fingerprint'], alice);
+      expect(row['source_data'], isNull);
+      expect(row['removed_at'], isNull);
+      expect(row['sort_order'], 0);
+      expect(row['name'], 'Home');
+      expect(row['url'], 'https://Example.com/music');
+      expect(row['username'], 'Alice');
+      expect(row['alternate_url'], 'http://192.168.1.2');
+      expect(row['capabilities'], '{}');
+      expect(row['is_authenticated'], 1);
+      expect(await rows(db, 'PRAGMA foreign_key_check'), isEmpty);
+      expect(await rows(db, 'PRAGMA user_version'), [
+        {'user_version': NavisDatabase.currentSchemaVersion},
+      ]);
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(143));
+    });
+
+    test('running again from 142 or 122 changes no row', () async {
+      final file = await fixture([insert(1), insert(2, auth: 0)]);
+      var db = createTestDatabase(file: file);
+      final first = await rows(db);
+      expect(first.first['fingerprint'], alice);
+      await db.close();
+
+      for (final version in [142, 122]) {
+        onFile(file, ['PRAGMA user_version = $version']);
+        db = createTestDatabase(file: file);
+        expect(await rows(db), first, reason: 'from $version');
+        await db.close();
+      }
+    });
+
+    test('no server row: opens, with the fresh columns and indexes', () async {
+      final upgraded = open(await fixture(const []));
+      final fresh = createTestDatabase();
+      addTearDown(fresh.close);
+      Future<List<Object>> shape(NavisDatabase db) async => [
+        ...await rows(db, 'PRAGMA table_info(server_config)'),
+        ...await rows(
+          db,
+          'SELECT name, "unique" FROM pragma_index_list(\'server_config\') '
+          'ORDER BY name',
+        ),
+      ];
+
+      expect(await rows(upgraded), isEmpty);
+      final expected = await shape(fresh);
+      expect(await shape(upgraded), expected);
+      expect(
+        expected,
+        containsAll([
+          {'name': 'idx_server_config_fingerprint', 'unique': 1},
+          {'name': 'idx_server_config_id_key', 'unique': 1},
+        ]),
+      );
+    });
+
+    test('further unkeyed rows are marked removed, nothing deleted', () async {
+      final before = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final db = open(
+        await fixture([
+          insert(1, auth: 0),
+          insert(2),
+          insert(3),
+          'INSERT INTO library_recovery_review (server_id, entity_type, '
+              "old_id, reason, created_at, updated_at) VALUES (1, 'song', "
+              "'s', 'missing', 0, 0)",
+        ]),
+      );
+
+      final [extra, kept, signedIn] = await rows(db);
+      // 1.5.5 reads only is_authenticated: a second signed-in row must not stay.
+      expect(signedIn['is_authenticated'], 0);
+      expect(signedIn['removed_at'], isNotNull);
+      expect(kept['id_key'], '');
+      expect(kept['is_authenticated'], 1);
+      expect(kept['removed_at'], isNull);
+      expect(kept['fingerprint'], alice);
+      expect(extra['id_key'], matches(RegExp(r'^[a-z2-7]{8}$')));
+      expect(extra['is_authenticated'], 0);
+      expect(extra['fingerprint'], isNull);
+      expect(
+        extra['removed_at'],
+        allOf(
+          greaterThanOrEqualTo(before),
+          lessThanOrEqualTo(DateTime.now().millisecondsSinceEpoch ~/ 1000),
+        ),
+      );
+      expect(await rows(db, 'SELECT server_id FROM library_recovery_review'), [
+        {'server_id': 1},
+      ]);
+    });
+
+    test('keyed rows of one account stay, the second gets its own '
+        'fingerprint', () async {
+      final db = open(
+        await fixture([
+          insert(1, more: {'id_key': 'aaaaaaaa'}),
+          insert(2, more: {'id_key': 'bbbbbbbb'}),
+        ], drop: false),
+      );
+
+      final found = await rows(db);
+      expect(found.map((row) => row['id_key']), ['aaaaaaaa', 'bbbbbbbb']);
+      expect(found.map((row) => row['is_authenticated']), [1, 1]);
+      expect(found.map((row) => row['removed_at']), [null, null]);
+      expect(found.map((row) => row['fingerprint']), [alice, aliceAgain]);
+    });
+
+    test('a taken second value leaves the fingerprint empty', () async {
+      final db = open(
+        await fixture([
+          insert(1, more: {'id_key': 'aaaaaaaa'}),
+          insert(2, more: {'id_key': 'bbbbbbbb'}),
+          insert(3, more: {'id_key': 'cccccccc', 'fingerprint': aliceAgain}),
+        ], drop: false),
+      );
+
+      expect((await rows(db)).map((row) => row['fingerprint']), [
+        alice,
+        null,
+        aliceAgain,
+      ]);
+    });
+
+    test('user info in the address is not part of the fingerprint', () async {
+      final db = open(
+        await fixture([
+          insert(1, url: 'https://someone:hidden@example.com/music'),
+        ]),
+      );
+
+      expect((await rows(db)).single['fingerprint'], alice);
+    });
+
+    for (final (kind, url) in [
+      ('an empty address', ''),
+      ('an unparsable address', 'http://[oops'),
+    ]) {
+      test('$kind gets no fingerprint and the library opens', () async {
+        final file = await fixture([insert(1, url: url)]);
+        final db = open(file);
+
+        final row = (await rows(db)).single;
+        expect(row['fingerprint'], isNull);
+        expect(row['url'], url);
+      });
+    }
+
+    test(
+      'a failure after the step leaves 142 and the next open repeats it',
+      () async {
+        final file = await fixture([
+          insert(1),
+          'CREATE TRIGGER inject_failure BEFORE INSERT ON app_settings '
+              "BEGIN SELECT RAISE(ABORT, 'injected'); END",
+        ]);
+        final failing = createTestDatabase(file: file);
+        await expectLater(rows(failing), throwsA(anything));
+        await failing.close();
+
+        final raw = sqlite3.open(file.path);
+        try {
+          expect(raw.userVersion, 142);
+          expect(
+            raw
+                .select('PRAGMA table_info(server_config)')
+                .map((row) => row['name']),
+            isNot(contains('id_key')),
+          );
+          raw.execute('DROP TRIGGER inject_failure');
+        } finally {
+          raw.close();
+        }
+
+        expect((await rows(open(file))).single['fingerprint'], alice);
+      },
+    );
+
+    test('a second unkeyed row cannot be inserted', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      await db.customStatement(insert(1));
+
+      await expectLater(
+        db.customStatement(insert(2)),
+        throwsA(
+          isA<SqliteException>().having(
+            (error) => error.message,
+            'message',
+            contains('server_config.id_key'),
+          ),
+        ),
+      );
+    });
+  });
+
   group('131 to 132 show remote search results', () {
     Future<File> fixture131({bool dropColumns = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v132_');

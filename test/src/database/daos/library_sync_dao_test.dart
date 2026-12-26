@@ -1320,6 +1320,7 @@ void main() {
         .insert(
           ServerConfigTableCompanion.insert(
             url: 'https://other.example.test',
+            idKey: const Value('bbbbbbbb'),
             username: 'listener',
             apiVersion: '1.16.1',
           ),
@@ -1734,6 +1735,7 @@ void main() {
             .insert(
               ServerConfigTableCompanion.insert(
                 url: 'https://other.example.test',
+                idKey: const Value('bbbbbbbb'),
                 username: 'listener',
                 apiVersion: '1.16.1',
               ),

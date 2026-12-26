@@ -21,6 +21,7 @@ void main() {
           .insert(
             ServerConfigTableCompanion.insert(
               url: url,
+              idKey: Value(url == 'https://a.test' ? '' : 'bbbbbbbb'),
               username: 'me',
               apiVersion: '1.16.1',
             ),
