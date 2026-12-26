@@ -459,6 +459,27 @@ void main() {
       expect(await database.serverDao.getRetainedServer(), isNotNull);
     });
 
+    test('a failed server delete leaves the library rows', () async {
+      await _seedAuthenticatedData(database, repository, '${tmpDir.path}/a');
+      await database.customStatement(
+        'CREATE TRIGGER keep_server BEFORE DELETE ON server_config '
+        "BEGIN SELECT RAISE(ABORT, 'keep_server'); END",
+      );
+
+      await expectLater(
+        database.serverDao.clearServer(emptyLibrary: true),
+        throwsA(predicate((error) => '$error'.contains('keep_server'))),
+      );
+
+      expect(await database.select(database.songsTable).get(), hasLength(1));
+      expect(await database.select(database.albumsTable).get(), hasLength(1));
+      expect(await database.select(database.artistsTable).get(), hasLength(1));
+      expect(
+        await database.select(database.playlistsTable).get(),
+        hasLength(1),
+      );
+    }, skip: !sqliteAvailable);
+
     // RESTRICT: a server row goes only after all that is its own.
     final ownWrites = <String, Future<void> Function()>{
       'songs': () => database.libraryDao.upsertSongs([
@@ -622,6 +643,49 @@ void main() {
         sessionContainer.read(dynamicAccentColorCacheProvider),
         isNot(same(cache)),
       );
+    }, skip: !sqliteAvailable);
+
+    test('a failed cache clear does not stop a wipe', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await _seedAuthenticatedData(database, repository, '${tmpDir.path}/a');
+      var cacheClears = 0;
+      final sessionContainer = ProviderContainer(
+        overrides: [
+          navisDatabaseProvider.overrideWithValue(database),
+          serverConfigRepositoryProvider.overrideWithValue(repository),
+          externalScrobbleCredentialStoreProvider.overrideWithValue(
+            CloneDiagnosticsExternalScrobbleCredentialStore(),
+          ),
+          coverArtCacheManagerProvider.overrideWithValue(
+            _ArtworkCacheManager(() {}),
+          ),
+          systemArtworkCacheManagerProvider.overrideWithValue(
+            _ArtworkCacheManager(() {}),
+          ),
+          serverDataResetServiceProvider.overrideWithValue(
+            ServerDataResetService(database: database),
+          ),
+          clearIntegrationLibraryCacheProvider.overrideWithValue(() async {
+            cacheClears++;
+            // A late write: only a wipe that still counts as done takes it
+            // along with the server row.
+            await database.libraryDao.upsertArtists([
+              ArtistsTableCompanion.insert(id: 'late', name: 'n'),
+            ]);
+            throw StateError('cache clear failed');
+          }),
+        ],
+      );
+      addTearDown(sessionContainer.dispose);
+
+      await sessionContainer
+          .read(signOutServiceProvider)
+          .signOut(wipeLocalData: true);
+
+      expect(cacheClears, 1);
+      expect(await database.serverDao.getRetainedServer(), isNull);
+      expect(await database.select(database.artistsTable).get(), isEmpty);
+      expect(credentials.password, isNull);
     }, skip: !sqliteAvailable);
 
     group('bounded teardown and write fence', () {
@@ -905,8 +969,13 @@ void main() {
               AlbumsTableCompanion.insert(id: 'late', name: 'n'),
             ]);
             await database.libraryDao.upsertSongs([
-              SongsTableCompanion.insert(id: 'late', title: 't'),
+              SongsTableCompanion.insert(
+                id: 'late',
+                title: 't',
+                genres: const Value(['Rock']),
+              ),
             ]);
+            await database.libraryDao.refreshSongGenreIndex();
             await database.playlistDao.upsertPlaylists([
               PlaylistsTableCompanion.insert(id: 'late', name: 'n'),
             ]);
@@ -917,6 +986,11 @@ void main() {
 
         expect(await database.serverDao.getRetainedServer(), isNull);
         expect(await database.select(database.songsTable).get(), isEmpty);
+        // No foreign key empties the genre index with its songs.
+        expect(
+          await database.select(database.songGenreIndexTable).get(),
+          isEmpty,
+        );
         expect(await database.select(database.albumsTable).get(), isEmpty);
         expect(await database.select(database.artistsTable).get(), isEmpty);
         expect(await database.select(database.playlistsTable).get(), isEmpty);
