@@ -352,6 +352,34 @@ void main() {
       verifyNever(() => storage.delete(key: any(named: 'key')));
     });
 
+    test(
+      'a refused save wins over the old value storage still reads',
+      () async {
+        var writes = false;
+        String? persisted = 'old-password';
+        when(
+          () => storage.write(
+            key: any(named: 'key'),
+            value: any(named: 'value'),
+          ),
+        ).thenAnswer((invocation) async {
+          if (!writes) throw PlatformException(code: 'keychain_unavailable');
+          persisted = invocation.namedArguments[#value]! as String;
+        });
+        when(() => storage.read(key: any(named: 'key')))
+            .thenAnswer((_) async => persisted);
+
+        await store.savePassword('new-password');
+        expect(await store.readPassword(), 'new-password');
+
+        // A later save that reaches storage ends the fallback.
+        writes = true;
+        await store.savePassword('newer-password');
+        persisted = 'changed-elsewhere';
+        expect(await store.readPassword(), 'changed-elsewhere');
+      },
+    );
+
     test('concurrent native operations never overlap', () async {
       var inFlight = 0;
       var maxInFlight = 0;

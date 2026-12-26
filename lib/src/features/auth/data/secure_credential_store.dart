@@ -274,6 +274,8 @@ class FlutterSecureCredentialStore implements ServerUrlCredentialStore {
 
   @override
   Future<String?> readPassword() async {
+    // A refused save: what storage still holds is older than this password.
+    if (_sessionPasswordFallback != null) return _sessionPasswordFallback;
     try {
       final value = await _readEntry(_passwordKey);
       return value ?? _sessionPasswordFallback;
