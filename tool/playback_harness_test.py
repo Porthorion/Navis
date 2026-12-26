@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import heavy_lock as _locks  # noqa: E402
 _locks.HEAVY_LOCK = Path(_ISOLATED.name) / 'heavy.lock'
 _locks.LEGACY_LOCK = Path(_ISOLATED.name) / 'legacy' / 'lock'
+_locks.WORKTREE_LOCK = Path(_ISOLATED.name) / 'worktree.lock'
 import playback_harness as h  # noqa: E402
 import live_seek_stress as engine  # noqa: E402
 

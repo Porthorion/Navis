@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The steps use relative paths and the lock follows this script, so work in its repo.
+CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/.."
+
 # Re-exec with inherited, verified ownership; direct callers and the full gate coordinate.
 if [[ "${1:-}" != --locked-check ]]; then
   mkdir -p build/check
   check_evidence="$(mktemp -d build/check/run-XXXXXXXX)"
   echo "[check] retained logs: ${check_evidence}"
-  exec python3 "$(dirname "${BASH_SOURCE[0]}")/heavy_lock.py" --owner "${check_evidence}" bash "$0" --locked-check "${check_evidence}"
+  exec python3 tool/heavy_lock.py --owner "${check_evidence}" bash tool/check.sh --locked-check "${check_evidence}"
 fi
 shift
 tmp_log_dir="${1:?missing check evidence directory}"
 shift
 # The marker only prevents recursion; this wrapper verifies the actual inherited locks.
-python3 "$(dirname "${BASH_SOURCE[0]}")/heavy_lock.py" --verify
+python3 tool/heavy_lock.py --verify
 
 # shellcheck source=tool/lib/check_test_log.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/check_test_log.sh"
+source tool/lib/check_test_log.sh
 
 min_tmp_kb=262144
 if df --output=avail /tmp >/dev/null 2>&1; then
@@ -39,7 +42,7 @@ run_step() {
 }
 
 # shellcheck source=tool/lib/check_capture.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/check_capture.sh"
+source tool/lib/check_capture.sh
 
 # cmake -P writes fixtures under the current directory; keep them out of the repo.
 run_cmake_script() {
