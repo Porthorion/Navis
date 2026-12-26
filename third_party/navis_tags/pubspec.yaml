@@ -1,0 +1,22 @@
+name: navis_tags
+description: Read-only audio tag reader for Navis, TagLib 2.3.2 through dart:ffi.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  code_assets: ^2.2.0
+  crypto: ^3.0.7
+  ffi: ^2.2.0
+  hooks: ^2.2.0
+  native_toolchain_c: ^0.19.6
+
+dev_dependencies:
+  test: ^1.30.0
+
+# Counts only when this package is the root one: its own tests.
+hooks:
+  user_defines:
+    navis_tags:
+      test_hooks: true

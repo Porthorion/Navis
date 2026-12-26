@@ -57,7 +57,7 @@ fi
 echo "[bootstrap] Running flutter pub get..."
 flutter pub get
 
-for package_dir in third_party/navis_windows_smtc third_party/just_audio_media_kit; do
+for package_dir in third_party/navis_windows_smtc third_party/just_audio_media_kit third_party/navis_tags; do
   echo "[bootstrap] Resolving $package_dir development dependencies..."
   (cd "$project_dir/$package_dir" && flutter pub get)
 done

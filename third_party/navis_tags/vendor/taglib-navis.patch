@@ -1,0 +1,230 @@
+--- a/taglib/flac/flacfile.cpp
++++ b/taglib/flac/flacfile.cpp
+@@ -23,6 +23,7 @@
+  *   http://www.mozilla.org/MPL/                                           *
+  ***************************************************************************/
+ 
++#include <memory>
+ #include "flacfile.h"
+ 
+ #include <algorithm>
+@@ -697,13 +698,13 @@
+       }
+     }
+     else if(blockType == MetadataBlock::Picture) {
+-      auto picture = new FLAC::Picture();
++      // Navis: freed if a limit in src/guard.cpp throws while it is parsed.
++      auto picture = std::make_unique<FLAC::Picture>();
+       if(picture->parse(data)) {
+-        block = picture;
++        block = picture.release();
+       }
+       else {
+         debug("FLAC::File::scan() -- invalid picture found, discarding");
+-        delete picture;
+       }
+     }
+     else if(blockType == MetadataBlock::Padding) {
+@@ -760,8 +761,12 @@
+       block = new UnknownMetadataBlock(blockType, data);
+     }
+ 
+-    if(block)
++    if(block) {
++      // Navis: freed if the list cannot take it.
++      std::unique_ptr<MetadataBlock> owned(block);
+       d->blocks.append(block);
++      owned.release();
++    }
+ 
+     nextBlockOffset += blockLength + 4;
+ 
+--- a/taglib/mpeg/id3v2/frames/chapterframe.cpp
++++ b/taglib/mpeg/id3v2/frames/chapterframe.cpp
+@@ -23,6 +23,7 @@
+  *   http://www.mozilla.org/MPL/                                           *
+  ***************************************************************************/
+ 
++#include <memory>
+ #include "chapterframe.h"
+ 
+ #include <utility>
+@@ -159,7 +160,10 @@
+ 
+ void ChapterFrame::addEmbeddedFrame(Frame *frame)
+ {
++  // Navis: the list owns the frame once it is in; until then this does.
++  std::unique_ptr<Frame> owned(frame);
+   d->embeddedFrameList.append(frame);
++  owned.release();
+   d->embeddedFrameListMap[frame->frameID()].append(frame);
+ }
+ 
+--- a/taglib/mpeg/id3v2/frames/tableofcontentsframe.cpp
++++ b/taglib/mpeg/id3v2/frames/tableofcontentsframe.cpp
+@@ -23,6 +23,7 @@
+  *   http://www.mozilla.org/MPL/                                           *
+  ***************************************************************************/
+ 
++#include <memory>
+ #include "tableofcontentsframe.h"
+ 
+ #include <utility>
+@@ -157,7 +158,10 @@
+ 
+ void TableOfContentsFrame::addEmbeddedFrame(Frame *frame)
+ {
++  // Navis: the list owns the frame once it is in; until then this does.
++  std::unique_ptr<Frame> owned(frame);
+   d->embeddedFrameList.append(frame);
++  owned.release();
+   d->embeddedFrameListMap[frame->frameID()].append(frame);
+ }
+ 
+--- a/taglib/mpeg/id3v2/id3v2frame.cpp
++++ b/taglib/mpeg/id3v2/id3v2frame.cpp
+@@ -482,7 +482,9 @@
+ 
+     // Set the frame ID -- the first three bytes
+ 
+-    d->frameID = data.mid(0, 3);
++    // Navis: a copy. mid() shares the buffer of the whole tag, and a header
++    // leaked when a limit in src/guard.cpp throws would keep all of it.
++    d->frameID = ByteVector(data.data(), 3);
+ 
+     // If the full header information was not passed in, do not continue to the
+     // steps to parse the frame size and flags.
+@@ -507,7 +509,9 @@
+ 
+     // Set the frame ID -- the first four bytes
+ 
+-    d->frameID = data.mid(0, 4);
++    // Navis: a copy. mid() shares the buffer of the whole tag, and a header
++    // leaked when a limit in src/guard.cpp throws would keep all of it.
++    d->frameID = ByteVector(data.data(), 4);
+ 
+     // If the full header information was not passed in, do not continue to the
+     // steps to parse the frame size and flags.
+@@ -549,7 +553,9 @@
+ 
+     // Set the frame ID -- the first four bytes
+ 
+-    d->frameID = data.mid(0, 4);
++    // Navis: a copy. mid() shares the buffer of the whole tag, and a header
++    // leaked when a limit in src/guard.cpp throws would keep all of it.
++    d->frameID = ByteVector(data.data(), 4);
+ 
+     // If the full header information was not passed in, do not continue to the
+     // steps to parse the frame size and flags.
+--- a/taglib/mpeg/id3v2/id3v2framefactory.cpp
++++ b/taglib/mpeg/id3v2/id3v2framefactory.cpp
+@@ -26,6 +26,7 @@
+ #include "id3v2framefactory.h"
+ 
+ #include <array>
++#include <memory>
+ #include <utility>
+ 
+ #include "tutils.h"
+@@ -240,8 +241,13 @@
+ 
+     d->setTextEncoding(f);
+ 
+-    if(frameID == "TCON")
++    if(frameID == "TCON") {
++      // Navis: updateGenre() may throw (the limits in src/guard.cpp), and the
++      // frame holds the whole field.
++      std::unique_ptr<TextIdentificationFrame> owned(f);
+       updateGenre(f);
++      owned.release();
++    }
+ 
+     return f;
+   }
+--- a/taglib/mpeg/id3v2/id3v2tag.cpp
++++ b/taglib/mpeg/id3v2/id3v2tag.cpp
+@@ -23,6 +23,7 @@
+  *   http://www.mozilla.org/MPL/                                           *
+  ***************************************************************************/
+ 
++#include <memory>
+ #include "id3v2tag.h"
+ 
+ #include <algorithm>
+@@ -348,7 +349,10 @@
+ 
+ void ID3v2::Tag::addFrame(Frame *frame)
+ {
++  // Navis: the list owns the frame once it is in; until then this does.
++  std::unique_ptr<Frame> owned(frame);
+   d->frameList.append(frame);
++  owned.release();
+   d->frameListMap[frame->frameID()].append(frame);
+ }
+ 
+@@ -886,6 +890,9 @@
+     if(!frame)
+       return;
+ 
++    // Navis: freed if a limit in src/guard.cpp throws before the tag has it.
++    std::unique_ptr<Frame> owned(frame);
++
+     if(frame->header()->version() == headerVersion) {
+       frameDataPosition += frame->size() + frame->headerSize();
+     } else {
+@@ -897,11 +904,10 @@
+     }
+ 
+     if(frame->size() > 0) {
+-      addFrame(frame);
++      addFrame(owned.release());
+     } else {
+       // A frame with size 0 is invalid, drop it. "A frame must be at least 1
+       // byte big" (id3v2.4.0-structure.txt - 4, id3v2.3.0.txt - 3.3).
+-      delete frame;
+     }
+   }
+ 
+--- a/taglib/ogg/xiphcomment.cpp
++++ b/taglib/ogg/xiphcomment.cpp
+@@ -23,6 +23,7 @@
+  *   http://www.mozilla.org/MPL/                                           *
+  ***************************************************************************/
+ 
++#include <memory>
+ #include "xiphcomment.h"
+ 
+ #include <numeric>
+@@ -507,11 +508,14 @@
+ 
+         // Decode FLAC Picture
+ 
+-        if(auto picture = new FLAC::Picture(); picture->parse(picturedata)) {
+-          d->pictureList.append(picture);
++        // Navis: freed if a limit in src/guard.cpp throws before the list has
++        // it; it shares the decoded buffer.
++        if(auto picture = std::make_unique<FLAC::Picture>();
++           picture->parse(picturedata)) {
++          d->pictureList.append(picture.get());
++          picture.release();
+         }
+         else {
+-          delete picture;
+           debug("Ogg::XiphComment::parse() - Failed to decode FLAC Picture block");
+         }
+       }
+@@ -519,11 +523,12 @@
+ 
+         // Assume it's some type of image file
+ 
+-        auto picture = new FLAC::Picture();
++        auto picture = std::make_unique<FLAC::Picture>();
+         picture->setData(picturedata);
+         picture->setMimeType("image/");
+         picture->setType(FLAC::Picture::Other);
+-        d->pictureList.append(picture);
++        d->pictureList.append(picture.get());  // Navis: as above.
++        picture.release();
+       }
+     }
+     else {
