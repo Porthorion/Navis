@@ -169,8 +169,12 @@ bool librarySyncWorkAllowed({
   if (request.isAutomatic && hasActivePlayback) return false;
   if (request.grant == SyncNetworkGrant.broadMeteredOnce) return true;
   if (policy.isMetered && !policy.allowsBackgroundSync) {
-    return kind == LibrarySyncPlanKind.deltaReconcile &&
-        request.grant == SyncNetworkGrant.boundedMeteredDiscovery;
+    // The grant of a live user request covers the small catalog check and the
+    // playlist list. Liked songs are one unpaged answer and stay out.
+    return request.grant == SyncNetworkGrant.boundedMeteredDiscovery &&
+        (kind == LibrarySyncPlanKind.deltaReconcile ||
+            (!request.isAutomatic &&
+                request.target.kind == LibrarySyncTargetKind.playlistHeaders));
   }
   return policy.allowsBackgroundSync;
 }

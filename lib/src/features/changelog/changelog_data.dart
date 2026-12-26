@@ -370,6 +370,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
+      ChangelogEntry(
+        'On mobile data and other metered connections, your server playlists now update when you pull down on Playlists, tap Sync Library Now, or create, rename or delete a playlist.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),

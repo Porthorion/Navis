@@ -206,14 +206,30 @@ class PlaylistCreateOnServerController extends Notifier<bool> {
   }
 }
 
+/// Whether the user asked for the list since the page opened. Lives as long as
+/// [playlistSyncProvider], which alone uses it.
+final _playlistRefreshProvider = Provider.autoDispose(
+  (ref) => _PlaylistRefresh(),
+);
+
+class _PlaylistRefresh {
+  bool requested = false;
+}
+
 /// Reconciles the authoritative server playlist list through the durable sync
 /// coordinator. Changed playlist contents are queued for targeted hydration.
 final playlistSyncProvider = FutureProvider.autoDispose<void>((ref) async {
+  final refresh = ref.watch(_playlistRefreshProvider);
+  // Every invalidation is the user's: a pull, Retry or an edit. Opening the
+  // page is not, nor is Riverpod's own retry of a failed opening; both stay
+  // within the metered limits.
+  // ignore: experimental_member_use, reason: Only this tells an invalidation from a retry.
+  ref.onManualInvalidation(() => refresh.requested = true);
   final result = await ref
       .read(librarySyncControllerProvider.notifier)
       .requestTarget(
         const LibrarySyncTarget.playlistHeaders(),
-        requireFresh: true,
+        requireFresh: refresh.requested,
       );
   if (result.status == LibrarySyncStatus.failed && !result.isSilentFailure) {
     throw StateError(result.errorMessage ?? 'Playlist refresh failed.');
