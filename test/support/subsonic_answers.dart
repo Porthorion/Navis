@@ -1,0 +1,66 @@
+import 'package:dio/dio.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+
+/// A client on the real Dio stack that gets [answers] in turn, then the last
+/// one again. A status of 0 stands for a receive timeout.
+(SubsonicApiClient, List<RequestOptions>) clientFor(
+  List<(int, String)> answers, {
+  String contentType = Headers.jsonContentType,
+}) {
+  final adapter = _Answers(answers, contentType);
+  final client = SubsonicApiClient(
+    baseUrl: 'https://example.com',
+    authConfig: const SubsonicAuthConfig(
+      username: 'alice',
+      password: 'secret',
+      apiVersion: '1.16.1',
+    ),
+    dio: Dio(BaseOptions(baseUrl: 'https://example.com'))
+      ..httpClientAdapter = adapter,
+    enableLogging: false,
+  );
+  return (client, adapter.requests);
+}
+
+String ok(String payload) =>
+    '{"subsonic-response":{"status":"ok","version":"1.16.1"$payload}}';
+
+String failed(int code) =>
+    '{"subsonic-response":{"status":"failed","version":"1.16.1",'
+    '"error":{"code":$code,"message":"answer $code"}}}';
+
+class _Answers implements HttpClientAdapter {
+  new(this.answers, this.contentType);
+
+  final List<(int, String)> answers;
+  final String contentType;
+  final List<RequestOptions> requests = [];
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    final (status, body) =
+        answers[(requests.length - 1).clamp(0, answers.length - 1)];
+    if (status == 0) {
+      throw DioException.receiveTimeout(
+        timeout: const Duration(seconds: 30),
+        requestOptions: options,
+      );
+    }
+    return ResponseBody.fromString(
+      body,
+      status,
+      headers: {
+        Headers.contentTypeHeader: [contentType],
+      },
+    );
+  }
+}

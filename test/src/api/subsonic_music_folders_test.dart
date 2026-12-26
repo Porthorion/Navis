@@ -1,34 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
-import 'package:navis/src/api/subsonic_api_client.dart';
-import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/utils/network_usage_meter.dart';
 
+import '../../support/subsonic_answers.dart';
+
 void main() {
-  /// Answers with [answers] in turn, then keeps repeating the last one.
-  (SubsonicApiClient, List<RequestOptions>) clientFor(
-    List<(int, String)> answers,
-  ) {
-    final adapter = _Answers(answers);
-    final client = SubsonicApiClient(
-      baseUrl: 'https://example.com',
-      authConfig: const SubsonicAuthConfig(
-        username: 'alice',
-        password: 'secret',
-        apiVersion: '1.16.1',
-      ),
-      dio: Dio(BaseOptions(baseUrl: 'https://example.com'))
-        ..httpClientAdapter = adapter,
-      enableLogging: false,
-    );
-    return (client, adapter.requests);
-  }
-
-  String ok(String payload) =>
-      '{"subsonic-response":{"status":"ok","version":"1.16.1"$payload}}';
-
   Future<List<MusicLibrary>> read(String payload) =>
       clientFor([(200, ok(payload))]).$1.getMusicFolders();
 
@@ -100,30 +78,6 @@ void main() {
     }
   });
 
-  test('a method the server lacks throws, never an empty list', () async {
-    // gonic answers an unknown method with HTTP 200 and code 70.
-    await expectLater(
-      clientFor([
-        (
-          200,
-          '{"subsonic-response":{"status":"failed","version":"1.16.1",'
-              '"error":{"code":70,"message":"view not found"}}}',
-        ),
-      ]).$1.getMusicFolders(),
-      throwsA(
-        isA<SubsonicNotFoundException>().having(
-          (error) => error,
-          'bare 404',
-          isNot(isA<SubsonicEndpointNotFoundException>()),
-        ),
-      ),
-    );
-    await expectLater(
-      clientFor([(404, '{"status":404}')]).$1.getMusicFolders(),
-      throwsA(isA<SubsonicEndpointNotFoundException>()),
-    );
-  });
-
   test('is retried like every other read', () async {
     final (client, requests) = clientFor([
       (503, '{}'),
@@ -147,32 +101,4 @@ void main() {
       NetworkUsageCategory.librarySync,
     );
   });
-}
-
-class _Answers implements HttpClientAdapter {
-  new(this.answers);
-
-  final List<(int, String)> answers;
-  final List<RequestOptions> requests = [];
-
-  @override
-  void close({bool force = false}) {}
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<List<int>>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    requests.add(options);
-    final (status, body) =
-        answers[(requests.length - 1).clamp(0, answers.length - 1)];
-    return ResponseBody.fromString(
-      body,
-      status,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
-  }
 }
