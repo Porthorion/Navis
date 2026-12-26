@@ -470,6 +470,10 @@ class ServerConfigRepository {
       }
       return jsonEncode(<String, dynamic>{
         ...probedRoot,
+        // No "extensions" key: the server gave no list, the stored one stays.
+        if (!probedRoot.containsKey('extensions') &&
+            retainedRoot['extensions'] != null)
+          'extensions': retainedRoot['extensions'],
         if (retainedRoot['navis'] != null) 'navis': retainedRoot['navis'],
         // A fresh probe's fingerprint wins; otherwise the stored one stays.
         if (probedRoot['serverFingerprint'] == null &&

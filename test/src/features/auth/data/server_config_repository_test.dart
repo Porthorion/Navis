@@ -779,6 +779,57 @@ void main() {
         skip: !sqliteAvailable,
       );
 
+      group('extensions at sign-in', () {
+        const stored =
+            '{"extensions":[{"name":"transcodeOffset","versions":["1"]}]}';
+
+        Future<String> signInAgain(
+          String probed, {
+          Future<void> Function()? leave,
+          ServerConfigModel? as,
+        }) async {
+          await repository.save(
+            twoAddresses.copyWith(capabilitiesJson: stored),
+          );
+          await (leave ?? repository.signOutKeepData)();
+          await repository.save(
+            (as ?? twoAddresses).copyWith(capabilitiesJson: probed),
+          );
+          return (await database.serverDao.getActiveServer())!.capabilities!;
+        }
+
+        test("an unknown answer keeps the kept account's list", () async {
+          expect(await signInAgain('{}'), contains('transcodeOffset'));
+        }, skip: !sqliteAvailable);
+
+        test('a real empty answer overwrites it', () async {
+          expect(await signInAgain('{"extensions":[]}'), '{"extensions":[]}');
+        }, skip: !sqliteAvailable);
+
+        test('after Replace nothing is carried over', () async {
+          expect(
+            await signInAgain('{}', leave: repository.clear),
+            isNot(contains('transcodeOffset')),
+          );
+        }, skip: !sqliteAvailable);
+
+        test('another server is refused and gets nothing', () async {
+          await expectLater(
+            signInAgain(
+              '{}',
+              as: twoAddresses.copyWith(
+                url: 'https://other.example.org',
+                alternateUrl: null,
+              ),
+            ),
+            throwsA(isA<RetainedServerMismatchException>()),
+          );
+          final row = (await database.serverDao.getRetainedServer())!;
+          expect(row.url, outside);
+          expect(row.isAuthenticated, isFalse);
+        }, skip: !sqliteAvailable);
+      });
+
       test(
         'keep-data sign-out keeps both addresses; either signs back in',
         () async {

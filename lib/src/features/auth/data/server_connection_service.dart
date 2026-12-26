@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
@@ -18,7 +20,14 @@ class ServerConnectionProbeResult {
 
   final String apiVersion;
   final bool useLegacyAuth;
-  final ServerCapabilities capabilities;
+
+  /// Null when the server gave no readable list of extensions.
+  final ServerCapabilities? capabilities;
+
+  /// What a sign-in stores. Unknown leaves out the "extensions" key, so a kept
+  /// account keeps its stored list.
+  String get capabilitiesJson =>
+      jsonEncode(capabilities?.toJson() ?? const <String, Object?>{});
 
   ServerConnectionProbeResult copyWith({bool? useLegacyAuth}) {
     return ServerConnectionProbeResult(
@@ -149,7 +158,7 @@ class SubsonicServerConnectionService extends ServerConnectionService {
       ),
     );
 
-    final capabilities = await _getCapabilitiesOrDefault(capabilitiesClient);
+    final capabilities = await _getCapabilitiesOrUnknown(capabilitiesClient);
     return ServerConnectionProbeResult(
       apiVersion: apiVersion,
       useLegacyAuth: useLegacyAuth,
@@ -157,18 +166,24 @@ class SubsonicServerConnectionService extends ServerConnectionService {
     );
   }
 
-  Future<ServerCapabilities> _getCapabilitiesOrDefault(
+  /// The ping has already succeeded, so only rejected credentials (errors 40
+  /// and 41) or a lost connection fail the sign-in here.
+  Future<ServerCapabilities?> _getCapabilitiesOrUnknown(
     SubsonicApiClient client,
   ) async {
     try {
       return await client.getOpenSubsonicExtensions();
-    } on SubsonicNotFoundException {
-      return const ServerCapabilities();
-    } on SubsonicGenericException catch (error) {
-      if (error.code == 404 || error.code == 501) {
-        return const ServerCapabilities();
-      }
+    } on SubsonicAuthException {
       rethrow;
+    } on SubsonicTokenAuthUnsupportedException {
+      rethrow;
+    } on SubsonicUnreadableResponseException {
+      return null;
+    } on SubsonicConnectionException {
+      rethrow;
+    } on Object catch (error) {
+      AppLogger.debug('Sign-in continues without extensions: $error');
+      return null;
     }
   }
 }

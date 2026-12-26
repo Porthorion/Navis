@@ -1090,10 +1090,14 @@ class SubsonicApiClient {
       );
     }
 
-    return SubsonicConnectionException(
-      err.message ??
-          'Unexpected network error while talking to Subsonic server.',
-    );
+    final message =
+        err.message ??
+        'Unexpected network error while talking to Subsonic server.';
+    // Dio could not turn the body into JSON.
+    if (error is FormatException || error is TypeError) {
+      return SubsonicUnreadableResponseException(message);
+    }
+    return SubsonicConnectionException(message);
   }
 
   Uri _buildMediaUri(String path, Map<String, String> query) {
