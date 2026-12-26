@@ -370,8 +370,12 @@ void main() {
         ? 'focusing the window again'
         : 'returning to the app';
     for (final refused in [false, true]) {
-      final hold = refused ? 'server refusal' : 'permission';
-      test('$what tries a $hold hold once', () async {
+      final effect = refused
+          ? focusOnly
+                ? 'leaves a server refusal hold alone'
+                : 'tries a server refusal hold once'
+          : 'tries a permission hold once';
+      test('$what $effect', () async {
         debugDesktopRuntimeOverride = true;
         addTearDown(() => debugDesktopRuntimeOverride = null);
         TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
@@ -486,9 +490,12 @@ void main() {
           await Future<void>.delayed(Duration.zero);
           foreground.setForeground(true);
         }
-        await until(() => transfers == held + 1);
+        // A server refusal is not worth a look on focus: each one would fail
+        // one more song.
+        final asked = refused && focusOnly ? held : held + 1;
+        await until(() => transfers == asked);
         await Future<void>.delayed(const Duration(milliseconds: 200));
-        expect(transfers, held + 1);
+        expect(transfers, asked);
         expect(
           service.folderProblem,
           refused
