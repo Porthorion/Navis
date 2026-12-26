@@ -6,6 +6,7 @@ import 'package:navis/src/api/album_query.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/music_source.dart';
 import 'package:navis/src/api/subsonic_error.dart';
+import 'package:navis/src/api/sync_request_scope.dart';
 
 import '../../support/fake_music_source.dart';
 import '../../support/subsonic_answers.dart';
@@ -216,7 +217,7 @@ void main() {
     final MusicSource source = client;
     await source.setFavourite('s', ItemKind.song, false);
     await source.setFavourite('a', ItemKind.album, true);
-    await source.reportPlayback('s', PlaybackEvent.started);
+    await source.reportPlayback('s', PlaybackEvent.started, at: _at);
     expect(requests.map((r) => r.path), [
       '/rest/unstar.view',
       '/rest/star.view',
@@ -225,8 +226,73 @@ void main() {
     expect(requests.map(_own), [
       {'id': 's'},
       {'albumId': 'a'},
-      {'id': 's', 'submission': false},
+      {'id': 's', 'submission': false, 'time': _at.millisecondsSinceEpoch},
     ]);
+  });
+
+  test('the wrappers pass the cancel token on', () async {
+    final (client, requests) = clientFor([(200, _everything)]);
+    final MusicSource source = client;
+    final cancelled = CancelToken()..cancel();
+    for (final (name, call) in <(String, Future<Object?> Function())>[
+      ('getLibraries', () => source.getLibraries(cancelToken: cancelled)),
+      ('getFavourites', () => source.getFavourites(cancelToken: cancelled)),
+      (
+        'setFavourite on',
+        () => source.setFavourite(
+          's',
+          ItemKind.song,
+          true,
+          cancelToken: cancelled,
+        ),
+      ),
+      (
+        'setFavourite off',
+        () => source.setFavourite(
+          's',
+          ItemKind.song,
+          false,
+          cancelToken: cancelled,
+        ),
+      ),
+      (
+        'rate',
+        () => source.rate('s', ItemKind.song, 1, cancelToken: cancelled),
+      ),
+      ('getSimilar', () => source.getSimilar('s', cancelToken: cancelled)),
+      (
+        'getArtistInfo',
+        () => source.getArtistInfo('a', cancelToken: cancelled),
+      ),
+      ('getAlbumInfo', () => source.getAlbumInfo('a', cancelToken: cancelled)),
+      (
+        'renamePlaylist',
+        () => source.renamePlaylist('p', 'n', cancelToken: cancelled),
+      ),
+      (
+        'addToPlaylist',
+        () => source.addToPlaylist('p', ['s'], cancelToken: cancelled),
+      ),
+      (
+        'removeFromPlaylist',
+        () => source.removeFromPlaylist('p', [0], cancelToken: cancelled),
+      ),
+      (
+        'reportPlayback',
+        () => source.reportPlayback(
+          's',
+          PlaybackEvent.played,
+          cancelToken: cancelled,
+        ),
+      ),
+    ]) {
+      await expectLater(
+        call(),
+        throwsA(isA<SubsonicConnectionException>()),
+        reason: name,
+      );
+    }
+    expect(requests, isEmpty);
   });
 
   test('addresses are built without a request', () async {
@@ -372,6 +438,10 @@ void main() {
             }
             final pings = requests.where((r) => r.path.endsWith('/ping.view'));
             expect(pings, hasLength(asks ? 1 : 0));
+            // Asked again after a ping that works, before it is believed.
+            if (asks) {
+              expect(requests.length - pings.length, pingWorks ? 2 : 1);
+            }
             for (final ping in pings) {
               expect(ping.uri.origin, requests.first.uri.origin);
               expect(ping.baseUrl, requests.first.baseUrl);
@@ -415,6 +485,61 @@ void main() {
         expect(learned, isEmpty);
       });
     }
+
+    test('a server that is back after the ping answers', () async {
+      for (final (call, _) in learners.values) {
+        final learned = <SourceCall>[];
+        final (client, requests) = clientFor([
+          (404, '{}'),
+          (200, ok('')),
+          (200, _everything),
+        ], onUnsupported: learned.add);
+        await call(client);
+        expect(requests, hasLength(3));
+        expect(learned, isEmpty);
+      }
+    });
+
+    test('another failure after the ping learns nothing', () async {
+      final learned = <SourceCall>[];
+      final (client, _) = clientFor([
+        (404, '{}'),
+        (200, ok('')),
+        (403, '{}'),
+      ], onUnsupported: learned.add);
+      await expectLater(
+        client.getGenres(),
+        throwsA(isA<SubsonicApiException>().having((e) => e.code, 'code', 403)),
+      );
+      expect(learned, isEmpty);
+    });
+
+    test('inside a sync nothing is asked, so its limits hold', () async {
+      final learned = <SourceCall>[];
+      final (client, requests) = clientFor(
+        [(404, '{}')],
+        ping: (200, ok('')),
+        onUnsupported: learned.add,
+      );
+      final scope = SyncRequestScope(
+        allowedEndpoints: const {'getGenres'},
+        maxRequests: 1,
+        maxNewestPages: 0,
+        maxAlbumHydrations: 0,
+        maxResponseBytes: null,
+        maxTotalBytes: null,
+        maxConcurrency: 1,
+        maxDuration: const Duration(minutes: 1),
+        canRequest: () => true,
+      );
+      await expectLater(
+        scope.run(client.getGenres),
+        throwsA(isA<SubsonicEndpointNotFoundException>()),
+      );
+      expect(requests, hasLength(1));
+      expect(scope.stopped, isNull);
+      expect(learned, isEmpty);
+    });
 
     test('a cancelled ping leaves the refusal and learns nothing', () async {
       final cancel = CancelToken();

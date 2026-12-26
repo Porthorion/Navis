@@ -45,7 +45,8 @@ class SubsonicApiClient implements MusicSource {
     this.readSupportsSonicSimilarity,
     this.readSupportsFormPost,
     this.readFeatures,
-    // Told once when a call turns out not to exist on this server.
+    // Told when a call turns out not to exist on this server; two calls at
+    // once can both report it.
     this.onUnsupported,
   }) : connectionIdentity = sha256
            .convert(
@@ -1294,17 +1295,21 @@ class SubsonicApiClient implements MusicSource {
 
   /// For a call that names no id or library, a refusal can mean that the
   /// server does not have the method: a bare 404, a 501, or code 70 (gonic's
-  /// "view not found"). A ping that works right after tells it apart from a
-  /// server that is away.
+  /// "view not found"). A server that is away answers alike, so it is believed
+  /// only when a ping works and the same call is then refused again. Inside a
+  /// sync nothing is asked: the run's request limits would stop it.
   Future<T> _learningUnsupported<T>(
     SourceCall call,
     CancelToken? cancelToken,
     Future<T> Function() read,
   ) async {
+    bool refused(SubsonicApiException error) =>
+        const {70, 404, 501}.contains(error.code);
     try {
       return await read();
     } on SubsonicApiException catch (error, stackTrace) {
-      if (!const {70, 404, 501}.contains(error.code) ||
+      if (!refused(error) ||
+          SyncRequestScope.current != null ||
           (cancelToken?.isCancelled ?? false)) {
         rethrow;
       }
@@ -1313,6 +1318,11 @@ class SubsonicApiClient implements MusicSource {
       } on Object {
         Error.throwWithStackTrace(error, stackTrace);
       }
+    }
+    try {
+      return await read();
+    } on SubsonicApiException catch (error) {
+      if (!refused(error)) rethrow;
       onUnsupported?.call(call);
       throw SourceUnsupportedException(call);
     }
