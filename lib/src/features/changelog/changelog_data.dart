@@ -384,6 +384,10 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
       ChangelogEntry(
+        'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Signing in works when the server passes the password check but cannot list its extensions, and signing in again keeps the features Navis already knew it has.',
         type: ChangelogEntryType.fix,
       ),
