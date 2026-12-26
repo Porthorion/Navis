@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -111,6 +112,41 @@ void main() {
   }
 
   const snapshot = recommendationSnapshot;
+
+  test('a seed whose server went away is not asked of another', () async {
+    final api = _MockSubsonicApiClient();
+    var connected = true;
+    when(
+      () => api.getSimilarSongs2(
+        any(),
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer((_) async {
+      connected = false;
+      return songs(5);
+    });
+    final container = createRecommendationContainer(
+      overrides: [
+        queueProvider.overrideWith(RecordingRecommendationQueue.new),
+        audioHandlerProvider.overrideWithValue(null),
+        subsonicApiProvider.overrideWithValue(api),
+        sourceForProvider.overrideWithValue(
+          (id) => connected ? sourceOf(id, api: api) : null,
+        ),
+        queueSeedStoredLookupProvider.overrideWithValue((_) async => false),
+      ],
+      seedsStored: false,
+    );
+    container.listen(instantMixProvider, (_, _) {});
+
+    await container.read(instantMixProvider.notifier).activate('seed');
+
+    expect(connected, isFalse);
+    verifyNever(
+      () => api.getSong(any(), cancelToken: any(named: 'cancelToken')),
+    );
+  });
 
   group('refill cancellation tokens', () {
     late ProviderContainer container;

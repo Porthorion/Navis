@@ -8,6 +8,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/api/models/listenbrainz_playlist.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -3313,11 +3314,13 @@ void main() {
   group('liked discovery never blocks Home', () {
     ProviderContainer discoveryContainer(
       NavisDatabase database,
-      _FakeDiscoveryApiClient api,
-    ) => ProviderContainer(
+      _FakeDiscoveryApiClient api, {
+      SourceFor? sourceFor,
+    }) => ProviderContainer(
       overrides: withHomeShowcaseTestOverrides(
         database,
         overrides: <Override>[
+          if (sourceFor != null) sourceForProvider.overrideWithValue(sourceFor),
           networkTypeProvider.overrideWith((ref) => NetworkType.wifi),
           _noListenBrainzTokenOverride(),
           subsonicApiProvider.overrideWithValue(api),
@@ -3354,6 +3357,30 @@ void main() {
             ),
         ],
     };
+
+    test('liked seeds of a signed-out server are not sent', () async {
+      final database = createTestDatabase();
+      final api = _FakeDiscoveryApiClient(similar());
+      final container = discoveryContainer(
+        database,
+        api,
+        sourceFor: (id) =>
+            id == 'seed-4' || id == 'seed-5' ? sourceOf(id, api: api) : null,
+      );
+      addTearDown(() async {
+        container.dispose();
+        await pumpEventQueue();
+        await database.close();
+      });
+
+      await readHomeRandomShowcase(container, (
+        downloadedOnly: false,
+        likedOnly: false,
+      ));
+      await pumpEventQueue();
+
+      expect(api.totalSimilarSongCalls, 2);
+    });
 
     test('Home resolves while getSimilarSongs never completes', () async {
       final database = createTestDatabase();

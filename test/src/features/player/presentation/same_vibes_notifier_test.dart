@@ -342,6 +342,42 @@ void main() {
     );
   });
 
+  test('a seed of a signed-out server asks no other server', () async {
+    final api = _MockSubsonicApiClient();
+    final container = createRecommendationContainer(
+      overrides: [
+        queueProvider.overrideWith(RecordingRecommendationQueue.new),
+        subsonicApiProvider.overrideWithValue(api),
+        sourceForProvider.overrideWithValue((_) => null),
+        currentMediaItemProvider.overrideWith(
+          (ref) => Stream<MediaItem?>.value(null),
+        ),
+      ],
+    );
+    container
+        .read(recommendationSnapshotProvider.notifier)
+        .emitSnapshot(
+          recommendationSnapshot(
+            queueSongIds: const ['seed'],
+            currentSongId: 'seed',
+            currentIndex: 0,
+          ),
+        );
+
+    await container.read(sameVibesProvider.notifier).activate('seed');
+
+    verifyNever(() => api.getSong(any()));
+    verifyNever(() => api.getSimilarSongs(any(), count: any(named: 'count')));
+    verifyNever(
+      () => api.search3(
+        query: any(named: 'query'),
+        artistCount: any(named: 'artistCount'),
+        albumCount: any(named: 'albumCount'),
+        songCount: any(named: 'songCount'),
+      ),
+    );
+  });
+
   group('integration policy gate', () {
     for (final entry in <String, IntegrationPolicy>{
       'the Same Vibes switch is off': const IntegrationPolicy(

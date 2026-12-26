@@ -157,6 +157,24 @@ class _FakeDeezer extends DeezerApiClient {
 }
 
 void main() {
+  test("server mix of a signed-out server's seed sends nothing", () async {
+    final api = _MockSubsonicApiClient();
+    final container = ProviderContainer(
+      overrides: [
+        subsonicApiProvider.overrideWithValue(api),
+        sourceForProvider.overrideWithValue((_) => null),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final batch = await container
+        .read(recommendationServiceProvider)
+        .serverMix('seed');
+
+    expect(batch.issue, RecommendationIssue.networkFailure);
+    verifyZeroInteractions(api);
+  });
+
   Song song(String id, String artist, {String? recording}) => Song(
     id: id,
     title: 'Title $id',

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/models/listenbrainz_playlist.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
@@ -2684,6 +2685,7 @@ final homeRandomAlbumShowcaseFallbackProvider =
             // the last discovery (or the fallbacks below) and swaps in the
             // new one when it lands.
             final cache = ref.watch(_likedDiscoveryCacheProvider);
+            final sourceFor = ref.watch(sourceForProvider);
             void onRefreshed() => ref.invalidateSelf();
             cache.addListener(onRefreshed);
             ref.onDispose(() => cache.removeListener(onRefreshed));
@@ -2691,7 +2693,7 @@ final homeRandomAlbumShowcaseFallbackProvider =
               cache.refreshing = true;
               unawaited(
                 _buildLikedDiscoveryAlbums(
-                  api: api,
+                  sourceFor: sourceFor,
                   likedSongs: eligibleLikedSongs,
                   scopedById: scopedById,
                   shuffleSeed: shuffleSeed,
@@ -3254,7 +3256,7 @@ List<ListenBrainzPlaylist> _selectListenBrainzShowcaseMetadata(
 }
 
 Future<List<HomeRandomShowcaseAlbum>> _buildLikedDiscoveryAlbums({
-  required SubsonicApiClient api,
+  required SourceFor sourceFor,
   required List<SongsTableData> likedSongs,
   required Map<String, AlbumsTableData> scopedById,
   required int shuffleSeed,
@@ -3271,7 +3273,7 @@ Future<List<HomeRandomShowcaseAlbum>> _buildLikedDiscoveryAlbums({
   final seedPool = likedSongs.toList(growable: true);
   seedPool.shuffle(Random(shuffleSeed ^ 0x1f123bb5));
   final seedSongs = seedPool
-      .where((song) => song.id.trim().isNotEmpty)
+      .where((song) => song.id.trim().isNotEmpty && sourceFor(song.id) != null)
       .take(_homeRandomDiscoverySeedCount)
       .toList(growable: false);
   if (seedSongs.isEmpty) {
@@ -3282,8 +3284,10 @@ Future<List<HomeRandomShowcaseAlbum>> _buildLikedDiscoveryAlbums({
   final knownCandidates = <String, HomeRandomShowcaseAlbum>{};
   final similarSongResults = await Future.wait(
     seedSongs.map(
-      (seed) =>
-          _fetchHomeRandomDiscoverySimilarSongs(api: api, seedSongId: seed.id),
+      (seed) => _fetchHomeRandomDiscoverySimilarSongs(
+        sourceFor: sourceFor,
+        seedSongId: seed.id,
+      ),
     ),
   );
 
@@ -3327,14 +3331,16 @@ Future<List<HomeRandomShowcaseAlbum>> _buildLikedDiscoveryAlbums({
 }
 
 Future<List<Song>> _fetchHomeRandomDiscoverySimilarSongs({
-  required SubsonicApiClient api,
+  required SourceFor sourceFor,
   required String seedSongId,
 }) async {
+  final source = sourceFor(seedSongId);
+  if (source == null) return const <Song>[];
   final cancelToken = CancelToken();
   try {
-    return await api
+    return await source.api
         .getSimilarSongs(
-          seedSongId,
+          source.rawId,
           count: _homeRandomDiscoverySongCountPerSeed,
           cancelToken: cancelToken,
         )
