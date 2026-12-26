@@ -929,13 +929,15 @@ void main() {
     });
 
     test('cancelling stops the worker and leaves no journal', () async {
-      final journal = '${temp.path}/cancelled';
-      final slow = slowFile('slow.mp3');
-      final watch = Stopwatch()..start();
-      // Read to the end this would take minutes, past the test timeout.
-      await readTagsBatch(List.filled(20000, slow), journalPath: journal).first;
-      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
-      expect(File(journal).existsSync(), isFalse);
+      final journal = File('${temp.path}/cancelled');
+      // Far more than are read in the time below.
+      final paths = List.filled(200000, '$fixtures/full.mp3');
+      await readTagsBatch(paths, journalPath: journal.path).first;
+      // A worker still running would write the journal again.
+      for (var i = 0; i < 100; i++) {
+        expect(journal.existsSync(), isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
     });
 
     test(
