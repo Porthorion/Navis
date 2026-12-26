@@ -220,6 +220,12 @@ external int _lseek(int fd, int offset, int whence);
 @Native<Int32 Function(Int32)>(symbol: 'close')
 external int _close(int fd);
 
+@Native<Int Function()>(
+  symbol: 'navis_tags_test_guard',
+  assetId: 'package:navis_tags/src/reader.dart',
+)
+external int _guard();
+
 int openFd(String path) {
   final native = path.toNativeUtf8();
   final fd = _open(native, 0);
@@ -231,6 +237,10 @@ int openFd(String path) {
 void main() {
   setUpAll(() => temp = Directory.systemTemp.createTempSync('navis_tags'));
   tearDownAll(() => temp.deleteSync(recursive: true));
+
+  // Zero only if strings, vectors, lists and maps of the C++ library are
+  // counted, and forgotten again. Each bit is one of them.
+  test('the guard is active', () => expect(_guard(), 0));
 
   group('fields', () {
     for (final format in formats) {

@@ -41,6 +41,16 @@ NAVIS_TAGS_API uint8_t *navis_tags_read_fd(int fd, const char *name,
 
 NAVIS_TAGS_API void navis_tags_free(uint8_t *buffer);
 
+/* For the tests. guard: 0 if what the standard library allocates is counted
+ * here. limits: negative is the default; fail: the allocation of a read that
+ * fails, and all after it unless once. last: of the last read on this thread,
+ * its allocations and the bytes it still held and held at least. */
+NAVIS_TAGS_API int navis_tags_test_guard(void);
+NAVIS_TAGS_API void navis_tags_test_limits(int64_t heap, int64_t cpu_ms,
+                                           int64_t fail, int once);
+NAVIS_TAGS_API void navis_tags_test_last(int64_t *allocations, int64_t *used,
+                                         int64_t *lowest);
+
 #ifdef __cplusplus
 }
 #endif

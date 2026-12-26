@@ -48,20 +48,36 @@ void main(List<String> args) async {
         ] else ...[
           '-fvisibility=hidden',
           '-w',
+          // operator new in src/guard.cpp counts and refuses: the compiler
+          // must not assume it does neither.
+          '-fno-assume-sane-operator-new',
         ],
         // A symbol nothing provides must fail the build, not dlopen.
         if (os == OS.android || os == OS.linux) '-Wl,--no-undefined',
-        if (os == OS.android) ...[
-          '-Wl,-z,max-page-size=16384',
-          // Keep the static libc++ to ourselves.
-          '-Wl,--exclude-libs,ALL',
+        // Nothing but the shim is exported: our operator new stays ours, and
+        // the static C++ library calls it instead of another one's.
+        if (os == OS.android || os == OS.linux) ...[
+          '-static-libgcc',
+          '-Wl,--version-script=${input.packageRoot.resolve('src/navis_tags.map').toFilePath()}',
         ],
+        if (os == OS.android) '-Wl,-z,max-page-size=16384',
+        if (os == OS.macOS || os == OS.iOS)
+          '-fvisibility-global-new-delete-hidden',
       ],
       // log10 and ldexpl. Listed here they come after the sources, which the
       // linker needs.
-      libraries: [if (os == OS.android || os == OS.linux) 'm'],
+      // The C++ library inside this one, so that what it allocates (strings
+      // as they grow) goes through the guard too.
+      libraries: [
+        if (os == OS.linux) ':libstdc++.a',
+        if (os == OS.android || os == OS.linux) 'm',
+      ],
       // Nothing else in the app ships libc++_shared.
-      cppLinkStdLib: os == OS.android ? 'c++_static' : null,
+      cppLinkStdLib: switch (os) {
+        OS.android => 'c++_static',
+        OS.linux => ':libstdc++.a',
+        _ => null,
+      },
     ).run(input: input, output: output);
     output.dependencies.addAll([
       for (final file in files)

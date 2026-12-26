@@ -2,10 +2,10 @@
 #include "navis_tags.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <string>
 #include <utility>
 
@@ -44,6 +44,7 @@
 #include "wavproperties.h"
 
 #include "fingerprint.h"
+#include "guard.h"
 
 // Counters of the Navis patches in the vendored TagLib (limits for one file).
 namespace TagLib {
@@ -57,17 +58,15 @@ namespace {
 // can make it allocate; a real cover is far below it.
 constexpr size_t kMaxBlock = 64 * 1024 * 1024;
 
-// All reading and time one file may take while TagLib parses it: a small file
-// can make it read the same bytes without end.
+// All reading one file may take while TagLib parses it: a small file can make
+// it read the same bytes without end. Memory and CPU time are in guard.cpp.
 #ifndef NAVIS_MAX_TOTAL
 #define NAVIS_MAX_TOTAL (256 * 1024 * 1024)
 #endif
-#ifndef NAVIS_MAX_MILLIS
-#define NAVIS_MAX_MILLIS 5000
-#endif
 
-// Longest text value returned.
+// Longest text value returned, and all of them with their keys.
 constexpr size_t kMaxText = 1024 * 1024;
+constexpr size_t kMaxAllText = 16 * 1024 * 1024;
 
 // TagLib drops a Xiph comment with more fields than this without saying so.
 constexpr uint32_t kMaxComments = 50000;
@@ -109,6 +108,7 @@ class Stream : public TagLib::IOStream {
   }
 
   TagLib::ByteVector readBlock(size_t size) override {
+    navis::checkRead(size);
     if (oversized || position_ >= length_) return TagLib::ByteVector();
     size = static_cast<size_t>(std::min<uint64_t>(size, length_ - position_));
     // 64 more for what a tiny read costs beyond its bytes.
@@ -158,7 +158,7 @@ class Stream : public TagLib::IOStream {
   void removeBlock(TagLib::offset_t, size_t) override {}
   void truncate(TagLib::offset_t) override {}
 
-  // The fingerprint may read the whole file once; the deadline stays.
+  // The fingerprint may read the whole file once.
   void allowWholeFile() { budget_ += length_; }
 
   bool oversized = false;
@@ -168,7 +168,7 @@ class Stream : public TagLib::IOStream {
  private:
   bool spend(uint64_t bytes) {
     budget_ -= static_cast<int64_t>(bytes);
-    return budget_ >= 0 && std::chrono::steady_clock::now() < deadline_;
+    return budget_ >= 0;
   }
 
   TagLib::ByteVector load(int64_t offset, size_t size) {
@@ -211,9 +211,6 @@ class Stream : public TagLib::IOStream {
   TagLib::ByteVector ahead_;
   int64_t ahead_at_ = 0;
   int64_t budget_ = NAVIS_MAX_TOTAL;
-  const std::chrono::steady_clock::time_point deadline_ =
-      std::chrono::steady_clock::now() +
-      std::chrono::milliseconds(NAVIS_MAX_MILLIS);
 };
 
 void put(std::string &out, char kind, const std::string &key, const char *value,
@@ -372,6 +369,7 @@ const char *parse(std::string &out, Stream &stream, int64_t max_cover,
   if (!stream.oversized && (ref.isNull() || !ref.audioProperties() ||
                             ref.audioProperties()->sampleRate() <= 0)) {
     stream.byContent = false;
+    ref = TagLib::FileRef();  // free the first parse
     stream.seek(0, Stream::Beginning);
     ref = TagLib::FileRef(&stream);
   }
@@ -394,6 +392,7 @@ const char *parse(std::string &out, Stream &stream, int64_t max_cover,
       // Not in the middle of a character.
       while (size > 0 && size < text.size() && (text[size] & 0xC0) == 0x80)
         --size;
+      if (out.size() + name.size() + size > kMaxAllText) return "oversized";
       put(out, 'P', name, text.data(), size);
     }
   }
@@ -408,14 +407,24 @@ const char *parse(std::string &out, Stream &stream, int64_t max_cover,
   if (stream.oversized) return "oversized";
   if (stream.failed) return "unreadable";
 
+  // Past a limit while parsing, whatever TagLib made of the exception.
+  if (navis::tripped()) return "oversized";
+
   if (with_fingerprint) {
-    std::string format, sample;
-    stream.allowWholeFile();
-    // A read cut short by a limit or an error leaves a sample that would not
-    // match the next time: no fingerprint then, the tags stay.
-    if (navis::fingerprintInput(stream, format, sample) && !stream.oversized &&
-        !stream.failed)
-      put(out, 'F', format, sample.data(), sample.size());
+    // Its own CPU time, and a limit here costs the fingerprint, not the tags.
+    navis::renew();
+    const size_t tagged = out.size();
+    try {
+      std::string format, sample;
+      stream.allowWholeFile();
+      // A read cut short by a limit or an error leaves a sample that would not
+      // match the next time: no fingerprint then, the tags stay.
+      if (navis::fingerprintInput(stream, format, sample) &&
+          !stream.oversized && !stream.failed && !navis::tripped())
+        put(out, 'F', format, sample.data(), sample.size());
+    } catch (const std::bad_alloc &) {
+      out.resize(tagged);
+    }
   }
   return nullptr;
 }
@@ -439,10 +448,24 @@ uint8_t *failure(const char *error, size_t *length) noexcept {
   }
 }
 
-uint8_t *read(Stream &stream, int64_t max_cover, int fingerprint,
-              size_t *length) {
+// One read: everything but what it returns is made and freed under one Guard.
+uint8_t *read(Handle file, const Name::value_type *name, int64_t size,
+              int64_t max_cover, int fingerprint, size_t *length) {
   std::string out;
-  const char *error = parse(out, stream, max_cover, fingerprint != 0);
+  const char *error = nullptr;
+  bool parsed = false;
+  {
+    const navis::Guard guard;
+    try {
+      Stream stream(file, name, size);
+      error = parse(out, stream, max_cover, fingerprint != 0);
+      parsed = true;
+    } catch (const std::bad_alloc &) {
+    }
+    if (!parsed) error = navis::tripped() ? "oversized" : "internal";
+    // Freed here, so that nothing of the read is left counted.
+    if (error) std::string().swap(out);
+  }
   return error ? failure(error, length) : finish(out, length);
 }
 
@@ -452,8 +475,7 @@ uint8_t *readDescriptor(int fd, const char *name, int64_t max_cover,
   struct stat info {};
   if (fstat(fd, &info) != 0) return failure("open", length);
   if (!S_ISREG(info.st_mode)) return failure("type", length);
-  Stream stream(fd, name, info.st_size);
-  return read(stream, max_cover, fingerprint, length);
+  return read(fd, name, info.st_size, max_cover, fingerprint, length);
 }
 #endif
 
@@ -495,8 +517,8 @@ uint8_t *navis_tags_read_path(const char *path, int64_t max_cover,
     LARGE_INTEGER bytes;
     if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &bytes))
       return failure("type", length);
-    Stream stream(file, std::move(wide), bytes.QuadPart);
-    return read(stream, max_cover, fingerprint, length);
+    return read(file, wide.c_str(), bytes.QuadPart, max_cover, fingerprint,
+                length);
 #else
     // O_NONBLOCK: opening a FIFO must not hang before it is refused.
     const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
