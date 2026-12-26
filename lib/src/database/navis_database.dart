@@ -299,7 +299,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 143;
+  static const currentSchemaVersion = 144;
 
   /// Whether a file at [version] was used by a newer Navis. A number no Navis
   /// will reach is damage, which the repair page handles.
@@ -516,6 +516,7 @@ class NavisDatabase extends _$NavisDatabase {
       from140To141,
       from141To142,
       from142To143,
+      from143To144,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -1072,6 +1073,29 @@ class NavisDatabase extends _$NavisDatabase {
           row.read<int>('id'),
         ],
       );
+    }
+  }
+
+  /// Library rows and server playlists say which server they came from. Only
+  /// null values are filled, from the unkeyed profile. Without a server row
+  /// they stay null until a sign-in claims them.
+  Future<void> from143To144(Migrator migrator) async {
+    for (final (name, table, column)
+        in <(String, TableInfo<Table, Object?>, GeneratedColumn<Object>)>[
+          ('songs', songsTable, songsTable.serverId),
+          ('albums', albumsTable, albumsTable.serverId),
+          ('artists', artistsTable, artistsTable.serverId),
+          ('playlists', playlistsTable, playlistsTable.serverId),
+        ]) {
+      if (!await _columnExists(name, 'server_id')) {
+        await migrator.addColumn(table, column);
+      }
+    }
+    final unkeyed = await customSelect(
+      "SELECT id FROM server_config WHERE id_key = ''",
+    ).getSingleOrNull();
+    if (unkeyed != null) {
+      await serverDao.claimOwnerlessRows(unkeyed.read<int>('id'));
     }
   }
 

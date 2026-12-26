@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/snapshot_write_guard.dart';
 import 'package:navis/src/database/tables/playlist_songs_table.dart';
 import 'package:navis/src/database/tables/playlists_table.dart';
 import 'package:navis/src/database/tables/songs_table.dart';
@@ -196,10 +197,20 @@ class PlaylistDao extends DatabaseAccessor<NavisDatabase>
         );
   }
 
+  /// [playlist] with its server; a device playlist has none.
+  PlaylistsTableCompanion _owned(
+    SnapshotWriteGuard guard,
+    PlaylistsTableCompanion playlist,
+  ) => playlist.isLocal.present && playlist.isLocal.value
+      ? playlist
+      : playlist.copyWith(serverId: guard.serverIdOf(playlist.id.value));
+
   Future<void> upsertPlaylists(List<PlaylistsTableCompanion> playlists) async {
     await transaction(() async {
+      final guard = await SnapshotWriteGuard.read(attachedDatabase, null);
       await batch((batch) {
-        for (final playlist in playlists) {
+        for (final row in playlists) {
+          final playlist = _owned(guard, row);
           batch.insert(
             playlistsTable,
             playlist,
@@ -274,12 +285,14 @@ class PlaylistDao extends DatabaseAccessor<NavisDatabase>
   }
 
   Future<void> replaceHydratedPlaylist(
-    PlaylistsTableCompanion playlist,
+    PlaylistsTableCompanion row,
     List<SongsTableCompanion> songs,
     List<PlaylistSongsTableCompanion> joins, {
     DateTime? snapshotStartedAt,
   }) async {
     await transaction(() async {
+      final guard = await SnapshotWriteGuard.read(attachedDatabase, null);
+      final playlist = _owned(guard, row);
       await into(playlistsTable).insert(
         playlist,
         onConflict: DoUpdate((old) => playlist, target: [playlistsTable.id]),

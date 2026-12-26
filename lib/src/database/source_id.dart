@@ -9,3 +9,14 @@ String newIdKey(Random random) {
       alphabet.codeUnitAt(random.nextInt(alphabet.length)),
   ]);
 }
+
+/// Splits [id] at the last `~`. The tail is a profile's key only if it is a
+/// non-empty one of [knownKeys]; else the whole text is a raw id of the
+/// unkeyed profile.
+({String rawId, String idKey}) parseSourceId(String id, Set<String> knownKeys) {
+  final at = id.lastIndexOf('~');
+  final key = at < 0 ? '' : id.substring(at + 1);
+  return key.isNotEmpty && knownKeys.contains(key)
+      ? (rawId: id.substring(0, at), idKey: key)
+      : (rawId: id, idKey: '');
+}

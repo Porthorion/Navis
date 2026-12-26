@@ -14,6 +14,7 @@ import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/expect_owned.dart';
 import '../../../../helpers/test_database.dart';
 
 /// What the server does with one write, chosen by [_Server.onWrite].
@@ -266,6 +267,11 @@ void main() {
     );
     addTearDown(container.dispose);
     actions = container.read(playlistActionsProvider);
+    // The owner of what follows. Not id 1, so a literal cannot pass.
+    await db.customStatement(
+      'INSERT INTO server_config (id, url, username, api_version) '
+      "VALUES (7, 'http://navis.test', 'me', '1.16.1')",
+    );
     await db.libraryDao.upsertSongs([
       for (final id in _songs) SongsTableCompanion.insert(id: id, title: id),
     ]);
@@ -638,6 +644,7 @@ void main() {
       expect((result.kept, result.total), (300, 300));
       expect(result.deviceCopyKept, isFalse);
       expect(server.playlists.values.single.songs, _songs);
+      await expectOwned(db, tables: {'songs', 'playlists'});
     });
 
     test('an upload cut off half-way keeps the device copy and the next save '

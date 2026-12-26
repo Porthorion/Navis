@@ -10,6 +10,8 @@ mixin _$LibrarySyncCandidateDaoMixin on DatabaseAccessor<NavisDatabase> {
       attachedDatabase.librarySyncCandidateAlbumsTable;
   $LibrarySyncCandidateSongsTableTable get librarySyncCandidateSongsTable =>
       attachedDatabase.librarySyncCandidateSongsTable;
+  $ServerConfigTableTable get serverConfigTable =>
+      attachedDatabase.serverConfigTable;
   $ArtistsTableTable get artistsTable => attachedDatabase.artistsTable;
   $AlbumsTableTable get albumsTable => attachedDatabase.albumsTable;
   $SongsTableTable get songsTable => attachedDatabase.songsTable;
@@ -37,6 +39,11 @@ class LibrarySyncCandidateDaoManager {
       $$LibrarySyncCandidateSongsTableTableTableManager(
         _db.attachedDatabase,
         _db.librarySyncCandidateSongsTable,
+      );
+  $$ServerConfigTableTableTableManager get serverConfigTable =>
+      $$ServerConfigTableTableTableManager(
+        _db.attachedDatabase,
+        _db.serverConfigTable,
       );
   $$ArtistsTableTableTableManager get artistsTable =>
       $$ArtistsTableTableTableManager(_db.attachedDatabase, _db.artistsTable);

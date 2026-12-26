@@ -4,6 +4,8 @@ part of 'playlist_dao.dart';
 
 // ignore_for_file: type=lint
 mixin _$PlaylistDaoMixin on DatabaseAccessor<NavisDatabase> {
+  $ServerConfigTableTable get serverConfigTable =>
+      attachedDatabase.serverConfigTable;
   $PlaylistsTableTable get playlistsTable => attachedDatabase.playlistsTable;
   $ArtistsTableTable get artistsTable => attachedDatabase.artistsTable;
   $AlbumsTableTable get albumsTable => attachedDatabase.albumsTable;
@@ -16,6 +18,11 @@ mixin _$PlaylistDaoMixin on DatabaseAccessor<NavisDatabase> {
 class PlaylistDaoManager {
   final _$PlaylistDaoMixin _db;
   PlaylistDaoManager(this._db);
+  $$ServerConfigTableTableTableManager get serverConfigTable =>
+      $$ServerConfigTableTableTableManager(
+        _db.attachedDatabase,
+        _db.serverConfigTable,
+      );
   $$PlaylistsTableTableTableManager get playlistsTable =>
       $$PlaylistsTableTableTableManager(
         _db.attachedDatabase,

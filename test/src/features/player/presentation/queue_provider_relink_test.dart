@@ -10,6 +10,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/expect_owned.dart';
 import '../../../../helpers/test_database.dart';
 
 class _Handler extends Mock implements NavisPlaybackHandler {}
@@ -144,6 +145,32 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  test('a queued song the library lacks arrives with an owner, as do its album '
+      'and artist', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    // Not id 1, so a literal cannot pass.
+    await database.customStatement(
+      'INSERT INTO server_config (id, url, username, api_version) '
+      "VALUES (7, 'https://h.example', 'u', '1.16.1')",
+    );
+    final container = ProviderContainer(overrides: withTestDatabase(database));
+    addTearDown(container.dispose);
+
+    await container.read(queueProvider.notifier).storeProvisionalSongs(<Song>[
+      const Song(
+        id: 'new-song',
+        title: 'New',
+        albumId: 'new-album',
+        album: 'Album',
+        artistId: 'new-artist',
+        artist: 'Artist',
+      ),
+    ]);
+
+    await expectOwned(database, tables: {'songs', 'albums', 'artists'});
+  }, skip: !sqliteAvailable);
 
   group('queue entry points hand over first, then relink once', () {
     const extId = 'ext-deezer-song-8086130';

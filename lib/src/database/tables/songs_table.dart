@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:navis/src/database/tables/server_config_table.dart';
 import 'package:navis/src/database/tables/albums_table.dart';
 import 'package:navis/src/database/tables/artists_table.dart';
 import 'package:navis/src/database/tables/string_list_converter.dart';
@@ -6,6 +7,13 @@ import 'package:navis/src/database/tables/string_list_converter.dart';
 class SongsTable extends Table {
   @override
   String get tableName => 'songs';
+
+  /// The server this row came from, null for a row with no owner yet.
+  IntColumn get serverId => integer().nullable().references(
+    ServerConfigTable,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
 
   TextColumn get id => text()();
 

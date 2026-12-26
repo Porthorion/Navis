@@ -13,4 +13,20 @@ void main() {
     // Both ends of the alphabet are reachable.
     expect(keys.join().split('').toSet(), hasLength(32));
   });
+
+  test('parseSourceId splits at the last ~ only before a known key', () {
+    // The unkeyed profile is in the set too, as `''`.
+    const keys = {'', 'key'};
+    for (final (id, rawId, idKey) in [
+      ('12', '12', ''),
+      ('al-12', 'al-12', ''),
+      ('a~b', 'a~b', ''),
+      ('a~b~key', 'a~b', 'key'),
+      ('~key', '', 'key'),
+      ('key~', 'key~', ''),
+      ('', '', ''),
+    ]) {
+      expect(parseSourceId(id, keys), (rawId: rawId, idKey: idKey), reason: id);
+    }
+  });
 }

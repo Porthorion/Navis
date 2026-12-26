@@ -160,9 +160,11 @@ void main() {
   test(
     'rescan reconfirms history and submission songs, retains missing ones',
     () async {
+      // Signed in first: the sign-in that creates a profile drops any queued
+      // work, which has no account.
+      final repository = await seedSyncSession(database);
       await seed();
       final before = await userRows();
-      final repository = await seedSyncSession(database);
       await LibraryCacheResetService(database: database).reset();
       final album = Album(
         id: 'album',

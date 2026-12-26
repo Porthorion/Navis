@@ -9,6 +9,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 
+import '../../../../helpers/expect_owned.dart';
 import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/library_sync_plan.dart';
 import '../../../../helpers/test_database.dart';
@@ -159,6 +160,7 @@ void main() {
         ]),
       ],
     );
+    api.playlists = const [Playlist(id: 'pl', name: 'Mix', songCount: 0)];
     final first = await runRepair();
 
     // --- User state kept locally. ----------------------------------------
@@ -244,6 +246,7 @@ void main() {
         ..writeAsStringSync('$actual\n');
     }
     expect(actual, golden.readAsStringSync().trimRight());
+    await expectOwned(database);
   }, skip: !sqliteAvailable);
 }
 

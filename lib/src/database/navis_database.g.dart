@@ -11310,6 +11310,20 @@ class $ArtistsTableTable extends ArtistsTable
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $ArtistsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
+    'server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES server_config (id) ON DELETE RESTRICT',
+    ),
+  );
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
@@ -11437,6 +11451,7 @@ class $ArtistsTableTable extends ArtistsTable
   );
   @override
   List<GeneratedColumn> get $columns => [
+    serverId,
     id,
     name,
     albumCount,
@@ -11461,6 +11476,12 @@ class $ArtistsTableTable extends ArtistsTable
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    }
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
@@ -11549,6 +11570,10 @@ class $ArtistsTableTable extends ArtistsTable
   ArtistsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return ArtistsTableData(
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_id'],
+      ),
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}id'],
@@ -11604,6 +11629,8 @@ class $ArtistsTableTable extends ArtistsTable
 
 class ArtistsTableData extends DataClass
     implements Insertable<ArtistsTableData> {
+  /// The server this row came from, null for a row with no owner yet.
+  final int? serverId;
   final String id;
   final String name;
   final int? albumCount;
@@ -11635,6 +11662,7 @@ class ArtistsTableData extends DataClass
   /// Generation zero denotes rows that predate the resumable sync planner.
   final int? catalogGeneration;
   const ArtistsTableData({
+    this.serverId,
     required this.id,
     required this.name,
     this.albumCount,
@@ -11650,6 +11678,9 @@ class ArtistsTableData extends DataClass
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<int>(serverId);
+    }
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
     if (!nullToAbsent || albumCount != null) {
@@ -11680,6 +11711,9 @@ class ArtistsTableData extends DataClass
 
   ArtistsTableCompanion toCompanion(bool nullToAbsent) {
     return ArtistsTableCompanion(
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
       id: Value(id),
       name: Value(name),
       albumCount: albumCount == null && nullToAbsent
@@ -11714,6 +11748,7 @@ class ArtistsTableData extends DataClass
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return ArtistsTableData(
+      serverId: serializer.fromJson<int?>(json['serverId']),
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       albumCount: serializer.fromJson<int?>(json['albumCount']),
@@ -11733,6 +11768,7 @@ class ArtistsTableData extends DataClass
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
+      'serverId': serializer.toJson<int?>(serverId),
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
       'albumCount': serializer.toJson<int?>(albumCount),
@@ -11748,6 +11784,7 @@ class ArtistsTableData extends DataClass
   }
 
   ArtistsTableData copyWith({
+    Value<int?> serverId = const Value.absent(),
     String? id,
     String? name,
     Value<int?> albumCount = const Value.absent(),
@@ -11760,6 +11797,7 @@ class ArtistsTableData extends DataClass
     bool? isExternal,
     Value<int?> catalogGeneration = const Value.absent(),
   }) => ArtistsTableData(
+    serverId: serverId.present ? serverId.value : this.serverId,
     id: id ?? this.id,
     name: name ?? this.name,
     albumCount: albumCount.present ? albumCount.value : this.albumCount,
@@ -11780,6 +11818,7 @@ class ArtistsTableData extends DataClass
   );
   ArtistsTableData copyWithCompanion(ArtistsTableCompanion data) {
     return ArtistsTableData(
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       albumCount: data.albumCount.present
@@ -11811,6 +11850,7 @@ class ArtistsTableData extends DataClass
   @override
   String toString() {
     return (StringBuffer('ArtistsTableData(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('albumCount: $albumCount, ')
@@ -11828,6 +11868,7 @@ class ArtistsTableData extends DataClass
 
   @override
   int get hashCode => Object.hash(
+    serverId,
     id,
     name,
     albumCount,
@@ -11844,6 +11885,7 @@ class ArtistsTableData extends DataClass
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is ArtistsTableData &&
+          other.serverId == this.serverId &&
           other.id == this.id &&
           other.name == this.name &&
           other.albumCount == this.albumCount &&
@@ -11858,6 +11900,7 @@ class ArtistsTableData extends DataClass
 }
 
 class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
+  final Value<int?> serverId;
   final Value<String> id;
   final Value<String> name;
   final Value<int?> albumCount;
@@ -11871,6 +11914,7 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
   final Value<int?> catalogGeneration;
   final Value<int> rowid;
   const ArtistsTableCompanion({
+    this.serverId = const Value.absent(),
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.albumCount = const Value.absent(),
@@ -11885,6 +11929,7 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
     this.rowid = const Value.absent(),
   });
   ArtistsTableCompanion.insert({
+    this.serverId = const Value.absent(),
     required String id,
     required String name,
     this.albumCount = const Value.absent(),
@@ -11900,6 +11945,7 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
   }) : id = Value(id),
        name = Value(name);
   static Insertable<ArtistsTableData> custom({
+    Expression<int>? serverId,
     Expression<String>? id,
     Expression<String>? name,
     Expression<int>? albumCount,
@@ -11914,6 +11960,7 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
+      if (serverId != null) 'server_id': serverId,
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (albumCount != null) 'album_count': albumCount,
@@ -11931,6 +11978,7 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
   }
 
   ArtistsTableCompanion copyWith({
+    Value<int?>? serverId,
     Value<String>? id,
     Value<String>? name,
     Value<int?>? albumCount,
@@ -11945,6 +11993,7 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
     Value<int>? rowid,
   }) {
     return ArtistsTableCompanion(
+      serverId: serverId ?? this.serverId,
       id: id ?? this.id,
       name: name ?? this.name,
       albumCount: albumCount ?? this.albumCount,
@@ -11963,6 +12012,9 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (serverId.present) {
+      map['server_id'] = Variable<int>(serverId.value);
+    }
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
@@ -12005,6 +12057,7 @@ class ArtistsTableCompanion extends UpdateCompanion<ArtistsTableData> {
   @override
   String toString() {
     return (StringBuffer('ArtistsTableCompanion(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('albumCount: $albumCount, ')
@@ -12028,6 +12081,20 @@ class $AlbumsTableTable extends AlbumsTable
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $AlbumsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
+    'server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES server_config (id) ON DELETE RESTRICT',
+    ),
+  );
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
@@ -12304,6 +12371,7 @@ class $AlbumsTableTable extends AlbumsTable
   );
   @override
   List<GeneratedColumn> get $columns => [
+    serverId,
     id,
     name,
     artistId,
@@ -12341,6 +12409,12 @@ class $AlbumsTableTable extends AlbumsTable
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    }
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
@@ -12519,6 +12593,10 @@ class $AlbumsTableTable extends AlbumsTable
   AlbumsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return AlbumsTableData(
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_id'],
+      ),
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}id'],
@@ -12630,6 +12708,8 @@ class $AlbumsTableTable extends AlbumsTable
 }
 
 class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
+  /// The server this row came from, null for a row with no owner yet.
+  final int? serverId;
   final String id;
   final String name;
   final String? artistId;
@@ -12698,6 +12778,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   /// Authoritative catalog snapshot generation that last observed this row.
   final int? catalogGeneration;
   const AlbumsTableData({
+    this.serverId,
     required this.id,
     required this.name,
     this.artistId,
@@ -12726,6 +12807,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<int>(serverId);
+    }
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
     if (!nullToAbsent || artistId != null) {
@@ -12795,6 +12879,9 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
 
   AlbumsTableCompanion toCompanion(bool nullToAbsent) {
     return AlbumsTableCompanion(
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
       id: Value(id),
       name: Value(name),
       artistId: artistId == null && nullToAbsent
@@ -12862,6 +12949,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return AlbumsTableData(
+      serverId: serializer.fromJson<int?>(json['serverId']),
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       artistId: serializer.fromJson<String?>(json['artistId']),
@@ -12894,6 +12982,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
+      'serverId': serializer.toJson<int?>(serverId),
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
       'artistId': serializer.toJson<String?>(artistId),
@@ -12922,6 +13011,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   }
 
   AlbumsTableData copyWith({
+    Value<int?> serverId = const Value.absent(),
     String? id,
     String? name,
     Value<String?> artistId = const Value.absent(),
@@ -12947,6 +13037,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
     bool? isExternal,
     Value<int?> catalogGeneration = const Value.absent(),
   }) => AlbumsTableData(
+    serverId: serverId.present ? serverId.value : this.serverId,
     id: id ?? this.id,
     name: name ?? this.name,
     artistId: artistId.present ? artistId.value : this.artistId,
@@ -12986,6 +13077,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   );
   AlbumsTableData copyWithCompanion(AlbumsTableCompanion data) {
     return AlbumsTableData(
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       artistId: data.artistId.present ? data.artistId.value : this.artistId,
@@ -13042,6 +13134,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   @override
   String toString() {
     return (StringBuffer('AlbumsTableData(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('artistId: $artistId, ')
@@ -13072,6 +13165,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
 
   @override
   int get hashCode => Object.hashAll([
+    serverId,
     id,
     name,
     artistId,
@@ -13101,6 +13195,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is AlbumsTableData &&
+          other.serverId == this.serverId &&
           other.id == this.id &&
           other.name == this.name &&
           other.artistId == this.artistId &&
@@ -13128,6 +13223,7 @@ class AlbumsTableData extends DataClass implements Insertable<AlbumsTableData> {
 }
 
 class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
+  final Value<int?> serverId;
   final Value<String> id;
   final Value<String> name;
   final Value<String?> artistId;
@@ -13154,6 +13250,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
   final Value<int?> catalogGeneration;
   final Value<int> rowid;
   const AlbumsTableCompanion({
+    this.serverId = const Value.absent(),
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.artistId = const Value.absent(),
@@ -13181,6 +13278,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     this.rowid = const Value.absent(),
   });
   AlbumsTableCompanion.insert({
+    this.serverId = const Value.absent(),
     required String id,
     required String name,
     this.artistId = const Value.absent(),
@@ -13209,6 +13307,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
   }) : id = Value(id),
        name = Value(name);
   static Insertable<AlbumsTableData> custom({
+    Expression<int>? serverId,
     Expression<String>? id,
     Expression<String>? name,
     Expression<String>? artistId,
@@ -13236,6 +13335,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
+      if (serverId != null) 'server_id': serverId,
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (artistId != null) 'artist_id': artistId,
@@ -13266,6 +13366,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
   }
 
   AlbumsTableCompanion copyWith({
+    Value<int?>? serverId,
     Value<String>? id,
     Value<String>? name,
     Value<String?>? artistId,
@@ -13293,6 +13394,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
     Value<int>? rowid,
   }) {
     return AlbumsTableCompanion(
+      serverId: serverId ?? this.serverId,
       id: id ?? this.id,
       name: name ?? this.name,
       artistId: artistId ?? this.artistId,
@@ -13324,6 +13426,9 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (serverId.present) {
+      map['server_id'] = Variable<int>(serverId.value);
+    }
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
@@ -13407,6 +13512,7 @@ class AlbumsTableCompanion extends UpdateCompanion<AlbumsTableData> {
   @override
   String toString() {
     return (StringBuffer('AlbumsTableCompanion(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('artistId: $artistId, ')
@@ -13443,6 +13549,20 @@ class $SongsTableTable extends SongsTable
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $SongsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
+    'server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES server_config (id) ON DELETE RESTRICT',
+    ),
+  );
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
@@ -13811,6 +13931,7 @@ class $SongsTableTable extends SongsTable
       ).withConverter<List<String>?>($SongsTableTable.$convertergenresn);
   @override
   List<GeneratedColumn> get $columns => [
+    serverId,
     id,
     title,
     albumId,
@@ -13857,6 +13978,12 @@ class $SongsTableTable extends SongsTable
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    }
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
@@ -14092,6 +14219,10 @@ class $SongsTableTable extends SongsTable
   SongsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return SongsTableData(
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_id'],
+      ),
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}id'],
@@ -14241,6 +14372,8 @@ class $SongsTableTable extends SongsTable
 }
 
 class SongsTableData extends DataClass implements Insertable<SongsTableData> {
+  /// The server this row came from, null for a row with no owner yet.
+  final int? serverId;
   final String id;
   final String title;
   final String? albumId;
@@ -14316,6 +14449,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   /// callers need no backfill; read null as untagged.
   final List<String>? genres;
   const SongsTableData({
+    this.serverId,
     required this.id,
     required this.title,
     this.albumId,
@@ -14353,6 +14487,9 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<int>(serverId);
+    }
     map['id'] = Variable<String>(id);
     map['title'] = Variable<String>(title);
     if (!nullToAbsent || albumId != null) {
@@ -14451,6 +14588,9 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
 
   SongsTableCompanion toCompanion(bool nullToAbsent) {
     return SongsTableCompanion(
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
       id: Value(id),
       title: Value(title),
       albumId: albumId == null && nullToAbsent
@@ -14549,6 +14689,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return SongsTableData(
+      serverId: serializer.fromJson<int?>(json['serverId']),
       id: serializer.fromJson<String>(json['id']),
       title: serializer.fromJson<String>(json['title']),
       albumId: serializer.fromJson<String?>(json['albumId']),
@@ -14598,6 +14739,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
+      'serverId': serializer.toJson<int?>(serverId),
       'id': serializer.toJson<String>(id),
       'title': serializer.toJson<String>(title),
       'albumId': serializer.toJson<String?>(albumId),
@@ -14635,6 +14777,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   }
 
   SongsTableData copyWith({
+    Value<int?> serverId = const Value.absent(),
     String? id,
     String? title,
     Value<String?> albumId = const Value.absent(),
@@ -14669,6 +14812,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
     Value<double?> replayGainAlbumPeak = const Value.absent(),
     Value<List<String>?> genres = const Value.absent(),
   }) => SongsTableData(
+    serverId: serverId.present ? serverId.value : this.serverId,
     id: id ?? this.id,
     title: title ?? this.title,
     albumId: albumId.present ? albumId.value : this.albumId,
@@ -14723,6 +14867,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   );
   SongsTableData copyWithCompanion(SongsTableCompanion data) {
     return SongsTableData(
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
       id: data.id.present ? data.id.value : this.id,
       title: data.title.present ? data.title.value : this.title,
       albumId: data.albumId.present ? data.albumId.value : this.albumId,
@@ -14796,6 +14941,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   @override
   String toString() {
     return (StringBuffer('SongsTableData(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('albumId: $albumId, ')
@@ -14835,6 +14981,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
 
   @override
   int get hashCode => Object.hashAll([
+    serverId,
     id,
     title,
     albumId,
@@ -14873,6 +15020,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SongsTableData &&
+          other.serverId == this.serverId &&
           other.id == this.id &&
           other.title == this.title &&
           other.albumId == this.albumId &&
@@ -14909,6 +15057,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
 }
 
 class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
+  final Value<int?> serverId;
   final Value<String> id;
   final Value<String> title;
   final Value<String?> albumId;
@@ -14944,6 +15093,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
   final Value<List<String>?> genres;
   final Value<int> rowid;
   const SongsTableCompanion({
+    this.serverId = const Value.absent(),
     this.id = const Value.absent(),
     this.title = const Value.absent(),
     this.albumId = const Value.absent(),
@@ -14980,6 +15130,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
     this.rowid = const Value.absent(),
   });
   SongsTableCompanion.insert({
+    this.serverId = const Value.absent(),
     required String id,
     required String title,
     this.albumId = const Value.absent(),
@@ -15017,6 +15168,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
   }) : id = Value(id),
        title = Value(title);
   static Insertable<SongsTableData> custom({
+    Expression<int>? serverId,
     Expression<String>? id,
     Expression<String>? title,
     Expression<String>? albumId,
@@ -15053,6 +15205,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
+      if (serverId != null) 'server_id': serverId,
       if (id != null) 'id': id,
       if (title != null) 'title': title,
       if (albumId != null) 'album_id': albumId,
@@ -15096,6 +15249,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
   }
 
   SongsTableCompanion copyWith({
+    Value<int?>? serverId,
     Value<String>? id,
     Value<String>? title,
     Value<String?>? albumId,
@@ -15132,6 +15286,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
     Value<int>? rowid,
   }) {
     return SongsTableCompanion(
+      serverId: serverId ?? this.serverId,
       id: id ?? this.id,
       title: title ?? this.title,
       albumId: albumId ?? this.albumId,
@@ -15172,6 +15327,9 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (serverId.present) {
+      map['server_id'] = Variable<int>(serverId.value);
+    }
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
@@ -15290,6 +15448,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
   @override
   String toString() {
     return (StringBuffer('SongsTableCompanion(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('albumId: $albumId, ')
@@ -17503,6 +17662,20 @@ class $PlaylistsTableTable extends PlaylistsTable
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $PlaylistsTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
+    'server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES server_config (id) ON DELETE RESTRICT',
+    ),
+  );
   static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
   late final GeneratedColumn<String> id = GeneratedColumn<String>(
@@ -17619,6 +17792,7 @@ class $PlaylistsTableTable extends PlaylistsTable
   );
   @override
   List<GeneratedColumn> get $columns => [
+    serverId,
     id,
     name,
     songCount,
@@ -17642,6 +17816,12 @@ class $PlaylistsTableTable extends PlaylistsTable
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    }
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     } else if (isInserting) {
@@ -17712,6 +17892,10 @@ class $PlaylistsTableTable extends PlaylistsTable
   PlaylistsTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return PlaylistsTableData(
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_id'],
+      ),
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}id'],
@@ -17763,6 +17947,9 @@ class $PlaylistsTableTable extends PlaylistsTable
 
 class PlaylistsTableData extends DataClass
     implements Insertable<PlaylistsTableData> {
+  /// The server this row came from, null for a row with no owner yet. On a
+  /// device playlist null is permanent.
+  final int? serverId;
   final String id;
   final String name;
   final int? songCount;
@@ -17774,6 +17961,7 @@ class PlaylistsTableData extends DataClass
   final String? coverArt;
   final String? comment;
   const PlaylistsTableData({
+    this.serverId,
     required this.id,
     required this.name,
     this.songCount,
@@ -17788,6 +17976,9 @@ class PlaylistsTableData extends DataClass
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<int>(serverId);
+    }
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
     if (!nullToAbsent || songCount != null) {
@@ -17817,6 +18008,9 @@ class PlaylistsTableData extends DataClass
 
   PlaylistsTableCompanion toCompanion(bool nullToAbsent) {
     return PlaylistsTableCompanion(
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
       id: Value(id),
       name: Value(name),
       songCount: songCount == null && nullToAbsent
@@ -17850,6 +18044,7 @@ class PlaylistsTableData extends DataClass
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return PlaylistsTableData(
+      serverId: serializer.fromJson<int?>(json['serverId']),
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       songCount: serializer.fromJson<int?>(json['songCount']),
@@ -17866,6 +18061,7 @@ class PlaylistsTableData extends DataClass
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
+      'serverId': serializer.toJson<int?>(serverId),
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
       'songCount': serializer.toJson<int?>(songCount),
@@ -17880,6 +18076,7 @@ class PlaylistsTableData extends DataClass
   }
 
   PlaylistsTableData copyWith({
+    Value<int?> serverId = const Value.absent(),
     String? id,
     String? name,
     Value<int?> songCount = const Value.absent(),
@@ -17891,6 +18088,7 @@ class PlaylistsTableData extends DataClass
     Value<String?> coverArt = const Value.absent(),
     Value<String?> comment = const Value.absent(),
   }) => PlaylistsTableData(
+    serverId: serverId.present ? serverId.value : this.serverId,
     id: id ?? this.id,
     name: name ?? this.name,
     songCount: songCount.present ? songCount.value : this.songCount,
@@ -17904,6 +18102,7 @@ class PlaylistsTableData extends DataClass
   );
   PlaylistsTableData copyWithCompanion(PlaylistsTableCompanion data) {
     return PlaylistsTableData(
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       songCount: data.songCount.present ? data.songCount.value : this.songCount,
@@ -17920,6 +18119,7 @@ class PlaylistsTableData extends DataClass
   @override
   String toString() {
     return (StringBuffer('PlaylistsTableData(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('songCount: $songCount, ')
@@ -17936,6 +18136,7 @@ class PlaylistsTableData extends DataClass
 
   @override
   int get hashCode => Object.hash(
+    serverId,
     id,
     name,
     songCount,
@@ -17951,6 +18152,7 @@ class PlaylistsTableData extends DataClass
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is PlaylistsTableData &&
+          other.serverId == this.serverId &&
           other.id == this.id &&
           other.name == this.name &&
           other.songCount == this.songCount &&
@@ -17964,6 +18166,7 @@ class PlaylistsTableData extends DataClass
 }
 
 class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
+  final Value<int?> serverId;
   final Value<String> id;
   final Value<String> name;
   final Value<int?> songCount;
@@ -17976,6 +18179,7 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
   final Value<String?> comment;
   final Value<int> rowid;
   const PlaylistsTableCompanion({
+    this.serverId = const Value.absent(),
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.songCount = const Value.absent(),
@@ -17989,6 +18193,7 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
     this.rowid = const Value.absent(),
   });
   PlaylistsTableCompanion.insert({
+    this.serverId = const Value.absent(),
     required String id,
     required String name,
     this.songCount = const Value.absent(),
@@ -18003,6 +18208,7 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
   }) : id = Value(id),
        name = Value(name);
   static Insertable<PlaylistsTableData> custom({
+    Expression<int>? serverId,
     Expression<String>? id,
     Expression<String>? name,
     Expression<int>? songCount,
@@ -18016,6 +18222,7 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
+      if (serverId != null) 'server_id': serverId,
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (songCount != null) 'song_count': songCount,
@@ -18031,6 +18238,7 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
   }
 
   PlaylistsTableCompanion copyWith({
+    Value<int?>? serverId,
     Value<String>? id,
     Value<String>? name,
     Value<int?>? songCount,
@@ -18044,6 +18252,7 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
     Value<int>? rowid,
   }) {
     return PlaylistsTableCompanion(
+      serverId: serverId ?? this.serverId,
       id: id ?? this.id,
       name: name ?? this.name,
       songCount: songCount ?? this.songCount,
@@ -18061,6 +18270,9 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (serverId.present) {
+      map['server_id'] = Variable<int>(serverId.value);
+    }
     if (id.present) {
       map['id'] = Variable<String>(id.value);
     }
@@ -18100,6 +18312,7 @@ class PlaylistsTableCompanion extends UpdateCompanion<PlaylistsTableData> {
   @override
   String toString() {
     return (StringBuffer('PlaylistsTableCompanion(')
+          ..write('serverId: $serverId, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('songCount: $songCount, ')
@@ -39516,6 +39729,78 @@ final class $$ServerConfigTableTableReferences
     super.$_typedResult,
   );
 
+  static MultiTypedResultKey<$ArtistsTableTable, List<ArtistsTableData>>
+  _artistsTableRefsTable(_$NavisDatabase db) => MultiTypedResultKey.fromTable(
+    db.artistsTable,
+    aliasName: 'server_config__id__artists__server_id',
+  );
+
+  $$ArtistsTableTableProcessedTableManager get artistsTableRefs {
+    final manager = $$ArtistsTableTableTableManager(
+      $_db,
+      $_db.artistsTable,
+    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_artistsTableRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$AlbumsTableTable, List<AlbumsTableData>>
+  _albumsTableRefsTable(_$NavisDatabase db) => MultiTypedResultKey.fromTable(
+    db.albumsTable,
+    aliasName: 'server_config__id__albums__server_id',
+  );
+
+  $$AlbumsTableTableProcessedTableManager get albumsTableRefs {
+    final manager = $$AlbumsTableTableTableManager(
+      $_db,
+      $_db.albumsTable,
+    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_albumsTableRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$SongsTableTable, List<SongsTableData>>
+  _songsTableRefsTable(_$NavisDatabase db) => MultiTypedResultKey.fromTable(
+    db.songsTable,
+    aliasName: 'server_config__id__songs__server_id',
+  );
+
+  $$SongsTableTableProcessedTableManager get songsTableRefs {
+    final manager = $$SongsTableTableTableManager(
+      $_db,
+      $_db.songsTable,
+    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_songsTableRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$PlaylistsTableTable, List<PlaylistsTableData>>
+  _playlistsTableRefsTable(_$NavisDatabase db) => MultiTypedResultKey.fromTable(
+    db.playlistsTable,
+    aliasName: 'server_config__id__playlists__server_id',
+  );
+
+  $$PlaylistsTableTableProcessedTableManager get playlistsTableRefs {
+    final manager = $$PlaylistsTableTableTableManager(
+      $_db,
+      $_db.playlistsTable,
+    ).filter((f) => f.serverId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_playlistsTableRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
   static MultiTypedResultKey<
     $LibrarySyncStateTableTable,
     List<LibrarySyncStateTableData>
@@ -39846,6 +40131,106 @@ class $$ServerConfigTableTableFilterComposer
     column: $table.sortOrder,
     builder: (column) => ColumnFilters(column),
   );
+
+  Expression<bool> artistsTableRefs(
+    Expression<bool> Function($$ArtistsTableTableFilterComposer f) f,
+  ) {
+    final $$ArtistsTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.artistsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ArtistsTableTableFilterComposer(
+            $db: $db,
+            $table: $db.artistsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> albumsTableRefs(
+    Expression<bool> Function($$AlbumsTableTableFilterComposer f) f,
+  ) {
+    final $$AlbumsTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.albumsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AlbumsTableTableFilterComposer(
+            $db: $db,
+            $table: $db.albumsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> songsTableRefs(
+    Expression<bool> Function($$SongsTableTableFilterComposer f) f,
+  ) {
+    final $$SongsTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.songsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongsTableTableFilterComposer(
+            $db: $db,
+            $table: $db.songsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> playlistsTableRefs(
+    Expression<bool> Function($$PlaylistsTableTableFilterComposer f) f,
+  ) {
+    final $$PlaylistsTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.playlistsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistsTableTableFilterComposer(
+            $db: $db,
+            $table: $db.playlistsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 
   Expression<bool> librarySyncStateTableRefs(
     Expression<bool> Function($$LibrarySyncStateTableTableFilterComposer f) f,
@@ -40291,6 +40676,106 @@ class $$ServerConfigTableTableAnnotationComposer
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
 
+  Expression<T> artistsTableRefs<T extends Object>(
+    Expression<T> Function($$ArtistsTableTableAnnotationComposer a) f,
+  ) {
+    final $$ArtistsTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.artistsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ArtistsTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.artistsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> albumsTableRefs<T extends Object>(
+    Expression<T> Function($$AlbumsTableTableAnnotationComposer a) f,
+  ) {
+    final $$AlbumsTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.albumsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$AlbumsTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.albumsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> songsTableRefs<T extends Object>(
+    Expression<T> Function($$SongsTableTableAnnotationComposer a) f,
+  ) {
+    final $$SongsTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.songsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongsTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.songsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> playlistsTableRefs<T extends Object>(
+    Expression<T> Function($$PlaylistsTableTableAnnotationComposer a) f,
+  ) {
+    final $$PlaylistsTableTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.playlistsTable,
+      getReferencedColumn: (t) => t.serverId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistsTableTableAnnotationComposer(
+            $db: $db,
+            $table: $db.playlistsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
   Expression<T> librarySyncStateTableRefs<T extends Object>(
     Expression<T> Function($$LibrarySyncStateTableTableAnnotationComposer a) f,
   ) {
@@ -40559,6 +41044,10 @@ class $$ServerConfigTableTableTableManager
           (ServerConfigTableData, $$ServerConfigTableTableReferences),
           ServerConfigTableData,
           PrefetchHooks Function({
+            bool artistsTableRefs,
+            bool albumsTableRefs,
+            bool songsTableRefs,
+            bool playlistsTableRefs,
             bool librarySyncStateTableRefs,
             bool librarySyncWorkTableRefs,
             bool starredAbsenceCandidatesTableRefs,
@@ -40682,6 +41171,10 @@ class $$ServerConfigTableTableTableManager
               .toList(),
           prefetchHooksCallback:
               ({
+                artistsTableRefs = false,
+                albumsTableRefs = false,
+                songsTableRefs = false,
+                playlistsTableRefs = false,
                 librarySyncStateTableRefs = false,
                 librarySyncWorkTableRefs = false,
                 starredAbsenceCandidatesTableRefs = false,
@@ -40695,6 +41188,10 @@ class $$ServerConfigTableTableTableManager
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
+                    if (artistsTableRefs) db.artistsTable,
+                    if (albumsTableRefs) db.albumsTable,
+                    if (songsTableRefs) db.songsTable,
+                    if (playlistsTableRefs) db.playlistsTable,
                     if (librarySyncStateTableRefs) db.librarySyncStateTable,
                     if (librarySyncWorkTableRefs) db.librarySyncWorkTable,
                     if (starredAbsenceCandidatesTableRefs)
@@ -40715,6 +41212,86 @@ class $$ServerConfigTableTableTableManager
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
                     return [
+                      if (artistsTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ServerConfigTableData,
+                          $ServerConfigTableTable,
+                          ArtistsTableData,
+                          $ArtistsTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ServerConfigTableTableReferences
+                              ._artistsTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ServerConfigTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).artistsTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'server_id',
+                          typedResults: items,
+                        ),
+                      if (albumsTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ServerConfigTableData,
+                          $ServerConfigTableTable,
+                          AlbumsTableData,
+                          $AlbumsTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ServerConfigTableTableReferences
+                              ._albumsTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ServerConfigTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).albumsTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'server_id',
+                          typedResults: items,
+                        ),
+                      if (songsTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ServerConfigTableData,
+                          $ServerConfigTableTable,
+                          SongsTableData,
+                          $SongsTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ServerConfigTableTableReferences
+                              ._songsTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ServerConfigTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).songsTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'server_id',
+                          typedResults: items,
+                        ),
+                      if (playlistsTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          ServerConfigTableData,
+                          $ServerConfigTableTable,
+                          PlaylistsTableData,
+                          $PlaylistsTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ServerConfigTableTableReferences
+                              ._playlistsTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ServerConfigTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).playlistsTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'server_id',
+                          typedResults: items,
+                        ),
                       if (librarySyncStateTableRefs)
                         await $_getPrefetchedDataByColumns<
                           ServerConfigTableData,
@@ -40916,6 +41493,10 @@ typedef $$ServerConfigTableTableProcessedTableManager =
       (ServerConfigTableData, $$ServerConfigTableTableReferences),
       ServerConfigTableData,
       PrefetchHooks Function({
+        bool artistsTableRefs,
+        bool albumsTableRefs,
+        bool songsTableRefs,
+        bool playlistsTableRefs,
         bool librarySyncStateTableRefs,
         bool librarySyncWorkTableRefs,
         bool starredAbsenceCandidatesTableRefs,
@@ -44861,6 +45442,7 @@ typedef $$EqStateTableTableProcessedTableManager =
     >;
 typedef $$ArtistsTableTableCreateCompanionBuilder =
     ArtistsTableCompanion Function({
+      Value<int?> serverId,
       required String id,
       required String name,
       Value<int?> albumCount,
@@ -44876,6 +45458,7 @@ typedef $$ArtistsTableTableCreateCompanionBuilder =
     });
 typedef $$ArtistsTableTableUpdateCompanionBuilder =
     ArtistsTableCompanion Function({
+      Value<int?> serverId,
       Value<String> id,
       Value<String> name,
       Value<int?> albumCount,
@@ -44894,6 +45477,23 @@ final class $$ArtistsTableTableReferences
     extends
         BaseReferences<_$NavisDatabase, $ArtistsTableTable, ArtistsTableData> {
   $$ArtistsTableTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ServerConfigTableTable _serverIdTable(_$NavisDatabase db) =>
+      db.serverConfigTable.createAlias('artists__server_id__server_config__id');
+
+  $$ServerConfigTableTableProcessedTableManager? get serverId {
+    final $_column = $_itemColumn<int>('server_id');
+    if ($_column == null) return null;
+    final manager = $$ServerConfigTableTableTableManager(
+      $_db,
+      $_db.serverConfigTable,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
 
   static MultiTypedResultKey<$AlbumsTableTable, List<AlbumsTableData>>
   _albumsTableRefsTable(_$NavisDatabase db) => MultiTypedResultKey.fromTable(
@@ -44995,6 +45595,29 @@ class $$ArtistsTableTableFilterComposer
     column: $table.catalogGeneration,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$ServerConfigTableTableFilterComposer get serverId {
+    final $$ServerConfigTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableFilterComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 
   Expression<bool> albumsTableRefs(
     Expression<bool> Function($$AlbumsTableTableFilterComposer f) f,
@@ -45110,6 +45733,29 @@ class $$ArtistsTableTableOrderingComposer
     column: $table.catalogGeneration,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$ServerConfigTableTableOrderingComposer get serverId {
+    final $$ServerConfigTableTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableOrderingComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$ArtistsTableTableAnnotationComposer
@@ -45167,6 +45813,30 @@ class $$ArtistsTableTableAnnotationComposer
     column: $table.catalogGeneration,
     builder: (column) => column,
   );
+
+  $$ServerConfigTableTableAnnotationComposer get serverId {
+    final $$ServerConfigTableTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.serverId,
+          referencedTable: $db.serverConfigTable,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ServerConfigTableTableAnnotationComposer(
+                $db: $db,
+                $table: $db.serverConfigTable,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
 
   Expression<T> albumsTableRefs<T extends Object>(
     Expression<T> Function($$AlbumsTableTableAnnotationComposer a) f,
@@ -45232,7 +45902,11 @@ class $$ArtistsTableTableTableManager
           $$ArtistsTableTableUpdateCompanionBuilder,
           (ArtistsTableData, $$ArtistsTableTableReferences),
           ArtistsTableData,
-          PrefetchHooks Function({bool albumsTableRefs, bool songsTableRefs})
+          PrefetchHooks Function({
+            bool serverId,
+            bool albumsTableRefs,
+            bool songsTableRefs,
+          })
         > {
   $$ArtistsTableTableTableManager(_$NavisDatabase db, $ArtistsTableTable table)
     : super(
@@ -45247,6 +45921,7 @@ class $$ArtistsTableTableTableManager
               $$ArtistsTableTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<int?> albumCount = const Value.absent(),
@@ -45260,6 +45935,7 @@ class $$ArtistsTableTableTableManager
                 Value<int?> catalogGeneration = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ArtistsTableCompanion(
+                serverId: serverId,
                 id: id,
                 name: name,
                 albumCount: albumCount,
@@ -45275,6 +45951,7 @@ class $$ArtistsTableTableTableManager
               ),
           createCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 required String id,
                 required String name,
                 Value<int?> albumCount = const Value.absent(),
@@ -45288,6 +45965,7 @@ class $$ArtistsTableTableTableManager
                 Value<int?> catalogGeneration = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ArtistsTableCompanion.insert(
+                serverId: serverId,
                 id: id,
                 name: name,
                 albumCount: albumCount,
@@ -45310,14 +45988,47 @@ class $$ArtistsTableTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({albumsTableRefs = false, songsTableRefs = false}) {
+              ({
+                serverId = false,
+                albumsTableRefs = false,
+                songsTableRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (albumsTableRefs) db.albumsTable,
                     if (songsTableRefs) db.songsTable,
                   ],
-                  addJoins: null,
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (serverId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.serverId,
+                            referencedTable: $$ArtistsTableTableReferences
+                                ._serverIdTable(db),
+                            referencedColumn: $$ArtistsTableTableReferences
+                                ._serverIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+
+                        return state;
+                      },
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (albumsTableRefs)
@@ -45380,10 +46091,15 @@ typedef $$ArtistsTableTableProcessedTableManager =
       $$ArtistsTableTableUpdateCompanionBuilder,
       (ArtistsTableData, $$ArtistsTableTableReferences),
       ArtistsTableData,
-      PrefetchHooks Function({bool albumsTableRefs, bool songsTableRefs})
+      PrefetchHooks Function({
+        bool serverId,
+        bool albumsTableRefs,
+        bool songsTableRefs,
+      })
     >;
 typedef $$AlbumsTableTableCreateCompanionBuilder =
     AlbumsTableCompanion Function({
+      Value<int?> serverId,
       required String id,
       required String name,
       Value<String?> artistId,
@@ -45412,6 +46128,7 @@ typedef $$AlbumsTableTableCreateCompanionBuilder =
     });
 typedef $$AlbumsTableTableUpdateCompanionBuilder =
     AlbumsTableCompanion Function({
+      Value<int?> serverId,
       Value<String> id,
       Value<String> name,
       Value<String?> artistId,
@@ -45443,6 +46160,23 @@ final class $$AlbumsTableTableReferences
     extends
         BaseReferences<_$NavisDatabase, $AlbumsTableTable, AlbumsTableData> {
   $$AlbumsTableTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ServerConfigTableTable _serverIdTable(_$NavisDatabase db) =>
+      db.serverConfigTable.createAlias('albums__server_id__server_config__id');
+
+  $$ServerConfigTableTableProcessedTableManager? get serverId {
+    final $_column = $_itemColumn<int>('server_id');
+    if ($_column == null) return null;
+    final manager = $$ServerConfigTableTableTableManager(
+      $_db,
+      $_db.serverConfigTable,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
 
   static $ArtistsTableTable _artistIdTable(_$NavisDatabase db) =>
       db.artistsTable.createAlias('albums__artist_id__artists__id');
@@ -45604,6 +46338,29 @@ class $$AlbumsTableTableFilterComposer
     column: $table.catalogGeneration,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$ServerConfigTableTableFilterComposer get serverId {
+    final $$ServerConfigTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableFilterComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 
   $$ArtistsTableTableFilterComposer get artistId {
     final $$ArtistsTableTableFilterComposer composer = $composerBuilder(
@@ -45778,6 +46535,29 @@ class $$AlbumsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  $$ServerConfigTableTableOrderingComposer get serverId {
+    final $$ServerConfigTableTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableOrderingComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
   $$ArtistsTableTableOrderingComposer get artistId {
     final $$ArtistsTableTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -45906,6 +46686,30 @@ class $$AlbumsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  $$ServerConfigTableTableAnnotationComposer get serverId {
+    final $$ServerConfigTableTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.serverId,
+          referencedTable: $db.serverConfigTable,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ServerConfigTableTableAnnotationComposer(
+                $db: $db,
+                $table: $db.serverConfigTable,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
   $$ArtistsTableTableAnnotationComposer get artistId {
     final $$ArtistsTableTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -45968,7 +46772,11 @@ class $$AlbumsTableTableTableManager
           $$AlbumsTableTableUpdateCompanionBuilder,
           (AlbumsTableData, $$AlbumsTableTableReferences),
           AlbumsTableData,
-          PrefetchHooks Function({bool artistId, bool songsTableRefs})
+          PrefetchHooks Function({
+            bool serverId,
+            bool artistId,
+            bool songsTableRefs,
+          })
         > {
   $$AlbumsTableTableTableManager(_$NavisDatabase db, $AlbumsTableTable table)
     : super(
@@ -45983,6 +46791,7 @@ class $$AlbumsTableTableTableManager
               $$AlbumsTableTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<String?> artistId = const Value.absent(),
@@ -46009,6 +46818,7 @@ class $$AlbumsTableTableTableManager
                 Value<int?> catalogGeneration = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AlbumsTableCompanion(
+                serverId: serverId,
                 id: id,
                 name: name,
                 artistId: artistId,
@@ -46037,6 +46847,7 @@ class $$AlbumsTableTableTableManager
               ),
           createCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 required String id,
                 required String name,
                 Value<String?> artistId = const Value.absent(),
@@ -46063,6 +46874,7 @@ class $$AlbumsTableTableTableManager
                 Value<int?> catalogGeneration = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AlbumsTableCompanion.insert(
+                serverId: serverId,
                 id: id,
                 name: name,
                 artistId: artistId,
@@ -46097,66 +46909,78 @@ class $$AlbumsTableTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({artistId = false, songsTableRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (songsTableRefs) db.songsTable],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (artistId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.artistId,
-                        referencedTable: $$AlbumsTableTableReferences
-                            ._artistIdTable(db),
-                        referencedColumn: $$AlbumsTableTableReferences
-                            ._artistIdTable(db)
-                            .id,
-                      ) as T;
-                    }
+          prefetchHooksCallback:
+              ({serverId = false, artistId = false, songsTableRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [if (songsTableRefs) db.songsTable],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (serverId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.serverId,
+                            referencedTable: $$AlbumsTableTableReferences
+                                ._serverIdTable(db),
+                            referencedColumn: $$AlbumsTableTableReferences
+                                ._serverIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+                        if (artistId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.artistId,
+                            referencedTable: $$AlbumsTableTableReferences
+                                ._artistIdTable(db),
+                            referencedColumn: $$AlbumsTableTableReferences
+                                ._artistIdTable(db)
+                                .id,
+                          ) as T;
+                        }
 
-                    return state;
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (songsTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          AlbumsTableData,
+                          $AlbumsTableTable,
+                          SongsTableData,
+                          $SongsTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$AlbumsTableTableReferences
+                              ._songsTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$AlbumsTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).songsTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'album_id',
+                          typedResults: items,
+                        ),
+                    ];
                   },
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (songsTableRefs)
-                    await $_getPrefetchedDataByColumns<
-                      AlbumsTableData,
-                      $AlbumsTableTable,
-                      SongsTableData,
-                      $SongsTableTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$AlbumsTableTableReferences
-                          ._songsTableRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$AlbumsTableTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).songsTableRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'album_id',
-                      typedResults: items,
-                    ),
-                ];
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -46173,9 +46997,14 @@ typedef $$AlbumsTableTableProcessedTableManager =
       $$AlbumsTableTableUpdateCompanionBuilder,
       (AlbumsTableData, $$AlbumsTableTableReferences),
       AlbumsTableData,
-      PrefetchHooks Function({bool artistId, bool songsTableRefs})
+      PrefetchHooks Function({
+        bool serverId,
+        bool artistId,
+        bool songsTableRefs,
+      })
     >;
 typedef $$SongsTableTableCreateCompanionBuilder = SongsTableCompanion Function({
+  Value<int?> serverId,
   required String id,
   required String title,
   Value<String?> albumId,
@@ -46212,6 +47041,7 @@ typedef $$SongsTableTableCreateCompanionBuilder = SongsTableCompanion Function({
   Value<int> rowid,
 });
 typedef $$SongsTableTableUpdateCompanionBuilder = SongsTableCompanion Function({
+  Value<int?> serverId,
   Value<String> id,
   Value<String> title,
   Value<String?> albumId,
@@ -46251,6 +47081,23 @@ typedef $$SongsTableTableUpdateCompanionBuilder = SongsTableCompanion Function({
 final class $$SongsTableTableReferences
     extends BaseReferences<_$NavisDatabase, $SongsTableTable, SongsTableData> {
   $$SongsTableTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $ServerConfigTableTable _serverIdTable(_$NavisDatabase db) =>
+      db.serverConfigTable.createAlias('songs__server_id__server_config__id');
+
+  $$ServerConfigTableTableProcessedTableManager? get serverId {
+    final $_column = $_itemColumn<int>('server_id');
+    if ($_column == null) return null;
+    final manager = $$ServerConfigTableTableTableManager(
+      $_db,
+      $_db.serverConfigTable,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
 
   static $AlbumsTableTable _albumIdTable(_$NavisDatabase db) =>
       db.albumsTable.createAlias('songs__album_id__albums__id');
@@ -46569,6 +47416,29 @@ class $$SongsTableTableFilterComposer
     column: $table.genres,
     builder: (column) => ColumnWithTypeConverterFilters(column),
   );
+
+  $$ServerConfigTableTableFilterComposer get serverId {
+    final $$ServerConfigTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableFilterComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 
   $$AlbumsTableTableFilterComposer get albumId {
     final $$AlbumsTableTableFilterComposer composer = $composerBuilder(
@@ -46910,6 +47780,29 @@ class $$SongsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  $$ServerConfigTableTableOrderingComposer get serverId {
+    final $$ServerConfigTableTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableOrderingComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
   $$AlbumsTableTableOrderingComposer get albumId {
     final $$AlbumsTableTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -47092,6 +47985,30 @@ class $$SongsTableTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<List<String>?, String> get genres =>
       $composableBuilder(column: $table.genres, builder: (column) => column);
+
+  $$ServerConfigTableTableAnnotationComposer get serverId {
+    final $$ServerConfigTableTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.serverId,
+          referencedTable: $db.serverConfigTable,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ServerConfigTableTableAnnotationComposer(
+                $db: $db,
+                $table: $db.serverConfigTable,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
 
   $$AlbumsTableTableAnnotationComposer get albumId {
     final $$AlbumsTableTableAnnotationComposer composer = $composerBuilder(
@@ -47286,6 +48203,7 @@ class $$SongsTableTableTableManager
           (SongsTableData, $$SongsTableTableReferences),
           SongsTableData,
           PrefetchHooks Function({
+            bool serverId,
             bool albumId,
             bool artistId,
             bool playlistSongsTableRefs,
@@ -47308,6 +48226,7 @@ class $$SongsTableTableTableManager
               $$SongsTableTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 Value<String> id = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String?> albumId = const Value.absent(),
@@ -47343,6 +48262,7 @@ class $$SongsTableTableTableManager
                 Value<List<String>?> genres = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsTableCompanion(
+                serverId: serverId,
                 id: id,
                 title: title,
                 albumId: albumId,
@@ -47380,6 +48300,7 @@ class $$SongsTableTableTableManager
               ),
           createCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 required String id,
                 required String title,
                 Value<String?> albumId = const Value.absent(),
@@ -47415,6 +48336,7 @@ class $$SongsTableTableTableManager
                 Value<List<String>?> genres = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsTableCompanion.insert(
+                serverId: serverId,
                 id: id,
                 title: title,
                 albumId: albumId,
@@ -47460,6 +48382,7 @@ class $$SongsTableTableTableManager
               .toList(),
           prefetchHooksCallback:
               ({
+                serverId = false,
                 albumId = false,
                 artistId = false,
                 playlistSongsTableRefs = false,
@@ -47494,6 +48417,17 @@ class $$SongsTableTableTableManager
                           dynamic
                         >
                       >(state) {
+                        if (serverId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.serverId,
+                            referencedTable: $$SongsTableTableReferences
+                                ._serverIdTable(db),
+                            referencedColumn: $$SongsTableTableReferences
+                                ._serverIdTable(db)
+                                .id,
+                          ) as T;
+                        }
                         if (albumId) {
                           state = state.withJoin(
                             currentTable: table,
@@ -47642,6 +48576,7 @@ typedef $$SongsTableTableProcessedTableManager =
       (SongsTableData, $$SongsTableTableReferences),
       SongsTableData,
       PrefetchHooks Function({
+        bool serverId,
         bool albumId,
         bool artistId,
         bool playlistSongsTableRefs,
@@ -48906,6 +49841,7 @@ typedef $$ExternalLyricsCacheTableTableProcessedTableManager =
     >;
 typedef $$PlaylistsTableTableCreateCompanionBuilder =
     PlaylistsTableCompanion Function({
+      Value<int?> serverId,
       required String id,
       required String name,
       Value<int?> songCount,
@@ -48920,6 +49856,7 @@ typedef $$PlaylistsTableTableCreateCompanionBuilder =
     });
 typedef $$PlaylistsTableTableUpdateCompanionBuilder =
     PlaylistsTableCompanion Function({
+      Value<int?> serverId,
       Value<String> id,
       Value<String> name,
       Value<int?> songCount,
@@ -48945,6 +49882,24 @@ final class $$PlaylistsTableTableReferences
     super.$_table,
     super.$_typedResult,
   );
+
+  static $ServerConfigTableTable _serverIdTable(_$NavisDatabase db) => db
+      .serverConfigTable
+      .createAlias('playlists__server_id__server_config__id');
+
+  $$ServerConfigTableTableProcessedTableManager? get serverId {
+    final $_column = $_itemColumn<int>('server_id');
+    if ($_column == null) return null;
+    final manager = $$ServerConfigTableTableTableManager(
+      $_db,
+      $_db.serverConfigTable,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_serverIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
 
   static MultiTypedResultKey<
     $PlaylistSongsTableTable,
@@ -49030,6 +49985,29 @@ class $$PlaylistsTableTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  $$ServerConfigTableTableFilterComposer get serverId {
+    final $$ServerConfigTableTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableFilterComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
   Expression<bool> playlistSongsTableRefs(
     Expression<bool> Function($$PlaylistSongsTableTableFilterComposer f) f,
   ) {
@@ -49114,6 +50092,29 @@ class $$PlaylistsTableTableOrderingComposer
     column: $table.comment,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$ServerConfigTableTableOrderingComposer get serverId {
+    final $$ServerConfigTableTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.serverId,
+      referencedTable: $db.serverConfigTable,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServerConfigTableTableOrderingComposer(
+            $db: $db,
+            $table: $db.serverConfigTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$PlaylistsTableTableAnnotationComposer
@@ -49155,6 +50156,30 @@ class $$PlaylistsTableTableAnnotationComposer
   GeneratedColumn<String> get comment =>
       $composableBuilder(column: $table.comment, builder: (column) => column);
 
+  $$ServerConfigTableTableAnnotationComposer get serverId {
+    final $$ServerConfigTableTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.serverId,
+          referencedTable: $db.serverConfigTable,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ServerConfigTableTableAnnotationComposer(
+                $db: $db,
+                $table: $db.serverConfigTable,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
   Expression<T> playlistSongsTableRefs<T extends Object>(
     Expression<T> Function($$PlaylistSongsTableTableAnnotationComposer a) f,
   ) {
@@ -49195,7 +50220,7 @@ class $$PlaylistsTableTableTableManager
           $$PlaylistsTableTableUpdateCompanionBuilder,
           (PlaylistsTableData, $$PlaylistsTableTableReferences),
           PlaylistsTableData,
-          PrefetchHooks Function({bool playlistSongsTableRefs})
+          PrefetchHooks Function({bool serverId, bool playlistSongsTableRefs})
         > {
   $$PlaylistsTableTableTableManager(
     _$NavisDatabase db,
@@ -49212,6 +50237,7 @@ class $$PlaylistsTableTableTableManager
               $$PlaylistsTableTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<int?> songCount = const Value.absent(),
@@ -49224,6 +50250,7 @@ class $$PlaylistsTableTableTableManager
                 Value<String?> comment = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PlaylistsTableCompanion(
+                serverId: serverId,
                 id: id,
                 name: name,
                 songCount: songCount,
@@ -49238,6 +50265,7 @@ class $$PlaylistsTableTableTableManager
               ),
           createCompanionCallback:
               ({
+                Value<int?> serverId = const Value.absent(),
                 required String id,
                 required String name,
                 Value<int?> songCount = const Value.absent(),
@@ -49250,6 +50278,7 @@ class $$PlaylistsTableTableTableManager
                 Value<String?> comment = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PlaylistsTableCompanion.insert(
+                serverId: serverId,
                 id: id,
                 name: name,
                 songCount: songCount,
@@ -49270,39 +50299,69 @@ class $$PlaylistsTableTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({playlistSongsTableRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [
-                if (playlistSongsTableRefs) db.playlistSongsTable,
-              ],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (playlistSongsTableRefs)
-                    await $_getPrefetchedDataByColumns<
-                      PlaylistsTableData,
-                      $PlaylistsTableTable,
-                      PlaylistSongsTableData,
-                      $PlaylistSongsTableTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$PlaylistsTableTableReferences
-                          ._playlistSongsTableRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$PlaylistsTableTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).playlistSongsTableRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'playlist_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({serverId = false, playlistSongsTableRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (playlistSongsTableRefs) db.playlistSongsTable,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (serverId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.serverId,
+                            referencedTable: $$PlaylistsTableTableReferences
+                                ._serverIdTable(db),
+                            referencedColumn: $$PlaylistsTableTableReferences
+                                ._serverIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (playlistSongsTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          PlaylistsTableData,
+                          $PlaylistsTableTable,
+                          PlaylistSongsTableData,
+                          $PlaylistSongsTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PlaylistsTableTableReferences
+                              ._playlistSongsTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PlaylistsTableTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).playlistSongsTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'playlist_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -49319,7 +50378,7 @@ typedef $$PlaylistsTableTableProcessedTableManager =
       $$PlaylistsTableTableUpdateCompanionBuilder,
       (PlaylistsTableData, $$PlaylistsTableTableReferences),
       PlaylistsTableData,
-      PrefetchHooks Function({bool playlistSongsTableRefs})
+      PrefetchHooks Function({bool serverId, bool playlistSongsTableRefs})
     >;
 typedef $$LocalRadioStationsTableTableCreateCompanionBuilder =
     LocalRadioStationsTableCompanion Function({

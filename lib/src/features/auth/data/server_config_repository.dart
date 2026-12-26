@@ -225,7 +225,8 @@ class ServerConfigRepository {
     }
   }
 
-  Future<void> clear() async {
+  /// [emptyLibrary] only after a successful data reset.
+  Future<void> clear({bool emptyLibrary = false}) async {
     Object? credentialError;
     StackTrace? credentialStackTrace;
     try {
@@ -238,7 +239,7 @@ class ServerConfigRepository {
     Object? serverError;
     StackTrace? serverStackTrace;
     try {
-      await _serverDao.clearServer();
+      await _serverDao.clearServer(emptyLibrary: emptyLibrary);
     } on Object catch (error, stackTrace) {
       serverError = error;
       serverStackTrace = stackTrace;
