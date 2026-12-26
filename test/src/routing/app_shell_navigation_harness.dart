@@ -63,6 +63,7 @@ class SnSeededLibrarySyncController extends SnStaticLibrarySyncController {
 
 class SnStaticLibrarySyncController extends LibrarySyncController {
   static int forceFullSyncCalls = 0;
+  static bool? forceFullSyncAllowedMetered;
 
   @override
   LibrarySyncState build() => const LibrarySyncState.idle();
@@ -72,6 +73,7 @@ class SnStaticLibrarySyncController extends LibrarySyncController {
     bool allowMeteredBroadOverride = false,
   }) async {
     forceFullSyncCalls++;
+    forceFullSyncAllowedMetered = allowMeteredBroadOverride;
     return const LibrarySyncState.idle();
   }
 
@@ -375,6 +377,7 @@ List<Override> snAuthenticatedShellOverrides({
   bool plainSeekLine = true,
   LibrarySyncState sync = const LibrarySyncState.idle(),
   bool instrumental = false,
+  NetworkType Function()? network,
   LyricsList lyrics = const LyricsList(),
   List<ListenBrainzDiscoverPlaylist> weeklyMixes =
       const <ListenBrainzDiscoverPlaylist>[],
@@ -388,7 +391,9 @@ List<Override> snAuthenticatedShellOverrides({
     integrationsNoticeVisibleProvider.overrideWithValue(false),
     initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
     desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
-    networkTypeProvider.overrideWithValue(NetworkType.wifi),
+    networkTypeProvider.overrideWith(
+      (_) => network?.call() ?? NetworkType.wifi,
+    ),
     if (plainSeekLine)
       waveformGateProvider.overrideWithValue(
         const WaveformGate(eligible: false, casting: false),

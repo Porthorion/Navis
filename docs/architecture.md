@@ -651,7 +651,10 @@ session or disposed controller are ignored.
 error, so a resume reconciliation with unchanged connectivity does not replace
 `subsonicApiProvider`'s client. Before any connectivity value exists it uses
 `NetworkType.other`: probes can run, while unknown transport cost remains
-conservatively metered. A real `none`/empty connectivity result still resolves
+conservatively metered. On desktop an error instead of a first value (Linux
+without NetworkManager) reads as `NetworkType.wifi` (#1631); an answer the
+system cannot name stays `other`, since it can be a mobile modem. A real
+`none`/empty connectivity result still resolves
 to offline. A first resolved interface can still replace the initial client;
 the reachability replacement check handles that startup transition.
 
