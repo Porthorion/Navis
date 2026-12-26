@@ -225,7 +225,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'When Navis may no longer write to the download folder, downloads now wait until you fix it, instead of starting over again and again.',
+        'When Navis may no longer write to the download folder, downloads now wait until you choose the folder again or resume them, instead of starting over again and again.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
