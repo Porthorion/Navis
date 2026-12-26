@@ -119,7 +119,7 @@ class PermanentDownloadMediaIdentity {
           bytes.sublist(dataStart, dataEnd),
           additions,
         );
-        if (comment.length > 0xFFFFFF) return null;
+        if (comment == null || comment.length > 0xFFFFFF) return null;
         final output = BytesBuilder(copy: false)
           ..add(bytes.sublist(0, offset))
           ..add(<int>[
@@ -167,46 +167,47 @@ class PermanentDownloadMediaIdentity {
     return result;
   }
 
-  Uint8List _replaceVorbisComment(
+  /// The comment block with [additions] in place of any same-named entries.
+  /// Every other entry keeps its order and exact bytes, repeats included.
+  /// Null when the lengths do not add up to the block, so the file is left
+  /// alone instead of losing what could not be parsed.
+  Uint8List? _replaceVorbisComment(
     Uint8List bytes,
     Map<String, String> additions,
   ) {
-    var offset = 0;
-    if (bytes.length < 8) return bytes;
-    final vendorLength = _readUint32Le(bytes, offset);
-    offset += 4;
-    if (offset + vendorLength + 4 > bytes.length) return bytes;
-    final vendor = bytes.sublist(offset, offset + vendorLength);
-    offset += vendorLength;
+    if (bytes.length < 8) return null;
+    var offset = 4 + _readUint32Le(bytes, 0);
+    if (offset + 4 > bytes.length) return null;
+    final vendorEnd = offset;
     final count = _readUint32Le(bytes, offset);
     offset += 4;
-    final comments = <String, String>{};
+    final comments = <Uint8List>[];
     for (var index = 0; index < count; index++) {
-      if (offset + 4 > bytes.length) return bytes;
+      if (offset + 4 > bytes.length) return null;
       final length = _readUint32Le(bytes, offset);
       offset += 4;
-      if (offset + length > bytes.length) return bytes;
-      final value = utf8.decode(
-        bytes.sublist(offset, offset + length),
-        allowMalformed: true,
-      );
+      if (offset + length > bytes.length) return null;
+      final comment = Uint8List.sublistView(bytes, offset, offset + length);
       offset += length;
-      final equals = value.indexOf('=');
-      if (equals > 0) {
-        comments[value.substring(0, equals).toUpperCase()] = value.substring(
-          equals + 1,
-        );
+      final equals = comment.indexOf(0x3d);
+      if (equals > 0 &&
+          additions.containsKey(
+            String.fromCharCodes(comment, 0, equals).toUpperCase(),
+          )) {
+        continue;
       }
+      comments.add(comment);
     }
-    comments.addAll(additions);
-    final output = BytesBuilder(copy: false);
-    _writeUint32Le(output, vendor.length);
-    output.add(vendor);
+    if (offset != bytes.length) return null;
+    for (final entry in additions.entries) {
+      comments.add(utf8.encode('${entry.key}=${entry.value}'));
+    }
+    final output = BytesBuilder(copy: false)
+      ..add(Uint8List.sublistView(bytes, 0, vendorEnd));
     _writeUint32Le(output, comments.length);
-    for (final entry in comments.entries) {
-      final encoded = utf8.encode('${entry.key}=${entry.value}');
-      _writeUint32Le(output, encoded.length);
-      output.add(encoded);
+    for (final comment in comments) {
+      _writeUint32Le(output, comment.length);
+      output.add(comment);
     }
     return output.toBytes();
   }
