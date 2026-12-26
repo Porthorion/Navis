@@ -31,20 +31,6 @@ String write(String name, List<int> bytes) =>
 
 Uint8List fixture(String name) => File('$fixtures/$name').readAsBytesSync();
 
-/// A valid MP3 behind a 40 MiB tag of zeros (sparse), slow enough to read.
-String slowFile(String name) {
-  const size = 40 << 20;
-  final path = write(name, [
-    ...ascii.encode('ID3'), 4, 0, 0, //
-    for (var shift = 21; shift >= 0; shift -= 7) (size >> shift) & 0x7f,
-  ]);
-  File(path).openSync(mode: FileMode.append)
-    ..truncateSync(size + 10)
-    ..writeFromSync(fixture('v1.mp3'))
-    ..closeSync();
-  return path;
-}
-
 /// An 8-bit mono WAV; [sound] follows [silence] bytes of silence.
 List<int> wav(int silence, List<int> sound) {
   final data = silence + sound.length;
@@ -270,7 +256,7 @@ Map<String, List<int>> pictureHeavy() {
     ...ascii.encode('ID3'), 4, 0, 0, ...syncsafe(frames.length), ...frames, //
     ...fixture('v1.mp3'),
   ];
-  final title = frame('TIT2', [0, ...List.filled(1000, 97)]);
+  final title = frame('TIT2', [0, ...List.filled(100000, 97)]);
   final picture = [
     ...be32(3), ...be32(9), ...ascii.encode('image/png'), ...be32(0), //
     ...List.filled(16, 0), ...be32(size), ...List.filled(size, 7),
@@ -280,14 +266,16 @@ Map<String, List<int>> pictureHeavy() {
     ...ascii.encode(base64.encode(picture)),
   ];
   return {
-    'held.mp3': tag([
-      ...frame('APIC', [
+    'apic.mp3': tag(
+      frame('APIC', [
         0, ...ascii.encode('image/png'), 0, 3, 0, ...List.filled(size, 7), //
       ]),
-      ...frame('CHAP', [0, ...List.filled(16, 0), ...title]),
-      ...frame('CTOC', [0, 0, 0, ...title]),
-      ...frame('TCON', [0, ...ascii.encode('(1)'), ...List.filled(100000, 97)]),
-    ]),
+    ),
+    'chap.mp3': tag(frame('CHAP', [0, ...List.filled(16, 0), ...title])),
+    'ctoc.mp3': tag(frame('CTOC', [0, 0, 0, ...title])),
+    'tcon.mp3': tag(
+      frame('TCON', [0, ...ascii.encode('(1)'), ...List.filled(100000, 97)]),
+    ),
     'held.flac': [
       ...fixture('full.flac').sublist(0, 42),
       0x86, ...be32(picture.length).sublist(1), ...picture, //
@@ -334,6 +322,7 @@ void main() {
       for (final MapEntry(:key, :value) in pictureHeavy().entries)
         write(key, value),
     ];
+    final kept = <String, int>{};
     for (final path in paths) {
       _limits(-1, -1, 0, 0);
       ok(readTags(path));
@@ -349,8 +338,9 @@ void main() {
           if (held > worst) worst = held;
         }
       }
-      expect(worst, lessThan(64 * 1024), reason: path);
+      kept[path.split('/').last] = worst;
     }
+    expect(kept.values, everyElement(lessThan(64 * 1024)), reason: '$kept');
   });
 
   group('fields', () {
@@ -932,7 +922,10 @@ void main() {
       final journal = File('${temp.path}/cancelled');
       // Far more than are read in the time below.
       final paths = List.filled(200000, '$fixtures/full.mp3');
+      final watch = Stopwatch()..start();
       await readTagsBatch(paths, journalPath: journal.path).first;
+      // Without the kill it would wait for every read.
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)));
       // A worker still running would write the journal again.
       for (var i = 0; i < 100; i++) {
         expect(journal.existsSync(), isFalse);
