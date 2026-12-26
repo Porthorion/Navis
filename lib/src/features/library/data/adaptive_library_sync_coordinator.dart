@@ -263,6 +263,20 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       if (!isDatabaseLockTimeout(error)) rethrow;
       return _busyDeferral();
     }
+    // The user's own playlist refresh (a pull or an edit) loads what it
+    // queued, on mobile data only with the one-time consent.
+    if (request.target.kind == LibrarySyncTargetKind.playlistHeaders &&
+        !request.isAutomatic &&
+        result.status == LibrarySyncStatus.succeeded) {
+      final serverId = (await _serverConfigRepository.getActiveServer())?.id;
+      if (serverId != null) {
+        _startPlaylistLoads(
+          serverId,
+          cancellationGeneration,
+          meteredAllowed: request.grant == SyncNetworkGrant.broadMeteredOnce,
+        );
+      }
+    }
     if (request.target.kind != LibrarySyncTargetKind.catalog ||
         cancellationGeneration != _cancellationGeneration ||
         result.status == LibrarySyncStatus.cancelled ||
@@ -1306,10 +1320,12 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                     now: _now(),
                   );
                 } else if (deferred &&
-                    _isPlaylistLoad(request) &&
-                    _syncPolicy.isMetered &&
+                    request.target.kind == LibrarySyncTargetKind.playlist &&
                     (result.failureCategory?.endsWith('Budget') ?? false)) {
-                  await _holdOverBudget(activeWork);
+                  await _holdOverBudget(
+                    activeWork,
+                    metered: livePolicy.isMetered,
+                  );
                 } else if (cancelled && !_isPlaylistLoad(request)) {
                   await _database.librarySyncDao.markCancelled(activeWork.id);
                 } else if (cancelled || deferred || explicitBudgetPartial) {
@@ -2255,12 +2271,17 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     );
   }
 
-  /// A playlist over the mobile-data limit stays queued, but the loads do not
-  /// ask for it again on mobile data until its backoff has run. The next
-  /// request for it rewrites the checkpoint and so drops the mark.
-  Future<void> _holdOverBudget(LibrarySyncWorkTableData work) async {
+  /// A playlist over its byte or time limit is not asked for again until its
+  /// backoff has run. The limits of a metered link are smaller, so one reached
+  /// there holds it on such a link only: the row stays queued, with a mark the
+  /// next request for it drops by rewriting the checkpoint.
+  Future<void> _holdOverBudget(
+    LibrarySyncWorkTableData work, {
+    required bool metered,
+  }) => _database.transaction(() async {
     final dao = _database.librarySyncDao;
     await _markWorkFailure(work, 'responseBudget');
+    if (!metered) return;
     final failed = await dao.getWork(
       serverId: work.serverId,
       kind: work.kind,
@@ -2275,7 +2296,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       }),
       now: _now(),
     );
-  }
+  });
 
   bool _isOverBudget(LibrarySyncWorkTableData work) {
     final until = _checkpointOf(work)['overBudgetUntil'];
@@ -2420,6 +2441,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                   planKind == LibrarySyncPlanKind.probe))) {
         continue;
       }
+      if (policy.isMetered && _isOverBudget(work)) continue;
       final scanSnapshot = _isScanSnapshotWork(work);
       // A failed rescan snapshot retries automatically at most once per 24 h
       // from its attempt; only a manual check retries sooner.
@@ -2557,7 +2579,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         ? _checkpointOf(previous)
         : const <String, Object?>{};
     return jsonEncode(<String, Object?>{
-      for (final key in const ['evidence', 'evidenceVersion'])
+      for (final key in const ['evidence', 'evidenceVersion', 'loadedCount'])
         key: ?stored[key],
       if (request.target.kind != LibrarySyncTargetKind.catalog)
         'targetKind': request.target.kind.name,

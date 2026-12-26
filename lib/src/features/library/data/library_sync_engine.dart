@@ -1289,6 +1289,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             sameIdProvisionalSongs: sameIdProvisionalSongs,
             metrics: metrics,
           );
+          await _recordLoadedSongCount(normalizedId);
         });
         return state.copyWith(processed: 1);
       },
@@ -5831,6 +5832,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         .getPlaylistSongCounts();
     final serverIds = playlists.map((playlist) => playlist.id).toSet();
     final changedPlaylistIds = <String>{};
+    final changedEvidence = <String>{};
     for (final playlist in playlists) {
       final work = serverId == null
           ? null
@@ -5850,15 +5852,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           )
           .toString();
       evidenceById[playlist.id] = evidence;
-      String? previousEvidence;
-      try {
-        final checkpoint = jsonDecode(work?.checkpointJson ?? '{}');
-        if (checkpoint is Map && checkpoint['evidence'] is String) {
-          previousEvidence = checkpoint['evidence'] as String;
-        }
-      } on FormatException {
-        /* Legacy work will acquire evidence on this observation. */
-      }
+      final checkpoint = _playlistCheckpoint(work);
+      final previousEvidence = checkpoint['evidence'];
+      if (previousEvidence != evidence) changedEvidence.add(playlist.id);
       final current = existing[playlist.id];
       final cachedSongCount = cachedSongCounts[playlist.id] ?? 0;
       final expectedSongCount = playlist.songCount;
@@ -5866,8 +5862,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           previousEvidence != evidence ||
           // A cancelled open: nothing else would queue it again (#1596).
           work?.status == 'cancelled' ||
-          _playlistHeaderChanged(current, playlist) ||
-          (expectedSongCount != null && expectedSongCount != cachedSongCount)) {
+          // Songs that went missing here. A count the server's two answers
+          // disagree about is what the last load left. The stored row is not
+          // compared: the detail answer overwrites it.
+          (expectedSongCount != null &&
+              expectedSongCount != cachedSongCount &&
+              cachedSongCount != checkpoint['loadedCount'])) {
         if (expectedSongCount != 0 || cachedSongCount > 0) {
           changedPlaylistIds.add(playlist.id);
         }
@@ -5903,9 +5903,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             'cancelled',
           }.contains(workById[playlistId]?.status),
           evidenceVersion: evidenceById[playlistId],
-          checkpointJson: jsonEncode(<String, String>{
+          checkpointJson: jsonEncode(<String, Object?>{
             'targetKind': target.kind.name,
-            'evidence': evidenceById[playlistId]!,
+            'evidence': evidenceById[playlistId],
+            // A changed playlist may fit a limit it was over.
+            if (changedEvidence.contains(playlistId)) 'overBudgetUntil': null,
           }),
         );
       }
@@ -5913,15 +5915,36 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     metrics.playlistHeadersSynchronized = true;
   }
 
-  bool _playlistHeaderChanged(PlaylistsTableData current, Playlist remote) {
-    return current.name != remote.name ||
-        current.songCount != remote.songCount ||
-        current.duration != remote.duration ||
-        current.owner != remote.owner ||
-        current.isPublic != remote.isPublic ||
-        current.readOnly != remote.readOnly ||
-        current.coverArt != remote.coverArt ||
-        current.comment != remote.comment;
+  Map<String, Object?> _playlistCheckpoint(LibrarySyncWorkTableData? work) {
+    try {
+      final value = jsonDecode(work?.checkpointJson ?? '');
+      if (value is Map<String, Object?>) return value;
+    } on FormatException {
+      /* Legacy work will acquire evidence on the next observation. */
+    }
+    return const {};
+  }
+
+  /// How many songs a finished load left, for the next header refresh.
+  Future<void> _recordLoadedSongCount(String playlistId) async {
+    final serverId = (await _serverConfigRepository.getActiveServer())?.id;
+    if (serverId == null) return;
+    final work = await _database.librarySyncDao.getWork(
+      serverId: serverId,
+      kind: LibrarySyncPlanKind.targetedHydration.name,
+      entityId: librarySyncTargetWorkKey(
+        LibrarySyncTarget.playlist(playlistId),
+      ),
+    );
+    if (work == null) return;
+    final counts = await _database.playlistDao.getPlaylistSongCounts();
+    await _database.librarySyncDao.updateCheckpoint(
+      work.id,
+      checkpointJson: jsonEncode({
+        ..._playlistCheckpoint(work),
+        'loadedCount': counts[playlistId] ?? 0,
+      }),
+    );
   }
 
   Future<LibrarySyncState> _hydratePendingSongs({

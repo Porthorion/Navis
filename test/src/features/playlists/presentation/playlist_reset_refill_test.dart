@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart:ui' show AppLifecycleState;
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +64,9 @@ class _Fixture {
   Map<String, List<String>> playlists = {'p': _ids(0, _songs)};
   bool sendsSongCount = true;
 
+  /// Header values only getPlaylists sends, as some servers' two answers do.
+  Map<String, Object?> listOnly = const {};
+
   /// The next getPlaylist answer waits for this.
   Completer<void>? hold;
   Completer<void> held = Completer<void>();
@@ -76,6 +81,7 @@ class _Fixture {
 
   /// getPlaylist gets no answer at all.
   bool dead = false;
+  int interval = 60;
   late final SubsonicApiClient api;
   late final ServerConfigRepository repository;
   late ProviderContainer container;
@@ -178,7 +184,9 @@ class _Fixture {
       case 'getPlaylists':
         return {
           'playlists': {
-            'playlist': [for (final id in playlists.keys) _header(id)],
+            'playlist': [
+              for (final id in playlists.keys) {..._header(id), ...listOnly},
+            ],
           },
         };
       case 'getPlaylist':
@@ -326,8 +334,13 @@ class _Fixture {
 
 /// [shared] gives a second container, with its own network, on the same server
 /// and database.
-Future<_Fixture> _open({bool metered = false, _Fixture? shared}) async {
+Future<_Fixture> _open({
+  bool metered = false,
+  _Fixture? shared,
+  int interval = 60,
+}) async {
   final f = shared == null ? _Fixture() : _Fixture._over(shared);
+  f.interval = interval;
   if (shared != null) return _container(f, metered);
   final server = await HttpServer.bind('127.0.0.1', 0);
   addTearDown(() => server.close(force: true));
@@ -392,7 +405,7 @@ Future<_Fixture> _container(_Fixture f, bool metered) async {
       ),
       serverConfigRepositoryProvider.overrideWithValue(f.repository),
       subsonicApiProvider.overrideWithValue(f.api),
-      syncIntervalMinutesProvider.overrideWithValue(60),
+      syncIntervalMinutesProvider.overrideWithValue(f.interval),
       // No sync-model repair of its own at startup.
       requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
       networkTypeProvider.overrideWithValue(network),
@@ -1115,4 +1128,93 @@ void main() {
     expect(await f.work(), isNotNull);
     expect(await f.work('gone'), isNull, reason: 'no row outlives its list');
   });
+
+  test('playback ends the pass at once', () async {
+    final f = await _open();
+    await f.queue(12);
+    var playing = false;
+    f.onLoad = (_) => playing = true;
+    final engine = f.engine(playing: () => playing);
+    Future<int> runs() async =>
+        (await f.db.select(f.db.librarySyncRunRequestTable).get()).length;
+    final before = await runs();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(1));
+    expect(await runs() - before, 1);
+  });
+
+  test(
+    'over the limit on Wi-Fi: held with a backoff until asked for',
+    () async {
+      final f = await _open();
+      await f.queue(2);
+      f.playlists['p0'] = [for (var i = 0; i < 130000; i++) 's${i % _songs}'];
+      final engine = f.engine();
+      for (var i = 0; i < 3; i++) {
+        await engine.requestSync(const LibrarySyncRequest.automatic());
+        await engine.playlistLoads;
+      }
+      expect(f.loaded.where((id) => id == 'p0'), hasLength(1));
+      final held = (await f.work('p0'))!;
+      expect((held.status, held.attemptCount), ('failed', 1));
+      expect(held.notBefore!.isAfter(DateTime.now()), isTrue);
+      f.playlists['p0'] = _ids(0, 3);
+      await f.openPlaylist('p0');
+      expect((await f.work('p0'))!.status, 'completed');
+      expect(await f.stored('p0'), _ids(0, 3));
+    },
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+
+  test('hidden app: the loads go on when it returns, sync off', () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    void lifecycle(List<AppLifecycleState> states) =>
+        states.forEach(binding.handleAppLifecycleStateChanged);
+    lifecycle([AppLifecycleState.resumed]);
+    addTearDown(() => lifecycle([AppLifecycleState.resumed]));
+    final f = await _open(interval: 0);
+    await f.queue(3);
+    f.onLoad = (_) {
+      f.onLoad = null;
+      lifecycle([AppLifecycleState.inactive, AppLifecycleState.hidden]);
+    };
+    await f.controller.syncIfStale();
+    await f.drain();
+    expect(f.loaded, hasLength(1));
+    lifecycle([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await until(() => f.loaded.toSet().length == 3);
+    await f.drain();
+    expect(f.loaded.toSet(), hasLength(3));
+  });
+
+  test('a server whose two answers disagree is not loaded again', () async {
+    final f = await _open();
+    f.listOnly = {'songCount': _songs + 2, 'duration': 1, 'comment': 'list'};
+    await f.sync();
+    await f.sync();
+    f.loaded.clear();
+    await f.sync();
+    await f.sync();
+    expect(f.loaded, isEmpty);
+    await f.db.customStatement("DELETE FROM playlist_songs WHERE song_id='s0'");
+    await f.sync();
+    expect(f.loaded, ['p']);
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  for (final metered in [false, true]) {
+    test(
+      'a pull on the Playlists page loads them, metered: $metered',
+      () async {
+        final f = await _open(metered: metered);
+        await f.controller.requestTarget(
+          const LibrarySyncTarget.playlistHeaders(),
+          requireFresh: true,
+        );
+        await f.drain();
+        expect(f.loaded, metered ? isEmpty : ['p']);
+      },
+    );
+  }
 }
