@@ -918,6 +918,10 @@ void main() {
             .transform(utf8.decoder)
             .transform(const LineSplitter())
             .firstWhere((line) => line.contains('reading '));
+        // The first result can arrive before the worker is on to the next file.
+        while (!File(journal).readAsStringSync().startsWith('$slow\u0000')) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
         // `dart run` may be a wrapper: kill the VM that is reading.
         Process.killPid(
           int.parse(line.split('reading ').last),
