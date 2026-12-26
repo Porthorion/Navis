@@ -478,6 +478,15 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
           .signOut(wipeLocalData: wipeLocalData);
       await ref.read(serverConfigProvider.notifier).refresh();
       if (!mounted) return;
+      // A session that survived goes nowhere, so it is said here.
+      if (ref.read(serverConfigProvider).value != null) {
+        showAppNotice(
+          context,
+          message: l10n.serverSettingsSignOutError,
+          level: AppNoticeLevel.error,
+        );
+        return;
+      }
       // A failed wipe is said on the login screen: this shell goes with it.
       if (!ref.read(signOutWipeFailedProvider)) {
         showAppNotice(

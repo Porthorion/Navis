@@ -246,6 +246,73 @@ Future<ProviderContainer> _createContainerWithDatabase({
   return container;
 }
 
+/// Signs out from the server settings of the real shell and router.
+Future<ProviderContainer> _signOutFromServerSettings(
+  WidgetTester tester, {
+  required String button,
+  required Future<void> Function(
+    _TestServerConfigNotifier notifier,
+    ProviderContainer container,
+  )
+  onSignOut,
+}) async {
+  late _TestServerConfigNotifier notifier;
+  // Set before the tap that reads it.
+  late final ProviderContainer container;
+  container = await _createContainerWithDatabase(
+    overrides: [
+      serverConfigProvider.overrideWith(
+        () => notifier = _TestServerConfigNotifier(
+          const ServerConfigModel(
+            url: 'https://example.com',
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+        ),
+      ),
+      serverReachabilityControllerProvider.overrideWith(
+        () => _StaticReachabilityController(
+          const ServerReachabilityState(
+            status: ServerReachabilityStatus.online,
+          ),
+        ),
+      ),
+      signOutServiceProvider.overrideWithValue(
+        _CallbackSignOutService(
+          ({required wipeLocalData}) => onSignOut(notifier, container),
+        ),
+      ),
+      librarySyncControllerProvider.overrideWith(
+        _StaticLibrarySyncController.new,
+      ),
+      homeRecentlyPlayedProvider.overrideWithValue(
+        const AsyncData(<SongsTableData>[]),
+      ),
+      radioStationsProvider.overrideWith(
+        (ref) async => const <InternetRadioStation>[],
+      ),
+      homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
+      homeFrequentAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
+      homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
+      artistInfoProvider.overrideWith((ref, artistId) async => null),
+    ],
+  );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(container: container, child: _testApp),
+  );
+  await tester.pumpAndSettle();
+  container.read(appRouterProvider).go('/settings/server');
+  await tester.pumpAndSettle();
+
+  await tester.ensureVisible(find.text('Sign Out'));
+  await tester.tap(find.text('Sign Out'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(button));
+  await tester.pumpAndSettle();
+  return container;
+}
+
 void main() {
   for (final extra in <Object?>[
     null,
@@ -2364,73 +2431,21 @@ void main() {
   ]) {
     testWidgets('a failed wipe from server settings is said on the login '
         'screen $name', (tester) async {
-      late _TestServerConfigNotifier notifier;
-      late ProviderContainer container;
       final gate = Completer<void>();
-      container = await _createContainerWithDatabase(
-        overrides: [
-          serverConfigProvider.overrideWith(
-            () => notifier = _TestServerConfigNotifier(
-              const ServerConfigModel(
-                url: 'https://example.com',
-                username: 'alice',
-                password: 'secret',
-                apiVersion: '1.16.1',
-              ),
-            ),
-          ),
-          serverReachabilityControllerProvider.overrideWith(
-            () => _StaticReachabilityController(
-              const ServerReachabilityState(
-                status: ServerReachabilityStatus.online,
-              ),
-            ),
-          ),
-          signOutServiceProvider.overrideWithValue(
-            _CallbackSignOutService(({required wipeLocalData}) async {
-              if (loginFirst) {
-                await notifier.clear();
-                await gate.future;
-              }
-              container
-                  .read(signOutWipeFailedProvider.notifier)
-                  .setWipeFailed(true);
-              if (!loginFirst) await notifier.clear();
-            }),
-          ),
-          librarySyncControllerProvider.overrideWith(
-            _StaticLibrarySyncController.new,
-          ),
-          homeRecentlyPlayedProvider.overrideWithValue(
-            const AsyncData(<SongsTableData>[]),
-          ),
-          radioStationsProvider.overrideWith(
-            (ref) async => const <InternetRadioStation>[],
-          ),
-          homeRecentlyAddedProvider.overrideWithValue(
-            const AsyncData(<Album>[]),
-          ),
-          homeFrequentAlbumsProvider.overrideWithValue(
-            const AsyncData(<Album>[]),
-          ),
-          homeRandomAlbumsProvider.overrideWithValue(
-            const AsyncData(<Album>[]),
-          ),
-          artistInfoProvider.overrideWith((ref, artistId) async => null),
-        ],
+      await _signOutFromServerSettings(
+        tester,
+        button: 'Sign Out and Clear Local Data',
+        onSignOut: (notifier, container) async {
+          if (loginFirst) {
+            await notifier.clear();
+            await gate.future;
+          }
+          container
+              .read(signOutWipeFailedProvider.notifier)
+              .setWipeFailed(true);
+          if (!loginFirst) await notifier.clear();
+        },
       );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: _testApp),
-      );
-      await tester.pumpAndSettle();
-      container.read(appRouterProvider).go('/settings/server');
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Sign Out'));
-      await tester.tap(find.text('Sign Out'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Sign Out and Clear Local Data'));
-      await tester.pumpAndSettle();
       if (loginFirst) {
         expect(
           find.text('Connect to your Subsonic or Navidrome server.'),
@@ -2451,6 +2466,41 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1));
+    });
+  }
+
+  // Neither the password nor the row went: the app stays signed in.
+  for (final (name, button, wipeFails) in [
+    ('wipe', 'Sign Out and Clear Local Data', true),
+    ('keep-data sign-out', 'Sign Out (Keep Local Data)', false),
+  ]) {
+    testWidgets('a $name that left the session active says so on server '
+        'settings', (tester) async {
+      final container = await _signOutFromServerSettings(
+        tester,
+        button: button,
+        onSignOut: (_, container) async => container
+            .read(signOutWipeFailedProvider.notifier)
+            .setWipeFailed(wipeFails),
+      );
+
+      expect(
+        find.text('Could not complete sign out. Try again.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Signed out'), findsNothing);
+      expect(
+        container
+            .read(appRouterProvider)
+            .routerDelegate
+            .currentConfiguration
+            .uri
+            .path,
+        '/settings/server',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
     });
   }
 

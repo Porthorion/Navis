@@ -1328,6 +1328,27 @@ void main() {
       );
     });
 
+    test('a stored URL that cannot be read still signs the row out', () async {
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.com',
+          username: 'alice',
+          apiVersion: '1.16.1',
+        ),
+      );
+      // The writers parse the URL, so only damage can put this there.
+      await database.customStatement(
+        "UPDATE server_config SET url = 'http://[bad'",
+      );
+      await credentials.savePassword('secret');
+
+      await expectLater(repository.signOutKeepData(), throwsFormatException);
+
+      final row = await database.serverDao.getRetainedServer();
+      expect(row!.isAuthenticated, isFalse);
+      expect(await credentials.readPassword(), isNull);
+    }, skip: !sqliteAvailable);
+
     test('save writes drift metadata and secure password', () async {
       await repository.save(
         const ServerConfigModel(

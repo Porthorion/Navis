@@ -97,7 +97,10 @@ class _RedirectingConfigNotifier extends _TestServerConfigNotifier {
   final void Function() _redirect;
 
   @override
-  Future<void> refresh() async => _redirect();
+  Future<void> refresh() async {
+    state = const AsyncData(null);
+    _redirect();
+  }
 }
 
 class _FakeSignOutService implements SignOutService {
