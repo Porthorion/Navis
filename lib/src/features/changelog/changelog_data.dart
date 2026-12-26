@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Downloaded FLAC files keep all their tags, such as several artists or genres. Files downloaded earlier need to be downloaded again to get the lost tags back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
