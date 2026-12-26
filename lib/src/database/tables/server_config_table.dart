@@ -45,4 +45,24 @@ class ServerConfigTable extends Table {
   /// Never reset; it only decides whether Settings offers Show Remote Results.
   BoolColumn get remoteCatalogueSeen =>
       boolean().withDefault(const Constant(false))();
+
+  // Identity (schema 143). The two unique indexes on [idKey] and [fingerprint]
+  // are created by the database, so upgraded files get them too.
+
+  TextColumn get sourceType => text().withDefault(const Constant('subsonic'))();
+
+  /// Empty for the one profile of today, a random suffix for any further row.
+  /// Never changes: ids of this profile's rows will be built from it.
+  TextColumn get idKey => text().withDefault(const Constant(''))();
+
+  /// The account this row was created for, or had when it was upgraded
+  /// (`accountFingerprintFor`). Kept when the address is edited.
+  TextColumn get fingerprint => text().nullable()();
+
+  TextColumn get sourceData => text().nullable()();
+
+  /// Set on a removed profile, which no read returns.
+  DateTimeColumn get removedAt => dateTime().nullable()();
+
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 }

@@ -60,6 +60,7 @@ class _Repository extends Fake implements ServerConfigRepository {
     ServerFingerprint fingerprint,
   ) async {
     env.saved.add(fingerprint);
+    env.savedIds.add(serverId);
     final config = env.container.read(_configProvider).asData?.value;
     if (config == null) return;
     env.container
@@ -175,6 +176,7 @@ class _Env {
   final expectations = <String, ServerFingerprint?>{};
   final credentialed = <String>[];
   final saved = <ServerFingerprint>[];
+  final savedIds = <int>[];
   final roles = <ServerAddressRole>[];
   final hang = <String>{};
   final delays = <String, Duration>{};
@@ -639,6 +641,15 @@ void main() {
       async.elapse(_second);
       expect(env.role, ServerAddressRole.external);
       expect(env.calls, isNot(contains(_home)));
+      env.dispose();
+    });
+
+    scenario('the fingerprint is written to the signed-in server row', (async) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two.copyWith(id: 7, capabilitiesJson: null));
+      async.elapse(_second);
+      expect(env.savedIds, [7]);
       env.dispose();
     });
 

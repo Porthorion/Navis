@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:navis/src/utils/credential_redaction.dart';
 
 part 'server_config.freezed.dart';
 part 'server_config.g.dart';
@@ -10,6 +11,22 @@ part 'server_config.g.dart';
 /// that belongs to the account, such as per-account caches and cast API keys.
 String integrationAccountScopeFor(String url, String username) =>
     sha256.convert(utf8.encode(jsonEncode([url, username]))).toString();
+
+/// [url] as the server row stores it: without user info and credential query
+/// values. Throws [FormatException] for text that is no address.
+String cleanServerUrl(String url) =>
+    credentialFreeUri(Uri.parse(url))
+        .toString()
+        .replaceFirst(RegExp(r'\?(?=#|$)'), '');
+
+/// Which account a library belongs to, stored on the server row and comparable
+/// across installs. Unlike [integrationAccountScopeFor] it ignores case and
+/// never covers user info.
+String accountFingerprintFor(String url, String username) => sha256
+    .convert(
+      utf8.encode('${cleanServerUrl(url)}|$username'.trim().toLowerCase()),
+    )
+    .toString();
 
 @freezed
 abstract class ServerConfigModel with _$ServerConfigModel {
