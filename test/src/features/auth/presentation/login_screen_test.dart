@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,7 @@ import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
+import 'package:navis/src/features/auth/presentation/login_screen.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -27,6 +30,7 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_screen.dar
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/navis_theme.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../../helpers/test_database.dart';
@@ -153,13 +157,21 @@ class _StaticScrobbleDispatchController extends ScrobbleDispatchController {
 }
 
 /// A sign-out whose wipe failed: the retained profile stays.
-class _NoopSignOutService implements SignOutService {
+class _FailedWipeSignOutService implements SignOutService {
+  new(this._report);
+
+  final void Function() _report;
+
   @override
   Future<void> get pendingSignOut async {}
 
   @override
-  Future<void> signOut({required bool wipeLocalData}) async {}
+  Future<void> signOut({required bool wipeLocalData}) async => _report();
 }
+
+const _wipeFailedText =
+    'Signed out, but some local data is still on this device. To remove it, '
+    'sign in again, then choose Sign Out and Clear Local Data.';
 
 Widget _buildTestApp({
   required NavisDatabase database,
@@ -189,6 +201,11 @@ Widget _buildTestApp({
     child: testNavisApp,
   );
 }
+
+/// Real Inter metrics: the default test font says nothing about line breaks.
+Future<void> _loadAppFont() => (FontLoader(
+  navisFontFamily,
+)..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load();
 
 Future<void> _disposeApp(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
@@ -519,9 +536,13 @@ void main() {
     await _disposeApp(tester);
   });
 
-  testWidgets('a failed Replace says the old data could not be removed', (
+  testWidgets('a failed Replace says so once, in two lines at 360 px', (
     tester,
   ) async {
+    await _loadAppFont();
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await database.serverDao.saveServer(
       ServerConfigTableCompanion.insert(
         url: 'https://x.test',
@@ -537,7 +558,13 @@ void main() {
           serverConnectionServiceProvider.overrideWithValue(
             _FakeServerConnectionService(),
           ),
-          signOutServiceProvider.overrideWithValue(_NoopSignOutService()),
+          signOutServiceProvider.overrideWith(
+            (ref) => _FailedWipeSignOutService(
+              () => ref
+                  .read(signOutWipeFailedProvider.notifier)
+                  .setWipeFailed(true),
+            ),
+          ),
           // The repository refuses the new account while the old one is there.
           serverConfigProvider.overrideWith(
             () =>
@@ -554,21 +581,83 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(0), 'https://x.test');
     await tester.enterText(find.byType(TextFormField).at(1), 'bob');
     await tester.enterText(find.byType(TextFormField).at(2), 'secret');
+    await tester.ensureVisible(find.text('Connect'));
     await tester.tap(find.text('Connect'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Replace Local Data'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        "Navis couldn't remove the previous server's data. Nothing was mixed. "
-        'Try again.',
-      ),
-      findsOneWidget,
+    final notice = find.text(
+      "Navis couldn't remove the previous server's data. Try again.",
     );
+    expect(notice, findsOneWidget);
+    expect(
+      tester.renderObject<RenderParagraph>(notice).didExceedMaxLines,
+      isFalse,
+    );
+    expect(find.text(_wipeFailedText), findsNothing);
     await _disposeApp(tester);
   });
+
+  for (final (name, size, scale) in [
+    ('360 px', const Size(360, 800), 1.0),
+    ('360 px at 2x text', const Size(360, 800), 2.0),
+    ('a short wide window', const Size(800, 400), 1.0),
+  ]) {
+    testWidgets('a failed wipe is said in full above the form, $name', (
+      tester,
+    ) async {
+      await _loadAppFont();
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _buildTestApp(
+          database: database,
+          overrides: [
+            serverConfigProvider.overrideWith(_TestServerConfigNotifier.new),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(_wipeFailedText), findsNothing);
+
+      // The screen is already there when the sign-out ends.
+      ProviderScope.containerOf(tester.element(find.byType(LoginScreen)))
+          .read(signOutWipeFailedProvider.notifier)
+          .setWipeFailed(true);
+      await tester.pumpAndSettle();
+
+      final text = find.text(_wipeFailedText);
+      expect(text, findsOneWidget);
+      final widget = tester.widget<Text>(text);
+      expect(widget.maxLines, isNull);
+      expect(
+        widget.style?.color,
+        Theme.of(tester.element(text)).colorScheme.error,
+      );
+      final rect = tester.getRect(text);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(size.width));
+      expect(
+        rect.bottom,
+        lessThan(tester.getRect(find.byType(TextFormField).first).top),
+      );
+      expect(
+        tester.getSemantics(text),
+        matchesSemantics(label: _wipeFailedText, isLiveRegion: true),
+      );
+      // No timer takes it away.
+      await tester.pump(const Duration(minutes: 1));
+      expect(text, findsOneWidget);
+      semantics.dispose();
+      await _disposeApp(tester);
+    });
+  }
 
   testWidgets('connection errors are shown as user-safe message', (
     tester,

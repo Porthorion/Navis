@@ -72,6 +72,19 @@ class _ThrowingKeepRepository extends ServerConfigRepository {
   Future<void> signOutKeepData() => throw StateError('keep-data clear failed');
 }
 
+class _FailingReset extends ServerDataResetService {
+  new({required super.database});
+
+  @override
+  Future<void> reset({bool fenceSync = false}) async =>
+      throw StateError('reset failed');
+}
+
+class _FailingClearStore extends _FakeCredentialStore {
+  @override
+  Future<void> clearPassword() async => throw StateError('clear failed');
+}
+
 class _ArtworkCacheManager extends Fake implements CacheManager {
   new(this.onClear);
   final void Function() onClear;
@@ -687,6 +700,133 @@ void main() {
       expect(await database.select(database.artistsTable).get(), isEmpty);
       expect(credentials.password, isNull);
     }, skip: !sqliteAvailable);
+
+    group('a failed wipe is reported', () {
+      const keepServer =
+          'CREATE TRIGGER keep_server BEFORE DELETE ON server_config '
+          "BEGIN SELECT RAISE(ABORT, 'keep_server'); END";
+      late List<bool> reports;
+      late bool resetFails;
+
+      SessionLifecycleService reporting({
+        ServerConfigRepository? serverConfigRepository,
+        // The shape of the service's callback.
+        // ignore: avoid_positional_boolean_parameters
+        void Function(bool)? onWipeFailed,
+      }) => SessionLifecycleService(
+        credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+        serverConfigRepository: serverConfigRepository ?? repository,
+        database: database,
+        wipeServerData: () async {
+          if (resetFails) throw StateError('reset failed');
+          await ServerDataResetService(database: database)
+              .reset(fenceSync: true);
+        },
+        onWipeFailed: onWipeFailed ?? reports.add,
+      );
+
+      setUp(() {
+        reports = <bool>[];
+        resetFails = false;
+      });
+
+      test('a failed reset with no library rows keeps the row, signed out, '
+          'and the real provider reports it', () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        await repository.save(_otherAccount);
+        final sessionContainer = ProviderContainer(
+          overrides: [
+            navisDatabaseProvider.overrideWithValue(database),
+            serverConfigRepositoryProvider.overrideWithValue(repository),
+            externalScrobbleCredentialStoreProvider.overrideWithValue(
+              CloneDiagnosticsExternalScrobbleCredentialStore(),
+            ),
+            coverArtCacheManagerProvider.overrideWithValue(
+              _ArtworkCacheManager(() {}),
+            ),
+            systemArtworkCacheManagerProvider.overrideWithValue(
+              _ArtworkCacheManager(() {}),
+            ),
+            serverDataResetServiceProvider.overrideWithValue(
+              _FailingReset(database: database),
+            ),
+          ],
+        );
+        addTearDown(sessionContainer.dispose);
+
+        await sessionContainer
+            .read(signOutServiceProvider)
+            .signOut(wipeLocalData: true);
+
+        final row = await database.serverDao.getRetainedServer();
+        expect(row, isNotNull);
+        expect(row!.isAuthenticated, isFalse);
+        expect(credentials.password, isNull);
+        expect(sessionContainer.read(signOutWipeFailedProvider), isTrue);
+      }, skip: !sqliteAvailable);
+
+      test(
+        'a wipe and a keep-data sign-out that work report nothing',
+        () async {
+          await repository.save(_otherAccount);
+          await reporting().signOut(wipeLocalData: false);
+          await reporting().signOut(wipeLocalData: true);
+          expect(reports, [false, false]);
+          expect(await database.serverDao.getRetainedServer(), isNull);
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test('a server row that could not be deleted is reported', () async {
+        await repository.save(_otherAccount);
+        await database.customStatement(keepServer);
+        await reporting().signOut(wipeLocalData: true);
+        expect(reports, [false, true]);
+      }, skip: !sqliteAvailable);
+
+      test('a password that could not be cleared is not left data', () async {
+        await repository.save(_otherAccount);
+        await reporting(
+          serverConfigRepository: ServerConfigRepository(
+            database,
+            credentials: _FailingClearStore(),
+          ),
+        ).signOut(wipeLocalData: true);
+        // Only the start of the sign-out: nothing is left behind.
+        expect(reports, [false]);
+        expect(await database.serverDao.getRetainedServer(), isNull);
+      }, skip: !sqliteAvailable);
+
+      test('the next sign-out forgets it, and a chained wipe after keep-data '
+          'decides again', () async {
+        await repository.save(_otherAccount);
+        final service = reporting();
+        resetFails = true;
+        await service.signOut(wipeLocalData: true);
+        expect(reports, [false, true]);
+
+        reports.clear();
+        final keep = service.signOut(wipeLocalData: false);
+        final wipe = service.signOut(wipeLocalData: true);
+        await Future.wait([keep, wipe]);
+        expect(reports, [false, false, true]);
+
+        reports.clear();
+        resetFails = false;
+        await service.signOut(wipeLocalData: false);
+        await service.signOut(wipeLocalData: true);
+        expect(reports, [false, false]);
+        expect(await database.serverDao.getRetainedServer(), isNull);
+      }, skip: !sqliteAvailable);
+
+      test('a report that throws skips no step', () async {
+        await repository.save(_otherAccount);
+        await reporting(onWipeFailed: (_) => throw StateError('disposed'))
+            .signOut(wipeLocalData: true);
+        expect(credentials.password, isNull);
+        expect(await database.serverDao.getRetainedServer(), isNull);
+      }, skip: !sqliteAvailable);
+    });
 
     group('bounded teardown and write fence', () {
       late List<LogEvent> logs;

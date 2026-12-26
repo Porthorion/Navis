@@ -476,26 +476,18 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
       await ref
           .read(signOutServiceProvider)
           .signOut(wipeLocalData: wipeLocalData);
-      // The service logs a failed step and goes on. A server row that a wipe
-      // left behind means the data is still here. Read it before the refresh:
-      // the redirect that follows can take this screen away.
-      final wipeFailed =
-          wipeLocalData &&
-          await ref
-              .read(serverConfigRepositoryProvider)
-              .getRetainedServer()
-              .then((row) => row != null, onError: (Object _) => true);
       await ref.read(serverConfigProvider.notifier).refresh();
       if (!mounted) return;
-      showAppNotice(
-        context,
-        message: wipeFailed
-            ? l10n.serverSettingsSignOutWipeError
-            : wipeLocalData
-            ? l10n.serverSettingsSignOutWipeSuccess
-            : l10n.serverSettingsSignOutSuccess,
-        level: wipeFailed ? AppNoticeLevel.error : AppNoticeLevel.info,
-      );
+      // A failed wipe is said on the login screen: this shell goes with it.
+      if (!ref.read(signOutWipeFailedProvider)) {
+        showAppNotice(
+          context,
+          message: wipeLocalData
+              ? l10n.serverSettingsSignOutWipeSuccess
+              : l10n.serverSettingsSignOutSuccess,
+          level: AppNoticeLevel.info,
+        );
+      }
       context.go(AppRoutes.login);
     } on Object {
       if (!mounted) return;

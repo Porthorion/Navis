@@ -57,6 +57,23 @@ final sessionTransitionProvider =
       SessionTransitionController.new,
     );
 
+/// Whether the last wipe left data on the device. In memory only: the login
+/// screen says so, because the redirect there takes the app shell's notices
+/// with it.
+class SignOutWipeFailedController extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  // A callback contract, like [SessionTransitionController.setTransition].
+  // ignore: use_setters_to_change_properties, avoid_positional_boolean_parameters
+  void setWipeFailed(bool value) => state = value;
+}
+
+final signOutWipeFailedProvider =
+    NotifierProvider<SignOutWipeFailedController, bool>(
+      SignOutWipeFailedController.new,
+    );
+
 final serverDataResetServiceProvider = Provider<ServerDataResetService>((ref) {
   return ServerDataResetService(
     database: ref.watch(navisDatabaseProvider),
@@ -163,6 +180,9 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
     onTransition: (transition) {
       ref.read(sessionTransitionProvider.notifier).setTransition(transition);
     },
+    onWipeFailed: (wipeFailed) {
+      ref.read(signOutWipeFailedProvider.notifier).setWipeFailed(wipeFailed);
+    },
     invalidateSessionProviders: () {
       ref.invalidate(downloadServiceProvider);
       ref.invalidate(autoDownloadStarredDispatchControllerProvider);
@@ -193,6 +213,7 @@ class SessionLifecycleService implements SignOutService {
     this._deleteCastApiKeys,
     Future<void> Function()? wipeServerData,
     this._onTransition,
+    this._onWipeFailed,
     this._invalidateSessionProviders,
     this._timeoutScale = 1,
   }) : _database = database,
@@ -218,6 +239,9 @@ class SessionLifecycleService implements SignOutService {
   final Future<void> Function()? _deleteCastApiKeys;
   final Future<void> Function() _wipeServerData;
   final void Function(SessionTransition transition)? _onTransition;
+  // Keep the callback contract of [_onTransition].
+  // ignore: avoid_positional_boolean_parameters
+  final void Function(bool wipeFailed)? _onWipeFailed;
   final void Function()? _invalidateSessionProviders;
 
   /// Multiplies every step timeout; tests shrink them instead of waiting.
@@ -269,6 +293,16 @@ class SessionLifecycleService implements SignOutService {
       }
     }
 
+    // Like a phase, a report that throws must never skip a step.
+    void report({required bool wipeFailed}) {
+      try {
+        _onWipeFailed?.call(wipeFailed);
+      } on Object catch (error) {
+        AppLogger.warning('Wipe report failed: ${error.runtimeType}.');
+      }
+    }
+
+    report(wipeFailed: false);
     publish(SessionTransition.stoppingSync);
 
     // Every step is bounded: one that never completes is abandoned (its late
@@ -310,6 +344,7 @@ class SessionLifecycleService implements SignOutService {
     }
 
     var dataReset = false;
+    var wipeFailed = false;
     try {
       // First: the renderer stops pulling media the moment sign-out starts,
       // not after the slower steps below.
@@ -444,11 +479,20 @@ class SessionLifecycleService implements SignOutService {
     } finally {
       publish(SessionTransition.finishing);
       // Credentials are never skipped, whatever the steps above did.
-      await attempt('clear authentication', () {
-        return wipeLocalData
-            ? _serverConfigRepository.clear(emptyLibrary: dataReset)
+      // Data a failed reset left behind keeps its server row, signed out.
+      final cleared = await attempt('clear authentication', () {
+        return wipeLocalData && dataReset
+            ? _serverConfigRepository.clear(emptyLibrary: true)
             : _serverConfigRepository.signOutKeepData();
       }, timeout: const Duration(seconds: 60));
+      wipeFailed = wipeLocalData && !(dataReset && cleared);
+      // A failure after a good reset counts only if the row is still there:
+      // the password alone may have been what failed.
+      if (wipeLocalData && dataReset && !cleared) {
+        await attempt('check for a left server row', () async {
+          wipeFailed = await _database.serverDao.getRetainedServer() != null;
+        }, timeout: _databaseStepTimeout);
+      }
       // Whatever the revoke did, no cast key outlives the account.
       await attempt('delete cast API key', () async {
         await _deleteCastApiKeys?.call();
@@ -465,6 +509,10 @@ class SessionLifecycleService implements SignOutService {
         _onTransition?.call(SessionTransition.idle);
       }, timeout: const Duration(seconds: 5));
     }
+
+    // Last, with no await after it: a Replace takes the report back before
+    // the login screen can paint it.
+    if (wipeFailed) report(wipeFailed: true);
 
     if (failures.isNotEmpty) {
       AppLogger.warning(

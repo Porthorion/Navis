@@ -195,7 +195,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginErrorReplaceFailed =>
-      'Navis couldn\'t remove the previous server\'s data. Nothing was mixed. Try again.';
+      'Navis couldn\'t remove the previous server\'s data. Try again.';
+
+  @override
+  String get loginSignOutWipeFailed =>
+      'Signed out, but some local data is still on this device. To remove it, sign in again, then choose Sign Out and Clear Local Data.';
 
   @override
   String get loginReplaceServerTitle => 'Replace Local Server Data?';
@@ -2438,10 +2442,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get serverSettingsSignOutError =>
       'Could not complete sign out. Try again.';
-
-  @override
-  String get serverSettingsSignOutWipeError =>
-      'Signed out, but local data could not be cleared. To try again, sign in, then choose Sign Out and Clear Local Data.';
 
   @override
   String get configurationLastFmApiKeyLabel => 'API Key';

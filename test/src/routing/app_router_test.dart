@@ -2357,6 +2357,103 @@ void main() {
     );
   });
 
+  // The redirect to /login takes the app shell and its notices with it.
+  for (final (name, loginFirst) in [
+    ('built before the sign-out ended', true),
+    ('built after it', false),
+  ]) {
+    testWidgets('a failed wipe from server settings is said on the login '
+        'screen $name', (tester) async {
+      late _TestServerConfigNotifier notifier;
+      late ProviderContainer container;
+      final gate = Completer<void>();
+      container = await _createContainerWithDatabase(
+        overrides: [
+          serverConfigProvider.overrideWith(
+            () => notifier = _TestServerConfigNotifier(
+              const ServerConfigModel(
+                url: 'https://example.com',
+                username: 'alice',
+                password: 'secret',
+                apiVersion: '1.16.1',
+              ),
+            ),
+          ),
+          serverReachabilityControllerProvider.overrideWith(
+            () => _StaticReachabilityController(
+              const ServerReachabilityState(
+                status: ServerReachabilityStatus.online,
+              ),
+            ),
+          ),
+          signOutServiceProvider.overrideWithValue(
+            _CallbackSignOutService(({required wipeLocalData}) async {
+              if (loginFirst) {
+                await notifier.clear();
+                await gate.future;
+              }
+              container
+                  .read(signOutWipeFailedProvider.notifier)
+                  .setWipeFailed(true);
+              if (!loginFirst) await notifier.clear();
+            }),
+          ),
+          librarySyncControllerProvider.overrideWith(
+            _StaticLibrarySyncController.new,
+          ),
+          homeRecentlyPlayedProvider.overrideWithValue(
+            const AsyncData(<SongsTableData>[]),
+          ),
+          radioStationsProvider.overrideWith(
+            (ref) async => const <InternetRadioStation>[],
+          ),
+          homeRecentlyAddedProvider.overrideWithValue(
+            const AsyncData(<Album>[]),
+          ),
+          homeFrequentAlbumsProvider.overrideWithValue(
+            const AsyncData(<Album>[]),
+          ),
+          homeRandomAlbumsProvider.overrideWithValue(
+            const AsyncData(<Album>[]),
+          ),
+          artistInfoProvider.overrideWith((ref, artistId) async => null),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: _testApp),
+      );
+      await tester.pumpAndSettle();
+      container.read(appRouterProvider).go('/settings/server');
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Sign Out'));
+      await tester.tap(find.text('Sign Out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign Out and Clear Local Data'));
+      await tester.pumpAndSettle();
+      if (loginFirst) {
+        expect(
+          find.text('Connect to your Subsonic or Navidrome server.'),
+          findsOneWidget,
+        );
+        gate.complete();
+        await tester.pumpAndSettle();
+      }
+
+      expect(
+        find.text(
+          'Signed out, but some local data is still on this device. To remove '
+          'it, sign in again, then choose Sign Out and Clear Local Data.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Signed out and local data cleared.'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+    });
+  }
+
   group('navigation source guard', () {
     // Files outside lib/src/routing that may drive the router directly, and
     // why. Every entry must still contain a direct call, so stale entries fail.

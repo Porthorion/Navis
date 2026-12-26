@@ -1167,6 +1167,12 @@ All logout callers use the injected, single-flight `SessionLifecycleService`.
 A concurrent call joins the running sign-out unless it asks for a wipe during a
 keep-data run: that wipe is chained to run after it (wipe wins), and a keep
 request during a wipe joins the wipe.
+A wipe whose server-data reset fails ends like a keep-data sign-out: the server
+row stays, signed out, so the left-over data keeps its owner and another account
+still has to replace it. That, or a server row that could not be deleted, sets
+`signOutWipeFailedProvider` (in memory only; false again at the next sign-out
+or successful sign-in). The login screen shows it as inline text, because the
+redirect there takes the app shell's notices with it.
 Its ordering is API cancellation → awaited sync stop → sign-out fence of every
 sync lease → download stop → playback/radio session reset → transient
 UI/mix/timer reset → pending mutation/work cleanup → optional server-data/file

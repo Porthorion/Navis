@@ -4,14 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
-import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
@@ -102,10 +100,11 @@ class _RedirectingConfigNotifier extends _TestServerConfigNotifier {
   Future<void> refresh() async => _redirect();
 }
 
-class _MockServerConfigRepository extends Mock
-    implements ServerConfigRepository;
-
 class _FakeSignOutService implements SignOutService {
+  new({this.onSignOut});
+
+  final void Function()? onSignOut;
+
   @override
   Future<void> get pendingSignOut async {}
 
@@ -116,6 +115,7 @@ class _FakeSignOutService implements SignOutService {
   Future<void> signOut({required bool wipeLocalData}) async {
     callCount++;
     lastWipeLocalData = wipeLocalData;
+    onSignOut?.call();
   }
 }
 
@@ -525,29 +525,22 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 10));
   });
 
-  // A kept server row is a failure after a wipe and normal after keep-data.
-  for (final (name, button, message) in [
+  // The login screen says that a wipe failed; see the router test.
+  for (final (name, button, wipeFails, message) in [
     (
-      'a wipe that left the server row does not report success',
+      'a failed wipe does not report success',
       'Sign Out and Clear Local Data',
-      'Signed out, but local data could not be cleared. To try again, sign '
-          'in, then choose Sign Out and Clear Local Data.',
+      true,
+      null,
     ),
     (
       'a keep-data sign-out reports no wipe failure',
       'Sign Out (Keep Local Data)',
+      false,
       'Signed out. Local data was preserved.',
     ),
   ]) {
     testWidgets(name, (tester) async {
-      final repository = _MockServerConfigRepository();
-      when(repository.getRetainedServer).thenAnswer(
-        (_) => Future.delayed(
-          // Longer than the redirect takes to remove this screen.
-          const Duration(seconds: 2),
-          () => initialConfig,
-        ),
-      );
       final router = GoRouter(
         routes: [
           GoRoute(path: '/', builder: (_, _) => const ServerSettingsScreen()),
@@ -570,8 +563,13 @@ void main() {
                 () => router.go(AppRoutes.login),
               ),
             ),
-            signOutServiceProvider.overrideWithValue(_FakeSignOutService()),
-            serverConfigRepositoryProvider.overrideWithValue(repository),
+            signOutServiceProvider.overrideWith(
+              (ref) => _FakeSignOutService(
+                onSignOut: () => ref
+                    .read(signOutWipeFailedProvider.notifier)
+                    .setWipeFailed(wipeFails),
+              ),
+            ),
             appSettingsProvider.overrideWith(
               (_) => Stream.value(const AppSettingsModel.defaults()),
             ),
@@ -592,8 +590,6 @@ void main() {
       await tester.tap(find.text('Sign Out'));
       await tester.pumpAndSettle();
       await tester.tap(find.text(button));
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
 
       expect(notices.notice?.message, message);
