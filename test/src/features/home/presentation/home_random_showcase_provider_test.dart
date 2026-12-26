@@ -498,6 +498,129 @@ Future<void> _listenBrainzStreamSettled(ProviderContainer container) async {
   }
 }
 
+class _FailingListenBrainzApiClient extends _FakeListenBrainzApiClient {
+  new({
+    super.recommendationPlaylists,
+    super.detailsById,
+    this.metadataError,
+    this.detailErrors = const <String, Exception>{},
+  }) : super(playlists: const <ListenBrainzPlaylist>[]);
+
+  final Exception? metadataError;
+  final Map<String, Exception> detailErrors;
+
+  @override
+  Future<List<ListenBrainzPlaylist>> getRecommendationPlaylists({
+    required String userName,
+    String? userToken,
+    CancelToken? cancelToken,
+  }) async {
+    if (metadataError case final error?) throw error;
+    return await super.getRecommendationPlaylists(
+      userName: userName,
+      userToken: userToken,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @override
+  Future<ListenBrainzPlaylist> getPlaylist(
+    String playlistMbid, {
+    bool fetchMetadata = true,
+    String? userToken,
+    CancelToken? cancelToken,
+  }) async {
+    if (detailErrors[playlistMbid] case final error?) throw error;
+    return await super.getPlaylist(
+      playlistMbid,
+      fetchMetadata: fetchMetadata,
+      userToken: userToken,
+      cancelToken: cancelToken,
+    );
+  }
+}
+
+DioException _listenBrainzTimeout() => DioException.connectionTimeout(
+  timeout: const Duration(seconds: 10),
+  requestOptions: RequestOptions(path: '/playlists'),
+);
+
+DioException _listenBrainzStatus(int status) => DioException.badResponse(
+  statusCode: status,
+  requestOptions: RequestOptions(path: '/playlists'),
+  response: Response<void>(
+    requestOptions: RequestOptions(path: '/playlists'),
+    statusCode: status,
+  ),
+);
+
+/// Both weekly playlists of [week], with ids and titles that name it.
+_FailingListenBrainzApiClient _weeklyPair(
+  String week, {
+  Exception? metadataError,
+  Map<String, Exception> detailErrors = const <String, Exception>{},
+  Set<String> empty = const <String>{},
+}) {
+  final playlists = <ListenBrainzPlaylist>[
+    for (final source in const <String>['jams', 'exploration'])
+      ListenBrainzPlaylist(
+        identifier: '$source-$week',
+        title: '$source-$week',
+        sourcePatch: 'weekly-$source',
+        tracks: <ListenBrainzPlaylistTrack>[
+          if (!empty.contains(source))
+            ListenBrainzPlaylistTrack(title: 'Song $source', creator: 'Artist'),
+        ],
+      ),
+  ];
+  return _FailingListenBrainzApiClient(
+    recommendationPlaylists: playlists,
+    detailsById: <String, ListenBrainzPlaylist>{
+      for (final playlist in playlists) playlist.identifier: playlist,
+    },
+    metadataError: metadataError,
+    detailErrors: detailErrors,
+  );
+}
+
+Future<List<String>> _weeklyTitles(
+  NavisDatabase database,
+  ListenBrainzApiClient client, {
+  String userName = 'alice',
+  NetworkType networkType = NetworkType.wifi,
+  bool fullRefresh = false,
+}) async {
+  debugResetListenBrainzDiscoverSessionCacheForTests();
+  final container = ProviderContainer(
+    overrides: _listenBrainzWeeklyOverrides(
+      database: database,
+      listenBrainz: client,
+      subsonic: _FakeDiscoveryApiClient({}),
+      userName: userName,
+      networkType: networkType,
+    ),
+  );
+  if (fullRefresh) {
+    container
+        .read(listenBrainzDiscoverRefreshEpochProvider.notifier)
+        .refreshFull();
+  }
+  try {
+    final result = await container.read(listenBrainzDiscoverProvider.future);
+    return <String>[for (final item in result) item.playlist.title];
+  } finally {
+    container.dispose();
+  }
+}
+
+/// What a restart without a network shows: the stored week.
+Future<List<String>> _storedWeeklyTitles(NavisDatabase database) =>
+    _weeklyTitles(
+      database,
+      _weeklyListenBrainzClient(),
+      networkType: NetworkType.offline,
+    );
+
 void main() {
   setUp(debugResetListenBrainzDiscoverSessionCacheForTests);
 
@@ -3765,4 +3888,101 @@ void main() {
       expect(result.first.album.source, HomeRandomShowcaseSource.localFallback);
     },
   );
+
+  group('ListenBrainz outage', () {
+    const oldWeek = <String>['exploration-1', 'jams-1'];
+    late NavisDatabase database;
+
+    setUp(() async {
+      debugResetListenBrainzDiscoverSessionCacheForTests();
+      database = createTestDatabase();
+      addTearDown(database.close);
+      expect(await _weeklyTitles(database, _weeklyPair('1')), oldWeek);
+    });
+
+    for (final fullRefresh in <bool>[false, true]) {
+      final when = fullRefresh ? 'on a full refresh' : 'at startup';
+
+      for (final (name, error) in <(String, Exception)>[
+        ('a time-out', _listenBrainzTimeout()),
+        ('429', _listenBrainzStatus(429)),
+        ('502', _listenBrainzStatus(502)),
+        ('an unreadable answer', const FormatException('<html>')),
+      ]) {
+        test('$name $when keeps the stored week', () async {
+          final shown = await _weeklyTitles(
+            database,
+            _weeklyPair('2', metadataError: error),
+            fullRefresh: fullRefresh,
+          );
+          expect(shown, oldWeek);
+          expect(await _storedWeeklyTitles(database), oldWeek);
+        });
+      }
+
+      test('one failed playlist $when keeps its old copy', () async {
+        final shown = await _weeklyTitles(
+          database,
+          _weeklyPair(
+            '2',
+            detailErrors: <String, Exception>{
+              'exploration-2': _listenBrainzTimeout(),
+            },
+          ),
+          fullRefresh: fullRefresh,
+        );
+        const mixed = <String>['exploration-1', 'jams-2'];
+        expect(shown, mixed);
+        expect(await _storedWeeklyTitles(database), mixed);
+      });
+    }
+
+    test('a playlist that came back without tracks is still removed', () async {
+      final shown = await _weeklyTitles(
+        database,
+        _weeklyPair('2', empty: const <String>{'exploration'}),
+      );
+      expect(shown, <String>['jams-2']);
+      expect(await _storedWeeklyTitles(database), <String>['jams-2']);
+    });
+
+    test('another account sees nothing and leaves the stored week', () async {
+      final shown = await _weeklyTitles(
+        database,
+        _weeklyPair('2', metadataError: _listenBrainzTimeout()),
+        userName: 'bob',
+      );
+      expect(shown, isEmpty);
+      expect(await _storedWeeklyTitles(database), oldWeek);
+    });
+
+    test('with nothing stored the placeholders are cleared', () async {
+      final empty = createTestDatabase();
+      addTearDown(empty.close);
+      final shown = await _weeklyTitles(
+        empty,
+        _weeklyPair('1', metadataError: _listenBrainzTimeout()),
+      );
+      expect(shown, isEmpty);
+    });
+
+    for (final status in <int>[401, 403]) {
+      test(
+        '$status from a playlist list still turns ListenBrainz off',
+        () async {
+          await database.appSettingsDao.updateListenBrainzScrobblingState(
+            enabled: true,
+            tokenValid: true,
+          );
+          final shown = await _weeklyTitles(
+            database,
+            _weeklyPair('2', metadataError: _listenBrainzStatus(status)),
+          );
+          final settings = await database.appSettingsDao.getSettings();
+          expect(shown, isEmpty);
+          expect(settings?.listenBrainzScrobblingEnabled, isFalse);
+        },
+      );
+    }
+  });
 }

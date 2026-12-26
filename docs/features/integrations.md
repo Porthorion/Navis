@@ -40,7 +40,9 @@ Navis only talks to your server. Everything is on by default.
   development build with the `NAVIS_LASTFM_API_KEY` define bundles a key (and
   then hides the field; a rejected bundled key stays silent).
 - **ListenBrainz** — scrobbling, likes (sent as loved) and weekly playlists,
-  after its User Token validates.
+  after its User Token validates. A weekly-playlist request that fails keeps the
+  stored playlists and their matches; only an answer from ListenBrainz replaces
+  or clears them, and a rejected token still turns ListenBrainz off.
 - **LRCLIB** synced lyrics (server lyrics as fallback), **update checks**,
   **AutoEQ** headphone profiles, **internet radio** now-playing info and
   **artwork** your server links from other sites.
