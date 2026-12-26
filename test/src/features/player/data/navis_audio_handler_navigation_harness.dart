@@ -1950,6 +1950,7 @@ createHandler(
       PlaybackAdjustmentCapabilities.android,
   EqCapabilities? equalizerCapabilities,
   ControllableAudioPlayer? initialPlayer,
+  AudioPlayer Function()? deckFactory,
   bool waitForReady = true,
   NavisDatabase? sharedDatabase,
   LibraryDao Function(NavisDatabase)? createLibraryDao,
@@ -2100,36 +2101,45 @@ createHandler(
     adjustmentCapabilities: adjustmentCapabilities,
     replayGainInPipelineOverride: replayGainInPipeline,
     equalizerCapabilities: equalizerCapabilities,
-    crossfadePlayerFactory: () {
-      final deck = ControllableAudioPlayer();
-      if (positionStreams) deck.positionPlayer = HandlerPositionPlayer(deck);
-      players?.add(deck);
-      return deck;
-    },
+    crossfadePlayerFactory:
+        deckFactory ??
+        () {
+          final deck = ControllableAudioPlayer();
+          if (positionStreams) {
+            deck.positionPlayer = HandlerPositionPlayer(deck);
+          }
+          players?.add(deck);
+          return deck;
+        },
     starSyncDao: database.starSyncDao,
-    player: player,
+    player: deckFactory?.call() ?? player,
     queueWindow: queueWindow,
     timeouts: timeouts,
     desktopRuntimeOverride: desktopRuntimeOverride,
     iosRuntimeOverride: iosRuntimeOverride,
     shuffleRandom: Random(7),
-    playerFactory: rebuiltPlayers == null && players == null
-        ? null
-        : () {
-            final rebuilt = ControllableAudioPlayer()..simulateProgress = true;
-            if (positionStreams) {
-              rebuilt.positionPlayer = HandlerPositionPlayer(rebuilt);
-            }
-            rebuilt
-              ..claimedSources = player.claimedSources
-              ..loadGate = player.replacementLoadGate
-              ..gateNonEmptyLoadsOnly = true;
-            if (hungLoadSongs != null) rebuilt.hungLoadSongs = hungLoadSongs;
-            rebuilt.hungLoadBudget = player.hungLoadBudget;
-            rebuiltPlayers?.add(rebuilt);
-            players?.add(rebuilt);
-            return rebuilt;
-          },
+    playerFactory:
+        deckFactory ??
+        (rebuiltPlayers == null && players == null
+            ? null
+            : () {
+                final rebuilt = ControllableAudioPlayer()
+                  ..simulateProgress = true;
+                if (positionStreams) {
+                  rebuilt.positionPlayer = HandlerPositionPlayer(rebuilt);
+                }
+                rebuilt
+                  ..claimedSources = player.claimedSources
+                  ..loadGate = player.replacementLoadGate
+                  ..gateNonEmptyLoadsOnly = true;
+                if (hungLoadSongs != null) {
+                  rebuilt.hungLoadSongs = hungLoadSongs;
+                }
+                rebuilt.hungLoadBudget = player.hungLoadBudget;
+                rebuiltPlayers?.add(rebuilt);
+                players?.add(rebuilt);
+                return rebuilt;
+              }),
   );
   final handler = clock == null
       ? buildHandler()

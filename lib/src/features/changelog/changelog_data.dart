@@ -408,6 +408,10 @@ const List<ChangelogVersion> changelogs = [
         'Signing in works when the server passes the password check but cannot list its extensions, and signing in again keeps the features Navis already knew it has.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'After music fails to load, for example on a server error, you can start playing again without restarting Navis.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
