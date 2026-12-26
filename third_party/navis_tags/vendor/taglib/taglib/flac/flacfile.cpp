@@ -23,6 +23,7 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <memory>
 #include "flacfile.h"
 
 #include <algorithm>
@@ -697,13 +698,13 @@ void FLAC::File::scan()
       }
     }
     else if(blockType == MetadataBlock::Picture) {
-      auto picture = new FLAC::Picture();
+      // Navis: freed if a limit in src/guard.cpp throws while it is parsed.
+      auto picture = std::make_unique<FLAC::Picture>();
       if(picture->parse(data)) {
-        block = picture;
+        block = picture.release();
       }
       else {
         debug("FLAC::File::scan() -- invalid picture found, discarding");
-        delete picture;
       }
     }
     else if(blockType == MetadataBlock::Padding) {
@@ -760,8 +761,12 @@ void FLAC::File::scan()
       block = new UnknownMetadataBlock(blockType, data);
     }
 
-    if(block)
+    if(block) {
+      // Navis: freed if the list cannot take it.
+      std::unique_ptr<MetadataBlock> owned(block);
       d->blocks.append(block);
+      owned.release();
+    }
 
     nextBlockOffset += blockLength + 4;
 

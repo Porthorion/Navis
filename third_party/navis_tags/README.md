@@ -37,12 +37,12 @@ framework has neither the worker nor the journal.
 
 The build hook compiles `vendor/` and `src/`; it downloads nothing. Only these
 folders and the licence files were copied, without TagLib's `mod/`, `s3m/`,
-`it/` and `xm/`. utfcpp is unmodified. TagLib differs in two small places marked
-`Navis:`, both so that a read refused half way does not leak a whole tag: a
-genre frame is freed if converting it throws (a 1 MB genre field left 6 MB
-behind), and a frame ID is copied rather than shared with the tag's buffer (one
-leaked 16-byte header kept 12 MB). `vendor/taglib-navis.patch` is the whole
-difference, and applying it to the release below (`patch -p1`) gives the
+`it/` and `xm/`. utfcpp is unmodified. TagLib differs only where marked
+`Navis:`, so that a read refused half way does not leak what it had parsed: a
+new ID3v2 frame, FLAC metadata block or Ogg picture is freed if something
+throws before its list has it (up to 40 MB was left behind), and a frame ID is
+copied rather than shared with the tag's buffer (one leaked 16-byte header kept
+12 MB). `vendor/taglib-navis.patch` is the whole difference, and applying it to the release below (`patch -p1`) gives the
 vendored tree.
 
 | Source | Archive | SHA-256 | Licence |
@@ -73,15 +73,16 @@ read-only stream in place of TagLib's `FileStream`. There is no zlib, so compres
   looked at on allocations and stream reads, so a loop that does neither is not
   stopped; none is known. The guard costs about 20 microseconds on a small file
   and 5 ms on a 10 hour Opus file (native reader alone, Linux x64).
-- A refused read can leak what TagLib held by a raw pointer: under 5 KB for
-  every file in the tests, and with an allocation made to fail at thousands of
-  places.
+- A refused read can leak what TagLib held by a raw pointer: under 32 KB with
+  every allocation failed in turn on files with 10 to 15 MB of text or pictures
+  (ID3v2, FLAC, M4A, Ogg, Opus, WavPack, WMA, Matroska).
 - A Vorbis comment of more than 50,000 fields, which TagLib would drop without a
   word, is `TagError.tooLarge`; TagLib itself drops APE items (and some ASF, MP4
   and Matroska elements) over 50,000.
 - The cover limit bounds what is returned, not what TagLib holds while parsing:
-  every embedded picture is held, and counts towards the 128 MB. A healthy
-  40 MB cover took 38 MB.
+  every embedded picture is held, and counts towards the 128 MB. A returned
+  40 MB cover of an MP3 or M4A takes 80 MB, a 15 MB cover of an Ogg or Opus
+  file 105 MB; a 40 MB one there is too large.
 - 32-bit Android is built with 64-bit file offsets, so files over 2 GB are read.
   Sparse 2 GB FLAC, MP3, WavPack, WAV, AIFF, M4A and Ogg files stay within the
   limits with the fingerprint.

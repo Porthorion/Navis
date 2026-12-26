@@ -265,8 +265,11 @@ void cover(std::string &out, const TagLib::File *file, int64_t max) {
     put(out, 'X', "", "", 0);
     return;
   }
-  put(out, 'C', chosen.value("mimeType").toString().to8Bit(true), data.data(),
-      data.size());
+  const std::string mime = chosen.value("mimeType").toString().to8Bit(true);
+  // In one step, with room for the fingerprint behind it: a string that doubles
+  // under a large cover can pass the memory limit.
+  out.reserve(out.size() + mime.size() + data.size() + 256 * 1024);
+  put(out, 'C', mime, data.data(), data.size());
 }
 
 // Whether tags already hold what key says, under another name: an old block

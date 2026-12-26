@@ -23,6 +23,7 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <memory>
 #include "xiphcomment.h"
 
 #include <numeric>
@@ -507,11 +508,14 @@ void Ogg::XiphComment::parse(const ByteVector &data)
 
         // Decode FLAC Picture
 
-        if(auto picture = new FLAC::Picture(); picture->parse(picturedata)) {
-          d->pictureList.append(picture);
+        // Navis: freed if a limit in src/guard.cpp throws before the list has
+        // it; it shares the decoded buffer.
+        if(auto picture = std::make_unique<FLAC::Picture>();
+           picture->parse(picturedata)) {
+          d->pictureList.append(picture.get());
+          picture.release();
         }
         else {
-          delete picture;
           debug("Ogg::XiphComment::parse() - Failed to decode FLAC Picture block");
         }
       }
@@ -519,11 +523,12 @@ void Ogg::XiphComment::parse(const ByteVector &data)
 
         // Assume it's some type of image file
 
-        auto picture = new FLAC::Picture();
+        auto picture = std::make_unique<FLAC::Picture>();
         picture->setData(picturedata);
         picture->setMimeType("image/");
         picture->setType(FLAC::Picture::Other);
-        d->pictureList.append(picture);
+        d->pictureList.append(picture.get());  // Navis: as above.
+        picture.release();
       }
     }
     else {

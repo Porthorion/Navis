@@ -23,6 +23,7 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <memory>
 #include "chapterframe.h"
 
 #include <utility>
@@ -159,7 +160,10 @@ const FrameList &ChapterFrame::embeddedFrameList(const ByteVector &frameID) cons
 
 void ChapterFrame::addEmbeddedFrame(Frame *frame)
 {
+  // Navis: the list owns the frame once it is in; until then this does.
+  std::unique_ptr<Frame> owned(frame);
   d->embeddedFrameList.append(frame);
+  owned.release();
   d->embeddedFrameListMap[frame->frameID()].append(frame);
 }
 

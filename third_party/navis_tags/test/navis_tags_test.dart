@@ -758,6 +758,23 @@ void main() {
       }, testOn: '!windows');
     }
 
+    test('a 40 MB cover is returned, and the fingerprint with it', () {
+      final picture = frame('APIC', [
+        0, ...ascii.encode('image/jpeg'), 0, 3, 0, //
+        ...List.filled(40000000, 7),
+      ]);
+      final path = write('large-cover.mp3', [
+        ...ascii.encode('ID3'), 4, 0, 0, ...syncsafe(picture.length), //
+        ...picture, ...fixture('full.mp3'),
+      ]);
+      final tags = ok(
+        readTags(path, maxCoverBytes: 50 << 20, fingerprint: true),
+      );
+      expect(tags.cover!.bytes, hasLength(40000000));
+      expect(tags.fingerprint, isNotNull);
+      File(path).deleteSync();
+    });
+
     test('large healthy files stay within the limits', () {
       for (final (format, size) in [
         for (final format in ['flac', 'mp3', 'wv', 'wav', 'aiff', 'm4a'])

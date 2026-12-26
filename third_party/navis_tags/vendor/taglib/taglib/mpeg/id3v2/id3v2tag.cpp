@@ -23,6 +23,7 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <memory>
 #include "id3v2tag.h"
 
 #include <algorithm>
@@ -348,7 +349,10 @@ const FrameList &ID3v2::Tag::frameList(const ByteVector &frameID) const
 
 void ID3v2::Tag::addFrame(Frame *frame)
 {
+  // Navis: the list owns the frame once it is in; until then this does.
+  std::unique_ptr<Frame> owned(frame);
   d->frameList.append(frame);
+  owned.release();
   d->frameListMap[frame->frameID()].append(frame);
 }
 
@@ -886,6 +890,9 @@ void ID3v2::Tag::parse(const ByteVector &origData)
     if(!frame)
       return;
 
+    // Navis: freed if a limit in src/guard.cpp throws before the tag has it.
+    std::unique_ptr<Frame> owned(frame);
+
     if(frame->header()->version() == headerVersion) {
       frameDataPosition += frame->size() + frame->headerSize();
     } else {
@@ -897,11 +904,10 @@ void ID3v2::Tag::parse(const ByteVector &origData)
     }
 
     if(frame->size() > 0) {
-      addFrame(frame);
+      addFrame(owned.release());
     } else {
       // A frame with size 0 is invalid, drop it. "A frame must be at least 1
       // byte big" (id3v2.4.0-structure.txt - 4, id3v2.3.0.txt - 3.3).
-      delete frame;
     }
   }
 
