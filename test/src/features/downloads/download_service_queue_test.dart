@@ -3081,7 +3081,8 @@ void main() {
       probes = 0;
       probing = Completer<void>();
       final check = service.processQueuedDownloads();
-      await waitUntil(() => probes == 1);
+      // The queue may start a folder check of its own beside this one.
+      await waitUntil(() => probes >= 1);
       transfer.complete();
       await waitUntil(() => service.folderProblem != null);
       probing!.complete();
