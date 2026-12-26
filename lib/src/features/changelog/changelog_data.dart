@@ -208,6 +208,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Downloaded FLAC files keep all their tags, such as several artists or genres. Files downloaded earlier need to be downloaded again to get the lost tags back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
@@ -378,6 +382,10 @@ const List<ChangelogVersion> changelogs = [
         'On mobile data and other metered connections, your server playlists now update when you pull down on Playlists, tap Sync Library Now, or create, rename or delete a playlist.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'Signing in works when the server passes the password check but cannot list its extensions, and signing in again keeps the features Navis already knew it has.',
+        type: ChangelogEntryType.fix,
       ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],

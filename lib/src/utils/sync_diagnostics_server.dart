@@ -4207,7 +4207,7 @@ class SyncDiagnosticsServer {
             password: password,
             apiVersion: probe.apiVersion,
             useLegacyAuth: probe.useLegacyAuth,
-            capabilitiesJson: jsonEncode(probe.capabilities.toJson()),
+            capabilitiesJson: probe.capabilitiesJson,
           ),
         );
     await _respond(request, HttpStatus.ok, await _sessionStatusJson());

@@ -627,7 +627,10 @@ weak fingerprint; it tells software families apart, not a spoofer) are stored as
 `capabilities` JSON (no schema column) and refreshed on every successful probe
 of the primary address. Once per session the startup sync also re-reads the
 OpenSubsonic extensions and replaces only the stored `extensions` key (an
-empty or failed answer keeps what is stored). The other address gets credentials only when its
+empty or failed answer keeps what is stored). At sign-in the ping decides: only
+errors 40 and 41 or a lost connection fail the extensions call. A refused or
+unreadable answer is "unknown" and a kept account keeps its stored list; only a
+successful answer, empty or not, replaces it. The other address gets credentials only when its
 unauthenticated envelope equals that fingerprint on every field; a
 mismatch, or no stored fingerprint, makes it unreachable for the check (the
 safe direction: stay on or fall back to the primary). Settings shows the
