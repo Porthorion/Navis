@@ -42,6 +42,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       windows: ${{ steps.diff.outputs.windows }}
+      tags: ${{ steps.diff.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +72,10 @@ jobs:
             grep -E -q '^(windows/|third_party/|pubspec\.(yaml|lock)|tool/libmpv|\.github/workflows/)' <<<"$files" || windows=false
           fi
           [ "$EVENT" = push ] && windows=$code
+          # macOS runners are scarce: the tag reader's tests run there, and on
+          # Windows, only for pull requests that change it.
+          tags=false
+          [ "$EVENT" = pull_request ] && grep -q '^third_party/navis_tags/' <<<"$files" && tags=true
           # Push of a tree a passing same-repo PR run already tested: skip the heavy
           # jobs, except when the push changes the shared-cache keys or workflows.
           if [ "$EVENT" = push ] && [ "$code" = true ] && [ -n "$files" ] && ! grep -E -q '^(pubspec\.(lock|yaml)|\.github/workflows/)' <<<"$files"; then
@@ -90,6 +95,7 @@ jobs:
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
   tooling:
     needs: changes
@@ -301,6 +307,8 @@ jobs:
       # skipped everywhere but macOS.
       - run: flutter test test/src/features/settings/data/macos_update_test.dart
       - run: ./tool/libmpv_fetch_macos_test.sh
+      - if: needs.changes.outputs.tags == 'true'
+        run: cd third_party/navis_tags && dart pub get && dart test
       # --config-only writes macos/Flutter/ephemeral and runs pod install; the
       # test then builds the Runner as the XCTest host (ad-hoc signed).
       - run: flutter build macos --debug --config-only
@@ -326,6 +334,8 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build windows --debug
+      - if: needs.changes.outputs.tags == 'true'
+        run: cd third_party/navis_tags && dart pub get && dart test
 
   # One stable name to require in branch protection. Code changes need every
   # heavy job to succeed; docs-only (or already tested) changes need them all
