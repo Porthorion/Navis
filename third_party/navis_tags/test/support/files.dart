@@ -62,7 +62,7 @@ List<int> _seekHead(int entries) {
         [0x67, 0xc8],
         [
           ...element([0x45, 0xa3], _ascii('TITLE')),
-          ...element([0x44, 0x87], List.filled(65536, 65)),
+          ...element([0x44, 0x87], List.filled(200000, 65)),
         ],
       ),
     ),
@@ -169,10 +169,10 @@ void _oggComment(String path, int size) {
 /// [name] made at [path].
 final Map<String, void Function(String path)> hostile = {
   'seek.mka': (path) => File(path).writeAsBytesSync(_seekHead(16000)),
-  'chunks.dff': (path) => File(path).writeAsBytesSync(_dsdiff(100000)),
+  'chunks.dff': (path) => File(path).writeAsBytesSync(_dsdiff(200000)),
   'duplicates.mp3': _duplicates,
-  'wvpk.wv': (path) => File(path).writeAsBytesSync(_wavpack(4 << 20)),
-  'comment.ogg': (path) => _oggComment(path, 300 << 20),
+  'wvpk.wv': (path) => File(path).writeAsBytesSync(_wavpack(16 << 20)),
+  'comment.ogg': (path) => _oggComment(path, 600 << 20),
   'genre.mp3': (path) => File(
     path,
   ).writeAsBytesSync(_mp3(frame('TCON', [0, ..._ascii('${'(1)' * 400000}x')]))),

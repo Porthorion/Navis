@@ -361,11 +361,23 @@ void main() {
       },
     );
 
-    test('other spellings', () {
+    test('ALBUM ARTIST names album artists', () {
       expect(of({'ALBUM ARTIST': 'a'}).albumArtists, ['a']);
+    });
+
+    test('lyrics with a description', () {
       expect(of({'LYRICS:desc': 'a'}).lyrics, 'a');
+    });
+
+    test('unsynchronised lyrics', () {
       expect(of({'UNSYNCEDLYRICS': 'b'}).lyrics, 'b');
+    });
+
+    test('compilation written as true', () {
       expect(of({'COMPILATION': 'True'}).compilation, isTrue);
+    });
+
+    test('TOTALTRACKS', () {
       expect(of({'TOTALTRACKS': '7'}).trackTotal, 7);
     });
 
@@ -642,34 +654,44 @@ void main() {
   });
 
   group('hostile files', () {
-    // Each in its own process, so that one peak cannot hide another. The limits
-    // are far above what was measured and below the unfixed reader's cost.
-    for (final (name, error, peakMb) in [
-      ('seek.mka', 'tooLarge', 500),
-      ('chunks.dff', 'tooLarge', 500),
-      ('duplicates.mp3', 'tooLarge', 500),
-      ('wvpk.wv', 'tooLarge', 500),
-      ('comment.ogg', 'tooLarge', 700),
-      ('genre.mp3', null, 500),
-      ('split.mp3', null, 700),
-      ('chapters.mp3', null, 500),
+    // Each in its own process, so that one peak cannot hide another. Each
+    // limit is above what was measured and below what the reader cost without
+    // its fix (time, or memory for those that were fast but large).
+    for (final (name, error, seconds, peakMb) in [
+      ('seek.mka', 'tooLarge', 8, 500),
+      ('chunks.dff', 'tooLarge', 8, 500),
+      ('duplicates.mp3', 'tooLarge', 8, 500),
+      ('wvpk.wv', 'tooLarge', 3, 500),
+      ('comment.ogg', 'tooLarge', 8, 850),
+      ('genre.mp3', null, 8, 500),
+      ('split.mp3', null, 8, 700),
+      ('chapters.mp3', null, 8, 500),
     ]) {
       test(name, () async {
         final path = '${temp.path}/$name';
         hostile[name]!(path);
         final cost = await costOfReading(path);
         expect(cost.error, error);
-        expect(cost.ms, lessThan(8000));
+        expect(cost.ms, lessThan(seconds * 1000));
         if (Platform.isLinux) expect(cost.peakKb, lessThan(peakMb * 1024));
       }, testOn: '!windows');
     }
 
     test('large healthy files stay within the limits', () {
-      for (final format in ['flac', 'mp3', 'wv', 'wav', 'aiff', 'm4a', 'ogg']) {
+      for (final (format, size) in [
+        for (final format in ['flac', 'mp3', 'wv', 'wav', 'aiff', 'm4a'])
+          (format, 2000000000),
+        // The fingerprint of an Ogg file reads all of it: over the 256 MB of
+        // the tags, and at 2 GB a slow disk may not finish it in time.
+        ('ogg', 350000000),
+        ('ogg', 2000000000),
+      ]) {
         final path = '${temp.path}/healthy.$format';
-        healthy(path, 2000000000);
+        healthy(path, size);
         final tags = ok(readTags(path, fingerprint: true));
-        expect(tags.fingerprint, isNotNull, reason: format);
+        if (format != 'ogg' || size < 1000000000) {
+          expect(tags.fingerprint, isNotNull, reason: format);
+        }
         File(path).deleteSync();
       }
     }, testOn: '!windows');

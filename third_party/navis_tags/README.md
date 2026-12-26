@@ -37,7 +37,7 @@ framework has neither the worker nor the journal.
 The build hook compiles `vendor/` and `src/`; it downloads nothing. Only these
 folders and the licence files were copied, without TagLib's `mod/`, `s3m/`,
 `it/` and `xm/`. utfcpp is unmodified. TagLib has the limits marked `Navis:` in
-four files; `vendor/taglib-navis.patch` is the whole difference, and applying it
+three files; `vendor/taglib-navis.patch` is the whole difference, and applying it
 to the release below (`patch -p1`) gives the vendored tree.
 
 | Source | Archive | SHA-256 | Licence |
