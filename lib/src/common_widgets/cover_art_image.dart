@@ -11,7 +11,7 @@ import 'package:material_color_utilities/material_color_utilities.dart';
 
 import 'dart:io' as io show File;
 
-import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -223,8 +223,8 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
     }
 
     _startPermanentProbe(id);
-    final api = ref.watch(subsonicApiProvider);
-    if (api == null) {
+    final source = ref.watch(sourceForProvider)(id);
+    if (source == null) {
       _clearInterest();
       // A downloaded song's cover needs no server connection.
       final permanentFile = _permanentFile;
@@ -242,10 +242,13 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
           ),
         );
       }
-      return _withRemoteSourceIndicator(
-        context,
-        _withSemantics(_fallback(context)),
-      );
+      // With no server at all, nothing is looked up in the cache.
+      if (ref.watch(subsonicApiProvider) == null) {
+        return _withRemoteSourceIndicator(
+          context,
+          _withSemantics(_fallback(context)),
+        );
+      }
     }
 
     final cacheManager = ref.watch(coverArtCacheManagerProvider);
@@ -261,7 +264,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
       return _buildResolved(
         context: context,
         resolvedSize: preResolved,
-        api: api,
+        source: source,
         cacheManager: cacheManager,
         coordinator: coordinator,
       );
@@ -275,7 +278,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
         return _buildResolved(
           context: context,
           resolvedSize: resolvedSize,
-          api: api,
+          source: source,
           cacheManager: cacheManager,
           coordinator: coordinator,
         );
@@ -286,7 +289,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
   Widget _buildResolved({
     required BuildContext context,
     required int? resolvedSize,
-    required SubsonicApiClient api,
+    required Source? source,
     required CacheManager cacheManager,
     required CoverArtLoadCoordinator coordinator,
   }) {
@@ -298,6 +301,23 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
     );
     _scheduleLoadWindowCheck();
     _startCacheProbe(cacheManager, cacheKey);
+    if (source == null) {
+      // No server owns the cover: only what is cached shows, nothing loads.
+      final cached = _cachedFileInfo?.file;
+      return _withRemoteSourceIndicator(
+        context,
+        _withSemantics(
+          cached == null
+              ? _fallback(context)
+              : _buildFileImageChild(
+                  context,
+                  cached,
+                  resolvedSize,
+                  cacheManager,
+                ),
+        ),
+      );
+    }
     _syncInterest(
       coordinator,
       coverArtImageCacheKey(id, resolvedSize),
@@ -314,24 +334,24 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
     // and saves the network fetch. A refreshed revision still loads fresh and
     // falls back to the stored cover only when the network load fails.
     final permanentFile = _permanentFile;
-    final source = coverArtImageProviderFor(
+    final image = coverArtImageProviderFor(
       coverArtId: id,
       size: resolvedSize,
       revision: widget.revision,
-      api: api,
+      source: source,
       cacheManager: cacheManager,
       permanentFile: cachedFile == null && _renderedNetworkCacheKey != cacheKey
           ? permanentFile
           : null,
     );
-    if (source is FileImage) {
+    if (image is FileImage) {
       return _withVisibility(
         _withRemoteSourceIndicator(
           context,
           _withSemantics(
             _buildFileImageChild(
               context,
-              source.file,
+              image.file,
               resolvedSize,
               cacheManager,
               recoverCacheEntry: false,
@@ -341,7 +361,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
       );
     }
     final child = networkAllowed
-        ? _buildNetworkImageChild(context, resolvedSize, api, cacheManager)
+        ? _buildNetworkImageChild(context, resolvedSize, source, cacheManager)
         : cachedFile != null
         ? _buildFileImageChild(context, cachedFile, resolvedSize, cacheManager)
         : (widget.showLoadingPlaceholder
@@ -541,7 +561,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
   Widget _buildNetworkImageChild(
     BuildContext context,
     int? resolvedSize,
-    SubsonicApiClient api,
+    Source source,
     CacheManager cacheManager,
   ) {
     final cacheKey = coverArtImageCacheKey(
@@ -554,7 +574,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
         coverArtId: widget.coverArtId!,
         size: resolvedSize,
         revision: widget.revision,
-        api: api,
+        source: source,
         cacheManager: cacheManager,
       )!,
       resolvedSize,

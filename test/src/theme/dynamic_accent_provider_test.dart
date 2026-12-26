@@ -7,7 +7,7 @@ import 'package:file/file.dart' show File;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -67,7 +67,7 @@ class _ControlledAccentCache extends DynamicAccentColorCache {
   @override
   Future<int?> resolve({
     required String source,
-    required SubsonicApiClient? api,
+    required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
   }) => gate(source).future;
 }
@@ -108,7 +108,7 @@ class _RecordingAccentCache extends DynamicAccentColorCache {
   @override
   Future<int?> resolve({
     required String source,
-    required SubsonicApiClient? api,
+    required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
   }) {
     requested.add(source);
@@ -178,7 +178,7 @@ void main() {
     Future<int?> resolve(DynamicAccentColorCache cache, [String? s]) =>
         cache.resolve(
           source: s ?? source,
-          api: null,
+          sourceFor: (_) => null,
           cacheManager: _unusedCacheManager(),
         );
 

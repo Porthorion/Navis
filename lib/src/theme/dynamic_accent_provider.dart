@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
-import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/features/integrations/domain/integration_artwork.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
@@ -109,10 +109,10 @@ final dynamicAccentSeedColorProvider = FutureProvider<int?>((ref) async {
   }
 
   final cache = ref.watch(dynamicAccentColorCacheProvider);
-  final api = ref.watch(subsonicApiProvider);
+  final sourceFor = ref.watch(sourceForProvider);
   return await cache.resolve(
     source: source,
-    api: api,
+    sourceFor: sourceFor,
     cacheManager: ref.watch(coverArtCacheManagerProvider),
   );
 });
@@ -212,7 +212,7 @@ final dynamicAccentNextPrefetchProvider = Provider<void>((ref) {
     cache
         .resolve(
           source: source,
-          api: ref.watch(subsonicApiProvider),
+          sourceFor: ref.watch(sourceForProvider),
           cacheManager: ref.watch(coverArtCacheManagerProvider),
         )
         .then<void>((_) {}, onError: (Object _) {}),
@@ -242,7 +242,7 @@ final artworkSeedColorProvider = FutureProvider.autoDispose
       final source = DynamicAccentColorCache.artworkSource(request);
       return cache.resolve(
         source: source,
-        api: ref.watch(subsonicApiProvider),
+        sourceFor: ref.watch(sourceForProvider),
         cacheManager: ref.watch(coverArtCacheManagerProvider),
       );
     });
@@ -286,25 +286,25 @@ class DynamicAccentColorCache {
   /// cached, so a later call retries.
   Future<int?> resolve({
     required String source,
-    required SubsonicApiClient? api,
+    required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
   }) {
     final cached = _seedBySource[source];
     if (cached != null) {
       return Future<int?>.value(cached);
     }
-    return _pending[source] ??= _extractOnce(source, api, cacheManager);
+    return _pending[source] ??= _extractOnce(source, sourceFor, cacheManager);
   }
 
   Future<int?> _extractOnce(
     String source,
-    SubsonicApiClient? api,
+    SourceFor sourceFor,
     BaseCacheManager cacheManager,
   ) async {
     try {
       final seed = await extract(
         source: source,
-        api: api,
+        sourceFor: sourceFor,
         cacheManager: cacheManager,
       );
       if (seed != null) _seedBySource[source] = seed;
@@ -319,12 +319,12 @@ class DynamicAccentColorCache {
   @visibleForTesting
   Future<int?> extract({
     required String source,
-    required SubsonicApiClient? api,
+    required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
   }) async {
     final image = _toImageProvider(
       source: source,
-      api: api,
+      sourceFor: sourceFor,
       cacheManager: cacheManager,
     );
     if (image == null) {
@@ -353,7 +353,7 @@ class DynamicAccentColorCache {
 
   ImageProvider<Object>? _toImageProvider({
     required String source,
-    required SubsonicApiClient? api,
+    required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
   }) {
     if (source.startsWith('url:')) {
@@ -381,7 +381,7 @@ class DynamicAccentColorCache {
 
     if (source.startsWith('id:')) {
       final id = source.substring(3).trim();
-      if (id.isEmpty || api == null) {
+      if (id.isEmpty) {
         return null;
       }
       // `id:<cover>@<size>` is a cover read at the size a screen shows it.
@@ -389,9 +389,11 @@ class DynamicAccentColorCache {
       final size = at < 0 ? null : int.tryParse(id.substring(at + 1));
       final cover = size == null ? id : id.substring(0, at);
       final pixels = size ?? 128;
+      final owner = sourceFor(cover);
+      if (owner == null) return null;
       return boundedDecode(
         CachedNetworkImageProvider(
-          api.getCoverArtUrl(id: cover, size: pixels).toString(),
+          owner.api.getCoverArtUrl(id: owner.rawId, size: pixels).toString(),
           cacheManager: cacheManager,
           cacheKey: coverArtImageCacheKey(cover, pixels),
         ),
