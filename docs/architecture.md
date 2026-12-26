@@ -710,11 +710,7 @@ unreadable answer is "unknown" and a kept account keeps its stored list; only a
 successful answer, empty or not, replaces it. The other address gets credentials only when its
 unauthenticated envelope equals that fingerprint on every field; a
 mismatch, or no stored fingerprint, makes it unreachable for the check (the
-safe direction: stay on or fall back to the primary).
-The probe follows redirects of the primary address only (for example http to
-https), as the normal client does. A second address that redirects is
-unreachable: the redirect target was never compared with the fingerprint.
-Settings shows the
+safe direction: stay on or fall back to the primary). Settings shows the
 second address as "Could not confirm it is the same server" rather than "Not
 reachable" when it was not contacted or showed another identity. Known limits: a
 same-type, same-version server on a foreign network, and a deliberate
