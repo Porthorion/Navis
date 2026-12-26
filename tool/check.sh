@@ -100,6 +100,8 @@ run_step "format check" ./tool/dart_format.sh --check
 run_step "code generation" dart run build_runner build
 run_step "analyze" flutter analyze --no-fatal-infos
 run_step "dead code" dart run tool/dead_code_check.dart
+# A separate package: the root test run does not reach it.
+run_step "tag reader tests" bash -c 'cd third_party/navis_tags && dart test'
 # custom_lint is temporarily disabled pending analyzer/riverpod_lint compatibility
 # run_step "custom lint" dart run custom_lint
 

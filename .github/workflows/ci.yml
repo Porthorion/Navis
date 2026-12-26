@@ -145,6 +145,9 @@ jobs:
       - run: git diff --exit-code -- '*.g.dart' '*.freezed.dart'
       - run: flutter analyze --no-fatal-infos
       - run: dart run tool/dead_code_check.dart
+      # A separate package: the root test run does not reach it.
+      - name: Tag reader tests
+        run: cd third_party/navis_tags && dart test
       # The per-user Linux installer verifies signatures and writes into $HOME.
       - run: ./tool/linux_install_test.sh
       - run: shellcheck linux/install.sh
