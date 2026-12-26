@@ -365,6 +365,11 @@ const List<ChangelogVersion> changelogs = [
         'You can sign in to Airsonic and Airsonic-Advanced: they refused Navis as too new. Airsonic-Advanced may need an HTTPS address.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Pulling down on Playlists refreshes them even when you only have a few.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
