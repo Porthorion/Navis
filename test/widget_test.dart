@@ -676,6 +676,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          databaseDamageProvider.overrideWith(_NoDamage.new),
+          databaseNewerProvider.overrideWith(_NotNewer.new),
           appSettingsProvider.overrideWith((_) => settings.stream),
           onboardingVersionProvider.overrideWithValue(
             const AsyncData(currentOnboardingVersion),
