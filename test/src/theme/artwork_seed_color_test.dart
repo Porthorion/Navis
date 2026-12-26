@@ -1,4 +1,8 @@
+import 'dart:io' as io;
+import 'dart:ui' as ui;
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:file/file.dart' show File;
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -103,7 +107,60 @@ ProviderContainer _container(
   return container;
 }
 
+/// The app's own cache, with a downloaded cover and another server
+/// connected, or none when `connected` is false. Returns the seed read for `c1~key`.
+Future<int?> _unownedSeed({required bool connected}) async {
+  final directory = io.Directory.systemTemp.createTempSync('navis-seed-');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawColor(const Color(0xFFCC2222), BlendMode.src);
+  final image = await recorder.endRecording().toImage(4, 4);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  final file = io.File('${directory.path}/cover.png')
+    ..writeAsBytesSync(bytes!.buffer.asUint8List());
+  final container = ProviderContainer(
+    overrides: <Override>[
+      subsonicApiProvider.overrideWithValue(connected ? _api() : null),
+      permanentArtworkStoreProvider.overrideWithValue(_Downloaded(file)),
+    ],
+  );
+  addTearDown(container.dispose);
+  return await container
+      .read(dynamicAccentColorCacheProvider)
+      .resolve(
+        source: 'id:c1~key@208',
+        sourceFor: (_) => null,
+        cacheManager: _UnusedCache(),
+      );
+}
+
+/// A download whose index is not loaded yet, as after a cold start.
+class _Downloaded extends PermanentArtworkStore {
+  new(this.file)
+    : super(
+        readApplicationSupportDirectory: io.Directory.systemTemp.createTemp,
+      );
+
+  final io.File file;
+
+  @override
+  Future<io.File?> fileFor(String? coverArtId) async => file;
+}
+
+class _UnusedCache extends Fake implements CacheManager;
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('no owner: the colour is read from the downloaded cover', () async {
+    expect(await _unownedSeed(connected: true), isNotNull);
+  });
+
+  test('no server at all: nothing is read', () async {
+    expect(await _unownedSeed(connected: false), isNull);
+  });
+
   group('artworkSeedColorProvider', () {
     test('reads no colour from a server that does not own the cover', () async {
       final cache = _ImageCache();

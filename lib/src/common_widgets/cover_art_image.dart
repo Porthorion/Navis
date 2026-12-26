@@ -300,6 +300,14 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
       revision: widget.revision,
     );
     _scheduleLoadWindowCheck();
+    // The owner left after this tile loaded its cover: the probe ran before
+    // the cover was cached, so ask the cache once more.
+    if (source == null &&
+        _cachedFileInfo == null &&
+        _renderedNetworkCacheKey == cacheKey) {
+      _cacheProbeKey = null;
+      _renderedNetworkCacheKey = null;
+    }
     _startCacheProbe(cacheManager, cacheKey);
     if (source == null) {
       // No server owns the cover: only what is cached shows, nothing loads.

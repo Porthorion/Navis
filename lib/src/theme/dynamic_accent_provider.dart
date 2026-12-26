@@ -1,3 +1,4 @@
+import 'dart:io' show File;
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart'
@@ -83,8 +84,15 @@ final _dynamicAccentSourceProvider = Provider<String?>((ref) {
   return ref.watch(playingArtworkSourceProvider);
 });
 
-final dynamicAccentColorCacheProvider = Provider<DynamicAccentColorCache>((_) {
-  return DynamicAccentColorCache();
+final dynamicAccentColorCacheProvider = Provider<DynamicAccentColorCache>((
+  ref,
+) {
+  return DynamicAccentColorCache(
+    // With no server at all nothing is looked up.
+    downloaded: (coverArtId) async => ref.read(subsonicApiProvider) == null
+        ? null
+        : await ref.read(permanentArtworkStoreProvider).fileFor(coverArtId),
+  );
 });
 
 final _dynamicAccentCachedSeedProvider = Provider<int?>((ref) {
@@ -262,6 +270,11 @@ final effectiveColorSchemeSeedProvider = Provider<int?>((ref) {
 });
 
 class DynamicAccentColorCache {
+  new({this.downloaded});
+
+  /// The downloaded file of a cover no connected server owns.
+  final Future<File?> Function(String coverArtId)? downloaded;
+
   final Map<String, int> _seedBySource = <String, int>{};
 
   int? peek(String source) => _seedBySource[source];
@@ -322,17 +335,21 @@ class DynamicAccentColorCache {
     required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
   }) async {
-    final image = _toImageProvider(
+    final found = _toImageProvider(
       source: source,
       sourceFor: sourceFor,
       cacheManager: cacheManager,
     );
-    if (image == null) {
+    if (found == null) {
       return null;
     }
 
     try {
-      return await extractSeed(image);
+      // Only a downloaded file is awaited: an owned cover is read at once.
+      final image = found is Future<ImageProvider<Object>?>
+          ? await found
+          : found;
+      return image == null ? null : await extractSeed(image);
     } on Object {
       return null;
     }
@@ -351,7 +368,7 @@ class DynamicAccentColorCache {
     return scheme?.primary.toARGB32();
   }
 
-  ImageProvider<Object>? _toImageProvider({
+  FutureOr<ImageProvider<Object>?> _toImageProvider({
     required String source,
     required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
@@ -390,7 +407,19 @@ class DynamicAccentColorCache {
       final cover = size == null ? id : id.substring(0, at);
       final pixels = size ?? 128;
       final owner = sourceFor(cover);
-      if (owner == null) return null;
+      if (owner == null) {
+        return downloaded
+            ?.call(cover)
+            .then(
+              (file) => file == null
+                  ? null
+                  : boundedDecode(
+                      FileImage(file),
+                      width: kPaletteDecodeEdge,
+                      height: kPaletteDecodeEdge,
+                    ),
+            );
+      }
       return boundedDecode(
         CachedNetworkImageProvider(
           owner.api.getCoverArtUrl(id: owner.rawId, size: pixels).toString(),

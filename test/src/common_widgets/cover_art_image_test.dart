@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -107,6 +108,7 @@ class _RecordingCacheManager extends Fake implements CacheManager {
   new([this.cached = const <String, File>{}]);
 
   final Map<String, File> cached;
+  final List<String> lookups = <String>[];
   final List<({String url, String? key})> requests =
       <({String url, String? key})>[];
 
@@ -115,6 +117,7 @@ class _RecordingCacheManager extends Fake implements CacheManager {
     String key, {
     bool ignoreMemCache = false,
   }) async {
+    lookups.add(key);
     final file = cached[key];
     return file == null
         ? null
@@ -135,6 +138,32 @@ class _RecordingCacheManager extends Fake implements CacheManager {
   }) {
     requests.add((url: url, key: key));
     return StreamController<FileResponse>().stream;
+  }
+}
+
+/// Downloads [file] on request, and has it cached from then on.
+class _ServingCacheManager extends _RecordingCacheManager {
+  new(this.file) : super(<String, File>{});
+
+  final File file;
+
+  @override
+  Stream<FileResponse> getFileStream(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+    bool withProgress = false,
+  }) {
+    requests.add((url: url, key: key));
+    cached[key!] = file;
+    return Stream<FileResponse>.value(
+      FileInfo(
+        const LocalFileSystem().file(file.path),
+        FileSource.Online,
+        DateTime.now().add(const Duration(days: 1)),
+        url,
+      ),
+    );
   }
 }
 
@@ -254,6 +283,97 @@ void main() {
       final request = manager.requests.single;
       expect(Uri.parse(request.url).queryParameters['id'], '12');
       expect(request.key, coverArtImageCacheKey('12~key', 80));
+    });
+
+    testWidgets('a cover loaded from its owner stays when the owner leaves', (
+      tester,
+    ) async {
+      final file = File('${cacheDirectory.path}/owner-leaves.png')
+        ..writeAsBytesSync(_onePixelPng);
+      final manager = _ServingCacheManager(file);
+      // An earlier test leaves this address pending in the image cache.
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      Future<void> settle() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+
+      await _pumpOwnedCover(tester, manager: manager, idKey: 'key');
+      await settle();
+      expect(manager.requests, hasLength(1));
+      expect(manager.lookups, hasLength(1));
+
+      // Same tile, another server connected.
+      await _pumpOwnedCover(tester, manager: manager);
+      await settle();
+      expect(find.byType(Image), findsOneWidget);
+      expect(_shownFilePath(tester), file.path);
+      expect(manager.lookups, hasLength(2));
+
+      await _pumpOwnedCover(tester, manager: manager);
+      await settle();
+      expect(_shownFilePath(tester), file.path);
+      expect(manager.lookups, hasLength(2));
+      expect(manager.requests, hasLength(1));
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+
+    testWidgets('no owner: the tint is read from the downloaded cover', (
+      tester,
+    ) async {
+      addTearDown(debugClearNowPlayingTint);
+      final file = (await tester.runAsync(
+        () => _redPng('${cacheDirectory.path}/tint.png'),
+      ))!;
+      const id = 'tint~key';
+      final manager = _RecordingCacheManager();
+      var done = false;
+      await tester.pumpWidget(
+        _buildWidget(
+          overrides: <Object>[
+            subsonicApiProvider.overrideWithValue(_FakeSubsonicApiClient()),
+            sourceForProvider.overrideWithValue((_) => null),
+            coverArtCacheManagerProvider.overrideWithValue(manager),
+            permanentArtworkStoreProvider.overrideWithValue(
+              _StoredArtwork({id: file}),
+            ),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () => unawaited(
+                prewarmNowPlayingVisuals(
+                  context: context,
+                  ref: ref,
+                  brightness: Brightness.light,
+                  coverArtId: id,
+                ).whenComplete(() => done = true),
+              ),
+              child: const Text('Warm'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Warm'));
+      for (var i = 0; i < 50 && !done; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(done, isTrue);
+      expect(
+        nowPlayingCachedTintColor(brightness: Brightness.light, coverArtId: id),
+        isNotNull,
+      );
+      expect(manager.requests, isEmpty);
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
     });
 
     testWidgets('renders fallback icon when coverArtId is empty', (
@@ -989,4 +1109,13 @@ class _StoredArtwork extends PermanentArtworkStore {
 
   @override
   Future<File?> fileFor(String? coverArtId) async => _files[coverArtId];
+}
+
+Future<File> _redPng(String path) async {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawColor(const Color(0xFFCC2222), BlendMode.src);
+  final image = await recorder.endRecording().toImage(4, 4);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return File(path)..writeAsBytesSync(bytes!.buffer.asUint8List());
 }
