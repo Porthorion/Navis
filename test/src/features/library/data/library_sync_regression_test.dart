@@ -3315,6 +3315,38 @@ void main() {
       await expectAskedAndKept(await repair());
     });
 
+    test('after a library reset, page 1 refused twice loses nothing', () async {
+      await syncedLibrary();
+      await db.libraryDao.clearLibraryData();
+      api.onFirstPage = () => throw notFound;
+
+      expect((await repair()).errorMessage, isNull);
+      final song = await db.libraryDao.getSongById('so20');
+      expect(song?.catalogAvailability, 'pendingRebuild');
+
+      // The liked album is listed as unavailable until the next good run.
+      api.onFirstPage = null;
+      await expectRecovery();
+      expect(await db.select(db.libraryRecoveryReviewTable).get(), isEmpty);
+    });
+
+    test('after a library reset, everything refused loses nothing', () async {
+      await syncedLibrary();
+      await db.libraryDao.clearLibraryData();
+      api.getArtistsError = notFound;
+      api.throwOnIndexes = notFound;
+      api.fastPathErrors[0] = notFound;
+
+      expect((await repair()).status, LibrarySyncStatus.failed);
+      final song = await db.libraryDao.getSongById('so20');
+      expect(song?.catalogAvailability, 'pendingRebuild');
+
+      api.getArtistsError = null;
+      api.throwOnIndexes = null;
+      api.fastPathErrors.clear();
+      await expectRecovery();
+    });
+
     test('an empty server without artist lists syncs', () async {
       await session();
       api.getArtistsError = notFound;

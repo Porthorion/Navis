@@ -3466,7 +3466,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final existingAlbums = await _database.libraryDao.getAllAlbums();
     if (listedArtists == null &&
         nextAlbumIds.isEmpty &&
-        existingAlbums.isNotEmpty) {
+        await _database.libraryDao.hasLiveCatalogRows()) {
       throw StateError('Both artist lists were refused and no album listed.');
     }
     final staleArtistIds = existingArtists
@@ -3624,14 +3624,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // The hold only stays when this run's removal set still needs it.
     final holdStillNeeded =
         held &&
-        (fromArtistPages ||
-            _deletionNeedsConfirmation(
-              staleArtistCount: staleArtistIds.length,
-              staleAlbumCount: staleAlbumIds.length,
-              staleSongCount: staleSongIds.length,
-              artistCount: existingArtists.length,
-              albumCount: existingAlbums.length,
-            ));
+        _deletionNeedsConfirmation(
+          staleArtistCount: staleArtistIds.length,
+          staleAlbumCount: staleAlbumIds.length,
+          staleSongCount: staleSongIds.length,
+          artistCount: existingArtists.length,
+          albumCount: existingAlbums.length,
+        );
     final promoted = await _promoteFullSyncCandidate(
       serverId: serverId,
       generation: catalogGeneration,
@@ -3639,6 +3638,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       scanTokenAtCollection: scanTokenAtCollection,
       startedHeld: holdStillNeeded,
       droppedHold: held && !holdStillNeeded,
+      keepPendingRebuild: fromArtistPages,
       // With the current scan unknown, a resumed candidate still reconciles
       // only the scan its pages were collected under.
       reconcileToken:
@@ -4111,6 +4111,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required _ScanObservation scanTokenAtCollection,
     required bool startedHeld,
     required bool droppedHold,
+    required bool keepPendingRebuild,
     required DateTime? collectionStartedAt,
     required String? reconcileToken,
     required bool explicitRepair,
@@ -4633,7 +4634,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       )) {
         final unlisted = [
           for (final song in staleSongs)
-            if (!metrics.listedSongIds.contains(song.id)) song,
+            // Artist pages do not show that a song waiting since a library
+            // reset is gone: it goes on waiting (#1628).
+            if (!metrics.listedSongIds.contains(song.id) &&
+                !(keepPendingRebuild &&
+                    song.catalogAvailability ==
+                        CatalogAvailability.pendingRebuild.name))
+              song,
         ];
         final removal = await _database.libraryDao.retainOrRemoveServerSongs(
           unlisted,
