@@ -5230,7 +5230,9 @@ CREATE TABLE scrobble_queue (
       final db = createTestDatabase(file: await fixture131(dropColumns: false));
       addTearDown(db.close);
       await db.appSettingsDao.updateShowRemoteSearchResults(enabled: false);
-      await db.serverDao.markRemoteCatalogueSeen();
+      await db.serverDao.markRemoteCatalogueSeen(
+        (await db.serverDao.getRetainedServer())!.id,
+      );
       await db.from131To132(Migrator(db));
       expect(
         (await db.appSettingsDao.getSettings())!.showRemoteSearchResults,

@@ -515,6 +515,31 @@ void main() {
       return serverId;
     }
 
+    test(
+      'a run whose server was replaced writes nothing to the new row',
+      () async {
+        listAlbums(10);
+        await saveSession();
+        var replaced = false;
+        api.onGetScanStatus = () async {
+          if (!replaced) {
+            replaced = true;
+            await database.serverDao.clearServer();
+            await saveSession(capabilitiesJson: '{}');
+          }
+          return idle(8);
+        };
+
+        await runPlan();
+
+        expect(replaced, isTrue);
+        final row = (await database.serverDao.getRetainedServer())!;
+        expect(row.capabilities, '{}');
+        expect(row.lastSynced, isNull);
+        expect(row.lastFullSynced, isNull);
+      },
+    );
+
     Future<void> seedNavis(String key, String value) async {
       final config = (await serverConfigRepository.getActiveServer())!;
       final capabilities =
@@ -525,6 +550,7 @@ void main() {
         key: value,
       };
       await serverConfigRepository.updateCapabilitiesJson(
+        (await serverConfigRepository.getRetainedServer())!.id!,
         jsonEncode(<String, Object?>{...capabilities, 'navis': navis}),
       );
     }

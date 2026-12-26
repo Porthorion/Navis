@@ -3449,9 +3449,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   Future<void> clearLibraryData() async {
     await transaction(() async {
-      final server = await (select(
-        attachedDatabase.serverConfigTable,
-      )..limit(1)).getSingleOrNull();
+      final server = await attachedDatabase.serverDao.getRetainedServer();
       // The last point that tells a live song from a held one: a closed entry
       // of a live one would hide its next loss.
       if (server != null) {
@@ -3773,9 +3771,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     if (id.isEmpty) {
       return;
     }
-    final server = await (select(
-      attachedDatabase.serverConfigTable,
-    )..limit(1)).getSingleOrNull();
+    final server = await attachedDatabase.serverDao.getRetainedServer();
     // The saved queue too: a removed row would shift the current one.
     await customUpdate(
       'DELETE FROM songs WHERE id = ? AND server_deleted_at IS NOT NULL '

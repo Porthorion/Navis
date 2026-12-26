@@ -489,6 +489,7 @@ void main() {
           );
           await repository.saveServerFingerprint(fingerprint);
           await repository.updateCapabilitiesJson(
+            (await repository.getRetainedServer())!.id!,
             jsonEncode({
               ...jsonDecode(
                 (await database.serverDao.getActiveServer())!.capabilities!,
@@ -927,7 +928,9 @@ void main() {
             apiVersion: '1.16.1',
           ),
         );
-        await database.serverDao.markSignedOut();
+        await database.serverDao.markSignedOut(
+          (await database.serverDao.getRetainedServer())!.id,
+        );
         // save() stores the password before it marks the row authenticated.
         credentials.password = 'new-secret';
 
@@ -951,7 +954,9 @@ void main() {
             apiVersion: '1.16.1',
           ),
         );
-        await database.serverDao.markSignedOut();
+        await database.serverDao.markSignedOut(
+          (await database.serverDao.getRetainedServer())!.id,
+        );
         final racing = _ReadDuringSaveCredentialStore();
         repository = ServerConfigRepository(database, credentials: racing);
         racing.onSaved = repository.getActiveServer;
@@ -1034,6 +1039,63 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('saveServer refuses a second profile and keeps the first', () async {
+      ServerConfigTableCompanion profile(String username) =>
+          ServerConfigTableCompanion.insert(
+            url: 'https://example.com',
+            username: username,
+            apiVersion: '1.16.1',
+          );
+      await database.serverDao.saveServer(profile('alice'));
+      final server = (await database.serverDao.getRetainedServer())!;
+      await database
+          .into(database.librarySyncStateTable)
+          .insert(
+            LibrarySyncStateTableCompanion.insert(serverId: Value(server.id)),
+          );
+      final state = await database
+          .select(database.librarySyncStateTable)
+          .getSingle();
+
+      await expectLater(
+        database.serverDao.saveServer(profile('bob')),
+        throwsStateError,
+      );
+
+      expect(await database.serverDao.getRetainedServer(), server);
+      expect(
+        await database.select(database.librarySyncStateTable).getSingle(),
+        state,
+      );
+    });
+
+    test('clear() that cannot delete the row signs it out', () async {
+      await repository.save(
+        const ServerConfigModel(
+          url: 'https://user:pass@example.com',
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+      );
+      await database.customStatement(
+        'CREATE TRIGGER keep_server BEFORE DELETE ON server_config '
+        "BEGIN SELECT RAISE(ABORT, 'keep_server'); END",
+      );
+
+      await expectLater(
+        repository.clear(),
+        throwsA(predicate((error) => '$error'.contains('keep_server'))),
+      );
+
+      expect(credentials.password, isNull);
+      expect(credentials.userInfo, isNull);
+      expect(
+        (await database.serverDao.getRetainedServer())!.isAuthenticated,
+        isFalse,
+      );
+    });
+
     test('updateLastSynced updates sync timestamp only', () async {
       await repository.save(
         const ServerConfigModel(
@@ -1047,7 +1109,10 @@ void main() {
       final before = await repository.getActiveServer();
       final syncedAt = DateTime.now();
 
-      await repository.updateLastSynced(syncedAt);
+      await repository.updateLastSynced(
+        (await repository.getRetainedServer())!.id!,
+        syncedAt,
+      );
       final after = await repository.getActiveServer();
 
       expect(after, isNotNull);
@@ -1073,6 +1138,7 @@ void main() {
       final fullSyncedAt = syncedAt.subtract(const Duration(minutes: 1));
 
       await repository.updateSyncTimestamps(
+        (await repository.getRetainedServer())!.id!,
         lastSynced: syncedAt,
         lastFullSyncedAt: fullSyncedAt,
       );
@@ -1242,8 +1308,14 @@ void main() {
         addTearDown(subscription.cancel);
         await pumpEventQueue();
 
-        await repository.updateCapabilitiesJson('{"navis":{"lastChecked":1}}');
-        await repository.updateSyncTimestamps(lastSynced: DateTime.now());
+        await repository.updateCapabilitiesJson(
+          (await repository.getRetainedServer())!.id!,
+          '{"navis":{"lastChecked":1}}',
+        );
+        await repository.updateSyncTimestamps(
+          (await repository.getRetainedServer())!.id!,
+          lastSynced: DateTime.now(),
+        );
         await pumpEventQueue();
 
         expect(emitted, isNotEmpty);

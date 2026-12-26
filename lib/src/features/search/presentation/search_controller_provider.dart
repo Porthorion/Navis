@@ -281,6 +281,15 @@ Future<SearchResultsState?> _runSecondPass(
     if (forceRemoteFailure) {
       throw StateError('Remote search failure injected by diagnostics.');
     }
+    // Read before the request: an answer belongs to the server it was asked of.
+    final serverDao = ref.read(navisDatabaseProvider).serverDao;
+    final asked = serverDao.getActiveServer().then((row) => row?.id).onError((
+      error,
+      _,
+    ) {
+      AppLogger.debug('Search: server read failed: $error');
+      return null;
+    });
     final raw = await api.search3(
       query: query,
       artistCount: filter == null || filter == SearchResultType.artists
@@ -298,10 +307,10 @@ Future<SearchResultsState?> _runSecondPass(
     // The DAO only updates an unset flag, so repeats write nothing.
     if (_hasRemote(raw)) {
       unawaited(
-        ref
-            .read(navisDatabaseProvider)
-            .serverDao
-            .markRemoteCatalogueSeen()
+        asked
+            .then((id) async {
+              if (id != null) await serverDao.markRemoteCatalogueSeen(id);
+            })
             .catchError(
               (Object error) =>
                   AppLogger.debug('Search: seen flag write failed: $error'),

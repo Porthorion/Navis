@@ -1321,6 +1321,7 @@ void main() {
       'a snapshot that waited for a readable status retries daily',
       () async {
         await repository.updateCapabilitiesJson(
+          (await repository.getRetainedServer())!.id!,
           '{"navis":{"libraryScanNotIdleStreak":"4"}}',
         );
         final deferring = executorReturning(

@@ -10933,6 +10933,7 @@ void main() {
             (capabilities['navis'] as Map<String, dynamic>)['duringBulk'] =
                 'retained';
             await serverConfigRepository.updateCapabilitiesJson(
+              (await serverConfigRepository.getRetainedServer())!.id!,
               jsonEncode(capabilities),
             );
             if (fails) {

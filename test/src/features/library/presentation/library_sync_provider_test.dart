@@ -283,6 +283,8 @@ Future<ServerConfigModel> _saveServer(
   NavisDatabase database,
   String username,
 ) async {
+  // Sign-out deletes the old row before another user signs in.
+  await database.serverDao.clearServer();
   await database.serverDao.saveServer(
     ServerConfigTableCompanion.insert(
       url: 'https://example.com',
@@ -3139,6 +3141,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       container.read(_serverConfigSource.notifier).set(const AsyncData(null));
       await container.pump();
+      await database.serverDao.clearServer();
       await database.serverDao.saveServer(
         ServerConfigTableCompanion.insert(
           url: 'https://other.example.com',

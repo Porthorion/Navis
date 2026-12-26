@@ -1,0 +1,95 @@
+import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/navis_database.dart';
+
+import '../../../helpers/test_database.dart';
+
+ServerConfigTableCompanion _profile(String username) =>
+    ServerConfigTableCompanion.insert(
+      url: 'https://example.com',
+      username: username,
+      apiVersion: '1.16.1',
+    );
+
+void main() {
+  late NavisDatabase database;
+
+  setUp(() => database = createTestDatabase());
+  tearDown(() => database.close());
+
+  Future<List<ServerConfigTableData>> rows() => (database.select(
+    database.serverConfigTable,
+  )..orderBy([(table) => OrderingTerm(expression: table.id)])).get();
+
+  // saveServer refuses a second row, so the test puts it there itself.
+  Future<(int, int)> twoRows() async {
+    final first = await database
+        .into(database.serverConfigTable)
+        .insert(_profile('alice'));
+    final second = await database
+        .into(database.serverConfigTable)
+        .insert(_profile('bob'));
+    return (first, second);
+  }
+
+  final syncedAt = DateTime(2026, 1, 2, 3, 4, 5);
+
+  Map<String, Future<void> Function(int id)> writes() => {
+    'last sync': (id) => database.serverDao.updateLastSynced(id, syncedAt),
+    'sync times': (id) => database.serverDao.updateSyncTimestamps(
+      id,
+      lastSynced: syncedAt,
+      lastFullSynced: syncedAt,
+    ),
+    'capabilities': (id) => database.serverDao.updateCapabilities(id, '{}'),
+    'signed out': (id) => database.serverDao.markSignedOut(id),
+    'remote catalogue seen': (id) =>
+        database.serverDao.markRemoteCatalogueSeen(id),
+  };
+
+  for (final name in const [
+    'last sync',
+    'sync times',
+    'capabilities',
+    'signed out',
+    'remote catalogue seen',
+  ]) {
+    test('$name changes only the row whose id it got', () async {
+      final (first, second) = await twoRows();
+      final before = await rows();
+
+      await writes()[name]!(second);
+
+      final after = await rows();
+      expect(after.first, before.first);
+      expect(after.last, isNot(before.last));
+      expect(after.first.id, first);
+    });
+  }
+
+  test('reads take the first row', () async {
+    final (first, _) = await twoRows();
+
+    expect((await database.serverDao.getActiveServer())!.id, first);
+    expect((await database.serverDao.getRetainedServer())!.id, first);
+    expect((await database.serverDao.watchActiveServer().first)!.id, first);
+  });
+
+  test(
+    'a sync ending after its server row was replaced writes nothing',
+    () async {
+      await database.serverDao.saveServer(_profile('alice'));
+      final old = (await database.serverDao.getActiveServer())!.id;
+      await database.serverDao.clearServer();
+      await database.serverDao.saveServer(_profile('bob'));
+      final replacement = await rows();
+
+      await database.serverDao.updateLastSynced(old, syncedAt);
+      await database.serverDao.updateSyncTimestamps(old, lastSynced: syncedAt);
+      await database.serverDao.updateCapabilities(old, '{}');
+
+      expect(await rows(), replacement);
+      expect(replacement.single.lastSynced, isNull);
+    },
+  );
+}

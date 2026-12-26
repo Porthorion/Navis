@@ -1278,6 +1278,7 @@ void main() {
         IntegrationPolicy policy = const IntegrationPolicy.denyAll(),
         _FakeDeezerCatalog? catalog,
         Future<void> Function(NavisDatabase database)? seed,
+        Future<void> Function(NavisDatabase database)? duringSearch,
       }) async {
         final database = createTestDatabase();
         await database.serverDao.saveServer(
@@ -1297,6 +1298,7 @@ void main() {
           policy: policy,
           api: _FakeSearchApiClient((call) async {
             calls.add(call);
+            await duringSearch?.call(database);
             return server;
           }),
           overrides: <Override>[
@@ -1490,6 +1492,30 @@ void main() {
           final run = await start(show: false);
           final row = await run.database.serverDao.getActiveServer();
           expect(row!.remoteCatalogueSeen, isTrue);
+        },
+      );
+
+      test(
+        'an answer for a replaced server leaves the new row alone',
+        () async {
+          if (!sqliteAvailable) return;
+          final run = await start(
+            show: false,
+            duringSearch: (database) async {
+              await database.serverDao.clearServer();
+              await database.serverDao.saveServer(
+                ServerConfigTableCompanion.insert(
+                  url: 'https://example.com',
+                  username: 'bob',
+                  apiVersion: '1.16.1',
+                ),
+              );
+            },
+          );
+          await pumpEventQueue();
+          final row = await run.database.serverDao.getActiveServer();
+          expect(row!.username, 'bob');
+          expect(row.remoteCatalogueSeen, isFalse);
         },
       );
 

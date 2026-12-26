@@ -312,6 +312,7 @@ void main() {
         ('0', 2),
       ]) {
         await repository.updateCapabilitiesJson(
+          (await repository.getRetainedServer())!.id!,
           jsonEncode({
             'navis': {
               'libraryIndexesCursor': DateTime.utc(
@@ -343,6 +344,7 @@ void main() {
     'discovery debt does not expand restricted metered automatic work',
     () async {
       await repository.updateCapabilitiesJson(
+        (await repository.getRetainedServer())!.id!,
         jsonEncode({
           'navis': {'libraryDiscoveryDebtStreak': '2'},
         }),
@@ -490,7 +492,10 @@ void main() {
     test(
       'planning reads capabilities instead of mirrored $mirrored: $capabilities',
       () async {
-        await repository.updateCapabilitiesJson(capabilities);
+        await repository.updateCapabilitiesJson(
+          (await repository.getRetainedServer())!.id!,
+          capabilities,
+        );
         await database.librarySyncDao.writeState(
           LibrarySyncStateTableCompanion(
             serverId: const Value(1),
@@ -521,6 +526,7 @@ void main() {
     'backend changes clear sync capabilities and preserve provider metadata',
     () async {
       await repository.updateCapabilitiesJson(
+        (await repository.getRetainedServer())!.id!,
         jsonEncode({
           'provider': {'supportsScanStatus': true},
           'navis': {

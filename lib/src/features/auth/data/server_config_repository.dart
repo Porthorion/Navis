@@ -233,6 +233,13 @@ class ServerConfigRepository {
     } on Object catch (error, stackTrace) {
       serverError = error;
       serverStackTrace = stackTrace;
+      // A wipe that could not delete the row must not leave it signed in.
+      try {
+        final retained = await _serverDao.getRetainedServer();
+        if (retained != null) await _serverDao.markSignedOut(retained.id);
+      } on Object {
+        // The delete error stays the one reported.
+      }
     }
 
     if (serverError != null && serverStackTrace != null) {
@@ -243,22 +250,24 @@ class ServerConfigRepository {
     }
   }
 
-  Future<void> updateLastSynced(DateTime value) {
-    return _serverDao.updateLastSynced(value);
+  Future<void> updateLastSynced(int serverId, DateTime value) {
+    return _serverDao.updateLastSynced(serverId, value);
   }
 
-  Future<void> updateSyncTimestamps({
+  Future<void> updateSyncTimestamps(
+    int serverId, {
     required DateTime lastSynced,
     DateTime? lastFullSyncedAt,
   }) {
     return _serverDao.updateSyncTimestamps(
+      serverId,
       lastSynced: lastSynced,
       lastFullSynced: lastFullSyncedAt,
     );
   }
 
-  Future<void> updateCapabilitiesJson(String? value) {
-    return _serverDao.updateCapabilities(value);
+  Future<void> updateCapabilitiesJson(int serverId, String? value) {
+    return _serverDao.updateCapabilities(serverId, value);
   }
 
   /// Records what the primary address identified itself as, inside the
@@ -315,7 +324,7 @@ class ServerConfigRepository {
     final migratedRow = await _migrateUrl(row);
     final password = await _credentials.readPassword();
     if (password == null || password.isEmpty) {
-      await _serverDao.markSignedOut();
+      await _serverDao.markSignedOut(row.id);
       return null;
     }
 
