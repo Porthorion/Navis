@@ -1665,12 +1665,13 @@ check.sh retains every step log under its own unique `build/check/run-*` directo
 prints that pointer, and fails on either command or tee failure, preferring the
 original command exit when both fail. It removes no captured logs.
 
-The gate holds `/tmp/navis-heavy.lock` and `~/.cache/navis-harness/lock`
-(plus `NAVIS_HARNESS_CACHE/lock` when configured elsewhere) for the entire invocation; direct
-A/B callers take the same pair (direct `ab` passes the descriptors to its build, engine,
-bootstrap, KWin and emulator children, as the gate does). check.sh always locks its own worktree
-(`build/check/worktree.lock`) and takes that pair too unless it runs under `heavy` (`HEAVY_JOB`
-set), which already budgets memory machine-wide. Busy jobs fail fast with the lock
+The gate holds `/tmp/navis-heavy.lock`, `~/.cache/navis-harness/lock`
+(plus `NAVIS_HARNESS_CACHE/lock` when configured elsewhere) and its worktree's
+`build/check/worktree.lock` for the entire invocation; direct A/B callers take the same locks
+(direct `ab` passes the descriptors to its build, engine, bootstrap, KWin and emulator children,
+as the gate does). check.sh always takes its worktree's lock, so it never runs beside a harness
+there, and takes the other locks too unless it runs under `heavy` (`HEAVY_JOB` set), which already
+budgets memory machine-wide. Busy jobs fail fast with the lock
 owner PID and evidence pointer when written by these tools. The recorded PID may be
 dead while a child (KWin, emulator, cleanup owner) still holds the lock, so every
 busy message points at `lslocks | grep <lock path>` to find the real holder. Never poll or launch replacements while an owner is active.

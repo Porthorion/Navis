@@ -9836,11 +9836,11 @@ void main() {
     // Unmatched downloads registered by a database repair (#964): a server
     // song row in the retained shape plus a permanent cache row.
     Future<File> registerUnmatched(String id) async {
-      final file = File('${Directory.systemTemp.path}/navis-unmatched-$id.mp3')
+      // Its own directory: two checks on one machine must not share the file.
+      final folder = Directory.systemTemp.createTempSync('navis-unmatched-');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/$id.mp3')
         ..writeAsBytesSync(<int>[1, 2, 3]);
-      addTearDown(() {
-        if (file.existsSync()) file.deleteSync();
-      });
       await database.libraryDao.registerUnmatchedDownload(
         identityHint: id,
         fallbackId: 'local-file-$id',

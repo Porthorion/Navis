@@ -10,7 +10,7 @@ from contextlib import contextmanager
 
 HEAVY_LOCK = Path('/tmp/navis-heavy.lock')
 LEGACY_LOCK = Path.home() / '.cache/navis-harness/lock'
-# One check per worktree; build/ is ignored by git.
+# A check and a harness run both build here, so one of them at a time; build/ is ignored by git.
 WORKTREE_LOCK = Path(__file__).resolve().parent.parent / 'build/check/worktree.lock'
 
 
@@ -21,7 +21,7 @@ def machine_locks(cache=None):
 
 @contextmanager
 def heavy_lock(owner, cache=None, require_inherited=False, paths=None):
-    paths = list(dict.fromkeys(machine_locks(cache) if paths is None else paths))
+    paths = list(dict.fromkeys([WORKTREE_LOCK, *machine_locks(cache)] if paths is None else paths))
     held = []
     try:
         for path in paths:
@@ -60,7 +60,7 @@ def heavy_lock(owner, cache=None, require_inherited=False, paths=None):
                 probe.seek(0)
                 detail = probe.read().strip() or 'external flock owner'
                 probe.close()
-                busy = 'a check is already running in this worktree' if path == WORKTREE_LOCK else 'heavy job busy'
+                busy = 'a check or harness run already holds this worktree' if path == WORKTREE_LOCK else 'heavy job busy'
                 raise RuntimeError(f'{busy}: {path}: {detail}; the recorded pid may be gone while a child (KWin, emulator, '
                                    f'cleanup owner) still holds the lock: find the holder with `lslocks | grep {path}`; '
                                    'cancel owner and confirm terminal state before retry')
