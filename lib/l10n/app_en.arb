@@ -3364,6 +3364,10 @@
   "downloadsFolderHoldUnset": "Downloads are queued. Choose a custom folder or use app storage to continue.",
   "downloadsFolderHoldMissing": "Downloads are queued because the custom folder is missing. Reconnect the storage, choose a folder or use app storage.",
   "downloadsFolderHoldInaccessible": "Downloads are queued because Navis cannot write to the download folder. Allow access again and tap Try Again in Downloads, or choose the folder again, another one or app storage.",
+  "downloadsHoldServerRefused": "The server refused several songs in a row. Check your account and server, then try again.",
+  "@downloadsHoldServerRefused": {
+    "description": "Downloads page banner and notification when the download queue waits because the server answered 401 or 403 for several songs in a row."
+  },
   "downloadsFolderHoldTryAgain": "Try Again",
   "downloadsFolderHoldChoose": "Choose folder",
   "downloadsFolderHoldUseAppStorage": "Use App Storage",

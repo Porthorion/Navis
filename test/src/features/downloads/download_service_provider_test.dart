@@ -14,6 +14,7 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/domain/backfill_progress.dart';
@@ -368,105 +369,134 @@ void main() {
     final what = focusOnly
         ? 'focusing the window again'
         : 'returning to the app';
-    test('$what tries a permission hold once', () async {
-      debugDesktopRuntimeOverride = true;
-      addTearDown(() => debugDesktopRuntimeOverride = null);
-      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
-        AppLifecycleState.resumed,
-      );
-      // The binding answers every request itself; this test needs a server.
-      final overrides = HttpOverrides.current;
-      HttpOverrides.global = null;
-      addTearDown(() => HttpOverrides.global = overrides);
-      var transfers = 0;
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      server.listen((request) async {
-        if (request.uri.queryParameters['id'] == 'one') transfers++;
-        request.response.statusCode = HttpStatus.forbidden;
-        await request.response.close();
-      });
-      final db = createTestDatabase();
-      final dir = await Directory.systemTemp.createTemp('navis-return-');
-      final previousPaths = PathProviderPlatform.instance;
-      PathProviderPlatform.instance = _Folders(dir);
-      final api = SubsonicApiClient(
-        baseUrl: 'http://127.0.0.1:${server.port}',
-        authConfig: const SubsonicAuthConfig(
-          username: 'alice',
-          password: 'secret',
-          apiVersion: '1.16.1',
-        ),
-        enableLogging: false,
-      );
-      final container = ProviderContainer(
-        overrides: withTestDatabase(
-          db,
-          overrides: [
-            // The focus return is the real controller's to report.
-            if (!focusOnly)
-              librarySyncControllerProvider.overrideWith(_Sync.new),
-            networkTypeProvider.overrideWith((_) => NetworkType.wifi),
-            subsonicApiProvider.overrideWithValue(api),
-            useLrclibProvider.overrideWithValue(false),
-            customDownloadFolderEnabledProvider.overrideWithValue(false),
-            customDownloadFolderPathProvider.overrideWithValue(null),
-            playerStateProvider.overrideWithValue(
-              const PlaybackSnapshot.idle(),
-            ),
-            permanentArtworkStoreProvider.overrideWithValue(_Artwork(dir)),
-            externalDioFactoryProvider.overrideWithValue(
-              (service, {options}) => _TrackingDio(options),
-            ),
-          ],
-        ),
-      );
-      final subscription = container.listen(downloadServiceProvider, (_, _) {});
-      final service = subscription.read();
-      addTearDown(() async {
-        await service.stopAndWait();
-        container.dispose();
-        await service.dispose();
-        await db.close();
-        await server.close(force: true);
-        PathProviderPlatform.instance = previousPaths;
-        await dir.delete(recursive: true);
-      });
-      Future<void> until(bool Function() done) async {
-        for (var i = 0; i < 400 && !done(); i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 5));
-        }
-        expect(done(), isTrue);
-      }
-
-      await db.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(id: 'one', title: 'Track'),
-      ]);
-      await service.enqueueSong('one', quality: '192', format: 'mp3');
-      await until(() => service.folderProblem != null);
-      expect(transfers, 1);
-
-      if (focusOnly) {
-        // Desktop: the window stays foreground while unfocused.
-        for (final state in [
-          AppLifecycleState.inactive,
+    for (final refused in [false, true]) {
+      final hold = refused ? 'server refusal' : 'permission';
+      test('$what tries a $hold hold once', () async {
+        debugDesktopRuntimeOverride = true;
+        addTearDown(() => debugDesktopRuntimeOverride = null);
+        TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
-        ]) {
-          TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
-            state,
-          );
+        );
+        // The binding answers every request itself; this test needs a server.
+        final overrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        addTearDown(() => HttpOverrides.global = overrides);
+        final dir = await Directory.systemTemp.createTemp('navis-return-');
+        var transfers = 0;
+        final songs = refused ? 8 : 1;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          final id = request.uri.queryParameters['id'] ?? '';
+          if (id.startsWith('song-')) transfers++;
+          if (refused) {
+            request.response.statusCode = HttpStatus.forbidden;
+          } else {
+            // The folders for this download exist by now: no file can be made.
+            await Process.run('chmod', ['-R', 'a-w', dir.path]);
+            request.response.headers.contentType = ContentType('audio', 'mpeg');
+            request.response.add([1, 2, 3]);
+          }
+          await request.response.close();
+        });
+        final db = createTestDatabase();
+        final previousPaths = PathProviderPlatform.instance;
+        PathProviderPlatform.instance = _Folders(dir);
+        final api = SubsonicApiClient(
+          baseUrl: 'http://127.0.0.1:${server.port}',
+          authConfig: const SubsonicAuthConfig(
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+          enableLogging: false,
+        );
+        final container = ProviderContainer(
+          overrides: withTestDatabase(
+            db,
+            overrides: [
+              // The focus return is the real controller's to report.
+              if (!focusOnly)
+                librarySyncControllerProvider.overrideWith(_Sync.new),
+              networkTypeProvider.overrideWith((_) => NetworkType.wifi),
+              subsonicApiProvider.overrideWithValue(api),
+              useLrclibProvider.overrideWithValue(false),
+              customDownloadFolderEnabledProvider.overrideWithValue(false),
+              customDownloadFolderPathProvider.overrideWithValue(null),
+              playerStateProvider.overrideWithValue(
+                const PlaybackSnapshot.idle(),
+              ),
+              permanentArtworkStoreProvider.overrideWithValue(_Artwork(dir)),
+              externalDioFactoryProvider.overrideWithValue(
+                (service, {options}) => _TrackingDio(options),
+              ),
+            ],
+          ),
+        );
+        final subscription = container.listen(
+          downloadServiceProvider,
+          (_, _) {},
+        );
+        final service = subscription.read();
+        addTearDown(() async {
+          await service.stopAndWait();
+          container.dispose();
+          await service.dispose();
+          await db.close();
+          await server.close(force: true);
+          PathProviderPlatform.instance = previousPaths;
+          if (!refused) await Process.run('chmod', ['-R', 'u+w', dir.path]);
+          await dir.delete(recursive: true);
+        });
+        Future<void> until(bool Function() done) async {
+          for (var i = 0; i < 400 && !done(); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+          expect(done(), isTrue);
         }
-      } else {
-        final foreground = container.read(
-          librarySyncForegroundProvider.notifier,
-        )..setForeground(false);
-        await Future<void>.delayed(Duration.zero);
-        foreground.setForeground(true);
-      }
-      await until(() => transfers == 2);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(transfers, 2);
-      expect(service.folderProblem, isNotNull);
-    }, skip: !sqliteAvailable);
+
+        await db.libraryDao.upsertSongs([
+          for (var i = 0; i < songs; i++)
+            SongsTableCompanion.insert(id: 'song-$i', title: 'Track $i'),
+        ]);
+        // Either hold waits for the user; the refusals take three in a row.
+        await service.enqueueSongs(
+          [for (var i = 0; i < songs; i++) 'song-$i'],
+          quality: '192',
+          format: 'mp3',
+        );
+        await until(() => service.folderProblem != null);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final held = transfers;
+        expect(held, refused ? inInclusiveRange(3, 5) : 1);
+
+        if (focusOnly) {
+          // Desktop: the window stays foreground while unfocused.
+          for (final state in [
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]) {
+            TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+              state,
+            );
+          }
+        } else {
+          final foreground = container.read(
+            librarySyncForegroundProvider.notifier,
+          )..setForeground(false);
+          await Future<void>.delayed(Duration.zero);
+          foreground.setForeground(true);
+        }
+        await until(() => transfers == held + 1);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(transfers, held + 1);
+        expect(
+          service.folderProblem,
+          refused
+              ? DownloadFolderProblem.serverRefused
+              : DownloadFolderProblem.inaccessible,
+        );
+      }, skip: !sqliteAvailable || (!refused && Platform.isWindows));
+    }
   }
 
   test('remote catalog copies download as the library song they relink to', () async {

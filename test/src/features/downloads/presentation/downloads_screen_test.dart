@@ -424,6 +424,20 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       verify(() => service.configureCustomDownloadFolder(enabled: false))
           .called(1);
+      // A server refusal is no folder problem.
+      problem.add(DownloadFolderProblem.serverRefused);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'The server refused several songs in a row. Check your account and '
+          'server, then try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Try Again'), findsOneWidget);
+      expect(find.text('Choose folder'), findsNothing);
+      expect(find.text('Use App Storage'), findsNothing);
+      expect(tester.takeException(), isNull);
       problem.add(null);
       await tester.pumpAndSettle();
       expect(
@@ -2375,65 +2389,73 @@ void main() {
     verify(() => service.setPaused(paused: false)).called(1);
   });
 
-  testWidgets('a held folder: large text wraps the banner buttons', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(360, 800));
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(
-      mobileDownloads([
-        downloadServiceProvider.overrideWithValue(_MockDownloadService()),
-        downloadsPausedProvider.overrideWithValue(const AsyncData(false)),
-        downloadQueueProvider.overrideWithValue(
-          AsyncData(<DownloadQueueTableData>[
-            DownloadQueueTableData(
-              id: 7,
-              songId: 'song-1',
-              status: DownloadStatus.failed,
-              progress: 0,
-              addedAt: DateTime(2026),
-              priority: 0,
-              retryCount: 3,
-            ),
-          ]),
-        ),
-        permanentCachedTracksProvider.overrideWithValue(
-          const AsyncData(<CachedTracksTableData>[]),
-        ),
-        downloadRelatedSongsProvider.overrideWith(
-          (ref) => Stream.value(const <String, SongsTableData>{}),
-        ),
-        songByIdProvider.overrideWith((ref, songId) => Stream.value(null)),
-      ], folderProblem: DownloadFolderProblem.inaccessible),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    for (final label in ['Use App Storage', 'Choose folder', 'Try Again']) {
-      await tester.ensureVisible(find.text(label));
-      await tester.pump();
-      expect(find.text(label).hitTestable(), findsOneWidget);
-      expect(tester.getRect(find.text(label)).right, lessThanOrEqualTo(360));
-    }
-    // What is below the fold is announced by a scrollbar that stays.
-    expect(
-      tester
-          .widget<Scrollbar>(
-            find.ancestor(
-              of: find.byKey(const ValueKey('downloadsFolderHoldBanner')),
-              matching: find.byType(Scrollbar),
-            ),
-          )
-          .thumbVisibility,
-      isTrue,
-    );
-    // The tabs keep their place under the banner.
-    expect(
-      find.byKey(const ValueKey<String>('downloadsClear')),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-  });
+  for (final (problem, buttons) in [
+    (
+      DownloadFolderProblem.inaccessible,
+      ['Use App Storage', 'Choose folder', 'Try Again'],
+    ),
+    (DownloadFolderProblem.serverRefused, ['Try Again']),
+  ]) {
+    testWidgets('a held queue (${problem.name}): large text wraps', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(360, 800));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        mobileDownloads([
+          downloadServiceProvider.overrideWithValue(_MockDownloadService()),
+          downloadsPausedProvider.overrideWithValue(const AsyncData(false)),
+          downloadQueueProvider.overrideWithValue(
+            AsyncData(<DownloadQueueTableData>[
+              DownloadQueueTableData(
+                id: 7,
+                songId: 'song-1',
+                status: DownloadStatus.failed,
+                progress: 0,
+                addedAt: DateTime(2026),
+                priority: 0,
+                retryCount: 3,
+              ),
+            ]),
+          ),
+          permanentCachedTracksProvider.overrideWithValue(
+            const AsyncData(<CachedTracksTableData>[]),
+          ),
+          downloadRelatedSongsProvider.overrideWith(
+            (ref) => Stream.value(const <String, SongsTableData>{}),
+          ),
+          songByIdProvider.overrideWith((ref, songId) => Stream.value(null)),
+        ], folderProblem: problem),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      for (final label in buttons) {
+        await tester.ensureVisible(find.text(label));
+        await tester.pump();
+        expect(find.text(label).hitTestable(), findsOneWidget);
+        expect(tester.getRect(find.text(label)).right, lessThanOrEqualTo(360));
+      }
+      // What is below the fold is announced by a scrollbar that stays.
+      expect(
+        tester
+            .widget<Scrollbar>(
+              find.ancestor(
+                of: find.byKey(const ValueKey('downloadsFolderHoldBanner')),
+                matching: find.byType(Scrollbar),
+              ),
+            )
+            .thumbVisibility,
+        isTrue,
+      );
+      // The tabs keep their place under the banner.
+      expect(
+        find.byKey(const ValueKey<String>('downloadsClear')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('Retry on a failed row tries a held folder again', (
     tester,

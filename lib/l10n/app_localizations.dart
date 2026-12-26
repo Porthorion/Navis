@@ -11323,6 +11323,12 @@ abstract class AppLocalizations {
   /// **'Downloads are queued because Navis cannot write to the download folder. Allow access again and tap Try Again in Downloads, or choose the folder again, another one or app storage.'**
   String get downloadsFolderHoldInaccessible;
 
+  /// Downloads page banner and notification when the download queue waits because the server answered 401 or 403 for several songs in a row.
+  ///
+  /// In en, this message translates to:
+  /// **'The server refused several songs in a row. Check your account and server, then try again.'**
+  String get downloadsHoldServerRefused;
+
   /// No description provided for @downloadsFolderHoldTryAgain.
   ///
   /// In en, this message translates to:
