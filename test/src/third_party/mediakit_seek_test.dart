@@ -630,7 +630,7 @@ void main() {
       ]) {
         for (final (name, edit, row) in edits) {
           test('$name, the line names $kind: one report, its row', () async {
-            await playing(() => fail(lines));
+            await playing(() => fail(lines, playsNext: false));
             await edit();
             await Future<void>.delayed(Duration.zero);
             expect(reports(), [(MediaKitPlayer.kErrorCode, row)]);
@@ -640,6 +640,19 @@ void main() {
             expect(events.single.duration, isNull);
           });
         }
+      }
+
+      for (final (name, edit, _) in edits) {
+        if (name == 'rows removed below') continue; // The next song goes too.
+        test('$name while the next song plays on: no report', () async {
+          await playing(() => fail([line]));
+          await edit();
+          await Future<void>.delayed(Duration.zero);
+          final next = state.playlist.medias.indexWhere(
+            (media) => media.uri == '$url/c',
+          );
+          expect(reports(), [(null, next)]);
+        });
       }
 
       test('the edit removes it: no report', () async {
@@ -792,8 +805,8 @@ void main() {
             adapter.writeLoadChain('$url/bad', index: row + skew);
             errors.add(line);
             await Future<void>.delayed(Duration.zero);
+            idle = true;
           });
-          nativeRow = 6;
           await insert(0);
           await Future<void>.delayed(Duration.zero);
           expect(reports(), [(MediaKitPlayer.kErrorCode, 5)]);

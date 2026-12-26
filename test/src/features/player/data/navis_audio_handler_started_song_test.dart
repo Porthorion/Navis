@@ -320,12 +320,17 @@ void main() {
       expect(player.sequence[player.currentIndex!].tag, 1500);
     });
 
-    group('a missing file that comes up during an edit is reported, once, '
-        'under its own row:', () {
-      /// Plays "song", then the missing file, [above] rows below the top.
+    group('a missing file that comes up during an edit is passed over, and '
+        'reported once under its own row when nothing plays after it:', () {
+      /// Plays "song", then the missing file, [above] rows below the top;
+      /// [last]: with nothing below it.
       /// Returns what is reported when it fails during [edit], or null when it
       /// fails before or after.
-      Future<List<String>?> reports(int above, _Edit edit) async {
+      Future<List<String>?> reports(
+        int above,
+        _Edit edit, {
+        required bool last,
+      }) async {
         final directory = await Directory.systemTemp.createTemp('missing-');
         final player = AudioPlayer(activateAudioSession: (_) async => true);
         final song = File('${directory.path}/song.wav')
@@ -353,7 +358,9 @@ void main() {
           await player.setVolume(0);
           await player.setAudioSources([
             for (var i = 0; i < above; i++) row('above'),
-            for (final tag in ['song', 'missing', 'next', 'below']) row(tag),
+            for (final tag in ['song', 'missing']) row(tag),
+            if (!last)
+              for (final tag in ['next', 'below']) row(tag),
           ], initialIndex: above);
           unawaited(player.play());
           await until(
@@ -366,9 +373,13 @@ void main() {
           editing = false;
           await Future<void>.delayed(const Duration(milliseconds: 500));
           if (failedInEdit != true) return null;
-          if (reported.isNotEmpty) {
+          final now = player.sequence[player.currentIndex!].tag;
+          if (reported.isEmpty) {
+            expect(player.processingState, ProcessingState.ready);
+            expect(now, 'next');
+          } else {
             expect(player.processingState, ProcessingState.idle);
-            expect(player.sequence[player.currentIndex!].tag, 'missing');
+            expect(now, 'missing');
           }
           return reported;
         } finally {
@@ -379,14 +390,13 @@ void main() {
         }
       }
 
-      final cases = <(String, int, _Edit, List<String>)>[
+      final cases = <(String, int, _Edit)>[
         (
           'rows inserted in front',
           0,
           (player, row, _) => player.insertAudioSources(0, [
             for (var i = 0; i < 2000; i++) row('new'),
           ]),
-          ['missing'],
         ),
         (
           'rows appended',
@@ -394,13 +404,11 @@ void main() {
           (player, row, _) => player.addAudioSources([
             for (var i = 0; i < 4000; i++) row('new'),
           ]),
-          ['missing'],
         ),
         (
           'rows removed above',
           2000,
           (player, _, _) => player.removeAudioSourceRange(0, 2000),
-          ['missing'],
         ),
         (
           // One move is too short to hit: a row goes down and up again.
@@ -412,23 +420,31 @@ void main() {
               await Future<void>.delayed(Duration.zero);
             }
           },
-          ['missing'],
         ),
         (
-          'unless the edit removes it',
+          'the edit removes it',
           2000,
           (player, _, _) => player.removeAudioSourceRange(0, 2002),
-          [],
         ),
       ];
-      for (final (name, above, edit, expected) in cases) {
+      for (final (name, above, edit, last) in [
+        for (final (name, above, edit) in cases) (name, above, edit, false),
+        for (final (name, above, edit) in cases.take(1))
+          ('$name, nothing after it', above, edit, true),
+      ]) {
         test(name, () async {
           // On a busy machine the song can end before or after the edit.
           List<String>? reported;
           for (var tries = 0; reported == null && tries < 5; tries++) {
-            reported = await reports(above, edit);
+            reported = await reports(above, edit, last: last);
           }
-          expect(reported, expected);
+          // A short edit can end while mpv is between the two files.
+          expect(
+            reported,
+            last || (name == 'a row moved past it' && reported!.isNotEmpty)
+                ? ['missing']
+                : isEmpty,
+          );
         });
       }
     });

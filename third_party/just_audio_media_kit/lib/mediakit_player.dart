@@ -569,8 +569,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     // mpv names no row once its last song ended: that entry then stays the
     // current one. media_kit's own row is still one short after an insert in
     // front.
-    final row =
-        _playingRowReader(_player) ?? kept ?? _player.state.playlist.index;
+    final playing = _playingRowReader(_player);
+    final row = playing ?? kept ?? _player.state.playlist.index;
     if (row == kept) {
       _currentIndex = row;
       if (_player.state.completed) _completeAtEnd();
@@ -581,10 +581,14 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     // rows removed before it left the position read from the old file.
     if (kept == null) _bufferedPosition = _position = Duration.zero;
     if (error != null) {
-      final current = _player.state.playlist.medias.elementAtOrNull(row);
-      final plays =
-          identical(current, error.entry) && _positionReader(_player) != null;
-      if (!plays && _sourceFailed(error.entry, error.message)) return;
+      final medias = _player.state.playlist.medias;
+      // Where mpv went on to another song by itself, that song just plays: a
+      // recovery would reload the queue while the app still edits it.
+      final wentOn = playing != null &&
+          (!identical(medias.elementAtOrNull(playing), error.entry) ||
+              _positionReader(_player) != null);
+      if (!wentOn && _sourceFailed(error.entry, error.message)) return;
+      if (identical(_opening, error.entry)) _opening = null;
     }
     _updatePlaybackEvent();
   }
