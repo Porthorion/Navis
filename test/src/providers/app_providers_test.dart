@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show Brightness, PlatformDispatcher;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -9,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -404,6 +404,67 @@ void main() {
       addTearDown(container.dispose);
       expect(container.read(networkTypeProvider), NetworkType.other);
     });
+
+    for (final (platform, metered) in [
+      (TargetPlatform.linux, false),
+      (TargetPlatform.windows, false),
+      (TargetPlatform.macOS, false),
+      (TargetPlatform.android, true),
+      (TargetPlatform.iOS, true),
+    ]) {
+      ProviderContainer containerWith(
+        Stream<List<ConnectivityResult>> connectivity, {
+        bool? nativeMetered,
+      }) {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            connectivityProvider.overrideWith((_) => connectivity),
+            nativeNetworkMeteredProvider.overrideWith(
+              (_) async => nativeMetered,
+            ),
+            backgroundSyncUnmeteredOnlyProvider.overrideWithValue(true),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(syncNetworkPolicyProvider, (_, _) {});
+        return container;
+      }
+
+      test('${platform.name}: a network the system cannot name is '
+          '${metered ? 'metered' : 'not mobile data'}', () async {
+        for (final connectivity in <Stream<List<ConnectivityResult>>>[
+          Stream.error(StateError('no NetworkManager')),
+          Stream.value([ConnectivityResult.other]),
+          Stream.value([ConnectivityResult.vpn]),
+        ]) {
+          final container = containerWith(connectivity);
+          await pumpEventQueue();
+          final policy = container.read(syncNetworkPolicyProvider);
+          expect(policy.networkType, NetworkType.other);
+          expect(policy.isMetered, metered);
+          expect(policy.allowsBackgroundSync, !metered);
+        }
+      });
+
+      test('${platform.name}: loading, mobile data, a metered answer and '
+          'offline keep their meaning', () async {
+        final loading = containerWith(const Stream.empty());
+        expect(loading.read(syncNetworkPolicyProvider).isMetered, isTrue);
+        final mobile = containerWith(Stream.value([ConnectivityResult.mobile]));
+        final answered = containerWith(
+          Stream.value([ConnectivityResult.other]),
+          nativeMetered: true,
+        );
+        final offline = containerWith(Stream.value([ConnectivityResult.none]));
+        await pumpEventQueue();
+        expect(mobile.read(syncNetworkPolicyProvider).isMetered, isTrue);
+        expect(answered.read(syncNetworkPolicyProvider).isMetered, isTrue);
+        expect(offline.read(syncNetworkPolicyProvider).isOffline, isTrue);
+      });
+    }
 
     test(
       'uses retained connectivity during a dependency-driven reload',

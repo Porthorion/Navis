@@ -10,7 +10,12 @@ import 'package:dio/dio.dart' show BaseOptions;
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart'
-    show mapEquals, setEquals, visibleForTesting;
+    show
+        TargetPlatform,
+        defaultTargetPlatform,
+        mapEquals,
+        setEquals,
+        visibleForTesting;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -663,7 +668,22 @@ final backgroundSyncUnmeteredOnlyProvider = Provider<bool>((ref) {
 
 final syncNetworkPolicyProvider = Provider<SyncNetworkPolicy>((ref) {
   final networkType = ref.watch(networkTypeProvider);
-  final nativeMetered = ref.watch(nativeNetworkMeteredProvider).asData?.value;
+  final native = ref.watch(nativeNetworkMeteredProvider).asData;
+  final connectivity = ref.watch(connectivityProvider);
+  // A computer whose system cannot name the network (Linux without
+  // NetworkManager, a VPN) is not on mobile data. While either answer is still
+  // loading, and on phones, an unknown network stays metered.
+  final unnamedDesktopNetwork =
+      networkType == NetworkType.other &&
+      native != null &&
+      (connectivity.hasValue || connectivity.hasError) &&
+      switch (defaultTargetPlatform) {
+        TargetPlatform.linux ||
+        TargetPlatform.macOS ||
+        TargetPlatform.windows => true,
+        _ => false,
+      };
+  final nativeMetered = native?.value ?? (unnamedDesktopNetwork ? false : null);
   final unmeteredOnly = ref.watch(backgroundSyncUnmeteredOnlyProvider);
   final base = resolveSyncNetworkPolicy(
     networkType: networkType,
