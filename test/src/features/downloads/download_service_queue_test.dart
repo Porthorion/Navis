@@ -8,13 +8,18 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logger/logger.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/database/daos/download_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
@@ -24,10 +29,13 @@ import 'package:navis/src/features/downloads/data/permanent_download_path_resolv
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_media_identity.dart';
+import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../../../helpers/test_database.dart';
+import '../../../helpers/test_theme.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
@@ -3004,6 +3012,71 @@ void main() {
       expect(service.folderProblem, isNull);
       expect(server.requests, isEmpty);
       expect(await rows(), 3);
+    });
+
+    testWidgets('Downloads shows the folder card with every download in reach, '
+        'until the drive is back', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 640);
+      addTearDown(tester.view.reset);
+      late final Directory drive;
+      late final DownloadService service;
+      await tester.runAsync(() async {
+        drive = await folder('nas');
+        await downloadThree(drive);
+        await drive.rename('${drive.path}_away');
+        await drive.create();
+        service = serviceFor(() => drive);
+        await service.start();
+        await service.processQueuedDownloads();
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: withTestDatabase(
+            database,
+            overrides: [downloadServiceProvider.overrideWithValue(service)],
+          ),
+          child: MaterialApp(
+            theme: testTheme(),
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const DownloadsScreen(),
+          ),
+        ),
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      final card = find.byKey(const ValueKey('downloadsFolderHoldBanner'));
+      await settle();
+      expect(card, findsOneWidget);
+      await tester.tap(find.text('Downloaded'));
+      await settle();
+      final rows = find.byType(AdaptiveTrackRow, skipOffstage: false);
+      expect(rows, findsNWidgets(3));
+      await tester.ensureVisible(rows.last);
+      await tester.pump();
+      expect(rows.last.hitTestable(), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await drive.delete();
+        await Directory('${drive.path}_away').rename(drive.path);
+        await service.processQueuedDownloads();
+      });
+      await settle();
+      expect(card, findsNothing);
+      expect(rows, findsNWidgets(3));
+      expect(server.requests, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.runAsync(service.stop);
     });
 
     for (final all in [false, true]) {
