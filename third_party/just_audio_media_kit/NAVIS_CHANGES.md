@@ -94,5 +94,7 @@ on the next song, and "Failed to recognize file format." names no file). The
 identity and reports it, or nothing when an edit removed it. A failure during an
 edit (`_editError`, the first one) waits for the edit's end and replaces that
 event: one event, idle, with the failed row in the edited list. It is dropped
-when the entry plays after all, or on a jump or a new load. A line that comes
+when the entry plays after all, when mpv went on to another song by itself (that
+song plays on; a recovery would reload the queue while the app edits it), or on a
+jump or a new load. A line that comes
 during an edit while the current song plays is only logged.

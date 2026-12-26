@@ -512,7 +512,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// line means. Rows cannot tell, mpv is often on the next one by then.
   Media? _opening;
 
-  /// The first source that failed during an edit, reported at its end.
+  /// The first source that failed during an edit, reported at its end unless
+  /// mpv went on to another song.
   ({Media entry, String message})? _editError;
 
   /// The `on_load` hook: mpv opens [path], its row [index].
