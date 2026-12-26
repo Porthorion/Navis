@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show Brightness, PlatformDispatcher;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -9,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -404,6 +404,57 @@ void main() {
       addTearDown(container.dispose);
       expect(container.read(networkTypeProvider), NetworkType.other);
     });
+
+    for (final (platform, onError) in [
+      (TargetPlatform.linux, NetworkType.wifi),
+      (TargetPlatform.windows, NetworkType.wifi),
+      (TargetPlatform.macOS, NetworkType.wifi),
+      (TargetPlatform.android, NetworkType.other),
+      (TargetPlatform.iOS, NetworkType.other),
+    ]) {
+      test('${platform.name}: no answer about the network is ${onError.name}, '
+          'an unnamed network stays other', () async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final streams = <StreamController<List<ConnectivityResult>>>[];
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            connectivityProvider.overrideWith((_) {
+              final stream = StreamController<List<ConnectivityResult>>();
+              streams.add(stream);
+              return stream.stream;
+            }),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          for (final stream in streams) {
+            await stream.close();
+          }
+        });
+        container.listen(networkTypeProvider, (_, _) {});
+        expect(container.read(networkTypeProvider), NetworkType.other);
+        streams.last.addError(StateError('no NetworkManager'));
+        await pumpEventQueue();
+        expect(container.read(networkTypeProvider), onError);
+
+        // A reload that has not answered yet keeps the error's meaning.
+        container.invalidate(connectivityProvider);
+        expect(container.read(networkTypeProvider), onError);
+
+        // A mobile modem reads as an unnamed type on Linux and Windows.
+        streams.last.add([ConnectivityResult.other]);
+        await pumpEventQueue();
+        expect(container.read(networkTypeProvider), NetworkType.other);
+        streams.last.addError(StateError('briefly gone'));
+        await pumpEventQueue();
+        expect(container.read(networkTypeProvider), NetworkType.other);
+        streams.last.add([ConnectivityResult.none]);
+        await pumpEventQueue();
+        expect(container.read(networkTypeProvider), NetworkType.offline);
+      });
+    }
 
     test(
       'uses retained connectivity during a dependency-driven reload',
