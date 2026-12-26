@@ -3268,6 +3268,37 @@ void main() {
       });
     }
 
+    for (final MapEntry(key: name, value: refusal) in refusals.entries) {
+      test('only page 1 answers $name, once', () async {
+        await syncedLibrary();
+        var firstPageRequests = 0;
+        api.onFirstPage = () {
+          if (++firstPageRequests == 1) throw refusal;
+        };
+
+        await expectFailedAndKept(await repair());
+        expect(firstPageRequests, 2);
+
+        api.onFirstPage = null;
+        await expectRecovery();
+      });
+    }
+
+    test('the connection drops while page 1 is asked again', () async {
+      await syncedLibrary();
+      var firstPageRequests = 0;
+      api.onFirstPage = () {
+        throw ++firstPageRequests == 1
+            ? notFound
+            : const SubsonicConnectionException('down');
+      };
+
+      await expectFailedAndKept(await repair());
+
+      api.onFirstPage = null;
+      await expectRecovery();
+    });
+
     test('page 1 answered in an earlier run, page 2 refused now', () async {
       await syncedLibrary();
       api.fastPathErrors[20] = const SubsonicConnectionException('down');
@@ -3299,7 +3330,13 @@ void main() {
         if (++firstPageRequests == 2) throw notFound;
       };
       await expectFailedAndKept(await repair());
-      expect(firstPageRequests, 2);
+      // The third one asks whether the refusal was only a hiccup.
+      expect(firstPageRequests, 3);
+
+      // That run dropped the pages of the earlier one; refused once more, the
+      // artist pages still do not stand in for the list.
+      firstPageRequests = 1;
+      await expectFailedAndKept(await repair());
 
       api.onFirstPage = null;
       api.fastPathErrors.clear();

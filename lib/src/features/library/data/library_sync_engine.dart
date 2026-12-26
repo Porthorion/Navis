@@ -3212,9 +3212,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 storedCandidateToken != scanTokenAtCollection.token))) {
       resumableGeneration = null;
     }
-    // The resume check reads a page before it can find a change, so a refusal
-    // of the fresh first page no longer means there is no album list.
-    var albumListAnswered = false;
     if (resumableGeneration != null &&
         !held &&
         !await _catalogResumeBoundariesMatch(
@@ -3223,7 +3220,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           metrics,
         )) {
       resumableGeneration = null;
-      albumListAnswered = true;
     }
     final catalogGeneration =
         resumableGeneration != null &&
@@ -3351,7 +3347,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         },
       );
     } on Object catch (error) {
-      if (albumListAnswered || !_isIndexesUnsupported(error)) {
+      if (!_isIndexesUnsupported(error)) {
         rethrow;
       }
       current = _withMetrics(
@@ -3376,6 +3372,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           return detail;
         },
       );
+      await _ensureNoAlbumList(metrics);
       final albums = _dedupeAlbums([
         for (final artist in artistDetails.whereType<Artist>())
           ...artist.albums.where(
@@ -6767,6 +6764,23 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       await _database.librarySyncDao.markCompleted(completed.id);
     }
     metrics.addDbWriteBatch();
+  }
+
+  /// Asks for the first album page once more before artist pages may stand in
+  /// for the album list. A server that answers now only had a hiccup, and the
+  /// artist pages would drop every album they do not list (#1628).
+  Future<void> _ensureNoAlbumList(_SyncRunMetrics metrics) async {
+    try {
+      await _request(
+        () => _api.getAlbumListPage(size: fastPathPageSize, offset: 0),
+        metrics: metrics,
+        endpoint: 'getAlbumListPage',
+      );
+    } on Object catch (error) {
+      if (_isIndexesUnsupported(error)) return;
+      rethrow;
+    }
+    throw StateError('Album list was refused only for a moment.');
   }
 
   Future<Set<String>> _discoverAlbumIdsFastPath({
