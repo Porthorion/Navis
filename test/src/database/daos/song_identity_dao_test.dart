@@ -571,6 +571,8 @@ void main() {
       'song_identity_dao.dart': 1,
       'navis_database.dart': 2,
       'library_sync_engine.dart': 1,
+      // The claim at sign-in sets `server_id`, likes and ratings only.
+      'server_dao.dart': 2,
     });
   });
 

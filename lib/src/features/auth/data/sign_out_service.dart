@@ -150,9 +150,15 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
     },
     wipeServerData: () async {
       await ref.read(serverDataResetServiceProvider).reset(fenceSync: true);
-      await ref.read(clearIntegrationLibraryCacheProvider)();
-      // Peaks of the wiped downloads; the sweep skips an emptied table.
-      await ref.read(waveformStoreProvider).deleteAll();
+      // The data is gone: a failed cache clear must not count as a failed
+      // reset, which keeps the server row.
+      try {
+        await ref.read(clearIntegrationLibraryCacheProvider)();
+        // Peaks of the wiped downloads; the sweep skips an emptied table.
+        await ref.read(waveformStoreProvider).deleteAll();
+      } on Object catch (error) {
+        AppLogger.warning('Server cache reset failed: ${error.runtimeType}.');
+      }
     },
     onTransition: (transition) {
       ref.read(sessionTransitionProvider.notifier).setTransition(transition);
@@ -268,7 +274,7 @@ class SessionLifecycleService implements SignOutService {
     // Every step is bounded: one that never completes is abandoned (its late
     // result is ignored) and teardown moves on, so credentials are always
     // cleared. Durations are logged so a slow step names itself.
-    Future<void> attempt(
+    Future<bool> attempt(
       String label,
       FutureOr<void> Function() action, {
       required Duration timeout,
@@ -287,7 +293,7 @@ class SessionLifecycleService implements SignOutService {
         AppLogger.warning(
           'Session teardown step failed ($label): ${error.runtimeType}.',
         );
-        return;
+        return false;
       }
       if (timedOut) {
         failures.add(label);
@@ -295,13 +301,15 @@ class SessionLifecycleService implements SignOutService {
           'Session teardown step timed out ($label) after '
           '${watch.elapsedMilliseconds} ms.',
         );
-        return;
+        return false;
       }
       AppLogger.info(
         'Session teardown step ($label) took ${watch.elapsedMilliseconds} ms.',
       );
+      return true;
     }
 
+    var dataReset = false;
     try {
       // First: the renderer stops pulling media the moment sign-out starts,
       // not after the slower steps below.
@@ -423,7 +431,7 @@ class SessionLifecycleService implements SignOutService {
 
       if (wipeLocalData) {
         // Deletes the downloaded files too, so it gets the longest bound.
-        await attempt(
+        dataReset = await attempt(
           'clear server-scoped data',
           _wipeServerData,
           timeout: const Duration(seconds: 180),
@@ -438,7 +446,7 @@ class SessionLifecycleService implements SignOutService {
       // Credentials are never skipped, whatever the steps above did.
       await attempt('clear authentication', () {
         return wipeLocalData
-            ? _serverConfigRepository.clear()
+            ? _serverConfigRepository.clear(emptyLibrary: dataReset)
             : _serverConfigRepository.signOutKeepData();
       }, timeout: const Duration(seconds: 60));
       // Whatever the revoke did, no cast key outlives the account.

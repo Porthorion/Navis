@@ -15,6 +15,7 @@ import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../helpers/expect_owned.dart';
 import '../../../helpers/test_database.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
@@ -129,6 +130,11 @@ void main() {
     permanent = Directory(p.join(root.path, 'audio', 'permanent'))
       ..createSync(recursive: true);
     marker().writeAsStringSync('');
+    // Downloads are adopted only after a sign-in. Not id 1, on purpose.
+    await database.customStatement(
+      'INSERT INTO server_config (id, url, username, api_version) '
+      "VALUES (7, 'https://h', 'u', '1.16.1')",
+    );
     await database.libraryDao.upsertSongs(<SongsTableCompanion>[
       SongsTableCompanion.insert(
         id: 'song-1',
@@ -229,6 +235,8 @@ void main() {
     // The ambiguous file did not get either candidate.
     expect((await songByPath('Band/Intro.mp3')).id, startsWith('local-file-'));
     expect(await database.libraryDao.getSongById('intro-1'), isNotNull);
+    // The unmatched rows the import registered too.
+    await expectOwned(database, tables: {'songs'});
 
     await buildService().start();
     expect(

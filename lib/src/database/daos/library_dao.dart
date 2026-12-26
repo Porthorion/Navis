@@ -1765,8 +1765,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<void> replaceArtists(List<ArtistsTableCompanion> artists) async {
     await transaction(() async {
       await delete(artistsTable).go();
+      final guard = await SnapshotWriteGuard.read(attachedDatabase, null);
       await batch((batch) {
-        batch.insertAll(artistsTable, artists);
+        batch.insertAll(artistsTable, [
+          for (final artist in artists)
+            artist.copyWith(serverId: guard.serverIdOf(artist.id.value)),
+        ]);
       });
     });
   }
@@ -3839,9 +3843,11 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         ? hint
         : fallbackId;
     final now = DateTime.now();
+    final guard = await SnapshotWriteGuard.read(attachedDatabase, null);
     await into(songsTable).insert(
       SongsTableCompanion.insert(
         id: id,
+        serverId: guard.serverIdOf(id),
         title: title,
         artistName: Value(artistName),
         albumName: Value(albumName),

@@ -182,6 +182,267 @@ void main() {
       await database.close();
     });
 
+    group('a sign-in claims what has no owner', () {
+      const config = ServerConfigModel(
+        url: 'https://example.com/music',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      );
+      // Everything that waits to be sent to, or was read for, an account.
+      const waiting = [
+        'star_sync_queue',
+        'scrobble_queue',
+        'listenbrainz_feedback_queue',
+        'library_sync_local_mutations',
+        'download_queue',
+        'parent_moves',
+        // No foreign key to the server, so they can outlive it.
+        'library_sync_candidate_songs',
+        'library_sync_candidate_albums',
+        'library_sync_candidate_artists',
+      ];
+
+      Future<int> count(String table) async =>
+          (await database
+                  .customSelect('SELECT COUNT(*) AS c FROM $table')
+                  .getSingle())
+              .read<int>('c');
+
+      Future<List<Object?>> column(String sql) async => [
+        for (final row in await database.customSelect(sql).get())
+          row.data.values.first,
+      ];
+
+      Future<void> seedOwnerless() async {
+        await database.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(
+            id: 's',
+            title: 't',
+            starred: Value(DateTime(2026)),
+            userRating: const Value(4),
+          ),
+        ]);
+        await database.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(
+            id: 'al',
+            name: 'n',
+            starred: Value(DateTime(2026)),
+            userRating: const Value(5),
+          ),
+        ]);
+        await database.libraryDao.upsertArtists([
+          ArtistsTableCompanion.insert(
+            id: 'ar',
+            name: 'n',
+            starred: Value(DateTime(2026)),
+          ),
+        ]);
+        await database.playlistDao.upsertPlaylists([
+          PlaylistsTableCompanion.insert(id: 'pl', name: 'n'),
+        ]);
+        await database.playlistDao.createLocalPlaylist('device', const ['s']);
+      }
+
+      Future<void> seedWaiting() async {
+        // The second like has no library row at all.
+        for (final (id, operation, action) in [
+          ('s', 'star', 'star'),
+          ('gone', 'star', 'star'),
+          ('s', 'rating', '4'),
+        ]) {
+          await database.starSyncDao.queueAction(
+            itemId: id,
+            itemType: 'song',
+            operation: operation,
+            action: action,
+            queuedAt: DateTime(2026),
+          );
+        }
+        for (final provider in ['subsonic', 'listenbrainz']) {
+          await database.customStatement(
+            'INSERT INTO scrobble_queue (song_id, provider, submission, '
+            'created_at, next_attempt_at, expires_at, session_key) '
+            "VALUES ('s', '$provider', 1, 0, 0, 0, 'k')",
+          );
+        }
+        await database.customStatement(
+          'INSERT INTO listenbrainz_feedback_queue (song_id, score, title, '
+          "artist, queued_at, next_attempt_at) VALUES ('s', 1, 't', 'a', 0, 0)",
+        );
+        await database.customStatement(
+          'INSERT INTO library_sync_local_mutations (entity_type, entity_id, '
+          "operation, created_at) VALUES ('song', 's', 'star', 0)",
+        );
+        await database.customStatement(
+          'INSERT INTO download_queue (song_id, status, added_at) '
+          "VALUES ('s', 'queued', 0)",
+        );
+        await database.customStatement(
+          'INSERT INTO parent_moves (parent_type, old_id, song_id, target_id) '
+          "VALUES ('album', 'al', 's', 'next')",
+        );
+        await database
+            .into(database.librarySyncCandidateSongsTable)
+            .insert(
+              LibrarySyncCandidateSongsTableCompanion.insert(
+                serverId: 3,
+                generation: 1,
+                id: 's',
+                title: 't',
+              ),
+            );
+        await database
+            .into(database.librarySyncCandidateAlbumsTable)
+            .insert(
+              LibrarySyncCandidateAlbumsTableCompanion.insert(
+                serverId: 3,
+                generation: 1,
+                id: 'al',
+                name: 'n',
+              ),
+            );
+        await database
+            .into(database.librarySyncCandidateArtistsTable)
+            .insert(
+              LibrarySyncCandidateArtistsTableCompanion.insert(
+                serverId: 3,
+                generation: 1,
+                id: 'ar',
+                name: 'n',
+              ),
+            );
+      }
+
+      // The likes and ratings on the rows of one kind of library table.
+      Future<List<Object?>> annotations() async => [
+        ...await column(
+          'SELECT COALESCE(starred, user_rating) IS NOT NULL FROM songs',
+        ),
+        ...await column(
+          'SELECT COALESCE(starred, user_rating) IS NOT NULL FROM albums',
+        ),
+        ...await column('SELECT starred IS NOT NULL FROM artists'),
+      ];
+
+      test('claimed likes and ratings are never queued again', () async {
+        await seedOwnerless();
+        await database.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(id: 's2', title: 't'),
+        ]);
+        await database.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(id: 'al2', name: 'n'),
+        ]);
+        await database.libraryDao.upsertArtists([
+          ArtistsTableCompanion.insert(id: 'ar2', name: 'n'),
+        ]);
+
+        await repository.save(config);
+
+        expect(await annotations(), everyElement(0));
+        final identity = database.songIdentityDao;
+        await identity.remapSongIdentity(
+          oldSongId: 's',
+          canonicalSongId: 's2',
+          matchReason: 'test',
+        );
+        await identity.remapAlbumIdentity(
+          oldAlbumId: 'al',
+          canonicalAlbumId: 'al2',
+          matchReason: 'test',
+        );
+        await identity.remapArtistIdentity(
+          oldArtistId: 'ar',
+          canonicalArtistId: 'ar2',
+          matchReason: 'test',
+        );
+        expect(await count('star_sync_queue'), 0);
+      });
+
+      test('rows get the new server and nothing is left to send', () async {
+        await seedOwnerless();
+        await seedWaiting();
+        await database.customStatement(
+          'INSERT INTO play_queue (id, updated_at) VALUES (1, 0)',
+        );
+        await database.customStatement(
+          'INSERT INTO play_queue_items (queue_id, song_id, sort_order) '
+          "VALUES (1, 's', 0)",
+        );
+        await database.customStatement(
+          "INSERT INTO play_history (song_id, played_at) VALUES ('s', 0)",
+        );
+        await database.customStatement(
+          "INSERT INTO recent_searches (query, searched_at) VALUES ('q', 0)",
+        );
+        for (final table in waiting) {
+          expect(await count(table), isPositive, reason: table);
+        }
+
+        await repository.save(config);
+
+        final id = (await database.serverDao.getRetainedServer())!.id;
+        expect(await column('SELECT server_id FROM songs'), [id]);
+        expect(
+          await column('SELECT server_id FROM playlists ORDER BY is_local'),
+          [id, null],
+        );
+        for (final table in waiting) {
+          expect(await count(table), 0, reason: table);
+        }
+        // Kept data stays: nothing of it is sent.
+        for (final table in [
+          'playlist_songs',
+          'play_queue',
+          'play_queue_items',
+          'play_history',
+          'recent_searches',
+        ]) {
+          expect(await count(table), 1, reason: table);
+        }
+      });
+
+      test('signing back in to a kept server keeps unsent writes', () async {
+        await repository.save(config);
+        await seedOwnerless();
+        await seedWaiting();
+        final before = [for (final table in waiting) await count(table)];
+        await database.serverDao.markSignedOut(
+          (await database.serverDao.getRetainedServer())!.id,
+        );
+
+        await repository.save(config);
+
+        expect([for (final table in waiting) await count(table)], before);
+        expect(await annotations(), everyElement(1));
+      });
+
+      // "Sign out (keep local data)" of 1.0.0 to 1.1.1 deleted the server row
+      // and kept the library and the downloads.
+      test('a download without a server row is kept and owned', () async {
+        final directory = await Directory.systemTemp.createTemp('navis_claim_');
+        addTearDown(() => directory.delete(recursive: true));
+        final file = File('${directory.path}/s.mp3')..writeAsStringSync('a');
+        await seedOwnerless();
+        await database.customStatement(
+          'INSERT INTO cached_tracks (song_id, file_path, file_size, format, '
+          'cache_type, download_status, last_accessed_at) '
+          "VALUES ('s', '${file.path}', 1, 'mp3', 'permanent', 'complete', 0)",
+        );
+
+        await repository.save(config);
+
+        final id = (await database.serverDao.getRetainedServer())!.id;
+        expect(await column('SELECT server_id FROM songs'), [id]);
+        expect(await column('SELECT file_path FROM cached_tracks'), [
+          file.path,
+        ]);
+        expect(file.existsSync(), isTrue);
+        // The download stays although its like is gone.
+        expect(await annotations(), everyElement(0));
+      });
+    });
+
     const proxyConfig = ServerConfigModel(
       url: 'https://proxy:p%40ss@example.com/music',
       username: 'alice',

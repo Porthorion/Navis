@@ -22,6 +22,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
 
+import '../../../../helpers/expect_owned.dart';
 import '../../../../helpers/test_database.dart';
 
 class _FakeCredentialStore implements SecureCredentialStore {
@@ -343,12 +344,13 @@ void main() {
       final cacheFile = File('${tmpDir.path}/track.mp3');
       cacheFile.writeAsStringSync('audio');
       await _seedAuthenticatedData(database, repository, cacheFile.path);
+      await expectOwned(database);
 
       await service.signOut(wipeLocalData: true);
       expect(coverClears, 1);
       expect(systemArtworkClears, 1);
 
-      expect(await database.serverDao.getActiveServer(), isNull);
+      expect(await database.select(database.serverConfigTable).get(), isEmpty);
       expect(credentials.password, isNull);
       expect(await database.select(database.artistsTable).get(), isEmpty);
       expect(await database.select(database.albumsTable).get(), isEmpty);
@@ -456,6 +458,73 @@ void main() {
       expect(await database.serverDao.getActiveServer(), isNull);
       expect(await database.serverDao.getRetainedServer(), isNotNull);
     });
+
+    // RESTRICT: a server row goes only after all that is its own.
+    final ownWrites = <String, Future<void> Function()>{
+      'songs': () => database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 'x', title: 't'),
+      ]),
+      'albums': () => database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(id: 'x', name: 'n'),
+      ]),
+      'artists': () => database.libraryDao.upsertArtists([
+        ArtistsTableCompanion.insert(id: 'x', name: 'n'),
+      ]),
+      'playlists': () => database.playlistDao.upsertPlaylists([
+        PlaylistsTableCompanion.insert(id: 'x', name: 'n'),
+      ]),
+    };
+    for (final MapEntry(key: table, value: write) in ownWrites.entries) {
+      test(
+        'the server row stays while $table holds a row of its own',
+        () async {
+          await repository.save(_otherAccount);
+          await write();
+
+          await expectLater(
+            database.serverDao.clearServer(),
+            throwsA(predicate((error) => '$error'.contains('FOREIGN KEY'))),
+          );
+          expect(await database.serverDao.getRetainedServer(), isNotNull);
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+
+    test('a wipe whose reset fails keeps the data with its server, and a '
+        'second Replace succeeds', () async {
+      await _seedAuthenticatedData(
+        database,
+        repository,
+        '${tmpDir.path}/unused.mp3',
+      );
+      // On a table a cascade from the server row would not reach, so only
+      // RESTRICT keeps that row.
+      await database.customStatement(
+        'CREATE TRIGGER keep_searches BEFORE DELETE ON recent_searches '
+        "BEGIN SELECT RAISE(ABORT, 'keep_searches'); END",
+      );
+
+      // Replace, step one. The failure is logged and the sign-out goes on.
+      await service.signOut(wipeLocalData: true);
+
+      await expectOwned(database);
+      expect(await database.serverDao.getActiveServer(), isNull);
+      expect(await database.serverDao.getRetainedServer(), isNotNull);
+      // Step two: the new account is refused and cannot take the old rows.
+      await expectLater(
+        repository.save(_otherAccount),
+        throwsA(isA<RetainedServerMismatchException>()),
+      );
+
+      await database.customStatement('DROP TRIGGER keep_searches');
+      await service.signOut(wipeLocalData: true);
+      await repository.save(_otherAccount);
+
+      expect((await database.serverDao.getActiveServer())!.username, 'bob');
+      expect(await database.select(database.songsTable).get(), isEmpty);
+      expect(await database.select(database.playlistsTable).get(), isEmpty);
+    }, skip: !sqliteAvailable);
 
     test('full wipe tolerates missing cached files', () async {
       final missingPath = '${tmpDir.path}/missing-track.mp3';
@@ -817,6 +886,40 @@ void main() {
           await database.select(database.librarySyncExecutionLeaseTable).get(),
           isEmpty,
         );
+      }, skip: !sqliteAvailable);
+
+      test('library rows written between the reset and the server delete do '
+          'not keep the server row', () async {
+        await _seedAuthenticatedData(
+          database,
+          repository,
+          '${tmpDir.path}/unused.mp3',
+        );
+        service = scaled(
+          wipeServerData: () async {
+            await ServerDataResetService(database: database).reset();
+            await database.libraryDao.upsertArtists([
+              ArtistsTableCompanion.insert(id: 'late', name: 'n'),
+            ]);
+            await database.libraryDao.upsertAlbums([
+              AlbumsTableCompanion.insert(id: 'late', name: 'n'),
+            ]);
+            await database.libraryDao.upsertSongs([
+              SongsTableCompanion.insert(id: 'late', title: 't'),
+            ]);
+            await database.playlistDao.upsertPlaylists([
+              PlaylistsTableCompanion.insert(id: 'late', name: 'n'),
+            ]);
+          },
+        );
+
+        await service.signOut(wipeLocalData: true);
+
+        expect(await database.serverDao.getRetainedServer(), isNull);
+        expect(await database.select(database.songsTable).get(), isEmpty);
+        expect(await database.select(database.albumsTable).get(), isEmpty);
+        expect(await database.select(database.artistsTable).get(), isEmpty);
+        expect(await database.select(database.playlistsTable).get(), isEmpty);
       }, skip: !sqliteAvailable);
 
       test('keep-data sign out blocks sync until the next sign-in clears the fence', () async {
@@ -1322,6 +1425,13 @@ void main() {
   });
 }
 
+const _otherAccount = ServerConfigModel(
+  url: 'https://other.example',
+  username: 'bob',
+  password: 'secret',
+  apiVersion: '1.16.1',
+);
+
 Future<void> _seedAuthenticatedData(
   NavisDatabase database,
   ServerConfigRepository repository,
@@ -1448,4 +1558,6 @@ Future<void> _seedAuthenticatedData(
     title: 'Song 1',
     artist: 'Artist 1',
   );
+  // The inserts above are bare; the app's writers stamp the owner.
+  await database.serverDao.claimOwnerlessRows(server.id);
 }
