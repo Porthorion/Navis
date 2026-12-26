@@ -398,7 +398,7 @@ Future<_Fixture> _open({
 /// Answers with another active server once [switched], with no cancel and no
 /// row of the first one removed.
 class _SwitchingRepository extends ServerConfigRepository {
-  new(super.database, this.first)
+  new(super._database, this.first)
     : super(credentials: FakeSyncCredentialStore());
 
   final ServerConfigModel first;
