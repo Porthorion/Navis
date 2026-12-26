@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-/// One library on a server; Subsonic calls it a music folder.
+/// One library on a server; Subsonic calls it a music folder. A server may
+/// rename one, so [id] alone says whether two lists name the same library.
 @immutable
 class MusicLibrary {
   const new({required this.id, required this.name});

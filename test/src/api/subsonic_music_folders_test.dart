@@ -65,6 +65,15 @@ void main() {
     expect(await read(',"musicFolders":{"musicFolder":{"id":"lib-a"}}'), const [
       MusicLibrary(id: 'lib-a', name: 'lib-a'),
     ]);
+    expect(
+      await read(
+        ',"musicFolders":{"musicFolder":[{"id":1,"name":2024},{"id":2,"name":" "}]}',
+      ),
+      const [
+        MusicLibrary(id: '1', name: '2024'),
+        MusicLibrary(id: '2', name: '2'),
+      ],
+    );
   });
 
   test('an account without libraries gets an empty list', () async {
@@ -80,6 +89,8 @@ void main() {
       ',"musicFolders":{"musicFolder":[{"id":1,"name":"a"},{"name":"b"}]}',
       ',"musicFolders":{"musicFolder":[{"id":1,"name":"a"},{"id":" "}]}',
       ',"musicFolders":{"musicFolder":[{"id":1,"name":"a"},{"id":{}}]}',
+      // Too large for an int: two such ids would read as the same one.
+      ',"musicFolders":{"musicFolder":[{"id":12345678901234567890,"name":"a"}]}',
     ]) {
       await expectLater(
         read(payload),

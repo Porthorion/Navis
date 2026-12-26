@@ -161,14 +161,14 @@ class SubsonicApiClient {
         .map((folder) {
           // A number on Navidrome, gonic and Airsonic, where 0 is a real id.
           final rawId = folder['id'];
-          final id = rawId is num || rawId is String ? '$rawId'.trim() : '';
+          final id = rawId is int || rawId is String ? '$rawId'.trim() : '';
           if (id.isEmpty) {
             throw const SubsonicIncompleteResponseException(
               'A music folder has no id.',
             );
           }
-          final name = folder['name'];
-          return MusicLibrary(id: id, name: name is String ? name : id);
+          final name = '${folder['name'] ?? ''}'.trim();
+          return MusicLibrary(id: id, name: name.isEmpty ? id : name);
         })
         .toList(growable: false);
   }
