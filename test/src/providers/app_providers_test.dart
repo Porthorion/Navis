@@ -2653,6 +2653,50 @@ void main() {
       },
     );
 
+    test('audio bootstrap gives up on a library a newer Navis used', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final directory = await Directory.systemTemp.createTemp('navis-newer-');
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/navis.sqlite';
+      final created = NavisDatabase.atPath(path);
+      await created.customStatement(
+        'PRAGMA user_version = ${NavisDatabase.currentSchemaVersion + 1}',
+      );
+      await created.close();
+      final database = NavisDatabase.atPath(path);
+      addTearDown(database.close);
+      // The real initializer: its failure must arrive unwrapped. Watchers of
+      // any unreadable database also report uncaught errors, which the app
+      // only logs.
+      late ProviderContainer container;
+      final uncaught = <Object>[];
+      final attempted = Completer<void>();
+      runZonedGuarded(() {
+        container = ProviderContainer(
+          retry: navisProviderRetry,
+          overrides: [navisDatabaseProvider.overrideWithValue(database)],
+        );
+        attempted.complete(
+          container.read(audioBootstrapControllerProvider.notifier).retry(),
+        );
+      }, (error, _) => uncaught.add(error));
+      addTearDown(() => container.dispose());
+
+      await attempted.future;
+
+      expect(database.newerFile.value, isTrue);
+      expect(
+        container.read(audioBootstrapControllerProvider).status,
+        AudioBootstrapStatus.failed,
+      );
+      expect(
+        container
+            .read(audioBootstrapControllerProvider.notifier)
+            .isRetryScheduled,
+        isFalse,
+      );
+    });
+
     test('audio bootstrap retries automatically after a failure', () async {
       final handler = _FakePlaybackHandler();
       var attempts = 0;

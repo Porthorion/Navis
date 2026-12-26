@@ -5130,6 +5130,25 @@ failure preserves the remaining copy and fails opening rather than choosing an
 incomplete database. An existing support database wins and leaves legacy files
 untouched. No schema changes are involved.
 
+## Newer database (downgrade guard)
+
+A library whose `user_version` is above `NavisDatabase.currentSchemaVersion`
+(`isNewerSchema`; 100000 and up is damage, not a version) is refused and left
+unchanged, because Drift would run `onUpgrade` for it and write
+the version down. Until its first successful open, `_ReopeningExecutor` reads the
+version before the damage marker and before Drift, but not while proven damage
+already blocks it: a repair may be renaming the file (`readSchemaVersion`, shared
+with `schemaUpgradePending`; a present `-wal` is not checkpointed, only its
+`-shm` index is rebuilt). A newer file throws `DatabaseNewerException`, which is
+neither a SQLite error nor a `StateError`: no lock retry, damage check, repair or
+reset applies, and audio bootstrap schedules no retry. A missing or unreadable
+version opens as before; should a busy file turn out to be newer, `onUpgrade`
+throws the same exception. A newer file still in the documents location is not
+moved (that check reads the main file only, so a version still in a `-wal` moves
+with the whole set and is refused afterwards). `NavisDatabase.newerFile` makes
+`NavisApp` show `DatabaseNewerScreen`, which offers no action. Versions before
+this guard cannot refuse.
+
 ## Damaged database recovery
 
 SQLite code 11 (malformed) or 26 (not a database) is the only verdict that can

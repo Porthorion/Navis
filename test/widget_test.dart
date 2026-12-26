@@ -48,6 +48,7 @@ List<Override> _noDbOverrides({
       performanceModeActiveProvider.overrideWithValue(false),
     // Prevent the database from being accessed at all.
     databaseDamageProvider.overrideWith(_NoDamage.new),
+    databaseNewerProvider.overrideWith(_NotNewer.new),
     appSettingsProvider.overrideWith((_) => Stream.value(settings)),
     onboardingVersionProvider.overrideWithValue(
       const AsyncData(currentOnboardingVersion),
@@ -55,6 +56,11 @@ List<Override> _noDbOverrides({
     retainedServerProvider.overrideWith((_) async => null),
     ...extras,
   ];
+}
+
+class _NotNewer extends DatabaseNewerNotifier {
+  @override
+  bool build() => false;
 }
 
 class _NoDamage extends DatabaseDamageNotifier {
