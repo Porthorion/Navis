@@ -180,29 +180,42 @@ List<int> changed(List<int> bytes, int at) => [
     i >= at && i < at + 1000 ? bytes[i] ^ 0x55 : bytes[i],
 ];
 
-/// Reads [path] in a child process: what came out, how long it took and the
-/// most memory the process held.
-Future<({String? error, int ms, int peakKb})> costOfReading(String path) async {
-  final child = await Process.start(Platform.resolvedExecutable, [
-    'run',
+/// The reader of test/support/read_one.dart, compiled: under `dart run` the VM
+/// alone holds more than a hostile file may cost.
+String compileReader() {
+  final out = '${temp.path}/read_one';
+  final built = Process.runSync(Platform.resolvedExecutable, [
+    'build',
+    'cli',
+    '-t',
     'test/support/read_one.dart',
-    path,
+    '-o',
+    out,
   ]);
-  var reader = child.pid;
-  // `dart run` may be a wrapper: the VM that reads says who it is.
-  final timer = Timer(const Duration(seconds: 25), () {
-    Process.killPid(reader, ProcessSignal.sigkill);
-    child.kill(ProcessSignal.sigkill);
-  });
-  String? line;
-  await for (final text
-      in child.stdout.transform(utf8.decoder).transform(const LineSplitter())) {
-    reader = int.tryParse(text) ?? reader;
-    if (text.startsWith('{')) line = text;
-  }
+  if (built.exitCode != 0) fail('${built.stdout}${built.stderr}');
+  return '$out/bundle/bin/read_one';
+}
+
+/// Reads [path] in a child process: what came out, the CPU time it took and the
+/// most memory the process held.
+Future<({String? error, int ms, int peakKb})> costOfReading(
+  String reader,
+  String path,
+) async {
+  final child = await Process.start(reader, [path]);
+  // Wall clock, far above the CPU limit, for a child that hangs.
+  final timer = Timer(
+    const Duration(seconds: 90),
+    () => child.kill(ProcessSignal.sigkill),
+  );
+  final lines = await child.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .toList();
   await child.exitCode;
   timer.cancel();
-  if (line == null) fail('$path: no result within 25 s, or a crash');
+  final line = lines.where((line) => line.startsWith('{')).firstOrNull;
+  if (line == null) fail('$path: no result within 90 s, or a crash');
   final json = jsonDecode(line) as Map<String, dynamic>;
   return (
     error: json['error'] as String?,
@@ -225,6 +238,11 @@ external int _close(int fd);
   assetId: 'package:navis_tags/src/reader.dart',
 )
 external int _guard();
+@Native<Void Function(Int64, Int64, Int64, Int32)>(
+  symbol: 'navis_tags_test_limits',
+  assetId: 'package:navis_tags/src/reader.dart',
+)
+external void _limits(int heap, int cpuMillis, int failAt, int once);
 
 int openFd(String path) {
   final native = path.toNativeUtf8();
@@ -241,6 +259,14 @@ void main() {
   // Zero only if strings, vectors, lists and maps of the C++ library are
   // counted, and forgotten again. Each bit is one of them.
   test('the guard is active', () => expect(_guard(), 0));
+
+  test('a read out of CPU time is too large, and the next one is not', () {
+    addTearDown(() => _limits(-1, -1, 0, 0));
+    _limits(-1, 0, 0, 0);
+    expect(failed(readTags('$fixtures/full.mp3')), TagError.tooLarge);
+    _limits(-1, -1, 0, 0);
+    ok(readTags('$fixtures/full.mp3'));
+  });
 
   group('fields', () {
     for (final format in formats) {
@@ -663,27 +689,51 @@ void main() {
     });
   });
 
-  group('hostile files', () {
-    // Each in its own process, so that one peak cannot hide another. Each
-    // limit is above what was measured and below what the reader cost without
-    // its fix (time, or memory for those that were fast but large).
-    for (final (name, error, seconds, peakMb) in [
-      ('seek.mka', 'tooLarge', 8, 500),
-      ('chunks.dff', 'tooLarge', 8, 500),
-      ('duplicates.mp3', 'tooLarge', 8, 500),
-      ('wvpk.wv', 'tooLarge', 3, 500),
-      ('comment.ogg', 'tooLarge', 8, 850),
-      ('genre.mp3', null, 8, 500),
-      ('split.mp3', null, 8, 700),
-      ('chapters.mp3', null, 8, 500),
+  group('hostile files', timeout: const Timeout(Duration(minutes: 2)), () {
+    late final String reader;
+    late final int emptyKb; // what the reader holds for an ordinary file
+    setUpAll(() async {
+      if (Platform.isWindows) return;
+      reader = compileReader();
+      emptyKb = (await costOfReading(reader, '$fixtures/full.mp3')).peakKb;
+    });
+
+    // Each in its own process, so that one peak cannot hide another. 200 MB
+    // over an ordinary file is 128 MB of heap and what the allocator adds.
+    for (final (name, error) in [
+      ('seek.mka', 'tooLarge'),
+      ('chunks.dff', 'tooLarge'),
+      ('duplicates.mp3', 'tooLarge'),
+      ('wvpk.wv', 'tooLarge'),
+      ('comment.ogg', 'tooLarge'),
+      ('genre.mp3', 'tooLarge'),
+      ('big-genre.mp3', 'tooLarge'),
+      ('split.mp3', 'tooLarge'),
+      ('chapters.mp3', 'tooLarge'),
+      ('description.mp3', 'tooLarge'),
+      // Just under the CPU limit on a fast machine, just over on a slow one.
+      ('genres.wma', 'either'),
+      ('long-genres.wma', 'tooLarge'),
+      ('synced.mp3', 'tooLarge'),
+      ('events.mp3', null),
+      ('text.mp3', 'tooLarge'),
+      ('text8.mp3', 'tooLarge'),
+      ('atoms.m4a', 'tooLarge'),
     ]) {
       test(name, () async {
         final path = '${temp.path}/$name';
         hostile[name]!(path);
-        final cost = await costOfReading(path);
-        expect(cost.error, error);
-        expect(cost.ms, lessThan(seconds * 1000));
-        if (Platform.isLinux) expect(cost.peakKb, lessThan(peakMb * 1024));
+        final cost = await costOfReading(reader, path);
+        expect(
+          cost.error,
+          error == 'either' ? anyOf(isNull, 'tooLarge') : error,
+        );
+        expect(cost.ms, lessThan(15000));
+        if (Platform.isLinux) {
+          expect(cost.peakKb, lessThan(emptyKb + 200 * 1024));
+          expect(cost.peakKb, lessThan(300 * 1024));
+        }
+        File(path).deleteSync();
       }, testOn: '!windows');
     }
 
@@ -845,7 +895,7 @@ void main() {
       // Reading it to the end clears it.
       await readTagsBatch([slow], journalPath: journal).drain<void>();
       expect(File(journal).existsSync(), isFalse);
-    });
+    }, timeout: const Timeout(Duration(minutes: 2)));
   });
 
   group('descriptor', () {

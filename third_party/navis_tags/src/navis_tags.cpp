@@ -46,12 +46,6 @@
 #include "fingerprint.h"
 #include "guard.h"
 
-// Counters of the Navis patches in the vendored TagLib (limits for one file).
-namespace TagLib {
-extern thread_local unsigned int navisSplitItems;
-extern thread_local unsigned int navisEmbeddedFrames;
-}  // namespace TagLib
-
 namespace {
 
 // Largest single block TagLib may load. It bounds what a huge (or lying) tag
@@ -360,8 +354,6 @@ bool tooManyComments(TagLib::File *file, Stream &stream) {
 // Returns the error key, or nullptr.
 const char *parse(std::string &out, Stream &stream, int64_t max_cover,
                   bool with_fingerprint) {
-  TagLib::navisSplitItems = 0;
-  TagLib::navisEmbeddedFrames = 0;
   // By content first: files with another format's extension are common. What
   // the content does not give away (MP3 with junk before the first frame) is
   // taken by name.

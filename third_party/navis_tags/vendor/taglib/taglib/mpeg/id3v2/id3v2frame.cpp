@@ -482,7 +482,9 @@ void Frame::Header::setData(const ByteVector &data, unsigned int version)
 
     // Set the frame ID -- the first three bytes
 
-    d->frameID = data.mid(0, 3);
+    // Navis: a copy. mid() shares the buffer of the whole tag, and a header
+    // leaked when a limit in src/guard.cpp throws would keep all of it.
+    d->frameID = ByteVector(data.data(), 3);
 
     // If the full header information was not passed in, do not continue to the
     // steps to parse the frame size and flags.
@@ -507,7 +509,9 @@ void Frame::Header::setData(const ByteVector &data, unsigned int version)
 
     // Set the frame ID -- the first four bytes
 
-    d->frameID = data.mid(0, 4);
+    // Navis: a copy. mid() shares the buffer of the whole tag, and a header
+    // leaked when a limit in src/guard.cpp throws would keep all of it.
+    d->frameID = ByteVector(data.data(), 4);
 
     // If the full header information was not passed in, do not continue to the
     // steps to parse the frame size and flags.
@@ -549,7 +553,9 @@ void Frame::Header::setData(const ByteVector &data, unsigned int version)
 
     // Set the frame ID -- the first four bytes
 
-    d->frameID = data.mid(0, 4);
+    // Navis: a copy. mid() shares the buffer of the whole tag, and a header
+    // leaked when a limit in src/guard.cpp throws would keep all of it.
+    d->frameID = ByteVector(data.data(), 4);
 
     // If the full header information was not passed in, do not continue to the
     // steps to parse the frame size and flags.

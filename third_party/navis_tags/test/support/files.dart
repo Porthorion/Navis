@@ -166,13 +166,131 @@ void _oggComment(String path, int size) {
     ..closeSync();
 }
 
+/// An ASF (WMA) file whose content description holds [count] genres of
+/// [length] characters that differ only at the end.
+List<int> _wma(int count, int length) {
+  List<int> utf16(String s) => [
+    for (final unit in '$s\u0000'.codeUnits) ...le(unit, 2),
+  ];
+  final name = utf16('WM/Genre');
+  final body = BytesBuilder()..add(le(count, 2));
+  for (var i = 0; i < count; i++) {
+    final value = utf16('$i'.padLeft(length, 'a'));
+    body
+      ..add(le(name.length, 2))
+      ..add(name)
+      ..add(le(0, 2))
+      ..add(le(value.length, 2))
+      ..add(value);
+  }
+  List<int> object(List<int> guid, List<int> data) => [
+    ...guid,
+    ...le(24 + data.length, 8),
+    ...data,
+  ];
+  // The file and stream properties (empty but for their size) a reader wants,
+  // and the extended content description.
+  final objects = [
+    ...object(const [
+      0xa1, 0xdc, 0xab, 0x8c, 0x47, 0xa9, 0xcf, 0x11, //
+      0x8e, 0xe4, 0x00, 0xc0, 0x0c, 0x20, 0x53, 0x65,
+    ], List.filled(80, 0)),
+    ...object(const [
+      0x91, 0x07, 0xdc, 0xb7, 0xb7, 0xa9, 0xcf, 0x11, //
+      0x8e, 0xe6, 0x00, 0xc0, 0x0c, 0x20, 0x53, 0x65,
+    ], List.filled(72, 0)),
+    ...object(const [
+      0x40, 0xa4, 0xd0, 0xd2, 0x07, 0xe3, 0xd2, 0x11, //
+      0x97, 0xf0, 0x00, 0xa0, 0xc9, 0x5e, 0xa8, 0x50,
+    ], body.takeBytes()),
+  ];
+  return [
+    0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, //
+    0xa6, 0xd9, 0x00, 0xaa, 0x00, 0x62, 0xce, 0x6c,
+    ...le(30 + objects.length, 8), ...le(3), 1, 2,
+    ...objects,
+  ];
+}
+
+/// An M4A whose title holds [count] `data` atoms.
+List<int> _dataAtoms(int count) {
+  List<int> atom(String name, List<int> data) => [
+    ...be(8 + data.length),
+    ...latin1.encode(name),
+    ...data,
+  ];
+  final one = atom('data', [...be(1), ...be(0), 97]);
+  final data = BytesBuilder();
+  for (var i = 0; i < count; i++) {
+    data.add(one);
+  }
+  return [
+    ...atom('ftyp', _ascii('M4A \u0000\u0000\u0000\u0000')),
+    ...atom(
+      'moov',
+      atom(
+        'udta',
+        atom('meta', [
+          ...be(0),
+          ...atom('ilst', atom('\u00a9nam', data.takeBytes())),
+        ]),
+      ),
+    ),
+  ];
+}
+
+/// An MP3 behind one frame: [head], then [entry] repeated to about [size].
+List<int> _bigFrame(String id, List<int> head, List<int> entry, int size) {
+  final data = BytesBuilder()..add(head);
+  while (data.length < size) {
+    data.add(entry);
+  }
+  return _mp3(frame(id, data.takeBytes()));
+}
+
 /// [name] made at [path].
 final Map<String, void Function(String path)> hostile = {
+  // One description, copied for every one of the values behind it.
+  'description.mp3': (path) => File(path).writeAsBytesSync(
+    _mp3(
+      frame('TXXX', [
+        0,
+        ...List.filled(1000000, 65),
+        0,
+        for (var i = 0; i < 2000; i++) ...const [97, 0],
+      ]),
+    ),
+  ),
+  // Each genre is compared with all before it.
+  'genres.wma': (path) => File(path).writeAsBytesSync(_wma(60000, 8)),
+  'long-genres.wma': (path) => File(path).writeAsBytesSync(_wma(60000, 170)),
+  'synced.mp3': (path) => File(path).writeAsBytesSync(
+    _bigFrame(
+      'SYLT',
+      [0, ..._ascii('eng'), 2, 1, 0],
+      [0, 0, 0, 0, 1],
+      12 << 20,
+    ),
+  ),
+  'events.mp3': (path) =>
+      File(path)
+          .writeAsBytesSync(_bigFrame('ETCO', [2], [3, 0, 0, 0, 1], 12 << 20)),
+  'text.mp3': (path) => File(
+    path,
+  ).writeAsBytesSync(_bigFrame('TIT2', [0], List.filled(4096, 97), 60 << 20)),
+  'text8.mp3': (path) => File(
+    path,
+  ).writeAsBytesSync(_bigFrame('TIT2', [3], List.filled(4096, 97), 60 << 20)),
+  'atoms.m4a': (path) => File(path).writeAsBytesSync(_dataAtoms(900000)),
   'seek.mka': (path) => File(path).writeAsBytesSync(_seekHead(16000)),
   'chunks.dff': (path) => File(path).writeAsBytesSync(_dsdiff(200000)),
   'duplicates.mp3': _duplicates,
   'wvpk.wv': (path) => File(path).writeAsBytesSync(_wavpack(16 << 20)),
   'comment.ogg': (path) => _oggComment(path, 600 << 20),
+  // As genre.mp3, but past the memory limit instead of the time limit.
+  'big-genre.mp3': (path) => File(path).writeAsBytesSync(
+    _mp3(frame('TCON', [0, ..._ascii('(1)'), ...List.filled(20 << 20, 97)])),
+  ),
   'genre.mp3': (path) => File(
     path,
   ).writeAsBytesSync(_mp3(frame('TCON', [0, ..._ascii('${'(1)' * 400000}x')]))),
