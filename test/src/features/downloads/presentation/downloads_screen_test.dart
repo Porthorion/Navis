@@ -355,6 +355,7 @@ void main() {
       final service = _MockDownloadService();
       when(() => service.configureCustomDownloadFolder(enabled: false))
           .thenAnswer((_) async {});
+      when(service.refreshDownloadFolder).thenAnswer((_) async {});
       final problem = StreamController<DownloadFolderProblem?>.broadcast();
       addTearDown(problem.close);
       await tester.pumpWidget(
@@ -392,6 +393,8 @@ void main() {
       final previousPicker = FilePickerPlatform.instance;
       FilePickerPlatform.instance = _FakeFilePicker(null);
       addTearDown(() => FilePickerPlatform.instance = previousPicker);
+      await tester.tap(find.text('Try Again'));
+      verify(service.refreshDownloadFolder).called(1);
       await tester.tap(find.text('Choose folder'));
       await tester.pumpAndSettle();
       verifyNever(
@@ -1840,11 +1843,16 @@ void main() {
     }
   }
 
-  Widget mobileDownloads(List<Object> overrides) => ProviderScope(
+  Widget mobileDownloads(
+    List<Object> overrides, {
+    DownloadFolderProblem? folderProblem,
+  }) => ProviderScope(
     overrides: withTestDatabase(
       database,
       overrides: [
-        downloadFolderProblemProvider.overrideWithValue(const AsyncData(null)),
+        downloadFolderProblemProvider.overrideWithValue(
+          AsyncData(folderProblem),
+        ),
         ...overrides.cast(),
       ],
     ),
@@ -2297,6 +2305,57 @@ void main() {
     );
     await tester.pump();
     verify(() => service.setPaused(paused: false)).called(1);
+  });
+
+  testWidgets('a held folder: large text wraps the banner buttons and Retry '
+      'tries the folder again', (tester) async {
+    setAdaptiveTestViewport(tester, const Size(360, 800));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final service = _MockDownloadService();
+    when(service.refreshDownloadFolder).thenAnswer((_) async {});
+    await tester.pumpWidget(
+      mobileDownloads([
+        downloadServiceProvider.overrideWithValue(service),
+        downloadsPausedProvider.overrideWithValue(const AsyncData(false)),
+        downloadQueueProvider.overrideWithValue(
+          AsyncData(<DownloadQueueTableData>[
+            DownloadQueueTableData(
+              id: 7,
+              songId: 'song-1',
+              status: DownloadStatus.failed,
+              progress: 0,
+              addedAt: DateTime(2026),
+              priority: 0,
+              retryCount: 3,
+            ),
+          ]),
+        ),
+        permanentCachedTracksProvider.overrideWithValue(
+          const AsyncData(<CachedTracksTableData>[]),
+        ),
+        downloadRelatedSongsProvider.overrideWith(
+          (ref) => Stream.value(const <String, SongsTableData>{}),
+        ),
+        songByIdProvider.overrideWith((ref, songId) => Stream.value(null)),
+      ], folderProblem: DownloadFolderProblem.inaccessible),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final label in ['Use App Storage', 'Choose folder', 'Try Again']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pump();
+      expect(find.text(label).hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.text(label)).right, lessThanOrEqualTo(360));
+    }
+    expect(
+      find.byKey(const ValueKey<String>('downloadsClear')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Retry Failed'));
+    await tester.pumpAndSettle();
+    verify(service.refreshDownloadFolder).called(1);
   });
 
   for (final paused in <bool>[false, true]) {

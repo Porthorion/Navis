@@ -11323,6 +11323,12 @@ abstract class AppLocalizations {
   /// **'Downloads are queued because Navis cannot write to the download folder. Choose an accessible folder or use app storage.'**
   String get downloadsFolderHoldInaccessible;
 
+  /// No description provided for @downloadsFolderHoldTryAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Try Again'**
+  String get downloadsFolderHoldTryAgain;
+
   /// No description provided for @downloadsFolderHoldChoose.
   ///
   /// In en, this message translates to:

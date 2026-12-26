@@ -3134,7 +3134,7 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
   });
   ref.listen<bool>(librarySyncForegroundProvider, (previous, next) {
     if (previous == false && next) {
-      unawaited(service.processQueuedDownloads());
+      unawaited(service.recheckAfterReturn());
     }
   });
   ref.listen(librarySyncControllerProvider, (previous, next) {

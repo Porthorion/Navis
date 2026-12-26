@@ -7103,6 +7103,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Downloads are queued because Navis cannot write to the download folder. Choose an accessible folder or use app storage.';
 
   @override
+  String get downloadsFolderHoldTryAgain => 'Try Again';
+
+  @override
   String get downloadsFolderHoldChoose => 'Choose folder';
 
   @override

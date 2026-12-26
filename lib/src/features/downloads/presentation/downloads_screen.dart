@@ -361,6 +361,13 @@ String downloadFolderProblemMessage(
   DownloadFolderProblem.noSpace => l10n.downloadsFolderHoldNoSpace,
 };
 
+/// A retry also tries a held download folder again, or the retried download
+/// would only sit in the queue.
+void _repairHeldFolder(WidgetRef ref) {
+  if (ref.read(downloadFolderProblemProvider).asData?.value == null) return;
+  unawaited(ref.read(downloadServiceProvider).refreshDownloadFolder());
+}
+
 class _DownloadFolderHoldBanner extends ConsumerWidget {
   const new({required this.problem});
   final DownloadFolderProblem problem;
@@ -368,39 +375,53 @@ class _DownloadFolderHoldBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Card.filled(
-        key: const ValueKey<String>('downloadsFolderHoldBanner'),
-        margin: EdgeInsets.zero,
-        child: Column(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.folder_off_outlined),
-              title: Text(downloadFolderProblemMessage(l10n, problem)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => _pickCustomDownloadFolder(context, ref),
-                    child: Text(l10n.downloadsFolderHoldChoose),
-                  ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () =>
-                              _toggleCustomDownloadFolder(context, ref, false),
-                    child: Text(l10n.downloadsFolderHoldUseAppStorage),
-                  ),
-                ],
+    // With large text on a phone the banner scrolls instead of pushing the
+    // tabs off the screen.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height / 2,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Card.filled(
+          key: const ValueKey<String>('downloadsFolderHoldBanner'),
+          margin: EdgeInsets.zero,
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.folder_off_outlined),
+                title: Text(downloadFolderProblemMessage(l10n, problem)),
               ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: busy ? null : () => _repairHeldFolder(ref),
+                      child: Text(l10n.downloadsFolderHoldTryAgain),
+                    ),
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => _pickCustomDownloadFolder(context, ref),
+                      child: Text(l10n.downloadsFolderHoldChoose),
+                    ),
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => _toggleCustomDownloadFolder(
+                              context,
+                              ref,
+                              false,
+                            ),
+                      child: Text(l10n.downloadsFolderHoldUseAppStorage),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -552,6 +573,7 @@ class _QueueTab extends ConsumerWidget {
                               .read(navisDatabaseProvider)
                               .downloadQueueDao;
                           unawaited(dao.retryAllFailed());
+                          _repairHeldFolder(ref);
                         },
                       ),
                     ],
@@ -715,6 +737,7 @@ class DownloadQueueItemTile extends ConsumerWidget {
           if (isFailed) {
             final dao = ref.read(navisDatabaseProvider).downloadQueueDao;
             unawaited(dao.retry(item.id));
+            _repairHeldFolder(ref);
           } else {
             // Stops the transfer too when this item is downloading.
             unawaited(
