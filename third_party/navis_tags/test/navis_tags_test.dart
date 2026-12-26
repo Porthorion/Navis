@@ -244,6 +244,64 @@ external int _guard();
 )
 external void _limits(int heap, int cpuMillis, int failAt, int once);
 
+@Native<Void Function(Pointer<Int64>, Pointer<Int64>, Pointer<Int64>)>(
+  symbol: 'navis_tags_test_last',
+  assetId: 'package:navis_tags/src/reader.dart',
+)
+external void _last(
+  Pointer<Int64> allocations,
+  Pointer<Int64> used,
+  Pointer<Int64> lowest,
+);
+
+/// Of the last read on this thread: its allocations and the bytes it still held.
+(int, int) lastRead() {
+  final values = calloc<Int64>(3);
+  _last(values, values + 1, values + 2);
+  final last = (values[0], values[1]);
+  calloc.free(values);
+  return last;
+}
+
+/// Files of about 1 MB whose parts TagLib builds before a list has them.
+Map<String, List<int>> pictureHeavy() {
+  const size = 1 << 20;
+  List<int> tag(List<int> frames) => [
+    ...ascii.encode('ID3'), 4, 0, 0, ...syncsafe(frames.length), ...frames, //
+    ...fixture('v1.mp3'),
+  ];
+  final title = frame('TIT2', [0, ...List.filled(1000, 97)]);
+  final picture = [
+    ...be32(3), ...be32(9), ...ascii.encode('image/png'), ...be32(0), //
+    ...List.filled(16, 0), ...be32(size), ...List.filled(size, 7),
+  ];
+  final field = [
+    ...ascii.encode('METADATA_BLOCK_PICTURE='),
+    ...ascii.encode(base64.encode(picture)),
+  ];
+  return {
+    'held.mp3': tag([
+      ...frame('APIC', [
+        0, ...ascii.encode('image/png'), 0, 3, 0, ...List.filled(size, 7), //
+      ]),
+      ...frame('CHAP', [0, ...List.filled(16, 0), ...title]),
+      ...frame('CTOC', [0, 0, 0, ...title]),
+      ...frame('TCON', [0, ...ascii.encode('(1)'), ...List.filled(100000, 97)]),
+    ]),
+    'held.flac': [
+      ...fixture('full.flac').sublist(0, 42),
+      0x86, ...be32(picture.length).sublist(1), ...picture, //
+    ],
+    'held.ogg': ogg(
+      List.filled(100, 0),
+      comment: [
+        3, ...ascii.encode('vorbis'), ...u32(0), ...u32(1), //
+        ...u32(field.length), ...field, 1,
+      ],
+    ),
+  };
+}
+
 int openFd(String path) {
   final native = path.toNativeUtf8();
   final fd = _open(native, 0);
@@ -266,6 +324,33 @@ void main() {
     expect(failed(readTags('$fixtures/full.mp3')), TagError.tooLarge);
     _limits(-1, -1, 0, 0);
     ok(readTags('$fixtures/full.mp3'));
+  });
+
+  // What vendor/taglib-navis.patch is for.
+  test('a read that fails an allocation keeps next to nothing', () {
+    addTearDown(() => _limits(-1, -1, 0, 0));
+    final paths = [
+      for (final format in ['mp3', 'flac', 'ogg']) '$fixtures/full.$format',
+      for (final MapEntry(:key, :value) in pictureHeavy().entries)
+        write(key, value),
+    ];
+    for (final path in paths) {
+      _limits(-1, -1, 0, 0);
+      ok(readTags(path));
+      final (allocations, _) = lastRead();
+      var worst = 0;
+      // Once, and from then on.
+      for (final once in [1, 0]) {
+        for (var at = 1; at <= allocations; at++) {
+          _limits(-1, -1, at, once);
+          // What a read that succeeds holds is its result.
+          if (readTags(path) is TrackTags) continue;
+          final (_, held) = lastRead();
+          if (held > worst) worst = held;
+        }
+      }
+      expect(worst, lessThan(64 * 1024), reason: path);
+    }
   });
 
   group('fields', () {
