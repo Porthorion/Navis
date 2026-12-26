@@ -579,3 +579,8 @@ player's events. One other, older way to a failed `_platform` remains: a second
 commands within about a tenth of a second: Clear Queue while the crossfade
 player is being created, or Play while a new album is replacing the old one
 (#1619).
+
+`LockCachingAudioSource`: a response opens its cache file when it is listened
+to. A small or fast download could be renamed from `.part` to its final name
+just before that, and the song failed with "Cannot open file". The response now
+reads the final file then.

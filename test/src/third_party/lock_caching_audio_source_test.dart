@@ -526,6 +526,22 @@ void main() {
     expect(await statusOf(native.player.childUris.last), HttpStatus.ok);
   });
 
+  test('a response read only after the download was published plays', () async {
+    final body = List<int>.generate(2048, (i) => i % 251);
+    final (server, _) = await _serve(body, ranges: false);
+    addTearDown(() => server.close(force: true));
+    final file = File('${directory.path}/fast.mp3');
+    // ignore: experimental_member_use, reason: tests the Navis additions to the vendored source.
+    final source = LockCachingAudioSource(
+      Uri.parse('http://127.0.0.1:${server.port}/fast'),
+      cacheFile: file,
+    );
+    final response = await source.request();
+    // The proxy listens later than the download needs for its last bytes.
+    await until(() => file.existsSync() && !source.isDownloading);
+    expect(await response.stream.expand((chunk) => chunk).toList(), body);
+  });
+
   test('a partial file removed under a finishing download fails it', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

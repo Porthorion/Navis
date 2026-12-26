@@ -4228,6 +4228,14 @@ class LockCachingAudioSource extends StreamAudioSource {
     File getEffectiveCacheFile() =>
         partialCacheFile.existsSync() ? partialCacheFile : cacheFile;
 
+    // Navis: the file is opened when the listener comes, and a small or fast
+    // download can have been renamed to its final name by then.
+    Stream<List<int>> readCache(int start, int end) => getEffectiveCacheFile()
+        .openRead(start, end)
+        .onErrorResume((error, stackTrace) => error is PathNotFoundException
+            ? cacheFile.openRead(start, end)
+            : Stream.error(error, stackTrace));
+
     final httpClient =
         _createHttpClient(userAgent: _player?._userAgent ?? _attachedUserAgent);
     httpClient.connectionTimeout = connectionTimeout;
@@ -4338,8 +4346,7 @@ class LockCachingAudioSource extends StreamAudioSource {
         final effectiveEnd = end ?? sourceLength;
         Stream<List<int>> responseStream;
         if (effectiveEnd != null && effectiveEnd <= _progress) {
-          responseStream =
-              getEffectiveCacheFile().openRead(effectiveStart, effectiveEnd);
+          responseStream = readCache(effectiveStart, effectiveEnd);
         } else {
           final cacheResponse = _InProgressCacheResponse(end: effectiveEnd);
           inProgressResponses.add(cacheResponse);
@@ -4347,7 +4354,7 @@ class LockCachingAudioSource extends StreamAudioSource {
             // NOTE: The cache file part of the stream must not overlap with
             // the live part. "_progress" should
             // to the cache file at the time
-            getEffectiveCacheFile().openRead(effectiveStart, _progress),
+            readCache(effectiveStart, _progress),
             cacheResponse.controller.stream,
           ]);
         }
