@@ -269,12 +269,7 @@ final Map<String, void Function(String path)> hostile = {
     _mp3(
       frame('TIT2', [
         3,
-        for (var i = 0; i < 5; i++) ...[
-          97,
-          ...List.filled(200000, 10),
-          97,
-          0,
-        ],
+        for (var i = 0; i < 5; i++) ...[97, ...List.filled(200000, 10), 97, 0],
       ]),
     ),
   ),

@@ -181,41 +181,74 @@ TagResult _decode(String path, Uint8List records) {
   );
 }
 
-/// The path to skip, if any: the one that was being read when batches with
-/// this journal died with the process twice in a row. One death proves
-/// nothing, as the app may have been swiped away or updated. Read it before
-/// the next batch with the same journal.
+/// The path to skip, if any: one that was being read when batches with this
+/// journal died with the process twice. One death proves nothing, as the app
+/// may have been swiped away or updated. Read it before the next batch with the
+/// same journal.
 ///
-/// The caller must keep its own list of the files to skip: a batch that skips
-/// the file goes on to delete the journal that named it. A full disk can leave
-/// the journal empty, which names nothing.
-String? readTagJournal(String journalPath) {
-  final last = _readJournal(File(journalPath));
-  return last != null && last.deaths >= 2 ? last.path : null;
+/// A named path stays named until a batch reads it once; the journal also keeps
+/// it while batches read other paths, but holds only one such path, and a newer
+/// death replaces it. The caller must keep its own list of the files to skip. A
+/// full disk can leave the journal empty, which names nothing, as does one that
+/// cannot be read.
+String? readTagJournal(String journalPath) =>
+    _readJournal(File(journalPath))
+        .where((record) => record.deaths >= 2)
+        .firstOrNull
+        ?.path;
+
+/// A path and how many batches in a row have started on it without finishing.
+typedef _Record = ({String path, int deaths});
+
+/// The journal is `current NUL deaths [NUL earlier NUL deaths]`: the path being
+/// read, and at most one an earlier batch died on that is not reached yet.
+List<_Record> _readJournal(File journal) {
+  try {
+    if (!journal.existsSync()) return const [];
+    // The process may have died in the middle of a character.
+    final parts = utf8
+        .decode(journal.readAsBytesSync(), allowMalformed: true)
+        .split('\u0000');
+    return [
+      for (var i = 0; i < parts.length && i < 4; i += 2)
+        if (parts[i].isNotEmpty)
+          (
+            path: parts[i],
+            deaths:
+                (i + 1 < parts.length ? int.tryParse(parts[i + 1]) : null) ?? 1,
+          ),
+    ];
+  } on FileSystemException {
+    return const [];
+  }
 }
 
-/// The journal holds the path being read, a NUL, and how many batches in a row
-/// have started on it without finishing.
-({String path, int deaths})? _readJournal(File journal) {
-  if (!journal.existsSync()) return null;
-  // The process may have died in the middle of a character.
-  final parts = utf8
-      .decode(journal.readAsBytesSync(), allowMalformed: true)
-      .split('\u0000');
-  if (parts.first.isEmpty) return null;
-  final deaths = parts.length > 1 ? int.tryParse(parts[1]) : null;
-  return (path: parts.first, deaths: deaths ?? 1);
+void _writeJournal(File journal, List<_Record> records) =>
+    journal.writeAsStringSync(
+      [for (final r in records) '${r.path}\u0000${r.deaths}'].join('\u0000'),
+    );
+
+/// After a cancel: the record of [pending] stays if the worker did not get to
+/// it (a file that was started has a higher count).
+void _settleCancelled(File journal, _Record? pending) {
+  final records = _readJournal(journal);
+  if (records.isEmpty) return;
+  if (!records.contains(pending)) return _delete(journal);
+  if (records.first != pending) _writeJournal(journal, [pending!]);
 }
 
 /// [readTags] for each of [paths], in order, on a worker isolate.
 ///
 /// Each path is written to [journalPath] before it is read: a native crash
 /// takes the whole process and leaves that file behind, see [readTagJournal],
-/// which names a file only after it did so twice.
-/// The journal is removed when the batch ends or is cancelled. Batches running
+/// which names a file only after it did so twice. A path with a NUL fails
+/// without being journaled.
+/// When the batch ends or is cancelled the journal is removed, unless it holds
+/// a path an earlier batch died on that this one did not reach. Batches running
 /// at the same time need their own journals. A journal that cannot be written
 /// does not stop the batch: [onJournalError] hears of it once, and what the
-/// journal holds from then on may be an older path.
+/// journal holds from then on may be an older path. What [onJournalError]
+/// throws ends the batch and comes out of the stream.
 ///
 /// Cancelling waits for the file being read, which native code cannot leave
 /// half way: usually milliseconds, seconds for a crafted file.
@@ -227,11 +260,21 @@ Stream<TagResult> readTagsBatch(
   int maxCoverBytes = 0,
   bool fingerprint = false,
 }) async* {
+  final journal = File(journalPath);
+  // What an earlier batch died on, until that path has been read once.
+  final pending = _readJournal(journal).firstOrNull;
   final messages = ReceivePort();
   final exit = ReceivePort();
   final isolate = await Isolate.spawn(
     _worker,
-    (messages.sendPort, paths, journalPath, maxCoverBytes, fingerprint),
+    (
+      messages.sendPort,
+      paths,
+      journalPath,
+      pending,
+      maxCoverBytes,
+      fingerprint,
+    ),
     paused: true,
     onError: messages.sendPort,
     onExit: messages.sendPort,
@@ -259,19 +302,24 @@ Stream<TagResult> readTagsBatch(
     if (!over) {
       isolate.kill();
       await exit.first;
+    }
+    messages.close();
+    exit.close();
+    // Last, so that what onJournalError throws leaves nothing open.
+    if (!over) {
       try {
-        _delete(File(journalPath));
+        _settleCancelled(journal, pending);
       } on FileSystemException catch (error) {
         if (!reported) onJournalError?.call(error);
       }
     }
-    messages.close();
-    exit.close();
   }
 }
 
-Future<void> _worker((SendPort, List<String>, String, int, bool) job) async {
-  final (port, paths, journalPath, maxCoverBytes, fingerprint) = job;
+Future<void> _worker(
+  (SendPort, List<String>, String, _Record?, int, bool) job,
+) async {
+  final (port, paths, journalPath, pending, maxCoverBytes, fingerprint) = job;
   // A missing library fails the batch here, not once per file.
   _free(nullptr);
   final journal = File(journalPath);
@@ -285,24 +333,34 @@ Future<void> _worker((SendPort, List<String>, String, int, bool) job) async {
     }
   }
 
-  // What an earlier batch died on, until that path has been read once.
-  ({String path, int deaths})? died;
-  journaled(() => died = _readJournal(journal));
-
+  var earlier = pending;
+  var wrote = false;
   for (final path in paths) {
     // A turn of the event loop between files is where a cancel stops the batch.
     await Future<void>(() {});
-    var deaths = 1;
-    if (died?.path == path) {
-      deaths += died!.deaths;
-      died = null;
+    // readTags refuses a NUL, and it would break the journal's records.
+    if (!path.contains('\u0000')) {
+      var deaths = 1;
+      if (earlier?.path == path) {
+        deaths += earlier!.deaths;
+        earlier = null;
+      }
+      wrote = true;
+      journaled(
+        () => _writeJournal(journal, [(path: path, deaths: deaths), ?earlier]),
+      );
     }
-    journaled(() => journal.writeAsStringSync('$path\u0000$deaths'));
     port.send(
       readTags(path, maxCoverBytes: maxCoverBytes, fingerprint: fingerprint),
     );
   }
-  journaled(() => _delete(journal));
+  if (wrote) {
+    journaled(
+      () => earlier == null
+          ? _delete(journal)
+          : _writeJournal(journal, [earlier]),
+    );
+  }
   port.send(true);
 }
 

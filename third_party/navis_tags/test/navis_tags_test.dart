@@ -904,16 +904,75 @@ void main() {
       expect(named([...utf8.encode('/a/'), 0xe3, 0x81]), isNull);
     });
 
+    test('a journal of two records names the one that died twice', () {
+      String? named(String records) =>
+          readTagJournal(write('two.journal', utf8.encode(records)));
+      expect(named('/c\u00001\u0000/a/b\u00002'), '/a/b');
+      expect(named('/a/b\u00002\u0000/c\u00001'), '/a/b');
+      expect(named('/c\u00001\u0000/a/b\u00001'), isNull);
+    });
+
+    test('an unreadable journal names nothing', () {
+      final path = write('closed.journal', utf8.encode('/a\u00002'));
+      Process.runSync('chmod', ['000', path]);
+      addTearDown(() => Process.runSync('chmod', ['644', path]));
+      expect(readTagJournal(path), isNull);
+    }, testOn: '!windows');
+
+    test('a path not reached keeps its record', () async {
+      const other = '/not/in/these\u00002';
+      final journal = write('kept.journal', utf8.encode(other));
+      String left() => File(journal).readAsStringSync();
+      final paths = List.filled(100, '$fixtures/full.mp3');
+
+      await readTagsBatch([], journalPath: journal).drain<void>();
+      expect(left(), other);
+      await readTagsBatch(paths, journalPath: journal).drain<void>();
+      expect(left(), other);
+      await readTagsBatch(paths, journalPath: journal).first;
+      expect(left(), other);
+    });
+
+    test('an empty list leaves two records as they were', () async {
+      const records = '/a\u00001\u0000/b\u00001';
+      final journal = write('both.journal', utf8.encode(records));
+      await readTagsBatch([], journalPath: journal).drain<void>();
+      expect(File(journal).readAsStringSync(), records);
+    });
+
+    test('a path with a NUL fails and is not journaled', () async {
+      const other = '/other\u00001';
+      final journal = write('nul.journal', utf8.encode(other));
+      final [result] = await readTagsBatch([
+        'a\u0000b',
+      ], journalPath: journal).toList();
+      expect(failed(result), TagError.cannotOpen);
+      expect(File(journal).readAsStringSync(), other);
+    });
+
+    test('an error thrown by onJournalError ends the stream', () {
+      expect(
+        readTagsBatch(
+          ['$fixtures/full.mp3'],
+          journalPath: '${temp.path}/no/such/dir',
+          onJournalError: (_) => throw StateError('no'),
+        ).drain<void>(),
+        throwsStateError,
+      );
+    });
+
     test('a process killed twice on a file leaves its path', () async {
       final journal = '${temp.path}/killed';
       // Over a second to read, so that the kill lands inside that read.
       final slow = '${temp.path}/killed.mka';
       hostile['seek.mka']!(slow);
-      Future<void> die() async {
+      // The file is in the second of the child's two batches.
+      Future<void> die(int deaths) async {
         final child = await Process.start(Platform.resolvedExecutable, [
           'run',
           'test/support/endless_batch.dart',
           journal,
+          '$fixtures/full.mp3',
           '$fixtures/full.mp3',
           slow,
         ]);
@@ -922,7 +981,15 @@ void main() {
             .transform(const LineSplitter())
             .firstWhere((line) => line.contains('reading '));
         // The first result can arrive before the worker is on to the next file.
-        while (!File(journal).readAsStringSync().startsWith('$slow\u0000')) {
+        String journaled() {
+          try {
+            return File(journal).readAsStringSync();
+          } on FileSystemException {
+            return '';
+          }
+        }
+
+        while (journaled() != '$slow\u0000$deaths') {
           await Future<void>.delayed(const Duration(milliseconds: 1));
         }
         // `dart run` may be a wrapper: kill the VM that is reading.
@@ -933,9 +1000,9 @@ void main() {
         await child.exitCode;
       }
 
-      await die();
+      await die(1);
       expect(readTagJournal(journal), isNull);
-      await die();
+      await die(2);
       expect(readTagJournal(journal), slow);
       // Reading it to the end clears it.
       await readTagsBatch([slow], journalPath: journal).drain<void>();
