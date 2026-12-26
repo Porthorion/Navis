@@ -10047,8 +10047,9 @@ collaborators does not read locale settings or open the database for localizatio
    when an eligible connection returns; it must never be degraded to an
    indexes-only probe. A queued automatic probe also remains queued rather
    than replacing an explicit discovery request. On a metered connection,
-   ordinary Check for updates inspects one bounded 50-album newest page and
-   hydrates at most three changed albums; it never runs an artist sweep or
+   ordinary Check for updates inspects one bounded 50-album newest page,
+   hydrates at most three changed albums and reads the playlist list (not liked
+   songs); it never runs an artist sweep or
    bulk-song index (this also holds for the scan-triggered snapshot: it needs
    one-time broad consent). Remaining work
    waits for an unmetered connection, the user disabling the unmetered-only
@@ -10381,7 +10382,7 @@ collaborators does not read locale settings or open the database for localizatio
    planning with only that bounded grant still selects a probe. Automatic
    playback and visibility limits remain in force. Interactive artist/album/playlist
    hydration remains allowed with 16 MiB/response and 32 MiB/interaction budgets.
-   Enumeration, audits, starred and playlist-header sync, pending broad
+   Enumeration, audits, starred sync, pending broad
    hydration, and Repair Library stay deferred unless the user grants an
    ephemeral one-time mobile-data override or disables the unmetered-only
    setting. Live network policy is re-checked at page and hydration boundaries;
@@ -10395,7 +10396,20 @@ collaborators does not read locale settings or open the database for localizatio
     foreground, offline, metered-network, retry, and backoff policy. An
     explicit Check for updates or Repair Library always drains both companion
     targets with explicit intent, including while playback is active, but still
-    respects offline and metered-network limits. Durable per-target completion
+    respects offline and metered-network limits. Under the restriction in item 9,
+    the bounded grant of a live user request also admits the playlist list (one
+    `getPlaylists`), never liked songs: Check for updates, a pull on
+    Home, a pull or Retry on the Playlists page and the user's own create, rename or delete, from anywhere (adding,
+    removing or reordering songs only while the page is open). Only opening the
+    page does not. The check after signing in to kept data is such a request
+    too, so it may send one `getPlaylists`. Changed playlists are only queued;
+    their songs load when opened or on an unrestricted connection. The grant is
+    never stored with the queued work: a playlist refresh that needed it and
+    fails or is cancelled goes back to the queue without backoff, where
+    automatic sync still finds it on an unrestricted connection. A finished interactive row passes
+    neither its class nor its priority to later background work. An explicit
+    request does not share a companion refresh already running: it runs its own
+    afterwards. Durable per-target completion
     and backoff control freshness independently; a failed auxiliary target
     neither repeats a committed catalog nor suppresses the other target. The
     auxiliary freshness clock is the single

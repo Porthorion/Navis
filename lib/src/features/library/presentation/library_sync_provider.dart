@@ -872,6 +872,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           intent: SyncRunIntent.manualCatalogCheck,
           target: target,
           origin: SyncRunOrigin.interaction,
+          // A fresh answer is what the user just asked for.
+          grant: requireFresh
+              ? SyncNetworkGrant.boundedMeteredDiscovery
+              : SyncNetworkGrant.none,
         ),
         priorityAlbumIds: _priorityAlbumIds,
         // Target hydration owns its page-level loading/error surfaces; keep

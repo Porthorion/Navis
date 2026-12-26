@@ -350,6 +350,7 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
           builder: (context, dockInset) => ListView.builder(
             key: const PageStorageKey<String>('library-playlists'),
             controller: widget.scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 80)
                 .add(EdgeInsets.only(bottom: dockInset)),
             itemCount: rows.length + (serverPlaylistsFailed ? 1 : 0),
@@ -443,6 +444,7 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
       builder: (context, dockInset) => CustomScrollView(
         key: const PageStorageKey<String>('library-playlists'),
         controller: widget.scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
         slivers: <Widget>[
           ...slivers,
           SliverToBoxAdapter(child: SizedBox(height: dockInset)),
