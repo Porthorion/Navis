@@ -717,14 +717,37 @@ void main() {
         }
         await repository.save(twoAddresses);
         await expectLater(
-          repository.updateAlternateAddress('home.lan:4533', isInternal: true),
+          repository.updateAlternateAddress(
+            'home.lan:4533',
+            serverId: 1,
+            isInternal: true,
+          ),
           throwsArgumentError,
         );
       }, skip: !sqliteAvailable);
 
+      test('an address entered for a replaced server is not stored', () async {
+        await repository.save(twoAddresses);
+        await expectLater(
+          repository.updateAlternateAddress(
+            'http://192.168.1.9:4533',
+            serverId: 2,
+            isInternal: true,
+          ),
+          throwsStateError,
+        );
+        final row = (await database.serverDao.getRetainedServer())!;
+        expect(row.id, 1);
+        expect(row.alternateUrl, home);
+      }, skip: !sqliteAvailable);
+
       test('updateAlternateAddress may change the role', () async {
         await repository.save(twoAddresses);
-        await repository.updateAlternateAddress(home, isInternal: false);
+        await repository.updateAlternateAddress(
+          home,
+          serverId: 1,
+          isInternal: false,
+        );
         final row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateIsInternal, isFalse);
       }, skip: !sqliteAvailable);
@@ -820,7 +843,11 @@ void main() {
           twoAddresses.copyWith(alternateUrl: null, alternateIsInternal: false),
         );
 
-        await repository.updateAlternateAddress(home, isInternal: true);
+        await repository.updateAlternateAddress(
+          home,
+          serverId: 1,
+          isInternal: true,
+        );
         var row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateUrl, home);
         expect(row.alternateIsInternal, isTrue);
@@ -828,12 +855,17 @@ void main() {
 
         await repository.updateAlternateAddress(
           'http://192.168.1.9:4533/',
+          serverId: 1,
           isInternal: true,
         );
         row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateUrl, 'http://192.168.1.9:4533');
 
-        await repository.updateAlternateAddress(null, isInternal: true);
+        await repository.updateAlternateAddress(
+          null,
+          serverId: 1,
+          isInternal: true,
+        );
         row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateUrl, isNull);
         expect(row.alternateIsInternal, isFalse);
@@ -846,12 +878,17 @@ void main() {
           await expectLater(
             repository.updateAlternateAddress(
               'http://u:p@192.168.1.5',
+              serverId: 1,
               isInternal: true,
             ),
             throwsArgumentError,
           );
           await expectLater(
-            repository.updateAlternateAddress('$outside/', isInternal: false),
+            repository.updateAlternateAddress(
+              '$outside/',
+              serverId: 1,
+              isInternal: false,
+            ),
             throwsArgumentError,
           );
           expect(

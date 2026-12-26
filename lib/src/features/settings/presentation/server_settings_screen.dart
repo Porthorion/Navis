@@ -625,7 +625,7 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
           .updateAlternateAddress(
             url,
             isInternal: _isHome,
-            serverId: widget.config.id,
+            serverId: widget.config.id!,
             fingerprint: fingerprint,
           );
       if (mounted) Navigator.of(context).pop(true);
@@ -654,7 +654,11 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
     try {
       await ref
           .read(serverConfigProvider.notifier)
-          .updateAlternateAddress(null, isInternal: false);
+          .updateAlternateAddress(
+            null,
+            serverId: widget.config.id!,
+            isInternal: false,
+          );
       if (mounted) Navigator.of(context).pop(true);
     } finally {
       if (mounted) setState(() => _busy = false);

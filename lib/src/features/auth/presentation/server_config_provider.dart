@@ -114,19 +114,22 @@ class ServerConfigNotifier extends AsyncNotifier<ServerConfigModel?> {
       .saveServerFingerprint(serverId, fingerprint);
 
   /// Sets, replaces or (null) removes the second address. The config change
-  /// makes the reachability controller re-check. [fingerprint] is what the
-  /// first address of the server [serverId] just identified itself as.
+  /// makes the reachability controller re-check. [serverId] is the server the
+  /// address was entered for, [fingerprint] what its first address just
+  /// identified itself as.
   Future<void> updateAlternateAddress(
     String? url, {
+    required int serverId,
     required bool isInternal,
-    int? serverId,
     ServerFingerprint? fingerprint,
   }) async {
     final repository = ref.read(serverConfigRepositoryProvider);
-    if (fingerprint != null) {
-      await saveServerFingerprint(serverId!, fingerprint);
-    }
-    await repository.updateAlternateAddress(url, isInternal: isInternal);
+    if (fingerprint != null) await saveServerFingerprint(serverId, fingerprint);
+    await repository.updateAlternateAddress(
+      url,
+      serverId: serverId,
+      isInternal: isInternal,
+    );
     await refresh();
   }
 }

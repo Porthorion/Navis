@@ -160,8 +160,8 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
   @override
   Future<void> updateAlternateAddress(
     String? url, {
+    required int serverId,
     required bool isInternal,
-    int? serverId,
     ServerFingerprint? fingerprint,
   }) async {
     savedServerId = serverId;

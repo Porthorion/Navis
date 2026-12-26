@@ -63,13 +63,15 @@ class ServerConfigRepository {
   /// `url` and every identity key stay as they are. This is the explicit
   /// settings action and the only path that changes the address roles: the
   /// caller's [isInternal] (the user's pick) is stored as given. Clearing
-  /// stores a null address, so the flag then does not matter.
+  /// stores a null address, so the flag then does not matter. Throws when
+  /// [serverId] is no longer the stored profile.
   Future<void> updateAlternateAddress(
     String? url, {
+    required int serverId,
     required bool isInternal,
   }) async {
     final retained = await _serverDao.getRetainedServer();
-    if (retained == null) {
+    if (retained == null || retained.id != serverId) {
       throw StateError('No server profile to update.');
     }
     final stored = _checkedAlternate(url, retained.url);
