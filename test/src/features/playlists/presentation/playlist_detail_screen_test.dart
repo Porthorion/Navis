@@ -223,6 +223,19 @@ Future<ProviderContainer> _pumpWithSync(
   );
 }
 
+/// Replaces the page while its action still runs.
+Future<void> _leavePage(WidgetTester tester) async {
+  unawaited(
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => const SizedBox()),
+        ),
+  );
+  await tester.pumpAndSettle();
+  expect(find.byType(PlaylistDetailScreen), findsNothing);
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(_playlist);
@@ -930,6 +943,42 @@ void main() {
       expect(notices.notice?.message, 'Track removed');
       // Lets the success notice expire.
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('a reorder that fails after the page is gone is told', (
+      tester,
+    ) async {
+      final reorder = Completer<void>();
+      final actions = _MockPlaylistActions();
+      when(
+        () => actions.reorder(
+          any(),
+          any(),
+          any(),
+          any(),
+          dropUnavailable: any(named: 'dropUnavailable'),
+        ),
+      ).thenAnswer((_) => reorder.future);
+      final notices = await _pumpEditableDetail(
+        tester,
+        _playlist,
+        viewer: 'navis',
+        actions: actions,
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.drag_handle).first),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(0, 20));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await _leavePage(tester);
+      reorder.completeError(StateError('boom'));
+      await tester.pumpAndSettle();
+      expect(notices.notice?.message, 'Failed to reorder tracks');
     });
 
     testWidgets('a failed reorder shows the reorder failure notice', (

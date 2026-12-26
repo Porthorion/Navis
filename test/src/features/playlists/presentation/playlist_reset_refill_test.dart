@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'dart:ui' show AppLifecycleState;
 
@@ -45,6 +46,11 @@ const _songs = 20;
 const _kept = 5;
 
 List<String> _ids(int from, int to) => [for (var i = from; i < to; i++) 's$i'];
+
+/// A playlist the server answers with more than the 64 MiB an unmetered load
+/// may be: 65 MiB of blanks, so nothing that size is built.
+const _overLimitSongs = 130000;
+List<String> _overLimit() => List.filled(_overLimitSongs, 's0');
 
 class _Fixture {
   new() : requests = [], loaded = [], writes = [];
@@ -376,6 +382,15 @@ Future<_Fixture> _open({
       await hold.future;
     }
     r.response.headers.contentType = ContentType.json;
+    if (r.uri.path.contains('getPlaylist.view') &&
+        f.playlists[r.uri.queryParameters['id']]?.length == _overLimitSongs) {
+      final blank = Uint8List(1024 * 1024)..fillRange(0, 1024 * 1024, 0x20);
+      for (var i = 0; i < 65; i++) {
+        r.response.add(blank);
+      }
+      r.response.close().ignore();
+      return;
+    }
     r.response.write(
       jsonEncode({
         'subsonic-response': {'status': 'ok', 'version': '1.16.1', ...node},
@@ -1228,7 +1243,7 @@ void main() {
     () async {
       final f = await _open();
       await f.queue(2);
-      f.playlists['p0'] = [for (var i = 0; i < 130000; i++) 's${i % _songs}'];
+      f.playlists['p0'] = _overLimit();
       final engine = f.engine();
       for (var i = 0; i < 3; i++) {
         await engine.requestSync(const LibrarySyncRequest.automatic());
@@ -1372,7 +1387,7 @@ void main() {
   test('a user open over a limit holds the playlist too', () async {
     final f = await _open();
     await f.queue(1);
-    f.playlists['p0'] = [for (var i = 0; i < 130000; i++) 's${i % _songs}'];
+    f.playlists['p0'] = _overLimit();
     await f.openPlaylist('p0');
     final held = (await f.work('p0'))!;
     expect((held.status, held.attemptCount), ('failed', 1));
@@ -1644,7 +1659,7 @@ void main() {
   for (final refresh in [false, true]) {
     test('a size hold outlives an outage, header refresh=$refresh', () async {
       final (f, engine) = await unanswered();
-      f.playlists['p0'] = [for (var i = 0; i < 130000; i++) 's${i % _songs}'];
+      f.playlists['p0'] = _overLimit();
       // Another path than the engine's own pass meets the limit.
       await f.openPlaylist('p0');
       Future<void> headers() async {

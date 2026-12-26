@@ -4626,9 +4626,8 @@ works like the weekly playlists. `homeTrendingProvider`
   means another client edited meanwhile and throws `PlaylistChangedException`
   without writing. Accepted limits, both only on a playlist that already has a
   hidden row: a network failure between the index call and the repair can leave
-  the wrong row deleted (once per hidden row), and the repair replace is a GET,
-  so a very large playlist (about 500+ songs behind Cloudflare) can fail it,
-  the same limit reorder has. Subsonic has no compare-and-set, so another
+  the wrong row deleted (once per hidden row), and a repair that has to go in
+  steps (below) stops there. Subsonic has no compare-and-set, so another
   client's edit landing inside the index call on such a playlist can also go
   wrong. If it removes a row above the chosen one, the repair restores that row.
   If the read-back is unrecognised, the wrongly removed row stays deleted.
@@ -4655,6 +4654,36 @@ works like the weekly playlists. `homeTrendingProvider`
   `PlaylistChangedException` without writing, so a stale list can never
   resurrect a removed song or drop an added one. Device playlists make the same
   check against the stored list in one transaction.
+- Long playlists: `createPlaylist` and `replacePlaylistSongs` send the whole song
+  list in one request. Proxies refuse long request lines (nginx and Apache by
+  default above 8 KB, about 260 Navidrome songs), so a query above 1,800
+  characters goes as a form-encoded POST when the server advertises OpenSubsonic
+  `formPost` (`ServerCapabilities.supportsFormPost`); only the auth parameters stay
+  in the URL, and a redirect is not followed because it would drop the body.
+  Without the extension the single GET is tried first, since it works on a direct
+  connection; a refused POST is also tried once as that GET. A 3xx or 4xx (not
+  401 or 429, and also a 501 to the POST) without a Subsonic answer to such a long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
+  goes in steps (`_rewriteInSteps`), one song per request: add everything from the
+  first difference on at the end, read back, then remove the old rows by index,
+  last first. A failed request may have landed, so the list is read before it is
+  sent again (three tries, no sooner than a Retry-After asks). Every request reads
+  the live client, since a network or address switch replaces it, and an edit stops
+  when the account changed (`connectionIdentity`). The list never gets shorter than it was: a failure
+  while adding takes the added rows out again, one while removing leaves songs
+  twice, and both are reported. Steps need exact indexes, so they write nothing
+  when the header counts unlisted songs. A song the server answers error 70 for is
+  skipped if the playlist did not have it; a bare HTTP 404
+  (`SubsonicEndpointNotFoundException`) may come from the proxy alone and counts as
+  a failure. Save as
+  Playlist creates the playlist with the first 20 songs and adds the rest; on
+  failure it deletes the playlist again, unless the server answered the create
+  with one it already had. An upload keeps the short server playlist and the
+  device copy, and the next save completes it while the app keeps running (after a
+  restart it creates a new playlist). A lost answer to the first 20 songs, also a
+  proxy's 5xx, is resolved by looking for the new playlist. Whenever a playlist
+  stays short, or that search fails, `PlaylistPartlySavedException` makes the notice
+  "Saved on server: N of M songs"; playlist notices show also when the page the
+  change was started from is gone.
 - The phone song-actions sheet on the playlist detail screen
   (`_showSongActions`) is scrollable like `showSongContextMenu`:
   `isScrollControlled`, `useSafeArea`, a 0.85 x screen-height cap and a
@@ -9613,8 +9642,9 @@ runs at a time. The hold cancels nothing: transfers already running finish or
 fail their own song. No folder check lifts it, only **Try Again**, Resume, Retry,
 a new folder, the next return to the app (not a mere window focus on desktop:
 each look fails one more song) or a drained queue. Try Again, Resume, Retry and a
-new folder start the count over, so up to three songs are asked before it holds
-again, and a new hold is announced. A return keeps the count: one more refusal
+new folder start the count over, so it holds again at the third refusal and a
+new hold is announced. Up to three songs are asked by then, or four when four
+downloads were running at once. A return keeps the count: one more refusal
 holds again, unannounced. With nothing queued and nothing running (failed rows do
 not count), the count and the hold are cleared. A real folder or space problem
 replaces the hold. The count
@@ -10107,7 +10137,12 @@ Coordinated runs own an async request scope shared with the Subsonic transport.
 Endpoint admission, actual retry attempts, byte counts, concurrency and elapsed
 limits belong to that scope; unrelated UI traffic is excluded. Automatic passes
 have a 30-second, 96-request, 32-album-detail and 32-MiB ceiling (three concurrent
-requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB;
+requests). Manual discovery has 60 seconds, 200 requests, 64 details and 64 MiB,
+with 16 MiB per response. A playlist and the likes are one unpaged answer each
+(over 16 MiB from about 12,000 songs), so on unmetered networks their targets
+have 64 MiB per response, 256 MiB and three minutes; metered networks keep 16 and
+32 MiB. A playlist page with nothing stored whose answer stopped at a limit
+offers Retry, never "No Tracks";
 initial/repair snapshots, and the scan-triggered snapshot, have ten minutes and 512 MiB. Limits defer persisted work
 without discarding committed hydration batches. Long Retry-After responses are
 scheduled through durable retry state.

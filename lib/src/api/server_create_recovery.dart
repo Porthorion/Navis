@@ -73,9 +73,12 @@ class ServerCreateRecovery<T> {
       try {
         pending.id = await create();
       } on Object catch (error) {
+        // A proxy's 5xx may stand for an answer that was lost. Subsonic's own
+        // codes are below 100.
         if (error is! SubsonicConnectionException &&
             error is! TimeoutException &&
-            error is! SocketException) {
+            error is! SocketException &&
+            !(error is SubsonicGenericException && (error.code ?? 0) >= 500)) {
           _pending.remove(key);
           rethrow;
         }
