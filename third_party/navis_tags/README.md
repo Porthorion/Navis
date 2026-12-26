@@ -24,8 +24,9 @@ do they add another spelling of one it has (`ARTISTS` to `ARTIST`,
 name. Tracker modules are not read.
 
 Gains over 60 dB either way, peaks of zero or less and numbers over 99,999 are
-left out. Control and bidirectional override characters are removed (lyrics
-keep tabs and line breaks), and a text value is cut at 1 MB.
+left out. Control and bidirectional override characters are removed; outside
+lyrics a tab or line break becomes a space. A text value is cut at 1 MB, and a
+file with more than 16 MB of text in all (keys included) is too large.
 
 Not read: `WM/IsCompilation` and `TotalTracks` of WMA, and gain stored only in
 an ID3v2 `RVA2` frame. A file name that is not UTF-8 cannot be opened by path.
@@ -36,9 +37,13 @@ framework has neither the worker nor the journal.
 
 The build hook compiles `vendor/` and `src/`; it downloads nothing. Only these
 folders and the licence files were copied, without TagLib's `mod/`, `s3m/`,
-`it/` and `xm/`. utfcpp is unmodified. TagLib has the limits marked `Navis:` in
-three files; `vendor/taglib-navis.patch` is the whole difference, and applying it
-to the release below (`patch -p1`) gives the vendored tree.
+`it/` and `xm/`. utfcpp is unmodified. TagLib differs in two small places marked
+`Navis:`, both so that a read refused half way does not leak a whole tag: a
+genre frame is freed if converting it throws (a 1 MB genre field left 6 MB
+behind), and a frame ID is copied rather than shared with the tag's buffer (one
+leaked 16-byte header kept 12 MB). `vendor/taglib-navis.patch` is the whole
+difference, and applying it to the release below (`patch -p1`) gives the
+vendored tree.
 
 | Source | Archive | SHA-256 | Licence |
 |---|---|---|---|
@@ -55,25 +60,36 @@ read-only stream in place of TagLib's `FileStream`. There is no zlib, so compres
   contain it), so `readTagsBatch` writes each path to a journal before reading
   it. `readTagJournal` names a path once batches have died on it twice in a row.
   Skipping that file is the caller's job.
-- One file is `TagError.tooLarge` if TagLib would load a block over 64 MiB,
-  read more than 256 MB in all or take more than 5 s reading. The time is
-  checked between reads, so a read stalled on a network drive cannot be
-  interrupted, and work on data already in memory is not timed. Cancelling a
-  batch waits for the file being read.
-- Also capped: 256 genre references in a field, 50,000 items split from one
-  value and 200,000 in a file, 4 levels and 256 embedded frames in chapters.
-  What is past a cap is dropped. A Vorbis comment of more than 50,000 fields,
-  which TagLib would drop without a word, is `TagError.tooLarge`, and APE items
-  (and some ASF, MP4 and Matroska elements) over 50,000 are dropped.
+- One read is `TagError.tooLarge` once it holds more than 128 MB, uses more
+  than 10 s of CPU time, has TagLib load a block over 64 MiB or reads more than
+  256 MB. CPU time, so that slow storage or a paused app does not fail a healthy
+  file; a read stalled on a network drive cannot be interrupted. The fingerprint
+  has another 10 s, and running out there drops only the fingerprint. Cancelling
+  a batch waits for the file being read.
+- Memory and CPU time are held by `src/guard.cpp`: the library replaces
+  `operator new` for itself alone, with the C++ library linked into it (exports
+  are the shim only), so that what `std::string` grows by is counted too. Both
+  limits are per reading thread: several reads at once add up. The CPU clock is
+  looked at on allocations and stream reads, so a loop that does neither is not
+  stopped; none is known. The guard costs about 20 microseconds on a small file
+  and 5 ms on a 10 hour Opus file (native reader alone, Linux x64).
+- A refused read can leak what TagLib held by a raw pointer: under 5 KB for
+  every file in the tests, and with an allocation made to fail at thousands of
+  places.
+- A Vorbis comment of more than 50,000 fields, which TagLib would drop without a
+  word, is `TagError.tooLarge`; TagLib itself drops APE items (and some ASF, MP4
+  and Matroska elements) over 50,000.
 - The cover limit bounds what is returned, not what TagLib holds while parsing:
-  every embedded picture is held. A single 60 MB genre field took 1 GB of
-  memory for under a second.
+  every embedded picture is held, and counts towards the 128 MB. A healthy
+  40 MB cover took 38 MB.
 - 32-bit Android is built with 64-bit file offsets, so files over 2 GB are read.
   Sparse 2 GB FLAC, MP3, WavPack, WAV, AIFF, M4A and Ogg files stay within the
   limits with the fingerprint.
 - TagLib is not proven safe. UBSan reports null passed to `memcmp` or `memcpy`
-  in `tbytevector.cpp` on damaged input; 260,000 mutated files under ASan and
-  UBSan, with that one check off, reported nothing else.
+  in `tbytevector.cpp` on damaged input. With that one check off, ASan and UBSan
+  reported nothing for failed allocations (every early one and samples of the
+  rest, over the fixtures and the hostile files) or for 5,000 mutated files, a
+  third of them with a failed allocation.
 
 ## Fingerprint
 
@@ -96,8 +112,7 @@ nothing.
 Measured with `readTags` from Dart on 200 s files, Linux x64, warm cache (cost
 includes reading the tags; 0.01 to 0.06 ms without the fingerprint, and most of
 the rest is SHA-256 over up to 96 KB). Ogg reads every page
-header once, so its cost grows with the length (a very large one on slow
-storage can pass the 5 s, which leaves the tags and no fingerprint). Two different songs of equal
+header once, so its cost grows with the length. Two different songs of equal
 length with the same 8 s of silence at the start differed in every format. Null
 for other formats, fragmented, multi-`mdat` or over 1,024-atom MP4, chained, multiplexed or
 truncated Ogg, MP3 with junk before the first frame, and a file that shrinks or
@@ -111,16 +126,24 @@ dart pub get && dart test
 ```
 
 They use the committed files in `test/fixtures/` (CI has no ffmpeg);
-`tool/make_fixtures.py` rebuilds them. `tool/check.sh` and the CI `static` job
-run them (`tool/bootstrap.sh` resolves the package).
+`tool/make_fixtures.py` rebuilds them. The hostile files are generated, and read
+by a reader that the first test run compiles with `dart build cli` (about a
+minute, then cached). `tool/check.sh` and the CI `static` job run them
+(`tool/bootstrap.sh` resolves the package). The build needs clang and, on Linux,
+the static `libstdc++.a`.
 
 ## Platforms
 
 | Platform | State |
 |---|---|
-| Linux x64 | built and tested; 1.07 MB stripped |
-| Android arm64, armv7 | built by the hook (NDK 28.2, API 24, 16 KB pages, static libc++; 1.67 / 1.19 MB stripped), links `libm`, no unresolved symbol; **never loaded or run on a phone or emulator** |
-| Windows, macOS, iOS | **not built, not run** (the Windows branch has not been compiled since its long path change). The descriptor reader is refused on Windows |
+| Linux x64 | built and tested, the guard in the Dart VM and in a C++ program with its own libstdc++; 2.46 MB stripped |
+| Android arm64, armv7, x86_64 | built by the hook (NDK 28.2, API 24, 16 KB pages, static libc++; 1.76 / 1.27 / 1.69 MB stripped); by the symbol table only the shim is exported and no `std::` symbol or `operator new` is left to bind; **never loaded or run on a phone or emulator** |
+| Windows, macOS, iOS | **not built, not run**. The descriptor reader is refused on Windows |
+
+Before the reader ships on a platform not yet tested, the test "the guard is
+active" and a sweep of failed allocations must pass there. Apple's libc++ cannot
+be linked statically, so the guard may miss what strings allocate there; iOS
+needs the reader as its own dynamic framework.
 
 Speed of a whole library, phones, SAF descriptors and network drives are not
 measured. Before shipping, the app needs the TagLib and utfcpp notices.
