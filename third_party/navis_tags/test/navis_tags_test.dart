@@ -516,6 +516,7 @@ void main() {
           final tags = ok(readTags(path));
           expect(tags.title, 'Sine title', reason: path);
           expect(tags.artists, ['Sine artist'], reason: path);
+          if (name == 'flac.mka') expect(tags.bitDepth, 16, reason: path);
         }
       });
     }

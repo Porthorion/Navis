@@ -31,6 +31,7 @@
 #include "flacfile.h"
 #include "flacproperties.h"
 #include "id3v1tag.h"
+#include "matroskaproperties.h"
 #include "mp4properties.h"
 #include "oggfile.h"
 #include "oggflacfile.h"
@@ -248,6 +249,9 @@ int bitsPerSample(const TagLib::AudioProperties *audio) {
     return p->codec() == TagLib::ASF::Properties::WMA9Lossless
                ? p->bitsPerSample()
                : 0;
+  // FLAC in Matroska has its depth; lossy codecs may carry a meaningless one.
+  if (const auto *p = dynamic_cast<const TagLib::Matroska::Properties *>(audio))
+    return p->codecName() == "A_FLAC" ? p->bitsPerSample() : 0;
   BITS(TagLib::FLAC::Properties)
   BITS(TagLib::RIFF::WAV::Properties)
   BITS(TagLib::RIFF::AIFF::Properties)
