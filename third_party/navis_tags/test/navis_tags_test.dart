@@ -451,14 +451,16 @@ void main() {
               'ALBUM': '\x01\u202e',
               'ARTIST': 'é' * 600000,
               'LYRICS': 'one\r\n\ttwo\x1b',
+              'GENRE': '\nRock\r\nand\troll\n',
             }),
           ]),
         ),
       );
-      expect(tags.title, 'a[1mbcd\u200de');
+      expect(tags.title, 'a[1mbc d\u200de');
       expect(tags.raw.containsKey('ALBUM'), isFalse);
       expect(tags.artists.single, 'é' * (1 << 19));
       expect(tags.lyrics, 'one\r\n\ttwo');
+      expect(tags.genres, ['Rock and roll']);
     });
   });
 
@@ -585,6 +587,25 @@ void main() {
       expect(tags.artists, ['New']);
       expect(tags.albumArtists, ['New album artist']);
       expect((tags.trackTotal, tags.discTotal), (12, 2));
+    });
+
+    test('old lyrics do not stand in for newer ones under another name', () {
+      final audio = fixture('v1.mp3');
+      final uslt = frame('USLT', [
+        0, ...ascii.encode('eng'), ...ascii.encode('desc'), 0, //
+        ...ascii.encode('new words'),
+      ]);
+      final tags = ok(
+        readTags(
+          write('lyrics.mp3', [
+            ...ascii.encode('ID3'), 4, 0, 0, ...syncsafe(uslt.length), //
+            ...uslt,
+            ...audio.sublist(0, audio.length - 128),
+            ...ape({'LYRICS': 'old words'}),
+          ]),
+        ),
+      );
+      expect(tags.lyrics, 'new words');
     });
 
     test('both spellings of one later block arrive', () {

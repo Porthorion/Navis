@@ -273,10 +273,18 @@ void cover(std::string &out, const TagLib::File *file, int64_t max) {
 // must not add it, or the reader would prefer the stale spelling.
 bool hasSibling(const TagLib::PropertyMap &tags, const TagLib::String &key) {
   const auto has = [&tags](const char *name) { return tags.contains(name); };
+  const auto lyrics = [](const TagLib::String &name) {
+    return name == "LYRICS" || name.startsWith("LYRICS:") ||
+           name == "UNSYNCEDLYRICS";
+  };
   const auto totalIn = [&tags](const char *name) {
     const auto value = tags.value(name);
     return !value.isEmpty() && value.front().find("/") >= 0;
   };
+  if (lyrics(key))
+    return std::any_of(tags.begin(), tags.end(), [&lyrics](const auto &tag) {
+      return lyrics(tag.first);
+    });
   if (key == "ARTIST" || key == "ARTISTS")
     return has("ARTIST") || has("ARTISTS");
   if (key == "ALBUMARTIST" || key == "ALBUMARTISTS" || key == "ALBUM ARTIST")
@@ -485,16 +493,19 @@ uint8_t *navis_tags_read_path(const char *path, int64_t max_cover,
     std::wstring wide(static_cast<size_t>(size), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, path, -1, &wide[0], size);
     wide.resize(static_cast<size_t>(size) - 1);
-    // Past MAX_PATH only the prefixed form opens.
-    if (wide.size() >= MAX_PATH) {
-      // The prefixed form takes backslashes only.
-      std::replace(wide.begin(), wide.end(), L'/', L'\\');
-    }
-    if (wide.size() >= MAX_PATH && wide.compare(0, 4, L"\\\\?\\") != 0) {
-      if (wide.compare(0, 2, L"\\\\") == 0)
-        wide = L"\\\\?\\UNC\\" + wide.substr(2);
-      else
-        wide = L"\\\\?\\" + wide;
+    // Past MAX_PATH only the prefixed form opens, and it takes an absolute
+    // path as it stands: resolve "." and "..", "/" and a relative start first.
+    if (wide.compare(0, 4, L"\\\\?\\") != 0) {
+      const DWORD room = GetFullPathNameW(wide.c_str(), 0, nullptr, nullptr);
+      if (room == 0) return failure("open", length);
+      std::wstring full(room, L'\0');
+      full.resize(GetFullPathNameW(wide.c_str(), room, &full[0], nullptr));
+      if (full.size() >= MAX_PATH) {
+        if (full.compare(0, 2, L"\\\\") == 0)
+          wide = L"\\\\?\\UNC\\" + full.substr(2);
+        else
+          wide = L"\\\\?\\" + full;
+      }
     }
     const DWORD attributes = GetFileAttributesW(wide.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES) return failure("open", length);

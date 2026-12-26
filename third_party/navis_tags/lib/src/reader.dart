@@ -101,6 +101,10 @@ const _errors = {
 // able to reorder or rewrite what is shown around it.
 final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]');
 
+// Outside lyrics these part words, so they become a space, not nothing.
+final _breaks = RegExp(r'\r\n|[\t\n\r]');
+final _outerBreaks = RegExp(r'^[\t\n\r]+|[\t\n\r]+$');
+
 // The same, but lyrics keep their tabs and line breaks.
 final _lyricControls = RegExp(
   r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]',
@@ -122,9 +126,8 @@ TagResult _decode(String path, Uint8List records) {
     return Uint8List.sublistView(records, start, at);
   }
 
-  String text(Uint8List bytes, [RegExp? drop]) => utf8
-      .decode(bytes, allowMalformed: true)
-      .replaceAll(drop ?? _controls, '');
+  String text(Uint8List bytes) =>
+      utf8.decode(bytes, allowMalformed: true).replaceAll(_controls, '');
 
   while (at < records.length) {
     final kind = String.fromCharCode(records[at++]);
@@ -138,7 +141,11 @@ TagResult _decode(String path, Uint8List records) {
             ? TagFailure(path, TagError.internal, 'the native reader failed')
             : TagFailure(path, error);
       case 'P':
-        final string = text(value, lyrics ? _lyricControls : null);
+        var string = utf8.decode(value, allowMalformed: true);
+        if (!lyrics) {
+          string = string.replaceAll(_outerBreaks, '').replaceAll(_breaks, ' ');
+        }
+        string = string.replaceAll(lyrics ? _lyricControls : _controls, '');
         if (string.isNotEmpty) (properties[key] ??= []).add(string);
       case 'N':
         audio[key] = int.parse(text(value));
@@ -165,6 +172,10 @@ TagResult _decode(String path, Uint8List records) {
 /// this journal died with the process twice in a row. One death proves
 /// nothing, as the app may have been swiped away or updated. Read it before
 /// the next batch with the same journal.
+///
+/// The caller must keep its own list of the files to skip: a batch that skips
+/// the file goes on to delete the journal that named it. A full disk can leave
+/// the journal empty, which names nothing.
 String? readTagJournal(String journalPath) {
   final last = _readJournal(File(journalPath));
   return last != null && last.deaths >= 2 ? last.path : null;
