@@ -52,6 +52,9 @@ import 'package:path/path.dart' as p;
 /// Maximum number of automatic retries before marking a download as failed.
 const int maxRetries = 3;
 
+/// Songs the server refuses in a row before the queue stops asking.
+const int _refusalLimit = 3;
+
 /// Every audio suffix a Navidrome download can carry: downloads keep the
 /// server's original suffix, so this is wider than what Navis plays itself.
 const _audioExtensions = <String>{
@@ -365,6 +368,23 @@ class DownloadService {
   int _completedSinceNotice = 0;
   bool _folderActionRequired = false;
 
+  /// Set from a return to the app that rechecks a permission hold until the
+  /// user acts, a download finishes or another kind of problem holds: the
+  /// refusal stays theirs and is not announced again.
+  bool _returnCheck = false;
+
+  /// Songs refused (HTTP 401/403) since a transfer last finished. A hold leaves
+  /// it one short of [_refusalLimit], so the next refusal holds again. An
+  /// explicit action and a drained queue start it over.
+  int _refusals = 0;
+
+  /// The refusal hold was announced: meeting it again on a return is quiet.
+  bool _refusalAnnounced = false;
+
+  /// Rows whose finished file the last recovery could not read: they wait for
+  /// the next recovery instead of being downloaded over.
+  final Set<int> _unreadableFinishes = <int>{};
+
   @visibleForTesting
   DownloadFolderProblem? get folderProblem => _folderProblem;
   Stream<DownloadFolderProblem?> get folderChanges => Stream.multi((sink) {
@@ -398,17 +418,44 @@ class DownloadService {
     bool cancelTransfers = true,
   }) {
     if (_disposed) return;
+    // A refusal found by the check on return is still the user's to repair.
+    final waitsForUser =
+        !recheck ||
+        (_returnCheck && problem == DownloadFolderProblem.inaccessible);
     // Only the user ends a hold that waits for them, never another problem
-    // that Navis checks by itself.
-    if (_folderActionRequired && problem != null && recheck) return;
+    // that Navis checks by itself. A real folder problem does replace a server
+    // refusal, which says nothing about the folder.
+    if (_folderActionRequired &&
+        problem != null &&
+        !waitsForUser &&
+        _folderProblem != DownloadFolderProblem.serverRefused) {
+      return;
+    }
     _folderRecheckTimer?.cancel();
-    _folderActionRequired = problem != null && !recheck;
+    _folderActionRequired = problem != null && waitsForUser;
     // A check that is still running began before this failure: its answer must
     // not lift the hold, or the same download starts over at once.
     if (_folderActionRequired) _folderCheckGeneration++;
     if (_folderProblem != problem) {
+      // A refusal hold lifted to ask once more is no news when it returns;
+      // any other problem found after that is.
+      final quiet =
+          _returnCheck ||
+          (_folderProblem == DownloadFolderProblem.serverRefused &&
+              _refusalAnnounced);
+      if (_folderProblem == null &&
+          problem != DownloadFolderProblem.serverRefused &&
+          _refusalAnnounced &&
+          !_returnCheck) {
+        _folderNoticeSent = false;
+      }
+      // Only a refusal found again after a quiet lift stays unannounced.
+      if (_folderProblem == null &&
+          problem != DownloadFolderProblem.inaccessible) {
+        _endReturnCheck();
+      }
       _folderProblem = problem;
-      if (problem == null) _folderNoticeSent = false;
+      if (problem == null && !quiet) _folderNoticeSent = false;
       _folderChanges.add(problem);
     }
     if (problem != DownloadFolderProblem.noSpace) {
@@ -419,7 +466,7 @@ class DownloadService {
       _trackBackgroundTask(_recordQueueHold());
       _retryTimer?.cancel();
       if (cancelTransfers) _cancelTransfers(_CancelReason.requeue);
-      if (recheck && !_stopped) {
+      if (!waitsForUser && !_stopped) {
         // Probe availability only; queued items never accrue failure retries.
         _folderRecheckTimer = Timer(folderRecheckInterval, () {
           unawaited(processQueuedDownloads());
@@ -429,8 +476,13 @@ class DownloadService {
   }
 
   Future<bool> _checkDownloadFolder({bool explicitRepair = false}) async {
-    if (_folderActionRequired && !explicitRepair) return false;
-    _folderActionRequired = false;
+    if (explicitRepair) _folderActionRequired = false;
+    // Under a server refusal the folder is still checked, for a problem of its
+    // own.
+    if (_folderActionRequired &&
+        _folderProblem != DownloadFolderProblem.serverRefused) {
+      return false;
+    }
     final generation = ++_folderCheckGeneration;
     if (!_readCustomDownloadFolderEnabled()) {
       return await _recheckSpaceHold(explicitRepair: explicitRepair);
@@ -457,7 +509,8 @@ class DownloadService {
         await _refuseBareMountPoint(root);
       }
       if (generation != _folderCheckGeneration || _disposed) {
-        return _folderProblem == null;
+        return _folderProblem == null ||
+            _folderProblem == DownloadFolderProblem.serverRefused;
       }
       return await _recheckSpaceHold(explicitRepair: explicitRepair);
     } on DownloadFolderUnavailableException catch (error) {
@@ -537,6 +590,21 @@ class DownloadService {
     return false;
   }
 
+  /// A refused read of a stored download says something about that one file
+  /// while the folder itself checks out: true, and nothing is held for it.
+  Future<bool> _refusesOneFileOnly(FileSystemException error) async {
+    if (!_isPermissionError(error) ||
+        !(await _checkDownloadFolder() ||
+            _folderProblem == DownloadFolderProblem.noSpace)) {
+      return false;
+    }
+    AppLogger.warning(
+      'DownloadService: skipped an unreadable file '
+      '(error ${error.osError?.errorCode}).',
+    );
+    return true;
+  }
+
   bool _isNoSpaceError(FileSystemException error) =>
       (Platform.isWindows && !_isAndroid
               ? const [39, 112]
@@ -553,6 +621,7 @@ class DownloadService {
     DownloadFolderProblem.inaccessible => DownloadFailureReason.permission,
     DownloadFolderProblem.unset ||
     DownloadFolderProblem.missing => DownloadFailureReason.folderUnavailable,
+    DownloadFolderProblem.serverRefused => DownloadFailureReason.serverError,
     null => null,
   };
 
@@ -561,6 +630,11 @@ class DownloadService {
     if (reason == null) return;
     for (final item in await _downloadQueueDao.getQueuedItems()) {
       if (_holdReason != reason) return;
+      // A finished file that cannot be read keeps saying so.
+      if (_unreadableFinishes.contains(item.id) ||
+          (item.failureReason != null && hasFinishedJournal(item))) {
+        continue;
+      }
       await _downloadQueueDao.recordFailure(
         item.id,
         reason,
@@ -579,6 +653,11 @@ class DownloadService {
           .path;
 
   Future<bool> _recheckSpaceHold({required bool explicitRepair}) async {
+    // No folder check lifts a hold that waits for the user. Under a server
+    // refusal the folder itself is usable.
+    if (_folderActionRequired) {
+      return _folderProblem == DownloadFolderProblem.serverRefused;
+    }
     if (_folderProblem == DownloadFolderProblem.noSpace) {
       if (_providerSpaceExhausted && !explicitRepair) {
         _setFolderProblem(
@@ -587,9 +666,10 @@ class DownloadService {
         );
         return false;
       }
+      final generation = _folderCheckGeneration;
       final free = await _readFreeBytes(await _capacityDirectory());
-      // A failure in the meantime waits for the user.
-      if (_folderActionRequired) return false;
+      // A newer failure or check has the say.
+      if (generation != _folderCheckGeneration) return _folderProblem == null;
       if ((free == null && !explicitRepair) ||
           (free != null && free < _spaceRequired)) {
         _setFolderProblem(
@@ -607,20 +687,81 @@ class DownloadService {
     final reserved = _spaceReservations.values.fold<int>(0, (a, b) => a + b);
     final required = expected + expected ~/ 10 + reserved + _spaceMargin;
     final free = await _readFreeBytes(await _capacityDirectory());
+    // A problem reported while measuring has the say.
+    if (_folderProblem != null &&
+        _folderProblem != DownloadFolderProblem.noSpace) {
+      return false;
+    }
     if (free == null || free >= required) return true;
     // A batch warning must not require room for the entire album to resume.
     // Workers recheck their own reservation when space is freed.
     _spaceRequired = _spaceMargin + (notice ? 1 : expected + expected ~/ 10);
     _setFolderProblem(DownloadFolderProblem.noSpace, cancelTransfers: false);
-    if (notice && !_folderNoticeSent) {
+    // A hold that waits for the user keeps its own reason.
+    if (notice &&
+        !_folderNoticeSent &&
+        _folderProblem == DownloadFolderProblem.noSpace) {
       _folderNoticeSent = true;
       _folderNotices.add(DownloadFolderProblem.noSpace);
     }
     return false;
   }
 
+  /// "Downloads waiting" notifications posted, for tests.
+  @visibleForTesting
+  int heldNotices = 0;
+
+  /// "Download failed" notifications posted, for tests.
+  @visibleForTesting
+  int songNotices = 0;
+
+  /// The user came back to the app, perhaps after giving access back: one
+  /// check of a permission hold. Still refused, it waits for the next return.
+  Future<void> recheckAfterReturn() async {
+    // Files are being moved: the hold waits for the next return.
+    if (_maintenanceInProgress) return;
+    if (_folderActionRequired) {
+      // [_returnCheck] is about a folder; a refusal has [_refusalAnnounced].
+      if (_folderProblem != DownloadFolderProblem.serverRefused) {
+        _returnCheck = true;
+      }
+      await _repairDownloadFolder();
+    }
+    await processQueuedDownloads();
+  }
+
+  /// A desktop window got focus again: only a hold that waits for the user is
+  /// worth a look, not every switch between windows. A server refusal is not:
+  /// each look would ask the server and fail one more song.
+  Future<void> recheckHeldFolder() async {
+    if (_folderActionRequired &&
+        _folderProblem != DownloadFolderProblem.serverRefused) {
+      await recheckAfterReturn();
+    }
+  }
+
   /// Rechecks after a folder choice, storage switch or explicit resume request.
-  Future<void> refreshDownloadFolder() async {
+  Future<void> refreshDownloadFolder() {
+    _endRefusals();
+    _endReturnCheck();
+    return _repairDownloadFolder();
+  }
+
+  void _endReturnCheck() {
+    // The folder came back quietly; a later problem is news again.
+    if (_returnCheck && _folderProblem == null) _folderNoticeSent = false;
+    _returnCheck = false;
+  }
+
+  /// The refusals are over: the next refusal hold is news.
+  void _endRefusals() {
+    // A quiet lift left the in-app notice marked as sent.
+    if (_refusalAnnounced && _folderProblem == null) _folderNoticeSent = false;
+    _refusals = 0;
+    _refusalAnnounced = false;
+  }
+
+  Future<void> _repairDownloadFolder() async {
     if (_standDown()) return;
     if (await _checkDownloadFolder(explicitRepair: true)) {
       await _recoverStartup();
@@ -630,7 +771,8 @@ class DownloadService {
 
   Future<bool> _checkRequestedFolder() async {
     final usable = await _checkDownloadFolder();
-    if (!usable && !_folderNoticeSent && !_disposed && _folderProblem != null) {
+    // A server refusal holds a usable folder's queue, and is said here too.
+    if (!_folderNoticeSent && !_disposed && _folderProblem != null) {
       _folderNoticeSent = true;
       _folderNotices.add(_folderProblem!);
     }
@@ -1047,6 +1189,7 @@ class DownloadService {
           );
         });
         _setFolderProblem(null);
+        _endReturnCheck();
       });
       return;
     }
@@ -1087,6 +1230,7 @@ class DownloadService {
         );
       });
       _setFolderProblem(null);
+      _endReturnCheck();
     });
   }
 
@@ -1441,12 +1585,13 @@ class DownloadService {
   void resetPeakActiveDownloads() => _peakActiveDownloads = _workers.length;
 
   /// How many downloads may run right now: none while paused or held by the
-  /// Wi-Fi-only setting, one on cellular, otherwise the user's setting.
+  /// Wi-Fi-only setting, one on cellular or after a server refusal, otherwise
+  /// the user's setting.
   int get effectiveConcurrency {
     if (_paused || _folderProblem != null || !_readIsOnline()) return 0;
     final onWifi = _readIsWifi();
     if (_readWifiOnly() && !onWifi) return 0;
-    return onWifi ? _maxConcurrent : 1;
+    return onWifi && _refusals == 0 ? _maxConcurrent : 1;
   }
 
   /// Pauses or resumes the whole queue. Pausing returns transfers in flight
@@ -2282,6 +2427,16 @@ class DownloadService {
     final queue = await _downloadQueueDao.getQueuedItems();
     // Teardown during the await: the injected readers belong to a dead owner.
     if (_stopped || _disposed) return;
+    // Rows that wait for the next recovery are nothing left to try.
+    if (queue.every((item) => _unreadableFinishes.contains(item.id)) &&
+        _workers.isEmpty) {
+      // Old refusals say nothing about the next batch.
+      _endRefusals();
+      if (_folderProblem == DownloadFolderProblem.serverRefused) {
+        _setFolderProblem(null);
+      }
+      if (_folderProblem == null) _endReturnCheck();
+    }
     // In-flight workers may still requeue a no-space failure.
     if (queue.isEmpty &&
         _workers.isEmpty &&
@@ -2313,10 +2468,12 @@ class DownloadService {
       if (_workers.length >= effectiveConcurrency) break;
       if (_workers.containsKey(item.id)) continue;
       // A finished-download journal at a path that may be stale waits for a
-      // launch whose rebase succeeds; downloading again would overwrite it.
-      if (_hasFinishedJournal(item) &&
-          (pathsUnverified ??= await _cacheDao.attachedDatabase
-              .hasUnverifiedContainerPaths())) {
+      // launch whose rebase succeeds, and one whose file cannot be read for
+      // the next recovery; downloading again would overwrite it.
+      if (hasFinishedJournal(item) &&
+          (_unreadableFinishes.contains(item.id) ||
+              (pathsUnverified ??= await _cacheDao.attachedDatabase
+                  .hasUnverifiedContainerPaths()))) {
         continue;
       }
       if (_stopped || _disposed) return; // the await above may outlive us
@@ -2343,7 +2500,8 @@ class DownloadService {
           });
   }
 
-  static bool _hasFinishedJournal(DownloadQueueTableData item) {
+  /// Whether [item] holds the intent of a finished file, not of a transfer.
+  static bool hasFinishedJournal(DownloadQueueTableData item) {
     final journal = item.finishJournal;
     if (journal == null) return false;
     try {
@@ -2737,6 +2895,10 @@ class DownloadService {
             isSaf: treeUri != null,
           );
           registered = true;
+          // One that ends during the hold leaves the next return one request.
+          if (_folderProblem != DownloadFolderProblem.serverRefused) {
+            _endRefusals();
+          }
           await _recordFinishedSidecar(
             songId,
             locator,
@@ -2778,6 +2940,7 @@ class DownloadService {
           item,
           _httpFailure(statusCode),
           detail: 'HTTP $statusCode',
+          refused: _isRefusal(statusCode),
         );
       }
     } on DownloadFolderUnavailableException catch (error) {
@@ -2844,6 +3007,7 @@ class DownloadService {
           detail: code != null
               ? 'HTTP $code'
               : _underlyingErrorDetail(error) ?? error.type.name,
+          refused: _isRefusal(code),
         );
       }
     } on Object catch (error) {
@@ -2957,6 +3121,7 @@ class DownloadService {
     bool isSaf = false,
     int? recoveryGeneration,
   }) async {
+    _endReturnCheck();
     String? replaced;
     await _downloadQueueDao.transaction(() async {
       _checkRecovery(recoveryGeneration);
@@ -3052,6 +3217,7 @@ class DownloadService {
     // Stale journal paths would read as missing files and requeue valid
     // downloads; a launch whose rebase succeeds rewrites them first.
     if (await _pathsUnverified()) return;
+    _unreadableFinishes.clear();
     for (final item in await _downloadQueueDao.watchQueue().first) {
       _checkRecovery(generation);
       if (item.finishJournal == null || item.songId == null) continue;
@@ -3162,7 +3328,20 @@ class DownloadService {
       } on FileSystemException catch (error) {
         _checkRecovery(generation);
         // Inaccessible storage is not missing: keep the intent for repair.
-        await _holdForFolderFailure(error);
+        // No worker may overwrite it before the next recovery reads it, and
+        // that holds before anything below can yield.
+        _unreadableFinishes.add(item.id);
+        await _downloadQueueDao.recordFailure(
+          item.id,
+          _isPermissionError(error)
+              ? DownloadFailureReason.permission
+              : DownloadFailureReason.unknown,
+          detail: _errorDetail(error),
+          status: DownloadStatus.queued,
+        );
+        if (!await _refusesOneFileOnly(error)) {
+          await _holdForFolderFailure(error);
+        }
       } on FormatException {
         _checkRecovery(generation);
         await _downloadQueueDao.retry(item.id);
@@ -3235,6 +3414,9 @@ class DownloadService {
 
     var missing = <CachedTracksTableData>[];
     final present = <CachedTracksTableData>[];
+    // One good folder check covers the rest of the scan: an unreadable record
+    // stays either way.
+    var folderChecksOut = false;
     for (final entry in entries) {
       _checkRecovery(generation);
       try {
@@ -3242,7 +3424,13 @@ class DownloadService {
         (await _downloadExists(entry.filePath) ? present : missing).add(entry);
       } on FileSystemException catch (error) {
         _checkRecovery(generation);
-        await _holdForFolderFailure(error);
+        // Unreadable is neither present nor deleted: the record stays.
+        if (folderChecksOut && _isPermissionError(error)) continue;
+        if (await _refusesOneFileOnly(error)) {
+          folderChecksOut = true;
+        } else {
+          await _holdForFolderFailure(error);
+        }
       }
     }
     // A drive that went away during the scan, even for a moment, makes files
@@ -3395,7 +3583,23 @@ class DownloadService {
       return false;
     }
 
-    if (!await _downloadExists(cached.filePath)) {
+    final bool stored;
+    try {
+      stored = await _downloadExists(cached.filePath);
+    } on FileSystemException catch (error) {
+      if (cached.cacheType != CacheType.permanent ||
+          !await _refusesOneFileOnly(error)) {
+        rethrow;
+      }
+      // The record and its file stay; only this row fails.
+      await _downloadQueueDao.recordFailure(
+        item.id,
+        DownloadFailureReason.permission,
+        detail: _errorDetail(error),
+      );
+      return true;
+    }
+    if (!stored) {
       // Stale, not missing, when the iOS path rebase failed this launch, and
       // a download in a user folder may only be away.
       if (!await _cacheDao.attachedDatabase.hasUnverifiedContainerPaths() &&
@@ -3471,10 +3675,29 @@ class DownloadService {
 
   DownloadFailureReason _httpFailure(int? code) => switch (code) {
     404 || 410 => DownloadFailureReason.notFound,
-    401 || 403 => DownloadFailureReason.permission,
-    final int code when code >= 500 => DownloadFailureReason.serverError,
+    final int code when _isRefusal(code) || code >= 500 =>
+      DownloadFailureReason.serverError,
     _ => DownloadFailureReason.unknown,
   };
+
+  /// The server, or a proxy before it, will not send this to this user.
+  bool _isRefusal(int? code) => code == 401 || code == 403;
+
+  /// True when this refusal starts a hold that is still to be announced.
+  bool _countRefusal() {
+    if (++_refusals < _refusalLimit) return false;
+    _refusals = _refusalLimit - 1;
+    // Stragglers of a hold, or a folder problem that has the say.
+    if (_folderProblem != null) return false;
+    // Transfers that work are allowed to finish.
+    _setFolderProblem(
+      DownloadFolderProblem.serverRefused,
+      recheck: false,
+      cancelTransfers: false,
+    );
+    if (_refusalAnnounced) return false;
+    return _refusalAnnounced = true;
+  }
 
   Future<void> _handleFileFailure(
     DownloadQueueTableData item,
@@ -3503,18 +3726,31 @@ class DownloadService {
     }
   }
 
-  Future<void> _notifyHeldFailure(DownloadFailureReason reason) =>
-      DownloadNotifier.showFailed(
-        readLocalizations: _readLocalizations,
-        title: (l10n) => l10n.notificationDownloadHeldTitle,
-        reason: (l10n) => downloadFailureMessage(l10n, reason),
-      ).catchError((_) {});
+  Future<void> _notifyHeldFailure(DownloadFailureReason reason) {
+    // Announced before the user came back to the app.
+    if (_returnCheck && reason == DownloadFailureReason.permission) {
+      return Future<void>.value();
+    }
+    return _notifyHeld((l10n) => downloadFailureMessage(l10n, reason));
+  }
+
+  Future<void> _notifyHeld(String Function(AppLocalizations) message) {
+    heldNotices++;
+    return DownloadNotifier.showFailed(
+      readLocalizations: _readLocalizations,
+      title: (l10n) => l10n.notificationDownloadHeldTitle,
+      reason: message,
+    ).catchError((_) {});
+  }
 
   Future<void> _handleFailure(
     DownloadQueueTableData item,
     DownloadFailureReason reason, {
     String? detail,
+    bool refused = false,
   }) async {
+    // Before the first await: the row's change starts the queue pump.
+    final announceHold = refused && _countRefusal();
     // The detail is already redacted; the log is the only place a failure on
     // a phone can be read back from.
     AppLogger.warning(
@@ -3522,27 +3758,17 @@ class DownloadService {
       '${reason.name}${detail == null ? '' : ': $detail'}',
     );
     await _downloadQueueDao.writeFinishJournal(item.id, null);
-    final retryable = switch (reason) {
-      DownloadFailureReason.notFound ||
-      DownloadFailureReason.notAudio ||
-      DownloadFailureReason.permission ||
-      DownloadFailureReason.folderUnavailable ||
-      DownloadFailureReason.noSpace => false,
-      _ => true,
-    };
-    // HTTP access denial is also an explicit-action hold, never backoff.
-    if (reason == DownloadFailureReason.permission) {
-      final previous = _folderProblem;
-      _setFolderProblem(DownloadFolderProblem.inaccessible, recheck: false);
-      await _downloadQueueDao.recordFailure(
-        item.id,
-        reason,
-        detail: detail,
-        status: DownloadStatus.queued,
-      );
-      if (previous != _folderProblem) await _notifyHeldFailure(reason);
-      return;
-    }
+    // A refusal is not retried: a proxy may block an address that keeps asking.
+    final retryable =
+        !refused &&
+        switch (reason) {
+          DownloadFailureReason.notFound ||
+          DownloadFailureReason.notAudio ||
+          DownloadFailureReason.permission ||
+          DownloadFailureReason.folderUnavailable ||
+          DownloadFailureReason.noSpace => false,
+          _ => true,
+        };
     if (retryable && !_readIsOnline()) {
       _retryNotBefore.remove(item.id);
       await _downloadQueueDao.recordFailure(
@@ -3566,11 +3792,18 @@ class DownloadService {
       await _downloadQueueDao.markForRetry(item.id);
     } else {
       await _downloadQueueDao.recordFailure(item.id, reason, detail: detail);
+      // In the app every failure is said, also the one that starts a hold.
       if (!_disposed) _downloadNotices.add(DownloadNotice.failed(reason));
-      await DownloadNotifier.showFailed(
-        readLocalizations: _readLocalizations,
-        reason: (l10n) => downloadFailureMessage(l10n, reason),
-      ).catchError((_) {});
+      if (announceHold) {
+        await _notifyHeld((l10n) => l10n.downloadsHoldServerRefused);
+      } else if (_folderProblem != DownloadFolderProblem.serverRefused) {
+        // Both notices share an id: a song's would replace the hold's.
+        songNotices++;
+        await DownloadNotifier.showFailed(
+          readLocalizations: _readLocalizations,
+          reason: (l10n) => downloadFailureMessage(l10n, reason),
+        ).catchError((_) {});
+      }
     }
   }
 

@@ -37,6 +37,8 @@ import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/features/downloads/data/download_service.dart'
+    show DownloadService;
 import 'package:navis/src/features/downloads/domain/download_failure_message.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
 import 'package:navis/src/features/downloads/data/download_directory_picker.dart';
@@ -70,6 +72,7 @@ class DownloadsScreen extends ConsumerStatefulWidget {
 class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final _pageScroll = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final GlobalKey _fieldKey = GlobalKey();
   String _query = '';
@@ -84,6 +87,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _pageScroll.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -210,81 +214,91 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                               0.0,
                               math.min(body.maxHeight - 48, 280 * textScale),
                             );
-                      return CustomScrollView(
-                        primary: false,
-                        slivers: <Widget>[
-                          SliverToBoxAdapter(
-                            // Tab traversal only ever scrolls onwards, so a
-                            // wrap back to the header would land off screen.
-                            child: Focus(
-                              canRequestFocus: false,
-                              skipTraversal: true,
-                              onFocusChange: _revealFocus,
-                              child: Column(
-                                children: <Widget>[
-                                  // Above the header on touch, so it shows
-                                  // without scrolling in landscape.
-                                  if (!desktopMode && card != null) card,
-                                  if (wide)
-                                    _DownloadsDesktopCommandStrip(
-                                      controller: _tabController,
-                                      tabs: tabs,
-                                      gutter: gutter,
-                                      showTitle: desktopMode,
-                                      searchController: _searchController,
-                                      searchHint: searchHint,
-                                      query: _query,
-                                      onSearchChanged: (value) =>
-                                          setState(() => _query = value),
-                                      onClearSearch: _clearSearch,
-                                    )
-                                  else if (!inDock)
-                                    field,
-                                  if (desktopMode && card != null) card,
-                                ],
+                      // What is below the fold of a held page shows by a
+                      // scrollbar that stays.
+                      return Scrollbar(
+                        controller: _pageScroll,
+                        thumbVisibility: card != null,
+                        child: CustomScrollView(
+                          controller: _pageScroll,
+                          primary: false,
+                          scrollBehavior: ScrollConfiguration.of(context)
+                              .copyWith(scrollbars: false),
+                          slivers: <Widget>[
+                            SliverToBoxAdapter(
+                              // Tab traversal only ever scrolls onwards, so a
+                              // wrap back to the header would land off screen.
+                              child: Focus(
+                                canRequestFocus: false,
+                                skipTraversal: true,
+                                onFocusChange: _revealFocus,
+                                child: Column(
+                                  children: <Widget>[
+                                    // Above the header on touch, so it shows
+                                    // without scrolling in landscape.
+                                    if (!desktopMode && card != null) card,
+                                    if (wide)
+                                      _DownloadsDesktopCommandStrip(
+                                        controller: _tabController,
+                                        tabs: tabs,
+                                        gutter: gutter,
+                                        showTitle: desktopMode,
+                                        searchController: _searchController,
+                                        searchHint: searchHint,
+                                        query: _query,
+                                        onSearchChanged: (value) =>
+                                            setState(() => _query = value),
+                                        onClearSearch: _clearSearch,
+                                      )
+                                    else if (!inDock)
+                                      field,
+                                    if (desktopMode && card != null) card,
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          SliverLayoutBuilder(
-                            // Stable key + one MediaQuery wrapper: `inDock` flipping on
-                            // rotate/resize must not remount the tab views (it reset
-                            // the Downloaded scroll offset).
-                            key: const ValueKey<String>('downloadsTabViews'),
-                            builder: (_, sliver) => SliverToBoxAdapter(
-                              child: SizedBox(
-                                height: math.max(
-                                  minTabs,
-                                  body.maxHeight - sliver.precedingScrollExtent,
-                                ),
-                                // In the dock the card takes the shell's slot: the lists
-                                // clear its halo (the flat Docked block has none) instead.
-                                // The Builder reads the Scaffold body's MediaQuery (AppBar
-                                // inset and keyboard already consumed), not the window's.
-                                child: Builder(
-                                  builder: (bodyContext) => MediaQuery(
-                                    data: inDock
-                                        ? MediaQuery.of(bodyContext).copyWith(
-                                            padding:
-                                                MediaQuery.paddingOf(
-                                                  bodyContext,
-                                                ).copyWith(
-                                                  bottom:
-                                                      (DockFrame.maybeOf(
-                                                            bodyContext,
-                                                          )?.docked ??
-                                                          false)
-                                                      ? 0
-                                                      : kDockHaloReach,
-                                                ),
-                                          )
-                                        : MediaQuery.of(bodyContext),
-                                    child: tabViews,
+                            SliverLayoutBuilder(
+                              // Stable key + one MediaQuery wrapper: `inDock` flipping on
+                              // rotate/resize must not remount the tab views (it reset
+                              // the Downloaded scroll offset).
+                              key: const ValueKey<String>('downloadsTabViews'),
+                              builder: (_, sliver) => SliverToBoxAdapter(
+                                child: SizedBox(
+                                  height: math.max(
+                                    minTabs,
+                                    body.maxHeight -
+                                        sliver.precedingScrollExtent,
+                                  ),
+                                  // In the dock the card takes the shell's slot: the lists
+                                  // clear its halo (the flat Docked block has none) instead.
+                                  // The Builder reads the Scaffold body's MediaQuery (AppBar
+                                  // inset and keyboard already consumed), not the window's.
+                                  child: Builder(
+                                    builder: (bodyContext) => MediaQuery(
+                                      data: inDock
+                                          ? MediaQuery.of(bodyContext).copyWith(
+                                              padding:
+                                                  MediaQuery.paddingOf(
+                                                    bodyContext,
+                                                  ).copyWith(
+                                                    bottom:
+                                                        (DockFrame.maybeOf(
+                                                              bodyContext,
+                                                            )?.docked ??
+                                                            false)
+                                                        ? 0
+                                                        : kDockHaloReach,
+                                                  ),
+                                            )
+                                          : MediaQuery.of(bodyContext),
+                                      child: tabViews,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       );
                     },
                   ),
@@ -501,7 +515,13 @@ String downloadFolderProblemMessage(
   DownloadFolderProblem.missing => l10n.downloadsFolderHoldMissing,
   DownloadFolderProblem.inaccessible => l10n.downloadsFolderHoldInaccessible,
   DownloadFolderProblem.noSpace => l10n.downloadsFolderHoldNoSpace,
+  DownloadFolderProblem.serverRefused => l10n.downloadsHoldServerRefused,
 };
+
+/// Try Again and Retry: the user's repair of a held download folder. Without a
+/// hold it only checks the folder and starts the queue.
+void _repairHeldFolder(WidgetRef ref) =>
+    unawaited(ref.read(downloadServiceProvider).refreshDownloadFolder());
 
 class DownloadFolderHoldBanner extends ConsumerWidget {
   const new({required this.problem});
@@ -510,6 +530,12 @@ class DownloadFolderHoldBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
+    // Another folder does not help against a server that refuses.
+    final serverRefused = problem == DownloadFolderProblem.serverRefused;
+    // No start padding, so the first label lines up with the title.
+    final firstStyle = TextButton.styleFrom(
+      padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8),
+    );
     // The extra 4 dp on each side brings StatusCard's 12 dp inset to the
     // 16 dp edge of the search field and the list.
     return Padding(
@@ -517,7 +543,7 @@ class DownloadFolderHoldBanner extends ConsumerWidget {
       child: StatusCard(
         key: const ValueKey<String>('downloadsFolderHoldBanner'),
         glyph: Icon(
-          Icons.folder_off_outlined,
+          serverRefused ? Icons.cloud_off_outlined : Icons.folder_off_outlined,
           size: 24,
           color: NavisTokens.of(context).quietWarningAccent,
         ),
@@ -525,22 +551,30 @@ class DownloadFolderHoldBanner extends ConsumerWidget {
         footer: Wrap(
           spacing: 8,
           children: [
-            TextButton(
-              // No start padding, so the label lines up with the title.
-              style: TextButton.styleFrom(
-                padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8),
+            // With no folder set there is nothing to try.
+            if (problem != DownloadFolderProblem.unset)
+              TextButton(
+                style: firstStyle,
+                onPressed: busy ? null : () => _repairHeldFolder(ref),
+                child: Text(l10n.downloadsFolderHoldTryAgain),
               ),
-              onPressed: busy
-                  ? null
-                  : () => pickCustomDownloadFolder(context, ref),
-              child: Text(l10n.downloadsFolderHoldChoose),
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () => toggleCustomDownloadFolder(context, ref, false),
-              child: Text(l10n.downloadsFolderHoldUseAppStorage),
-            ),
+            if (!serverRefused) ...[
+              TextButton(
+                style: problem == DownloadFolderProblem.unset
+                    ? firstStyle
+                    : null,
+                onPressed: busy
+                    ? null
+                    : () => pickCustomDownloadFolder(context, ref),
+                child: Text(l10n.downloadsFolderHoldChoose),
+              ),
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => toggleCustomDownloadFolder(context, ref, false),
+                child: Text(l10n.downloadsFolderHoldUseAppStorage),
+              ),
+            ],
           ],
         ),
       ),
@@ -658,9 +692,11 @@ class _QueueActions extends ConsumerWidget {
           icon: Icons.refresh,
           label: l10n.commonRetry,
           tooltip: l10n.downloadsRetryAllFailed,
-          onPressed: () => unawaited(
-            ref.read(navisDatabaseProvider).downloadQueueDao.retryAllFailed(),
-          ),
+          onPressed: () {
+            final dao = ref.read(navisDatabaseProvider).downloadQueueDao;
+            unawaited(dao.retryAllFailed());
+            _repairHeldFolder(ref);
+          },
         ),
       button(
         key: const ValueKey<String>('downloadsClear'),
@@ -929,9 +965,16 @@ class DownloadQueueItemTile extends ConsumerWidget {
         : isActive
         ? (item.progress > 0 ? '${(item.progress * 100).round()}%' : null)
         : l10n.commonQueued;
+    // A finished file that cannot be read waits in the queue.
+    final isParked =
+        item.status == DownloadStatus.queued &&
+        hasDetails &&
+        DownloadService.hasFinishedJournal(item);
     final failure = isFailed
         ? '${l10n.downloadsStatusFailed} · '
               '${downloadFailureMessage(l10n, item.failureReason)}'
+        : isParked
+        ? downloadFailureMessage(l10n, item.failureReason)
         : null;
     final bar = isActive
         ? Padding(
@@ -977,6 +1020,7 @@ class DownloadQueueItemTile extends ConsumerWidget {
         if (isFailed) {
           final dao = ref.read(navisDatabaseProvider).downloadQueueDao;
           unawaited(dao.retry(item.id));
+          _repairHeldFolder(ref);
         } else {
           // Stops the transfer too when this item is downloading.
           unawaited(ref.read(downloadServiceProvider).cancelQueueItem(item.id));
@@ -1088,7 +1132,8 @@ class DownloadQueueItemTile extends ConsumerWidget {
               children: <Widget>[
                 ?artistLine,
                 ?bar,
-                if (failureText != null)
+                if (failureText != null && !isFailed) failureText,
+                if (failureText != null && isFailed)
                   Semantics(
                     label:
                         '${l10n.downloadsStatusFailed}: '

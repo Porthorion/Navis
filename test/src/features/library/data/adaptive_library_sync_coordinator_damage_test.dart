@@ -95,6 +95,44 @@ void main() {
     });
     expect(errors, isEmpty);
   }, skip: !sqliteAvailable);
+
+  test('queued playlists are not looked for while damaged', () async {
+    final real = createTestDatabase();
+    addTearDown(real.close);
+    final repository = ServerConfigRepository(
+      real,
+      credentials: FakeSyncCredentialStore(),
+    );
+    await repository.save(
+      const ServerConfigModel(
+        url: 'https://music.example.test',
+        username: 'listener',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      ),
+    );
+    var executed = 0;
+    // The fake rejects every query: looking for queued rows would throw.
+    final coordinator = AdaptiveLibrarySyncCoordinator(
+      executor: StubSyncPlanExecutor((plan, {onProgress}) async {
+        executed++;
+        return const LibrarySyncState.idle();
+      }),
+      database: DamagedDatabaseFake(),
+      serverConfigRepository: repository,
+      networkType: NetworkType.wifi,
+      staleAfter: const Duration(hours: 1),
+      readHasActivePlayback: () => false,
+    );
+
+    final errors = await collectUncaught(() async {
+      await coordinator.resumePlaylistLoads();
+      await coordinator.playlistLoads;
+      expect(await coordinator.releaseUnanswered(), isFalse);
+    });
+    expect(errors, isEmpty);
+    expect(executed, 0);
+  }, skip: !sqliteAvailable);
 }
 
 /// Healthy until its first query, which finds the file damaged.

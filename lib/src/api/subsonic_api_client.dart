@@ -1353,12 +1353,16 @@ class SubsonicApiClient implements MusicSource {
     // Content-Length, and re-encoding the parsed body to count it cost two
     // full JSON encodes of every large page on the UI isolate.
     var receivedBytes = 0;
+    // A byte limit needs a token to stop the download with.
+    final token =
+        cancelToken ??
+        (maxResponseBytes == null && scope == null ? null : CancelToken());
     try {
       final response = await _dio.request<Map<String, dynamic>>(
         path,
         data: formPost ? query : null,
         queryParameters: formPost ? null : query,
-        cancelToken: cancelToken,
+        cancelToken: token,
         options: Options(
           method: formPost ? 'POST' : 'GET',
           contentType: formPost ? Headers.formUrlEncodedContentType : null,
@@ -1379,32 +1383,19 @@ class SubsonicApiClient implements MusicSource {
           if (maxResponseBytes == null && scope == null) return;
           try {
             attempt?.observe(received);
-          } on SubsonicSyncLimitException {
-            // Dio does not catch what this callback throws. The cancel ends
-            // the request, and the handler below reports the scope's limit.
-            if (cancelToken == null) rethrow;
-            cancelToken.cancel();
+          } on SubsonicSyncLimitException catch (stop) {
+            token?.cancel(stop);
             return;
           }
-          final knownTotal = total > 0 ? total : null;
-          if (maxResponseBytes != null &&
-              knownTotal != null &&
-              knownTotal > maxResponseBytes) {
-            cancelToken?.cancel(
-              'Response exceeds sync byte budget ($maxResponseBytes).',
-            );
-            throw SubsonicResponseBudgetExceededException(
-              maxBytes: maxResponseBytes,
-              observedBytes: knownTotal,
-            );
-          }
-          if (maxResponseBytes != null && received > maxResponseBytes) {
-            cancelToken?.cancel(
-              'Response exceeds sync byte budget ($maxResponseBytes).',
-            );
-            throw SubsonicResponseBudgetExceededException(
-              maxBytes: maxResponseBytes,
-              observedBytes: received,
+          // Dio calls this outside the request's future, so a throw here is
+          // uncaught: the cancel reason is what fails the request.
+          final observed = total > received ? total : received;
+          if (maxResponseBytes != null && observed > maxResponseBytes) {
+            token?.cancel(
+              SubsonicResponseBudgetExceededException(
+                maxBytes: maxResponseBytes,
+                observedBytes: observed,
+              ),
             );
           }
         },
