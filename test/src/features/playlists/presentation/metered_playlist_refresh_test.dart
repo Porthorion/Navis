@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -133,6 +134,12 @@ class _Fixture {
     container.invalidate(playlistSyncProvider);
     await container.read(playlistSyncProvider.future);
   }
+
+  /// The next read of the saved password fails, as a busy keystore does.
+  void failNextRead() => repository.beforeRead = () async {
+    repository.beforeRead = null;
+    throw const CredentialReadException();
+  };
 
   Future<void> automatic({int passes = 3}) async {
     for (var i = 0; i < passes; i++) {
@@ -364,6 +371,31 @@ void main() {
       expect(f.requests, isEmpty);
     });
 
+    for (final (name, metered) in [('metered', true), ('Wi-Fi', false)]) {
+      test('$name: opening the page is no pull when the saved password could '
+          'not be read at first', () async {
+        final f = await _open(metered: metered);
+        // The controller's own startup is over.
+        f.controller;
+        await f.quiet();
+        f.requests.clear();
+        f.failNextRead();
+
+        await f.openPage();
+
+        expect(f.repository.beforeRead, isNull);
+        if (metered) expect(f.requests, isEmpty);
+        // The page asked again by itself; on Wi-Fi that brings the list.
+        expect(await f.storedNames(), metered ? isEmpty : {'Old'});
+        f.playlists['new'] = 'New';
+        f.failNextRead();
+        await f.pull();
+        expect(f.repository.beforeRead, isNull);
+        expect(await f.storedNames(), {'Old', 'New'});
+        await f.quiet();
+      });
+    }
+
     test('metered: automatic sync asks for no playlists, also after a page '
         'open left its request queued', () async {
       final f = await _open();
@@ -503,16 +535,109 @@ void main() {
         f.container.read(playlistSyncProvider.future),
         throwsStateError,
       );
-      expect((await f.headersWork())!.status, 'failed');
+      expect((await f.headersWork())!.status, 'queued');
       f.failing.clear();
-      // The retry backoff is over.
-      await f.setWork(headers, 'not_before = NULL');
 
       f.restart();
       await f.automatic();
 
       expect(f.requests.toSet(), {'getIndexes'});
-      expect((await f.headersWork())!.status, 'failed');
+      expect((await f.headersWork())!.status, 'queued');
+    });
+
+    // The automatic request that waited for Wi-Fi is still waiting for it.
+    for (final (name, end) in [
+      (
+        'failed',
+        (_Fixture f) async {
+          f.failing.add('getPlaylists');
+          for (var i = 0; i < 5; i++) {
+            await expectLater(f.pull(), throwsStateError);
+          }
+          f.failing.clear();
+        },
+      ),
+      (
+        'was cancelled while running',
+        (_Fixture f) async {
+          f.held['getPlaylists'] = Completer<void>();
+          final pull = f.pull();
+          await f.until(() => f.requests.contains('getPlaylists'));
+          f.controller.cancelSync();
+          f.held.remove('getPlaylists')!.complete();
+          await pull;
+        },
+      ),
+      (
+        'was cancelled while it waited for an automatic pass',
+        (_Fixture f) async {
+          f.held['getIndexes'] = Completer<void>();
+          final automatic = f.automatic(passes: 1);
+          await f.until(() => f.requests.contains('getIndexes'));
+          final pull = f.pull();
+          await f.quiet();
+          f.controller.cancelSync();
+          f.held.remove('getIndexes')!.complete();
+          await Future.wait([automatic, pull]);
+          expect(f.count('getPlaylists'), 0);
+        },
+      ),
+      (
+        'was cancelled in Sync Library Now',
+        (_Fixture f) async {
+          f.held['getPlaylists'] = Completer<void>();
+          final sync = f.controller.syncNow();
+          await f.until(() => f.requests.contains('getPlaylists'));
+          f.controller.cancelSync();
+          f.held.remove('getPlaylists')!.complete();
+          await sync;
+        },
+      ),
+    ]) {
+      test('a request that $name on a metered link leaves the automatic one '
+          'waiting for Wi-Fi', () async {
+        final f = await _open();
+        await f.automatic();
+        await f.openPage();
+        expect((await f.headersWork())!.status, 'queued');
+        f.requests.clear();
+
+        await end(f);
+
+        final work = (await f.headersWork())!;
+        expect(
+          (work.status, work.attemptCount, work.notBefore),
+          ('queued', 0, null),
+        );
+        f.restart();
+        await f.automatic();
+        expect(f.count('getPlaylists'), 0);
+        f.restart(metered: false);
+        await f.automatic();
+        expect(f.count('getPlaylists'), 1, reason: '${f.requests}');
+      });
+    }
+
+    test('on Wi-Fi a cancelled request stays cancelled and a failed one waits '
+        'before it is tried again', () async {
+      final f = await _open(metered: false);
+      await f.openPage();
+      f.failing.add('getPlaylists');
+      await expectLater(f.pull(), throwsStateError);
+      final failed = (await f.headersWork())!;
+      expect((failed.status, failed.attemptCount), ('failed', 1));
+      expect(failed.notBefore, isNotNull);
+      f.failing.clear();
+
+      f.held['getPlaylists'] = Completer<void>();
+      f.requests.clear();
+      final pull = f.pull();
+      await f.until(() => f.requests.contains('getPlaylists'));
+      f.controller.cancelSync();
+      f.held.remove('getPlaylists')!.complete();
+      await pull;
+      expect((await f.headersWork())!.status, 'cancelled');
+      await f.quiet();
     });
 
     test('killed while running, then a restart on a metered link', () async {

@@ -8353,11 +8353,14 @@ collaborators does not read locale settings or open the database for localizatio
     respects offline and metered-network limits. Under the restriction in item 9,
     the bounded grant of a live user request also admits the playlist list (one
     `getPlaylists`), never liked songs: Check for updates, a pull or Retry on
-    the Playlists page and the user's own create, rename or delete, from anywhere. Only opening the
+    the Playlists page and the user's own create, rename or delete, from anywhere (adding,
+    removing or reordering songs only while the page is open). Only opening the
     page does not. The check after signing in to kept data is such a request
     too, so it may send one `getPlaylists`. Changed playlists are only queued;
     their songs load when opened or on an unrestricted connection. The grant is
-    never stored with the queued work, and a finished interactive row passes
+    never stored with the queued work: a playlist refresh that needed it and
+    fails or is cancelled goes back to the queue without backoff, where
+    automatic sync still finds it on an unrestricted connection. A finished interactive row passes
     neither its class nor its priority to later background work. An explicit
     request does not share a companion refresh already running: it runs its own
     afterwards. Durable per-target completion

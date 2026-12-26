@@ -734,12 +734,14 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     }
 
     Future<LibrarySyncState> cancelledBeforeExecution() async {
-      await _database.librarySyncDao.cancelQueuedWork(
-        serverId: serverId,
-        kind: plan.kind.name,
-        entityId: targetWorkKey,
-        now: _now(),
-      );
+      if (!_isMeteredPlaylistRefresh(resumedRequest, policy)) {
+        await _database.librarySyncDao.cancelQueuedWork(
+          serverId: serverId,
+          kind: plan.kind.name,
+          entityId: targetWorkKey,
+          now: _now(),
+        );
+      }
       return await _finish(
         requestId: durableRun.id,
         outcome: const SyncRunOutcome(
@@ -926,6 +928,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
               workLeftRunning = true;
             }
 
+            final keepsQueued = _isMeteredPlaylistRefresh(request, livePolicy);
+
             final scope = SyncRequestScope(
               allowedEndpoints: {
                 for (final endpoint in executionPlan.budget.allowedEndpoints)
@@ -998,11 +1002,18 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
               } on Object catch (error) {
                 if (activeWork != null &&
                     !(await _workIsCompleted(activeWork))) {
-                  await _markWorkFailure(
-                    activeWork,
-                    error.runtimeType.toString(),
-                    busy: isDatabaseLockTimeout(error),
-                  );
+                  if (keepsQueued) {
+                    await _database.librarySyncDao.requeue(
+                      activeWork.id,
+                      now: _now(),
+                    );
+                  } else {
+                    await _markWorkFailure(
+                      activeWork,
+                      error.runtimeType.toString(),
+                      busy: isDatabaseLockTimeout(error),
+                    );
+                  }
                 }
                 workLeftRunning = false;
                 await recorder.fail();
@@ -1064,7 +1075,12 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
               final failed = status == LibrarySyncStatus.failed;
 
               if (activeWork != null && !(await _workIsCompleted(activeWork))) {
-                if (cancelled) {
+                if (keepsQueued && status != LibrarySyncStatus.succeeded) {
+                  await _database.librarySyncDao.requeue(
+                    activeWork.id,
+                    now: _now(),
+                  );
+                } else if (cancelled) {
                   await _database.librarySyncDao.markCancelled(activeWork.id);
                 } else if (deferred || explicitBudgetPartial) {
                   // Preserve checkpoints; return the row to the queue for later.
@@ -1973,6 +1989,19 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         result.candidateGeneration == null &&
         result.candidateStatus == null;
   }
+
+  /// Whether only the user's metered grant lets this playlist refresh run now.
+  /// The work row is shared with automatic sync, which waits for an unmetered
+  /// link: a refresh that fails or is cancelled leaves it queued, without the
+  /// backoff or cancellation that would hold up the automatic one.
+  bool _isMeteredPlaylistRefresh(
+    LibrarySyncRequest request,
+    SyncNetworkPolicy policy,
+  ) =>
+      request.target.kind == LibrarySyncTargetKind.playlistHeaders &&
+      request.grant == SyncNetworkGrant.boundedMeteredDiscovery &&
+      policy.isMetered &&
+      !policy.allowsBackgroundSync;
 
   Future<void> _markWorkFailure(
     LibrarySyncWorkTableData work,
