@@ -1040,13 +1040,24 @@ void main() {
     });
 
     test('a path with a NUL fails and is not journaled', () async {
-      const other = '/other\u00001';
-      final journal = write('nul.journal', utf8.encode(other));
-      final [result] = await readTagsBatch([
-        'a\u0000b',
-      ], journalPath: journal).toList();
+      // It cannot be written, so an attempt would be reported.
+      final [result] = await readTagsBatch(
+        ['a\u0000b'],
+        journalPath: '${temp.path}/no/such/dir',
+        onJournalError: (error) => fail('journaled: $error'),
+      ).toList();
       expect(failed(result), TagError.cannotOpen);
-      expect(File(journal).readAsStringSync(), other);
+    });
+
+    test('a cancel forgets a path that was read since it died', () async {
+      final path = '$fixtures/full.mp3';
+      final journal = write('twice.journal', utf8.encode('$path\u00001'));
+      final results = readTagsBatch(
+        List.filled(1000, path),
+        journalPath: journal,
+      );
+      expect(await results.take(3).length, 3);
+      expect(File(journal).existsSync(), isFalse);
     });
 
     test('an error thrown by onJournalError ends the stream', () {

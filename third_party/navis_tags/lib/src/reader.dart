@@ -262,7 +262,7 @@ Stream<TagResult> readTagsBatch(
 }) async* {
   final journal = File(journalPath);
   // What an earlier batch died on, until that path has been read once.
-  final pending = _readJournal(journal).firstOrNull;
+  var pending = _readJournal(journal).firstOrNull;
   final messages = ReceivePort();
   final exit = ReceivePort();
   final isolate = await Isolate.spawn(
@@ -287,6 +287,7 @@ Stream<TagResult> readTagsBatch(
   try {
     await for (final message in messages) {
       if (message is TagResult) {
+        if (message.path == pending?.path) pending = null;
         yield message;
       } else if (message is FileSystemException) {
         reported = true;
