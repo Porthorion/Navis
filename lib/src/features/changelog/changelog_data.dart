@@ -1236,6 +1236,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'On Linux without NetworkManager, Navis no longer thinks it is on mobile data. On connections that may be mobile data, Force Rescan now asks first instead of doing nothing.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Starting Navis no longer deletes folders whose name ends in ".backup" next to the program.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},

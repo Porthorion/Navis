@@ -76,6 +76,7 @@ import '../../helpers/test_theme.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/features/settings/presentation/settings_screen.dart';
+import 'package:navis/src/utils/connectivity.dart';
 
 import 'app_shell_navigation_harness.dart';
 
@@ -1184,12 +1185,14 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     SnStaticLibrarySyncController.forceFullSyncCalls = 0;
+    var network = NetworkType.wifi;
 
     final container = snCreateContainerWithDatabase(
       overrides: [
         ...snAuthenticatedShellOverrides(
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
+          network: () => network,
         ),
       ],
     );
@@ -1223,6 +1226,25 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Repair Library'));
     await tester.pumpAndSettle();
     expect(SnStaticLibrarySyncController.forceFullSyncCalls, 1);
+    expect(SnStaticLibrarySyncController.forceFullSyncAllowedMetered, isFalse);
+
+    // On a connection that may be mobile data it asks for that as well: a
+    // full resync without this consent would be refused without a word.
+    network = NetworkType.other;
+    container.invalidate(networkTypeProvider);
+    for (final (answer, calls) in [
+      ('Cancel', 1),
+      ('Repair on Mobile Data', 2),
+    ]) {
+      await pressForceRescan();
+      await tester.tap(find.widgetWithText(FilledButton, 'Repair Library'));
+      await tester.pumpAndSettle();
+      expect(SnStaticLibrarySyncController.forceFullSyncCalls, 1);
+      await tester.tap(find.text(answer));
+      await tester.pumpAndSettle();
+      expect(SnStaticLibrarySyncController.forceFullSyncCalls, calls);
+    }
+    expect(SnStaticLibrarySyncController.forceFullSyncAllowedMetered, isTrue);
   });
 
   testWidgets('desktop quick-search opens via Ctrl+F and submits query', (
