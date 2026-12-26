@@ -62,6 +62,45 @@ bool _isOkOrConstraintRow(Object? message) =>
         message.startsWith('CHECK constraint failed') ||
         message.startsWith('NULL value in'));
 
+/// The library file was used by a newer Navis. Deliberately no SQLite error
+/// and no [StateError]: damage, repair and lock retries never see it.
+class DatabaseNewerException implements Exception {
+  const new();
+
+  @override
+  String toString() =>
+      'DatabaseNewerException: the library needs a newer Navis';
+}
+
+/// `PRAGMA user_version` of [file], read without changing the file, or null
+/// when it is missing, busy or unreadable. [mainFileOnly] ignores and leaves
+/// alone every sidecar; a version still in a `-wal` is then not seen.
+int? readSchemaVersion(File file, {bool mainFileOnly = false}) {
+  if (!file.existsSync()) return null;
+  // A killed app leaves a `-wal`; closing must not fold it into the file.
+  final keepWal = File('${file.path}-wal').existsSync();
+  try {
+    // readWrite never creates the file; a read-only open of a WAL database
+    // can fail when its -shm is missing. Reading user_version takes no lock.
+    final db = mainFileOnly
+        ? sqlite3.open(
+            '${Uri.file(file.path)}?immutable=1',
+            uri: true,
+            mode: OpenMode.readOnly,
+          )
+        : sqlite3.open(file.path, mode: OpenMode.readWrite);
+    try {
+      // SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, which the package does not name.
+      if (keepWal) db.config.setIntConfig(1006, 1);
+      return db.userVersion;
+    } finally {
+      db.close();
+    }
+  } on SqliteException {
+    return null;
+  }
+}
+
 /// The record `<db>.damage` holds once a database was proven damaged.
 class DatabaseDamage {
   const new({

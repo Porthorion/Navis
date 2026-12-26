@@ -142,124 +142,145 @@ class _DatabaseRepairScreenState extends ConsumerState<DatabaseRepairScreen> {
       child: help,
     );
 
+    return AppNoticeScope(
+      notifier: _notices,
+      child: _BlockingPage(
+        title: l10n.databaseRepairTitle,
+        overlay: AppNoticeHost(controller: _notices),
+        body: <Widget>[
+          const SizedBox(height: 12),
+          Text(l10n.databaseRepairIntro, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          _StepsCard(heading: l10n.databaseRepairListHeading, steps: steps),
+          for (final paragraph in paragraphs) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(paragraph, textAlign: TextAlign.center, style: body),
+          ],
+        ],
+        bottom: Padding(
+          padding: const EdgeInsets.fromLTRB(32, 0, 32, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // Outside the scroll body: the last line of a body
+              // that overflows a short window is never seen.
+              if (status == DatabaseRepairStatus.failed) ...[
+                Semantics(
+                  liveRegion: true,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Text(
+                      l10n.databaseRepairFailed,
+                      key: const ValueKey<String>('databaseRepairFailure'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: theme.colorScheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (wide)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    repairBox,
+                    const SizedBox(width: 16),
+                    helpBox,
+                  ],
+                )
+              else ...<Widget>[repairBox, const SizedBox(height: 4), helpBox],
+              const SizedBox(height: 8),
+              Text(
+                _desktop
+                    ? l10n.databaseRepairGetHelpCaptionDesktop
+                    : l10n.databaseRepairGetHelpCaptionMobile,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown while the library comes from a newer Navis. It offers nothing that
+/// could change the file.
+class DatabaseNewerScreen extends StatelessWidget {
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      _BlockingPage(title: AppLocalizations.of(context)!.databaseNewerMessage);
+}
+
+/// The frame of a page that replaces the whole app: icon, heading, a
+/// scrolling [body] and a [bottom] area that stays on screen.
+class _BlockingPage extends StatelessWidget {
+  const new({
+    required this.title,
+    this.body = const <Widget>[],
+    this.bottom,
+    this.overlay,
+  });
+
+  final String title;
+  final List<Widget> body;
+  final Widget? bottom;
+  final Widget? overlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return PopScope<void>(
       canPop: false,
-      child: AppNoticeScope(
-        notifier: _notices,
-        child: Scaffold(
-          body: Stack(
-            children: <Widget>[
-              SafeArea(
-                child: Column(
-                  children: <Widget>[
-                    Expanded(
-                      child: Center(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(32, 32, 32, 16),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 560),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                const SizedBox.square(
-                                  dimension: 144,
-                                  child: Center(child: NavisIcon(size: 132)),
-                                ),
-                                const SizedBox(height: 24),
-                                Semantics(
-                                  header: true,
-                                  child: Text(
-                                    l10n.databaseRepairTitle,
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.headlineSmall,
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  l10n.databaseRepairIntro,
+      child: Scaffold(
+        body: Stack(
+          children: <Widget>[
+            SafeArea(
+              child: Column(
+                children: <Widget>[
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(32, 32, 32, 16),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const SizedBox.square(
+                                dimension: 144,
+                                child: Center(child: NavisIcon(size: 132)),
+                              ),
+                              const SizedBox(height: 24),
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  title,
                                   textAlign: TextAlign.center,
+                                  style: theme.textTheme.headlineSmall,
                                 ),
-                                const SizedBox(height: 16),
-                                _StepsCard(
-                                  heading: l10n.databaseRepairListHeading,
-                                  steps: steps,
-                                ),
-                                for (final paragraph in paragraphs) ...<Widget>[
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    paragraph,
-                                    textAlign: TextAlign.center,
-                                    style: body,
-                                  ),
-                                ],
-                              ],
-                            ),
+                              ),
+                              ...body,
+                            ],
                           ),
                         ),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(32, 0, 32, 16),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          // Outside the scroll body: the last line of a body
-                          // that overflows a short window is never seen.
-                          if (status == DatabaseRepairStatus.failed) ...[
-                            Semantics(
-                              liveRegion: true,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 560,
-                                ),
-                                child: Text(
-                                  l10n.databaseRepairFailed,
-                                  key: const ValueKey<String>(
-                                    'databaseRepairFailure',
-                                  ),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: theme.colorScheme.error,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                          ],
-                          if (wide)
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: <Widget>[
-                                repairBox,
-                                const SizedBox(width: 16),
-                                helpBox,
-                              ],
-                            )
-                          else ...<Widget>[
-                            repairBox,
-                            const SizedBox(height: 4),
-                            helpBox,
-                          ],
-                          const SizedBox(height: 8),
-                          Text(
-                            _desktop
-                                ? l10n.databaseRepairGetHelpCaptionDesktop
-                                : l10n.databaseRepairGetHelpCaptionMobile,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  ?bottom,
+                ],
               ),
-              AppNoticeHost(controller: _notices),
-            ],
-          ),
+            ),
+            ?overlay,
+          ],
         ),
       ),
     );
