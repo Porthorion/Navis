@@ -24,7 +24,10 @@ class SnapshotWriteGuard {
             db.librarySyncLocalMutationsTable,
           )..where((row) => row.createdAt.isBiggerOrEqualValue(since))).get();
     final pending = await db.select(db.starSyncQueueTable).get();
-    final servers = await db.select(db.serverConfigTable).get();
+    final server = db.serverConfigTable;
+    final servers = await (db.selectOnly(
+      server,
+    )..addColumns([server.id, server.idKey])).get();
     return SnapshotWriteGuard(
       {
         for (final row in mutations)
@@ -43,7 +46,10 @@ class SnapshotWriteGuard {
                 ? row.queuedAt
                 : null,
       },
-      {for (final row in servers) row.idKey: row.id},
+      {
+        for (final row in servers)
+          row.read(server.idKey)!: row.read(server.id)!,
+      },
     );
   }
 

@@ -17947,7 +17947,8 @@ class $PlaylistsTableTable extends PlaylistsTable
 
 class PlaylistsTableData extends DataClass
     implements Insertable<PlaylistsTableData> {
-  /// The server this row came from, null for a row with no owner yet.
+  /// The server this row came from, null for a row with no owner yet. On a
+  /// device playlist null is permanent.
   final int? serverId;
   final String id;
   final String name;

@@ -66,13 +66,52 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
         ),
       );
       // Library rows without an owner become this server's. There was no
-      // profile, so nothing still waiting belongs to this account.
+      // profile, so no like, rating or waiting work belongs to this account.
+      // The likes go first: after the claim the rows look like its own.
+      final annotations = await _dropOwnerlessAnnotations();
       await claimOwnerlessRows(id);
-      dropped = await _dropWaitingWork();
+      dropped = {...annotations, ...await _dropWaitingWork()};
     });
     if (dropped.isNotEmpty) {
       AppLogger.info('Sign-in dropped work with no account: $dropped.');
     }
+  }
+
+  /// Takes the likes and ratings off the rows nobody owns, and says from how
+  /// many: a later remap would queue them for the new account, whose first
+  /// sync brings its own. Not part of [claimOwnerlessRows], which the upgrade
+  /// runs on the rows of the server it has.
+  Future<Map<String, int>> _dropOwnerlessAnnotations() async {
+    final db = attachedDatabase;
+    const none = Value<DateTime?>(null);
+    const unrated = Value<int?>(null);
+    final songs =
+        await (db.update(db.songsTable)..where(
+              (row) =>
+                  row.serverId.isNull() &
+                  (row.starred.isNotNull() | row.userRating.isNotNull()),
+            ))
+            .write(
+              const SongsTableCompanion(starred: none, userRating: unrated),
+            );
+    final albums =
+        await (db.update(db.albumsTable)..where(
+              (row) =>
+                  row.serverId.isNull() &
+                  (row.starred.isNotNull() | row.userRating.isNotNull()),
+            ))
+            .write(
+              const AlbumsTableCompanion(starred: none, userRating: unrated),
+            );
+    final artists =
+        await (db.update(db.artistsTable)
+              ..where((row) => row.serverId.isNull() & row.starred.isNotNull()))
+            .write(const ArtistsTableCompanion(starred: none));
+    return {
+      if (songs > 0) 'song likes and ratings': songs,
+      if (albums > 0) 'album likes and ratings': albums,
+      if (artists > 0) 'artist likes': artists,
+    };
   }
 
   /// Deletes all that waits to be sent to, or was read for, an earlier
@@ -207,5 +246,19 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  Future<void> clearServer() => delete(serverConfigTable).go();
+  /// [emptyLibrary] is for after a wipe: library rows written since would
+  /// make RESTRICT keep the server row, so they go in the same transaction.
+  Future<void> clearServer({bool emptyLibrary = false}) {
+    final db = attachedDatabase;
+    return transaction(() async {
+      if (emptyLibrary) {
+        await db.delete(db.songGenreIndexTable).go();
+        await db.delete(db.songsTable).go();
+        await db.delete(db.albumsTable).go();
+        await db.delete(db.artistsTable).go();
+        await db.delete(db.playlistsTable).go();
+      }
+      await delete(serverConfigTable).go();
+    });
+  }
 }

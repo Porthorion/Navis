@@ -220,6 +220,22 @@ void main() {
             id: 's',
             title: 't',
             starred: Value(DateTime(2026)),
+            userRating: const Value(4),
+          ),
+        ]);
+        await database.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(
+            id: 'al',
+            name: 'n',
+            starred: Value(DateTime(2026)),
+            userRating: const Value(5),
+          ),
+        ]);
+        await database.libraryDao.upsertArtists([
+          ArtistsTableCompanion.insert(
+            id: 'ar',
+            name: 'n',
+            starred: Value(DateTime(2026)),
           ),
         ]);
         await database.playlistDao.upsertPlaylists([
@@ -298,9 +314,67 @@ void main() {
             );
       }
 
+      // The likes and ratings on the rows of one kind of library table.
+      Future<List<Object?>> annotations() async => [
+        ...await column(
+          'SELECT COALESCE(starred, user_rating) IS NOT NULL FROM songs',
+        ),
+        ...await column(
+          'SELECT COALESCE(starred, user_rating) IS NOT NULL FROM albums',
+        ),
+        ...await column('SELECT starred IS NOT NULL FROM artists'),
+      ];
+
+      test('claimed likes and ratings are never queued again', () async {
+        await seedOwnerless();
+        await database.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(id: 's2', title: 't'),
+        ]);
+        await database.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(id: 'al2', name: 'n'),
+        ]);
+        await database.libraryDao.upsertArtists([
+          ArtistsTableCompanion.insert(id: 'ar2', name: 'n'),
+        ]);
+
+        await repository.save(config);
+
+        expect(await annotations(), everyElement(0));
+        final identity = database.songIdentityDao;
+        await identity.remapSongIdentity(
+          oldSongId: 's',
+          canonicalSongId: 's2',
+          matchReason: 'test',
+        );
+        await identity.remapAlbumIdentity(
+          oldAlbumId: 'al',
+          canonicalAlbumId: 'al2',
+          matchReason: 'test',
+        );
+        await identity.remapArtistIdentity(
+          oldArtistId: 'ar',
+          canonicalArtistId: 'ar2',
+          matchReason: 'test',
+        );
+        expect(await count('star_sync_queue'), 0);
+      });
+
       test('rows get the new server and nothing is left to send', () async {
         await seedOwnerless();
         await seedWaiting();
+        await database.customStatement(
+          'INSERT INTO play_queue (id, updated_at) VALUES (1, 0)',
+        );
+        await database.customStatement(
+          'INSERT INTO play_queue_items (queue_id, song_id, sort_order) '
+          "VALUES (1, 's', 0)",
+        );
+        await database.customStatement(
+          "INSERT INTO play_history (song_id, played_at) VALUES ('s', 0)",
+        );
+        await database.customStatement(
+          "INSERT INTO recent_searches (query, searched_at) VALUES ('q', 0)",
+        );
         for (final table in waiting) {
           expect(await count(table), isPositive, reason: table);
         }
@@ -317,7 +391,15 @@ void main() {
           expect(await count(table), 0, reason: table);
         }
         // Kept data stays: nothing of it is sent.
-        expect(await count('playlist_songs'), 1);
+        for (final table in [
+          'playlist_songs',
+          'play_queue',
+          'play_queue_items',
+          'play_history',
+          'recent_searches',
+        ]) {
+          expect(await count(table), 1, reason: table);
+        }
       });
 
       test('signing back in to a kept server keeps unsent writes', () async {
@@ -332,6 +414,7 @@ void main() {
         await repository.save(config);
 
         expect([for (final table in waiting) await count(table)], before);
+        expect(await annotations(), everyElement(1));
       });
 
       // "Sign out (keep local data)" of 1.0.0 to 1.1.1 deleted the server row
@@ -355,6 +438,8 @@ void main() {
           file.path,
         ]);
         expect(file.existsSync(), isTrue);
+        // The download stays although its like is gone.
+        expect(await annotations(), everyElement(0));
       });
     });
 

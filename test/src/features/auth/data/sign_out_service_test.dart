@@ -888,6 +888,40 @@ void main() {
         );
       }, skip: !sqliteAvailable);
 
+      test('library rows written between the reset and the server delete do '
+          'not keep the server row', () async {
+        await _seedAuthenticatedData(
+          database,
+          repository,
+          '${tmpDir.path}/unused.mp3',
+        );
+        service = scaled(
+          wipeServerData: () async {
+            await ServerDataResetService(database: database).reset();
+            await database.libraryDao.upsertArtists([
+              ArtistsTableCompanion.insert(id: 'late', name: 'n'),
+            ]);
+            await database.libraryDao.upsertAlbums([
+              AlbumsTableCompanion.insert(id: 'late', name: 'n'),
+            ]);
+            await database.libraryDao.upsertSongs([
+              SongsTableCompanion.insert(id: 'late', title: 't'),
+            ]);
+            await database.playlistDao.upsertPlaylists([
+              PlaylistsTableCompanion.insert(id: 'late', name: 'n'),
+            ]);
+          },
+        );
+
+        await service.signOut(wipeLocalData: true);
+
+        expect(await database.serverDao.getRetainedServer(), isNull);
+        expect(await database.select(database.songsTable).get(), isEmpty);
+        expect(await database.select(database.albumsTable).get(), isEmpty);
+        expect(await database.select(database.artistsTable).get(), isEmpty);
+        expect(await database.select(database.playlistsTable).get(), isEmpty);
+      }, skip: !sqliteAvailable);
+
       test('keep-data sign out blocks sync until the next sign-in clears the fence', () async {
         await _seedAuthenticatedData(
           database,

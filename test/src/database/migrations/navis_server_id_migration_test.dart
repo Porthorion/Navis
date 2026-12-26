@@ -83,9 +83,35 @@ void main() {
   ];
 
   test('143 to 144 gives every server row to the server, once', () async {
-    final file = await fixture([server(7), ...library('1')]);
+    final file = await fixture([
+      server(7),
+      ...library('1'),
+      "UPDATE songs SET starred = 1, user_rating = 4 WHERE id = 's1'",
+      "UPDATE albums SET starred = 1, user_rating = 5 WHERE id = 'al1'",
+      "UPDATE artists SET starred = 1 WHERE id = 'ar1'",
+    ]);
 
     expect(await owners(file), unorderedEquals(owned('1', 7)));
+    // The server's own rows: the upgrade keeps their likes and ratings.
+    final upgraded = sqlite3.open(file.path);
+    try {
+      expect(
+        upgraded
+            .select(
+              'SELECT starred, user_rating FROM songs UNION ALL '
+              'SELECT starred, user_rating FROM albums UNION ALL '
+              'SELECT starred, NULL FROM artists',
+            )
+            .map((row) => row.values),
+        [
+          [1, 4],
+          [1, 5],
+          [1, null],
+        ],
+      );
+    } finally {
+      upgraded.close();
+    }
 
     // A second profile's rows are not touched by a repeat.
     onFile(file, [

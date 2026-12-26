@@ -5,7 +5,8 @@ class PlaylistsTable extends Table {
   @override
   String get tableName => 'playlists';
 
-  /// The server this row came from, null for a row with no owner yet.
+  /// The server this row came from, null for a row with no owner yet. On a
+  /// device playlist null is permanent.
   IntColumn get serverId => integer().nullable().references(
     ServerConfigTable,
     #id,

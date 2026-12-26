@@ -989,18 +989,23 @@ Schema v144 gives `songs`, `albums`, `artists` and `playlists` their owner,
 `server_id`. The DAOs set it on insert from the row's id (`parseSourceId`,
 through `SnapshotWriteGuard`), so callers pass none; an update never clears it.
 The migration gives existing rows to the unkeyed server. It is null only for
-device playlists, or while no server row exists (a library whose server row an
-old version's keep-data sign-out deleted). Rows 1.5.x writes after a downgrade
-have no owner either; the next upgrade repeats the step and fills them.
-The sign-in that inserts a server row
-claims all ownerless rows in the same transaction and deletes what waited to be
-sent to, or was read for, an earlier account: likes, ratings, scrobbles,
-ListenBrainz feedback, sync work and candidates, queued downloads and moved
-parent evidence. Signing in again to a kept row claims and deletes nothing.
+device playlists, or while no server row exists: a library whose server row the
+keep-data sign-out or a lost password in 1.0.0 to 1.1.1 deleted, or one that a
+half-failed wipe in 1.2 to 1.5.5 left without its server row. Rows 1.5.x writes
+after a downgrade have no owner either; the next upgrade repeats the step and
+fills them. The sign-in that inserts a server row claims all ownerless rows in the
+same transaction, clears their likes and ratings (the first sync brings the
+account's own) and deletes what waited to be sent to, or was read for, an
+earlier account: likes, ratings, scrobbles, ListenBrainz feedback, sync work
+and candidates, queued downloads and moved parent evidence. Downloads stay.
+The same user signing in again loses unsent work there too: it cannot be told
+apart from another account. Signing in again to a kept row claims and deletes
+nothing.
 No query reads `server_id` yet. The foreign key is `ON DELETE RESTRICT`: the
-full wipe empties the four tables before it deletes the server row, and if it
-fails, the row stays with its library, signed out, so another account is still
-refused until a Replace succeeds.
+full wipe empties the four tables, and again in the transaction that deletes
+the server row, for rows written in between. If the reset fails, the row stays
+with its library, signed out, so another account is still refused until a
+Replace succeeds.
 
 Schema v120 adds an optional second address of the same server
 (`server_config.alternate_url`, credential-free, plus `alternate_is_internal`:
