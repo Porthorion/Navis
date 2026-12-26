@@ -534,7 +534,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
           timestamp.millisecondsSinceEpoch ~/ 1000,
           expiry.millisecondsSinceEpoch ~/ 1000,
           timestamp.millisecondsSinceEpoch ~/ 1000,
-          preemptWorker ? 1 : 0,
+          if (preemptWorker) 1 else 0,
           abandonedToken ?? ownerToken,
         ],
       );
