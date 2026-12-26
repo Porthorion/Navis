@@ -644,6 +644,8 @@ safe direction: stay on or fall back to the primary).
 The probe follows redirects of the primary address only (for example http to
 https), as the normal client does. A second address that redirects is
 unreachable: the redirect target was never compared with the fingerprint.
+At sign-in with the outside address down, `home` is checked without a
+fingerprint and may follow a redirect.
 Settings shows the
 second address as "Could not confirm it is the same server" rather than "Not
 reachable" when it was not contacted or showed another identity. Known limits: a
@@ -8485,7 +8487,7 @@ collaborators does not read locale settings or open the database for localizatio
     grant) without a catalog request. Server playlist edits
     go straight to the server and have no unsent state on the device; device
     playlists are not part of this.
-11. Home ListenBrainz discovery polls the startup sync gate and uses the sync
+12. Home ListenBrainz discovery polls the startup sync gate and uses the sync
     completion bridge for refreshes instead of subscribing the stream to sync
     progress. Its derived showcase watches the discovery stream once, avoiding
     a reactive dependency diamond during large repairs. From app settings the
