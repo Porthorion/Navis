@@ -8,6 +8,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     bool navigation = false,
     _IncomingQueue? incoming,
   }) {
+    _savePlaceBeforeLoad();
     _endIncomingReads();
     _invalidateTranscodeEndOccurrence();
     final previousAnchor = _queueReplacementMetadataAnchor;
@@ -808,6 +809,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }) async {
     await _ready;
     if (remote == null && _outputFactory == null) return;
+    _savePlaceBeforeLoad();
     final previous = _player;
     // A remote deck mid-fade hands back index and position as a pair (past
     // the fade midpoint the next track is what was heard); an explicit
@@ -2127,7 +2129,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
   ///
   /// A timeout leaves the player in an uncertain state and is rethrown, as is
   /// cancellation. Any other failure skips the whole batch, matching the
-  /// previous per-song skip semantics at batch granularity.
+  /// previous per-song skip semantics at batch granularity; a desktop keeps
+  /// those songs stored until the songs are next saved (an edit, Shuffle, a
+  /// gone song), and loads them when it reopens before that.
   Future<({int applied, bool ended})> _fillQueueBatch({
     required List<SongsTableData> batch,
     required bool before,
@@ -2174,7 +2178,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     _shareLockCacheSources(prepared);
     _checkQueueWorkCurrent(token, generation);
-    void commit(List<_PreparedQueueItem> added) {
+    void commit(List<_PreparedQueueItem> added, {bool keepStored = false}) {
       final items = added.map((item) => item.mediaItem);
       if (before) {
         _queueItems.insertAll(0, items);
@@ -2186,7 +2190,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
       queue.add(List<MediaItem>.unmodifiable(_queueItems));
       final skipped = batch.length - added.length;
       if (skipped == 0) return;
-      _scheduleQueueItemsPersistence(context: 'songs skipped');
+      if (keepStored) {
+        _savedQueueIds = _listedQueueIds;
+      } else {
+        _scheduleQueueItemsPersistence(context: 'songs skipped');
+      }
       final anchor = _queueReplacementMetadataAnchor;
       if (before && anchor != null) {
         _setQueueReplacementMetadataAnchor(
@@ -2246,7 +2254,15 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'Queue fill "$operation" failed for ${prepared.length} songs; '
         'skipping the batch. $error\n$stackTrace',
       );
-      commit(const <_PreparedQueueItem>[]);
+      final keepsStored = _isDesktopRuntime && keepUnavailable;
+      if (keepsStored && _songsUnsaved) {
+        await _saveQueueSongs('before songs are skipped');
+        _checkQueueWorkCurrent(token, generation);
+      }
+      commit(
+        const <_PreparedQueueItem>[],
+        keepStored: keepsStored && !_songsUnsaved,
+      );
       return (applied: 0, ended: ended);
     }
     _queueFillNativeMs += applyWatch.elapsedMilliseconds;
@@ -3542,6 +3558,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     queue.add(const <MediaItem>[]);
     _setCurrentMediaItem(null);
     if (persist) {
+      // A running save would bring the cleared songs back.
+      await _persistTail;
       await _playQueueDao.clearQueue();
       _savedQueueIds = null;
       checkCurrent();

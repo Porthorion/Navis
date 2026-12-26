@@ -4948,8 +4948,9 @@ available area while retaining the 800×600 Desktop View minimum whenever the
 area permits it. Diagnostics expose only the state-record version, restoration
 source (`saved`, `fallback`, or `clamped`), and persistence completion—not file
 paths or monitor identifiers.
-Normal native close is intercepted until the controller has finished writing
-the current state record, then released through `window_manager`; a resize
+Normal native close is intercepted until the controller has saved playback
+(`savePlayback`, at most two seconds) and finished writing the current state
+record, then released through `window_manager`; a resize
 immediately followed by close must therefore retain the latest valid Desktop
 bounds rather than relying on an unawaited callback.
 On macOS, closing the window hides it instead (Apple Music and Spotify
@@ -9292,7 +9293,11 @@ its way gone counts its rows again and still happens; an edit the player does
 not take in time fails and changes nothing. Whether there is a queue
 is asked of the whole list (`_hasQueue`): the player may hold none of it. A
 new queue still leaves such songs out, so it plays gapless, and a song that is
-gone for good leaves any queue, shown at once. Only when no song can play does the queue stay listed at its
+gone for good leaves any queue, shown at once. A downloaded song the server
+lost is not gone while its file is only out of reach (`mayForget`: a user
+folder whose drive is away): it waits like an offline one. A batch the player
+refuses leaves the listed queue, but a desktop keeps it stored until the songs
+are next saved (an edit, Shuffle, a gone song). Only when no song can play does the queue stay listed at its
 saved place and Play fall back to recent songs. A tap, Next or Previous made
 while Play, a seek or Android Auto still prepares the queue wins: that
 preparation stands back for it. Preparing Resume Queue leaves a queue the
@@ -9392,10 +9397,31 @@ attempts use separate HTTP clients and partial files; cancellation closes the
 old client before a new attempt can publish the same cache path.
 Transport persistence is coalesced in the background. Queue and position writes
 use one ordered persistence chain, so an older delayed position write cannot
-commit after a newer queue replacement. The accepted logical queue is saved
-after the selected source loads, before background playlist fill completes. On
-cold start, the retained server session and the first connectivity event
-(bounded by `audioBootstrapConnectivityWait`) are both awaited before the
+commit after a newer queue replacement. Desktop engines repeat the current
+index with every position and buffer report, so there an index event asks for a
+save only when the row, or the position of a paused song, differs from the one
+last asked for (`_requestedPlace`), and never restarts a pending one: a new row
+is saved about 250 ms after it changed, once (#1556). If that write fails, the
+15 s periodic save brings the row. A save writes only the place while the
+stored songs are the listed ones (`_savedQueueIds`), and the songs with it
+otherwise, always the whole list with its deferred head and tail. On desktop
+the place is written only while it is known (`_placeKnown`). While a song or
+queue loads, or after a load was stopped or failed, the stored row and position
+stay; when the songs are written meanwhile, the stored song keeps its place if
+it is the one loading or is in the new list once, else it is the loading row at
+0. A song a sync removed from the stored list moves the row with it.
+`_savePlaceBeforeLoad` saves the song that was heard before a load, a station or
+an output switch hides it, without holding that back. Every
+normal way out of the app waits up to two seconds for
+`savePlaybackNowProvider` (`NavisAudioHandler.savePlaybackNow`) first: closing
+the window, a desktop update that quits, and
+`AppLifecycleListener.onExitRequested` (Cmd+Q, Dock > Quit); hiding the window
+on macOS starts it without waiting. A Windows sign-out or a kill gets no such
+save and keeps the last one.
+The accepted logical queue is saved after the selected source loads, before
+background playlist fill completes. On cold start, the retained server session
+and the first connectivity event (bounded by `audioBootstrapConnectivityWait`)
+are both awaited before the
 audio handler restores the queue; remote sources are not misclassified as
 unavailable while credentials load, nor as offline because the connectivity
 stream has not emitted yet. This matters on Android, where the media service
@@ -10021,8 +10047,9 @@ collaborators does not read locale settings or open the database for localizatio
    when an eligible connection returns; it must never be degraded to an
    indexes-only probe. A queued automatic probe also remains queued rather
    than replacing an explicit discovery request. On a metered connection,
-   ordinary Check for updates inspects one bounded 50-album newest page and
-   hydrates at most three changed albums; it never runs an artist sweep or
+   ordinary Check for updates inspects one bounded 50-album newest page,
+   hydrates at most three changed albums and reads the playlist list (not liked
+   songs); it never runs an artist sweep or
    bulk-song index (this also holds for the scan-triggered snapshot: it needs
    one-time broad consent). Remaining work
    waits for an unmetered connection, the user disabling the unmetered-only
@@ -10355,7 +10382,7 @@ collaborators does not read locale settings or open the database for localizatio
    planning with only that bounded grant still selects a probe. Automatic
    playback and visibility limits remain in force. Interactive artist/album/playlist
    hydration remains allowed with 16 MiB/response and 32 MiB/interaction budgets.
-   Enumeration, audits, starred and playlist-header sync, pending broad
+   Enumeration, audits, starred sync, pending broad
    hydration, and Repair Library stay deferred unless the user grants an
    ephemeral one-time mobile-data override or disables the unmetered-only
    setting. Live network policy is re-checked at page and hydration boundaries;
@@ -10369,7 +10396,20 @@ collaborators does not read locale settings or open the database for localizatio
     foreground, offline, metered-network, retry, and backoff policy. An
     explicit Check for updates or Repair Library always drains both companion
     targets with explicit intent, including while playback is active, but still
-    respects offline and metered-network limits. Durable per-target completion
+    respects offline and metered-network limits. Under the restriction in item 9,
+    the bounded grant of a live user request also admits the playlist list (one
+    `getPlaylists`), never liked songs: Check for updates, a pull on
+    Home, a pull or Retry on the Playlists page and the user's own create, rename or delete, from anywhere (adding,
+    removing or reordering songs only while the page is open). Only opening the
+    page does not. The check after signing in to kept data is such a request
+    too, so it may send one `getPlaylists`. Changed playlists are only queued;
+    their songs load when opened or on an unrestricted connection. The grant is
+    never stored with the queued work: a playlist refresh that needed it and
+    fails or is cancelled goes back to the queue without backoff, where
+    automatic sync still finds it on an unrestricted connection. A finished interactive row passes
+    neither its class nor its priority to later background work. An explicit
+    request does not share a companion refresh already running: it runs its own
+    afterwards. Durable per-target completion
     and backoff control freshness independently; a failed auxiliary target
     neither repeats a committed catalog nor suppresses the other target. The
     auxiliary freshness clock is the single
@@ -11452,9 +11492,16 @@ one-time "Always download in …?" dialog. Either answer sets the flag; acceptin
 saves the mode. Schema 90 adds the columns with the flag false, so every
 existing install, with or without downloads, is asked once. Choosing a quality
 in Downloads settings also sets the flag. "Change quality" on a downloaded
-track always opens the picker. Auto-downloads of liked items use the saved
+track always opens the picker; the stored quality queues nothing, and any
+other keeps the old file until the new one is registered
+(`changeDownloadQuality`, a queue row with priority 1), so offline, a failure
+or a cancel loses nothing. The old file of a song in the player's queue stays
+until the song leaves it (`retainForPlayback`). In an Android folder a
+same-format replacement takes the `[hash-2]` name. Auto-downloads of liked items use the saved
 quality on Wi-Fi (original when the mode is `ask`) and the cellular streaming
-profile on mobile data. Full settings drafts never write these columns.
+profile on mobile data, and only for songs that are not downloaded yet: they
+pass `skipDownloaded`, so no download is replaced for its quality. Full
+settings drafts never write these columns.
 
 **Original detection.** An original download records the song's bitrate, so
 `isOriginalQualityDownload` treats a stored download as original when it has
@@ -11614,6 +11661,38 @@ root requires an explicit folder action; a root probe cannot establish its repai
 a download is requested (`downloadFolderNoticeProvider`, consumed by the shell);
 startup detection alone does not issue that notice. Holds are rederived at
 startup and require no database schema change.
+
+**Missing is only deleted where the storage was seen.** A file that cannot be
+found removes its permanent record only in app storage (on iOS, anywhere):
+the cache prune, the playback source resolver, the queue's cache check and
+server removal keep records that point into a user folder or an Android tree
+(`mayForgetMissingDownload`). `DownloadService` judges those at startup, after
+the folder check, and only for the active folder; records of another folder are
+left alone, and neither startup normalization nor another folder choice moves
+their files. The scan first collects what is missing, then looks at those files
+once more between two further folder checks, so a drive that drops out during it,
+even for a moment, loses nothing. In a filesystem folder a
+missing file also has to be listed in the folder index (`.navis-downloads.sqlite`):
+the mount point of an absent drive can hold an index and files of its own.
+Downloads found but not listed are added to the index in the same scan. A custom
+root that is empty apart from hidden files, while its index lists none of the
+downloads recorded in it, is an unmounted mount point. It is held as `missing`,
+and rescanning or choosing it is refused; a folder that was really emptied, index
+included, looks the same, and the ways out are app storage or another folder.
+Leaving a folder forgets only downloads whose files are there. When a folder is
+chosen or rescanned, a file of a song whose recorded file cannot be reached
+becomes its download (`_registeredFilesToAdopt`), which is how a moved or copied
+folder is taken over: of several files the one with the recorded size and format
+wins, the old file is never touched, and a record whose file is there stays.
+While a record exists, an empty file is neither taken over nor indexed; nor is
+one that is smaller than its index entry (by more than a sixteenth or 64 KiB
+when its `NAVIS_SONG_ID` tag matches, as tagging can shrink a FLAC), or matched by title
+alone without the index naming the song, unless it has the recorded size and
+format. A larger file is fine: tags added later grow it, and Navis before 1.4
+indexed FLACs before tagging them. A download the user asks
+for replaces a record whose file is gone; an automatic one does not. Removing
+downloads drops such a record too, except while the
+active folder is away. A sign-out wipe deletes files only in app storage.
 
 **Permanent artwork store.** `PermanentArtworkStore` keeps one 768 px copy of
 each downloaded song's cover in `<app support>/artwork/permanent/<key>.<ext>`

@@ -266,6 +266,10 @@ void main() {
       await serviceSupportDir.delete(recursive: true);
     });
 
+    Future<String> audioFile(String name) async =>
+        (await File(p.join(serviceSupportDir.path, name)).writeAsBytes([1]))
+            .path;
+
     // -----------------------------------------------------------------------
     // Dedup: enqueueSong should not insert duplicates
     // -----------------------------------------------------------------------
@@ -291,7 +295,7 @@ void main() {
       await database.cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
           songId: 'song-1',
-          filePath: '/fake/path/song-1.mp3',
+          filePath: await audioFile('song-1.mp3'),
           fileSize: 1000,
           format: 'mp3',
           cacheType: CacheType.permanent,
@@ -407,7 +411,7 @@ void main() {
       await database.cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
           songId: 'song-1',
-          filePath: '/fake/song-1.mp3',
+          filePath: await audioFile('song-1.mp3'),
           fileSize: 1000,
           format: 'mp3',
           cacheType: CacheType.permanent,
@@ -517,7 +521,7 @@ void main() {
       await database.cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
           songId: 'cached',
-          filePath: '/fake/cached.mp3',
+          filePath: await audioFile('cached.mp3'),
           fileSize: 1000,
           format: 'mp3',
           cacheType: CacheType.permanent,

@@ -1169,10 +1169,18 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
           created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, 'queued', ?, 0, NULL, NULL, ?, ?)
         ON CONFLICT(server_id, kind, entity_id) DO UPDATE SET
-          priority = MAX(priority, excluded.priority),
+          -- A user's open request keeps its class and priority; a finished one
+          -- passes neither on to later background work.
+          priority = CASE
+            WHEN library_sync_work.work_class = 'interactive'
+              AND library_sync_work.status NOT IN ('queued', 'running', 'failed')
+            THEN excluded.priority
+            ELSE MAX(priority, excluded.priority)
+          END,
           work_class = CASE
             WHEN excluded.work_class = 'interactive'
-              OR library_sync_work.work_class = 'interactive'
+              OR (library_sync_work.work_class = 'interactive'
+                AND library_sync_work.status IN ('queued', 'running', 'failed'))
             THEN 'interactive'
             ELSE 'background'
           END,

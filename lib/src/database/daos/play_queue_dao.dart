@@ -47,6 +47,22 @@ class PlayQueueDao extends DatabaseAccessor<NavisDatabase>
   Future<List<SongsTableData>> getQueueItems() =>
       _queueRowsQuery().get().then(_queueSongs);
 
+  /// The ids of [getQueueItems], without reading the songs.
+  Future<List<String>> getQueueSongIds() {
+    final query =
+        selectOnly(playQueueItemsTable).join([
+            innerJoin(
+              songsTable,
+              songsTable.id.equalsExp(playQueueItemsTable.songId),
+              useColumns: false,
+            ),
+          ])
+          ..addColumns([playQueueItemsTable.songId])
+          ..where(playQueueItemsTable.queueId.equals(primaryQueueId))
+          ..orderBy([OrderingTerm.asc(playQueueItemsTable.sortOrder)]);
+    return query.map((row) => row.read(playQueueItemsTable.songId)!).get();
+  }
+
   /// Saved queue rows in play order, each with its unshuffled position
   /// (null when shuffle was off or the queue predates schema v88).
   Future<List<({SongsTableData song, int? originalOrder})>> getQueueEntries() {

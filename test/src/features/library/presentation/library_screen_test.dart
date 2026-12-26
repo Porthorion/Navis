@@ -3349,6 +3349,64 @@ void main() {
       },
     );
 
+    // A list just below the grid breakpoint and a grid; both shorter than the page.
+    for (final size in const [Size(599, 900), Size(700, 900)]) {
+      _testWidgetsWithCleanup(
+        'pulling a short playlists tab refreshes it at ${size.width.toInt()}',
+        (tester) async {
+          setAdaptiveTestViewport(tester, size);
+          var syncs = 0;
+          await tester.pumpWidget(
+            _buildLibraryScreenRouter(
+              showPlaylistsPage: true,
+              overrides: [
+                librarySyncControllerProvider.overrideWith(
+                  () =>
+                      _FakeLibrarySyncController(const LibrarySyncState.idle()),
+                ),
+                albumCountProvider.overrideWithValue(const AsyncData(0)),
+                pagedAlbumsProvider.overrideWith(
+                  (ref, request) => Stream.value(const <AlbumsTableData>[]),
+                ),
+                artistsProvider.overrideWithValue(
+                  const AsyncData(<ArtistsTableData>[]),
+                ),
+                playlistSyncProvider.overrideWith((ref) async => syncs++),
+                playlistLibraryItemsProvider.overrideWithValue(
+                  const AsyncData<List<PlaylistLibraryItem>>(
+                    <PlaylistLibraryItem>[
+                      PlaylistLibraryItem.normal(
+                        PlaylistsTableData(
+                          isLocal: false,
+                          id: 'server-mix',
+                          name: 'Server Mix',
+                          songCount: 3,
+                        ),
+                        section: PlaylistLibrarySection.yours,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+          await tester.pumpAndSettle();
+          await _goToPage(tester, 'Playlists');
+          await tester.pumpAndSettle();
+          final before = syncs;
+
+          await tester.fling(
+            find.byKey(const PageStorageKey<String>('library-playlists')),
+            const Offset(0, 400),
+            1000,
+          );
+          await tester.pumpAndSettle();
+
+          expect(syncs, before + 1);
+        },
+      );
+    }
+
     _testWidgetsWithCleanup(
       'playlists tab lists Trending Now under the weekly playlists',
       (tester) async {

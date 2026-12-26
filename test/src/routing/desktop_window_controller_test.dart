@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart' as schema;
 import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
@@ -15,6 +17,7 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../helpers/damaged_database_fakes.dart';
+import '../features/player/data/navis_audio_handler_navigation_harness.dart';
 
 /// Settings that cannot be read: the database is proven damaged.
 class _DamagedSettingsRepository implements SettingsRepository {
@@ -185,6 +188,28 @@ class _FakeWindowManagerAdapter implements WindowManagerAdapter {
     if (this.listener == listener) {
       this.listener = null;
     }
+  }
+}
+
+/// Row saves run [gate] first.
+class _UnreliableQueueDao extends PlayQueueDao {
+  new(super.attachedDatabase);
+  Future<void> Function()? gate;
+
+  @override
+  Future<void> savePlaybackState({
+    int? currentIndex,
+    schema.ShuffleMode shuffleMode = schema.ShuffleMode.off,
+    schema.RepeatMode repeatMode = schema.RepeatMode.off,
+    int positionMs = 0,
+  }) async {
+    await gate?.call();
+    await super.savePlaybackState(
+      currentIndex: currentIndex,
+      shuffleMode: shuffleMode,
+      repeatMode: repeatMode,
+      positionMs: positionMs,
+    );
   }
 }
 
@@ -603,6 +628,67 @@ void main() {
           expect((persisted['miniBounds'] as Map)['x'], 120);
         },
       );
+
+      test('playback is saved before the window closes', () async {
+        final (adapter, controller) = await start(hideOnClose: false);
+        final saving = Completer<void>();
+        controller.savePlayback = () => saving.future;
+
+        controller.onWindowClose();
+        await settle();
+        expect(adapter.closeCalls, 0);
+
+        saving.complete();
+        await adapter.closed;
+      });
+
+      test('on macOS a hide saves playback without waiting for it', () async {
+        final (adapter, controller) = await start(hideOnClose: true);
+        var saves = 0;
+        controller.savePlayback = () {
+          saves++;
+          return Completer<void>().future;
+        };
+
+        controller.onWindowClose();
+        await untilHidden(adapter, 1);
+        expect(adapter.hideCalls, 1);
+        expect(saves, 1);
+      });
+
+      // The whole way out: this controller and a real audio handler (#1556).
+      for (final database in ['works', 'hangs', 'throws']) {
+        test('closing after Next when the database $database', () async {
+          final (adapter, controller) = await start(hideOnClose: false);
+          late _UnreliableQueueDao dao;
+          final (handler, player, db) = await createHandler(
+            tempDir,
+            3,
+            desktopRuntimeOverride: true,
+            createPlayQueueDao: (db) => dao = _UnreliableQueueDao(db),
+          );
+          player.simulateProgress = true;
+          controller.savePlayback = handler.savePlaybackNow;
+          await handler.replaceQueue(['song-0', 'song-1', 'song-2']);
+          await handler.debugFlushQueuePersistence();
+          final stuck = Completer<void>();
+          if (database == 'hangs') dao.gate = () => stuck.future;
+          if (database == 'throws') dao.gate = () => throw StateError('disk');
+          await handler.skipToNext();
+
+          controller.onWindowClose();
+          await adapter.closed.timeout(const Duration(seconds: 5));
+          expect(
+            (await db.playQueueDao.getQueueState())!.currentIndex,
+            database == 'works' ? 1 : 0,
+          );
+
+          dao.gate = null;
+          stuck.complete();
+          await handler.disposeHandler();
+          await db.close();
+        });
+      }
 
       test('elsewhere still closes the window once', () async {
         final (adapter, controller) = await start(hideOnClose: false);

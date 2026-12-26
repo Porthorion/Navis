@@ -109,6 +109,26 @@ class PlaylistActions {
     };
   }
 
+  /// Brings the server's playlist list after the user's edit. A page that
+  /// never opened has nothing to invalidate, and its first build asks for
+  /// nothing on a metered link, so the list is requested here.
+  void _refreshServerList() {
+    if (!_ref.mounted) return;
+    if (_ref.read(playlistSyncProvider.exists)) {
+      _ref.invalidate(playlistSyncProvider);
+      return;
+    }
+    unawaited(
+      _ref
+          .read(librarySyncControllerProvider.notifier)
+          .requestTarget(
+            const LibrarySyncTarget.playlistHeaders(),
+            requireFresh: true,
+          )
+          .then<void>((_) {}, onError: (Object _) {}),
+    );
+  }
+
   String _validatedName(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -136,7 +156,7 @@ class PlaylistActions {
     } on SubsonicRequestTooLongException {
       return await _createInSteps(api, trimmed, songIds);
     }
-    if (_ref.mounted) _ref.invalidate(playlistSyncProvider);
+    _refreshServerList();
     return playlist.id;
   }
 
@@ -176,7 +196,7 @@ class PlaylistActions {
       }
       return id;
     } finally {
-      if (_ref.mounted) _ref.invalidate(playlistSyncProvider);
+      _refreshServerList();
     }
   }
 
@@ -438,7 +458,7 @@ class PlaylistActions {
       return;
     }
     await _client().updatePlaylist(id: playlist.id, name: trimmed);
-    if (_ref.mounted) _ref.invalidate(playlistSyncProvider);
+    _refreshServerList();
   }
 
   Future<void> delete(PlaylistsTableData playlist) async {
@@ -450,7 +470,7 @@ class PlaylistActions {
       return;
     }
     await _client().deletePlaylist(playlist.id);
-    if (_ref.mounted) _ref.invalidate(playlistSyncProvider);
+    _refreshServerList();
   }
 
   /// Adds the songs the playlist does not hold yet, in the picked order; a

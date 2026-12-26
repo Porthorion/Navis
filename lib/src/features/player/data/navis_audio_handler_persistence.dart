@@ -418,6 +418,117 @@ extension _NavisPersistence on NavisAudioHandler {
     });
   }
 
+  /// Schedules a save when the current row, or the position of a paused song,
+  /// is not the one last asked for. Desktop engines repeat the index with
+  /// every position and buffer report, so this must not restart a pending
+  /// save, which reads the place when it runs (#1556).
+  void _savePlaceIfChanged() {
+    if (_radioStation != null || !_hasQueue || !_placeKnown) return;
+    final place = (_listedIndex, _player.playing ? null : _listedPosition);
+    if (place == _requestedPlace) return;
+    _requestedPlace = place;
+    if (_transportPersistTimer == null) {
+      _scheduleTransportPersistence(context: 'current index update');
+    }
+  }
+
+  /// Whether the listed row and position are those of one song. An unheld
+  /// queue keeps its own place. Otherwise the player gives it: while a load
+  /// has not landed, was stopped or failed, or a rebuilt player is still empty,
+  /// the row can be the next song's and the position the last one's.
+  bool get _placeKnown =>
+      _queueUnheld ||
+      _incoming == null &&
+          !_loadNotLanded &&
+          _player.processingState != ProcessingState.loading &&
+          _player.processingState != ProcessingState.idle &&
+          _listedIndex != null;
+
+  /// Saves the song that is heard, with its place, before a load or a station
+  /// hides it: the saves made during a load keep what is stored. Not awaited:
+  /// a stuck database must not hold the load back. Desktop only.
+  void _savePlaceBeforeLoad() {
+    if (!_isDesktopRuntime ||
+        _disposeHandlerStarted ||
+        _radioStation != null ||
+        !_hasQueue ||
+        _queueUnheld ||
+        !_placeKnown) {
+      return;
+    }
+    final stale = _songsUnsaved;
+    final save = _queueSaveAt(_listedIndex, _listedPosition.inMilliseconds);
+    unawaited(
+      _persistSafely(() async {
+        if (stale) return await _writeQueue(save, withSongs: true);
+        if (!listEquals(_savedQueueIds, save.songIds)) return;
+        final row = _storedRow(
+          save.row,
+          _canonicalIds(save.songIds),
+          await _playQueueDao.getQueueSongIds(),
+        );
+        if (row == null) return;
+        await _playQueueDao.savePlaybackState(
+          currentIndex: row,
+          shuffleMode: save.shuffle,
+          repeatMode: save.repeat,
+          positionMs: save.positionMs,
+        );
+      }, context: 'before a load'),
+    );
+  }
+
+  /// While songs wait to be saved, a row alone would point into other songs.
+  bool get _songsUnsaved =>
+      _queueItemsPersistTimer != null ||
+      !listEquals(_listedQueueIds, _savedQueueIds);
+
+  /// The listed queue as it is now, to be saved with this place.
+  _QueueSave _queueSaveAt(int? row, int positionMs) {
+    final songIds = _listedQueueIds;
+    return (
+      songIds: songIds,
+      row: row,
+      positionMs: positionMs,
+      repeat: switch (_desiredLoopMode) {
+        LoopMode.one => schema.RepeatMode.one,
+        LoopMode.all => schema.RepeatMode.all,
+        LoopMode.off => schema.RepeatMode.off,
+      },
+      shuffle: _shuffleEnabled
+          ? schema.ShuffleMode.all
+          : schema.ShuffleMode.off,
+      originalOrder: _originalRanksFor(songIds),
+    );
+  }
+
+  Future<void> _writeQueue(_QueueSave save, {required bool withSongs}) async {
+    if (!withSongs) {
+      return await _playQueueDao.savePlaybackState(
+        currentIndex: save.row,
+        shuffleMode: save.shuffle,
+        repeatMode: save.repeat,
+        positionMs: save.positionMs,
+      );
+    }
+    _savedQueueIds = null;
+    final whole = await _playQueueDao.saveQueue(
+      currentIndex: save.row,
+      // A song a sync renamed may still wait here under its old id.
+      songIds: _canonicalIds(save.songIds),
+      shuffleMode: save.shuffle,
+      repeatMode: save.repeat,
+      positionMs: save.positionMs,
+      originalOrder: save.originalOrder,
+    );
+    // Rows of a queue saved without some songs are not the listed ones.
+    if (whole) _savedQueueIds = save.songIds;
+  }
+
+  List<String> _canonicalIds(List<String> ids) => [
+    for (final id in ids) _canonicalSongId(id),
+  ];
+
   /// [closing] marks the save that closing makes.
   Future<void> _persistQueueState({
     bool includeQueueItems = false,
@@ -436,44 +547,80 @@ extension _NavisPersistence on NavisAudioHandler {
       return;
     }
 
-    final repeatMode = switch (_desiredLoopMode) {
-      LoopMode.one => schema.RepeatMode.one,
-      LoopMode.all => schema.RepeatMode.all,
-      LoopMode.off => schema.RepeatMode.off,
-    };
-    final shuffleMode = _shuffleEnabled
-        ? schema.ShuffleMode.all
-        : schema.ShuffleMode.off;
-    final positionMs = _listedPosition.inMilliseconds;
-    final resolvedCurrentIndex = _listedIndex;
-    // While songs wait to be saved, a row alone would point into other songs.
-    final songIds = _listedQueueIds;
-    final stale =
-        _queueItemsPersistTimer != null || !listEquals(songIds, _savedQueueIds);
-
-    if (includeQueueItems || stale) {
-      // Once closing began only its own save brings the songs up to date.
-      if (!includeQueueItems && !closing && _disposeHandlerStarted) return;
-      _savedQueueIds = null;
-      final whole = await _playQueueDao.saveQueue(
-        currentIndex: resolvedCurrentIndex,
-        // A song a sync renamed may still wait here under its old id.
-        songIds: [for (final id in songIds) _canonicalSongId(id)],
-        shuffleMode: shuffleMode,
-        repeatMode: repeatMode,
-        positionMs: positionMs,
-        originalOrder: _originalRanksFor(songIds),
-      );
-      // Rows of a queue saved without some songs are not the listed ones.
-      if (whole) _savedQueueIds = songIds;
-      return;
+    PlayQueueTableData? stored;
+    var storedIds = const <String>[];
+    final reads =
+        _isDesktopRuntime &&
+        !(_placeKnown && (includeQueueItems || _songsUnsaved));
+    if (reads) {
+      stored = await _playQueueDao.getQueueState();
+      storedIds = await _playQueueDao.getQueueSongIds();
+      // A command may have run during the reads; nothing below waits.
+      if (_radioStation != null || !_hasQueue) return;
     }
 
-    await _playQueueDao.savePlaybackState(
-      currentIndex: resolvedCurrentIndex,
-      shuffleMode: shuffleMode,
-      repeatMode: repeatMode,
-      positionMs: positionMs,
-    );
+    final withSongs = includeQueueItems || _songsUnsaved;
+    // Once closing began only its own save brings the songs up to date.
+    if (withSongs && !includeQueueItems && !closing && _disposeHandlerStarted) {
+      return;
+    }
+    var row = _listedIndex;
+    var positionMs = _listedPosition.inMilliseconds;
+    if (reads) {
+      final songIds = _canonicalIds(_listedQueueIds);
+      if (withSongs) {
+        if (!_placeKnown) {
+          final kept = _keptRow(stored?.currentIndex, storedIds, songIds);
+          positionMs = kept == null ? 0 : stored!.positionMs;
+          row = kept ?? row;
+        }
+      } else {
+        // Nothing is stored any more.
+        if (stored == null) return;
+        row = _storedRow(row, songIds, storedIds);
+        if (!_placeKnown || row == null) {
+          row = stored.currentIndex;
+          positionMs = stored.positionMs;
+        }
+      }
+      // Ask again once the place is known.
+      if (!_placeKnown) _requestedPlace = null;
+    }
+    await _writeQueue(_queueSaveAt(row, positionMs), withSongs: withSongs);
+  }
+
+  /// The row of listed row [row] in the stored list. The library can have
+  /// removed stored songs, or the player refused some that stay stored.
+  int? _storedRow(int? row, List<String> songIds, List<String> storedIds) =>
+      listEquals(storedIds, songIds)
+      ? row
+      : _onlyRowOf(songIds.elementAtOrNull(row ?? -1), storedIds);
+
+  /// Where [songIds] has the stored song whose position is stored with it. A
+  /// song that is there twice counts only on its own row, or on the one that
+  /// loads: a failed stream loads its song again.
+  int? _keptRow(int? row, List<String> storedIds, List<String> songIds) {
+    if (row == null || row < 0 || row >= storedIds.length) return null;
+    if (listEquals(storedIds, songIds)) return row;
+    final loading = _listedIndex;
+    return loading != null && songIds.elementAtOrNull(loading) == storedIds[row]
+        ? loading
+        : _onlyRowOf(storedIds[row], songIds);
+  }
+
+  /// The row of [id] in [songIds], or null when it is there twice or not.
+  int? _onlyRowOf(String? id, List<String> songIds) {
+    final first = songIds.indexWhere((songId) => songId == id);
+    return first >= 0 && songIds.lastIndexOf(id!) == first ? first : null;
   }
 }
+
+/// What one save of the queue writes.
+typedef _QueueSave = ({
+  List<String> songIds,
+  int? row,
+  int positionMs,
+  schema.RepeatMode repeat,
+  schema.ShuffleMode shuffle,
+  List<int>? originalOrder,
+});

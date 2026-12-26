@@ -283,6 +283,12 @@ void main() {
       },
     );
 
+    test('without a list, a file of the user stops the update', () async {
+      await write(at('data/flutter_assets/added'), 'mine');
+      expect(File(at('data/.navis-files')).existsSync(), isFalse);
+      await expectUntouched(tree());
+    });
+
     test('failed staging leaves the old app running', () async {
       await addUserFiles();
       await stub('cp', 'exit 1');
@@ -608,8 +614,11 @@ fi''');
       final mine = await addUserFiles();
       await list(target.path, []);
       await File(at('data/.navis-files')).writeAsString('');
+      // Newer than the names the script knows for bundles without a list.
+      await write(at('data/flutter_assets/added'), 'old');
       expect((await update()).exitCode, 0);
       expectFiles(mine);
+      expect(tree()['data/flutter_assets/added'], 'new');
       expect(tree()['lib/libapp.so'], 'new');
     });
 

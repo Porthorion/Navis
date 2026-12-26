@@ -1093,7 +1093,32 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Navis reopens on the song that was playing, even if you close it right after the song changed.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'While the download drive, SD card or network share is missing, Navis no longer forgets your downloads or downloads them again: not when it starts, when you rescan or when you choose another folder. They are back as soon as it is, and if you moved or copied the folder, choosing its new place uses the files there.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Files in a download folder you used earlier stay there when you choose another folder, or sign out and delete your local data.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Download now fetches a song again when its file is gone, and a missing file no longer stops Remove All Downloads.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Auto-Download Liked no longer downloads songs again that you already have, for example after switching between Wi-Fi and mobile data.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'On Airsonic servers, rating an album no longer rates an unrelated song or folder on the server. The rating stays on your device.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Change Download Quality keeps the song you have until the new download is ready, so being offline or a failed download no longer leaves you without it.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1228,6 +1253,16 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'You can sign in to Airsonic and Airsonic-Advanced: they refused Navis as too new. Airsonic-Advanced may need an HTTPS address.',
         type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pulling down on Playlists refreshes them even when you only have a few.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'On mobile data and other metered connections, your server playlists now update when you pull down on Playlists, tap Sync Library Now, or create, rename or delete a playlist.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],

@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 /// Android Storage Access Framework operations used by permanent downloads.
 ///
@@ -223,17 +225,31 @@ class AndroidSafStorage {
     }
   }
 
-  /// Whether [documentUri] belongs to [treeUri]. Tree and document URI text
-  /// is not reliably prefix-related, so Android resolves this natively.
+  /// Whether [documentUri] belongs to [treeUri]. A document URI names the tree
+  /// it was opened through; only one opened through another tree needs Android,
+  /// which compares the document ids.
   Future<bool> isDescendant({
     required String treeUri,
     required String documentUri,
-  }) async =>
-      await _channel.invokeMethod<bool>('isDescendant', <String, Object?>{
-        'treeUri': treeUri,
-        'documentUri': documentUri,
-      }) ??
-      false;
+  }) async {
+    final tree = Uri.parse(treeUri);
+    final document = Uri.parse(documentUri);
+    if (tree.authority == document.authority &&
+        tree.pathSegments.length > 1 &&
+        document.pathSegments.length > 1 &&
+        document.pathSegments.first == 'tree' &&
+        tree.pathSegments[1] == document.pathSegments[1]) {
+      return true;
+    }
+    return await _invoke<bool?>(
+          () => _channel.invokeMethod<bool>('isDescendant', <String, Object?>{
+            'treeUri': treeUri,
+            'documentUri': documentUri,
+          }),
+          'Could not check the selected document.',
+        ) ??
+        false;
+  }
 
   /// Returns the profile-sidecar-only deterministic tree used by Android
   /// diagnostics. Stable/debug builds reject this call natively.
@@ -336,6 +352,27 @@ Future<bool> storedAudioExists({
   try {
     return await const AndroidSafStorage().exists(locator);
   } on FileSystemException {
+    return false;
+  }
+}
+
+/// Whether a permanent download that cannot be found may be forgotten. Only app
+/// storage is always there: a user folder (drive, card, share, Android folder
+/// grant) may just be away, and `DownloadService` judges those once its folder
+/// check has passed. iOS has no user folder.
+Future<bool> mayForgetMissingDownload(
+  String locator, {
+  Future<Directory> Function()? readSupportDirectory,
+  bool? isIOS,
+}) async {
+  if (isIOS ?? Platform.isIOS) return true;
+  if (locator.startsWith('content://')) return false;
+  try {
+    final support =
+        await (readSupportDirectory ?? getApplicationSupportDirectory)();
+    return p.isWithin(p.join(support.path, 'audio'), locator);
+  } on Object {
+    // An unknown location is never a reason to forget a download.
     return false;
   }
 }
