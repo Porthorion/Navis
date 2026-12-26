@@ -1341,7 +1341,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                     activeWork.id,
                     now: _now(),
                   );
-                } else if (deferred &&
+                  // A user's open reports the stop as partial.
+                } else if ((deferred || explicitBudgetPartial) &&
                     request.target.kind == LibrarySyncTargetKind.playlist &&
                     (result.failureCategory?.endsWith('Budget') ?? false)) {
                   await _holdOverBudget(

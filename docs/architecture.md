@@ -8470,7 +8470,8 @@ collaborators does not read locale settings or open the database for localizatio
     a time over the runnable `playlist:` work rows: never-failed rows first,
     each an ordinary targeted request with its own execution lease, budgets
     and backoff, so another sync can take the lease between two. A successful
-    playlist-list refresh the user asked for (pull or edit) starts them too.
+    explicit playlist-list refresh (a pull, an edit or opening the Playlists
+    page) starts them too, on a restricted metered link only with the consent.
     They are background work: playback, a hidden app, offline, a restricted
     metered link (unless the request held the one-time `broadMeteredOnce`
     grant), cancel, sign-out, an account change or a held lease stop the pass,
@@ -8489,8 +8490,8 @@ collaborators does not read locale settings or open the database for localizatio
     if the limit was hit on an unmetered link. A hold made on a metered link
     (`overBudgetUntil` in the checkpoint) binds only there. The user's own
     open or pull always asks. The Android worker does not load playlists: its
-    run is short and the app does it. A library reset drops the server
-    playlists' songs, so the next header refresh queues each again, also
+    run is short and the app does it. A library reset
+    drops the server playlists' work rows with their songs, so the next header refresh queues each again, also
     without `songCount`. An answer without its entries or an explicit zero
     count empties nothing. A server that sends no `songCount` cannot empty a
     playlist at all: an answer without songs looks incomplete there, so the

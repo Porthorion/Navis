@@ -84,7 +84,7 @@ class _Fixture {
   int interval = 60;
   bool? loadingAtReset;
   late final SubsonicApiClient api;
-  late final ServerConfigRepository repository;
+  late ServerConfigRepository repository;
   late ProviderContainer container;
   late final NavisDatabase db;
 
@@ -393,6 +393,20 @@ Future<_Fixture> _open({
   );
   f.repository = repository;
   return _container(f, metered);
+}
+
+/// Answers with another active server once [switched], with no cancel and no
+/// row of the first one removed.
+class _SwitchingRepository extends ServerConfigRepository {
+  new(super.database, this.first)
+    : super(credentials: FakeSyncCredentialStore());
+
+  final ServerConfigModel first;
+  bool switched = false;
+
+  @override
+  Future<ServerConfigModel?> getActiveServer() async =>
+      first.copyWith(id: switched ? 2 : 1);
 }
 
 /// Records whether playlists were still loading as the reset erased them.
@@ -1281,10 +1295,46 @@ void main() {
     var type = NetworkType.wifi;
     f.onLoad = (_) => type = NetworkType.offline;
     final engine = f.engine(link: () => (type: type, metered: false));
+    Future<int> runs() async =>
+        (await f.db.select(f.db.librarySyncRunRequestTable).get()).length;
+    final before = await runs();
     await engine.resumePlaylistLoads();
     await engine.playlistLoads;
     expect(f.loaded, hasLength(1));
+    expect(await runs() - before, 1);
   });
+
+  test('another active server ends the pass', () async {
+    final f = await _open();
+    await f.queue(3);
+    final repository = f.repository = _SwitchingRepository(
+      f.db,
+      (await f.repository.getActiveServer())!,
+    );
+    final first = await f.db.select(f.db.serverConfigTable).getSingle();
+    await f.db.into(f.db.serverConfigTable).insert(first.copyWith(id: 2));
+    f.onLoad = (_) => repository.switched = true;
+    final engine = f.engine();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(1));
+    for (final id in f.playlists.keys) {
+      expect(await f.work(id), isNotNull, reason: 'its rows are still there');
+    }
+  });
+
+  test('a user open over a limit holds the playlist too', () async {
+    final f = await _open();
+    await f.queue(1);
+    f.playlists['p0'] = [for (var i = 0; i < 130000; i++) 's${i % _songs}'];
+    await f.openPlaylist('p0');
+    final held = (await f.work('p0'))!;
+    expect((held.status, held.attemptCount), ('failed', 1));
+    final engine = f.engine();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(1));
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('a cancelled open of an unchanged playlist is queued again', () async {
     final f = await _open();
