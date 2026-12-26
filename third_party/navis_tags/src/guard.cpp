@@ -182,6 +182,13 @@ void operator delete[](void *p, std::align_val_t a,
   give(p, of(a));
 }
 
+#ifdef __APPLE__
+// Apple's C++ library cannot be linked statically, and strings grow inside it,
+// past our operator new. Compiled here, they grow through it.
+template class std::basic_string<char>;
+template class std::basic_string<wchar_t>;
+#endif
+
 namespace navis {
 
 Guard::Guard() {
