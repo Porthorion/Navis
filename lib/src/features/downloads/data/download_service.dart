@@ -516,7 +516,7 @@ class DownloadService {
     return false;
   }
 
-  /// In startup recovery a refused read says something about that one file
+  /// A refused read of a stored download says something about that one file
   /// while the folder itself checks out: true, and nothing is held for it.
   Future<bool> _refusesOneFileOnly(FileSystemException error) async {
     if (!_isPermissionError(error) ||
@@ -525,7 +525,7 @@ class DownloadService {
       return false;
     }
     AppLogger.warning(
-      'Download recovery skipped an unreadable file '
+      'DownloadService: skipped an unreadable file '
       '(error ${error.osError?.errorCode}).',
     );
     return true;
@@ -599,6 +599,11 @@ class DownloadService {
     final reserved = _spaceReservations.values.fold<int>(0, (a, b) => a + b);
     final required = expected + expected ~/ 10 + reserved + _spaceMargin;
     final free = await _readFreeBytes(await _capacityDirectory());
+    // A problem reported while measuring has the say.
+    if (_folderProblem != null &&
+        _folderProblem != DownloadFolderProblem.noSpace) {
+      return false;
+    }
     if (free == null || free >= required) return true;
     // A batch warning must not require room for the entire album to resume.
     // Workers recheck their own reservation when space is freed.
@@ -626,6 +631,12 @@ class DownloadService {
       await _repairDownloadFolder();
     }
     await processQueuedDownloads();
+  }
+
+  /// A desktop window got focus again: only a hold that waits for the user is
+  /// worth a look, not every switch between windows.
+  Future<void> recheckHeldFolder() async {
+    if (_folderActionRequired) await recheckAfterReturn();
   }
 
   /// Rechecks after a folder choice, storage switch or explicit resume request.
@@ -2218,7 +2229,10 @@ class DownloadService {
   Future<void> _fillWorkers() async {
     if (_stopped || _maintenanceInProgress) return;
     final queue = await _downloadQueueDao.getQueuedItems();
-    if (queue.isEmpty && _workers.isEmpty && _folderProblem == null) {
+    // Rows that wait for the next recovery are nothing left to try.
+    if (queue.every((item) => _unreadableFinishes.contains(item.id)) &&
+        _workers.isEmpty &&
+        _folderProblem == null) {
       _endReturnCheck();
     }
     // In-flight workers may still requeue a no-space failure.
@@ -3101,9 +3115,18 @@ class DownloadService {
       } on FileSystemException catch (error) {
         _checkRecovery(generation);
         // Inaccessible storage is not missing: keep the intent for repair.
-        if (await _refusesOneFileOnly(error)) {
-          _unreadableFinishes.add(item.id);
-        } else {
+        // No worker may overwrite it before the next recovery reads it, and
+        // that holds before anything below can yield.
+        _unreadableFinishes.add(item.id);
+        await _downloadQueueDao.recordFailure(
+          item.id,
+          _isPermissionError(error)
+              ? DownloadFailureReason.permission
+              : DownloadFailureReason.unknown,
+          detail: _errorDetail(error),
+          status: DownloadStatus.queued,
+        );
+        if (!await _refusesOneFileOnly(error)) {
           await _holdForFolderFailure(error);
         }
       } on FormatException {
@@ -3347,7 +3370,23 @@ class DownloadService {
       return false;
     }
 
-    if (!await _downloadExists(cached.filePath)) {
+    final bool stored;
+    try {
+      stored = await _downloadExists(cached.filePath);
+    } on FileSystemException catch (error) {
+      if (cached.cacheType != CacheType.permanent ||
+          !await _refusesOneFileOnly(error)) {
+        rethrow;
+      }
+      // The record and its file stay; only this row fails.
+      await _downloadQueueDao.recordFailure(
+        item.id,
+        DownloadFailureReason.permission,
+        detail: _errorDetail(error),
+      );
+      return true;
+    }
+    if (!stored) {
       // Stale, not missing, when the iOS path rebase failed this launch, and
       // a download in a user folder may only be away.
       if (!await _cacheDao.attachedDatabase.hasUnverifiedContainerPaths() &&

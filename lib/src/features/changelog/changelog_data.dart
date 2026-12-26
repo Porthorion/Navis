@@ -225,7 +225,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'When Navis may no longer write to the download folder, downloads now wait instead of starting over again and again. Once access is back, tap Try Again on the Downloads page; Navis also checks once when you return to it. A single file that cannot be read no longer holds up your other downloads.',
+        'When Navis may no longer write to the download folder, downloads now wait instead of starting over again and again. Once access is back, tap Try Again on the Downloads page; Navis also checks once when you come back to the app. A single downloaded file that cannot be read no longer holds up your other downloads.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

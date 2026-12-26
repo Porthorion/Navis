@@ -366,11 +366,27 @@ String downloadFolderProblemMessage(
 void _repairHeldFolder(WidgetRef ref) =>
     unawaited(ref.read(downloadServiceProvider).refreshDownloadFolder());
 
-class _DownloadFolderHoldBanner extends ConsumerWidget {
+class _DownloadFolderHoldBanner extends ConsumerStatefulWidget {
   const new({required this.problem});
   final DownloadFolderProblem problem;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DownloadFolderHoldBanner> createState() =>
+      _DownloadFolderHoldBannerState();
+}
+
+class _DownloadFolderHoldBannerState
+    extends ConsumerState<_DownloadFolderHoldBanner> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final problem = widget.problem;
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
     // With large text on a phone the banner scrolls instead of pushing the
@@ -379,46 +395,59 @@ class _DownloadFolderHoldBanner extends ConsumerWidget {
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height / 2,
       ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: Card.filled(
-          key: const ValueKey<String>('downloadsFolderHoldBanner'),
-          margin: EdgeInsets.zero,
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.folder_off_outlined),
-                title: Text(downloadFolderProblemMessage(l10n, problem)),
+      // What is below the fold shows by a scrollbar that stays.
+      child: Scrollbar(
+        controller: _scroll,
+        thumbVisibility: true,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Card.filled(
+              key: const ValueKey<String>('downloadsFolderHoldBanner'),
+              margin: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.folder_off_outlined),
+                    title: Text(downloadFolderProblemMessage(l10n, problem)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        // With no folder set there is nothing to try.
+                        if (problem != DownloadFolderProblem.unset)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _repairHeldFolder(ref),
+                            child: Text(l10n.downloadsFolderHoldTryAgain),
+                          ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => _pickCustomDownloadFolder(context, ref),
+                          child: Text(l10n.downloadsFolderHoldChoose),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => _toggleCustomDownloadFolder(
+                                  context,
+                                  ref,
+                                  false,
+                                ),
+                          child: Text(l10n.downloadsFolderHoldUseAppStorage),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: busy ? null : () => _repairHeldFolder(ref),
-                      child: Text(l10n.downloadsFolderHoldTryAgain),
-                    ),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => _pickCustomDownloadFolder(context, ref),
-                      child: Text(l10n.downloadsFolderHoldChoose),
-                    ),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => _toggleCustomDownloadFolder(
-                              context,
-                              ref,
-                              false,
-                            ),
-                      child: Text(l10n.downloadsFolderHoldUseAppStorage),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

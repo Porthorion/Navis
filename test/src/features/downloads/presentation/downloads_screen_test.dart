@@ -393,8 +393,14 @@ void main() {
       final previousPicker = FilePickerPlatform.instance;
       FilePickerPlatform.instance = _FakeFilePicker(null);
       addTearDown(() => FilePickerPlatform.instance = previousPicker);
+      // With no folder set there is nothing to try.
+      expect(find.text('Try Again'), findsNothing);
+      problem.add(DownloadFolderProblem.inaccessible);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Try Again'));
       verify(service.refreshDownloadFolder).called(1);
+      problem.add(DownloadFolderProblem.unset);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Choose folder'));
       await tester.pumpAndSettle();
       verifyNever(
@@ -2347,6 +2353,18 @@ void main() {
       expect(find.text(label).hitTestable(), findsOneWidget);
       expect(tester.getRect(find.text(label)).right, lessThanOrEqualTo(360));
     }
+    // What is below the fold is announced by a scrollbar that stays.
+    expect(
+      tester
+          .widget<Scrollbar>(
+            find.ancestor(
+              of: find.byKey(const ValueKey('downloadsFolderHoldBanner')),
+              matching: find.byType(Scrollbar),
+            ),
+          )
+          .thumbVisibility,
+      isTrue,
+    );
     // The tabs keep their place under the banner.
     expect(
       find.byKey(const ValueKey<String>('downloadsClear')),
@@ -2355,7 +2373,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Retry on a row outside Downloads tries a held folder again', (
+  testWidgets('Retry on a failed row tries a held folder again', (
     tester,
   ) async {
     final service = _MockDownloadService();
@@ -2474,6 +2492,14 @@ void main() {
         expect(boxes, hasLength(1));
       }
       expect(tester.takeException(), isNull);
+
+      // Retry All is the user's repair of a held folder too.
+      when(service.refreshDownloadFolder).thenAnswer((_) async {});
+      await tester.tap(find.byKey(const ValueKey<String>('downloadsRetryAll')));
+      await tester.pump();
+      verify(service.refreshDownloadFolder).called(1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     });
   }
 }

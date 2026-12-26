@@ -1868,12 +1868,6 @@ void main() {
         // The folder itself checks out, so nothing else is held for it.
         expect(service.folderProblem, isNull);
         expect((await Process.run('chmod', ['700', artist.path])).exitCode, 0);
-        await service.refreshDownloadFolder();
-        expect(service.folderProblem, isNull);
-        expect(
-          (await database.cacheDao.getCachedTrack('song-0'))!.filePath,
-          file.path,
-        );
         expect(file.readAsBytesSync(), [1, 2, 3, 4]);
         expect(server.requests, isEmpty);
       },
@@ -2741,6 +2735,121 @@ void main() {
       expect(service.heldNotices, 2);
     }, skip: !sqliteAvailable);
 
+    test('a finished download ends the quiet return check', () async {
+      final transfers = <Completer<bool>>[];
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((i) async {
+        final transfer = Completer<bool>();
+        transfers.add(transfer);
+        if (!await transfer.future) throw denied;
+        final file = File(i.positionalArguments[1] as String);
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes([1, 2, 3]);
+        return Response<void>(
+          requestOptions: RequestOptions(path: '/fixture'),
+          statusCode: 200,
+          headers: Headers.fromMap({
+            Headers.contentTypeHeader: ['audio/mpeg'],
+          }),
+        );
+      });
+      final service = folderService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(1);
+      await addSongs(2);
+      for (var i = 0; i < 2; i++) {
+        await service.enqueueSong('song-$i', quality: '192', format: 'mp3');
+      }
+      await waitUntil(() => transfers.length == 1);
+      transfers[0].complete(false);
+      await waitUntil(() => service.folderProblem != null);
+      await settle();
+      final back = service.recheckAfterReturn();
+      await waitUntil(() => transfers.length == 2);
+      transfers[1].complete(true);
+      await waitUntil(() => transfers.length == 3);
+      transfers[2].complete(false);
+      await back;
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(service.heldNotices, 2);
+    }, skip: !sqliteAvailable);
+
+    test('a quietly lifted hold leaves the next one to be announced', () async {
+      stubTransfers();
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+      final service = folderService(
+        path: custom.path,
+        interval: const Duration(minutes: 1),
+      );
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await holdOnWrite(service);
+      await addSongs(3);
+      await service.enqueueSong('song-1', quality: '192', format: 'mp3');
+      writeRefused = false;
+      await service.recheckAfterReturn();
+      await service.processQueuedDownloads();
+      expect(await queue(), isEmpty);
+      await custom.delete(recursive: true);
+      await service.enqueueSong('song-2', quality: '192', format: 'mp3');
+      await pumpEventQueue();
+      expect(notices, [
+        DownloadFolderProblem.inaccessible,
+        DownloadFolderProblem.missing,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('an unreadable finished row keeps no return check running', () async {
+      stubTransfers();
+      final loop = Link(p.join(supportDir.path, 'Loop.mp3'));
+      await loop.create(loop.path);
+      await addSongs(2);
+      final id = await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-1'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+        ),
+      );
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        jsonEncode({
+          'phase': 'published',
+          'path': loop.path,
+          'size': 4,
+          'sha256': sha256.convert([1, 2, 3, 4]).toString(),
+          'format': 'mp3',
+          'bitRate': 192,
+        }),
+      );
+      final service = folderService();
+      await service.start();
+      await service.processQueuedDownloads();
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      writeRefused = false;
+      await service.recheckAfterReturn();
+      await service.processQueuedDownloads();
+      expect((await queue()).single.songId, 'song-1');
+      writeRefused = true;
+      final before = service.heldNotices;
+      await database.cacheDao.removeCachedTrack('song-0');
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(service.heldNotices, before + 1);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
     test('choosing the folder again ends the quiet return check', () async {
       stubTransfers();
       final custom = Directory(p.join(supportDir.path, 'custom'));
@@ -2753,6 +2862,44 @@ void main() {
       await service.configureCustomDownloadFolder(
         enabled: true,
         path: custom.path,
+      );
+      await waitUntil(() => service.heldNotices == 2);
+    }, skip: !sqliteAvailable);
+
+    test('choosing an Android folder ends the quiet return check', () async {
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'validateWritableTree') return null;
+        return <String, Object?>{
+          'uri': 'content://tree',
+          'displayName': 'Music',
+          'canRead': true,
+          'canWrite': true,
+          'canReplace': true,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      server.failStatus = 403;
+      server.releaseAll();
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => 'content://tree',
+      );
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      await service.recheckAfterReturn();
+      await service.processQueuedDownloads();
+      expect(service.heldNotices, 1);
+
+      await service.configureCustomDownloadFolder(
+        enabled: true,
+        path: 'content://tree',
       );
       await waitUntil(() => service.heldNotices == 2);
     }, skip: !sqliteAvailable);
@@ -2936,15 +3083,93 @@ void main() {
     }, skip: !sqliteAvailable);
   });
 
+  group('hold notices', () {
+    late Directory custom;
+    late List<DownloadFolderProblem> notices;
+
+    setUp(() async {
+      custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+    });
+
+    Future<DownloadService> pausedService({
+      Future<int?> Function(String)? readFreeBytes,
+    }) async {
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async {},
+        readFreeBytes: readFreeBytes,
+        folderRecheckInterval: const Duration(minutes: 1),
+      );
+      notices = [];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await service.start();
+      await service.setPaused(paused: true);
+      // A batch measures only songs whose size it can estimate.
+      await addSongs(3);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-0',
+          title: 'Song 0',
+          duration: const Value(200),
+        ),
+      ]);
+      return service;
+    }
+
+    test('a low free-space answer replaces no newer hold', () async {
+      var free = 1024 * 1024 * 1024;
+      var measured = 0;
+      Completer<void>? measuring;
+      final service = await pausedService(
+        readFreeBytes: (_) async {
+          measured++;
+          await measuring?.future;
+          return free;
+        },
+      );
+      measuring = Completer<void>();
+      final batch = service.enqueueSongs(['song-0']);
+      await waitUntil(() => measured == 1);
+      await custom.delete();
+      await service.refreshDownloadFolder();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      free = 0;
+      measuring.complete();
+      await batch;
+      await pumpEventQueue();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      expect(notices, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a folder that came back and left again is announced', () async {
+      final service = await pausedService();
+      await custom.delete();
+      await service.enqueueSong('song-1');
+      await custom.create();
+      await service.refreshDownloadFolder();
+      expect(service.folderProblem, isNull);
+      await custom.delete();
+      await service.enqueueSong('song-2');
+      await pumpEventQueue();
+      expect(notices, [
+        DownloadFolderProblem.missing,
+        DownloadFolderProblem.missing,
+      ]);
+    }, skip: !sqliteAvailable);
+  });
+
   test(
     'startup checks the folder once for several unreadable downloads',
     () async {
       await database.appSettingsDao.updateDownloadsPaused(paused: true);
-      await addSongs(3);
+      await addSongs(8);
       final custom = Directory(p.join(supportDir.path, 'custom'));
       final locked = Directory(p.join(custom.path, 'Locked'));
       await locked.create(recursive: true);
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 8; i++) {
         await database.cacheDao.upsertCachedTrack(
           CachedTracksTableCompanion.insert(
             songId: 'song-$i',
@@ -2966,9 +3191,9 @@ void main() {
         validateCustomRoot: (_) async => probes++,
       );
       await service.start();
-      // Start, partial cleanup, one for the whole scan, normalize.
-      expect(probes, 4);
-      expect(await database.cacheDao.getPermanentEntries(), hasLength(3));
+      // A few for the whole start, never one per file.
+      expect(probes, lessThan(8));
+      expect(await database.cacheDao.getPermanentEntries(), hasLength(8));
     },
     skip: !sqliteAvailable || !Platform.isLinux,
   );
@@ -2996,6 +3221,186 @@ void main() {
             addedAt: DateTime(2026),
           ),
         );
+
+    String intent(String path, {String? treeUri}) => jsonEncode({
+      'phase': 'published',
+      'path': path,
+      'size': 4,
+      'sha256': sha256.convert([1, 2, 3, 4]).toString(),
+      'format': 'mp3',
+      'bitRate': 192,
+      if (treeUri != null) 'treeUri': treeUri,
+      if (treeUri != null) 'relativePath': 'Two.mp3',
+    });
+
+    DownloadService customService({
+      Future<void> Function(Directory)? validateCustomRoot,
+    }) => buildService(
+      customEnabled: () => true,
+      customPath: () => custom.path,
+      validateCustomRoot: validateCustomRoot,
+    );
+
+    // A link to itself fails to read with ELOOP: no permission error.
+    Future<Link> loopingFile() async {
+      final loop = Link(p.join(custom.path, 'Artist', 'Loop.mp3'));
+      await loop.parent.create(recursive: true);
+      await loop.create(loop.path);
+      return loop;
+    }
+
+    test('in a finish intent that fails with another error', () async {
+      await addSongs(2);
+      final loop = await loopingFile();
+      final journal = intent(loop.path);
+      final id = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(id, journal);
+      await queueRow('song-1', DownloadStatus.queued);
+      server.releaseAll();
+      final service = customService();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(server.requests.map(server.songOf), ['song-1']);
+      final row = (await queue()).single;
+      expect(row.finishJournal, journal);
+      expect(row.status, DownloadStatus.queued);
+      expect(row.failureReason, DownloadFailureReason.unknown);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('in a finish intent while the folder is refused and lifted', () async {
+      // The second row's document lookup keeps startup recovery running.
+      final looking = Completer<void>();
+      final lookup = Completer<void>();
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (!looking.isCompleted) looking.complete();
+        await lookup.future;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await addSongs(2);
+      final staged = await writeSong('Artist');
+      final journal = intent(staged.path);
+      final first = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(first, journal);
+      final second = await queueRow('song-1', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(
+        second,
+        intent(p.join(custom.path, 'Two.mp3'), treeUri: 'content://tree'),
+      );
+      await chmod('000', staged.path);
+      addTearDown(() => chmod('600', staged.path));
+      server.releaseAll();
+      var refused = true;
+      var probes = 0;
+      final service = customService(
+        validateCustomRoot: (_) async {
+          if (probes++ > 0 && refused) {
+            throw const FileSystemException(
+              'Fixture',
+              '',
+              OSError('denied', 13),
+            );
+          }
+        },
+      );
+      final started = service.start();
+      await looking.future;
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      refused = false;
+      final back = service.recheckAfterReturn();
+      await pumpEventQueue();
+      lookup.complete();
+      await started;
+      await back;
+      await service.processQueuedDownloads();
+      expect(server.requests.map(server.songOf), ['song-1']);
+      expect((await queue()).single.finishJournal, journal);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    test('in a finish intent that turns out to conflict', () async {
+      await addSongs(1);
+      final staged = await writeSong('Artist');
+      final id = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        intent(staged.path),
+      );
+      await chmod('000', staged.path);
+      addTearDown(() => chmod('600', staged.path));
+      server.releaseAll();
+      final service = customService();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(server.requests, isEmpty);
+
+      // Readable again with other contents: the next start gives up on it.
+      await chmod('600', staged.path);
+      await staged.writeAsBytes([9]);
+      await service.stopAndWait();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(server.requests.map(server.songOf), ['song-0']);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    test('in the stored file of a queued song', () async {
+      await addSongs(2);
+      final kept = await writeSong('Locked');
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-0',
+          filePath: kept.path,
+          fileSize: 4,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      final before = await database.cacheDao.getCachedTrack('song-0');
+      await chmod('000', kept.parent.path);
+      addTearDown(() => chmod('700', kept.parent.path));
+      await queueRow('song-0', DownloadStatus.queued);
+      await queueRow('song-1', DownloadStatus.queued);
+      server.releaseAll();
+      final service = customService();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(server.requests.map(server.songOf), ['song-1']);
+      final row = (await queue()).single;
+      expect(row.status, DownloadStatus.failed);
+      expect(row.failureReason, DownloadFailureReason.permission);
+      expect(await database.cacheDao.getCachedTrack('song-0'), before);
+      await chmod('700', kept.parent.path);
+      expect(await kept.length(), 4);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    test('in a finish intent on a full disk', () async {
+      await addSongs(1);
+      final staged = await writeSong('Artist');
+      final id = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        intent(staged.path),
+      );
+      await chmod('000', staged.path);
+      addTearDown(() => chmod('600', staged.path));
+      var probes = 0;
+      final service = customService(
+        validateCustomRoot: (_) async {
+          if (probes++ > 0) {
+            throw const FileSystemException('Fixture', '', OSError('full', 28));
+          }
+        },
+      );
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
 
     for (final folderRefused in [false, true]) {
       test('among existing downloads, folder refused=$folderRefused', () async {

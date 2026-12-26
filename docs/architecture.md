@@ -9632,9 +9632,11 @@ queue. The service exposes hold changes through `downloadFolderProblemProvider`,
 and Downloads shows the existing filled-card notice pattern with **Try Again**,
 **Choose folder** and **Use app storage** actions across tabs. **Try Again** is
 the explicit repair (`refreshDownloadFolder`); Retry on a failed download runs
-it too. The other two reuse the same picker,
+it too; with no folder set there is nothing to try and the button is absent.
+The other two reuse the same picker,
 confirmation and app-lifetime `CustomDownloadFolderController` as Settings. The
-banner takes at most half the screen height and scrolls beyond that.
+banner takes at most half the screen height and scrolls beyond that, with a
+scrollbar that stays visible.
 **Use app storage** skips confirmation when the configured path is unset or
 blank. Disabling custom storage does not require the previous root to be
 writable or even present: relocation uses it only as a pruning boundary,
@@ -9646,14 +9648,19 @@ and resume work when usable. A held root is also probed every five seconds so
 reconnected storage or restored access resumes automatically, without retrying
 transfers or incrementing failure counts. A permission failure below a writable
 root requires an explicit folder action; a root probe cannot establish its repair.
-Returning to the foreground is one such action (`recheckAfterReturn`): the hold
-is checked once, and if it is still refused it waits for the user again, with no
-timed rechecks and no repeated notification.
+Returning to the app is one such action (`recheckAfterReturn`: the foreground
+coming back, or on desktop the window getting focus again): the hold is checked
+once, and if it is still refused it waits for the user again, with no timed
+rechecks and no repeated notification.
 
-In startup recovery, a permission error on one file while the folder itself
-checks out says something about that file only: its record or finish intent is
-left as it is (never treated as deleted or downloaded again) until a later
-start, and nothing else is held. One app notice is emitted per unresolved hold when
+A finish intent whose file fails to read in startup recovery is kept, whatever
+the error: its row stays queued with the reason, and no worker touches it until
+a later recovery reads it, so it is never downloaded over. A permission error on
+one stored download, in recovery or when its queued row runs, while the folder
+itself checks out says something about that file only: record and file stay
+(never treated as deleted), a queued row for it fails, and nothing else is held.
+
+One app notice is emitted per unresolved hold when
 a download is requested (`downloadFolderNoticeProvider`, consumed by the shell);
 startup detection alone does not issue that notice. Holds are rederived at
 startup and require no database schema change.
