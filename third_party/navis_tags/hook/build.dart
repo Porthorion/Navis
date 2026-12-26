@@ -57,8 +57,9 @@ void main(List<String> args) async {
           '-Wl,--exclude-libs,ALL',
         ],
       ],
-      // log10 and ldexpl; on Linux libstdc++ brings libm.
-      libraries: [if (os == OS.android) 'm'],
+      // log10 and ldexpl. Listed here they come after the sources, which the
+      // linker needs.
+      libraries: [if (os == OS.android || os == OS.linux) 'm'],
       // Nothing else in the app ships libc++_shared.
       cppLinkStdLib: os == OS.android ? 'c++_static' : null,
     ).run(input: input, output: output);
