@@ -147,7 +147,7 @@ final class TrackTags extends TagResult {
   final Duration? duration;
   final int? sampleRate;
 
-  /// Null for lossy formats, which have none.
+  /// Null for MP3, AAC, Vorbis, Opus and lossy WMA, which have none.
   final int? bitDepth;
   final int? channels;
 

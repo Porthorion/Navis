@@ -259,6 +259,19 @@ void main() {
       expect(ok(readTags('$fixtures/full.aac')).sampleRate, 8000);
     });
 
+    test('a zeroed ID3v1 behind ID3v2 does not add a genre', () {
+      final old = fixture('v1.mp3');
+      final path = write('zeroed.mp3', [
+        ...ascii.encode('ID3'), 4, 0, 0, 0, 0, 0, 14, //
+        ...ascii.encode('TIT2'), 0, 0, 0, 4, 0, 0, 3, ...ascii.encode('New'),
+        ...old.sublist(0, old.length - 128),
+        ...ascii.encode('TAG'), ...List.filled(125, 0), //
+      ]);
+      final tags = ok(readTags(path));
+      expect(tags.title, 'New');
+      expect(tags.genres, isEmpty);
+    });
+
     test('a path with non-Latin text', () {
       final path = write('песня 曲.flac', fixture('full.flac'));
       expect(ok(readTags(path)).trackNumber, 3);
@@ -487,6 +500,27 @@ void main() {
       expect(results.map((r) => r is TrackTags), [true, true]);
       expect(errors, hasLength(1));
     });
+
+    test(
+      'a journal that cannot be written is reported once on cancel',
+      () async {
+        final errors = <Object>[];
+        // Neither the write nor the clean-up can succeed.
+        final journal = File('${temp.path}/locked/journal')
+          ..createSync(recursive: true);
+        Process.runSync('chmod', ['444', journal.path]);
+        Process.runSync('chmod', ['555', journal.parent.path]);
+        addTearDown(
+          () => Process.runSync('chmod', ['755', journal.parent.path]),
+        );
+        await readTagsBatch(
+          List.filled(100, '$fixtures/full.mp3'),
+          journalPath: journal.path,
+          onJournalError: errors.add,
+        ).first;
+        expect(errors, hasLength(1));
+      },
+    );
 
     test('a journal with a cut character is still read', () {
       final path = write('cut.journal', [...utf8.encode('/a/'), 0xe3, 0x81]);

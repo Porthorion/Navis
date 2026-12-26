@@ -29,6 +29,7 @@
 #include "fileref.h"
 #include "flacfile.h"
 #include "flacproperties.h"
+#include "id3v1tag.h"
 #include "mp4properties.h"
 #include "oggfile.h"
 #include "oggflacfile.h"
@@ -103,8 +104,12 @@ class Stream : public TagLib::IOStream {
         ahead_ = load(position_, static_cast<size_t>(std::min<uint64_t>(
                                      kAhead, length_ - position_)));
       }
-      data = ahead_.mid(static_cast<unsigned int>(position_ - ahead_at_),
-                        static_cast<unsigned int>(size));
+      // A copy: mid() would keep the whole window alive with every small read.
+      const auto at = static_cast<size_t>(position_ - ahead_at_);
+      if (at < ahead_.size())
+        data = TagLib::ByteVector(
+            ahead_.data() + at,
+            static_cast<unsigned int>(std::min<size_t>(size, ahead_.size() - at)));
     }
     position_ += data.size();
     return data;
@@ -243,8 +248,12 @@ TagLib::PropertyMap properties(const TagLib::File *file) {
     for (int i = 0; i < 3; ++i) {
       const auto *block = blocks->tag(i);
       if (!block) continue;
+      // Genre 0 is Blues, but also what a zero-filled ID3v1 holds.
+      const auto *v1 = dynamic_cast<const TagLib::ID3v1::Tag *>(block);
+      const bool no_genre = v1 && v1->genreNumber() == 0;
       for (const auto &[key, values] : block->properties())
-        if (!all.contains(key)) all.insert(key, values);
+        if (!all.contains(key) && !(no_genre && key == "GENRE"))
+          all.insert(key, values);
     }
   }
   return all;

@@ -161,7 +161,8 @@ String? readTagJournal(String journalPath) {
 /// takes the whole process and leaves that file behind, see [readTagJournal].
 /// The journal is removed when the batch ends or is cancelled. Batches running
 /// at the same time need their own journals. A journal that cannot be written
-/// does not stop the batch: [onJournalError] hears of it once.
+/// does not stop the batch: [onJournalError] hears of it once, and what the
+/// journal holds from then on may be an older path.
 ///
 /// Cancelling waits for the file being read, which native code cannot leave
 /// half way: usually milliseconds, seconds for a crafted file.
@@ -186,11 +187,13 @@ Stream<TagResult> readTagsBatch(
     ..addOnExitListener(exit.sendPort)
     ..resume(isolate.pauseCapability!);
   var over = false;
+  var reported = false;
   try {
     await for (final message in messages) {
       if (message is TagResult) {
         yield message;
       } else if (message is FileSystemException) {
+        reported = true;
         onJournalError?.call(message);
       } else {
         over = true;
@@ -206,7 +209,7 @@ Stream<TagResult> readTagsBatch(
       try {
         _delete(File(journalPath));
       } on FileSystemException catch (error) {
-        onJournalError?.call(error);
+        if (!reported) onJournalError?.call(error);
       }
     }
     messages.close();
