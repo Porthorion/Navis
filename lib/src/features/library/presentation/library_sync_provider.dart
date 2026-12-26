@@ -195,7 +195,7 @@ final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
     return ref.container.read(syncNetworkPolicyProvider);
   }
 
-  return LibrarySyncExecutionBootstrap.createCoordinator(
+  final coordinator = LibrarySyncExecutionBootstrap.createCoordinator(
     // Through the container: this provider watches the client's identity only,
     // and a retired engine (other session) must not borrow the new session's
     // client.
@@ -277,6 +277,15 @@ final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
         ? const Duration(seconds: 1)
         : null,
   );
+  coordinator.onWorkerHoldsLease = () {
+    if (!ref.mounted) return;
+    unawaited(
+      ref.container
+          .read(librarySyncControllerProvider.notifier)
+          .watchWorkerForPlaylistLoads(),
+    );
+  };
+  return coordinator;
 });
 
 /// What a sync request reports when the controller was disposed or cancelled
@@ -1538,7 +1547,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     try {
       final dao = ref.read(navisDatabaseProvider).librarySyncDao;
       // Nothing queued: no engine is built for it.
-      if (await dao.countPendingWork(serverId) == 0) return;
+      if (!await dao.hasWaitingPlaylistLoad(serverId, now: DateTime.now())) {
+        return;
+      }
+      if (!ref.mounted || await _setupPending()) return;
       if (!ref.mounted || _startupSyncSuppressed) return;
       final engine = ref.read(librarySyncEngineProvider);
       if (engine is AdaptiveLibrarySyncCoordinator) {
@@ -1549,6 +1561,18 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         'Could not resume the queued playlists: ${error.runtimeType}.',
       );
     }
+  }
+
+  /// The loads left the lease to the Android worker: the worker watch goes on
+  /// with them when it ends.
+  Future<void> watchWorkerForPlaylistLoads() async {
+    if (!ref.mounted || !_isForeground || _workerReconciliationTimer != null) {
+      return;
+    }
+    final epoch = _workerReconciliationEpoch;
+    final before = await _readResumeDataVersion();
+    if (!ref.mounted || epoch != _workerReconciliationEpoch) return;
+    await _watchResumedWorker(before, epoch, wasActive: true);
   }
 
   /// A deferred user action must not be held behind a future automatic
@@ -2425,6 +2449,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           ),
         );
       });
+    } else if (config.id case final serverId?) {
+      // No worker (any longer): what it left queued, or a hidden app
+      // stopped, goes on.
+      await _resumePlaylistLoads(serverId);
     }
   }
 

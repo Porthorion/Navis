@@ -190,7 +190,11 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
 
   /// Acquires the lease, also from an app process that was killed while it
   /// held it; a process that still runs keeps it.
-  Future<bool> _acquireLease(int serverId, String ownerToken) async {
+  Future<bool> _acquireLease(
+    int serverId,
+    String ownerToken, {
+    required bool preemptWorker,
+  }) async {
     Future<bool> acquire({String? abandonedToken}) =>
         _database.librarySyncDao.acquireExecutionLease(
           serverId: serverId,
@@ -199,6 +203,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
           now: _now(),
           ttl: _executionLeaseTtl,
           abandonedToken: abandonedToken,
+          preemptWorker: preemptWorker,
         );
     if (await acquire()) return true;
     if (_executionOwnerKind != 'foreground') return false;
@@ -363,25 +368,63 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     }
   }
 
+  /// Called when the loads stop because the Android worker holds the lease.
+  void Function()? onWorkerHoldsLease;
+
   /// Loads what an earlier run left queued, with no catalog request (#1596).
+  /// A running worker keeps its lease, and none is taken when nothing may load.
   Future<void> resumePlaylistLoads() async {
     final cancellationGeneration = _cancellationGeneration;
-    if (_playlistLoads != null || _isBackgroundExecution) return;
+    if (_isBackgroundExecution || !_mayLoadPlaylists(meteredAllowed: false)) {
+      return;
+    }
     final serverId = (await _serverConfigRepository.getActiveServer())?.id;
-    if (serverId == null) return;
+    if (serverId == null ||
+        !await _database.librarySyncDao.hasWaitingPlaylistLoad(
+          serverId,
+          now: _now(),
+        )) {
+      return;
+    }
     // A killed load is still marked as running, so nothing would pick it up.
     if (!_recoveredServers.contains(serverId)) {
-      await _withLease<void>(
+      final recovered = await _withLease<bool>(
         serverId: serverId,
-        unavailable: ({required busy}) async {},
-        action: () => _database.librarySyncDao.resetInterruptedWork(serverId),
+        preemptWorker: false,
+        unavailable: ({required busy}) async => false,
+        action: () async {
+          await _database.librarySyncDao.resetInterruptedWork(serverId);
+          return true;
+        },
       );
+      if (!recovered) return await _reportWorkerHold(serverId);
     }
     _startPlaylistLoads(
       serverId,
       cancellationGeneration,
       meteredAllowed: false,
     );
+  }
+
+  bool _mayLoadPlaylists({required bool meteredAllowed}) => _workAllowed(
+    'background',
+    _syncPolicy,
+    LibrarySyncRequest(
+      origin: const LibrarySyncRequest.automatic().origin,
+      intent: SyncRunIntent.automaticCatalogCheck,
+      grant: meteredAllowed
+          ? SyncNetworkGrant.broadMeteredOnce
+          : SyncNetworkGrant.none,
+    ),
+    planKind: LibrarySyncPlanKind.targetedHydration,
+  );
+
+  Future<void> _reportWorkerHold(int serverId) async {
+    final lease = await _database.librarySyncDao.getExecutionLease(serverId);
+    if (lease?.ownerKind == 'androidWorker' &&
+        lease!.expiresAt.isAfter(_now())) {
+      onWorkerHoldsLease?.call();
+    }
   }
 
   /// Loads the playlist contents the header refresh queued (#1596), behind
@@ -453,8 +496,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       // Checked last, with nothing awaited before the request takes its own
       // cancellation generation.
       if (cancellationGeneration != _cancellationGeneration ||
-          _syncPolicy.isOffline ||
-          !(meteredAllowed || _syncPolicy.allowsBackgroundSync)) {
+          !_mayLoadPlaylists(meteredAllowed: meteredAllowed)) {
         return;
       }
       try {
@@ -473,10 +515,14 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 : SyncNetworkGrant.none,
           ),
         );
-        // Another deferral, such as a budget stop, is this playlist's own.
+        if (result.planReason == 'leaseHeld') {
+          return await _reportWorkerHold(serverId);
+        }
+        // A budget stop is this playlist's own; any other deferral (playback,
+        // hidden, offline, metered) holds for the rest too.
         if (result.status == LibrarySyncStatus.cancelled ||
-            result.planReason == 'leaseHeld' ||
-            result.planReason == 'networkPolicyDeferred') {
+            (result.status == LibrarySyncStatus.deferred &&
+                !(result.failureCategory?.endsWith('Budget') ?? false))) {
           return;
         }
         unreachable = result.failureCategory == 'transport'
@@ -547,6 +593,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       try {
         final recovered = await _withLease(
           serverId: serverId,
+          preemptWorker: !_isPlaylistLoad(request),
           unavailable: ({required busy}) async {
             recoveryBusy = busy;
             return false;
@@ -1059,6 +1106,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         return await _withLease(
           serverId: serverId,
           heartbeat: true,
+          preemptWorker: !_isPlaylistLoad(request),
           unavailable: leaseHeld,
           action: () async {
             final durableAttempt = await _database.librarySyncDao
@@ -1637,6 +1685,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     required Future<T> Function() action,
     required Future<T> Function({required bool busy}) unavailable,
     bool heartbeat = false,
+    bool preemptWorker = true,
   }) async {
     final String ownerToken;
     final bool acquired;
@@ -1644,7 +1693,11 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       ownerToken = _executionOwnerKind == 'foreground'
           ? await leaseProcess.mark(_newLeaseToken())
           : _newLeaseToken();
-      acquired = await _acquireLease(serverId, ownerToken);
+      acquired = await _acquireLease(
+        serverId,
+        ownerToken,
+        preemptWorker: preemptWorker,
+      );
     } on Object catch (error) {
       // Another engine's long transaction (a worker promotion) holds the
       // writer lock: that is lease contention, not a sync failure.

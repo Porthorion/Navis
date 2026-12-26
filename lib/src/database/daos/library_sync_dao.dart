@@ -497,6 +497,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     required DateTime now,
     required Duration ttl,
     String? abandonedToken,
+    bool preemptWorker = true,
   }) async {
     final timestamp = now.toUtc();
     final expiry = timestamp.add(ttl);
@@ -520,7 +521,8 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
           expires_at = excluded.expires_at
         WHERE library_sync_execution_lease.expires_at <= ?
            OR library_sync_execution_lease.owner_token = excluded.owner_token
-           OR (library_sync_execution_lease.owner_kind = 'androidWorker'
+           OR (? = 1
+               AND library_sync_execution_lease.owner_kind = 'androidWorker'
                AND excluded.owner_kind = 'foreground')
            OR library_sync_execution_lease.owner_token = ?;
         ''',
@@ -532,6 +534,7 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
           timestamp.millisecondsSinceEpoch ~/ 1000,
           expiry.millisecondsSinceEpoch ~/ 1000,
           timestamp.millisecondsSinceEpoch ~/ 1000,
+          preemptWorker ? 1 : 0,
           abandonedToken ?? ownerToken,
         ],
       );
@@ -1446,13 +1449,42 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         .go();
   }
 
+  /// A playlist's row stays while its playlist does: it holds the evidence the
+  /// header refresh compares, without which the playlist is loaded again.
   Future<void> pruneCompletedBefore(DateTime cutoff) {
+    final playlists = attachedDatabase.playlistsTable;
     return (delete(librarySyncWorkTable)..where(
           (table) =>
               table.status.equals('completed') &
-              table.updatedAt.isSmallerThanValue(cutoff),
+              table.updatedAt.isSmallerThanValue(cutoff) &
+              notExistsQuery(
+                attachedDatabase.select(playlists)..where(
+                  (playlist) => table.entityId.equalsExp(
+                    const Constant('playlist:') + playlist.id,
+                  ),
+                ),
+              ),
         ))
         .go();
+  }
+
+  /// Whether a playlist's contents wait to be loaded now, or were being loaded.
+  Future<bool> hasWaitingPlaylistLoad(
+    int serverId, {
+    required DateTime now,
+  }) async {
+    final query = select(librarySyncWorkTable)
+      ..where(
+        (table) =>
+            table.serverId.equals(serverId) &
+            table.entityId.like('playlist:%') &
+            (table.status.equals('running') |
+                table.status.isIn(const <String>['queued', 'failed']) &
+                    (table.notBefore.isNull() |
+                        table.notBefore.isSmallerOrEqualValue(now))),
+      )
+      ..limit(1);
+    return await query.getSingleOrNull() != null;
   }
 
   // ---------------------------------------------------------------------------

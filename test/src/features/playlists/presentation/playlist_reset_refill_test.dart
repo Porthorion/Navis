@@ -73,6 +73,9 @@ class _Fixture {
   final broken = <String>{};
   final unreadable = <String>{};
   final names = <String, String>{};
+
+  /// getPlaylist gets no answer at all.
+  bool dead = false;
   late final SubsonicApiClient api;
   late final ServerConfigRepository repository;
   late ProviderContainer container;
@@ -330,6 +333,10 @@ Future<_Fixture> _open({bool metered = false, _Fixture? shared}) async {
   addTearDown(() => server.close(force: true));
   server.listen((r) async {
     final node = f.answer(r.uri);
+    if (f.dead && r.uri.path.contains('getPlaylist.view')) {
+      (await r.response.detachSocket(writeHeaders: false)).destroy();
+      return;
+    }
     final hold = f.hold;
     if (hold != null && r.uri.path.contains('getPlaylist.view')) {
       f.hold = null;
@@ -1006,5 +1013,106 @@ void main() {
       scope.run(() => f.api.getPlaylist('p')),
       throwsA(isA<SubsonicSyncLimitException>()),
     );
+  });
+
+  Future<void> workerTakesTheLease(_Fixture f) async {
+    expect(
+      await f.db.librarySyncDao.acquireExecutionLease(
+        serverId: 1,
+        ownerToken: 'worker',
+        ownerKind: 'androidWorker',
+        now: DateTime.now(),
+        ttl: const Duration(minutes: 10),
+      ),
+      isTrue,
+    );
+  }
+
+  Future<String?> leaseOwner(_Fixture f) async =>
+      (await f.db.librarySyncDao.getExecutionLease(1))?.ownerToken;
+
+  Future<void> until(bool Function() done) async {
+    final watch = Stopwatch()..start();
+    while (!done() && watch.elapsed < const Duration(seconds: 10)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
+
+  test('app start leaves a running worker its lease: nothing queued', () async {
+    final f = await startNotDue(count: 0, metered: true);
+    await workerTakesTheLease(f);
+    await f.db.librarySyncDao.enqueueWork(
+      serverId: 1,
+      kind: LibrarySyncPlanKind.deltaReconcile.name,
+      priority: 50,
+    );
+    await f.controller.syncIfStale();
+    await f.drain();
+    expect(await leaseOwner(f), 'worker');
+  });
+
+  test('app start loads after the running worker, not instead of it', () async {
+    final f = await startNotDue(count: 2);
+    await workerTakesTheLease(f);
+    await f.controller.syncIfStale();
+    await f.drain();
+    expect(await leaseOwner(f), 'worker');
+    expect(f.loaded, isEmpty);
+    await f.db.librarySyncDao.releaseExecutionLease(
+      serverId: 1,
+      ownerToken: 'worker',
+    );
+    await until(() => f.loaded.length == 2);
+    expect(f.loaded, unorderedEquals(['p0', 'p1']));
+    await f.drain();
+  });
+
+  test("a dead worker's expired lease blocks no load", () async {
+    final f = await startNotDue(count: 1);
+    await f.db.librarySyncDao.acquireExecutionLease(
+      serverId: 1,
+      ownerToken: 'worker',
+      ownerKind: 'androidWorker',
+      now: DateTime.now().subtract(const Duration(hours: 1)),
+      ttl: const Duration(minutes: 10),
+    );
+    await f.controller.syncIfStale();
+    await f.drain();
+    expect(f.loaded, ['p0']);
+  });
+
+  test('no answer three times in a row ends the pass', () async {
+    final f = await _open();
+    await f.queue(8);
+    f.dead = true;
+    final engine = f.engine();
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(3));
+    for (final id in f.playlists.keys.toSet().difference(f.loaded.toSet())) {
+      final work = await f.work(id);
+      expect(
+        (work!.status, work.attemptCount, work.notBefore),
+        ('queued', 0, null),
+      );
+    }
+  });
+
+  test('a week later nothing is loaded again', () async {
+    final f = await _open();
+    f.playlists = {'p': _ids(0, _songs), 'gone': _ids(0, 3)};
+    await f.repair();
+    await f.sync();
+    expect(await f.work('gone'), isNotNull);
+    await f.db.customStatement("DELETE FROM playlists WHERE id = 'gone'");
+    f.playlists.remove('gone');
+    await f.db.customStatement(
+      'UPDATE library_sync_work SET updated_at = updated_at - 691200',
+    );
+    f.loaded.clear();
+    await f.automaticChecks(3);
+    expect(f.loaded, isEmpty);
+    expect(await f.work(), isNotNull);
+    expect(await f.work('gone'), isNull, reason: 'no row outlives its list');
   });
 }

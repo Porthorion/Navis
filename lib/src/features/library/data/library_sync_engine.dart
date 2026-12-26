@@ -1391,6 +1391,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       state = _terminal(
         failure is SubsonicResponseBudgetExceededException
             ? state.copyWith(failureCategory: 'responseBudget')
+            // No answer from the server, as a catalog run reports it.
+            : !_cancelled && failure != null && _isTransient(failure)
+            ? state.copyWith(failureCategory: 'transport')
             : state,
         metrics,
         failure,
