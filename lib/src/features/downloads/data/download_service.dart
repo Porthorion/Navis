@@ -346,8 +346,8 @@ class DownloadService {
   bool _folderActionRequired = false;
 
   /// Set from a return to the app that rechecks a permission hold until the
-  /// user acts or a download finishes: the hold stays theirs and is not
-  /// announced again.
+  /// user acts, a download finishes or another kind of problem holds: the
+  /// refusal stays theirs and is not announced again.
   bool _returnCheck = false;
 
   /// Rows whose finished file the last recovery could not read: they wait for
@@ -386,6 +386,11 @@ class DownloadService {
     // not lift the hold, or the same download starts over at once.
     if (_folderActionRequired) _folderCheckGeneration++;
     if (_folderProblem != problem) {
+      // Only a refusal found again after a quiet lift stays unannounced.
+      if (_folderProblem == null &&
+          problem != DownloadFolderProblem.inaccessible) {
+        _endReturnCheck();
+      }
       _folderProblem = problem;
       if (problem == null && !_returnCheck) _folderNoticeSent = false;
       _folderChanges.add(problem);
@@ -555,6 +560,11 @@ class DownloadService {
     if (reason == null) return;
     for (final item in await _downloadQueueDao.getQueuedItems()) {
       if (_holdReason != reason) return;
+      // A finished file that cannot be read keeps saying so.
+      if (_unreadableFinishes.contains(item.id) ||
+          (item.failureReason != null && hasFinishedJournal(item))) {
+        continue;
+      }
       await _downloadQueueDao.recordFailure(
         item.id,
         reason,
@@ -626,6 +636,8 @@ class DownloadService {
   /// The user came back to the app, perhaps after giving access back: one
   /// check of a permission hold. Still refused, it waits for the next return.
   Future<void> recheckAfterReturn() async {
+    // Files are being moved: the hold waits for the next return.
+    if (_maintenanceInProgress) return;
     if (_folderActionRequired) {
       _returnCheck = true;
       await _repairDownloadFolder();
@@ -2267,7 +2279,7 @@ class DownloadService {
       // A finished-download journal at a path that may be stale waits for a
       // launch whose rebase succeeds, and one whose file cannot be read for
       // the next recovery; downloading again would overwrite it.
-      if (_hasFinishedJournal(item) &&
+      if (hasFinishedJournal(item) &&
           (_unreadableFinishes.contains(item.id) ||
               (pathsUnverified ??= await _cacheDao.attachedDatabase
                   .hasUnverifiedContainerPaths()))) {
@@ -2296,7 +2308,8 @@ class DownloadService {
           });
   }
 
-  static bool _hasFinishedJournal(DownloadQueueTableData item) {
+  /// Whether [item] holds the intent of a finished file, not of a transfer.
+  static bool hasFinishedJournal(DownloadQueueTableData item) {
     final journal = item.finishJournal;
     if (journal == null) return false;
     try {

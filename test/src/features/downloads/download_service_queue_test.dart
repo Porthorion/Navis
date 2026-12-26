@@ -2655,7 +2655,9 @@ void main() {
     DownloadService folderService({
       String? path,
       Duration interval = const Duration(milliseconds: 10),
+      Future<int?> Function(String)? readFreeBytes,
     }) => buildService(
+      readFreeBytes: readFreeBytes,
       customEnabled: () => true,
       customPath: () => path ?? supportDir.path,
       folderRecheckInterval: interval,
@@ -2834,9 +2836,14 @@ void main() {
       final service = folderService();
       await service.start();
       await service.processQueuedDownloads();
+      final parked = (await queue()).single;
       await service.enqueueSong('song-0', quality: '192', format: 'mp3');
       await service.processQueuedDownloads();
+      await settle();
       expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      final held = (await queue()).firstWhere((row) => row.id == id);
+      expect(held.failureReason, DownloadFailureReason.unknown);
+      expect(held.failureDetail, parked.failureDetail);
       writeRefused = false;
       await service.recheckAfterReturn();
       await service.processQueuedDownloads();
@@ -2849,6 +2856,99 @@ void main() {
       expect(service.folderProblem, DownloadFolderProblem.inaccessible);
       expect(service.heldNotices, before + 1);
     }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('a return during a folder move waits for the next one', () async {
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final moving = Completer<void>();
+      final move = Completer<void>();
+      var validations = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'persistTree') {
+          moving.complete();
+          await move.future;
+          throw PlatformException(code: 'SAF_STORAGE_ERROR');
+        }
+        if (call.method != 'validateWritableTree') return null;
+        validations++;
+        return <String, Object?>{
+          'uri': 'content://tree',
+          'displayName': 'Music',
+          'canRead': true,
+          'canWrite': true,
+          'canReplace': true,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      server.failStatus = 403;
+      server.releaseAll();
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => 'content://tree',
+      );
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+
+      final failed = expectLater(
+        service.configureCustomDownloadFolder(
+          enabled: true,
+          path: 'content://other',
+        ),
+        throwsA(anything),
+      );
+      await moving.future;
+      final before = validations;
+      await service.recheckAfterReturn();
+      expect(validations, before);
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      move.complete();
+      await failed;
+
+      await service.recheckAfterReturn();
+      expect(validations, greaterThan(before));
+    }, skip: !sqliteAvailable);
+
+    test('a full disk after a quiet lift is announced', () async {
+      stubTransfers();
+      var free = 1024 * 1024 * 1024;
+      final service = folderService(readFreeBytes: (_) async => free);
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await holdOnWrite(service);
+      await addSongs(3);
+      // A batch measures only songs whose size it can estimate.
+      await database.libraryDao.upsertSongs([
+        for (final id in ['song-1', 'song-2'])
+          SongsTableCompanion.insert(
+            id: id,
+            title: id,
+            duration: const Value(200),
+          ),
+      ]);
+      // A request during the hold announces it.
+      await service.enqueueSong('song-1', quality: '192', format: 'mp3');
+      expect(notices, [DownloadFolderProblem.inaccessible]);
+      await service.clearQueue();
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      // Paused: the queue does not drain, so only the lift itself can tell.
+      await service.setPaused(paused: true);
+      await service.recheckAfterReturn();
+      expect(service.folderProblem, isNull);
+
+      free = 0;
+      await service.enqueueSongs(['song-1'], quality: '192', format: 'mp3');
+      await service.enqueueSongs(['song-2'], quality: '192', format: 'mp3');
+      expect(notices, [
+        DownloadFolderProblem.inaccessible,
+        DownloadFolderProblem.noSpace,
+      ]);
+    }, skip: !sqliteAvailable);
 
     test('choosing the folder again ends the quiet return check', () async {
       stubTransfers();

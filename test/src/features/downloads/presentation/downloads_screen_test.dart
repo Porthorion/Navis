@@ -1032,6 +1032,68 @@ void main() {
     expect(find.text('The download was cut short. Try again.'), findsNothing);
   }, skip: !sqliteAvailable);
 
+  testWidgets('a parked finished download says why it waits', (tester) async {
+    DownloadQueueTableData row(
+      int id,
+      String phase,
+      DownloadFailureReason reason,
+    ) => DownloadQueueTableData(
+      id: id,
+      songId: 'song-$id',
+      status: DownloadStatus.queued,
+      progress: 0,
+      quality: '192',
+      format: 'mp3',
+      addedAt: DateTime(2026),
+      priority: 0,
+      retryCount: 0,
+      failureReason: reason,
+      finishJournal: '{"phase":"$phase"}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            downloadFolderProblemProvider.overrideWithValue(
+              const AsyncData(null),
+            ),
+            downloadQueueProvider.overrideWithValue(
+              AsyncData([
+                row(1, 'published', DownloadFailureReason.unknown),
+                // An interrupted transfer only waits its turn.
+                row(2, 'transferring', DownloadFailureReason.network),
+              ]),
+            ),
+            permanentCachedTracksProvider.overrideWithValue(
+              const AsyncData(<CachedTracksTableData>[]),
+            ),
+            downloadRelatedSongsProvider.overrideWith(
+              (ref) => Stream.value(<String, SongsTableData>{}),
+            ),
+            songByIdProvider.overrideWith((ref, id) => Stream.value(null)),
+          ],
+        ),
+        child: MaterialApp(
+          theme: testTheme(),
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const DownloadsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The download could not be completed. Try again.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('The connection was lost. Check your network and try again.'),
+      findsNothing,
+    );
+    expect(find.byIcon(Icons.refresh), findsNothing);
+  }, skip: !sqliteAvailable);
+
   for (final status in <DownloadStatus>[
     DownloadStatus.failed,
     DownloadStatus.queued,

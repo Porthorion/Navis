@@ -9651,11 +9651,13 @@ root requires an explicit folder action; a root probe cannot establish its repai
 Returning to the app is one such action (`recheckAfterReturn`: the foreground
 coming back, or on desktop the window getting focus again): the hold is checked
 once, and if it is still refused it waits for the user again, with no timed
-rechecks and no repeated notification.
+rechecks and no repeated notification. A return during a folder move is
+ignored, and another kind of problem found after the lift is announced again.
 
 A finish intent whose file fails to read in startup recovery is kept, whatever
 the error: its row stays queued with the reason, and no worker touches it until
-a later recovery reads it, so it is never downloaded over. A permission error on
+a later recovery reads it, so it is never downloaded over. Downloads shows that
+reason on the queued row, and a later hold does not replace it. A permission error on
 one stored download, in recovery or when its queued row runs, while the folder
 itself checks out says something about that file only: record and file stay
 (never treated as deleted), a queued row for it fails, and nothing else is held.

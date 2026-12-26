@@ -33,7 +33,7 @@ import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart'
-    show expectedDownloadBytes;
+    show DownloadService, expectedDownloadBytes;
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/domain/download_failure_message.dart';
 import 'package:navis/src/features/downloads/presentation/download_missing_section.dart';
@@ -746,11 +746,16 @@ class DownloadQueueItemTile extends ConsumerWidget {
                 value: item.progress > 0 ? item.progress : null,
               ),
             ),
-          if (isFailed)
+          // A finished file that cannot be read waits in the queue.
+          if (isFailed ||
+              (item.status == DownloadStatus.queued &&
+                  hasDetails &&
+                  DownloadService.hasFinishedJournal(item)))
             Text(
               downloadFailureMessage(l10n, item.failureReason),
-              semanticsLabel:
-                  '${l10n.downloadsStatusFailed}: ${downloadFailureMessage(l10n, item.failureReason)}',
+              semanticsLabel: isFailed
+                  ? '${l10n.downloadsStatusFailed}: ${downloadFailureMessage(l10n, item.failureReason)}'
+                  : null,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
         ],
