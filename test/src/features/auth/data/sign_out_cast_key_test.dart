@@ -21,11 +21,12 @@ import '../../../../helpers/test_database.dart';
 class _Credentials implements SecureCredentialStore {
   String? password;
   @override
-  Future<void> clearPassword() async => password = null;
+  Future<void> clearPassword({String idKey = ''}) async => password = null;
   @override
-  Future<String?> readPassword() async => password;
+  Future<String?> readPassword({String idKey = ''}) async => password;
   @override
-  Future<void> savePassword(String password) async => this.password = password;
+  Future<void> savePassword(String password, {String idKey = ''}) async =>
+      this.password = password;
 }
 
 void main() {

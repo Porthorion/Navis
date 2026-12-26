@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -443,6 +444,166 @@ void main() {
     });
   });
 
+  group('FlutterSecureCredentialStore per profile', () {
+    const passwordKey = 'navis.auth.active_server.password';
+    const userInfoKey = 'navis.auth.active_server.user_info';
+    const other = 'bbbbbbbb';
+    const otherPasswordKey = 'navis.auth.profile.bbbbbbbb.password';
+    const otherUserInfoKey = 'navis.auth.profile.bbbbbbbb.user_info';
+    late _Storage storage;
+    late FlutterSecureCredentialStore store;
+    late Map<String, String> persisted;
+    late bool failReads;
+    late bool failWrites;
+
+    Future<void> clearAll() async {
+      for (final idKey in ['', other]) {
+        await store.clearPassword(idKey: idKey);
+        await store.clearUserInfo(idKey: idKey);
+      }
+    }
+
+    setUp(() async {
+      resetSecureStorageQueue();
+      resetUnclearableSecureKeys();
+      persisted = {};
+      failReads = false;
+      failWrites = false;
+      storage = _Storage();
+      when(() => storage.delete(key: any(named: 'key')))
+          .thenAnswer((invocation) async {
+            persisted.remove(invocation.namedArguments[#key]);
+          });
+      when(
+        () => storage.write(
+          key: any(named: 'key'),
+          value: any(named: 'value'),
+        ),
+      ).thenAnswer((invocation) async {
+        if (failWrites) throw PlatformException(code: 'keychain_unavailable');
+        persisted[invocation.namedArguments[#key]! as String] =
+            invocation.namedArguments[#value]! as String;
+      });
+      when(() => storage.read(key: any(named: 'key'))).thenAnswer((
+        invocation,
+      ) async {
+        if (failReads) throw PlatformException(code: 'keychain_unavailable');
+        return persisted[invocation.namedArguments[#key]! as String];
+      });
+      store = FlutterSecureCredentialStore(
+        storage: storage,
+        requiresDurableCredentials: false,
+      );
+      await clearAll();
+      clearInteractions(storage);
+    });
+
+    tearDown(clearAll);
+
+    test('each profile reads and clears only its own entries', () async {
+      await store.savePassword('bare-password');
+      await store.saveUserInfo('bare:proxy');
+      await store.savePassword('other-password', idKey: other);
+      await store.saveUserInfo('other:proxy', idKey: other);
+
+      expect(persisted, {
+        passwordKey: 'bare-password',
+        userInfoKey: 'bare:proxy',
+        otherPasswordKey: 'other-password',
+        otherUserInfoKey: 'other:proxy',
+      });
+      expect(await store.readPassword(), 'bare-password');
+      expect(await store.readUserInfo(), 'bare:proxy');
+      expect(await store.readPassword(idKey: other), 'other-password');
+      expect(await store.readUserInfo(idKey: other), 'other:proxy');
+
+      await store.clearPassword(idKey: other);
+      await store.clearUserInfo(idKey: other);
+      expect(persisted, {
+        passwordKey: 'bare-password',
+        userInfoKey: 'bare:proxy',
+      });
+
+      await store.savePassword('other-password', idKey: other);
+      await store.saveUserInfo('other:proxy', idKey: other);
+      await store.clearPassword();
+      await store.clearUserInfo();
+      expect(persisted, {
+        otherPasswordKey: 'other-password',
+        otherUserInfoKey: 'other:proxy',
+      });
+    });
+
+    test('a profile without an entry never reads the bare one', () async {
+      persisted
+        ..[passwordKey] = 'bare-password'
+        ..[userInfoKey] = 'bare:proxy';
+
+      expect(await store.readPassword(idKey: other), isNull);
+      expect(await store.readUserInfo(idKey: other), isNull);
+      verifyNever(() => storage.read(key: passwordKey));
+      verifyNever(() => storage.read(key: userInfoKey));
+    });
+
+    // The downgrade contract: 1.5.5 reads and writes exactly these.
+    test('the bare entries keep their names and raw values', () async {
+      await store.savePassword('p"{}');
+      await store.saveUserInfo('u%40:p"{}');
+
+      expect(persisted, {
+        'navis.auth.active_server.password': 'p"{}',
+        'navis.auth.active_server.user_info': 'u%40:p"{}',
+      });
+    });
+
+    test('a session fallback stays with its profile', () async {
+      persisted
+        ..[passwordKey] = 'old-bare'
+        ..[otherPasswordKey] = 'old-other';
+      failWrites = true;
+      await store.savePassword('new-other', idKey: other);
+      await store.saveUserInfo('new:other', idKey: other);
+
+      expect(await store.readPassword(idKey: other), 'new-other');
+      expect(await store.readUserInfo(idKey: other), 'new:other');
+      expect(await store.readPassword(), 'old-bare');
+      expect(await store.readUserInfo(), isNull);
+
+      failReads = true;
+      await expectLater(
+        store.readPassword(),
+        throwsA(isA<CredentialReadException>()),
+      );
+      await expectLater(
+        store.readUserInfo(),
+        throwsA(isA<CredentialReadException>()),
+      );
+    });
+
+    test(
+      'only its own password fallback excuses unreadable user info',
+      () async {
+        failWrites = true;
+        failReads = true;
+        await store.savePassword('new-bare');
+
+        expect(await store.readUserInfo(), isNull);
+        await expectLater(
+          store.readUserInfo(idKey: other),
+          throwsA(isA<CredentialReadException>()),
+        );
+
+        await store.clearPassword();
+        await store.savePassword('new-other', idKey: other);
+        expect(await store.readUserInfo(idKey: other), isNull);
+        await expectLater(
+          store.readUserInfo(),
+          throwsA(isA<CredentialReadException>()),
+        );
+      },
+    );
+  });
+
   test('the macOS service name stays pinned', () {
     expect(
       macOsLoginKeychain.accountName,
@@ -473,6 +634,31 @@ void main() {
     verify(backing.readPassword).called(1);
     verifyNever(() => backing.savePassword(any()));
     verifyNever(backing.clearPassword);
+  });
+
+  test('clone diagnostics keeps a keyed profile in memory only', () async {
+    final directory = await Directory.systemTemp.createTemp('navis-clone-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/password')
+      ..writeAsStringSync('fixture-secret');
+    for (final path in ['', file.path]) {
+      final backing = _CredentialStore();
+      when(backing.readPassword).thenAnswer((_) async => 'fixture-secret');
+      final clone = CloneDiagnosticsCredentialStore(
+        backing,
+        credentialPath: path,
+      );
+
+      expect(await clone.readPassword(idKey: 'bbbbbbbb'), isNull);
+      await clone.savePassword('keyed', idKey: 'bbbbbbbb');
+      expect(await clone.readPassword(idKey: 'bbbbbbbb'), 'keyed');
+      expect(await clone.readPassword(idKey: 'cccccccc'), isNull);
+      await clone.clearPassword(idKey: 'bbbbbbbb');
+      expect(await clone.readPassword(idKey: 'bbbbbbbb'), isNull);
+      verifyZeroInteractions(backing);
+
+      expect(await clone.readPassword(), 'fixture-secret');
+    }
   });
 
   test(

@@ -20,15 +20,15 @@ class FakeSyncCredentialStore implements SecureCredentialStore {
   String? _password;
 
   @override
-  Future<void> clearPassword() async {
+  Future<void> clearPassword({String idKey = ''}) async {
     _password = null;
   }
 
   @override
-  Future<String?> readPassword() async => _password;
+  Future<String?> readPassword({String idKey = ''}) async => _password;
 
   @override
-  Future<void> savePassword(String password) async {
+  Future<void> savePassword(String password, {String idKey = ''}) async {
     _password = password;
   }
 }
