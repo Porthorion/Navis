@@ -5,9 +5,9 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:just_audio/just_audio.dart' show AudioPlayer;
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart'
     show JustAudioPlatform;
+import 'package:navis/src/features/player/data/navis_player.dart';
 
 import '../../../third_party/failed_load_then_clear_test.dart'
     show FailingPlatform;
@@ -15,7 +15,8 @@ import 'navis_audio_handler_navigation_harness.dart';
 
 const album = ['song-2', 'song-3', 'song-4', 'song-5'];
 
-AudioPlayer newDeck() => AudioPlayer(activateAudioSession: (_) async => true);
+NavisPlayer newDeck() =>
+    LocalNavisPlayer(activateAudioSession: (_) async => true);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
