@@ -1076,16 +1076,15 @@ Stream<List<ListenBrainzDiscoverPlaylist>> _resolveListenBrainzWeeklyPlaylists({
   if (!ref.mounted) {
     return;
   }
-  // The stored week, which a failed request must not lose. A full refresh
-  // passes no cached playlists, so read them then.
-  Future<List<ListenBrainzDiscoverPlaylist>> storedPlaylists() async =>
-      cachedPlaylists.isNotEmpty
-      ? cachedPlaylists
-      : await _loadListenBrainzWeeklyCache(
-          cacheDao: cacheDao,
-          libraryDao: dao,
-          userName: sessionKey,
-        );
+  // The stored week, which a failed request must not lose. Read again now: a
+  // full refresh passes no cached playlists, and a library reset during the
+  // request has removed what [cachedPlaylists] still holds.
+  Future<List<ListenBrainzDiscoverPlaylist>> storedPlaylists() =>
+      _loadListenBrainzWeeklyCache(
+        cacheDao: cacheDao,
+        libraryDao: dao,
+        userName: sessionKey,
+      );
   if (playlistMetadata == null) {
     final stored = await storedPlaylists();
     if (!ref.mounted) {
