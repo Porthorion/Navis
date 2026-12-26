@@ -465,7 +465,10 @@ void main() {
             error: null,
           );
 
-          await repository.saveServerFingerprint(fingerprint);
+          await repository.saveServerFingerprint(
+            (await repository.getRetainedServer())!.id!,
+            fingerprint,
+          );
 
           final json =
               (await database.serverDao.getActiveServer())!.capabilities!;
@@ -487,7 +490,10 @@ void main() {
             version: null,
             error: null,
           );
-          await repository.saveServerFingerprint(fingerprint);
+          await repository.saveServerFingerprint(
+            (await repository.getRetainedServer())!.id!,
+            fingerprint,
+          );
           await repository.updateCapabilitiesJson(
             (await repository.getRetainedServer())!.id!,
             jsonEncode({
@@ -1367,5 +1373,82 @@ void main() {
         expect((await repository.getActiveServer())!.useLegacyAuth, isFalse);
       }, skip: !sqliteAvailable);
     });
+  });
+
+  group('one profile', () {
+    late NavisDatabase database;
+    late _FakeCredentialStore credentials;
+    late ServerConfigRepository repository;
+
+    setUp(() {
+      database = createTestDatabase();
+      credentials = _FakeCredentialStore();
+      repository = ServerConfigRepository(database, credentials: credentials);
+    });
+    tearDown(() => database.close());
+
+    ServerConfigModel account(String username, String password) =>
+        ServerConfigModel(
+          url: 'https://example.com',
+          username: username,
+          password: password,
+          apiVersion: '1.16.1',
+        );
+
+    test(
+      'an overlapping first sign-in keeps the winner and its password',
+      () async {
+        final first = repository.save(account('alice', 'alice-secret'));
+        final second = expectLater(
+          repository.save(account('bob', 'bob-secret')),
+          throwsA(isA<RetainedServerMismatchException>()),
+        );
+
+        await first;
+        await second;
+
+        final active = await repository.getActiveServer();
+        expect(active?.username, 'alice');
+        expect(active?.password, 'alice-secret');
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a failed sign-in does not block the next one', () async {
+      await expectLater(
+        repository.save(
+          account('alice', 's').copyWith(alternateUrl: 'ftp://nope'),
+        ),
+        throwsArgumentError,
+      );
+
+      await repository.save(account('alice', 's'));
+
+      expect((await repository.getActiveServer())!.username, 'alice');
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a fingerprint never lands on the profile that replaced its server',
+      () async {
+        await repository.save(account('alice', 's'));
+        final old = (await repository.getActiveServer())!.id!;
+        await repository.clear();
+        await repository.save(account('bob', 's'));
+
+        await repository.saveServerFingerprint(old, (
+          type: 'navidrome',
+          serverVersion: '0.53.3',
+          openSubsonic: true,
+          version: null,
+          error: null,
+        ));
+
+        expect(
+          (await database.serverDao.getActiveServer())!.capabilities,
+          null,
+        );
+      },
+      skip: !sqliteAvailable,
+    );
   });
 }

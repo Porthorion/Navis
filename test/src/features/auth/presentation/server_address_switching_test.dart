@@ -33,6 +33,7 @@ const ServerFingerprint _fp = (
 /// Signed in on the outside address, with the home address as alternate and
 /// the fingerprint the outside address showed at sign-in.
 final _two = ServerConfigModel(
+  id: 1,
   url: _outside,
   alternateUrl: _home,
   alternateIsInternal: true,
@@ -54,7 +55,10 @@ class _Repository extends Fake implements ServerConfigRepository {
   final _Env env;
 
   @override
-  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) async {
+  Future<void> saveServerFingerprint(
+    int serverId,
+    ServerFingerprint fingerprint,
+  ) async {
     env.saved.add(fingerprint);
     final config = env.container.read(_configProvider).asData?.value;
     if (config == null) return;

@@ -30,6 +30,9 @@ class ServerConfigRepository {
 
   ServerDao get _serverDao => _database.serverDao;
 
+  /// The last [save], so the next one starts only after it.
+  Future<void> _saving = Future<void>.value();
+
   Stream<ServerConfigModel?> watchActiveServer() {
     return _serverDao.watchActiveServer().asyncMap(_mapRowToModel);
   }
@@ -79,7 +82,16 @@ class ServerConfigRepository {
     );
   }
 
-  Future<void> save(ServerConfigModel config) async {
+  /// Calls run one after another: each decides from the row the one before it
+  /// left, and a failing one clears the credentials.
+  Future<void> save(ServerConfigModel config) {
+    final run = _saving.then((_) => _save(config));
+    // A failure is the caller's; it must not stop the next save.
+    _saving = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<void> _save(ServerConfigModel config) async {
     // Legacy auth sends a reversible password; never over remote plain http.
     if (config.useLegacyAuth && isInsecureRemoteHttpUrl(config.url)) {
       throw const SubsonicInsecureLegacyAuthException();
@@ -272,11 +284,15 @@ class ServerConfigRepository {
 
   /// Records what the primary address identified itself as, inside the
   /// capabilities JSON (other keys kept), so a second address can be checked
-  /// against it before it receives credentials.
-  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) {
+  /// against it before it receives credentials. Nothing is stored unless
+  /// [serverId] is still the signed-in server.
+  Future<void> saveServerFingerprint(
+    int serverId,
+    ServerFingerprint fingerprint,
+  ) {
     return _serverDao.transaction(() async {
       final row = await _serverDao.getActiveServer();
-      if (row == null) return;
+      if (row == null || row.id != serverId) return;
       await _serverDao.updateRetainedServer(
         row.id,
         ServerConfigTableCompanion(

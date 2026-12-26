@@ -1353,11 +1353,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     bool partialOnIncomplete = true,
     bool pendingOnIncomplete = false,
   }) async {
+    // Read before any wait: the target belongs to the server it was asked on.
+    // Ignored here only so that a failed read waits for the await below.
+    final owner = _serverConfigRepository.getActiveServer()..ignore();
+    var waited = false;
     if (beginRun) {
       // A target started while a cancelled plan unwinds must not inherit the
       // cancel: wait for the plan, then start as a fresh run.
       final running = _inFlight;
       if (_cancelled && running != null) {
+        waited = true;
         try {
           await running;
         } on Object {
@@ -1372,8 +1377,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       onProgress?.call(state);
       Object? failure;
       try {
-        metrics.serverId =
-            (await _serverConfigRepository.getActiveServer())?.id;
+        metrics.serverId = (await owner)?.id;
+        if (waited &&
+            (await _serverConfigRepository.getActiveServer())?.id !=
+                metrics.serverId) {
+          throw const SyncCancelledException();
+        }
         state = await operation(state, metrics);
         await _updateVerificationCapabilities(const {}, metrics);
       } on Object catch (error) {

@@ -141,10 +141,15 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
   ServerConfigModel? savedConfigSnapshot() => _savedConfig;
 
   ServerFingerprint? savedFingerprint;
+  int? savedServerId;
   List<String>? events;
 
   @override
-  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) async {
+  Future<void> saveServerFingerprint(
+    int serverId,
+    ServerFingerprint fingerprint,
+  ) async {
+    savedServerId = serverId;
     savedFingerprint = fingerprint;
     events?.add('save fingerprint');
   }
@@ -156,8 +161,10 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
   Future<void> updateAlternateAddress(
     String? url, {
     required bool isInternal,
+    int? serverId,
     ServerFingerprint? fingerprint,
   }) async {
+    savedServerId = serverId;
     edit = (url: url, isInternal: isInternal, fingerprint: fingerprint);
     _initial = _initial?.copyWith(
       alternateUrl: url,
@@ -169,6 +176,7 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
 
 void main() {
   const initialConfig = ServerConfigModel(
+    id: 1,
     name: 'example.com',
     url: 'https://example.com',
     username: 'alice',
@@ -253,6 +261,7 @@ void main() {
       _buildTestApp(
         configNotifier: _TestServerConfigNotifier(
           const ServerConfigModel(
+            id: 1,
             url: 'https://example.com',
             username: 'alice',
             password: 'secret',
@@ -501,6 +510,7 @@ void main() {
 
   group('second address', () {
     const twoAddresses = ServerConfigModel(
+      id: 1,
       name: 'example.com',
       url: 'https://music.example.com',
       alternateUrl: 'http://192.168.1.20:4533',
@@ -712,6 +722,7 @@ void main() {
       await pumpAddresses(
         tester,
         const ServerConfigModel(
+          id: 1,
           name: 'example.com',
           url: 'http://192.168.1.20:4533',
           alternateUrl: 'https://music.example.com',
@@ -842,6 +853,7 @@ void main() {
         expected: weak,
       ));
       expect(h.notifier.savedFingerprint, weak);
+      expect(h.notifier.savedServerId, 1);
       expect(
         _statusIcon(tester, ServerAddressRole.internal),
         Icons.check_circle_outline,
@@ -922,6 +934,7 @@ void main() {
       expect(h.notifier.edit?.url, 'http://192.168.1.20:4533');
       expect(h.notifier.edit?.isInternal, isTrue);
       expect(h.notifier.edit?.fingerprint, _fingerprint);
+      expect(h.notifier.savedServerId, 1);
       expect(find.byTooltip('Edit Second Address'), findsOneWidget);
     });
 
@@ -1125,6 +1138,7 @@ void main() {
       await tester.tap(find.text('Test Connection'));
       await tester.pumpAndSettle();
       expect(h.notifier.savedFingerprint, _fingerprint);
+      expect(h.notifier.savedServerId, 1);
       expect(h.svc.events, [
         'check https://music.example.com',
         'save fingerprint',

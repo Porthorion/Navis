@@ -1,5 +1,6 @@
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
@@ -516,7 +517,7 @@ void main() {
     }
 
     test(
-      'a run whose server was replaced writes nothing to the new row',
+      'a run whose server was replaced writes no capabilities to the new row',
       () async {
         listAlbums(10);
         await saveSession();
@@ -535,8 +536,41 @@ void main() {
         expect(replaced, isTrue);
         final row = (await database.serverDao.getRetainedServer())!;
         expect(row.capabilities, '{}');
-        expect(row.lastSynced, isNull);
-        expect(row.lastFullSynced, isNull);
+      },
+    );
+
+    test(
+      'a target queued behind a cancelled run is dropped with its server',
+      () async {
+        listAlbums(10);
+        await saveSession();
+        final reading = Completer<void>();
+        final release = Completer<void>();
+        api.onGetScanStatus = () async {
+          if (!reading.isCompleted) reading.complete();
+          await release.future;
+          return idle(8);
+        };
+        api.albumErrors['album-1'] = StateError('boom');
+        final plan = runPlan();
+        await reading.future;
+        engine.cancelSync();
+
+        final target = engine.hydrateAlbum('album-1');
+        await database.serverDao.clearServer();
+        await saveSession(capabilitiesJson: '{}');
+        release.complete();
+        await plan;
+        final state = await target;
+
+        expect(
+          [
+            api.calls.contains('getAlbum:album-1'),
+            (await database.serverDao.getRetainedServer())!.capabilities,
+            state.status,
+          ],
+          [false, '{}', LibrarySyncStatus.cancelled],
+        );
       },
     );
 

@@ -69,10 +69,17 @@ void main() {
 
   test('reads take the first row', () async {
     final (first, _) = await twoRows();
+    // Without an ORDER BY, SQLite now answers from the last row.
+    await database.customStatement('PRAGMA reverse_unordered_selects = ON');
 
-    expect((await database.serverDao.getActiveServer())!.id, first);
-    expect((await database.serverDao.getRetainedServer())!.id, first);
-    expect((await database.serverDao.watchActiveServer().first)!.id, first);
+    expect(
+      [
+        (await database.serverDao.getActiveServer())!.id,
+        (await database.serverDao.getRetainedServer())!.id,
+        (await database.serverDao.watchActiveServer().first)!.id,
+      ],
+      [first, first, first],
+    );
   });
 
   test(

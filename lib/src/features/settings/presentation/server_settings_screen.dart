@@ -367,15 +367,15 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
     });
     try {
       if (config.alternateUrl case final second?) {
+        final notifier = ref.read(serverConfigProvider.notifier);
         final checked = await _checkAddresses(
           ref.read(serverConnectionServiceProvider),
           config,
           second,
           opposite(primaryRole(config)),
           // A server upgrade must not leave the stored fingerprint stale.
-          onIdentified: ref
-              .read(serverConfigProvider.notifier)
-              .saveServerFingerprint,
+          onIdentified: (shown) =>
+              notifier.saveServerFingerprint(config.id!, shown),
         );
         if (!mounted) return;
         setState(
@@ -625,6 +625,7 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
           .updateAlternateAddress(
             url,
             isInternal: _isHome,
+            serverId: widget.config.id,
             fingerprint: fingerprint,
           );
       if (mounted) Navigator.of(context).pop(true);
