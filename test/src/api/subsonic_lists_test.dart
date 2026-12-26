@@ -12,13 +12,13 @@ typedef _Call = Future<Object?> Function(SubsonicApiClient client);
 
 // Every list call that reads code 70 as a failure.
 final _strictLists = <String, _Call>{
+  'getMusicFolders': (c) => c.getMusicFolders(),
   'getGenres': (c) => c.getGenres(),
   'getSongsByGenre': (c) => c.getSongsByGenre('Rock'),
   'getAlbums': (c) => c.getAlbums(const AlbumsByName()),
-  'getRandomSongs genre': (c) => c.getRandomSongs(genre: 'Rock'),
-  'getRandomSongs fromYear': (c) => c.getRandomSongs(fromYear: 1999),
-  'getRandomSongs toYear': (c) => c.getRandomSongs(toYear: 1999),
-  'getRandomSongs library': (c) => c.getRandomSongs(libraryId: '1'),
+  'getAlbumList2, later page': (c) =>
+      c.getAlbumList2(type: 'newest', offset: 20),
+  'getRandomSongs': (c) => c.getRandomSongs(),
   'getArtists library': (c) => c.getArtists(libraryId: '1'),
   'getStarred2': (c) => c.getStarred2(),
   'getStarred2 library': (c) => c.getStarred2(libraryId: '1'),
@@ -109,13 +109,6 @@ void main() {
       }
     });
 
-    test('unfiltered random is not one of the strict lists', () async {
-      await expectError((c) => c.getRandomSongs(), (
-        200,
-        failed(70),
-      ), _itemNotFound);
-    });
-
     test('item calls keep a strict not-found apart from a bare 404', () async {
       for (final call in _itemCalls.values) {
         await expectError(call, (200, failed(70)), _itemNotFound);
@@ -126,16 +119,21 @@ void main() {
 
     test('a missing or broken list fails in the new calls', () async {
       final broken = <_Call, List<String>>{
-        (c) => c.getGenres(): ['', ',"genres":{"genre":["Rock"]}'],
-        (c) => c.getSongsByGenre('Rock'): ['', ',"songsByGenre":[]'],
+        (c) => c.getGenres(): [
+          '',
+          ',"genres":{"genre":["Rock"]}',
+          ',"genres":{"genre":[{"value":"Rock"},{"name":"Pop"}]}',
+        ],
+        (c) => c.getSongsByGenre('Rock'): [
+          '',
+          ',"songsByGenre":[]',
+          ',"songsByGenre":{"song":[1]}',
+        ],
         (c) => c.getAlbums(const AlbumsByName()): [
           '',
           ',"albumList2":{"album":[{}]}',
         ],
-        (c) => c.getRandomSongs(genre: 'Rock'): [
-          '',
-          ',"randomSongs":{"song":[1]}',
-        ],
+        (c) => c.getRandomSongs(): ['', ',"randomSongs":{"song":[1]}'],
         (c) => c.search('a'): ['', ',"searchResult3":{"song":[1]}'],
         (c) => c.getAllSongsPage(size: 5): ['', ',"searchResult3":[]'],
       };
@@ -151,9 +149,8 @@ void main() {
       }
     });
 
-    test('search3 and unfiltered random stay lenient', () async {
+    test('search3 stays lenient', () async {
       final (client, _) = clientFor([(200, ok(''))]);
-      expect(await client.getRandomSongs(), isEmpty);
       expect((await client.search3(query: 'a')).songs, isEmpty);
     });
   });
@@ -192,14 +189,14 @@ void main() {
           200,
           ok(
             ',"genres":{"genre":[{"value":"Rock "},{"value":"rock"},'
-            '{"value":" "},{"songCount":2},{"value":1999,"songCount":"4"}]}',
+            '{"value":" "},{"value":1999,"songCount":"4","albumCount":2.0}]}',
           ),
         ),
       ]).$1.getGenres();
       expect(genres, const [
         Genre(name: 'Rock '),
         Genre(name: 'rock'),
-        Genre(name: '1999', songCount: 4),
+        Genre(name: '1999', songCount: 4, albumCount: 2),
       ]);
       expect(
         await clientFor([(200, ok(',"genres":{}'))]).$1.getGenres(),
@@ -357,7 +354,7 @@ void main() {
       });
       request = await sent(
         ',"searchResult3":{}',
-        (c) => c.getAllSongsPage(size: 1000, offset: 2000),
+        (c) => c.getAllSongsPage(size: 1000, offset: 2000, libraryId: '1'),
       );
       expect(own(request), {
         'query': '',
@@ -367,6 +364,7 @@ void main() {
         'artistOffset': 0,
         'albumOffset': 0,
         'songOffset': 2000,
+        'musicFolderId': '1',
       });
     });
 
@@ -374,12 +372,6 @@ void main() {
       expect(own(await sent(',"randomSongs":{}', (c) => c.getRandomSongs())), {
         'size': 20,
       });
-      expect(
-        own(
-          await sent(',"randomSongs":{}', (c) => c.getRandomSongs(size: 501)),
-        ),
-        {'size': 501},
-      );
       expect(own(await sent(',"artists":{}', (c) => c.getArtists())), isEmpty);
       expect(
         own(await sent(',"starred2":{}', (c) => c.getStarred2())),
@@ -400,7 +392,7 @@ void main() {
       for (final call in <_Call>[
         (c) => c.getAlbums(const AlbumsByName(), size: 501),
         (c) => c.getSongsByGenre('Rock', size: 501),
-        (c) => c.getRandomSongs(size: 501, genre: 'Rock'),
+        (c) => c.getRandomSongs(size: 501),
       ]) {
         final (client, requests) = clientFor([(200, ok(''))]);
         await expectLater(call(client), throwsArgumentError);

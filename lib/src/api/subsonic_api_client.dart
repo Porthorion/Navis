@@ -153,30 +153,33 @@ class SubsonicApiClient {
 
   /// The libraries this account may see. A broken entry fails the whole call:
   /// a shorter list would read as a library that was hidden from the account.
-  Future<List<MusicLibrary>> getMusicFolders({CancelToken? cancelToken}) async {
-    final root = await _readRoot(
-      '/rest/getMusicFolders.view',
-      cancelToken: cancelToken,
-    );
-    return _snapshotList(_snapshotNode(root, 'musicFolders')['musicFolder'])
-        .map((folder) {
-          // A number on Navidrome, gonic and Airsonic, where 0 is a real id.
-          final rawId = folder['id'];
-          final id = rawId is int || rawId is String ? '$rawId'.trim() : '';
-          if (id.isEmpty) {
-            throw const SubsonicIncompleteResponseException(
-              'A music folder has no id.',
-            );
-          }
-          final name = '${folder['name'] ?? ''}'.trim();
-          return MusicLibrary(id: id, name: name.isEmpty ? id : name);
-        })
-        .toList(growable: false);
-  }
+  Future<List<MusicLibrary>> getMusicFolders({CancelToken? cancelToken}) =>
+      _strictList(() async {
+        final root = await _readRoot(
+          '/rest/getMusicFolders.view',
+          cancelToken: cancelToken,
+        );
+        return _snapshotList(_snapshotNode(root, 'musicFolders')['musicFolder'])
+            .map((folder) {
+              // A number on Navidrome, gonic and Airsonic, where 0 is a real
+              // id.
+              final rawId = folder['id'];
+              final id = rawId is int || rawId is String ? '$rawId'.trim() : '';
+              if (id.isEmpty) {
+                throw const SubsonicIncompleteResponseException(
+                  'A music folder has no id.',
+                );
+              }
+              final name = '${folder['name'] ?? ''}'.trim();
+              return MusicLibrary(id: id, name: name.isEmpty ? id : name);
+            })
+            .toList(growable: false);
+      });
 
   /// With [libraryId] a failure is strict; see [_strictList]. Without it a
   /// "not found" stays one: the sync engine reads that as a missing method and
-  /// takes `getIndexes` instead.
+  /// takes `getIndexes` instead. Airsonic ignores [libraryId] here and answers
+  /// with every artist.
   Future<List<Artist>> getArtists({
     CancelToken? cancelToken,
     String? libraryId,
@@ -313,19 +316,25 @@ class SubsonicApiClient {
     return AlbumInfo.fromJson(_asMap(root['albumInfo2']));
   }
 
-  /// Keeps a "not found" as one: the sync engine reads it as a missing method
-  /// and takes another way to the catalog. [getAlbums] is strict.
+  /// Keeps a "not found" on the first page as one: the sync engine reads it as
+  /// a missing method and takes another way to the catalog. Later pages are
+  /// strict, as the method has answered by then. So is all of [getAlbums].
   Future<List<Album>> getAlbumList2({
     required String type,
     int size = 20,
     int offset = 0,
     CancelToken? cancelToken,
-  }) => _readAlbumList({
-    'type': type,
-    'size': size,
-    'offset': offset,
-  }, cancelToken);
+  }) async {
+    Future<List<Album>> read() => _readAlbumList({
+      'type': type,
+      'size': size,
+      'offset': offset,
+    }, cancelToken);
+    return await (offset == 0 ? read() : _strictList(read));
+  }
 
+  /// For a library id it does not know, gonic and Airsonic answer with an empty
+  /// list, not an error; the other calls that take one do the same.
   Future<List<Album>> getAlbums(
     AlbumQuery query, {
     int size = 20,
@@ -376,22 +385,26 @@ class SubsonicApiClient {
         .toList(growable: false);
   }
 
-  /// A genre without a name is left out: nothing could open it.
+  /// A genre with a blank name is left out: nothing could open it.
   Future<List<Genre>> getGenres({CancelToken? cancelToken}) =>
       _strictList(() async {
         final root = await _readRoot(
           '/rest/getGenres.view',
           cancelToken: cancelToken,
         );
+        final genres = _snapshotList(_snapshotNode(root, 'genres')['genre']);
+        if (genres.any((genre) => genre['value'] == null)) {
+          throw const SubsonicIncompleteResponseException(
+            'A genre has no name field.',
+          );
+        }
         return [
-          for (final genre in _snapshotList(
-            _snapshotNode(root, 'genres')['genre'],
-          ))
-            if ('${genre['value'] ?? ''}'.trim().isNotEmpty)
+          for (final genre in genres)
+            if ('${genre['value']}'.trim().isNotEmpty)
               Genre(
                 name: '${genre['value']}',
-                songCount: int.tryParse('${genre['songCount']}'),
-                albumCount: int.tryParse('${genre['albumCount']}'),
+                songCount: _toInt(genre['songCount']),
+                albumCount: _toInt(genre['albumCount']),
               ),
         ];
       });
@@ -446,7 +459,6 @@ class SubsonicApiClient {
     return Indexes.fromJson(normalized);
   }
 
-  /// With a filter the answer is read strictly and [size] is at most 500.
   Future<List<Song>> getRandomSongs({
     int size = 20,
     CancelToken? cancelToken,
@@ -455,13 +467,8 @@ class SubsonicApiClient {
     int? toYear,
     String? libraryId,
   }) async {
-    final filtered =
-        genre != null ||
-        fromYear != null ||
-        toYear != null ||
-        libraryId != null;
-    if (filtered) _checkPageSize(size);
-    Future<List<Song>> read() async {
+    _checkPageSize(size);
+    return await _strictList(() async {
       final root = await _readRoot(
         '/rest/getRandomSongs.view',
         query: {
@@ -473,13 +480,10 @@ class SubsonicApiClient {
         },
         cancelToken: cancelToken,
       );
-      final songs = filtered
-          ? _snapshotList(_snapshotNode(root, 'randomSongs')['song'])
-          : _asMapList(_asMap(root['randomSongs'])['song']);
-      return songs.map(Song.fromJson).toList(growable: false);
-    }
-
-    return await (filtered ? _strictList(read) : read());
+      return _snapshotList(_snapshotNode(root, 'randomSongs')['song'])
+          .map(Song.fromJson)
+          .toList(growable: false);
+    });
   }
 
   Future<StarredContent> getStarred2({

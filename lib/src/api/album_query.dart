@@ -18,6 +18,7 @@ class NewestAlbums extends AlbumQuery {
   const new({super.libraryId});
 }
 
+/// Airsonic leaves out albums without a year.
 class AlbumsByYearDescending extends AlbumQuery {
   const new({super.libraryId});
 }

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/page_join.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 
 void main() {
   final offsets = <int>[];
@@ -21,9 +22,18 @@ void main() {
   List<String> slice(String all, int offset) =>
       all.split('').skip(offset).take(3).toList();
 
-  test('ends on a short page', () async {
+  test('ends on an empty page', () async {
     expect(await join((o) => slice('abcde', o)), 'abcde'.split(''));
-    expect(offsets, [0, 3]);
+    expect(offsets, [0, 3, 5]);
+    expect(await join((_) => const []), isEmpty);
+  });
+
+  test('a server that gives smaller pages does not cut the list', () async {
+    expect(
+      await join((o) => slice('abcdefg', o).take(2).toList()),
+      'abcdefg'.split(''),
+    );
+    expect(offsets, [0, 2, 4, 6, 7]);
   });
 
   test('asks once more after exactly one full page', () async {
@@ -32,14 +42,24 @@ void main() {
   });
 
   test('drops repeats and counts them in the offset', () async {
-    const pages = {0: 'abc', 3: 'cdd', 6: 'e'};
+    const pages = {0: 'abc', 3: 'cdd', 6: 'e', 7: ''};
     expect(await join((o) => pages[o]!.split('')), 'abcde'.split(''));
-    expect(offsets, [0, 3, 6]);
+    expect(offsets, [0, 3, 6, 7]);
   });
 
-  test('ends on a server that ignores the offset', () async {
-    expect(await join((_) => 'abc'.split('')), 'abc'.split(''));
+  test('a server that ignores the offset fails the list', () async {
+    await expectLater(
+      join((_) => 'abc'.split('')),
+      throwsA(isA<SubsonicIncompleteResponseException>()),
+    );
     expect(offsets, [0, 3]);
+  });
+
+  test('an item without an id fails the list', () async {
+    await expectLater(
+      join((o) => o == 0 ? ['a', ' '] : const []),
+      throwsA(isA<SubsonicIncompleteResponseException>()),
+    );
   });
 
   test('takes a server without a cap', () async {

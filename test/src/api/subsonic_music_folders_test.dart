@@ -78,30 +78,6 @@ void main() {
     }
   });
 
-  test('a method the server lacks throws, never an empty list', () async {
-    // gonic answers an unknown method with HTTP 200 and code 70.
-    await expectLater(
-      clientFor([
-        (
-          200,
-          '{"subsonic-response":{"status":"failed","version":"1.16.1",'
-              '"error":{"code":70,"message":"view not found"}}}',
-        ),
-      ]).$1.getMusicFolders(),
-      throwsA(
-        isA<SubsonicNotFoundException>().having(
-          (error) => error,
-          'bare 404',
-          isNot(isA<SubsonicEndpointNotFoundException>()),
-        ),
-      ),
-    );
-    await expectLater(
-      clientFor([(404, '{"status":404}')]).$1.getMusicFolders(),
-      throwsA(isA<SubsonicEndpointNotFoundException>()),
-    );
-  });
-
   test('is retried like every other read', () async {
     final (client, requests) = clientFor([
       (503, '{}'),
