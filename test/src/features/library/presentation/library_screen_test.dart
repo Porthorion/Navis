@@ -3391,7 +3391,7 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Playlists'));
+          await _goToPage(tester, 'Playlists');
           await tester.pumpAndSettle();
           final before = syncs;
 
