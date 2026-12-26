@@ -520,6 +520,10 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   A song or album rating marks its row changed when it differs from the stored
   one (0 and no rating both mean unrated), so ratings made in another client
   arrive with the next snapshot or repair; a rating alone does not start one.
+  Airsonic numbers albums, songs and folders separately and `setRating` reads the
+  number as a song or folder. An album rating whose id is a plain number is
+  therefore sent only when `getMusicDirectory` finds the album's own songs under
+  that id (`AnnotationSyncDispatcher`); otherwise it stays on the device.
   Albums reused from the local catalog instead of being listed again keep their
   local song ratings.
 - Native Drift access uses WAL plus two pooled readers. Candidate collection

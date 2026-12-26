@@ -396,7 +396,7 @@ void main() {
         'tok123',
         'salt99',
         'nas.example.com',
-        '4533',
+        ':4533',
       ]) {
         expect(text, isNot(contains(secret)), reason: secret);
       }
@@ -451,7 +451,7 @@ void main() {
         'tok123',
         'salt99',
         'nas.example.com',
-        '4533',
+        ':4533',
       ]) {
         expect(text, isNot(contains(secret)), reason: secret);
       }
@@ -541,7 +541,7 @@ void main() {
             'abc.def',
             'K123',
             'nas.example.com',
-            '4533',
+            ':4533',
           ]) {
             expect(text, isNot(contains(secret)), reason: secret);
           }

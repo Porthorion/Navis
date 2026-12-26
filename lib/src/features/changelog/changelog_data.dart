@@ -1077,6 +1077,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'On Airsonic servers, rating an album no longer rates an unrelated song or folder on the server. The rating stays on your device.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Reordering or removing songs in a server playlist no longer silently deletes songs the server cannot list at the moment: Navis asks first.',
         type: ChangelogEntryType.fix,
       ),
