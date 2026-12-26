@@ -3134,8 +3134,13 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
   });
   ref.listen<bool>(librarySyncForegroundProvider, (previous, next) {
     if (previous == false && next) {
-      unawaited(service.processQueuedDownloads());
+      unawaited(service.recheckAfterReturn());
     }
+  });
+  // On a computer an unfocused window stays foreground, so coming back to it
+  // is not seen above, and access may have been given back meanwhile.
+  ref.listen<int>(desktopWindowReturnProvider, (_, _) {
+    unawaited(service.recheckHeldFolder());
   });
   ref.listen(librarySyncControllerProvider, (previous, next) {
     if (previous?.isRunning == true && !next.isRunning) {

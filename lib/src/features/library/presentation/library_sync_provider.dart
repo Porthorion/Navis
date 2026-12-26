@@ -143,6 +143,20 @@ final librarySyncForegroundProvider =
       LibrarySyncForegroundController.new,
     );
 
+/// Counts the returns to a desktop window that only lost focus: no change of
+/// [librarySyncForegroundProvider], but the user was elsewhere.
+final desktopWindowReturnProvider =
+    NotifierProvider<DesktopWindowReturnCount, int>(
+      DesktopWindowReturnCount.new,
+    );
+
+class DesktopWindowReturnCount extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void count() => state++;
+}
+
 final requiredLibrarySyncModelVersionProvider = Provider<String?>((ref) {
   return currentLibrarySyncModelVersion;
 });
@@ -2245,6 +2259,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     } else if (state == AppLifecycleState.resumed && _unfocusedAt != null) {
       _backgroundedAt = _unfocusedAt;
       _unfocusedAt = null;
+      ref.read(desktopWindowReturnProvider.notifier).count();
       _startResumeReconciliation();
     }
   }

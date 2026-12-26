@@ -355,6 +355,7 @@ void main() {
       final service = _MockDownloadService();
       when(() => service.configureCustomDownloadFolder(enabled: false))
           .thenAnswer((_) async {});
+      when(service.refreshDownloadFolder).thenAnswer((_) async {});
       final problem = StreamController<DownloadFolderProblem?>.broadcast();
       addTearDown(problem.close);
       await tester.pumpWidget(
@@ -392,6 +393,14 @@ void main() {
       final previousPicker = FilePickerPlatform.instance;
       FilePickerPlatform.instance = _FakeFilePicker(null);
       addTearDown(() => FilePickerPlatform.instance = previousPicker);
+      // With no folder set there is nothing to try.
+      expect(find.text('Try Again'), findsNothing);
+      problem.add(DownloadFolderProblem.inaccessible);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try Again'));
+      verify(service.refreshDownloadFolder).called(1);
+      problem.add(DownloadFolderProblem.unset);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Choose folder'));
       await tester.pumpAndSettle();
       verifyNever(
@@ -1021,6 +1030,68 @@ void main() {
     expect(item.failureDetail, isNull);
     expect(item.retryCount, 0);
     expect(find.text('The download was cut short. Try again.'), findsNothing);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a parked finished download says why it waits', (tester) async {
+    DownloadQueueTableData row(
+      int id,
+      String phase,
+      DownloadFailureReason reason,
+    ) => DownloadQueueTableData(
+      id: id,
+      songId: 'song-$id',
+      status: DownloadStatus.queued,
+      progress: 0,
+      quality: '192',
+      format: 'mp3',
+      addedAt: DateTime(2026),
+      priority: 0,
+      retryCount: 0,
+      failureReason: reason,
+      finishJournal: '{"phase":"$phase"}',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            downloadFolderProblemProvider.overrideWithValue(
+              const AsyncData(null),
+            ),
+            downloadQueueProvider.overrideWithValue(
+              AsyncData([
+                row(1, 'published', DownloadFailureReason.unknown),
+                // An interrupted transfer only waits its turn.
+                row(2, 'transferring', DownloadFailureReason.network),
+              ]),
+            ),
+            permanentCachedTracksProvider.overrideWithValue(
+              const AsyncData(<CachedTracksTableData>[]),
+            ),
+            downloadRelatedSongsProvider.overrideWith(
+              (ref) => Stream.value(<String, SongsTableData>{}),
+            ),
+            songByIdProvider.overrideWith((ref, id) => Stream.value(null)),
+          ],
+        ),
+        child: MaterialApp(
+          theme: testTheme(),
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const DownloadsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The download could not be completed. Try again.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('The connection was lost. Check your network and try again.'),
+      findsNothing,
+    );
+    expect(find.byIcon(Icons.refresh), findsNothing);
   }, skip: !sqliteAvailable);
 
   for (final status in <DownloadStatus>[
@@ -1840,11 +1911,16 @@ void main() {
     }
   }
 
-  Widget mobileDownloads(List<Object> overrides) => ProviderScope(
+  Widget mobileDownloads(
+    List<Object> overrides, {
+    DownloadFolderProblem? folderProblem,
+  }) => ProviderScope(
     overrides: withTestDatabase(
       database,
       overrides: [
-        downloadFolderProblemProvider.overrideWithValue(const AsyncData(null)),
+        downloadFolderProblemProvider.overrideWithValue(
+          AsyncData(folderProblem),
+        ),
         ...overrides.cast(),
       ],
     ),
@@ -2299,6 +2375,111 @@ void main() {
     verify(() => service.setPaused(paused: false)).called(1);
   });
 
+  testWidgets('a held folder: large text wraps the banner buttons', (
+    tester,
+  ) async {
+    setAdaptiveTestViewport(tester, const Size(360, 800));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      mobileDownloads([
+        downloadServiceProvider.overrideWithValue(_MockDownloadService()),
+        downloadsPausedProvider.overrideWithValue(const AsyncData(false)),
+        downloadQueueProvider.overrideWithValue(
+          AsyncData(<DownloadQueueTableData>[
+            DownloadQueueTableData(
+              id: 7,
+              songId: 'song-1',
+              status: DownloadStatus.failed,
+              progress: 0,
+              addedAt: DateTime(2026),
+              priority: 0,
+              retryCount: 3,
+            ),
+          ]),
+        ),
+        permanentCachedTracksProvider.overrideWithValue(
+          const AsyncData(<CachedTracksTableData>[]),
+        ),
+        downloadRelatedSongsProvider.overrideWith(
+          (ref) => Stream.value(const <String, SongsTableData>{}),
+        ),
+        songByIdProvider.overrideWith((ref, songId) => Stream.value(null)),
+      ], folderProblem: DownloadFolderProblem.inaccessible),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final label in ['Use App Storage', 'Choose folder', 'Try Again']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pump();
+      expect(find.text(label).hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.text(label)).right, lessThanOrEqualTo(360));
+    }
+    // What is below the fold is announced by a scrollbar that stays.
+    expect(
+      tester
+          .widget<Scrollbar>(
+            find.ancestor(
+              of: find.byKey(const ValueKey('downloadsFolderHoldBanner')),
+              matching: find.byType(Scrollbar),
+            ),
+          )
+          .thumbVisibility,
+      isTrue,
+    );
+    // The tabs keep their place under the banner.
+    expect(
+      find.byKey(const ValueKey<String>('downloadsClear')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Retry on a failed row tries a held folder again', (
+    tester,
+  ) async {
+    final service = _MockDownloadService();
+    when(service.refreshDownloadFolder).thenAnswer((_) async {});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            downloadServiceProvider.overrideWithValue(service),
+            songByIdProvider.overrideWith((ref, songId) => Stream.value(null)),
+            playerStateProvider.overrideWithValue(
+              const PlaybackSnapshot.idle(),
+            ),
+          ],
+        ),
+        child: MaterialApp(
+          theme: testTheme(),
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: DownloadQueueItemTile(
+              item: DownloadQueueTableData(
+                id: 7,
+                songId: 'song-1',
+                status: DownloadStatus.failed,
+                progress: 0,
+                addedAt: DateTime(2026),
+                priority: 0,
+                retryCount: 3,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Retry Failed'));
+    await tester.pumpAndSettle();
+    verify(service.refreshDownloadFolder).called(1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
   for (final paused in <bool>[false, true]) {
     testWidgets('the queue action buttons share one height on a narrow phone '
         '(${paused ? 'paused' : 'running'})', (tester) async {
@@ -2373,6 +2554,14 @@ void main() {
         expect(boxes, hasLength(1));
       }
       expect(tester.takeException(), isNull);
+
+      // Retry All is the user's repair of a held folder too.
+      when(service.refreshDownloadFolder).thenAnswer((_) async {});
+      await tester.tap(find.byKey(const ValueKey<String>('downloadsRetryAll')));
+      await tester.pump();
+      verify(service.refreshDownloadFolder).called(1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     });
   }
 }

@@ -33,7 +33,7 @@ import 'package:navis/src/features/playlists/presentation/add_to_playlist_sheet.
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart'
-    show expectedDownloadBytes;
+    show DownloadService, expectedDownloadBytes;
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
 import 'package:navis/src/features/downloads/domain/download_failure_message.dart';
 import 'package:navis/src/features/downloads/presentation/download_missing_section.dart';
@@ -361,46 +361,94 @@ String downloadFolderProblemMessage(
   DownloadFolderProblem.noSpace => l10n.downloadsFolderHoldNoSpace,
 };
 
-class _DownloadFolderHoldBanner extends ConsumerWidget {
+/// Try Again and Retry: the user's repair of a held download folder. Without a
+/// hold it only checks the folder and starts the queue.
+void _repairHeldFolder(WidgetRef ref) =>
+    unawaited(ref.read(downloadServiceProvider).refreshDownloadFolder());
+
+class _DownloadFolderHoldBanner extends ConsumerStatefulWidget {
   const new({required this.problem});
   final DownloadFolderProblem problem;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DownloadFolderHoldBanner> createState() =>
+      _DownloadFolderHoldBannerState();
+}
+
+class _DownloadFolderHoldBannerState
+    extends ConsumerState<_DownloadFolderHoldBanner> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final problem = widget.problem;
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Card.filled(
-        key: const ValueKey<String>('downloadsFolderHoldBanner'),
-        margin: EdgeInsets.zero,
-        child: Column(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.folder_off_outlined),
-              title: Text(downloadFolderProblemMessage(l10n, problem)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(
-                spacing: 8,
+    // With large text on a phone the banner scrolls instead of pushing the
+    // tabs off the screen.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height / 2,
+      ),
+      // What is below the fold shows by a scrollbar that stays.
+      child: Scrollbar(
+        controller: _scroll,
+        thumbVisibility: true,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Card.filled(
+              key: const ValueKey<String>('downloadsFolderHoldBanner'),
+              margin: EdgeInsets.zero,
+              child: Column(
                 children: [
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => _pickCustomDownloadFolder(context, ref),
-                    child: Text(l10n.downloadsFolderHoldChoose),
+                  ListTile(
+                    leading: const Icon(Icons.folder_off_outlined),
+                    title: Text(downloadFolderProblemMessage(l10n, problem)),
                   ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () =>
-                              _toggleCustomDownloadFolder(context, ref, false),
-                    child: Text(l10n.downloadsFolderHoldUseAppStorage),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        // With no folder set there is nothing to try.
+                        if (problem != DownloadFolderProblem.unset)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _repairHeldFolder(ref),
+                            child: Text(l10n.downloadsFolderHoldTryAgain),
+                          ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => _pickCustomDownloadFolder(context, ref),
+                          child: Text(l10n.downloadsFolderHoldChoose),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => _toggleCustomDownloadFolder(
+                                  context,
+                                  ref,
+                                  false,
+                                ),
+                          child: Text(l10n.downloadsFolderHoldUseAppStorage),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -552,6 +600,7 @@ class _QueueTab extends ConsumerWidget {
                               .read(navisDatabaseProvider)
                               .downloadQueueDao;
                           unawaited(dao.retryAllFailed());
+                          _repairHeldFolder(ref);
                         },
                       ),
                     ],
@@ -697,11 +746,16 @@ class DownloadQueueItemTile extends ConsumerWidget {
                 value: item.progress > 0 ? item.progress : null,
               ),
             ),
-          if (isFailed)
+          // A finished file that cannot be read waits in the queue.
+          if (isFailed ||
+              (item.status == DownloadStatus.queued &&
+                  hasDetails &&
+                  DownloadService.hasFinishedJournal(item)))
             Text(
               downloadFailureMessage(l10n, item.failureReason),
-              semanticsLabel:
-                  '${l10n.downloadsStatusFailed}: ${downloadFailureMessage(l10n, item.failureReason)}',
+              semanticsLabel: isFailed
+                  ? '${l10n.downloadsStatusFailed}: ${downloadFailureMessage(l10n, item.failureReason)}'
+                  : null,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
         ],
@@ -715,6 +769,7 @@ class DownloadQueueItemTile extends ConsumerWidget {
           if (isFailed) {
             final dao = ref.read(navisDatabaseProvider).downloadQueueDao;
             unawaited(dao.retry(item.id));
+            _repairHeldFolder(ref);
           } else {
             // Stops the transfer too when this item is downloading.
             unawaited(

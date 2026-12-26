@@ -3,11 +3,15 @@ import 'dart:io';
 
 import 'package:dio/io.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/routing/desktop_layout.dart'
+    show debugDesktopRuntimeOverride;
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -359,6 +363,111 @@ void main() {
     },
     skip: !sqliteAvailable,
   );
+
+  for (final focusOnly in [false, true]) {
+    final what = focusOnly
+        ? 'focusing the window again'
+        : 'returning to the app';
+    test('$what tries a permission hold once', () async {
+      debugDesktopRuntimeOverride = true;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+      // The binding answers every request itself; this test needs a server.
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      var transfers = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        if (request.uri.queryParameters['id'] == 'one') transfers++;
+        request.response.statusCode = HttpStatus.forbidden;
+        await request.response.close();
+      });
+      final db = createTestDatabase();
+      final dir = await Directory.systemTemp.createTemp('navis-return-');
+      final previousPaths = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _Folders(dir);
+      final api = SubsonicApiClient(
+        baseUrl: 'http://127.0.0.1:${server.port}',
+        authConfig: const SubsonicAuthConfig(
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+        enableLogging: false,
+      );
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          db,
+          overrides: [
+            // The focus return is the real controller's to report.
+            if (!focusOnly)
+              librarySyncControllerProvider.overrideWith(_Sync.new),
+            networkTypeProvider.overrideWith((_) => NetworkType.wifi),
+            subsonicApiProvider.overrideWithValue(api),
+            useLrclibProvider.overrideWithValue(false),
+            customDownloadFolderEnabledProvider.overrideWithValue(false),
+            customDownloadFolderPathProvider.overrideWithValue(null),
+            playerStateProvider.overrideWithValue(
+              const PlaybackSnapshot.idle(),
+            ),
+            permanentArtworkStoreProvider.overrideWithValue(_Artwork(dir)),
+            externalDioFactoryProvider.overrideWithValue(
+              (service, {options}) => _TrackingDio(options),
+            ),
+          ],
+        ),
+      );
+      final subscription = container.listen(downloadServiceProvider, (_, _) {});
+      final service = subscription.read();
+      addTearDown(() async {
+        await service.stopAndWait();
+        container.dispose();
+        await service.dispose();
+        await db.close();
+        await server.close(force: true);
+        PathProviderPlatform.instance = previousPaths;
+        await dir.delete(recursive: true);
+      });
+      Future<void> until(bool Function() done) async {
+        for (var i = 0; i < 400 && !done(); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(done(), isTrue);
+      }
+
+      await db.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 'one', title: 'Track'),
+      ]);
+      await service.enqueueSong('one', quality: '192', format: 'mp3');
+      await until(() => service.folderProblem != null);
+      expect(transfers, 1);
+
+      if (focusOnly) {
+        // Desktop: the window stays foreground while unfocused.
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+            state,
+          );
+        }
+      } else {
+        final foreground = container.read(
+          librarySyncForegroundProvider.notifier,
+        )..setForeground(false);
+        await Future<void>.delayed(Duration.zero);
+        foreground.setForeground(true);
+      }
+      await until(() => transfers == 2);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(transfers, 2);
+      expect(service.folderProblem, isNotNull);
+    }, skip: !sqliteAvailable);
+  }
 
   test('remote catalog copies download as the library song they relink to', () async {
     final db = createTestDatabase();
