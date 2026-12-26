@@ -364,8 +364,14 @@ class DownloadService {
     bool cancelTransfers = true,
   }) {
     if (_disposed) return;
+    // Only the user ends a hold that waits for them, never another problem
+    // that Navis checks by itself.
+    if (_folderActionRequired && problem != null && recheck) return;
     _folderRecheckTimer?.cancel();
     _folderActionRequired = problem != null && !recheck;
+    // A check that is still running began before this failure: its answer must
+    // not lift the hold, or the same download starts over at once.
+    if (_folderActionRequired) _folderCheckGeneration++;
     if (_folderProblem != problem) {
       _folderProblem = problem;
       if (problem == null) _folderNoticeSent = false;
@@ -390,6 +396,7 @@ class DownloadService {
 
   Future<bool> _checkDownloadFolder({bool explicitRepair = false}) async {
     if (_folderActionRequired && !explicitRepair) return false;
+    _folderActionRequired = false;
     final generation = ++_folderCheckGeneration;
     if (!_readCustomDownloadFolderEnabled()) {
       return await _recheckSpaceHold(explicitRepair: explicitRepair);
@@ -544,6 +551,8 @@ class DownloadService {
         return false;
       }
       final free = await _readFreeBytes(await _capacityDirectory());
+      // A failure in the meantime waits for the user.
+      if (_folderActionRequired) return false;
       if ((free == null && !explicitRepair) ||
           (free != null && free < _spaceRequired)) {
         _setFolderProblem(
