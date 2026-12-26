@@ -6172,6 +6172,30 @@ void main() {
       },
     );
 
+    test('an edit waiting when the equalizer recovery is queued reaches the '
+        'rebuilt player', () async {
+      final (handler, player, _, _, _) = await started(
+        float: false,
+        ids: ['song-0', 'song-1', 'song-2'],
+      );
+      final gate = player.removeGate = Completer<void>();
+      final entered = player.removeEntered = Completer<void>();
+      final held = handler.removeAt(2);
+      await entered.future;
+      final waiting = handler.addToQueue(['song-3'], expandMatchFlows: false);
+      await pumpEventQueue();
+      failEqualizer(player);
+      await pumpEventQueue();
+      gate.complete();
+      await Future.wait([held, waiting]);
+      await until(() => !identical(active(handler), player));
+      await settle(handler);
+
+      const listed = ['song-0', 'song-1', 'song-3'];
+      expect(handler.snapshot.queueSongIds, listed);
+      expect(active(handler).sourceIds, listed);
+    });
+
     test('a handler disposed during the rebuild leaves no live deck', () async {
       final (handler, player, _, _, decks) = await started(crossfade: true);
       final write = player.replacementVolumeHold = Completer<void>();
@@ -6345,12 +6369,7 @@ void main() {
           await handler.addToQueue(['song-2']);
           await handler.debugFlushQueuePersistence();
           // Before the failure: the reload checks all its songs at once.
-          await (db.delete(
-            db.cachedTracksTable,
-          )..where((t) => t.songId.equals('song-2'))).go();
-          await File(
-            (player.queuedSources[2] as UriAudioSource).uri.toFilePath(),
-          ).delete();
+          gate.goneSongId = 'song-2';
           hold(gate);
           failFloat(player);
           await gate.entered!.future;

@@ -27,10 +27,20 @@ extension _NavisQueueEditing on NavisAudioHandler {
         ? entries.sublist(0, _queueWindow.page)
         : entries;
     final rows = await _rowsForDeferredEntries(materialize);
+    var later = false;
     final (:prepared, :offsets) = await _prepareRowsConcurrently(
       rows,
       token: token,
+      onRetryLater: (_) => later = true,
     );
+    // Songs that only cannot play now wait behind the player's.
+    if (later) {
+      prepared.forEach(_disposeUnattached);
+      _deferredTail.addAll(entries);
+      _afterQueueEdit(context: context);
+      _continueIntoDeferredTail();
+      return const <String>[];
+    }
     final skipped = <String>[
       for (var i = 0; i < materialize.length; i++)
         if (offsets[i] == null) materialize[i].id,
@@ -66,6 +76,29 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
     _afterQueueEdit(context: context);
     return skipped;
+  }
+
+  /// Queues [entries] at logical [row] when some of them cannot play now. Those
+  /// stay out of the player, so what it holds is cut around the current song.
+  /// Throws when nothing was queued.
+  Future<void> _insertAroundCurrent(
+    List<_DeferredQueueEntry> entries, {
+    required int row,
+    required OperationToken token,
+    required String context,
+  }) async {
+    final current = _logicalCurrentIndex;
+    if (current == null) throw StateError('No song is current.');
+    _cancelCrossfade();
+    final queued = await _rearrangeQueue(
+      _logicalQueueEntries()..insertAll(row, entries),
+      current: current,
+      newCurrent: row <= current ? current + entries.length : current,
+      token: token,
+    );
+    if (!queued) throw StateError('The player did not take the $context.');
+    _afterQueueEdit(context: context);
+    _continueIntoDeferredTail();
   }
 
   /// Inserts prepared songs at materialised index [at] with one native call
@@ -309,28 +342,60 @@ extension _NavisQueueEditing on NavisAudioHandler {
     _afterQueueEdit(context: context);
   }
 
+  /// The queue an edit asked for now counts its rows in: behind open edits,
+  /// the one they leave. Null when that is not known (behind a merge, a shuffle
+  /// or a Play Next): its rows are then taken as they are.
+  List<String>? get _askedRows =>
+      _openQueueEdits == 0 ? _logicalQueueIds : _queueAfterEdits;
+
+  /// Where the song on [row] of [asked] is, now that loading may have left
+  /// songs out. Null when it is one of them.
+  int? _rowOfAsked(List<String>? asked, int row) {
+    final now = _logicalQueueIds;
+    if (asked == null || row < 0 || row >= asked.length) return row;
+    final id = asked[row];
+    var copies = asked.take(row).where((other) => other == id).length;
+    for (var i = 0; i < now.length; i++) {
+      if (now[i] == id && copies-- == 0) return i;
+    }
+    // Renamed since, or left out.
+    return now.length >= asked.length ? row : null;
+  }
+
+  /// Like [_rowOfAsked], for the place before the song on [row].
+  int _gapOfAsked(List<String>? asked, int row) {
+    if (asked == null || row < 0 || row > asked.length) return row;
+    for (var i = row; i < asked.length; i++) {
+      if (_rowOfAsked(asked, i) case final at?) return at;
+    }
+    return _logicalQueueIds.length;
+  }
+
   /// Runs a queue edit in order behind other queue work. An edit that finds
-  /// a replacement still loading (its owner was superseded by a navigation
-  /// queued after this edit) waits for that once, so it applies to the
-  /// finished queue rather than the half-built one. Waiting means going to
+  /// a load still pending waits behind it, once per load: a Next pressed
+  /// meanwhile is a new one, and rebuilds the queue as it was shown. So the
+  /// edit applies to the finished queue. Waiting means going to
   /// the back of the lane, so later edits that reach the front first go
   /// back too: edits always apply in the order they were made.
+  /// [leaves] is the queue after this edit, null if not known: see
+  /// [_askedRows].
   Future<void> _enqueueQueueEdit(
     Future<void> Function(OperationToken token) edit, {
-    bool prepareSources = true,
+    required List<String>? leaves,
   }) {
+    // Whoever edits an ended queue is there to hear it go on.
+    if (_queueFinished) _queueFinishedAt = DateTime.now();
     final done = Completer<void>();
+    _openQueueEdits++;
+    _queueAfterEdits = leaves;
     final sequence = ++_queueEditSequence;
-    var waitedForLoad = false;
+    int? waitedFor;
     Future<void> attempt() async {
       var requeue = false;
       OperationToken? ran;
       try {
         await _queueLane.enqueue((token) async {
           await _ready;
-          if (prepareSources) {
-            await _prepareRestoredQueueForEdit(token);
-          }
           // A replacement cancelled this edit while it waited above; attempt()
           // already settled it, so requeueing would leak its sequence.
           if (token.isCancelled) return;
@@ -338,11 +403,11 @@ extension _NavisQueueEditing on NavisAudioHandler {
             (earlier) => earlier < sequence,
           );
           if (behindWaitingEdit ||
-              (!waitedForLoad &&
+              (waitedFor != _activeLoadGeneration &&
                   (_pendingLogicalQueueSongIds != null ||
                       // Listed, but its first song has not reached the player.
                       (_isLoading && !_sequenceMatchesQueue(_player))))) {
-            if (!behindWaitingEdit) waitedForLoad = true;
+            if (!behindWaitingEdit) waitedFor = _activeLoadGeneration;
             _requeuedQueueEdits.add(sequence);
             requeue = true;
             return;
@@ -376,7 +441,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
 
     unawaited(attempt());
-    return done.future;
+    return done.future.whenComplete(() => _openQueueEdits--);
   }
 
   /// Moves the materialised songs from [from] onward back to the front of
@@ -615,11 +680,6 @@ extension _NavisQueueEditing on NavisAudioHandler {
         return;
       }
 
-      if (total == 1) {
-        await _clearQueueInternal(persist: true);
-        return;
-      }
-
       if (index >= _queueItems.length) {
         _deferredTail.removeAt(index - _queueItems.length);
         if (_deferredTail.isEmpty) await _syncNativeLoopMode();
@@ -637,6 +697,68 @@ extension _NavisQueueEditing on NavisAudioHandler {
         } on PlaybackSourceTemporarilyUnavailableException {
           // Nothing playable follows yet; the removal still applies.
         }
+      }
+      if (_listedQueueIds.length == 1) {
+        await _clearQueueInternal(persist: true);
+        return;
+      }
+      // The playing song goes and the player holds none after it: it was the
+      // last one, or what follows cannot play now. Left to itself Android would
+      // go to the first row, iOS would play the row before. The queue is unheld
+      // at the next song, or the last one, and goes on past those that cannot
+      // play as at the end of a song.
+      if (index == _queueItems.length - 1 &&
+          (index == 0 ||
+              _logicalCurrentIndex == _deferredHead.length + index)) {
+        final wraps = _shownRepeat == LoopMode.all;
+        final hasNext = _deferredTail.isNotEmpty || wraps;
+        final wasPlaying = _requestedPlaying;
+        final intent = _transportGeneration;
+        _cancelCrossfade();
+        _seekLane.cancelCurrent();
+        _cancelPendingSeek();
+        // Out of the player too: a Play that comes before the next song has
+        // loaded must not start the removed one.
+        try {
+          for (final (operation, action) in [
+            ('stop', _player.stop),
+            ('reset', () => _player.setAudioSources(const <AudioSource>[])),
+          ]) {
+            await _runTimedPlayerOperation(
+              generation: _activeLoadGeneration,
+              operation: 'remove playing song $operation',
+              action: action,
+              songId: _queueItems[index].id,
+              timeout: _playerResetTimeout,
+              cancelAfterSuccess: false,
+            );
+          }
+        } on PlaybackLoadTimeoutException {
+          // The player was replaced by an empty one, which is as good.
+        }
+        _unlandedRow = _deferredHead.length + index;
+        await _editUnheld('remove at', (queued, row) {
+          queued.removeAt(row);
+          return row < queued.length
+              ? row
+              : wraps
+              ? 0
+              : queued.length - 1;
+        });
+        final next = _unlandedRow;
+        if (next == null) return;
+        // A Play pressed since found the player on its way out.
+        final pressed =
+            !_isCurrentTransportIntent(intent) &&
+            _latestExplicitTransportPlaying == true;
+        if (!hasNext && !pressed) {
+          // That was the end of the queue.
+          _latestExplicitTransportPlaying = false;
+          if (_player.playing) await _player.pause();
+        } else if (_latestExplicitTransportPlaying ?? wasPlaying) {
+          unawaited(_selectIndex(next, passOver: 1, natural: true));
+        }
+        return;
       }
 
       // Remove the audio source and queue item incrementally — this does NOT
@@ -670,7 +792,10 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
   }
 
-  /// [reorderQueue] with both indices past the deferred head.
+  /// [reorderQueue] with both indices past the deferred head. Throws
+  /// [PlaybackSourceTemporarilyUnavailableException], with nothing moved, when
+  /// a song that cannot play now would have to enter the player, or when songs
+  /// that are gone left the queue and the indices with them.
   Future<void> _reorderLocked(int oldIndex, int newIndex) async {
     {
       final total = _queueItems.length + _deferredTail.length;
@@ -707,7 +832,13 @@ extension _NavisQueueEditing on NavisAudioHandler {
           final rows = await _rowsForDeferredEntries(<_DeferredQueueEntry>[
             entry,
           ]);
-          final (:prepared, offsets: _) = await _prepareRowsConcurrently(rows);
+          final (:prepared, offsets: _) = await _prepareRowsConcurrently(
+            rows,
+            onRetryLater: (_) =>
+                throw const PlaybackSourceTemporarilyUnavailableException(
+                  'The moved song is not playable right now.',
+                ),
+          );
           _anchorPlayingRow(
             (row) => prepared.isEmpty || adjustedIndex > row ? null : row + 1,
           );
@@ -729,15 +860,21 @@ extension _NavisQueueEditing on NavisAudioHandler {
         }
       } else {
         if (adjustedIndex >= materialized &&
-            oldIndex == (_player.currentIndex ?? -1)) {
+            (materialized == 1 || oldIndex == (_player.currentIndex ?? -1))) {
           // Keep the playing song in the player: release through the target
           // so the move stays inside the window.
           try {
             await _releaseTail(count: adjustedIndex - materialized + 1);
           } on PlaybackSourceTemporarilyUnavailableException {
-            // The target stays deferred; the move below handles that.
+            // As below.
           }
           materialized = _queueItems.length;
+          if (adjustedIndex >= materialized) {
+            // The caller moves the others around the playing song instead.
+            throw const PlaybackSourceTemporarilyUnavailableException(
+              'The target is behind songs that are not playable right now.',
+            );
+          }
         }
         if (adjustedIndex < materialized) {
           _anchorPlayingRow(
@@ -822,7 +959,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     if (_offsetRepairInFlight) return;
     _offsetRepairInFlight = true;
     unawaited(
-      _enqueueQueueEdit(_repairOffsetEntriesLocked)
+      _enqueueQueueEdit(leaves: _askedRows, _repairOffsetEntriesLocked)
           .catchError((Object error) {
             // A superseding replacement rebuilds the queue anyway.
             AppLogger.debug('Offset entry repair skipped: $error');

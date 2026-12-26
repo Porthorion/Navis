@@ -8796,8 +8796,8 @@ being read. Android Auto's Resume Queue is a newer command too: it drops a
 replacement that is not listed yet and resumes the listed queue, and once a
 replacement is listed it is the one resumed; only with nothing listed (or a
 station on) is the saved queue read. Clear empties both; a
-station start gives the incoming one up and writes a pending save of the listed
-one first. A replacement whose songs are all unknown, or whose song rows cannot be
+station start gives the incoming one up and writes a pending or failed save of
+the listed one first. A replacement whose songs are all unknown, or whose song rows cannot be
 read, is given up and the old queue stays; an empty one still clears. A start-up
 or prepare restore that a newer queue command overtakes lists nothing. A restored
 queue keeps its saved place while its source loads: until the load is applied,
@@ -8805,24 +8805,35 @@ every save writes that place, and a load ended early (Stop, failure) leaves the
 queue unloaded at it, so Play resumes there; only a skip to another row starts
 that row at 0:00. The saved repeat mode applies before the load, so a press
 during it stays. A restore
-whose load fails or times out lists the saved queue unloaded again and keeps it
-on disk, so the next Play tries again and no other queue takes its place (a
-queue with no playable source still falls back to another). A save always
+whose load fails or times out lists the queue unloaded again and keeps it
+on disk, so the next Play tries again and no other queue takes its place (only a
+queue with no playable source falls back to another, never one whose load a
+newer command such as Keep Current ended). Songs that left the
+library, and songs the server no longer has that no download can play
+(`_goneSongIds`), leave the queue when it loads. Every restore runs in the queue lane, so an edit made while
+it loads applies to the whole queue, and a Pause or Stop made while Resume Queue
+loads wins. A save always
 describes the listed queue, never an incoming one. It writes the songs, not just
 the place, while a song save is pending, after a failed one, or when the listed
-ids differ from the last ones written; anything that clears the saved queue
+ids differ from the last ones written; a song the library no longer has is left
+out, so it cannot fail the save of the others; anything that clears the saved queue
 forgets those ids. Nothing schedules a save once closing began, and only the
 closing save then brings the saved songs up to date. Play also loads any listed
 queue over an empty player once the queue lane is idle, waiting for a stopped
 load that is still unwinding; a queue whose start song never loaded is loaded
 even while the lane is busy again (the load queues behind the edits). A restored queue that
 has not been played stays at its saved row and position until a newer queue
-lists its songs over it, and Next and Previous go from its row. While a queue's start song has not landed, a failed far jump puts
+lists its songs over it, and Next and Previous go from its row. Editing it
+changes only the list and the saved queue; nothing loads for an edit. Play,
+prepare and Android Auto's Resume Queue then load the listed queue, never the
+saved one: the save of an edit may still be waiting, running or have failed. An
+output switch loads it too, at its saved place, and the player holds it from
+then on. While a queue's start song has not landed, a failed far jump puts
 it back on that queue's own row and saved place, and a tap or Next rebuilds the
 player around the target even if a stopped load left the songs in it. A far
 jump that fails under a newer queue which then fails too leaves the old queue
 listed on its row, and Play loads it anew from the start of that song, passing
-over offline songs, which leave the queue. A seek
+over offline songs, which stay queued. A seek
 whose restored load fails leaves playback paused unless a newer Play or Pause
 came after it. A load that ends saves the row the player is on, and songs a
 stopped fill already added are published. Keep Current, a shuffle change and the
@@ -8833,8 +8844,11 @@ the step that lists them in the player. A removal that landed still counts after
 a newer command: once a cut has begun, a tap on a removed row does nothing. A
 player that then does not hold the listed rows is loaded with them again. Keep
 Current that cancels a load which had not landed its start song loads the kept
-song when playback was asked for; a restored queue whose Play it cancels stays
-paused at its saved place.
+song when playback was asked for, a restored queue at its saved place. Where the
+load of a restored queue that it cancels reached the player anyway, that load is
+cut in the player instead; without a Play, one that did not stays unloaded at
+its saved place. A tap or Next made while that load unwinds waits for Keep
+Current and never drops it.
 `hasPendingLogicalQueue` is true while the order is pending or a multi-song
 replacement loads; queue UIs should display the IDs but avoid remove, reorder,
 or play-index actions until the transport queue catches up.
@@ -9205,12 +9219,18 @@ The queue lane (`NavisSupersedingLane`) has five kinds of work. Replacements
 supersede everything; navigation cancels replacements, fills and idle work
 but lets queued edits finish first; edits (add, play next, remove, reorder,
 merges, alias updates) run in FIFO order and are never silently dropped;
-fills (the second phase of a restore or seek recovery) wait in order and
-cancel nothing, so a skip or edit made between the two phases survives; idle
-work (tail releases) runs only on an empty lane. An edit that finds a load
-still in progress goes to the back of the lane once; later edits that reach
-the front first follow it, so edits apply in the order they were made. An
-edit a replacement discards completes with `OperationCancelledException`
+fills (the second phase of a restore or seek recovery) run right after the
+active work, ahead of waiting commands, and cancel nothing, so an edit made
+while the first song loads applies to the whole queue (a replacement or
+navigation still cancels a waiting fill); idle work (tail releases) runs only
+on an empty lane. An edit that finds a load
+still in progress goes to the back of the lane, once for each load: a second
+Next pressed meanwhile is a new one, and rebuilds the queue as it was shown.
+Later edits that reach
+the front first follow it, so edits apply in the order they were made. A
+removal, move or insert keeps to its song or place when the load leaves out
+songs that cannot play, also behind other open edits unless one of them is a
+merge, a shuffle or a Play Next (`_askedRows`). An edit a replacement discards completes with `OperationCancelledException`
 rather than success; callers treat that as superseded, not as an error.
 Edits apply one batched native
 call where possible, fall back to per-song inserts only when a batch fails,
@@ -9245,22 +9265,50 @@ write. `GET /v1/playback/status` reports `queueFill` stage timings,
 cost roughly linear time per inserted child; the released window keeps that
 cost to the materialised part of a queue.
 
-A saved queue larger than 64 songs is restored the same way at startup: the
+A saved queue of any length is loaded the same way: the
 current song is prepared at its saved position first, and the rest is filled
-in the queue lane, so handler readiness and media-session Play do not wait for
-every source. A startup, deferred-retry or post-radio restore timeout keeps the
+in the queue lane, so media-session Play does not wait for every source. When
+the current song has no playable source, the next one that has (wrapping at the
+end) starts from its beginning. A song that only cannot play for now (offline,
+no session) is never dropped by loading a queue again (restore, far jump, seek
+recovery, output switch, player timeout): the load stops there on that side, and the song waits in the deferred
+head or tail with every song beyond it, as in a release. The end of a song, Next
+and Previous pass over such songs to the next one that can play and rebuild the
+player around it (from the top with Repeat All); a tap on one fails and the
+playing song goes on. Removing the playing song in front of them goes on the
+same way, or stays paused on the next row. Removing the playing last song stops
+on the one before it, or goes on at the top with Repeat All; left to itself
+every platform's player does something else. The player is emptied for both, so
+a Play pressed meanwhile never starts the removed song. With none left the queue ends there quietly, and goes on
+once a release finds them playable, for as long as a station waits for the
+network (`radioRecovery`, 10 minutes, counted again from an edit) and not after
+another app took the sound for good; from then on only Play, or a song added
+where the queue goes on, starts it. Play on an ended queue goes on
+after the last song or, with nothing there that can play, starts again from
+the first song that can. With no such song at all it ends paused. Moving or adding one next to the playing
+song, or a song past one, cuts the player around the playing song instead of
+loading it; one added at the end waits in the tail. A move that finds a song on
+its way gone counts its rows again and still happens; an edit the player does
+not take in time fails and changes nothing. Whether there is a queue
+is asked of the whole list (`_hasQueue`): the player may hold none of it. A
+new queue still leaves such songs out, so it plays gapless, and a song that is
+gone for good leaves any queue, shown at once. Only when no song can play does the queue stay listed at its
+saved place and Play fall back to recent songs. A tap, Next or Previous made
+while Play, a seek or Android Auto still prepares the queue wins: that
+preparation stands back for it. Preparing Resume Queue leaves a queue the
+player already holds alone, playing or paused, and pauses one that has ended.
+The last Play or Pause pressed
+while it loads decides whether it plays: the restore itself never pauses it
+afterwards. A startup, deferred-retry or post-radio restore timeout keeps the
 saved queue instead of deleting it. Radio Stop returns after stopping the stream; its
 background restore and the restore after a terminal radio failure share this
 preservation policy. Stopping radio, or a terminal radio failure, restores the
-previous queue paused, including when the initial station source load fails and
-for queues larger than 64 songs, exactly like startup restore: it never resumes playback
-on its own.
+previous queue paused, including when the initial station source load fails,
+exactly like startup restore: it never resumes playback on its own, only for a
+Play pressed since.
 This is intended (owner decision 2026-10-09), not a gap to close. Before releasing the lane it cancels the restore token,
 retires its load generation, and replaces the native player, so a late native
-load or its inner deadline cannot change a newer selection. Eager restores
-(up to 64 songs) carry the same cancellation ownership through source
-preparation and native apply; late completions and failures cannot pause
-playback, publish metadata, or clear saved state.
+load or its inner deadline cannot change a newer selection.
 Permanent-download pruning and orphan rolling-file cleanup still run before
 readiness because they guard partial-file ownership.
 

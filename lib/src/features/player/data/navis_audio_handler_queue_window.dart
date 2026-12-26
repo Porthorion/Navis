@@ -29,6 +29,12 @@ extension _NavisQueueWindow on NavisAudioHandler {
     return ids;
   }
 
+  /// Whether any queue is listed. Songs the player does not hold count too.
+  bool get _hasQueue =>
+      _queueItems.isNotEmpty ||
+      _deferredHead.isNotEmpty ||
+      _deferredTail.isNotEmpty;
+
   /// Drops every deferred song on both sides, for a queue that is being
   /// replaced or cleared, and restores the user's repeat mode and release
   /// backoff.
@@ -225,7 +231,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
   }
 
   bool _shouldReleaseTail() {
-    if (_queueUnheld) return false;
+    if (_queueUnheld || _queueEndedLongAgo) return false;
     if (_deferredTail.isEmpty ||
         _prematureTranscodeDeparture != null ||
         _radioStation != null ||
@@ -239,8 +245,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
         _player.audioSources.isEmpty) {
       return false;
     }
-    final retryAt = _tailReleaseRetryAt;
-    if (retryAt != null && DateTime.now().isBefore(retryAt)) return false;
+    if (_tailReleaseBackedOff) return false;
     final current = _player.currentIndex ?? 0;
     return _queueItems.length - 1 - current < _queueWindow.lowWater;
   }
@@ -315,7 +320,12 @@ extension _NavisQueueWindow on NavisAudioHandler {
         _pendingLogicalQueueSongIds != null ||
         _isLoading ||
         _player.processingState != ProcessingState.completed ||
+        // Nothing further could play a moment ago; a release tries again.
+        _queueFinished && _tailReleaseBackedOff ||
+        _queueEndedLongAgo ||
         _latestExplicitTransportPlaying == false ||
+        // Another app took the sound; without an end, for good.
+        _interruptedTransportGeneration == _transportGeneration ||
         _inEndedSeekEcho) {
       return;
     }
@@ -346,9 +356,29 @@ extension _NavisQueueWindow on NavisAudioHandler {
               ? _skipPastFailedRemoteSong(current, autoPlay: true)
               : wrap && _shuffleEnabled && _logicalQueueIds.length > 1
               ? _startNextShufflePass()
-              : _selectIndex(wrap ? 0 : next))
+              : _selectIndex(wrap ? 0 : next, passOver: 1, natural: true))
           .whenComplete(() => _continuingIntoDeferredTail = false),
     );
+  }
+
+  /// An ended queue waits for its offline songs as long as a station waits for
+  /// the network, not until it starts by itself hours later.
+  bool get _queueEndedLongAgo =>
+      _queueFinishedAt != null &&
+      DateTime.now().difference(_queueFinishedAt!) > _timeouts.radioRecovery;
+
+  bool get _tailReleaseBackedOff =>
+      _tailReleaseRetryAt?.isAfter(DateTime.now()) ?? false;
+
+  /// Tries a release again later, and later still after each failure.
+  Duration _backOffTailRelease() {
+    _tailReleaseFailures++;
+    final delay = Duration(
+      seconds: math.min(60, 1 << math.min(6, _tailReleaseFailures)),
+    );
+    _tailReleaseRetryAt = DateTime.now().add(delay);
+    Timer(delay, _maybeReleaseTail);
+    return delay;
   }
 
   /// Offers a background release when playback nears the end of the
@@ -364,15 +394,12 @@ extension _NavisQueueWindow on NavisAudioHandler {
       if (!_shouldReleaseTail()) return;
       try {
         await _releaseTail(count: _queueWindow.page, token: token);
+        // The queue may have ended before these songs.
+        _continueIntoDeferredTail();
       } on OperationCancelledException {
         rethrow;
       } on Object catch (error, stackTrace) {
-        _tailReleaseFailures++;
-        final delay = Duration(
-          seconds: math.min(60, 1 << math.min(6, _tailReleaseFailures)),
-        );
-        _tailReleaseRetryAt = DateTime.now().add(delay);
-        Timer(delay, _maybeReleaseTail);
+        final delay = _backOffTailRelease();
         AppLogger.warning(
           'Deferred queue release failed; retrying in ${delay.inSeconds}s. '
           '$error\n$stackTrace',
@@ -527,6 +554,36 @@ extension _NavisQueueWindow on NavisAudioHandler {
       for (final entry in entries)
         entry.song ?? byId[_canonicalSongId(entry.id)],
     ];
+  }
+
+  /// The first of [rows] whose song in [songs] can play now, null when none
+  /// can. [check] throws once the search is no longer wanted.
+  Future<int?> _firstPlayable(
+    List<SongsTableData?> songs,
+    Iterable<int> rows,
+    void Function() check,
+  ) async {
+    Future<bool> playable(SongsTableData? song) async {
+      if (song == null) return false;
+      try {
+        await _sourceResolver.resolveForSong(song);
+        return true;
+      } on Object {
+        return false;
+      }
+    }
+
+    // The first one nearly always can.
+    var size = 1;
+    for (var left = rows; left.isNotEmpty; left = left.skip(size), size = 64) {
+      final batch = left.take(size).toList();
+      final found = (await Future.wait([
+        for (final row in batch) playable(songs[row]),
+      ])).indexOf(true);
+      check();
+      if (found >= 0) return batch[found];
+    }
+    return null;
   }
 
   /// Finds [songId] in the logical queue, preferring [expected] and then the

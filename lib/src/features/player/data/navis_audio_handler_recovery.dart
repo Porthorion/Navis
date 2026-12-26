@@ -1814,7 +1814,7 @@ extension _NavisRecovery on NavisAudioHandler {
         _pendingSeek != null ||
         _seekFailureBlocksRecovery ||
         _remotePlaybackRecoveryInProgress ||
-        _queueItems.isEmpty) {
+        !_hasQueue) {
       _cancelRemotePlaybackStallWatchdog();
       return;
     }
@@ -2521,6 +2521,7 @@ extension _NavisRecovery on NavisAudioHandler {
         logicalIds: _logicalQueueIds,
         shouldPlay: autoPlay,
         context: 'skip failed remote song',
+        passOver: 1,
       );
       return;
     }

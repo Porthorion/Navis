@@ -265,6 +265,22 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Play no longer replaces your last queue with other songs when some of its songs cannot be played, for example while you are offline. It skips those songs and plays the rest.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Songs you add to the queue while they cannot be played, for example while you are offline, stay in it and play once they can.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Pressing Play again while the last queue is still loading no longer leaves it paused.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Changes to the queue are saved again after a song in it was removed from your library. Before, the old queue came back when you next opened Navis.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Android Auto no longer keeps showing an old error message after music plays again, and a search that finds nothing no longer shows the current song as stopped.',
         type: ChangelogEntryType.fix,
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},

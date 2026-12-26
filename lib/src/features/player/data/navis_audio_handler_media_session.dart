@@ -158,9 +158,10 @@ extension _NavisMediaSession on NavisAudioHandler {
           return;
         }
         _audioInterrupted = event.type == AudioInterruptionType.pause;
-        _interruptedTransportGeneration = _player.playing
-            ? _transportGeneration
-            : null;
+        // A second loss finds the player already paused: the first one counts.
+        if (_player.playing) {
+          _interruptedTransportGeneration = _transportGeneration;
+        }
         _cancelCrossfade();
         unawaited(_player.pause());
         return;
@@ -474,7 +475,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           );
         }
         _setCurrentMediaItem(item);
-      } else if (_queueItems.isEmpty ||
+      } else if (!_hasQueue ||
           _player.processingState == ProcessingState.idle) {
         // Clear only when playback has no active queue/source. Keep the last
         // known item during transient index gaps so UI metadata stays stable.

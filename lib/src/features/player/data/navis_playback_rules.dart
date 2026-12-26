@@ -590,14 +590,8 @@ NavisResolvedQueueMetadata navisResolveQueueMetadata({
 @visibleForTesting
 bool navisShouldPreloadQueue({
   required bool autoPlay,
-  required bool preloadWhenPaused,
   required bool gaplessEnabled,
-  bool forcePreloadWhenPaused = false,
-}) {
-  return autoPlay ||
-      forcePreloadWhenPaused ||
-      (preloadWhenPaused && gaplessEnabled);
-}
+}) => autoPlay || gaplessEnabled;
 
 @visibleForTesting
 bool navisPlaybackSnapshotsStructurallyEqual(

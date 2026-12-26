@@ -155,7 +155,7 @@ void main() {
   });
 
   test(
-    'a fill keeps commands made before it and yields to navigation',
+    'a fill runs before waiting commands and yields to navigation',
     () async {
       final lane = NavisSupersedingLane();
       final order = <String>[];
@@ -172,7 +172,7 @@ void main() {
       final laterEdit = lane.enqueue((_) async => order.add('later edit'));
       release.complete();
       await Future.wait([first, navigation, edit, fill, laterEdit]);
-      expect(order, ['navigate', 'edit', 'fill', 'later edit']);
+      expect(order, ['fill', 'navigate', 'edit', 'later edit']);
 
       // A navigation made while a fill waits cancels it.
       order.clear();
@@ -185,6 +185,19 @@ void main() {
       expect(order, ['navigate']);
     },
   );
+
+  test('two fills keep their order', () async {
+    final lane = NavisSupersedingLane();
+    final order = <String>[];
+    final release = Completer<void>();
+    final first = lane.run((_) => release.future);
+    final edit = lane.enqueue((_) async => order.add('edit'));
+    final fill = lane.fill((_) async => order.add('fill'));
+    final second = lane.fill((_) async => order.add('second fill'));
+    release.complete();
+    await Future.wait([first, edit, fill, second]);
+    expect(order, ['fill', 'second fill', 'edit']);
+  });
 
   test('the lane reports when it drains', () async {
     final lane = NavisSupersedingLane();
