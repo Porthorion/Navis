@@ -151,13 +151,15 @@ counts only when the package is the root one, so an app does not ship them.
 | Platform | State |
 |---|---|
 | Linux x64 | built and tested, the guard in the Dart VM and in a C++ program with its own libstdc++; 2.46 MB stripped |
-| Android arm64, armv7, x86_64 | built by the hook (NDK 28.2, API 24, 16 KB pages, static libc++; 1.76 / 1.27 / 1.69 MB stripped); by the symbol table only the shim is exported and no `std::` symbol or `operator new` is left to bind; **never loaded or run on a phone or emulator** |
-| Windows, macOS, iOS | **not built, not run**. The descriptor reader is refused on Windows |
+| Android arm64, armv7, x86_64 | built by the hook (NDK 28.2, API 24, 16 KB pages, static libc++; 1.76 / 1.27 / 1.69 MB stripped); by the symbol table only the shim is exported and no `std::` symbol or `operator new` is left to bind. arm64 (translated) and x86_64 read files in an app on an Android 15 emulator; no real phone yet |
+| Windows x64 | built with MSVC, the tests pass in CI. The descriptor reader is refused |
+| macOS arm64 | built, the tests pass in CI |
+| iOS arm64 | built into an app as its own framework (0.96 MB), only the shim exported; **not run on an iPhone** |
 
 Before the reader ships on a platform not yet tested, the test "the guard is
 active" and a sweep of failed allocations must pass there. Apple's libc++ cannot
-be linked statically, so the guard may miss what strings allocate there; iOS
-needs the reader as its own dynamic framework.
+be linked statically, so `src/guard.cpp` compiles the string templates into the
+library: strings that grew inside libc++ would escape the guard.
 
 Speed of a whole library, phones, SAF descriptors and network drives are not
 measured. Before shipping, the app needs the TagLib and utfcpp notices.

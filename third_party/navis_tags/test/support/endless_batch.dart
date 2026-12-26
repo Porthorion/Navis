@@ -10,6 +10,6 @@ Future<void> main(List<String> args) async {
   final many = [for (var i = 0; i < 100000; i++) ...paths];
   var seen = 0;
   await for (final _ in readTagsBatch(many, journalPath: journal)) {
-    if (++seen == 1) stdout.writeln('reading $pid');
+    if (++seen == 1) stdout.writeln('reading');
   }
 }

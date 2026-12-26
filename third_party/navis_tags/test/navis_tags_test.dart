@@ -166,20 +166,21 @@ List<int> changed(List<int> bytes, int at) => [
     i >= at && i < at + 1000 ? bytes[i] ^ 0x55 : bytes[i],
 ];
 
-/// The reader of test/support/read_one.dart, compiled: under `dart run` the VM
-/// alone holds more than a hostile file may cost.
-String compileReader() {
-  final out = '${temp.path}/read_one';
+/// test/support/[name].dart, compiled: under `dart run` the VM alone holds more
+/// than a hostile file may cost, and Windows cannot replace the library this
+/// process has loaded.
+String compile(String name) {
+  final out = '${temp.path}/$name';
   final built = Process.runSync(Platform.resolvedExecutable, [
     'build',
     'cli',
     '-t',
-    'test/support/read_one.dart',
+    'test/support/$name.dart',
     '-o',
     out,
   ]);
   if (built.exitCode != 0) fail('${built.stdout}${built.stderr}');
-  return '$out/bundle/bin/read_one';
+  return '$out/bundle/bin/$name${Platform.isWindows ? '.exe' : ''}';
 }
 
 /// Reads [path] in a child process: what came out, the CPU time it took and the
@@ -808,8 +809,7 @@ void main() {
     late final String reader;
     late final int emptyKb; // what the reader holds for an ordinary file
     setUpAll(() async {
-      if (Platform.isWindows) return;
-      reader = compileReader();
+      reader = compile('read_one');
       emptyKb = (await costOfReading(reader, '$fixtures/full.mp3')).peakKb;
     });
 
@@ -847,12 +847,10 @@ void main() {
           error == 'either' ? anyOf(isNull, 'tooLarge') : error,
         );
         expect(cost.ms, lessThan(15000));
-        if (Platform.isLinux) {
-          expect(cost.peakKb, lessThan(emptyKb + 200 * 1024));
-          expect(cost.peakKb, lessThan(300 * 1024));
-        }
+        expect(cost.peakKb, lessThan(emptyKb + 200 * 1024));
+        expect(cost.peakKb, lessThan(300 * 1024));
         File(path).deleteSync();
-      }, testOn: '!windows');
+      });
     }
 
     test('a 40 MB cover is returned, and the fingerprint with it', () {
@@ -1076,20 +1074,16 @@ void main() {
       // Over a second to read, so that the kill lands inside that read.
       final slow = '${temp.path}/killed.mka';
       hostile['seek.mka']!(slow);
+      final killer = compile('endless_batch');
       // The file is in the second of the child's two batches.
       Future<void> die(int deaths) async {
-        final child = await Process.start(Platform.resolvedExecutable, [
-          'run',
-          'test/support/endless_batch.dart',
+        final child = await Process.start(killer, [
           journal,
           '$fixtures/full.mp3',
           '$fixtures/full.mp3',
           slow,
         ]);
-        final line = await child.stdout
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
-            .firstWhere((line) => line.contains('reading '));
+        await child.stdout.first;
         // The first result can arrive before the worker is on to the next file.
         String journaled() {
           try {
@@ -1102,11 +1096,7 @@ void main() {
         while (journaled() != '$slow\u0000$deaths') {
           await Future<void>.delayed(const Duration(milliseconds: 1));
         }
-        // `dart run` may be a wrapper: kill the VM that is reading.
-        Process.killPid(
-          int.parse(line.split('reading ').last),
-          ProcessSignal.sigkill,
-        );
+        child.kill(ProcessSignal.sigkill);
         await child.exitCode;
       }
 
