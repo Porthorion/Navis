@@ -757,6 +757,8 @@ claim a row at the same time; a `false` dispatch releases the claim. Delivery
 is at-least-once: a row can still be sent twice if the process dies after the
 server accepted it and before `markDelivered`, or if `markDelivered` hits a busy
 timeout (scrobble requests are not retried). iOS has no equivalent yet (#927).
+Server plays whose owner is not connected are left out before the batch of 50
+is taken (see the annotation dispatcher below for the ownership rule).
 
 #### Retired Listen Together Feature
 
@@ -12090,7 +12092,10 @@ serializes delivery, observes queue changes, and schedules persisted backoff
 without requiring a connectivity transition. Authentication failures remain
 queued and are released on session change; other errors remain retryable rather
 than silently dropping intent. Each acknowledgement checks client/account
-identity. Diagnostics builds disable transmission of copied annotations. ID3
+identity. A like, rating or server play goes only to the server that owns its
+item (`sourceForProvider`). A row with no connected owner waits unchanged and
+lets later rows through. A sign-in, connection or dead-ping failure stops only
+that server for the pass. Diagnostics builds disable transmission of copied annotations. ID3
 album and artist favorite writes use `albumId` and `artistId`; songs use `id`.
 
 #### Sync execution ceilings and track-verification age

@@ -25,6 +25,7 @@ import 'package:navis/src/api/lastfm_api_client.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
@@ -909,6 +910,13 @@ final activeStreamingQualityProvider = Provider<StreamingQuality>((ref) {
   );
 });
 
+/// Who owns an id that names a song, album, artist, playlist or cover. A new
+/// client gives a new function. Calls without an id use [subsonicApiProvider].
+final sourceForProvider = Provider<SourceFor>((ref) {
+  final api = ref.watch(subsonicApiProvider);
+  return (id) => sourceOf(id, api: api);
+});
+
 final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
   // The transport config and the active address are the only inputs that
   // rebuild the client, so sync metadata updates cannot tear down the
@@ -1338,7 +1346,7 @@ final scrobbleServiceProvider = Provider<ScrobbleService>((ref) {
   final database = ref.watch(navisDatabaseProvider);
   final service = DriftScrobbleService(
     dao: database.scrobbleDao,
-    readApiClient: () => ref.read(subsonicApiProvider),
+    sourceFor: (id) => ref.read(sourceForProvider)(id),
     readScrobbleEnabled: () =>
         !_syncDiagnosticsEnabled &&
         (ref.read(appSettingsProvider).asData?.value.scrobbleEnabled ?? true),
@@ -1401,7 +1409,7 @@ final annotationSyncDispatcherProvider = Provider<AnnotationSyncDispatcher>((
   final database = ref.watch(navisDatabaseProvider);
   final dispatcher = AnnotationSyncDispatcher(
     dao: database.starSyncDao,
-    readClient: () => ref.read(subsonicApiProvider),
+    sourceFor: (id) => ref.read(sourceForProvider)(id),
     readAccountIdentity: () async {
       final config = await ref
           .read(serverConfigRepositoryProvider)

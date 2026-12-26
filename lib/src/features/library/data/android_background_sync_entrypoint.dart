@@ -7,6 +7,7 @@ import 'package:convert/convert.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/database_damage.dart';
@@ -540,7 +541,7 @@ class _HeadlessBackgroundSyncRunner {
       );
       final scrobbles = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => client,
+        sourceFor: (id) => sourceOf(id, api: client),
         readScrobbleEnabled: () => settings.scrobbleEnabled,
         readListenBrainzCredentials: () => readListenBrainzScrobbleCredentials(
           policy: policy,

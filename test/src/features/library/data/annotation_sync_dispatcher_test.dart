@@ -4,11 +4,13 @@ import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/data/annotation_sync_dispatcher.dart';
 
+import '../../../../helpers/only_source.dart';
 import '../../../../helpers/test_database.dart';
 
 Future<int> _runOtherConnection(String path) =>
@@ -46,7 +48,7 @@ Future<int> _dispatchFromSeparateConnection(String path) async {
   );
   final writer = AnnotationSyncDispatcher(
     dao: database.starSyncDao,
-    readClient: () => client,
+    sourceFor: onlySource(() => client),
     readAccountIdentity: () async => 'fixture-account',
     canConnect: () => true,
     now: () => DateTime.utc(2026, 9, 19),
@@ -145,7 +147,7 @@ void main() {
     );
     dispatcher = AnnotationSyncDispatcher(
       dao: db.starSyncDao,
-      readClient: () => client,
+      sourceFor: onlySource(() => client),
       readAccountIdentity: () async => account,
       canConnect: () => true,
       now: () => now,
@@ -248,7 +250,7 @@ void main() {
       ]);
       final writer = AnnotationSyncDispatcher(
         dao: db.starSyncDao,
-        readClient: () => client,
+        sourceFor: onlySource(() => client),
         readAccountIdentity: () async => account,
         canConnect: () => true,
         now: () => now,
@@ -497,4 +499,204 @@ void main() {
       expect(await db.starSyncDao.getPendingActions(), hasLength(1));
     },
   );
+
+  group('two servers', () {
+    const key = 'bbbbbbbb';
+    late _Server a;
+    late _Server b;
+    late SourceFor resolve;
+
+    AnnotationSyncDispatcher writer({
+      required SourceFor sourceFor,
+      DateTime Function()? clock,
+    }) {
+      final writer = AnnotationSyncDispatcher(
+        dao: db.starSyncDao,
+        sourceFor: sourceFor,
+        readAccountIdentity: () async => 'fixture-account',
+        canConnect: () => true,
+        now: clock ?? () => now,
+      );
+      addTearDown(writer.dispose);
+      return writer;
+    }
+
+    Future<void> like(String id) => db.starSyncDao.queueStarAction(
+      itemId: id,
+      itemType: 'song',
+      action: 'star',
+    );
+
+    Future<void> rate(String id, {String itemType = 'song'}) =>
+        db.starSyncDao.setRating(itemId: id, itemType: itemType, rating: 4);
+
+    Future<List<StarSyncQueueTableData>> pending() =>
+        db.starSyncDao.getPendingActions();
+
+    setUp(() {
+      a = _Server();
+      b = _Server();
+      resolve = (id) =>
+          sourceOf(id, api: a.client, knownIdKeys: {key}) ??
+          sourceOf(id, api: b.client, idKey: key, knownIdKeys: {key});
+    });
+
+    test("a signed-out server's like at the head blocks nothing", () async {
+      await like('x~$key');
+      await like('s');
+
+      await writer(
+        sourceFor: (id) => sourceOf(id, api: a.client, knownIdKeys: {key}),
+      ).flush();
+
+      expect(a.sent, ['star s']);
+      final left = (await pending()).single;
+      expect(left.itemId, 'x~$key');
+      expect(left.attemptCount, 0);
+      expect(left.notBefore, isNull);
+    });
+
+    for (final (name, failure) in [
+      ('times out', 'timeout'),
+      ('refuses the password', 'password'),
+    ]) {
+      test('a server that $name leaves the other one going', () async {
+        await like('12');
+        await rate('12');
+        await like('12~$key');
+        await rate('12~$key');
+        a.failure = failure;
+
+        await writer(sourceFor: resolve).flush();
+
+        expect(a.sent, ['star 12']);
+        expect(b.sent, ['star 12', 'setRating 12']);
+        final left = await pending();
+        expect(left.map((row) => row.itemId), ['12', '12']);
+        expect(left.map((row) => row.attemptCount), [1, 0]);
+        expect(left.last.notBefore, isNull);
+      });
+    }
+
+    test('an album rating asks and sends the raw id', () async {
+      await rate('12~$key', itemType: 'album');
+      b.directory = [
+        {'id': '1', 'albumId': '12'},
+      ];
+
+      await writer(sourceFor: resolve).flush();
+
+      expect(b.sent, ['getMusicDirectory 12', 'setRating 12']);
+      expect(a.sent, isEmpty);
+      expect(await pending(), isEmpty);
+    });
+
+    test('a client replaced before the send gets the like once', () async {
+      await like('s');
+      var live = a.client;
+      var calls = 0;
+
+      // The second look-up is the one under the lease: the client changes
+      // while the lease is renewed.
+      await writer(
+        sourceFor: (id) {
+          calls++;
+          return sourceOf(id, api: live);
+        },
+        clock: () {
+          if (calls == 2) live = b.client;
+          return now;
+        },
+      ).flush();
+      final left = await pending();
+
+      expect(a.sent, isEmpty);
+      expect(b.sent, ['star s']);
+      expect(left, isEmpty);
+    });
+
+    test('a wipe and another account during the lease send nothing', () async {
+      await like('12');
+      var live = a.client;
+      var calls = 0;
+      var wiped = false;
+
+      await writer(
+        sourceFor: (id) {
+          calls++;
+          return sourceOf(id, api: live);
+        },
+        clock: () {
+          if (calls == 2 && !wiped) {
+            wiped = true;
+            // Queued ahead of the lease renewal that asked for the time.
+            unawaited(db.starSyncDao.clearAll());
+            live = b.client;
+          }
+          return now;
+        },
+      ).flush();
+
+      expect(wiped, isTrue);
+      expect(a.sent, isEmpty);
+      expect(b.sent, isEmpty);
+    });
+  });
+}
+
+/// A server that records `<endpoint> <id>` of every call.
+class _Server {
+  new() {
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            final endpoint = options.path.split('/').last.split('.').first;
+            sent.add('$endpoint ${options.queryParameters['id']}');
+            if (failure == 'timeout') {
+              handler.reject(
+                DioException(
+                  requestOptions: options,
+                  type: DioExceptionType.connectionTimeout,
+                ),
+              );
+              return;
+            }
+            handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: {
+                  'subsonic-response': failure == 'password'
+                      ? {
+                          'status': 'failed',
+                          'error': {'code': 40, 'message': 'Fixture error'},
+                        }
+                      : {
+                          'status': 'ok',
+                          'directory': {'child': directory},
+                        },
+                },
+              ),
+            );
+          },
+        ),
+      );
+    client = SubsonicApiClient(
+      baseUrl: 'https://example.test',
+      authConfig: const SubsonicAuthConfig(
+        username: 'fixture',
+        password: 'fixture',
+        apiVersion: '1.16.1',
+      ),
+      dio: dio,
+      enableLogging: false,
+    );
+    addTearDown(() => dio.close(force: true));
+  }
+
+  late final SubsonicApiClient client;
+  final sent = <String>[];
+  String? failure;
+  List<Map<String, Object?>> directory = const [];
 }

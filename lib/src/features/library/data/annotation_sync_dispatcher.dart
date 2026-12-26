@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/star_sync_dao.dart';
@@ -16,14 +17,14 @@ import 'package:navis/src/utils/song_id_utils.dart';
 class AnnotationSyncDispatcher {
   new({
     required this._dao,
-    required this._readClient,
+    required this._sourceFor,
     required this._readAccountIdentity,
     required this._canConnect,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
   final StarSyncDao _dao;
-  final SubsonicApiClient? Function() _readClient;
+  final SourceFor _sourceFor;
   final Future<String?> Function() _readAccountIdentity;
   final bool Function() _canConnect;
   final DateTime Function() _now;
@@ -67,8 +68,8 @@ class AnnotationSyncDispatcher {
   }
 
   Future<void> _drain() async {
-    if (_disposed || !_canConnect() || _readClient() == null) return;
-    if (await _dao.nextDue(_now()) == null || _disposed) return;
+    if (_disposed || !_canConnect()) return;
+    if (await _next(const {}) == null || _disposed) return;
     if (await _readAccountIdentity() == null || _disposed) return;
     final owner = const Uuid().v4();
     if (!await _dao.acquireDispatchLease(owner, _now())) return;
@@ -99,28 +100,71 @@ class AnnotationSyncDispatcher {
     }
   }
 
+  static bool _isDeliverable(StarSyncQueueTableData row) =>
+      row.itemType != 'song' || isServerAddressableSongId(row.itemId);
+
+  /// The oldest due row that a connected server owns and that is not in
+  /// [stopped], with that server.
+  Future<({StarSyncQueueTableData entry, Source source})?> _next(
+    Set<SubsonicApiClient> stopped,
+  ) async {
+    ({StarSyncQueueTableData entry, Source source})? sendable(
+      StarSyncQueueTableData entry,
+    ) {
+      final source = _sourceFor(entry.itemId);
+      return source == null || stopped.contains(source.api)
+          ? null
+          : (entry: entry, source: source);
+    }
+
+    final head = await _dao.nextDue(_now());
+    if (head == null || _disposed) return null;
+    final first = sendable(head);
+    if (first != null) return first;
+    // ponytail: reads the whole queue, only while the head is blocked.
+    final now = _now();
+    final queued = await _dao.getPendingActions();
+    if (_disposed) return null;
+    for (final row in queued) {
+      if (!_isDeliverable(row) || (row.notBefore?.isAfter(now) ?? false)) {
+        continue;
+      }
+      final next = sendable(row);
+      if (next != null) return next;
+    }
+    return null;
+  }
+
   Future<void> _drainOwned(String owner, bool Function() stillOwned) async {
+    // Servers that cannot take another row in this pass.
+    final stopped = <SubsonicApiClient>{};
     // Bound one wake-up; a persisted remainder is picked up by the timer.
     for (
       var count = 0;
       count < 50 && !_disposed && stillOwned() && _canConnect();
       count++
     ) {
-      final client = _readClient();
       final account = await _readAccountIdentity();
-      if (client == null || account == null) return;
-      final entry = await _dao.nextDue(_now());
-      if (entry == null || _disposed) return;
-      if (!await _dao.isCurrent(entry.id)) continue;
+      if (account == null) return;
+      final next = await _next(stopped);
+      if (next == null || _disposed) return;
+      final entry = next.entry;
+      final client = next.source.api;
       if (!await _dao.renewDispatchLease(owner, _now())) return;
+      // The last wait before the send: a sign-in with another account deletes
+      // the row before its client exists.
+      if (!await _dao.isCurrent(entry.id)) continue;
+      if (_disposed) return;
+      final source = _sourceFor(entry.itemId);
+      if (source == null || !identical(source.api, client)) continue;
       final token = CancelToken();
       _cancelToken = token;
       try {
         if (entry.operation == 'rating') {
           if (entry.itemType != 'album' ||
-              await _ratingReachesAlbum(client, entry.itemId, token)) {
+              await _ratingReachesAlbum(client, source.rawId, token)) {
             await client.setRating(
-              entry.itemId,
+              source.rawId,
               int.parse(entry.action),
               cancelToken: token,
             );
@@ -130,19 +174,19 @@ class AnnotationSyncDispatcher {
           }
         } else if (entry.action == 'star') {
           await client.star(
-            entry.itemId,
+            source.rawId,
             itemType: entry.itemType,
             cancelToken: token,
           );
         } else {
           await client.unstar(
-            entry.itemId,
+            source.rawId,
             itemType: entry.itemType,
             cancelToken: token,
           );
         }
         if (_disposed ||
-            !identical(client, _readClient()) ||
+            !identical(client, _sourceFor(entry.itemId)?.api) ||
             account != await _readAccountIdentity()) {
           return;
         }
@@ -153,7 +197,7 @@ class AnnotationSyncDispatcher {
         }
       } on Object catch (error) {
         if (_disposed ||
-            !identical(client, _readClient()) ||
+            !identical(client, _sourceFor(entry.itemId)?.api) ||
             account != await _readAccountIdentity()) {
           return;
         }
@@ -184,7 +228,9 @@ class AnnotationSyncDispatcher {
         )) {
           return;
         }
-        if (authentication || error is SubsonicConnectionException) return;
+        if (authentication || error is SubsonicConnectionException) {
+          stopped.add(client);
+        }
       } finally {
         if (identical(_cancelToken, token)) _cancelToken = null;
       }
@@ -222,12 +268,7 @@ class AnnotationSyncDispatcher {
     final all = await _dao.getPendingActions();
     // Remote copies are never delivered (see StarSyncDao.nextDue); they wait
     // for the starred sync's cleanup and must not keep the timer running.
-    final pending = all
-        .where(
-          (row) =>
-              row.itemType != 'song' || isServerAddressableSongId(row.itemId),
-        )
-        .toList(growable: false);
+    final pending = all.where(_isDeliverable).toList(growable: false);
     if (pending.length != all.length) {
       AppLogger.info(
         'Annotation sync: ${all.length - pending.length} pending remote '

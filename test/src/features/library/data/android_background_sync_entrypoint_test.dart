@@ -18,6 +18,7 @@ import 'package:navis/src/features/library/data/android_background_sync_entrypoi
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/player/data/scrobble_service.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:dio/dio.dart' show CancelToken;
@@ -26,6 +27,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
 import '../../../../helpers/library_sync_fakes.dart';
+import '../../../../helpers/only_source.dart';
 import '../../../../helpers/test_database.dart';
 
 class _WorkerCredentialStore implements SecureCredentialStore {
@@ -1053,7 +1055,7 @@ void main() {
       api = _CountingApi();
       scrobbles = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => api,
+        sourceFor: onlySource(() => api),
         readScrobbleEnabled: () => true,
         readReachable: () => true,
       );
@@ -1208,7 +1210,7 @@ void main() {
       });
       scrobbles = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => preempting,
+        sourceFor: onlySource(() => preempting),
         readScrobbleEnabled: () => true,
         readReachable: () => true,
       );
@@ -1314,22 +1316,72 @@ void main() {
       );
     });
 
+    test(
+      'a full batch of plays without a source does not end the run',
+      () async {
+        const key = 'bbbbbbbb';
+        final old = DateTime.now().subtract(const Duration(minutes: 5));
+        for (var i = 0; i < 50; i++) {
+          final songId = 'x$i~$key';
+          await database.libraryDao.upsertSongs([
+            SongsTableCompanion.insert(id: songId, title: songId),
+          ]);
+          await database.scrobbleDao.enqueue(
+            songId: songId,
+            provider: 'subsonic',
+            submission: true,
+            sessionKey: 'x$i',
+            createdAt: old,
+            nextAttemptAt: old,
+            expiresAt: old.add(const Duration(days: 1)),
+          );
+        }
+        await enqueue(1);
+        scrobbles = DriftScrobbleService(
+          dao: database.scrobbleDao,
+          sourceFor: (id) => sourceOf(id, api: api, knownIdKeys: {key}),
+          readScrobbleEnabled: () => true,
+          readReachable: () => true,
+        );
+
+        await run().timeout(const Duration(seconds: 10));
+
+        expect(api.sent, ['s0']);
+        expect(await queued(), 50);
+      },
+      skip: !sqliteAvailable,
+    );
+
     test('a pass that makes no progress ends the loop', () async {
       await enqueue(3);
-      var calls = 0;
-      scrobbles = DriftScrobbleService(
+      final idle = _IdleScrobbleService(
         dao: database.scrobbleDao,
-        // No api and Subsonic off: every row is released untouched.
-        readApiClient: () {
-          calls++;
-          return null;
-        },
+        sourceFor: onlySource(() => api),
         readScrobbleEnabled: () => true,
         readReachable: () => true,
       );
+      scrobbles = idle;
       await run().timeout(const Duration(seconds: 10));
-      expect(calls, 1);
+      expect(idle.passes, 1);
       expect(await queued(), 3);
     }, skip: !sqliteAvailable);
   });
+}
+
+/// Finds due plays but can deliver none of them.
+class _IdleScrobbleService extends DriftScrobbleService {
+  new({
+    required super.dao,
+    required super.sourceFor,
+    required super.readScrobbleEnabled,
+    required super.readReachable,
+  });
+
+  int passes = 0;
+
+  @override
+  Future<void> flushDue({
+    bool Function()? shouldStop,
+    bool submissionsOnly = false,
+  }) async => passes++;
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:navis/src/api/listenbrainz_api_client.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/scrobble_dao.dart';
@@ -91,7 +92,7 @@ abstract class ScrobbleService {
 class DriftScrobbleService implements ScrobbleService {
   new({
     required this._dao,
-    required this._readApiClient,
+    required this._sourceFor,
     required this._readScrobbleEnabled,
     Future<ListenBrainzScrobbleCredentials?> Function()?
     readListenBrainzCredentials,
@@ -110,7 +111,7 @@ class DriftScrobbleService implements ScrobbleService {
        _now = now ?? DateTime.now;
 
   final ScrobbleDao _dao;
-  final SubsonicApiClient? Function() _readApiClient;
+  final SourceFor _sourceFor;
   final bool Function() _readScrobbleEnabled;
   final Future<ListenBrainzScrobbleCredentials?> Function()
   _readListenBrainzCredentials;
@@ -246,8 +247,16 @@ class DriftScrobbleService implements ScrobbleService {
       if (!listenBrainz) ScrobbleProvider.listenBrainz,
     };
     return [
+      if (!held.contains(ScrobbleProvider.subsonic))
+        // All due rows, so plays that wait for their server fill no batch.
+        ...(await _dao.getDueEntries(
+          _now(),
+          limit: -1,
+          provider: ScrobbleProvider.subsonic.id,
+          submissionsOnly: submissionsOnly,
+        )).where((row) => _sourceFor(row.songId) != null).take(50),
       for (final provider in ScrobbleProvider.values)
-        if (!held.contains(provider))
+        if (provider != ScrobbleProvider.subsonic && !held.contains(provider))
           ...await _dao.getDueEntries(
             _now(),
             provider: provider.id,
@@ -288,14 +297,12 @@ class DriftScrobbleService implements ScrobbleService {
         return;
       }
 
-      final api = _readApiClient();
-
       await _dao.pruneExpired(_now());
       final events = await dueEntries(submissionsOnly: submissionsOnly);
-      // Providers that cannot take another row in this pass.
-      final stopped = <String>{};
-      // Asked at most once a pass, when the server refuses a play.
-      bool? serverAnswers;
+      // Provider ids and servers that cannot take another row in this pass.
+      final stopped = <Object>{};
+      // Asked at most once a pass per server, when it refuses a play.
+      final serverAnswers = <SubsonicApiClient, bool>{};
 
       if (events.isNotEmpty) {
         AppLogger.debug('Scrobble flush: ${events.length} due event(s)');
@@ -312,7 +319,10 @@ class DriftScrobbleService implements ScrobbleService {
         if (shouldStop?.call() ?? false) {
           break;
         }
-        if (stopped.contains(event.provider)) {
+        final subsonic = event.provider == ScrobbleProvider.subsonic.id;
+        if (stopped.contains(
+          subsonic ? _sourceFor(event.songId)?.api : event.provider,
+        )) {
           continue;
         }
         // Fresh clock per row: a long pass must not claim with a stale `now`
@@ -325,8 +335,10 @@ class DriftScrobbleService implements ScrobbleService {
         )) {
           continue;
         }
+        // Resolved after the claim, with no wait before the send.
+        final source = subsonic ? _sourceFor(event.songId) : null;
         try {
-          if (await _dispatchEvent(event, api)) {
+          if (await _dispatchEvent(event, source)) {
             await _dao.markDelivered(event.id);
           } else {
             await release(event);
@@ -349,9 +361,10 @@ class DriftScrobbleService implements ScrobbleService {
           await _dao.markDelivered(event.id);
         } on Object catch (error) {
           // Every further row would meet the same timeout or rejected login.
-          if (error is SubsonicConnectionException ||
-              error is SubsonicAuthException) {
-            stopped.add(ScrobbleProvider.subsonic.id);
+          if (source != null &&
+              (error is SubsonicConnectionException ||
+                  error is SubsonicAuthException)) {
+            stopped.add(source.api);
           }
           if (error is ListenBrainzUnavailableException &&
               error.statusCode != 400) {
@@ -367,12 +380,11 @@ class DriftScrobbleService implements ScrobbleService {
           var refusal = _isRefusal(error);
           // A proxy answers 404 while its server is down, so a refusal counts
           // only when the server itself answers.
-          if (refusal &&
-              api != null &&
-              event.provider == ScrobbleProvider.subsonic.id) {
-            refusal = serverAnswers ??= await _answersPing(api);
+          if (refusal && source != null) {
+            final api = source.api;
+            refusal = serverAnswers[api] ??= await _answersPing(api);
             if (!refusal) {
-              stopped.add(ScrobbleProvider.subsonic.id);
+              stopped.add(api);
             }
           }
           final refusals = _refusals(event.lastError) + (refusal ? 1 : 0);
@@ -407,17 +419,17 @@ class DriftScrobbleService implements ScrobbleService {
 
   Future<bool> _dispatchEvent(
     ScrobbleQueueTableData event,
-    SubsonicApiClient? api,
+    Source? source,
   ) async {
     final provider =
         ScrobbleProvider.fromId(event.provider) ?? ScrobbleProvider.subsonic;
     switch (provider) {
       case ScrobbleProvider.subsonic:
-        if (!_readScrobbleEnabled() || api == null) {
+        if (!_readScrobbleEnabled() || source == null) {
           return false;
         }
-        await api.scrobble(
-          event.songId,
+        await source.api.scrobble(
+          source.rawId,
           submission: event.submission,
           time: event.createdAt,
         );

@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/listenbrainz_api_client.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
@@ -16,6 +17,7 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/features/player/data/scrobble_service.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
+import '../../../../helpers/only_source.dart';
 import '../../../../helpers/test_database.dart';
 
 class _FakeSubsonicApiClient extends SubsonicApiClient {
@@ -34,9 +36,11 @@ class _FakeSubsonicApiClient extends SubsonicApiClient {
       <({String songId, bool submission, DateTime? time})>[];
   Exception? nextError;
   Exception? pingError;
+  int pings = 0;
 
   @override
   Future<String> ping({CancelToken? cancelToken}) async {
+    pings++;
     final error = pingError;
     if (error != null) throw error;
     return '1.16.1';
@@ -112,7 +116,7 @@ void main() {
       final timers = <Timer>[];
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => true,
         readReachable: () => true,
         now: () => now,
@@ -167,7 +171,7 @@ void main() {
           final timers = <Timer>[];
           final service = DriftScrobbleService(
             dao: dao,
-            readApiClient: () => null,
+            sourceFor: onlySource(() => null),
             readScrobbleEnabled: () => true,
             readReachable: () => false,
           );
@@ -240,7 +244,7 @@ void main() {
         final client = ListenBrainzApiClient(dio: dio, now: () => now);
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => true,
           readReachable: () => true,
           now: () => now,
@@ -299,7 +303,7 @@ void main() {
         var invalidated = false;
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => false,
           readReachable: () => true,
           now: () => now,
@@ -336,7 +340,7 @@ void main() {
         ).thenThrow(PlatformException(code: 'keystore_busy'));
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => true,
           readReachable: () => true,
           now: () => now,
@@ -375,7 +379,7 @@ void main() {
       final listenBrainzRequests = <int>[];
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => true,
         readReachable: () => true,
         now: () => now,
@@ -420,7 +424,7 @@ void main() {
         final listenBrainzRequests = <int>[];
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => false,
           readReachable: () => true,
           now: () => now,
@@ -464,7 +468,7 @@ void main() {
       () async {
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => true,
           readReachable: () => true,
           now: () => now,
@@ -494,7 +498,7 @@ void main() {
     test('flushDue delivers due events and removes them', () async {
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => scrobbleEnabled,
         readReachable: () => reachable,
         now: () => now,
@@ -521,7 +525,7 @@ void main() {
       () async {
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => scrobbleEnabled,
           readReachable: () => reachable,
           now: () => now,
@@ -548,7 +552,7 @@ void main() {
     test('flushDue clears queue when scrobbling is disabled', () async {
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => scrobbleEnabled,
         readReachable: () => reachable,
         now: () => now,
@@ -568,7 +572,7 @@ void main() {
       () async {
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
           readScrobbleEnabled: () => true,
           readReachable: () => reachable,
           now: () => now,
@@ -589,7 +593,7 @@ void main() {
       bool Function()? enabled,
     ]) => DriftScrobbleService(
       dao: database.scrobbleDao,
-      readApiClient: () => api ?? apiClient,
+      sourceFor: onlySource(() => api ?? apiClient),
       readScrobbleEnabled: enabled ?? () => scrobbleEnabled,
       readReachable: () => reachable,
       now: () => now,
@@ -681,7 +685,7 @@ void main() {
       () async {
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
           readScrobbleEnabled: () => true,
           readReachable: () => true,
           now: () => now,
@@ -748,7 +752,7 @@ void main() {
     test('enqueueSubmission records Subsonic and ListenBrainz providers independently', () async {
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => scrobbleEnabled,
         readListenBrainzCredentials: () async =>
             const ListenBrainzScrobbleCredentials(
@@ -788,7 +792,7 @@ void main() {
       () async {
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => scrobbleEnabled,
           readReachable: () => reachable,
           now: () => now,
@@ -912,7 +916,7 @@ void main() {
         final client = tokenCheckingClient(accepted, rejected);
         final service = DriftScrobbleService(
           dao: database.scrobbleDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
           readScrobbleEnabled: () => scrobbleEnabled,
           readListenBrainzCredentials: () async => allowed
               ? ListenBrainzScrobbleCredentials(userToken: token)
@@ -1049,7 +1053,7 @@ void main() {
         );
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => false,
         readListenBrainzCredentials: () async =>
             const ListenBrainzScrobbleCredentials(userToken: 'new'),
@@ -1135,7 +1139,7 @@ void main() {
       apiClient.nextError = const SubsonicConnectionException('unreachable');
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => true,
         readListenBrainzCredentials: () async =>
             const ListenBrainzScrobbleCredentials(userToken: 'new'),
@@ -1168,7 +1172,7 @@ void main() {
         );
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => true,
         readListenBrainzCredentials: () async =>
             const ListenBrainzScrobbleCredentials(userToken: 'new'),
@@ -1199,7 +1203,7 @@ void main() {
         'with ListenBrainz on', () async {
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
         readScrobbleEnabled: () => scrobbleEnabled,
         readListenBrainzCredentials: () async =>
             const ListenBrainzScrobbleCredentials(userToken: 'new'),
@@ -1214,6 +1218,141 @@ void main() {
 
       expect((await queueRows()).map((row) => row.provider), ['listenbrainz']);
     }, skip: !sqliteAvailable);
+  });
+
+  group('two servers', () {
+    const key = 'bbbbbbbb';
+    final now = DateTime.utc(2026, 1, 1);
+    late NavisDatabase database;
+    late _FakeSubsonicApiClient a;
+    late _FakeSubsonicApiClient b;
+
+    setUp(() {
+      database = createTestDatabase();
+      a = _FakeSubsonicApiClient();
+      b = _FakeSubsonicApiClient();
+    });
+    tearDown(() => database.close());
+
+    Source? both(String id) =>
+        sourceOf(id, api: a, knownIdKeys: {key}) ??
+        sourceOf(id, api: b, idKey: key, knownIdKeys: {key});
+
+    DriftScrobbleService serviceFor(SourceFor sourceFor) =>
+        DriftScrobbleService(
+          dao: database.scrobbleDao,
+          sourceFor: sourceFor,
+          readScrobbleEnabled: () => true,
+          readReachable: () => true,
+          now: () => now,
+        );
+
+    /// A due play; the higher [age] in minutes, the earlier in the queue.
+    Future<void> play(
+      String songId, {
+      int age = 1,
+      String provider = 'subsonic',
+    }) async {
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: songId, title: songId),
+      ]);
+      final at = now.subtract(Duration(minutes: age));
+      await database.scrobbleDao.enqueue(
+        songId: songId,
+        provider: provider,
+        submission: true,
+        sessionKey: '$songId-$age',
+        createdAt: at,
+        nextAttemptAt: at,
+        expiresAt: now.add(const Duration(days: 1)),
+      );
+    }
+
+    Future<List<ScrobbleQueueTableData>> rows() =>
+        database.select(database.scrobbleQueueTable).get();
+
+    test('60 plays without a source do not hold back the next one', () async {
+      for (var i = 0; i < 60; i++) {
+        await play('x$i~$key', age: 5);
+      }
+      await play('12');
+      final before = await rows();
+
+      await serviceFor((id) => sourceOf(id, api: a, knownIdKeys: {key}))
+          .flushDue();
+
+      expect(a.calls.map((call) => call.songId), ['12']);
+      expect(await rows(), before.where((row) => row.songId != '12').toList());
+    });
+
+    test('a ListenBrainz listen needs no server source', () async {
+      await play('x~$key', provider: 'listenbrainz');
+      final service = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        sourceFor: (_) => null,
+        readScrobbleEnabled: () => true,
+        readReachable: () => true,
+        readListenBrainzCredentials: () async =>
+            const ListenBrainzScrobbleCredentials(userToken: 't'),
+        now: () => now,
+      );
+
+      final due = await service.dueEntries();
+
+      expect(due.map((row) => row.songId), ['x~$key']);
+    });
+
+    test('a server that times out leaves the other one going', () async {
+      await play('1', age: 4);
+      await play('2', age: 3);
+      await play('1~$key', age: 2);
+      await play('2~$key');
+      a.nextError = const SubsonicConnectionException('timeout');
+
+      await serviceFor(both).flushDue();
+
+      expect(a.calls.map((call) => call.songId), ['1']);
+      expect(b.calls.map((call) => call.songId), ['1', '2']);
+      expect((await rows()).map((row) => row.songId), ['1', '2']);
+    });
+
+    test('each server is pinged once, and a dead one stops alone', () async {
+      await play('1', age: 6);
+      await play('2', age: 5);
+      await play('1~$key', age: 4);
+      await play('2~$key', age: 3);
+      a
+        ..nextError = const SubsonicApiException(code: 404, message: 'gone')
+        ..pingError = const SubsonicConnectionException('down');
+      b.nextError = const SubsonicApiException(code: 404, message: 'gone');
+
+      await serviceFor(both).flushDue();
+
+      expect(a.calls.map((call) => call.songId), ['1']);
+      expect(b.calls.map((call) => call.songId), ['1', '2']);
+      expect([a.pings, b.pings], [1, 1]);
+      expect(
+        (await rows()).map(
+          (row) => row.lastError?.startsWith('refused:') ?? false,
+        ),
+        [false, false, true, true],
+      );
+    });
+
+    test('a wipe and another account during a pass send nothing', () async {
+      await play('1', age: 2);
+      await play('2');
+      var live = a;
+      a.onCall = (_) async {
+        await database.scrobbleDao.clearAll();
+        live = b;
+      };
+
+      await serviceFor((id) => sourceOf(id, api: live)).flushDue();
+
+      expect(a.calls, hasLength(1));
+      expect(b.calls, isEmpty);
+    });
   });
 
   group('readListenBrainzScrobbleCredentials policy gate', () {
