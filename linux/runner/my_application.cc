@@ -69,7 +69,7 @@ static void window_destroy_cb(GtkWidget* window, gpointer user_data) {
 }
 
 // Logging out sends SIGTERM: close the window, so the state is saved. The
-// handler runs once, a second SIGTERM ends a hanging app.
+// handler runs once: if that save hangs, a second SIGTERM ends the app.
 static gboolean sigterm_cb(gpointer window) {
   gtk_window_close(GTK_WINDOW(window));
   return G_SOURCE_REMOVE;
