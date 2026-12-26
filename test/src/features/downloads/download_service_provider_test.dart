@@ -476,6 +476,8 @@ void main() {
     when(() => handler.applySongIdentityAliases(any()))
         .thenAnswer((_) async {});
     when(() => handler.snapshot).thenReturn(const PlaybackSnapshot.idle());
+    when(() => handler.snapshotStream)
+        .thenAnswer((_) => const Stream<PlaybackSnapshot>.empty());
     final container = ProviderContainer(
       overrides: withTestDatabase(
         db,

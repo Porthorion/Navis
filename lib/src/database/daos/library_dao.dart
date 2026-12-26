@@ -8,6 +8,7 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/database/daos/library_sync_dao.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/snapshot_write_guard.dart';
@@ -3486,6 +3487,22 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           .write(const AlbumsTableCompanion(isProvisional: Value(true)));
       await update(artistsTable)
           .write(const ArtistsTableCompanion(isProvisional: Value(true)));
+      // The deletes above took songs out of server playlists. Without its work
+      // row a playlist counts as never loaded, also when the server sends no
+      // song count to compare with (#1596).
+      if (server != null) {
+        final playlists = await (select(
+          attachedDatabase.playlistsTable,
+        )..where((row) => row.isLocal.equals(false))).get();
+        await attachedDatabase.librarySyncDao.deleteEntityWork(
+          serverId: server.id,
+          kind: LibrarySyncPlanKind.targetedHydration.name,
+          entityIds: {
+            for (final row in playlists)
+              librarySyncTargetWorkKey(LibrarySyncTarget.playlist(row.id)),
+          },
+        );
+      }
       // An approval given before the reset covers only an identical set, and a
       // comparison begun before it was made against rows that are gone (#1503).
       await attachedDatabase.librarySyncDao.clearHeldDeletionIds();

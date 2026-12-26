@@ -209,7 +209,7 @@ final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
     return ref.container.read(syncNetworkPolicyProvider);
   }
 
-  return LibrarySyncExecutionBootstrap.createCoordinator(
+  final coordinator = LibrarySyncExecutionBootstrap.createCoordinator(
     // Through the container: this provider watches the client's identity only,
     // and a retired engine (other session) must not borrow the new session's
     // client.
@@ -291,6 +291,16 @@ final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
         ? const Duration(seconds: 1)
         : null,
   );
+  coordinator.onWorkerHoldsLease = () {
+    if (!ref.mounted) return;
+    unawaited(
+      ref.container
+          .read(librarySyncControllerProvider.notifier)
+          .watchWorkerForPlaylistLoads(),
+    );
+  };
+  ref.onDispose(coordinator.stopPlaylistLoads);
+  return coordinator;
 });
 
 /// What a sync request reports when the controller was disposed or cancelled
@@ -505,6 +515,13 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       serverReachabilityControllerProvider,
       (_, next) => _onReachabilityChanged(next),
     );
+    // A server with two addresses can be back at the other one while the
+    // status never left online.
+    ref.listen<ServerAddressRole>(
+      activeServerAddressProvider,
+      (_, _) =>
+          _trackSyncStateTask(_resumeActivePlaylistLoads(serverBack: true)),
+    );
     ref.listen<AsyncValue<bool>>(
       initialSyncRequiredProvider,
       Zone.current.bindBinaryCallback((previous, next) {
@@ -556,6 +573,26 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       }
     });
     ref.listen<LibrarySyncEngine?>(librarySyncEngineProvider, (previous, next) {
+      // The rest of the old engine's playlists goes on with the new one.
+      if (previous is AdaptiveLibrarySyncCoordinator && next != null) {
+        final metered =
+            previous.isLoadingPlaylists && previous.loadsMeteredAllowed;
+        // It may still be refreshing the list: what it queues comes here too.
+        previous.onLoadsAfterStop = (serverId, {required meteredAllowed}) =>
+            _trackSyncStateTask(
+              _resumeActivePlaylistLoads(
+                consentedFor: meteredAllowed ? serverId : null,
+              ),
+            );
+        final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
+        _trackSyncStateTask(
+          previous.playlistLoads.then(
+            (_) => _resumeActivePlaylistLoads(
+              consentedFor: metered ? serverId : null,
+            ),
+          ),
+        );
+      }
       // A session can become visible before its credential-backed API client
       // is ready. Do not strand the shell's startup pass in that brief gap;
       // start it once the production engine is available.
@@ -567,6 +604,19 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         _scheduleStartupSync();
       }
     });
+
+    // Playlists that playback held back load when it stops (#1596). Selected,
+    // so that a position update does nothing.
+    ref.listen<bool>(
+      playbackSnapshotProvider.select(
+        (snapshot) => snapshot.asData?.value.defersBackgroundSync ?? false,
+      ),
+      (previous, next) {
+        if (previous == true && !next && _isForeground) {
+          _trackSyncStateTask(_resumeActivePlaylistLoads());
+        }
+      },
+    );
 
     // Kick off the periodic timer with the current interval.
     final intervalMinutes = ref.read(syncIntervalMinutesProvider);
@@ -1273,6 +1323,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         next.status == ServerReachabilityStatus.online) {
       _startupSyncDoneFingerprint = null;
     }
+    // Also from checking: a short outage is never published as offline.
+    if (previous != ServerReachabilityStatus.online &&
+        next.status == ServerReachabilityStatus.online) {
+      _trackSyncStateTask(_resumeActivePlaylistLoads(serverBack: true));
+    }
 
     _scheduleStartupSync();
   }
@@ -1503,6 +1558,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     }
     final interval = ref.read(syncIntervalDurationProvider);
     if (interval == null || !ref.mounted) {
+      await _resumePlaylistLoads(serverId);
       return state;
     }
 
@@ -1518,6 +1574,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     );
     if (!automaticCheckIsDue && !hasEligibleManualCatalogWork) {
       _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
+      await _resumePlaylistLoads(serverId);
       return state;
     }
 
@@ -1542,6 +1599,74 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
     }
     return result;
+  }
+
+  /// The mobile-data consent holds only for the server it was given for.
+  Future<void> _resumeActivePlaylistLoads({
+    int? consentedFor,
+    bool serverBack = false,
+  }) async {
+    if (!ref.mounted) return;
+    final id = ref.read(serverConfigStateProvider).asData?.value?.id;
+    if (id == null) return;
+    await _resumePlaylistLoads(
+      id,
+      meteredAllowed: consentedFor == id,
+      serverBack: serverBack,
+    );
+  }
+
+  /// Playlists still queued load at app start, also with no check due (#1596).
+  Future<void> _resumePlaylistLoads(
+    int serverId, {
+    bool meteredAllowed = false,
+    bool serverBack = false,
+  }) async {
+    if (!ref.mounted) return;
+    // A server known to be offline is not asked, as by the startup pass.
+    if (ref.read(serverReachabilityControllerProvider).status ==
+        ServerReachabilityStatus.offline) {
+      return;
+    }
+    try {
+      // Before the look for queued rows: those in backoff are not among them.
+      if (serverBack) {
+        final engine = ref.read(librarySyncEngineProvider);
+        // With nothing held back, the startup pass does the resuming.
+        if (engine is! AdaptiveLibrarySyncCoordinator ||
+            !await engine.releaseUnanswered() ||
+            !ref.mounted) {
+          return;
+        }
+      }
+      final dao = ref.read(navisDatabaseProvider).librarySyncDao;
+      // Nothing queued: no engine is built for it.
+      if (!await dao.hasWaitingPlaylistLoad(serverId, now: DateTime.now())) {
+        return;
+      }
+      if (!ref.mounted || await _setupPending()) return;
+      if (!ref.mounted || _startupSyncSuppressed) return;
+      final engine = ref.read(librarySyncEngineProvider);
+      if (engine is AdaptiveLibrarySyncCoordinator) {
+        await engine.resumePlaylistLoads(meteredAllowed: meteredAllowed);
+      }
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Could not resume the queued playlists: ${error.runtimeType}.',
+      );
+    }
+  }
+
+  /// The loads left the lease to the Android worker: the worker watch goes on
+  /// with them when it ends.
+  Future<void> watchWorkerForPlaylistLoads() async {
+    if (!ref.mounted || !_isForeground || _workerReconciliationTimer != null) {
+      return;
+    }
+    final epoch = _workerReconciliationEpoch;
+    final before = await _readResumeDataVersion();
+    if (!ref.mounted || epoch != _workerReconciliationEpoch) return;
+    await _watchResumedWorker(before, epoch, wasActive: true);
   }
 
   /// A deferred user action must not be held behind a future automatic
@@ -1717,6 +1842,20 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// Whether catalog work is in flight, including its tail (auxiliary drain
   /// and post-processing) after the status has left running.
   bool get hasActiveCatalogSync => _activeCatalogSync != null;
+
+  /// The engine, only if one was built: asking must not build the API client.
+  AdaptiveLibrarySyncCoordinator? get _runningCoordinator {
+    if (!ref.exists(librarySyncEngineProvider)) return null;
+    final engine = ref.read(librarySyncEngineProvider);
+    return engine is AdaptiveLibrarySyncCoordinator ? engine : null;
+  }
+
+  /// Playlist contents still loading behind a finished sync (#1596).
+  bool get isLoadingPlaylists =>
+      _runningCoordinator?.isLoadingPlaylists ?? false;
+
+  Future<void> waitForPlaylistLoads() async =>
+      _runningCoordinator?.playlistLoads;
 
   /// Waits for active catalog work and any successor queued while waiting.
   /// Failed earlier runs do not prevent setup from starting its own catalog.
@@ -2405,6 +2544,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           ),
         );
       });
+    } else if (config.id case final serverId?) {
+      // No worker (any longer): what it left queued, or a hidden app
+      // stopped, goes on.
+      await _resumePlaylistLoads(serverId);
     }
   }
 

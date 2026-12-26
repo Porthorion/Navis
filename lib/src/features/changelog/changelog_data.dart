@@ -409,6 +409,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Playlists get their songs back after the library is reset or rebuilt, and changes made to them on the server arrive without opening each one. On restricted mobile data they wait for Wi-Fi, unless you allow mobile data for that sync.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Signing in works when the server passes the password check but cannot list its extensions, and signing in again keeps the features Navis already knew it has.',
         type: ChangelogEntryType.fix,
       ),

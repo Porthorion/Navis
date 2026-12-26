@@ -896,11 +896,15 @@ class SubsonicApiClient {
     // Content-Length, and re-encoding the parsed body to count it cost two
     // full JSON encodes of every large page on the UI isolate.
     var receivedBytes = 0;
+    // A byte limit needs a token to stop the download with.
+    final token =
+        cancelToken ??
+        (maxResponseBytes == null && scope == null ? null : CancelToken());
     try {
       final response = await _dio.get<Map<String, dynamic>>(
         path,
         queryParameters: query,
-        cancelToken: cancelToken,
+        cancelToken: token,
         options: Options(
           extra: <String, Object?>{
             if (disableRetry) 'navisDisableRetry': true,
@@ -915,26 +919,21 @@ class SubsonicApiClient {
         onReceiveProgress: (received, total) {
           receivedBytes = received;
           if (maxResponseBytes == null && scope == null) return;
-          attempt?.observe(received);
-          final knownTotal = total > 0 ? total : null;
-          if (maxResponseBytes != null &&
-              knownTotal != null &&
-              knownTotal > maxResponseBytes) {
-            cancelToken?.cancel(
-              'Response exceeds sync byte budget ($maxResponseBytes).',
-            );
-            throw SubsonicResponseBudgetExceededException(
-              maxBytes: maxResponseBytes,
-              observedBytes: knownTotal,
-            );
+          try {
+            attempt?.observe(received);
+          } on SubsonicSyncLimitException catch (stop) {
+            token?.cancel(stop);
+            return;
           }
-          if (maxResponseBytes != null && received > maxResponseBytes) {
-            cancelToken?.cancel(
-              'Response exceeds sync byte budget ($maxResponseBytes).',
-            );
-            throw SubsonicResponseBudgetExceededException(
-              maxBytes: maxResponseBytes,
-              observedBytes: received,
+          // Dio calls this outside the request's future, so a throw here is
+          // uncaught: the cancel reason is what fails the request.
+          final observed = total > received ? total : received;
+          if (maxResponseBytes != null && observed > maxResponseBytes) {
+            token?.cancel(
+              SubsonicResponseBudgetExceededException(
+                maxBytes: maxResponseBytes,
+                observedBytes: observed,
+              ),
             );
           }
         },
