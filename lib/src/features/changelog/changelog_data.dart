@@ -231,10 +231,6 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Navis no longer stays offline after you add a second address when your first address redirects, for example from http to https.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'If Android refuses the playback notification when music starts from a headset or car, Navis now tries again while it plays, so the notification comes back once Android allows it, for example after you open the app.',
         type: ChangelogEntryType.fix,
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},
@@ -258,10 +254,6 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
