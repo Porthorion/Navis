@@ -18,12 +18,27 @@ it and closes it; its file offset is not used or moved; only a regular file is
 read.
 
 Where a file has several tag blocks (ID3v2, APE and ID3v1; ID3v2 and RIFF
-INFO), the first one wins each key and the others only fill keys it lacks.
+INFO), the first one wins each key and the others only fill keys it lacks; nor
+do they add another spelling of one it has (`ARTISTS` to `ARTIST`,
+`TRACKTOTAL` to `3/12`). The format is taken from the content, then from the
+name. Tracker modules are not read.
+
+Gains over 60 dB either way, peaks of zero or less and numbers over 99,999 are
+left out. Control and bidirectional override characters are removed (lyrics
+keep tabs and line breaks), and a text value is cut at 1 MB.
+
+Not read: `WM/IsCompilation` and `TotalTracks` of WMA, and gain stored only in
+an ID3v2 `RVA2` frame. A file name that is not UTF-8 cannot be opened by path.
+`readTagsBatch` has no descriptor form, so reading through Android's storage
+framework has neither the worker nor the journal.
 
 ## Vendored sources
 
-The build hook compiles `vendor/` and `src/`; it downloads nothing. The sources
-are unmodified; only these folders and the licence files were copied.
+The build hook compiles `vendor/` and `src/`; it downloads nothing. Only these
+folders and the licence files were copied, without TagLib's `mod/`, `s3m/`,
+`it/` and `xm/`. utfcpp is unmodified. TagLib has the limits marked `Navis:` in
+four files; `vendor/taglib-navis.patch` is the whole difference, and applying it
+to the release below (`patch -p1`) gives the vendored tree.
 
 | Source | Archive | SHA-256 | Licence |
 |---|---|---|---|
@@ -36,27 +51,29 @@ read-only stream in place of TagLib's `FileStream`. There is no zlib, so compres
 ## Crashes, damaged files and limits
 
 - A bad file gives a `TagFailure`; no C++ exception leaves the shim. A native
-  crash still takes the process (an isolate does not contain it), so
-  `readTagsBatch` writes each path to a journal before reading it;
-  `readTagJournal` names it after a restart. Skipping that file is the caller's
-  job.
-- TagLib may not load a block over 64 MiB (`TagError.tooLarge`). The cover limit
-  bounds what is returned, not what TagLib holds while parsing, and data spread
-  over many Ogg pages is not covered by the block limit. A file with many
-  embedded pictures is not capped either: TagLib holds every one (each up to
-  the block limit) while the file is read. A Vorbis comment of more than 50,000
-  fields, which TagLib would drop without a word, is `TagError.tooLarge`.
-- A damaged file can take seconds: 40 MB of false MP3 frame headers took 5 s,
-  and cancelling a batch waits for that file.
+  crash or running out of memory still takes the whole app (an isolate does not
+  contain it), so `readTagsBatch` writes each path to a journal before reading
+  it. `readTagJournal` names a path once batches have died on it twice in a row.
+  Skipping that file is the caller's job.
+- One file is `TagError.tooLarge` if TagLib would load a block over 64 MiB,
+  read more than 256 MB in all or take more than 5 s reading. The time is
+  checked between reads, so a read stalled on a network drive cannot be
+  interrupted, and work on data already in memory is not timed. Cancelling a
+  batch waits for the file being read.
+- Also capped: 256 genre references in a field, 50,000 items split from one
+  value and 200,000 in a file, 4 levels and 256 embedded frames in chapters.
+  What is past a cap is dropped. A Vorbis comment of more than 50,000 fields,
+  which TagLib would drop without a word, is `TagError.tooLarge`, and APE items
+  (and some ASF, MP4 and Matroska elements) over 50,000 are dropped.
+- The cover limit bounds what is returned, not what TagLib holds while parsing:
+  every embedded picture is held. A single 60 MB genre field took 1 GB of
+  memory for under a second.
 - 32-bit Android is built with 64-bit file offsets, so files over 2 GB are read.
-- 7-minute 96 kHz WAV,
-  AIFF, FLAC, WavPack and ALAC files (120 to 242 MB) and a 108 MB MP3 read
-  normally, with and without the fingerprint.
-- TagLib is not proven safe. UBSan has reported null passed to `memcpy` in
-  `tbytevector.cpp` on damaged input; 8,250 damaged files run under ASan and
-  UBSan against this version reported nothing.
-- It also caps APE items (and some ASF, MP4 and Matroska elements) at 50,000:
-  an APE tag over that keeps the first 50,000, without saying so.
+  Sparse 2 GB FLAC, MP3, WavPack, WAV, AIFF, M4A and Ogg files stay within the
+  limits with the fingerprint.
+- TagLib is not proven safe. UBSan reports null passed to `memcmp` or `memcpy`
+  in `tbytevector.cpp` on damaged input; 260,000 mutated files under ASan and
+  UBSan, with that one check off, reported nothing else.
 
 ## Fingerprint
 
@@ -79,9 +96,10 @@ nothing.
 Measured with `readTags` from Dart on 200 s files, Linux x64, warm cache (cost
 includes reading the tags; 0.01 to 0.06 ms without the fingerprint, and most of
 the rest is SHA-256 over up to 96 KB). Ogg reads every page
-header once, so its cost grows with the length. Two different songs of equal
+header once, so its cost grows with the length (a very large one on slow
+storage can pass the 5 s, which leaves the tags and no fingerprint). Two different songs of equal
 length with the same 8 s of silence at the start differed in every format. Null
-for other formats, fragmented or multi-`mdat` MP4, chained, multiplexed or
+for other formats, fragmented, multi-`mdat` or over 1,024-atom MP4, chained, multiplexed or
 truncated Ogg, MP3 with junk before the first frame, and a file that shrinks or
 fails to read meanwhile. Anything that re-encodes or edits frames (mp3gain)
 changes it.
@@ -100,9 +118,9 @@ run them (`tool/bootstrap.sh` resolves the package).
 
 | Platform | State |
 |---|---|
-| Linux x64 | built and tested; 1.15 MB stripped |
-| Android arm64, armv7 | compiled and linked (NDK 28.2, API 24, 16 KB pages, static libc++; 1.79 / 1.28 MB stripped, built directly with the hook's flags; the hook itself last ran before the shim got its own stream); **never run** |
-| Windows, macOS, iOS | **not built, not run** (the Windows branch is only syntax-checked against a stub `windows.h`). The descriptor reader is refused on Windows |
+| Linux x64 | built and tested; 1.07 MB stripped |
+| Android arm64, armv7 | built by the hook (NDK 28.2, API 24, 16 KB pages, static libc++; 1.67 / 1.19 MB stripped), links `libm`, no unresolved symbol; **never loaded or run on a phone or emulator** |
+| Windows, macOS, iOS | **not built, not run** (the Windows branch has not been compiled since its long path change). The descriptor reader is refused on Windows |
 
 Speed of a whole library, phones, SAF descriptors and network drives are not
 measured. Before shipping, the app needs the TagLib and utfcpp notices.
