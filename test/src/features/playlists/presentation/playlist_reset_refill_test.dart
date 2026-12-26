@@ -1464,14 +1464,19 @@ void main() {
     expect(f.loaded, isEmpty);
   });
 
-  for (final count in [2, 5]) {
-    test('the server is back: $count playlists load at once', () async {
+  // A short outage is never published as offline, only as checking.
+  for (final (count, lost) in [
+    (2, ServerReachabilityStatus.offline),
+    (5, ServerReachabilityStatus.offline),
+    (5, ServerReachabilityStatus.checking),
+  ]) {
+    test('back from ${lost.name}: $count playlists load at once', () async {
       final f = await startedApp(count, dead: true);
       final reach = f.container.read(
         serverReachabilityControllerProvider.notifier,
       ) as _Reachability;
       expect(f.loaded, isNotEmpty);
-      reach.to(ServerReachabilityStatus.offline);
+      reach.to(lost);
       f.dead = false;
       f.loaded.clear();
       reach.to(ServerReachabilityStatus.online);

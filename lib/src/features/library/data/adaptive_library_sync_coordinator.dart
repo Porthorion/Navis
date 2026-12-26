@@ -446,12 +446,14 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   bool get _isUnanswered => _unansweredUntil?.isAfter(_now()) ?? false;
 
   /// The server is reachable again: what failed only for want of an answer
-  /// loads now, not after its backoff.
-  Future<void> releaseUnanswered() async {
+  /// loads now, not after its backoff. False when nothing waited for that.
+  Future<bool> releaseUnanswered() async {
     await playlistLoads;
+    if (_unansweredUntil == null && _unanswered.isEmpty) return false;
     _unansweredUntil = null;
     await _database.librarySyncDao.requeueFailed(_unanswered, now: _now());
     _unanswered.clear();
+    return true;
   }
 
   bool _mayLoadPlaylists({required bool meteredAllowed}) => _workAllowed(
@@ -486,7 +488,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   }) {
     if (_isBackgroundExecution) return;
     if (_loadsStopped) {
-      onLoadsAfterStop?.call(serverId, meteredAllowed: meteredAllowed);
+      if (cancellationGeneration == _cancellationGeneration) {
+        onLoadsAfterStop?.call(serverId, meteredAllowed: meteredAllowed);
+      }
       return;
     }
     loadsMeteredAllowed = meteredAllowed;
@@ -574,6 +578,11 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 : SyncNetworkGrant.none,
           ),
         );
+        if (result.failureCategory == 'transport') {
+          _unanswered.add(work.id);
+        } else {
+          _unanswered.remove(work.id);
+        }
         if (result.planReason == 'leaseHeld') {
           return await _reportWorkerHold(serverId);
         }
@@ -585,7 +594,6 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
           return;
         }
         if (result.failureCategory == 'transport') {
-          _unanswered.add(work.id);
           unreachable.add(work);
         } else {
           unreachable.clear();

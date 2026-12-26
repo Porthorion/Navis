@@ -1301,6 +1301,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (previous == ServerReachabilityStatus.offline &&
         next.status == ServerReachabilityStatus.online) {
       _startupSyncDoneFingerprint = null;
+    }
+    // Also from checking: a short outage is never published as offline.
+    if (previous != ServerReachabilityStatus.online &&
+        next.status == ServerReachabilityStatus.online) {
       _trackSyncStateTask(_resumeActivePlaylistLoads(serverBack: true));
     }
 
@@ -1607,10 +1611,12 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       // Before the look for queued rows: those in backoff are not among them.
       if (serverBack) {
         final engine = ref.read(librarySyncEngineProvider);
-        if (engine is AdaptiveLibrarySyncCoordinator) {
-          await engine.releaseUnanswered();
+        // With nothing held back, the startup pass does the resuming.
+        if (engine is! AdaptiveLibrarySyncCoordinator ||
+            !await engine.releaseUnanswered() ||
+            !ref.mounted) {
+          return;
         }
-        if (!ref.mounted) return;
       }
       final dao = ref.read(navisDatabaseProvider).librarySyncDao;
       // Nothing queued: no engine is built for it.
