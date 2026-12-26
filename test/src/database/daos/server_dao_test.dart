@@ -1,6 +1,7 @@
-import 'package:drift/drift.dart' show OrderingTerm;
+import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
 
 import '../../../helpers/test_database.dart';
 
@@ -28,7 +29,7 @@ void main() {
         .insert(_profile('alice'));
     final second = await database
         .into(database.serverConfigTable)
-        .insert(_profile('bob'));
+        .insert(_profile('bob').copyWith(idKey: const Value('bbbbbbbb')));
     return (first, second);
   }
 
@@ -99,4 +100,51 @@ void main() {
       expect(replacement.single.lastSynced, isNull);
     },
   );
+
+  test('a removed profile is never read', () async {
+    await database
+        .into(database.serverConfigTable)
+        .insert(
+          _profile('gone').copyWith(
+            idKey: const Value('bbbbbbbb'),
+            removedAt: Value(syncedAt),
+          ),
+        );
+
+    expect(await database.serverDao.getActiveServer(), isNull);
+    expect(await database.serverDao.getRetainedServer(), isNull);
+    expect(await database.serverDao.watchActiveServer().first, isNull);
+  });
+
+  test('a new profile gets the fingerprint of its account', () async {
+    await database.serverDao.saveServer(_profile('alice'));
+
+    final row = (await rows()).single;
+    expect(row.idKey, '');
+    expect(row.sourceType, 'subsonic');
+    expect(
+      row.fingerprint,
+      accountFingerprintFor('https://example.com', 'alice'),
+    );
+  });
+
+  test('keyed rows neither block a new profile nor make it fail', () async {
+    final taken = accountFingerprintFor('https://example.com', 'alice');
+    await database
+        .into(database.serverConfigTable)
+        .insert(
+          _profile('alice').copyWith(
+            idKey: const Value('bbbbbbbb'),
+            fingerprint: Value(taken),
+            removedAt: Value(syncedAt),
+          ),
+        );
+
+    await database.serverDao.saveServer(_profile('alice'));
+
+    final added = (await rows()).last;
+    expect(added.idKey, '');
+    expect(added.fingerprint, isNot(taken));
+    expect(added.fingerprint, isNotNull);
+  });
 }

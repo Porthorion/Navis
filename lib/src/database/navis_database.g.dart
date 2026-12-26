@@ -165,6 +165,73 @@ class $ServerConfigTableTable extends ServerConfigTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _sourceTypeMeta = const VerificationMeta(
+    'sourceType',
+  );
+  @override
+  late final GeneratedColumn<String> sourceType = GeneratedColumn<String>(
+    'source_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('subsonic'),
+  );
+  static const VerificationMeta _idKeyMeta = const VerificationMeta('idKey');
+  @override
+  late final GeneratedColumn<String> idKey = GeneratedColumn<String>(
+    'id_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _fingerprintMeta = const VerificationMeta(
+    'fingerprint',
+  );
+  @override
+  late final GeneratedColumn<String> fingerprint = GeneratedColumn<String>(
+    'fingerprint',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceDataMeta = const VerificationMeta(
+    'sourceData',
+  );
+  @override
+  late final GeneratedColumn<String> sourceData = GeneratedColumn<String>(
+    'source_data',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _removedAtMeta = const VerificationMeta(
+    'removedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> removedAt = GeneratedColumn<DateTime>(
+    'removed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -180,6 +247,12 @@ class $ServerConfigTableTable extends ServerConfigTable
     alternateIsInternal,
     useLegacyAuth,
     remoteCatalogueSeen,
+    sourceType,
+    idKey,
+    fingerprint,
+    sourceData,
+    removedAt,
+    sortOrder,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -295,6 +368,45 @@ class $ServerConfigTableTable extends ServerConfigTable
         ),
       );
     }
+    if (data.containsKey('source_type')) {
+      context.handle(
+        _sourceTypeMeta,
+        sourceType.isAcceptableOrUnknown(data['source_type']!, _sourceTypeMeta),
+      );
+    }
+    if (data.containsKey('id_key')) {
+      context.handle(
+        _idKeyMeta,
+        idKey.isAcceptableOrUnknown(data['id_key']!, _idKeyMeta),
+      );
+    }
+    if (data.containsKey('fingerprint')) {
+      context.handle(
+        _fingerprintMeta,
+        fingerprint.isAcceptableOrUnknown(
+          data['fingerprint']!,
+          _fingerprintMeta,
+        ),
+      );
+    }
+    if (data.containsKey('source_data')) {
+      context.handle(
+        _sourceDataMeta,
+        sourceData.isAcceptableOrUnknown(data['source_data']!, _sourceDataMeta),
+      );
+    }
+    if (data.containsKey('removed_at')) {
+      context.handle(
+        _removedAtMeta,
+        removedAt.isAcceptableOrUnknown(data['removed_at']!, _removedAtMeta),
+      );
+    }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
     return context;
   }
 
@@ -356,6 +468,30 @@ class $ServerConfigTableTable extends ServerConfigTable
         DriftSqlType.bool,
         data['${effectivePrefix}remote_catalogue_seen'],
       )!,
+      sourceType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_type'],
+      )!,
+      idKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id_key'],
+      )!,
+      fingerprint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fingerprint'],
+      ),
+      sourceData: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_data'],
+      ),
+      removedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}removed_at'],
+      ),
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
     );
   }
 
@@ -397,6 +533,20 @@ class ServerConfigTableData extends DataClass
   /// True once a search on this server returned a remote-catalogue item.
   /// Never reset; it only decides whether Settings offers Show Remote Results.
   final bool remoteCatalogueSeen;
+  final String sourceType;
+
+  /// Empty for the one profile of today, a random suffix for any further row.
+  /// Never changes: ids of this profile's rows will be built from it.
+  final String idKey;
+
+  /// The account this row was created for (`accountFingerprintFor`). Kept when
+  /// the address is edited.
+  final String? fingerprint;
+  final String? sourceData;
+
+  /// Set on a removed profile, which no read returns.
+  final DateTime? removedAt;
+  final int sortOrder;
   const ServerConfigTableData({
     required this.id,
     this.name,
@@ -411,6 +561,12 @@ class ServerConfigTableData extends DataClass
     required this.alternateIsInternal,
     required this.useLegacyAuth,
     required this.remoteCatalogueSeen,
+    required this.sourceType,
+    required this.idKey,
+    this.fingerprint,
+    this.sourceData,
+    this.removedAt,
+    required this.sortOrder,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -438,6 +594,18 @@ class ServerConfigTableData extends DataClass
     map['alternate_is_internal'] = Variable<bool>(alternateIsInternal);
     map['use_legacy_auth'] = Variable<bool>(useLegacyAuth);
     map['remote_catalogue_seen'] = Variable<bool>(remoteCatalogueSeen);
+    map['source_type'] = Variable<String>(sourceType);
+    map['id_key'] = Variable<String>(idKey);
+    if (!nullToAbsent || fingerprint != null) {
+      map['fingerprint'] = Variable<String>(fingerprint);
+    }
+    if (!nullToAbsent || sourceData != null) {
+      map['source_data'] = Variable<String>(sourceData);
+    }
+    if (!nullToAbsent || removedAt != null) {
+      map['removed_at'] = Variable<DateTime>(removedAt);
+    }
+    map['sort_order'] = Variable<int>(sortOrder);
     return map;
   }
 
@@ -464,6 +632,18 @@ class ServerConfigTableData extends DataClass
       alternateIsInternal: Value(alternateIsInternal),
       useLegacyAuth: Value(useLegacyAuth),
       remoteCatalogueSeen: Value(remoteCatalogueSeen),
+      sourceType: Value(sourceType),
+      idKey: Value(idKey),
+      fingerprint: fingerprint == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fingerprint),
+      sourceData: sourceData == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceData),
+      removedAt: removedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(removedAt),
+      sortOrder: Value(sortOrder),
     );
   }
 
@@ -490,6 +670,12 @@ class ServerConfigTableData extends DataClass
       remoteCatalogueSeen: serializer.fromJson<bool>(
         json['remoteCatalogueSeen'],
       ),
+      sourceType: serializer.fromJson<String>(json['sourceType']),
+      idKey: serializer.fromJson<String>(json['idKey']),
+      fingerprint: serializer.fromJson<String?>(json['fingerprint']),
+      sourceData: serializer.fromJson<String?>(json['sourceData']),
+      removedAt: serializer.fromJson<DateTime?>(json['removedAt']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
     );
   }
   @override
@@ -509,6 +695,12 @@ class ServerConfigTableData extends DataClass
       'alternateIsInternal': serializer.toJson<bool>(alternateIsInternal),
       'useLegacyAuth': serializer.toJson<bool>(useLegacyAuth),
       'remoteCatalogueSeen': serializer.toJson<bool>(remoteCatalogueSeen),
+      'sourceType': serializer.toJson<String>(sourceType),
+      'idKey': serializer.toJson<String>(idKey),
+      'fingerprint': serializer.toJson<String?>(fingerprint),
+      'sourceData': serializer.toJson<String?>(sourceData),
+      'removedAt': serializer.toJson<DateTime?>(removedAt),
+      'sortOrder': serializer.toJson<int>(sortOrder),
     };
   }
 
@@ -526,6 +718,12 @@ class ServerConfigTableData extends DataClass
     bool? alternateIsInternal,
     bool? useLegacyAuth,
     bool? remoteCatalogueSeen,
+    String? sourceType,
+    String? idKey,
+    Value<String?> fingerprint = const Value.absent(),
+    Value<String?> sourceData = const Value.absent(),
+    Value<DateTime?> removedAt = const Value.absent(),
+    int? sortOrder,
   }) => ServerConfigTableData(
     id: id ?? this.id,
     name: name.present ? name.value : this.name,
@@ -542,6 +740,12 @@ class ServerConfigTableData extends DataClass
     alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
     useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
     remoteCatalogueSeen: remoteCatalogueSeen ?? this.remoteCatalogueSeen,
+    sourceType: sourceType ?? this.sourceType,
+    idKey: idKey ?? this.idKey,
+    fingerprint: fingerprint.present ? fingerprint.value : this.fingerprint,
+    sourceData: sourceData.present ? sourceData.value : this.sourceData,
+    removedAt: removedAt.present ? removedAt.value : this.removedAt,
+    sortOrder: sortOrder ?? this.sortOrder,
   );
   ServerConfigTableData copyWithCompanion(ServerConfigTableCompanion data) {
     return ServerConfigTableData(
@@ -576,6 +780,18 @@ class ServerConfigTableData extends DataClass
       remoteCatalogueSeen: data.remoteCatalogueSeen.present
           ? data.remoteCatalogueSeen.value
           : this.remoteCatalogueSeen,
+      sourceType: data.sourceType.present
+          ? data.sourceType.value
+          : this.sourceType,
+      idKey: data.idKey.present ? data.idKey.value : this.idKey,
+      fingerprint: data.fingerprint.present
+          ? data.fingerprint.value
+          : this.fingerprint,
+      sourceData: data.sourceData.present
+          ? data.sourceData.value
+          : this.sourceData,
+      removedAt: data.removedAt.present ? data.removedAt.value : this.removedAt,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
     );
   }
 
@@ -594,7 +810,13 @@ class ServerConfigTableData extends DataClass
           ..write('alternateUrl: $alternateUrl, ')
           ..write('alternateIsInternal: $alternateIsInternal, ')
           ..write('useLegacyAuth: $useLegacyAuth, ')
-          ..write('remoteCatalogueSeen: $remoteCatalogueSeen')
+          ..write('remoteCatalogueSeen: $remoteCatalogueSeen, ')
+          ..write('sourceType: $sourceType, ')
+          ..write('idKey: $idKey, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('sourceData: $sourceData, ')
+          ..write('removedAt: $removedAt, ')
+          ..write('sortOrder: $sortOrder')
           ..write(')'))
         .toString();
   }
@@ -614,6 +836,12 @@ class ServerConfigTableData extends DataClass
     alternateIsInternal,
     useLegacyAuth,
     remoteCatalogueSeen,
+    sourceType,
+    idKey,
+    fingerprint,
+    sourceData,
+    removedAt,
+    sortOrder,
   );
   @override
   bool operator ==(Object other) =>
@@ -631,7 +859,13 @@ class ServerConfigTableData extends DataClass
           other.alternateUrl == this.alternateUrl &&
           other.alternateIsInternal == this.alternateIsInternal &&
           other.useLegacyAuth == this.useLegacyAuth &&
-          other.remoteCatalogueSeen == this.remoteCatalogueSeen);
+          other.remoteCatalogueSeen == this.remoteCatalogueSeen &&
+          other.sourceType == this.sourceType &&
+          other.idKey == this.idKey &&
+          other.fingerprint == this.fingerprint &&
+          other.sourceData == this.sourceData &&
+          other.removedAt == this.removedAt &&
+          other.sortOrder == this.sortOrder);
 }
 
 class ServerConfigTableCompanion
@@ -649,6 +883,12 @@ class ServerConfigTableCompanion
   final Value<bool> alternateIsInternal;
   final Value<bool> useLegacyAuth;
   final Value<bool> remoteCatalogueSeen;
+  final Value<String> sourceType;
+  final Value<String> idKey;
+  final Value<String?> fingerprint;
+  final Value<String?> sourceData;
+  final Value<DateTime?> removedAt;
+  final Value<int> sortOrder;
   const ServerConfigTableCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -663,6 +903,12 @@ class ServerConfigTableCompanion
     this.alternateIsInternal = const Value.absent(),
     this.useLegacyAuth = const Value.absent(),
     this.remoteCatalogueSeen = const Value.absent(),
+    this.sourceType = const Value.absent(),
+    this.idKey = const Value.absent(),
+    this.fingerprint = const Value.absent(),
+    this.sourceData = const Value.absent(),
+    this.removedAt = const Value.absent(),
+    this.sortOrder = const Value.absent(),
   });
   ServerConfigTableCompanion.insert({
     this.id = const Value.absent(),
@@ -678,6 +924,12 @@ class ServerConfigTableCompanion
     this.alternateIsInternal = const Value.absent(),
     this.useLegacyAuth = const Value.absent(),
     this.remoteCatalogueSeen = const Value.absent(),
+    this.sourceType = const Value.absent(),
+    this.idKey = const Value.absent(),
+    this.fingerprint = const Value.absent(),
+    this.sourceData = const Value.absent(),
+    this.removedAt = const Value.absent(),
+    this.sortOrder = const Value.absent(),
   }) : url = Value(url),
        username = Value(username),
        apiVersion = Value(apiVersion);
@@ -695,6 +947,12 @@ class ServerConfigTableCompanion
     Expression<bool>? alternateIsInternal,
     Expression<bool>? useLegacyAuth,
     Expression<bool>? remoteCatalogueSeen,
+    Expression<String>? sourceType,
+    Expression<String>? idKey,
+    Expression<String>? fingerprint,
+    Expression<String>? sourceData,
+    Expression<DateTime>? removedAt,
+    Expression<int>? sortOrder,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -712,6 +970,12 @@ class ServerConfigTableCompanion
       if (useLegacyAuth != null) 'use_legacy_auth': useLegacyAuth,
       if (remoteCatalogueSeen != null)
         'remote_catalogue_seen': remoteCatalogueSeen,
+      if (sourceType != null) 'source_type': sourceType,
+      if (idKey != null) 'id_key': idKey,
+      if (fingerprint != null) 'fingerprint': fingerprint,
+      if (sourceData != null) 'source_data': sourceData,
+      if (removedAt != null) 'removed_at': removedAt,
+      if (sortOrder != null) 'sort_order': sortOrder,
     });
   }
 
@@ -729,6 +993,12 @@ class ServerConfigTableCompanion
     Value<bool>? alternateIsInternal,
     Value<bool>? useLegacyAuth,
     Value<bool>? remoteCatalogueSeen,
+    Value<String>? sourceType,
+    Value<String>? idKey,
+    Value<String?>? fingerprint,
+    Value<String?>? sourceData,
+    Value<DateTime?>? removedAt,
+    Value<int>? sortOrder,
   }) {
     return ServerConfigTableCompanion(
       id: id ?? this.id,
@@ -744,6 +1014,12 @@ class ServerConfigTableCompanion
       alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
       useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
       remoteCatalogueSeen: remoteCatalogueSeen ?? this.remoteCatalogueSeen,
+      sourceType: sourceType ?? this.sourceType,
+      idKey: idKey ?? this.idKey,
+      fingerprint: fingerprint ?? this.fingerprint,
+      sourceData: sourceData ?? this.sourceData,
+      removedAt: removedAt ?? this.removedAt,
+      sortOrder: sortOrder ?? this.sortOrder,
     );
   }
 
@@ -789,6 +1065,24 @@ class ServerConfigTableCompanion
     if (remoteCatalogueSeen.present) {
       map['remote_catalogue_seen'] = Variable<bool>(remoteCatalogueSeen.value);
     }
+    if (sourceType.present) {
+      map['source_type'] = Variable<String>(sourceType.value);
+    }
+    if (idKey.present) {
+      map['id_key'] = Variable<String>(idKey.value);
+    }
+    if (fingerprint.present) {
+      map['fingerprint'] = Variable<String>(fingerprint.value);
+    }
+    if (sourceData.present) {
+      map['source_data'] = Variable<String>(sourceData.value);
+    }
+    if (removedAt.present) {
+      map['removed_at'] = Variable<DateTime>(removedAt.value);
+    }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
     return map;
   }
 
@@ -807,7 +1101,13 @@ class ServerConfigTableCompanion
           ..write('alternateUrl: $alternateUrl, ')
           ..write('alternateIsInternal: $alternateIsInternal, ')
           ..write('useLegacyAuth: $useLegacyAuth, ')
-          ..write('remoteCatalogueSeen: $remoteCatalogueSeen')
+          ..write('remoteCatalogueSeen: $remoteCatalogueSeen, ')
+          ..write('sourceType: $sourceType, ')
+          ..write('idKey: $idKey, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('sourceData: $sourceData, ')
+          ..write('removedAt: $removedAt, ')
+          ..write('sortOrder: $sortOrder')
           ..write(')'))
         .toString();
   }
@@ -39173,6 +39473,12 @@ typedef $$ServerConfigTableTableCreateCompanionBuilder =
       Value<bool> alternateIsInternal,
       Value<bool> useLegacyAuth,
       Value<bool> remoteCatalogueSeen,
+      Value<String> sourceType,
+      Value<String> idKey,
+      Value<String?> fingerprint,
+      Value<String?> sourceData,
+      Value<DateTime?> removedAt,
+      Value<int> sortOrder,
     });
 typedef $$ServerConfigTableTableUpdateCompanionBuilder =
     ServerConfigTableCompanion Function({
@@ -39189,6 +39495,12 @@ typedef $$ServerConfigTableTableUpdateCompanionBuilder =
       Value<bool> alternateIsInternal,
       Value<bool> useLegacyAuth,
       Value<bool> remoteCatalogueSeen,
+      Value<String> sourceType,
+      Value<String> idKey,
+      Value<String?> fingerprint,
+      Value<String?> sourceData,
+      Value<DateTime?> removedAt,
+      Value<int> sortOrder,
     });
 
 final class $$ServerConfigTableTableReferences
@@ -39502,6 +39814,36 @@ class $$ServerConfigTableTableFilterComposer
 
   ColumnFilters<bool> get remoteCatalogueSeen => $composableBuilder(
     column: $table.remoteCatalogueSeen,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get idKey => $composableBuilder(
+    column: $table.idKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceData => $composableBuilder(
+    column: $table.sourceData,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get removedAt => $composableBuilder(
+    column: $table.removedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -39827,6 +40169,36 @@ class $$ServerConfigTableTableOrderingComposer
     column: $table.remoteCatalogueSeen,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get idKey => $composableBuilder(
+    column: $table.idKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceData => $composableBuilder(
+    column: $table.sourceData,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get removedAt => $composableBuilder(
+    column: $table.removedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ServerConfigTableTableAnnotationComposer
@@ -39894,6 +40266,30 @@ class $$ServerConfigTableTableAnnotationComposer
     column: $table.remoteCatalogueSeen,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get idKey =>
+      $composableBuilder(column: $table.idKey, builder: (column) => column);
+
+  GeneratedColumn<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sourceData => $composableBuilder(
+    column: $table.sourceData,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get removedAt =>
+      $composableBuilder(column: $table.removedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
 
   Expression<T> librarySyncStateTableRefs<T extends Object>(
     Expression<T> Function($$LibrarySyncStateTableTableAnnotationComposer a) f,
@@ -40205,6 +40601,12 @@ class $$ServerConfigTableTableTableManager
                 Value<bool> alternateIsInternal = const Value.absent(),
                 Value<bool> useLegacyAuth = const Value.absent(),
                 Value<bool> remoteCatalogueSeen = const Value.absent(),
+                Value<String> sourceType = const Value.absent(),
+                Value<String> idKey = const Value.absent(),
+                Value<String?> fingerprint = const Value.absent(),
+                Value<String?> sourceData = const Value.absent(),
+                Value<DateTime?> removedAt = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
               }) => ServerConfigTableCompanion(
                 id: id,
                 name: name,
@@ -40219,6 +40621,12 @@ class $$ServerConfigTableTableTableManager
                 alternateIsInternal: alternateIsInternal,
                 useLegacyAuth: useLegacyAuth,
                 remoteCatalogueSeen: remoteCatalogueSeen,
+                sourceType: sourceType,
+                idKey: idKey,
+                fingerprint: fingerprint,
+                sourceData: sourceData,
+                removedAt: removedAt,
+                sortOrder: sortOrder,
               ),
           createCompanionCallback:
               ({
@@ -40235,6 +40643,12 @@ class $$ServerConfigTableTableTableManager
                 Value<bool> alternateIsInternal = const Value.absent(),
                 Value<bool> useLegacyAuth = const Value.absent(),
                 Value<bool> remoteCatalogueSeen = const Value.absent(),
+                Value<String> sourceType = const Value.absent(),
+                Value<String> idKey = const Value.absent(),
+                Value<String?> fingerprint = const Value.absent(),
+                Value<String?> sourceData = const Value.absent(),
+                Value<DateTime?> removedAt = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
               }) => ServerConfigTableCompanion.insert(
                 id: id,
                 name: name,
@@ -40249,6 +40663,12 @@ class $$ServerConfigTableTableTableManager
                 alternateIsInternal: alternateIsInternal,
                 useLegacyAuth: useLegacyAuth,
                 remoteCatalogueSeen: remoteCatalogueSeen,
+                sourceType: sourceType,
+                idKey: idKey,
+                fingerprint: fingerprint,
+                sourceData: sourceData,
+                removedAt: removedAt,
+                sortOrder: sortOrder,
               ),
           withReferenceMapper: (p0) => p0
               .map(
