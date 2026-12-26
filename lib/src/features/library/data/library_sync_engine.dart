@@ -1965,8 +1965,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// Gets catalog artists while tolerating servers that only expose them in
-  /// the standard `getIndexes` response.
-  Future<List<Artist>> _loadCatalogArtists(_SyncRunMetrics metrics) async {
+  /// the standard `getIndexes` response. Null when the server refused both,
+  /// which is not the same as an empty library.
+  Future<List<Artist>?> _loadCatalogArtists(_SyncRunMetrics metrics) async {
     try {
       return await _request(
         _api.getArtists,
@@ -1994,7 +1995,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           AppLogger.info(
             'Artist-list endpoints unavailable; deriving artists from album pages.',
           );
-          return const <Artist>[];
+          return null;
         }
         rethrow;
       }
@@ -3211,6 +3212,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 storedCandidateToken != scanTokenAtCollection.token))) {
       resumableGeneration = null;
     }
+    // The resume check reads a page before it can find a change, so a refusal
+    // of the fresh first page no longer means there is no album list.
+    var albumListAnswered = false;
     if (resumableGeneration != null &&
         !held &&
         !await _catalogResumeBoundariesMatch(
@@ -3219,6 +3223,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           metrics,
         )) {
       resumableGeneration = null;
+      albumListAnswered = true;
     }
     final catalogGeneration =
         resumableGeneration != null &&
@@ -3297,7 +3302,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
     onProgress?.call(current);
 
-    final observedArtists = await _loadCatalogArtists(metrics);
+    final listedArtists = await _loadCatalogArtists(metrics);
+    final observedArtists = listedArtists ?? const <Artist>[];
     await _repairExternalSourceEvidence(artists: observedArtists);
     var artists = observedArtists
         .where(
@@ -3345,7 +3351,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         },
       );
     } on Object catch (error) {
-      if (!_isIndexesUnsupported(error)) {
+      if (albumListAnswered || !_isIndexesUnsupported(error)) {
         rethrow;
       }
       current = _withMetrics(
@@ -3401,6 +3407,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         'Catalog candidate collected no albums even though artists reported '
         '$reportedAlbumCount albums.',
       );
+    }
+    if (listedArtists == null && nextAlbumIds.isEmpty) {
+      throw StateError('Both artist lists were refused and no album listed.');
     }
 
     await _stageCompleteNewestRanksForCandidate(
@@ -6708,7 +6717,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       } on Object catch (error) {
         // Servers without a newest endpoint cannot supply an ordering
         // snapshot. Keep the repair viable and use their server dates only.
-        if (_isIndexesUnsupported(error)) break;
+        // Refused after a page answered, the ranking would be partial (#1628).
+        if (offset == 0 && _isIndexesUnsupported(error)) break;
         rethrow;
       }
       if (page.isEmpty) break;
@@ -6804,11 +6814,20 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         }
       }
 
-      final page = await _request(
-        () => _api.getAlbumListPage(size: fastPathPageSize, offset: offset),
-        metrics: metrics,
-        endpoint: 'getAlbumListPage',
-      );
+      final List<Album> page;
+      try {
+        page = await _request(
+          () => _api.getAlbumListPage(size: fastPathPageSize, offset: offset),
+          metrics: metrics,
+          endpoint: 'getAlbumListPage',
+        );
+      } on Object catch (error) {
+        // Only a refused first page means the server has no album list. Later
+        // it is a hiccup, and the artist pages would drop every album they do
+        // not list (#1628).
+        if (offset == 0 || !_isIndexesUnsupported(error)) rethrow;
+        throw StateError('Album list refused at offset $offset: $error');
+      }
       await _repairExternalSourceEvidence(albums: page);
       final catalogPage = page
           .where(
