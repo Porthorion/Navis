@@ -17,6 +17,7 @@ import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -465,6 +466,11 @@ void main() {
         f.playlists = {for (final id in ids) id: id};
         f.songCount = 2;
         await f.controller.syncNow();
+        // On Wi-Fi the sync loads the new playlists by itself (#1596).
+        await (f.container.read(librarySyncEngineProvider)!
+                as AdaptiveLibrarySyncCoordinator)
+            .playlistLoads;
+        f.requests.clear();
         if (opened) {
           for (final id in ids) {
             await f.openPlaylist(id);
@@ -805,6 +811,9 @@ void main() {
       f.playlists = {'done': 'done', 'waiting': 'waiting', 'broken': 'broken'};
       f.songCount = 2;
       await f.controller.syncNow();
+      await (f.container.read(librarySyncEngineProvider)!
+              as AdaptiveLibrarySyncCoordinator)
+          .playlistLoads;
       for (final id in f.playlists.keys.toList()) {
         await f.openPlaylist(id);
       }

@@ -720,6 +720,8 @@ reachable is refused until the primary has been seen again.
 The probe follows redirects of the primary address only (for example http to
 https), as the normal client does. A second address that redirects is
 unreachable: the redirect target was never compared with the fingerprint.
+At sign-in with the outside address down, `home` is checked without a
+fingerprint and may follow a redirect.
 
 Two more known limits of the sign-in and Settings address flows. If the
 outside address is unreachable at sign-in, it is saved unverified (no
@@ -6421,8 +6423,8 @@ the toast, keyboard focus is on it, or a screen reader has focus on it; it
 resumes when the last of those lets go. The toast rises 12 dp while fading;
 under Reduce Motion it only fades (120 ms, no travel). A swipe dismisses it:
 sideways, down from the bottom, up from the top. The sync-failed card, the
-Downloads paused card (Resume) and the download-folder hold card (Choose
-folder, Use App Storage) are `StatusCard`s (`common_widgets/status_card.dart`)
+Downloads paused card (Resume) and the download-folder hold card (Try
+Again, Choose folder, Use App Storage) are `StatusCard`s (`common_widgets/status_card.dart`)
 on the mini-player surface (`miniDockFill`), with the warning accent only on
 their glyph. A `StatusCard` has a close button only when it has an
 `onDismiss`; the paused and folder-hold cards do not, since they clear when
@@ -10472,7 +10474,7 @@ collaborators does not read locale settings or open the database for localizatio
     removing or reordering songs only while the page is open). Only opening the
     page does not. The check after signing in to kept data is such a request
     too, so it may send one `getPlaylists`. Changed playlists are only queued;
-    their songs load when opened or on an unrestricted connection. The grant is
+    their songs load when opened or on an unrestricted connection (see item 11). The grant is
     never stored with the queued work: a playlist refresh that needed it and
     fails or is cancelled goes back to the queue without backoff, where
     automatic sync still finds it on an unrestricted connection. A finished interactive row passes
@@ -10502,6 +10504,13 @@ collaborators does not read locale settings or open the database for localizatio
     are excluded from header reconciliation and fetch scheduling. The
     authoritative header list prunes confirmed server deletions and queues new, count-changed,
     or metadata-changed playlist contents for resumable targeted hydration.
+    A playlist is queued when its `getPlaylists` entry differs from the one it
+    was last queued with. That evidence is kept in its work row, which is not
+    pruned while the playlist exists, so a server that sends no `changed` date
+    is not reloaded for age. The stored playlist row is not compared, since the
+    `getPlaylist` answer overwrites it and some servers' two answers disagree.
+    A song count that differs from the device's queues a reload only if the
+    device also differs from what the last load left (`loadedCount`).
     Explicit favorites include referenced external/provisional identities while
     ordinary library enumeration remains canonical. Best-effort detail
     hydration of incomplete starred songs stops at the first non-successful
@@ -10530,7 +10539,54 @@ collaborators does not read locale settings or open the database for localizatio
     Reliable providers also run a weekly rotating audit;
     incompatible providers use one bounded daily partition, never a periodic
     full scan.
-11. Home ListenBrainz discovery polls the startup sync gate and uses the sync
+11. Queued playlist contents are loaded by the sync itself (#1596). Each
+    catalog request starts, behind its companion refresh and without awaiting
+    it (a rebuild screen or Sync Library Now is done before them), one load at
+    a time over the runnable `playlist:` work rows: never-failed rows first,
+    each an ordinary targeted request with its own execution lease, budgets
+    and backoff, so another sync can take the lease between two. A successful
+    explicit playlist-list refresh (a pull, an edit or opening the Playlists
+    page) starts them too, on a restricted metered link only with the consent.
+    They are background work: playback, a hidden app, offline, a restricted
+    metered link (unless the request held the one-time `broadMeteredOnce`
+    grant), cancel, sign-out, an account change or a held lease stop the pass,
+    and a stopped row stays `queued`, also after a kill. These automatic loads
+    never preempt a live Android worker; the worker watch goes on with them
+    when it ends. They also go on at app start, on a check that finds nothing
+    due, when the app returns, and with a new engine after the sync interval
+    changes, all without a catalog request and also with automatic sync off.
+    Playback stopping does the same. An engine replaced while it still refreshes
+    the list hands what it queued to the new one. None of these asks a server
+    that is known to be offline. While a cache renewal is required or still being
+    decided they wait too, so nothing loads into a library about to be erased. A
+    cancelled open of a playlist is queued again by the next header refresh, and
+    a library reset from the app cancels these loads and waits for them before it
+    erases.
+    Three loads in a row without an answer from the server end the pass, and
+    the triggers above ask nothing until the first of their backoffs has run; a
+    sync or a playlist pull still starts its own pass. The playlists that got
+    no answer are queued again without their backoff, and the hold ends, when
+    the reachability status returns to online or the app switches to the
+    server's other address. A sync, check or pull in the same engine that
+    succeeds does the same, but only while such a hold is set (and not an
+    automatic one during playback, nor one the network rules keep from asking
+    for content). With one address, a server that comes back while the status
+    never left online is therefore noticed only that way; one or two unanswered
+    playlists then wait for their own backoff. A cancel made while this release
+    waits for a running pass stops it. A failing playlist otherwise only backs
+    off itself. A playlist over its byte or time limit is held with the same
+    growing backoff, on every network if the limit was hit on an unmetered
+    link. A hold made on a metered link (`overBudgetUntil` in the checkpoint)
+    binds only there. The user's own open or pull always asks. The Android
+    worker does not load playlists: its run is short and the app does it. A
+    library reset drops the server playlists' work rows with their songs, so
+    the next header refresh queues each again, also without `songCount`. An
+    answer without its entries or an explicit zero count empties nothing. A
+    server that sends no `songCount` cannot empty a playlist at all: an answer
+    without songs looks incomplete there, so the stored songs are kept. Server
+    playlist edits go straight to the server and have no unsent state on the
+    device; device playlists are not part of this.
+12. Home ListenBrainz discovery polls the startup sync gate and uses the sync
     completion bridge for refreshes instead of subscribing the stream to sync
     progress. Its derived showcase watches the discovery stream once, avoiding
     a reactive dependency diamond during large repairs. From app settings the
@@ -11628,8 +11684,23 @@ and error documents (`notAudio`) fail immediately without backoff; HTTP 5xx,
 network/timeout errors and truncation use the existing bounded backoff. The
 existing `networkTypeProvider` listener pumps the same service when connectivity
 returns. Offline queues have zero workers, and failures observed after a
-connection loss return to queued without increasing attempts. HTTP 401/403 and
-filesystem permission loss hold the queue for an explicit repair action.
+connection loss return to queued without increasing attempts. Filesystem
+permission loss holds the queue for an explicit repair action.
+
+**Server refusals.** HTTP 401/403 belongs to the song: the row fails at once as
+`serverError` (detail `HTTP 403`) with no automatic retry. Three refusals with no
+finished transfer between them hold the queue (`serverRefused`), because a proxy
+may block an address that keeps asking. From the first refusal on, one download
+runs at a time. The hold cancels nothing: transfers already running finish or
+fail their own song. No folder check lifts it, only **Try Again**, Resume, Retry,
+a new folder, the next return to the app (not a mere window focus on desktop:
+each look fails one more song) or a drained queue. Try Again, Resume, Retry and a
+new folder start the count over, so up to three songs are asked before it holds
+again, and a new hold is announced. A return keeps the count: one more refusal
+holds again, unannounced. With nothing queued and nothing running (failed rows do
+not count), the count and the hold are cleared. A real folder or space problem
+replaces the hold. The count
+lives in the service instance, which sign-out rebuilds.
 
 **Capacity and storage holds.** Each worker checks destination free bytes
 against the song size for originals or duration × bitrate / 8 for transcodes,
@@ -11713,9 +11784,15 @@ backoff; other transient transfer failures retain the existing backoff.
 A no-space hold clears when no queued items remain, even while offline or
 paused; unset, missing and inaccessible folder problems persist with an empty
 queue. The service exposes hold changes through `downloadFolderProblemProvider`,
-and Downloads shows the existing filled-card notice pattern with **Choose folder**
-and **Use app storage** actions across tabs. Both reuse the same picker,
-confirmation and app-lifetime `CustomDownloadFolderController` as Settings.
+and Downloads shows a `StatusCard` with **Try Again**,
+**Choose folder** and **Use app storage** actions across tabs (a server refusal
+offers only **Try Again**). **Try Again** is
+the explicit repair (`refreshDownloadFolder`); Retry on a failed download runs
+it too; with no folder set there is nothing to try and the button is absent.
+The other two reuse the same picker,
+confirmation and app-lifetime `CustomDownloadFolderController` as Settings. When
+the card and the tabs do not fit, the whole page scrolls, with a scrollbar that
+stays visible while the hold shows.
 **Use app storage** skips confirmation when the configured path is unset or
 blank. Disabling custom storage does not require the previous root to be
 writable or even present: relocation uses it only as a pruning boundary,
@@ -11726,7 +11803,22 @@ transaction. Folder setting changes and explicit queue processing recheck access
 and resume work when usable. A held root is also probed every five seconds so
 reconnected storage or restored access resumes automatically, without retrying
 transfers or incrementing failure counts. A permission failure below a writable
-root requires an explicit folder action; a root probe cannot establish its repair. One app notice is emitted per unresolved hold when
+root requires an explicit folder action; a root probe cannot establish its repair.
+Returning to the app is one such action (`recheckAfterReturn`: the foreground
+coming back, or on desktop the window getting focus again): the hold is checked
+once, and if it is still refused it waits for the user again, with no timed
+rechecks and no repeated notification. A return during a folder move is
+ignored, and another kind of problem found after the lift is announced again.
+
+A finish intent whose file fails to read in startup recovery is kept, whatever
+the error: its row stays queued with the reason, and no worker touches it until
+a later recovery reads it, so it is never downloaded over. Downloads shows that
+reason on the queued row, and a later hold does not replace it. A permission error on
+one stored download, in recovery or when its queued row runs, while the folder
+itself checks out says something about that file only: record and file stay
+(never treated as deleted), a queued row for it fails, and nothing else is held.
+
+One app notice is emitted per unresolved hold when
 a download is requested (`downloadFolderNoticeProvider`, consumed by the shell);
 startup detection alone does not issue that notice. Holds are rederived at
 startup and require no database schema change.

@@ -69,6 +69,9 @@ class _GatedServer {
   int peak = 0;
   String contentType = 'audio/mpeg';
   int? failStatus;
+
+  /// Refuses or fails single songs; [failStatus] covers the rest.
+  int? Function(String songId)? statusFor;
   Object? failure;
   void Function()? beforeResponse;
   List<int> bytes = [1, 2, 3, 4];
@@ -132,7 +135,7 @@ class _GatedServer {
       beforeResponse?.call();
       if (failure case final Exception error) throw error;
       if (failure case final Error error) throw error;
-      if (failStatus case final status?) {
+      if (statusFor?.call(songOf(uri)) ?? failStatus case final status?) {
         throw DioException(
           requestOptions: RequestOptions(path: uri.path),
           response: Response<void>(
@@ -741,7 +744,7 @@ void main() {
     expect(events.single.completed, 0);
   }, skip: !sqliteAvailable);
 
-  for (final code in [404, 410, 500, 503, 403]) {
+  for (final code in [404, 410, 500, 503, 401, 403]) {
     test(
       'HTTP $code persists its reason with the correct retry policy',
       () async {
@@ -754,9 +757,8 @@ void main() {
         await service.processQueuedDownloads();
         await service.processQueuedDownloads();
         final item = (await queue()).single;
-        final reason = code == 403
-            ? DownloadFailureReason.permission
-            : code >= 500
+        final refused = code == 401 || code == 403;
+        final reason = refused || code >= 500
             ? DownloadFailureReason.serverError
             : DownloadFailureReason.notFound;
         expect(item.failureReason, reason);
@@ -764,9 +766,7 @@ void main() {
         expect(item.retryCount, code >= 500 ? 1 : 0);
         expect(
           item.status,
-          code == 404 || code == 410
-              ? DownloadStatus.failed
-              : DownloadStatus.queued,
+          code >= 500 ? DownloadStatus.queued : DownloadStatus.failed,
         );
         expect(server.requests, hasLength(1));
       },
@@ -2004,14 +2004,9 @@ void main() {
         expect(retained, isNotNull);
         expect(retained!.filePath, file.path);
         expect(await queue(), isEmpty);
-        expect(service.folderProblem, DownloadFolderProblem.inaccessible);
-        expect((await Process.run('chmod', ['700', artist.path])).exitCode, 0);
-        await service.refreshDownloadFolder();
+        // The folder itself checks out, so nothing else is held for it.
         expect(service.folderProblem, isNull);
-        expect(
-          (await database.cacheDao.getCachedTrack('song-0'))!.filePath,
-          file.path,
-        );
+        expect((await Process.run('chmod', ['700', artist.path])).exitCode, 0);
         expect(file.readAsBytesSync(), [1, 2, 3, 4]);
         expect(server.requests, isEmpty);
       },
@@ -2754,6 +2749,1328 @@ void main() {
       await waitUntil(() => transfers.length == 4);
       expect(service.folderProblem, isNull);
     }, skip: !sqliteAvailable);
+  });
+
+  group('after a permission hold', () {
+    late bool writeRefused;
+    late bool probeRefused;
+    late int attempts;
+    late int probes;
+    Completer<void>? probing;
+    const denied = FileSystemException('Fixture', '', OSError('denied', 13));
+
+    setUp(() {
+      writeRefused = true;
+      probeRefused = false;
+      attempts = 0;
+      probes = 0;
+      probing = null;
+    });
+
+    void stubTransfers() {
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((i) async {
+        attempts++;
+        if (writeRefused) throw denied;
+        final file = File(i.positionalArguments[1] as String);
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes([1, 2, 3]);
+        return Response<void>(
+          requestOptions: RequestOptions(path: '/fixture'),
+          statusCode: 200,
+          headers: Headers.fromMap({
+            Headers.contentTypeHeader: ['audio/mpeg'],
+          }),
+        );
+      });
+    }
+
+    DownloadService folderService({
+      String? path,
+      Duration interval = const Duration(milliseconds: 10),
+      Future<int?> Function(String)? readFreeBytes,
+    }) => buildService(
+      readFreeBytes: readFreeBytes,
+      customEnabled: () => true,
+      customPath: () => path ?? supportDir.path,
+      folderRecheckInterval: interval,
+      validateCustomRoot: (_) async {
+        probes++;
+        await probing?.future;
+        if (probeRefused) throw denied;
+      },
+    );
+
+    Future<void> holdOnWrite(DownloadService service) async {
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+    }
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 100));
+
+    test('a return checks once, and a refused folder waits again', () async {
+      stubTransfers();
+      final service = folderService();
+      await holdOnWrite(service);
+      probeRefused = true;
+      probes = 0;
+
+      await service.recheckAfterReturn();
+      await settle();
+      expect(probes, 1);
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+
+      await service.recheckAfterReturn();
+      await settle();
+      expect(probes, 2);
+
+      probeRefused = false;
+      writeRefused = false;
+      await settle();
+      expect(probes, 2);
+      await service.recheckAfterReturn();
+      expect(service.folderProblem, isNull);
+      expect(await queue(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a return whose write is still refused holds quietly', () async {
+      stubTransfers();
+      final service = folderService();
+      await holdOnWrite(service);
+      expect(service.heldNotices, 1);
+
+      await service.recheckAfterReturn();
+      await settle();
+      expect(attempts, 2);
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(service.heldNotices, 1);
+
+      // The user's own retry says so again.
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      expect(attempts, 3);
+      expect(service.heldNotices, 2);
+    }, skip: !sqliteAvailable);
+
+    test('once nothing is left, a later refusal is announced again', () async {
+      stubTransfers();
+      final service = folderService();
+      await holdOnWrite(service);
+      await service.clearQueue();
+      await service.recheckAfterReturn();
+      expect(service.folderProblem, isNull);
+
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(service.heldNotices, 2);
+    }, skip: !sqliteAvailable);
+
+    test('a finished download ends the quiet return check', () async {
+      final transfers = <Completer<bool>>[];
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((i) async {
+        final transfer = Completer<bool>();
+        transfers.add(transfer);
+        if (!await transfer.future) throw denied;
+        final file = File(i.positionalArguments[1] as String);
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes([1, 2, 3]);
+        return Response<void>(
+          requestOptions: RequestOptions(path: '/fixture'),
+          statusCode: 200,
+          headers: Headers.fromMap({
+            Headers.contentTypeHeader: ['audio/mpeg'],
+          }),
+        );
+      });
+      final service = folderService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(1);
+      await addSongs(2);
+      for (var i = 0; i < 2; i++) {
+        await service.enqueueSong('song-$i', quality: '192', format: 'mp3');
+      }
+      await waitUntil(() => transfers.length == 1);
+      transfers[0].complete(false);
+      await waitUntil(() => service.folderProblem != null);
+      await settle();
+      final back = service.recheckAfterReturn();
+      await waitUntil(() => transfers.length == 2);
+      transfers[1].complete(true);
+      await waitUntil(() => transfers.length == 3);
+      transfers[2].complete(false);
+      await back;
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(service.heldNotices, 2);
+    }, skip: !sqliteAvailable);
+
+    test('a quietly lifted hold leaves the next one to be announced', () async {
+      stubTransfers();
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+      final service = folderService(
+        path: custom.path,
+        interval: const Duration(minutes: 1),
+      );
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await holdOnWrite(service);
+      await addSongs(3);
+      await service.enqueueSong('song-1', quality: '192', format: 'mp3');
+      writeRefused = false;
+      await service.recheckAfterReturn();
+      await service.processQueuedDownloads();
+      expect(await queue(), isEmpty);
+      await custom.delete(recursive: true);
+      await service.enqueueSong('song-2', quality: '192', format: 'mp3');
+      await pumpEventQueue();
+      expect(notices, [
+        DownloadFolderProblem.inaccessible,
+        DownloadFolderProblem.missing,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('an unreadable finished row keeps no return check running', () async {
+      stubTransfers();
+      final loop = Link(p.join(supportDir.path, 'Loop.mp3'));
+      await loop.create(loop.path);
+      await addSongs(2);
+      final id = await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-1'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+        ),
+      );
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        jsonEncode({
+          'phase': 'published',
+          'path': loop.path,
+          'size': 4,
+          'sha256': sha256.convert([1, 2, 3, 4]).toString(),
+          'format': 'mp3',
+          'bitRate': 192,
+        }),
+      );
+      final service = folderService();
+      await service.start();
+      await service.processQueuedDownloads();
+      final parked = (await queue()).single;
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      final held = (await queue()).firstWhere((row) => row.id == id);
+      expect(held.failureReason, DownloadFailureReason.unknown);
+      expect(held.failureDetail, parked.failureDetail);
+      writeRefused = false;
+      await service.recheckAfterReturn();
+      await service.processQueuedDownloads();
+      expect((await queue()).single.songId, 'song-1');
+      writeRefused = true;
+      final before = service.heldNotices;
+      await database.cacheDao.removeCachedTrack('song-0');
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(service.heldNotices, before + 1);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('a return during a folder move waits for the next one', () async {
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final moving = Completer<void>();
+      final move = Completer<void>();
+      var validations = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'persistTree') {
+          moving.complete();
+          await move.future;
+          throw PlatformException(code: 'SAF_STORAGE_ERROR');
+        }
+        if (call.method != 'validateWritableTree') return null;
+        validations++;
+        return <String, Object?>{
+          'uri': 'content://tree',
+          'displayName': 'Music',
+          'canRead': true,
+          'canWrite': true,
+          'canReplace': true,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      server.failure = const FileSystemException(
+        'Fixture',
+        '',
+        OSError('denied', 13),
+      );
+      server.releaseAll();
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => 'content://tree',
+      );
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+
+      final failed = expectLater(
+        service.configureCustomDownloadFolder(
+          enabled: true,
+          path: 'content://other',
+        ),
+        throwsA(anything),
+      );
+      await moving.future;
+      final before = validations;
+      await service.recheckAfterReturn();
+      expect(validations, before);
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      move.complete();
+      await failed;
+
+      await service.recheckAfterReturn();
+      expect(validations, greaterThan(before));
+    }, skip: !sqliteAvailable);
+
+    test('a full disk after a quiet lift is announced', () async {
+      stubTransfers();
+      var free = 1024 * 1024 * 1024;
+      final service = folderService(readFreeBytes: (_) async => free);
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await holdOnWrite(service);
+      await addSongs(3);
+      // A batch measures only songs whose size it can estimate.
+      await database.libraryDao.upsertSongs([
+        for (final id in ['song-1', 'song-2'])
+          SongsTableCompanion.insert(
+            id: id,
+            title: id,
+            duration: const Value(200),
+          ),
+      ]);
+      // A request during the hold announces it.
+      await service.enqueueSong('song-1', quality: '192', format: 'mp3');
+      expect(notices, [DownloadFolderProblem.inaccessible]);
+      await service.clearQueue();
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      // Paused: the queue does not drain, so only the lift itself can tell.
+      await service.setPaused(paused: true);
+      await service.recheckAfterReturn();
+      expect(service.folderProblem, isNull);
+
+      free = 0;
+      await service.enqueueSongs(['song-1'], quality: '192', format: 'mp3');
+      await service.enqueueSongs(['song-2'], quality: '192', format: 'mp3');
+      expect(notices, [
+        DownloadFolderProblem.inaccessible,
+        DownloadFolderProblem.noSpace,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('choosing the folder again ends the quiet return check', () async {
+      stubTransfers();
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+      final service = folderService(path: custom.path);
+      await holdOnWrite(service);
+      await service.recheckAfterReturn();
+      expect(service.heldNotices, 1);
+
+      await service.configureCustomDownloadFolder(
+        enabled: true,
+        path: custom.path,
+      );
+      await waitUntil(() => service.heldNotices == 2);
+    }, skip: !sqliteAvailable);
+
+    test('choosing an Android folder ends the quiet return check', () async {
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'validateWritableTree') return null;
+        return <String, Object?>{
+          'uri': 'content://tree',
+          'displayName': 'Music',
+          'canRead': true,
+          'canWrite': true,
+          'canReplace': true,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      server.failure = const FileSystemException(
+        'Fixture',
+        '',
+        OSError('denied', 13),
+      );
+      server.releaseAll();
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => 'content://tree',
+      );
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      await service.recheckAfterReturn();
+      await service.processQueuedDownloads();
+      expect(service.heldNotices, 1);
+
+      await service.configureCustomDownloadFolder(
+        enabled: true,
+        path: 'content://tree',
+      );
+      await waitUntil(() => service.heldNotices == 2);
+    }, skip: !sqliteAvailable);
+
+    test('a check beside the return check starts no timed rechecks', () async {
+      stubTransfers();
+      final service = folderService();
+      await holdOnWrite(service);
+      probeRefused = true;
+      probes = 0;
+      probing = Completer<void>();
+      final back = service.recheckAfterReturn();
+      await waitUntil(() => probes == 1);
+      final other = service.processQueuedDownloads();
+      await waitUntil(() => probes == 2);
+      probing!.complete();
+      await back;
+      await other;
+      probing = null;
+
+      probeRefused = false;
+      writeRefused = false;
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(attempts, 1);
+    }, skip: !sqliteAvailable);
+
+    test('a repair that finds the folder missing rechecks by itself', () async {
+      stubTransfers();
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+      final service = folderService(path: custom.path);
+      await holdOnWrite(service);
+      await custom.delete(recursive: true);
+      await service.refreshDownloadFolder();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      writeRefused = false;
+      await custom.create();
+      await waitUntil(() => attempts == 2);
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(await queue(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a refusal hold during a running folder check stays held', () async {
+      final transfer = Completer<void>();
+      var transfers = 0;
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((_) async {
+        transfers++;
+        await transfer.future;
+        final request = RequestOptions(path: '/fixture');
+        throw DioException.badResponse(
+          statusCode: 403,
+          requestOptions: request,
+          response: Response<void>(requestOptions: request, statusCode: 403),
+        );
+      });
+      final service = folderService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(3);
+      await addSongs(4);
+      await service.enqueueSongs(['song-0', 'song-1', 'song-2', 'song-3']);
+      await waitUntil(() => transfers == 3);
+      probes = 0;
+      probing = Completer<void>();
+      final check = service.processQueuedDownloads();
+      // The queue may start a folder check of its own beside this one.
+      await waitUntil(() => probes >= 1);
+      transfer.complete();
+      await waitUntil(() => service.folderProblem != null);
+      probing!.complete();
+      await check;
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(transfers, 3);
+    }, skip: !sqliteAvailable);
+
+    test('a real folder problem takes over a refusal hold', () async {
+      server.failStatus = 403;
+      server.releaseAll();
+      final service = folderService(interval: const Duration(minutes: 1));
+      await service.start();
+      await addSongs(4);
+      await service.enqueueSongs([for (var i = 0; i < 4; i++) 'song-$i']);
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+
+      probeRefused = true;
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+    }, skip: !sqliteAvailable);
+
+    test('a batch sends no storage notice over it', () async {
+      final fail = Completer<void>();
+      var transfers = 0;
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((_) async {
+        transfers++;
+        await fail.future;
+        throw denied;
+      });
+      var free = 1024 * 1024 * 1024;
+      var measured = 0;
+      Completer<void>? measuring;
+      final service = buildService(
+        readFreeBytes: (_) async {
+          measured++;
+          await measuring?.future;
+          return free;
+        },
+      );
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await service.start();
+      await addSongs(2);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await waitUntil(() => transfers == 1);
+      // A batch measures only songs whose size it can estimate.
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-1',
+          title: 'Song 1',
+          duration: const Value(200),
+        ),
+      ]);
+      measuring = Completer<void>();
+      measured = 0;
+      final batch = service.enqueueSongs(
+        ['song-1'],
+        quality: '192',
+        format: 'mp3',
+      );
+      await waitUntil(() => measured == 1);
+      fail.complete();
+      await waitUntil(() => service.folderProblem != null);
+      free = 0;
+      measuring.complete();
+      await batch;
+      await pumpEventQueue();
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(notices, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('an older free-space check lifts nothing after a repair', () async {
+      stubTransfers();
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+      var free = 0;
+      var measured = 0;
+      Completer<void>? measuring;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async {},
+        readFreeBytes: (_) async {
+          measured++;
+          await measuring?.future;
+          return free;
+        },
+        folderRecheckInterval: const Duration(minutes: 1),
+      );
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+      free = 1024 * 1024 * 1024;
+      measuring = Completer<void>();
+      measured = 0;
+      final older = service.processQueuedDownloads();
+      await waitUntil(() => measured == 1);
+      await custom.delete(recursive: true);
+      await service.refreshDownloadFolder();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      final seen = <DownloadFolderProblem?>[];
+      final changes = service.folderChanges.listen(seen.add);
+      addTearDown(changes.cancel);
+      measuring.complete();
+      await older;
+      await pumpEventQueue();
+      // Never lifted in between, not even until the next check.
+      expect(seen, [DownloadFolderProblem.missing]);
+      expect(attempts, 0);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('server refusals', () {
+    final songs = [for (var i = 0; i < 10; i++) 'song-$i'];
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 100));
+
+    Future<DownloadService> refusedQueue({
+      bool Function(String)? refuses,
+    }) async {
+      server.statusFor = (id) => refuses?.call(id) ?? true ? 403 : null;
+      final service = buildService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(3);
+      await addSongs(10);
+      await service.enqueueSongs(songs);
+      await service.processQueuedDownloads();
+      return service;
+    }
+
+    Future<int> count(DownloadStatus status) async =>
+        (await queue()).where((item) => item.status == status).length;
+
+    for (final code in [401, 403]) {
+      test('one HTTP $code fails its song and nothing else', () async {
+        server.statusFor = (id) => id == 'song-1' ? code : null;
+        server.releaseAll();
+        final service = buildService();
+        await service.start();
+        await addSongs(4);
+        await service.enqueueSongs(songs.sublist(0, 4));
+        await service.processQueuedDownloads();
+
+        expect(service.folderProblem, isNull);
+        final failed = (await queue()).single;
+        expect(failed.songId, 'song-1');
+        expect(failed.status, DownloadStatus.failed);
+        expect(failed.failureReason, DownloadFailureReason.serverError);
+        expect(failed.retryCount, 0);
+        expect(server.requests, hasLength(4));
+        expect(service.heldNotices, 0);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('refusals in a row hold the queue; a return asks once', () async {
+      var refusing = true;
+      server.releaseAll();
+      final service = await refusedQueue(refuses: (_) => refusing);
+
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      final first = server.requests.length;
+      expect(first, inInclusiveRange(3, 5));
+      expect(await count(DownloadStatus.failed), first);
+      expect(await count(DownloadStatus.queued), 10 - first);
+      expect(service.heldNotices, 1);
+      expect(service.effectiveConcurrency, 0);
+
+      await service.processQueuedDownloads();
+      // A desktop window getting focus again asks nothing.
+      await service.recheckHeldFolder();
+      await settle();
+      expect(server.requests, hasLength(first));
+
+      for (var again = 1; again <= 2; again++) {
+        await service.recheckAfterReturn();
+        await settle();
+        expect(server.requests, hasLength(first + again));
+        expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+        expect(await count(DownloadStatus.failed), first + again);
+        expect(service.heldNotices, 1);
+      }
+
+      refusing = false;
+      await service.recheckAfterReturn();
+      await waitUntil(() => server.requests.length == 10);
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(await count(DownloadStatus.queued), 0);
+      expect(service.effectiveConcurrency, 3);
+    }, skip: !sqliteAvailable);
+
+    test('Try Again asks up to three again, a return asks one', () async {
+      var refusing = true;
+      server
+        ..statusFor = ((_) => refusing ? 403 : null)
+        ..releaseAll();
+      final service = buildService();
+      await service.start();
+      // One at a time, so the counts are exact.
+      await service.setMaxConcurrentDownloads(1);
+      await addSongs(10);
+      await service.enqueueSongs(songs);
+      await service.processQueuedDownloads();
+      expect(server.requests, hasLength(3));
+
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      await settle();
+      expect(server.requests, hasLength(6));
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(service.heldNotices, 2);
+
+      await service.recheckAfterReturn();
+      await settle();
+      expect(server.requests, hasLength(7));
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(service.heldNotices, 2);
+
+      refusing = false;
+      final repair = service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      await repair;
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(await count(DownloadStatus.queued), 0);
+    }, skip: !sqliteAvailable);
+
+    test('old refusals do not count against a new batch', () async {
+      server
+        ..statusFor = ((id) => id == 'song-3' ? null : 403)
+        ..releaseAll();
+      final service = buildService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(3);
+      await addSongs(4);
+      await service.enqueueSongs(['song-0', 'song-1']);
+      await service.processQueuedDownloads();
+      await settle();
+      expect(service.effectiveConcurrency, 3);
+
+      await service.enqueueSongs(['song-2', 'song-3']);
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(server.requests, hasLength(4));
+    }, skip: !sqliteAvailable);
+
+    for (final clearAll in [true, false]) {
+      final action = clearAll
+          ? 'clearing the queue'
+          : 'cancelling the last one';
+      test('$action leaves no hold behind', () async {
+        server.releaseAll();
+        final service = await refusedQueue();
+        expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+
+        if (clearAll) {
+          await service.clearQueue();
+        } else {
+          // The failed rows stay and do not count as queued.
+          for (final item in await queue()) {
+            if (item.status == DownloadStatus.queued) {
+              await service.cancelQueueItem(item.id);
+            }
+          }
+          expect(await count(DownloadStatus.failed), greaterThan(0));
+        }
+        await settle();
+        expect(service.folderProblem, isNull);
+        expect(service.effectiveConcurrency, 3);
+      }, skip: !sqliteAvailable);
+    }
+
+    Future<List<DownloadFolderProblem>> listenNotices(
+      DownloadService service,
+    ) async {
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      return notices;
+    }
+
+    test('queuing during the hold is said once until Try Again', () async {
+      server.releaseAll();
+      final service = await refusedQueue();
+      final notices = await listenNotices(service);
+      await addSongs(13);
+
+      await service.enqueueSong('song-10');
+      await settle();
+      expect(notices, [DownloadFolderProblem.serverRefused]);
+
+      await service.recheckAfterReturn();
+      await settle();
+      await service.enqueueSong('song-11');
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(notices, hasLength(1));
+
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      await service.enqueueSong('song-12');
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(notices, hasLength(2));
+    }, skip: !sqliteAvailable);
+
+    test('a refusal after a return that worked is news again', () async {
+      var refusing = true;
+      server.releaseAll();
+      final service = await refusedQueue(refuses: (_) => refusing);
+      final notices = await listenNotices(service);
+      await addSongs(21);
+      await service.enqueueSong('song-10');
+      await settle();
+      expect(notices, hasLength(1));
+
+      refusing = false;
+      await service.recheckAfterReturn();
+      await waitUntil(() => server.requests.length == 11);
+      await service.processQueuedDownloads();
+      refusing = true;
+      await service.enqueueSongs([for (var i = 11; i < 20; i++) 'song-$i']);
+      await service.processQueuedDownloads();
+      await service.enqueueSong('song-20');
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(notices, hasLength(2));
+    }, skip: !sqliteAvailable);
+
+    test('a full disk found on a return is still announced', () async {
+      var free = 1024 * 1024 * 1024;
+      server
+        ..failStatus = 403
+        ..releaseAll();
+      final service = buildService(
+        readFreeBytes: (_) async => free,
+        folderRecheckInterval: const Duration(minutes: 1),
+      );
+      await service.start();
+      await service.setMaxConcurrentDownloads(1);
+      await addSongs(6);
+      Future<void> add(int i) =>
+          service.enqueueSong('song-$i', quality: '192', format: 'mp3');
+      for (var i = 0; i < 4; i++) {
+        await add(i);
+      }
+      await service.processQueuedDownloads();
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await add(4);
+      await settle();
+      expect(notices, [DownloadFolderProblem.serverRefused]);
+
+      free = 0;
+      await service.recheckAfterReturn();
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+      await add(5);
+      await settle();
+      expect(notices, [
+        DownloadFolderProblem.serverRefused,
+        DownloadFolderProblem.noSpace,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('a late failure does not replace the hold notice', () async {
+      server.statusFor = (id) => id == 'song-3' ? 404 : 403;
+      final service = buildService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(4);
+      await addSongs(5);
+      await service.enqueueSongs(songs.sublist(0, 5));
+      await waitUntil(() => server.requests.length == 4);
+      server.release('song-0');
+      await waitUntil(() => service.songNotices == 1);
+      server.release('song-1');
+      await waitUntil(() => service.songNotices == 2);
+      server.release('song-2');
+      await waitUntil(() => service.heldNotices == 1);
+      server.release('song-3');
+      await service.processQueuedDownloads();
+      expect(await count(DownloadStatus.failed), 4);
+      expect(service.songNotices, 2);
+    }, skip: !sqliteAvailable);
+
+    test('a transfer that works finishes during the hold', () async {
+      for (var i = 1; i < 10; i++) {
+        server.release('song-$i');
+      }
+      // Three refused beside it: after the first one nothing new starts.
+      server.statusFor = (id) => id == 'song-0' ? null : 403;
+      final service = buildService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(4);
+      await addSongs(10);
+      await service.enqueueSongs(songs);
+      await waitUntil(() => service.folderProblem != null);
+      final held = server.requests.length;
+      server.release('song-0');
+      await service.processQueuedDownloads();
+      expect(
+        (await database.cacheDao.getCachedTrack('song-0'))?.cacheType,
+        CacheType.permanent,
+      );
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+
+      await service.recheckAfterReturn();
+      await settle();
+      expect(server.requests, hasLength(held + 1));
+    }, skip: !sqliteAvailable);
+
+    test('a stored download can be removed during the hold', () async {
+      server.releaseAll();
+      final service = await refusedQueue(refuses: (id) => id != 'song-0');
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      final track = (await database.cacheDao.getCachedTrack('song-0'))!;
+      await File(track.filePath).delete();
+
+      await service.removeDownloadedTrack('song-0');
+      expect(await database.cacheDao.getCachedTrack('song-0'), isNull);
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('hold notices', () {
+    late Directory custom;
+    late List<DownloadFolderProblem> notices;
+
+    setUp(() async {
+      custom = Directory(p.join(supportDir.path, 'custom'));
+      await custom.create();
+    });
+
+    Future<DownloadService> pausedService({
+      Future<int?> Function(String)? readFreeBytes,
+    }) async {
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async {},
+        readFreeBytes: readFreeBytes,
+        folderRecheckInterval: const Duration(minutes: 1),
+      );
+      notices = [];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await service.start();
+      await service.setPaused(paused: true);
+      // A batch measures only songs whose size it can estimate.
+      await addSongs(3);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-0',
+          title: 'Song 0',
+          duration: const Value(200),
+        ),
+      ]);
+      return service;
+    }
+
+    test('a low free-space answer replaces no newer hold', () async {
+      var free = 1024 * 1024 * 1024;
+      var measured = 0;
+      Completer<void>? measuring;
+      final service = await pausedService(
+        readFreeBytes: (_) async {
+          measured++;
+          await measuring?.future;
+          return free;
+        },
+      );
+      measuring = Completer<void>();
+      final batch = service.enqueueSongs(['song-0']);
+      await waitUntil(() => measured == 1);
+      await custom.delete();
+      await service.refreshDownloadFolder();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      free = 0;
+      measuring.complete();
+      await batch;
+      await pumpEventQueue();
+      expect(service.folderProblem, DownloadFolderProblem.missing);
+      expect(notices, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a folder that came back and left again is announced', () async {
+      final service = await pausedService();
+      await custom.delete();
+      await service.enqueueSong('song-1');
+      await custom.create();
+      await service.refreshDownloadFolder();
+      expect(service.folderProblem, isNull);
+      await custom.delete();
+      await service.enqueueSong('song-2');
+      await pumpEventQueue();
+      expect(notices, [
+        DownloadFolderProblem.missing,
+        DownloadFolderProblem.missing,
+      ]);
+    }, skip: !sqliteAvailable);
+  });
+
+  test(
+    'startup checks the folder once for several unreadable downloads',
+    () async {
+      await database.appSettingsDao.updateDownloadsPaused(paused: true);
+      await addSongs(8);
+      final custom = Directory(p.join(supportDir.path, 'custom'));
+      final locked = Directory(p.join(custom.path, 'Locked'));
+      await locked.create(recursive: true);
+      for (var i = 0; i < 8; i++) {
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-$i',
+            filePath: p.join(locked.path, '$i.mp3'),
+            fileSize: 4,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
+        );
+      }
+      expect((await Process.run('chmod', ['000', locked.path])).exitCode, 0);
+      addTearDown(() => Process.run('chmod', ['700', locked.path]));
+      var probes = 0;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async => probes++,
+      );
+      await service.start();
+      // A few for the whole start, never one per file.
+      expect(probes, lessThan(8));
+      expect(await database.cacheDao.getPermanentEntries(), hasLength(8));
+    },
+    skip: !sqliteAvailable || !Platform.isLinux,
+  );
+
+  group('startup recovery with one unreadable file', () {
+    late Directory custom;
+
+    setUp(() => custom = Directory(p.join(supportDir.path, 'custom')));
+
+    Future<void> chmod(String mode, String path) async =>
+        expect((await Process.run('chmod', [mode, path])).exitCode, 0);
+
+    Future<File> writeSong(String name) async {
+      final file = File(p.join(custom.path, name, 'Kept.mp3'));
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes([1, 2, 3, 4]);
+      return file;
+    }
+
+    Future<int> queueRow(String songId, DownloadStatus status) =>
+        database.downloadQueueDao.enqueue(
+          DownloadQueueTableCompanion.insert(
+            songId: Value(songId),
+            status: status,
+            addedAt: DateTime(2026),
+          ),
+        );
+
+    String intent(String path, {String? treeUri}) => jsonEncode({
+      'phase': 'published',
+      'path': path,
+      'size': 4,
+      'sha256': sha256.convert([1, 2, 3, 4]).toString(),
+      'format': 'mp3',
+      'bitRate': 192,
+      if (treeUri != null) 'treeUri': treeUri,
+      if (treeUri != null) 'relativePath': 'Two.mp3',
+    });
+
+    DownloadService customService({
+      Future<void> Function(Directory)? validateCustomRoot,
+    }) => buildService(
+      customEnabled: () => true,
+      customPath: () => custom.path,
+      validateCustomRoot: validateCustomRoot,
+    );
+
+    // A link to itself fails to read with ELOOP: no permission error.
+    Future<Link> loopingFile() async {
+      final loop = Link(p.join(custom.path, 'Artist', 'Loop.mp3'));
+      await loop.parent.create(recursive: true);
+      await loop.create(loop.path);
+      return loop;
+    }
+
+    test('in a finish intent that fails with another error', () async {
+      await addSongs(2);
+      final loop = await loopingFile();
+      final journal = intent(loop.path);
+      final id = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(id, journal);
+      await queueRow('song-1', DownloadStatus.queued);
+      server.releaseAll();
+      final service = customService();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(server.requests.map(server.songOf), ['song-1']);
+      final row = (await queue()).single;
+      expect(row.finishJournal, journal);
+      expect(row.status, DownloadStatus.queued);
+      expect(row.failureReason, DownloadFailureReason.unknown);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('in a finish intent while the folder is refused and lifted', () async {
+      // The second row's document lookup keeps startup recovery running.
+      final looking = Completer<void>();
+      final lookup = Completer<void>();
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (!looking.isCompleted) looking.complete();
+        await lookup.future;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await addSongs(2);
+      final staged = await writeSong('Artist');
+      final journal = intent(staged.path);
+      final first = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(first, journal);
+      final second = await queueRow('song-1', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(
+        second,
+        intent(p.join(custom.path, 'Two.mp3'), treeUri: 'content://tree'),
+      );
+      await chmod('000', staged.path);
+      addTearDown(() => chmod('600', staged.path));
+      server.releaseAll();
+      var refused = true;
+      var probes = 0;
+      final service = customService(
+        validateCustomRoot: (_) async {
+          if (probes++ > 0 && refused) {
+            throw const FileSystemException(
+              'Fixture',
+              '',
+              OSError('denied', 13),
+            );
+          }
+        },
+      );
+      final started = service.start();
+      await looking.future;
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      refused = false;
+      final back = service.recheckAfterReturn();
+      await pumpEventQueue();
+      lookup.complete();
+      await started;
+      await back;
+      await service.processQueuedDownloads();
+      expect(server.requests.map(server.songOf), ['song-1']);
+      expect((await queue()).single.finishJournal, journal);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    test('in a finish intent that turns out to conflict', () async {
+      await addSongs(1);
+      final staged = await writeSong('Artist');
+      final id = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        intent(staged.path),
+      );
+      await chmod('000', staged.path);
+      addTearDown(() => chmod('600', staged.path));
+      server.releaseAll();
+      final service = customService();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(server.requests, isEmpty);
+
+      // Readable again with other contents: the next start gives up on it.
+      await chmod('600', staged.path);
+      await staged.writeAsBytes([9]);
+      await service.stopAndWait();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(server.requests.map(server.songOf), ['song-0']);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    test('in the stored file of a queued song', () async {
+      await addSongs(2);
+      final kept = await writeSong('Locked');
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-0',
+          filePath: kept.path,
+          fileSize: 4,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      final before = await database.cacheDao.getCachedTrack('song-0');
+      await chmod('000', kept.parent.path);
+      addTearDown(() => chmod('700', kept.parent.path));
+      await queueRow('song-0', DownloadStatus.queued);
+      await queueRow('song-1', DownloadStatus.queued);
+      server.releaseAll();
+      final service = customService();
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(server.requests.map(server.songOf), ['song-1']);
+      final row = (await queue()).single;
+      expect(row.status, DownloadStatus.failed);
+      expect(row.failureReason, DownloadFailureReason.permission);
+      expect(await database.cacheDao.getCachedTrack('song-0'), before);
+      await chmod('700', kept.parent.path);
+      expect(await kept.length(), 4);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    test('in a finish intent on a full disk', () async {
+      await addSongs(1);
+      final staged = await writeSong('Artist');
+      final id = await queueRow('song-0', DownloadStatus.queued);
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        intent(staged.path),
+      );
+      await chmod('000', staged.path);
+      addTearDown(() => chmod('600', staged.path));
+      var probes = 0;
+      final service = customService(
+        validateCustomRoot: (_) async {
+          if (probes++ > 0) {
+            throw const FileSystemException('Fixture', '', OSError('full', 28));
+          }
+        },
+      );
+      await service.start();
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    for (final folderRefused in [false, true]) {
+      test('among existing downloads, folder refused=$folderRefused', () async {
+        await addSongs(2);
+        final kept = await writeSong('Locked');
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-1',
+            filePath: kept.path,
+            fileSize: 4,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
+        );
+        final before = await database.cacheDao.getCachedTrack('song-1');
+        await queueRow('song-0', DownloadStatus.queued);
+        await chmod('000', kept.parent.path);
+        addTearDown(() => chmod('700', kept.parent.path));
+        server.releaseAll();
+        var probes = 0;
+        final service = buildService(
+          customEnabled: () => true,
+          customPath: () => custom.path,
+          // The start's own check passes; later ones may be refused.
+          validateCustomRoot: (_) async {
+            if (folderRefused && probes++ > 0) {
+              throw const FileSystemException(
+                'Fixture',
+                '',
+                OSError('denied', 13),
+              );
+            }
+          },
+        );
+        await service.start();
+        await service.processQueuedDownloads();
+        expect(
+          service.folderProblem,
+          folderRefused ? DownloadFolderProblem.inaccessible : null,
+        );
+        expect(server.requests, hasLength(folderRefused ? 0 : 1));
+        expect(await database.cacheDao.getCachedTrack('song-1'), before);
+        expect(
+          (await queue()).map((item) => item.songId),
+          folderRefused ? ['song-0'] : isEmpty,
+        );
+      }, skip: !sqliteAvailable || !Platform.isLinux);
+    }
+
+    for (final status in [DownloadStatus.downloading, DownloadStatus.queued]) {
+      test('in a finish intent of a ${status.name} row', () async {
+        await addSongs(2);
+        final staged = await writeSong('Artist');
+        final id = await queueRow('song-0', status);
+        final journal = jsonEncode({
+          'phase': 'published',
+          'path': staged.path,
+          'size': 4,
+          'sha256': sha256.convert([1, 2, 3, 4]).toString(),
+          'format': 'mp3',
+          'bitRate': 192,
+        });
+        await database.downloadQueueDao.writeFinishJournal(id, journal);
+        await queueRow('song-1', DownloadStatus.queued);
+        await chmod('000', staged.path);
+        addTearDown(() => chmod('600', staged.path));
+        server.releaseAll();
+        final service = buildService(
+          customEnabled: () => true,
+          customPath: () => custom.path,
+        );
+        await service.start();
+        await service.processQueuedDownloads();
+        expect(service.folderProblem, isNull);
+        expect(server.requests.map(server.songOf), ['song-1']);
+        expect((await queue()).single.finishJournal, journal);
+        expect(await database.cacheDao.getCachedTrack('song-0'), isNull);
+
+        await chmod('600', staged.path);
+        await service.stopAndWait();
+        await service.start();
+        await service.processQueuedDownloads();
+        expect(await queue(), isEmpty);
+        expect(server.requests, hasLength(1));
+        expect(
+          (await database.cacheDao.getCachedTrack('song-0'))!.filePath,
+          staged.path,
+        );
+      }, skip: !sqliteAvailable || !Platform.isLinux);
+    }
   });
 
   test('runs up to the configured number of downloads at once', () async {

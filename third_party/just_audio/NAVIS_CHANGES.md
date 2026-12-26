@@ -713,3 +713,8 @@ like a HAL rejection. Set: `adb shell setprop debug.navis.force_float_fail 1`; c
 A failed FLOAT `AudioOutput` init is tagged `navis:float-output-init` (`NavisAudioSink.FLOAT_INIT_FAILED_MARKER`, appended to
 the error message by `AudioPlayer.describeError`). Dart classifies a float failure only by that text (`navisFloatInitFailedMarker`);
 Media3's code 5001 alone also covers 16-bit route changes and configuration errors.
+
+`LockCachingAudioSource`: a response opens its cache file when it is listened
+to. A small or fast download could be renamed from `.part` to its final name
+just before that, and the song failed with "Cannot open file". The response now
+reads the final file then.

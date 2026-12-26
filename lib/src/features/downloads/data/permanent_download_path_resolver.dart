@@ -8,7 +8,13 @@ import 'package:navis/src/utils/file_utils.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-enum DownloadFolderProblem { unset, missing, inaccessible, noSpace }
+enum DownloadFolderProblem {
+  unset,
+  missing,
+  inaccessible,
+  noSpace,
+  serverRefused,
+}
 
 /// A user-owned download destination needs attention, rather than a retry.
 class DownloadFolderUnavailableException extends FileSystemException {

@@ -10,12 +10,18 @@ from contextlib import contextmanager
 
 HEAVY_LOCK = Path('/tmp/navis-heavy.lock')
 LEGACY_LOCK = Path.home() / '.cache/navis-harness/lock'
+# A check and a harness run both build here, so one of them at a time; build/ is ignored by git.
+WORKTREE_LOCK = Path(__file__).resolve().parent.parent / 'build/check/worktree.lock'
+
+
+def machine_locks(cache=None):
+    configured = Path(cache or os.environ.get('NAVIS_HARNESS_CACHE', LEGACY_LOCK.parent)) / 'lock'
+    return [HEAVY_LOCK, LEGACY_LOCK, configured]
 
 
 @contextmanager
-def heavy_lock(owner, cache=None, require_inherited=False):
-    configured = Path(cache or os.environ.get('NAVIS_HARNESS_CACHE', LEGACY_LOCK.parent)) / 'lock'
-    paths = list(dict.fromkeys([HEAVY_LOCK, LEGACY_LOCK, configured]))
+def heavy_lock(owner, cache=None, require_inherited=False, paths=None):
+    paths = list(dict.fromkeys([WORKTREE_LOCK, *machine_locks(cache)] if paths is None else paths))
     held = []
     try:
         for path in paths:
@@ -54,8 +60,9 @@ def heavy_lock(owner, cache=None, require_inherited=False):
                 probe.seek(0)
                 detail = probe.read().strip() or 'external flock owner'
                 probe.close()
-                raise RuntimeError(f'heavy job busy: {path}: {detail}; the recorded pid may be gone while a child (KWin, emulator, '
-                                   'cleanup owner) still holds the lock: find the holder with `lslocks | grep navis`; '
+                busy = 'a check or harness run already holds this worktree' if path == WORKTREE_LOCK else 'heavy job busy'
+                raise RuntimeError(f'{busy}: {path}: {detail}; the recorded pid may be gone while a child (KWin, emulator, '
+                                   f'cleanup owner) still holds the lock: find the holder with `lslocks | grep {path}`; '
                                    'cancel owner and confirm terminal state before retry')
             probe.seek(0)
             probe.truncate()
@@ -78,7 +85,9 @@ def main(arguments):
         if not arguments:
             print('usage: heavy_lock.py [--owner NAME] (--verify | COMMAND [ARGS...])', file=sys.stderr)
             return 2
-        with heavy_lock(owner, require_inherited=verify) as descriptors:
+        # Under `heavy -m GB` (it sets HEAVY_JOB) memory is already budgeted machine-wide.
+        paths = [WORKTREE_LOCK] + ([] if os.environ.get('HEAVY_JOB') else machine_locks())
+        with heavy_lock(owner, require_inherited=verify, paths=paths) as descriptors:
             if verify:
                 return 0
             for fd in descriptors:

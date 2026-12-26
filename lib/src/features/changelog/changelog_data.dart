@@ -1093,6 +1093,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A short song on a fast connection no longer sometimes fails to start.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
@@ -1106,7 +1111,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'When Navis may no longer write to the download folder, downloads now wait until you choose the folder again or resume them, instead of starting over again and again.',
+        'When Navis loses access to the download folder, downloads now wait until you tap Try Again on the Downloads page or come back to the app after restoring access. A downloaded file that cannot be read no longer holds up your other downloads.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A song your server refuses to send no longer stops all other downloads or blames the download folder. If the server refuses several in a row, downloads wait and Navis tells you.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1287,6 +1296,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Playlists get their songs back after the library is reset or rebuilt, and changes made to them on the server arrive without opening each one. On restricted mobile data they wait for Wi-Fi, unless you allow mobile data for that sync.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

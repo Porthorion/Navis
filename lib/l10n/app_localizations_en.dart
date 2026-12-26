@@ -8440,7 +8440,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get downloadsFolderHoldInaccessible =>
-      'Downloads are queued because Navis cannot write to the download folder. Choose an accessible folder or use app storage.';
+      'Downloads are queued because Navis cannot write to the download folder. Allow access again and tap Try Again in Downloads, or choose the folder again, another one or app storage.';
+
+  @override
+  String get downloadsHoldServerRefused =>
+      'The server refused several songs in a row. Check your account and server, then try again.';
+
+  @override
+  String get downloadsFolderHoldTryAgain => 'Try Again';
 
   @override
   String get downloadsFolderHoldChoose => 'Choose folder';
