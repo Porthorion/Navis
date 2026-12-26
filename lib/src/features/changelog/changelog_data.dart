@@ -212,6 +212,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A short song on a fast connection no longer sometimes fails to start.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,
