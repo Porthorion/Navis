@@ -265,6 +265,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A server that answers "not found" for a moment during a library sync no longer makes Navis remove albums.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Likes and ratings are no longer lost on servers that leave them out of some of their answers.',
         type: ChangelogEntryType.fix,
       ),
