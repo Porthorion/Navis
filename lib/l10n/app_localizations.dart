@@ -424,6 +424,12 @@ abstract class AppLocalizations {
   /// **'Navis couldn\'t save your password securely on this device. Try again.'**
   String get loginErrorCredentialSave;
 
+  /// No description provided for @loginErrorReplaceFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis couldn\'t remove the previous server\'s data. Nothing was mixed. Try again.'**
+  String get loginErrorReplaceFailed;
+
   /// No description provided for @loginReplaceServerTitle.
   ///
   /// In en, this message translates to:
@@ -3831,6 +3837,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not complete sign out. Try again.'**
   String get serverSettingsSignOutError;
+
+  /// No description provided for @serverSettingsSignOutWipeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed out, but local data could not be cleared. To try again, sign in, then choose Sign Out and Clear Local Data.'**
+  String get serverSettingsSignOutWipeError;
 
   /// No description provided for @configurationLastFmApiKeyLabel.
   ///

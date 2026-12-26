@@ -530,7 +530,8 @@ void main() {
     (
       'a wipe that left the server row does not report success',
       'Sign Out and Clear Local Data',
-      'Could not complete sign out. Try again.',
+      'Signed out, but local data could not be cleared. To try again, sign '
+          'in, then choose Sign Out and Clear Local Data.',
     ),
     (
       'a keep-data sign-out reports no wipe failure',

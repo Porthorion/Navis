@@ -721,6 +721,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       SubsonicConnectionException() => l10n.loginErrorConnection,
       SubsonicApiException(:final message) => message,
       CredentialWriteException() => l10n.loginErrorCredentialSave,
+      // Only a Replace that could not remove the old data ends up here.
+      RetainedServerMismatchException() => l10n.loginErrorReplaceFailed,
       _ => l10n.loginErrorUnknown,
     };
   }

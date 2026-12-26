@@ -490,7 +490,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
       showAppNotice(
         context,
         message: wipeFailed
-            ? l10n.serverSettingsSignOutError
+            ? l10n.serverSettingsSignOutWipeError
             : wipeLocalData
             ? l10n.serverSettingsSignOutWipeSuccess
             : l10n.serverSettingsSignOutSuccess,

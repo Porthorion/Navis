@@ -8,8 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
@@ -113,8 +115,11 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
   @override
   Future<ServerConfigModel?> build() async => null;
 
+  Exception? saveError;
+
   @override
   Future<void> save(ServerConfigModel config) async {
+    if (saveError case final error?) throw error;
     _savedConfig = config;
     state = AsyncData(config);
   }
@@ -145,6 +150,15 @@ class _StaticLibrarySyncController extends LibrarySyncController {
 class _StaticScrobbleDispatchController extends ScrobbleDispatchController {
   @override
   int build() => 0;
+}
+
+/// A sign-out whose wipe failed: the retained profile stays.
+class _NoopSignOutService implements SignOutService {
+  @override
+  Future<void> get pendingSignOut async {}
+
+  @override
+  Future<void> signOut({required bool wipeLocalData}) async {}
 }
 
 Widget _buildTestApp({
@@ -502,6 +516,57 @@ void main() {
     expect(notifier.savedConfigSnapshot(), isNull);
     expect(find.text('bob'), findsOneWidget);
     expect(find.text('secret'), findsOneWidget);
+    await _disposeApp(tester);
+  });
+
+  testWidgets('a failed Replace says the old data could not be removed', (
+    tester,
+  ) async {
+    await database.serverDao.saveServer(
+      ServerConfigTableCompanion.insert(
+        url: 'https://x.test',
+        username: 'alice',
+        apiVersion: '1.16.1',
+        isAuthenticated: const Value(false),
+      ),
+    );
+    await tester.pumpWidget(
+      _buildTestApp(
+        database: database,
+        overrides: [
+          serverConnectionServiceProvider.overrideWithValue(
+            _FakeServerConnectionService(),
+          ),
+          signOutServiceProvider.overrideWithValue(_NoopSignOutService()),
+          // The repository refuses the new account while the old one is there.
+          serverConfigProvider.overrideWith(
+            () =>
+                _TestServerConfigNotifier()
+                  ..saveError = const RetainedServerMismatchException(),
+          ),
+          librarySyncControllerProvider.overrideWith(
+            _StaticLibrarySyncController.new,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).at(0), 'https://x.test');
+    await tester.enterText(find.byType(TextFormField).at(1), 'bob');
+    await tester.enterText(find.byType(TextFormField).at(2), 'secret');
+    await tester.tap(find.text('Connect'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Replace Local Data'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        "Navis couldn't remove the previous server's data. Nothing was mixed. "
+        'Try again.',
+      ),
+      findsOneWidget,
+    );
     await _disposeApp(tester);
   });
 
