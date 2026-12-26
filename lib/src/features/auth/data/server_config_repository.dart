@@ -282,7 +282,8 @@ class ServerConfigRepository {
   /// Replaces only the `extensions` key of the stored capabilities with
   /// [fresh] (other keys kept). An empty list never overwrites stored
   /// extensions: a server that answers without extensions is more likely
-  /// degraded than downgraded, and re-login corrects a real removal.
+  /// degraded than downgraded. A sign-in that gets a readable empty list, or
+  /// finds other server software, corrects a real removal.
   Future<void> refreshCapabilityExtensions(ServerCapabilities fresh) {
     if (fresh.extensions.isEmpty) return Future.value();
     return _serverDao.transaction(() async {
@@ -468,10 +469,16 @@ class ServerConfigRepository {
           probedRoot is! Map<String, dynamic>) {
         return probed;
       }
+      final before = storedServerFingerprint(retained);
+      final now = storedServerFingerprint(probed);
+      final otherSoftware =
+          before != null && now != null && before.type != now.type;
       return jsonEncode(<String, dynamic>{
         ...probedRoot,
-        // No "extensions" key: the server gave no list, the stored one stays.
-        if (!probedRoot.containsKey('extensions') &&
+        // No "extensions" key: the server gave no list, the stored one stays,
+        // unless other server software now answers at this address.
+        if (!otherSoftware &&
+            !probedRoot.containsKey('extensions') &&
             retainedRoot['extensions'] != null)
           'extensions': retainedRoot['extensions'],
         if (retainedRoot['navis'] != null) 'navis': retainedRoot['navis'],

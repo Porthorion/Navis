@@ -806,6 +806,34 @@ void main() {
           expect(await signInAgain('{"extensions":[]}'), '{"extensions":[]}');
         }, skip: !sqliteAvailable);
 
+        for (final (type, kept) in [
+          ('navidrome', true), // An upgrade: only the version changed.
+          ('airsonic', false),
+          (null, false),
+        ]) {
+          test('from navidrome to type $type, list kept: $kept', () async {
+            String on(String? type, String version, String json) =>
+                withStoredServerFingerprint(json, (
+                  type: type,
+                  serverVersion: version,
+                  openSubsonic: false,
+                  version: null,
+                  error: null,
+                ));
+            await repository.save(
+              twoAddresses.copyWith(
+                capabilitiesJson: on('navidrome', '1', stored),
+              ),
+            );
+            await repository.signOutKeepData();
+            await repository.save(
+              twoAddresses.copyWith(capabilitiesJson: on(type, '2', '{}')),
+            );
+            final row = await database.serverDao.getActiveServer();
+            expect(row!.capabilities!.contains('transcodeOffset'), kept);
+          }, skip: !sqliteAvailable);
+        }
+
         test('after Replace nothing is carried over', () async {
           expect(
             await signInAgain('{}', leave: repository.clear),

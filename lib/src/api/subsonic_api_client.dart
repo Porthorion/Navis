@@ -131,6 +131,12 @@ class SubsonicApiClient {
     );
 
     final extensionsRoot = root['openSubsonicExtensions'];
+    // An "ok" without a list says nothing; it is not an empty list.
+    if (extensionsRoot is! List && extensionsRoot is! Map) {
+      throw const SubsonicUnreadableResponseException(
+        'The server sent no list of extensions.',
+      );
+    }
     final rawExtensions = extensionsRoot is List
         ? extensionsRoot
         : _asMap(extensionsRoot)['openSubsonicExtension'];

@@ -180,6 +180,16 @@ void main() {
       ('error $code', () => subsonicError(code)),
     ('an HTML page', () => body('<html></html>', type: 'text/html')),
     ('HTML labelled as JSON', () => body('<html></html>')),
+    (
+      'an ok answer without a list',
+      () => body('{"subsonic-response":{"status":"ok"}}'),
+    ),
+    (
+      'an ok answer with text for a list',
+      () => body(
+        '{"subsonic-response":{"status":"ok","openSubsonicExtensions":"no"}}',
+      ),
+    ),
     ('JSON that is not Subsonic', () => body('{"hello":1}')),
   ]) {
     test('signs in with the extensions unknown after $name', () async {
