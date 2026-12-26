@@ -35,6 +35,7 @@ List<Override> _noDbOverrides({
   return [
     // Prevent the database from being accessed at all.
     databaseDamageProvider.overrideWith(_NoDamage.new),
+    databaseNewerProvider.overrideWith(_NotNewer.new),
     appSettingsProvider.overrideWith((_) => Stream.value(settings)),
     onboardingVersionProvider.overrideWithValue(
       const AsyncData(currentOnboardingVersion),
@@ -47,6 +48,11 @@ List<Override> _noDbOverrides({
 class _NoDamage extends DatabaseDamageNotifier {
   @override
   DatabaseDamage? build() => null;
+}
+
+class _NotNewer extends DatabaseNewerNotifier {
+  @override
+  bool build() => false;
 }
 
 class _StaticAudioBootstrapController extends AudioBootstrapController {
