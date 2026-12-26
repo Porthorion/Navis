@@ -3075,8 +3075,8 @@ void main() {
       final service = folderService();
       await service.start();
       await service.setMaxConcurrentDownloads(3);
-      await addSongs(3);
-      await service.enqueueSongs(['song-0', 'song-1', 'song-2']);
+      await addSongs(4);
+      await service.enqueueSongs(['song-0', 'song-1', 'song-2', 'song-3']);
       await waitUntil(() => transfers == 3);
       probes = 0;
       probing = Completer<void>();
@@ -3287,15 +3287,30 @@ void main() {
       expect(service.effectiveConcurrency, 3);
     }, skip: !sqliteAvailable);
 
-    test('Try Again asks once and announces a new refusal', () async {
+    test('Try Again asks up to three again, a return asks one', () async {
       var refusing = true;
-      server.releaseAll();
-      final service = await refusedQueue(refuses: (_) => refusing);
-      final first = server.requests.length;
+      server
+        ..statusFor = ((_) => refusing ? 403 : null)
+        ..releaseAll();
+      final service = buildService();
+      await service.start();
+      // One at a time, so the counts are exact.
+      await service.setMaxConcurrentDownloads(1);
+      await addSongs(10);
+      await service.enqueueSongs(songs);
+      await service.processQueuedDownloads();
+      expect(server.requests, hasLength(3));
 
       await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
       await settle();
-      expect(server.requests, hasLength(first + 1));
+      expect(server.requests, hasLength(6));
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(service.heldNotices, 2);
+
+      await service.recheckAfterReturn();
+      await settle();
+      expect(server.requests, hasLength(7));
       expect(service.folderProblem, DownloadFolderProblem.serverRefused);
       expect(service.heldNotices, 2);
 
@@ -3306,6 +3321,165 @@ void main() {
       await service.processQueuedDownloads();
       expect(service.folderProblem, isNull);
       expect(await count(DownloadStatus.queued), 0);
+    }, skip: !sqliteAvailable);
+
+    test('old refusals do not count against a new batch', () async {
+      server
+        ..statusFor = ((id) => id == 'song-3' ? null : 403)
+        ..releaseAll();
+      final service = buildService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(3);
+      await addSongs(4);
+      await service.enqueueSongs(['song-0', 'song-1']);
+      await service.processQueuedDownloads();
+      await settle();
+      expect(service.effectiveConcurrency, 3);
+
+      await service.enqueueSongs(['song-2', 'song-3']);
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, isNull);
+      expect(server.requests, hasLength(4));
+    }, skip: !sqliteAvailable);
+
+    for (final clearAll in [true, false]) {
+      final action = clearAll
+          ? 'clearing the queue'
+          : 'cancelling the last one';
+      test('$action leaves no hold behind', () async {
+        server.releaseAll();
+        final service = await refusedQueue();
+        expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+
+        if (clearAll) {
+          await service.clearQueue();
+        } else {
+          // The failed rows stay and do not count as queued.
+          for (final item in await queue()) {
+            if (item.status == DownloadStatus.queued) {
+              await service.cancelQueueItem(item.id);
+            }
+          }
+          expect(await count(DownloadStatus.failed), greaterThan(0));
+        }
+        await settle();
+        expect(service.folderProblem, isNull);
+        expect(service.effectiveConcurrency, 3);
+      }, skip: !sqliteAvailable);
+    }
+
+    Future<List<DownloadFolderProblem>> listenNotices(
+      DownloadService service,
+    ) async {
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      return notices;
+    }
+
+    test('queuing during the hold is said once until Try Again', () async {
+      server.releaseAll();
+      final service = await refusedQueue();
+      final notices = await listenNotices(service);
+      await addSongs(13);
+
+      await service.enqueueSong('song-10');
+      await settle();
+      expect(notices, [DownloadFolderProblem.serverRefused]);
+
+      await service.recheckAfterReturn();
+      await settle();
+      await service.enqueueSong('song-11');
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(notices, hasLength(1));
+
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      await service.enqueueSong('song-12');
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(notices, hasLength(2));
+    }, skip: !sqliteAvailable);
+
+    test('a refusal after a return that worked is news again', () async {
+      var refusing = true;
+      server.releaseAll();
+      final service = await refusedQueue(refuses: (_) => refusing);
+      final notices = await listenNotices(service);
+      await addSongs(21);
+      await service.enqueueSong('song-10');
+      await settle();
+      expect(notices, hasLength(1));
+
+      refusing = false;
+      await service.recheckAfterReturn();
+      await waitUntil(() => server.requests.length == 11);
+      await service.processQueuedDownloads();
+      refusing = true;
+      await service.enqueueSongs([for (var i = 11; i < 20; i++) 'song-$i']);
+      await service.processQueuedDownloads();
+      await service.enqueueSong('song-20');
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.serverRefused);
+      expect(notices, hasLength(2));
+    }, skip: !sqliteAvailable);
+
+    test('a full disk found on a return is still announced', () async {
+      var free = 1024 * 1024 * 1024;
+      server
+        ..failStatus = 403
+        ..releaseAll();
+      final service = buildService(
+        readFreeBytes: (_) async => free,
+        folderRecheckInterval: const Duration(minutes: 1),
+      );
+      await service.start();
+      await service.setMaxConcurrentDownloads(1);
+      await addSongs(6);
+      Future<void> add(int i) =>
+          service.enqueueSong('song-$i', quality: '192', format: 'mp3');
+      for (var i = 0; i < 4; i++) {
+        await add(i);
+      }
+      await service.processQueuedDownloads();
+      final notices = <DownloadFolderProblem>[];
+      final subscription = service.folderNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await add(4);
+      await settle();
+      expect(notices, [DownloadFolderProblem.serverRefused]);
+
+      free = 0;
+      await service.recheckAfterReturn();
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+      await add(5);
+      await settle();
+      expect(notices, [
+        DownloadFolderProblem.serverRefused,
+        DownloadFolderProblem.noSpace,
+      ]);
+    }, skip: !sqliteAvailable);
+
+    test('a late failure does not replace the hold notice', () async {
+      server.statusFor = (id) => id == 'song-3' ? 404 : 403;
+      final service = buildService();
+      await service.start();
+      await service.setMaxConcurrentDownloads(4);
+      await addSongs(5);
+      await service.enqueueSongs(songs.sublist(0, 5));
+      await waitUntil(() => server.requests.length == 4);
+      server.release('song-0');
+      await waitUntil(() => service.songNotices == 1);
+      server.release('song-1');
+      await waitUntil(() => service.songNotices == 2);
+      server.release('song-2');
+      await waitUntil(() => service.heldNotices == 1);
+      server.release('song-3');
+      await service.processQueuedDownloads();
+      expect(await count(DownloadStatus.failed), 4);
+      expect(service.songNotices, 2);
     }, skip: !sqliteAvailable);
 
     test('a transfer that works finishes during the hold', () async {

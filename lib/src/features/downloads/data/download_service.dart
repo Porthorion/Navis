@@ -354,7 +354,8 @@ class DownloadService {
   bool _returnCheck = false;
 
   /// Songs refused (HTTP 401/403) since a transfer last finished. A hold leaves
-  /// it one short of [_refusalLimit], so the next refusal holds again.
+  /// it one short of [_refusalLimit], so the next refusal holds again. An
+  /// explicit action and a drained queue start it over.
   int _refusals = 0;
 
   /// The refusal hold was announced: meeting it again on a return is quiet.
@@ -402,13 +403,25 @@ class DownloadService {
     // not lift the hold, or the same download starts over at once.
     if (_folderActionRequired) _folderCheckGeneration++;
     if (_folderProblem != problem) {
+      // A refusal hold lifted to ask once more is no news when it returns;
+      // any other problem found after that is.
+      final quiet =
+          _returnCheck ||
+          (_folderProblem == DownloadFolderProblem.serverRefused &&
+              _refusalAnnounced);
+      if (_folderProblem == null &&
+          problem != DownloadFolderProblem.serverRefused &&
+          _refusalAnnounced &&
+          !_returnCheck) {
+        _folderNoticeSent = false;
+      }
       // Only a refusal found again after a quiet lift stays unannounced.
       if (_folderProblem == null &&
           problem != DownloadFolderProblem.inaccessible) {
         _endReturnCheck();
       }
       _folderProblem = problem;
-      if (problem == null && !_returnCheck) _folderNoticeSent = false;
+      if (problem == null && !quiet) _folderNoticeSent = false;
       _folderChanges.add(problem);
     }
     if (problem != DownloadFolderProblem.noSpace) {
@@ -661,6 +674,10 @@ class DownloadService {
   @visibleForTesting
   int heldNotices = 0;
 
+  /// "Download failed" notifications posted, for tests.
+  @visibleForTesting
+  int songNotices = 0;
+
   /// The user came back to the app, perhaps after giving access back: one
   /// check of a permission hold. Still refused, it waits for the next return.
   Future<void> recheckAfterReturn() async {
@@ -688,7 +705,7 @@ class DownloadService {
 
   /// Rechecks after a folder choice, storage switch or explicit resume request.
   Future<void> refreshDownloadFolder() {
-    _refusalAnnounced = false;
+    _endRefusals();
     _endReturnCheck();
     return _repairDownloadFolder();
   }
@@ -697,6 +714,14 @@ class DownloadService {
     // The folder came back quietly; a later problem is news again.
     if (_returnCheck && _folderProblem == null) _folderNoticeSent = false;
     _returnCheck = false;
+  }
+
+  /// The refusals are over: the next refusal hold is news.
+  void _endRefusals() {
+    // A quiet lift left the in-app notice marked as sent.
+    if (_refusalAnnounced && _folderProblem == null) _folderNoticeSent = false;
+    _refusals = 0;
+    _refusalAnnounced = false;
   }
 
   Future<void> _repairDownloadFolder() async {
@@ -2281,10 +2306,13 @@ class DownloadService {
     final queue = await _downloadQueueDao.getQueuedItems();
     // Rows that wait for the next recovery are nothing left to try.
     if (queue.every((item) => _unreadableFinishes.contains(item.id)) &&
-        _workers.isEmpty &&
-        _folderProblem == null) {
-      _refusalAnnounced = false;
-      _endReturnCheck();
+        _workers.isEmpty) {
+      // Old refusals say nothing about the next batch.
+      _endRefusals();
+      if (_folderProblem == DownloadFolderProblem.serverRefused) {
+        _setFolderProblem(null);
+      }
+      if (_folderProblem == null) _endReturnCheck();
     }
     // In-flight workers may still requeue a no-space failure.
     if (queue.isEmpty &&
@@ -2743,8 +2771,7 @@ class DownloadService {
           registered = true;
           // One that ends during the hold leaves the next return one request.
           if (_folderProblem != DownloadFolderProblem.serverRefused) {
-            _refusals = 0;
-            _refusalAnnounced = false;
+            _endRefusals();
           }
           await _recordFinishedSidecar(
             songId,
@@ -3642,6 +3669,7 @@ class DownloadService {
         await _notifyHeld((l10n) => l10n.downloadsHoldServerRefused);
       } else if (_folderProblem != DownloadFolderProblem.serverRefused) {
         // Both notices share an id: a song's would replace the hold's.
+        songNotices++;
         await DownloadNotifier.showFailed(
           readLocalizations: _readLocalizations,
           reason: (l10n) => downloadFailureMessage(l10n, reason),
