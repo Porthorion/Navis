@@ -82,6 +82,7 @@ class _Fixture {
   /// getPlaylist gets no answer at all.
   bool dead = false;
   int interval = 60;
+  bool? loadingAtReset;
   late final SubsonicApiClient api;
   late final ServerConfigRepository repository;
   late ProviderContainer container;
@@ -394,6 +395,19 @@ Future<_Fixture> _open({
   return _container(f, metered);
 }
 
+/// Records whether playlists were still loading as the reset erased them.
+class _ResetSpy extends LibraryCacheResetService {
+  new({required super.database, required this.onReset});
+
+  final void Function() onReset;
+
+  @override
+  Future<void> reset() {
+    onReset();
+    return super.reset();
+  }
+}
+
 Future<_Fixture> _container(_Fixture f, bool metered) async {
   final network = metered ? NetworkType.cellular : NetworkType.wifi;
   f.container = ProviderContainer(
@@ -401,7 +415,10 @@ Future<_Fixture> _container(_Fixture f, bool metered) async {
       ...withTestDatabase(f.db),
       // Without the artwork caches, which need the platform.
       libraryCacheResetServiceProvider.overrideWithValue(
-        LibraryCacheResetService(database: f.db),
+        _ResetSpy(
+          database: f.db,
+          onReset: () => f.loadingAtReset = f.controller.isLoadingPlaylists,
+        ),
       ),
       serverConfigRepositoryProvider.overrideWithValue(f.repository),
       subsonicApiProvider.overrideWithValue(f.api),
@@ -816,7 +833,7 @@ void main() {
     await f.held.future;
     await f.controller.cancelAndWait();
     hold.complete();
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await f.drain();
     expect(f.loaded, hasLength(1));
   });
 
@@ -832,6 +849,8 @@ void main() {
     );
     f.container.listen(rebuild, (_, _) {});
     await f.container.read(rebuild.notifier).start();
+    // The old pass has ended before anything is erased.
+    expect(f.loadingAtReset, isFalse);
     hold.complete();
     await f.drain();
     for (final id in f.playlists.keys) {
@@ -1217,4 +1236,68 @@ void main() {
       },
     );
   }
+
+  test('a new engine takes over the loads and marks nothing failed', () async {
+    for (final consent in [false, true]) {
+      final f = await _open(metered: consent);
+      f.playlists = {for (var i = 0; i < 4; i++) 'p$i': _ids(0, 3)};
+      f.onLoad = (_) {
+        f.onLoad = null;
+        f.container.invalidate(librarySyncEngineProvider);
+      };
+      await f.controller.resetCachesAndRebuildLibrary(
+        allowMeteredBroadOverride: consent,
+      );
+      await until(() => f.loaded.toSet().length == 4);
+      await f.drain();
+      for (final id in f.playlists.keys) {
+        expect(await f.stored(id), _ids(0, 3), reason: 'consent: $consent');
+        expect((await f.work(id))!.status, 'completed');
+        expect((await f.work(id))!.attemptCount, 0);
+      }
+    }
+  });
+
+  test(
+    'a playlist that failed before goes after those that never did',
+    () async {
+      final f = await _open();
+      await f.queue(2);
+      await f.db.librarySyncDao.markFailed(
+        (await f.work('p0'))!.id,
+        errorType: 'sync',
+        notBefore: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+      final engine = f.engine();
+      await engine.resumePlaylistLoads();
+      await engine.playlistLoads;
+      expect(f.loaded, ['p1', 'p0']);
+    },
+  );
+
+  test('going offline ends the pass', () async {
+    final f = await _open();
+    await f.queue(3);
+    var type = NetworkType.wifi;
+    f.onLoad = (_) => type = NetworkType.offline;
+    final engine = f.engine(link: () => (type: type, metered: false));
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(1));
+  });
+
+  test('a cancelled open of an unchanged playlist is queued again', () async {
+    final f = await _open();
+    await f.sync();
+    final hold = f.hold = Completer<void>();
+    final open = f.openPlaylist();
+    await f.held.future;
+    f.controller.cancelSync();
+    await open;
+    hold.complete();
+    expect((await f.work())?.status, 'cancelled');
+    f.loaded.clear();
+    await f.sync();
+    expect(f.loaded, ['p']);
+  });
 }

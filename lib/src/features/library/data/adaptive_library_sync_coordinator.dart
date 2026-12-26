@@ -91,6 +91,11 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   final Set<int> _recoveredServers = <int>{};
   Future<LibrarySyncState>? _inFlight;
   Future<void>? _playlistLoads;
+  bool _loadsStopped = false;
+  bool _executingLoad = false;
+
+  /// Whether the newest pass runs under the one-time mobile-data consent.
+  bool loadsMeteredAllowed = false;
 
   /// The playlist contents still loading behind the last catalog request.
   Future<void> get playlistLoads => _playlistLoads ?? Future<void>.value();
@@ -385,11 +390,19 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   /// Called when the loads stop because the Android worker holds the lease.
   void Function()? onWorkerHoldsLease;
 
+  /// Ends this engine's playlist loads for good, leaving them queued: another
+  /// engine has replaced it. Its other work runs on.
+  void stopPlaylistLoads() {
+    _loadsStopped = true;
+    if (_executingLoad) _executor.cancelSync();
+  }
+
   /// Loads what an earlier run left queued, with no catalog request (#1596).
   /// A running worker keeps its lease, and none is taken when nothing may load.
-  Future<void> resumePlaylistLoads() async {
+  Future<void> resumePlaylistLoads({bool meteredAllowed = false}) async {
     final cancellationGeneration = _cancellationGeneration;
-    if (_isBackgroundExecution || !_mayLoadPlaylists(meteredAllowed: false)) {
+    if (_isBackgroundExecution ||
+        !_mayLoadPlaylists(meteredAllowed: meteredAllowed)) {
       return;
     }
     final serverId = (await _serverConfigRepository.getActiveServer())?.id;
@@ -416,7 +429,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     _startPlaylistLoads(
       serverId,
       cancellationGeneration,
-      meteredAllowed: false,
+      meteredAllowed: meteredAllowed,
     );
   }
 
@@ -450,6 +463,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     required bool meteredAllowed,
   }) {
     if (_isBackgroundExecution) return;
+    loadsMeteredAllowed = meteredAllowed;
     late final Future<void> loads;
     loads = playlistLoads
         .then(
@@ -509,7 +523,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       tried.add(work.id);
       // Checked last, with nothing awaited before the request takes its own
       // cancellation generation.
-      if (cancellationGeneration != _cancellationGeneration ||
+      if (_loadsStopped ||
+          cancellationGeneration != _cancellationGeneration ||
           !_mayLoadPlaylists(meteredAllowed: meteredAllowed)) {
         return;
       }
@@ -997,7 +1012,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       );
     }
 
-    if (cancellationGeneration != _cancellationGeneration) {
+    if (cancellationGeneration != _cancellationGeneration ||
+        (_loadsStopped && _isPlaylistLoad(resumedRequest))) {
       return await cancelledBeforeExecution();
     }
     final running = _inFlight;
@@ -1040,7 +1056,11 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       onProgress: onProgress,
     );
     _inFlight = future;
-    return await future.whenComplete(() => _inFlight = null);
+    _executingLoad = _isPlaylistLoad(resumedRequest);
+    return await future.whenComplete(() {
+      _inFlight = null;
+      _executingLoad = false;
+    });
   }
 
   Future<LibrarySyncState> _executePlanned({
@@ -1182,13 +1202,15 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
               maxConcurrency: executionPlan.budget.maxConcurrency,
               maxDuration: executionPlan.budget.maxDuration,
               now: _now,
-              canRequest: () => _workAllowed(
-                workClass,
-                _syncPolicy,
-                request,
-                planKind: plan.kind,
-                scanTriggered: executionPlan.scanTriggered,
-              ),
+              canRequest: () =>
+                  !(_loadsStopped && _isPlaylistLoad(request)) &&
+                  _workAllowed(
+                    workClass,
+                    _syncPolicy,
+                    request,
+                    planKind: plan.kind,
+                    scanTriggered: executionPlan.scanTriggered,
+                  ),
               onStop: _executor.cancelSync,
             );
             final recorder = SyncAttemptRecorder(

@@ -285,6 +285,7 @@ final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
           .watchWorkerForPlaylistLoads(),
     );
   };
+  ref.onDispose(coordinator.stopPlaylistLoads);
   return coordinator;
 });
 
@@ -551,6 +552,20 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       }
     });
     ref.listen<LibrarySyncEngine?>(librarySyncEngineProvider, (previous, next) {
+      // The rest of the old engine's playlists goes on with the new one.
+      if (previous is AdaptiveLibrarySyncCoordinator && next != null) {
+        final metered =
+            previous.isLoadingPlaylists && previous.loadsMeteredAllowed;
+        _trackSyncStateTask(
+          previous.playlistLoads.then((_) async {
+            if (!ref.mounted) return;
+            final id = ref.read(serverConfigStateProvider).asData?.value?.id;
+            if (id != null) {
+              await _resumePlaylistLoads(id, meteredAllowed: metered);
+            }
+          }),
+        );
+      }
       // A session can become visible before its credential-backed API client
       // is ready. Do not strand the shell's startup pass in that brief gap;
       // start it once the production engine is available.
@@ -1542,7 +1557,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   }
 
   /// Playlists still queued load at app start, also with no check due (#1596).
-  Future<void> _resumePlaylistLoads(int serverId) async {
+  Future<void> _resumePlaylistLoads(
+    int serverId, {
+    bool meteredAllowed = false,
+  }) async {
     if (!ref.mounted) return;
     try {
       final dao = ref.read(navisDatabaseProvider).librarySyncDao;
@@ -1554,7 +1572,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       if (!ref.mounted || _startupSyncSuppressed) return;
       final engine = ref.read(librarySyncEngineProvider);
       if (engine is AdaptiveLibrarySyncCoordinator) {
-        await engine.resumePlaylistLoads();
+        await engine.resumePlaylistLoads(meteredAllowed: meteredAllowed);
       }
     } on Object catch (error) {
       AppLogger.warning(
