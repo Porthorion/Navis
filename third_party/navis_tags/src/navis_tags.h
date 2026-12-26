@@ -31,10 +31,10 @@ NAVIS_TAGS_API uint8_t *navis_tags_read_path(const char *path,
                                              int64_t max_cover, int fingerprint,
                                              size_t *length);
 
-/* The caller keeps ownership of fd and closes it, whatever the result: the
- * reader works on a duplicate and closes only that. The duplicate shares the
- * file offset, which is moved. name may be "" (only an extension hint). A
- * descriptor that is not a seekable regular file is refused. Not on Windows. */
+/* The caller keeps ownership of fd and closes it, whatever the result. It is
+ * read at explicit offsets: its own file offset is not used or moved. name may
+ * be "" (only an extension hint). A descriptor that is not a regular file is
+ * refused. Not on Windows. */
 NAVIS_TAGS_API uint8_t *navis_tags_read_fd(int fd, const char *name,
                                            int64_t max_cover, int fingerprint,
                                            size_t *length);

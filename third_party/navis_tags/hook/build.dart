@@ -35,7 +35,12 @@ void main(List<String> args) async {
         for (final entry in files)
           if (entry is Directory) relative(entry),
       ],
-      defines: {'TAGLIB_STATIC': '1', 'HAVE_CONFIG_H': '1', 'NDEBUG': '1'},
+      defines: {
+        'TAGLIB_STATIC': '1',
+        'NDEBUG': '1',
+        // 32-bit Android: makes TagLib's off_t offsets 64-bit (API 24 up).
+        if (os == OS.android) '_FILE_OFFSET_BITS': '64',
+      },
       flags: [
         if (os == OS.windows) ...[
           '/EHsc',

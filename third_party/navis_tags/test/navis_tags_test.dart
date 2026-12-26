@@ -44,7 +44,6 @@ String slowFile(String name) {
 
 /// An 8-bit mono WAV; [sound] follows [silence] bytes of silence.
 List<int> wav(int silence, List<int> sound) {
-  List<int> u32(int v) => [v, v >> 8, v >> 16, v >> 24];
   final data = silence + sound.length;
   return [
     ...ascii.encode('RIFF'), ...u32(36 + data), ...ascii.encode('WAVEfmt '), //
@@ -53,6 +52,129 @@ List<int> wav(int silence, List<int> sound) {
     ...List.filled(silence, 128), ...sound,
   ];
 }
+
+List<int> u32(int v) => [v, v >> 8, v >> 16, v >> 24];
+List<int> be32(int v) => u32(v).reversed.toList();
+
+/// An ID3v2.4 tag with only the text frames given.
+List<int> id3(Map<String, String> frames) {
+  List<int> syncsafe(int v) => [
+    for (var shift = 21; shift >= 0; shift -= 7) (v >> shift) & 0x7f,
+  ];
+  final body = [
+    for (final MapEntry(:key, :value) in frames.entries) ...[
+      ...ascii.encode(key), ...syncsafe(utf8.encode(value).length + 1), //
+      0, 0, 3, ...utf8.encode(value),
+    ],
+  ];
+  return [...ascii.encode('ID3'), 4, 0, 0, ...syncsafe(body.length), ...body];
+}
+
+/// An APEv2 tag, footer only.
+List<int> ape(Map<String, String> items) {
+  final body = [
+    for (final MapEntry(:key, :value) in items.entries) ...[
+      ...u32(utf8.encode(value).length), ...u32(0), //
+      ...ascii.encode(key), 0, ...utf8.encode(value),
+    ],
+  ];
+  return [
+    ...body, ...ascii.encode('APETAGEX'), ...u32(2000), //
+    ...u32(body.length + 32), ...u32(items.length), ...u32(0),
+    ...List.filled(8, 0),
+  ];
+}
+
+typedef OggPage = ({int flags, List<int> lacing, List<int> body});
+
+List<OggPage> oggPages(Uint8List file) {
+  final pages = <OggPage>[];
+  for (var at = 0; at < file.length;) {
+    final lacing = file.sublist(at + 27, at + 27 + file[at + 26]);
+    final start = at + 27 + lacing.length;
+    at = start + lacing.fold(0, (a, b) => a + b);
+    pages.add((
+      flags: file[start - lacing.length - 22],
+      lacing: lacing,
+      body: file.sublist(start, at),
+    ));
+  }
+  return pages;
+}
+
+/// The headers of the Vorbis fixture followed by [sound] as audio pages of
+/// [pageSize] bytes. CRCs are left zero: nothing here checks them.
+List<int> ogg(
+  List<int> sound, {
+  int pageSize = 4000,
+  int sequence = 0,
+  bool splitHeaders = false,
+  List<int>? comment,
+}) {
+  final file = fixture('full.ogg');
+  final serial = file.sublist(14, 18);
+  final headers = oggPages(file).sublist(0, 2);
+  if (splitHeaders || comment != null) {
+    // Comment and setup packet on their own pages.
+    final (:flags, :lacing, :body) = headers.removeLast();
+    final cut = lacing.indexWhere((v) => v < 255) + 1;
+    final bytes = lacing.sublist(0, cut).fold(0, (a, b) => a + b);
+    headers.addAll([
+      (
+        flags: flags,
+        lacing: lacing.sublist(0, cut),
+        body: body.sublist(0, bytes),
+      ),
+      (flags: 0, lacing: lacing.sublist(cut), body: body.sublist(bytes)),
+    ]);
+  }
+  if (comment != null) {
+    // Replace the comment packet, over as many pages as it needs.
+    const full = 255 * 255;
+    headers.replaceRange(1, 2, [
+      for (var at = 0; at <= comment.length; at += full)
+        () {
+          final body = comment.sublist(
+            at,
+            (at + full).clamp(0, comment.length),
+          );
+          return (
+            flags: at == 0 ? 0 : 1,
+            lacing: [
+              ...List.filled(body.length ~/ 255, 255),
+              if (body.length < full) body.length % 255,
+            ],
+            body: body,
+          );
+        }(),
+    ]);
+  }
+  final pages = [
+    ...headers,
+    for (var at = 0; at < sound.length; at += pageSize)
+      () {
+        final body = sound.sublist(at, (at + pageSize).clamp(0, sound.length));
+        return (
+          flags: at + pageSize >= sound.length ? 4 : 0,
+          lacing: [...List.filled(body.length ~/ 255, 255), body.length % 255],
+          body: body,
+        );
+      }(),
+  ];
+  return [
+    for (final (i, page) in pages.indexed) ...[
+      ...ascii.encode('OggS'), 0, page.flags, ...u32(8000), ...u32(0), //
+      ...serial, ...u32(sequence + i), ...u32(0),
+      page.lacing.length, ...page.lacing, ...page.body,
+    ],
+  ];
+}
+
+/// [bytes] with 1000 bytes at [at] changed.
+List<int> changed(List<int> bytes, int at) => [
+  for (var i = 0; i < bytes.length; i++)
+    i >= at && i < at + 1000 ? bytes[i] ^ 0x55 : bytes[i],
+];
 
 @Native<Int32 Function(Pointer<Utf8>, Int32)>(symbol: 'open')
 external int _open(Pointer<Utf8> path, int flags);
@@ -113,7 +235,7 @@ void main() {
         expect(tags.bitrate, greaterThan(0));
         expect(
           tags.bitDepth,
-          {'flac': 16, 'wav': 8, 'aiff': 8, 'wv': 16, 'm4a': 16}[format],
+          {'flac': 16, 'wav': 8, 'aiff': 8, 'wv': 16}[format],
         );
         // APE tags carry no MIME type.
         expect(tags.cover!.mimeType, format == 'wv' ? '' : 'image/jpeg');
@@ -163,6 +285,103 @@ void main() {
         ..truncateSync(size + 4096)
         ..closeSync();
       expect(failed(readTags(path)), TagError.tooLarge);
+    });
+  });
+
+  group('tag blocks', () {
+    test('ReplayGain in APEv2 is added to an ID3v2 MP3', () {
+      final audio = fixture('v1.mp3');
+      final tags = ok(
+        readTags(
+          write('two.mp3', [
+            ...id3({'TIT2': 'From ID3'}),
+            ...audio.sublist(0, audio.length - 128),
+            ...ape({'Title': 'From APE', 'REPLAYGAIN_TRACK_GAIN': '-3.25 dB'}),
+          ]),
+        ),
+      );
+      expect(tags.raw['TITLE'], ['From ID3']);
+      expect(tags.replayGain?.trackGain, -3.25);
+    });
+
+    test('RIFF INFO fills what the ID3v2 tag of a WAV lacks', () {
+      List<int> chunk(String id, List<int> data) => [
+        ...ascii.encode(id), ...u32(data.length), ...data, //
+        if (data.length.isOdd) 0,
+      ];
+      final body = [
+        ...wav(0, List.filled(800, 1)).sublist(8),
+        ...chunk('LIST', [
+          ...ascii.encode('INFO'),
+          ...chunk('INAM', ascii.encode('Info title\u0000')),
+          ...chunk('IART', ascii.encode('Info artist\u0000')),
+          ...chunk('IPRD', ascii.encode('Info album\u0000')),
+        ]),
+        ...chunk('id3 ', id3({'TIT2': 'From ID3'})),
+      ];
+      final tags = ok(readTags(write('info.wav', chunk('RIFF', body))));
+      expect(tags.raw['TITLE'], ['From ID3']);
+      expect(tags.artists, ['Info artist']);
+      expect(tags.album, 'Info album');
+    });
+
+    test('a decimal comma, and several ids in one value', () {
+      final tags = ok(
+        readTags(
+          write('comma.mp3', [
+            ...fixture('v1.mp3'),
+            ...ape({
+              'REPLAYGAIN_TRACK_GAIN': '-6,50 dB',
+              'REPLAYGAIN_TRACK_PEAK': '0,988',
+              'MUSICBRAINZ_ARTISTID': 'a/b; c',
+              'MUSICBRAINZ_ALBUMARTISTID': 'd;e',
+              'ARTIST': 'AC/DC; x',
+            }),
+          ]),
+        ),
+      );
+      expect(tags.replayGain?.trackGain, -6.5);
+      expect(tags.replayGain?.trackPeak, 0.988);
+      expect(tags.musicBrainzArtistIds, ['a', 'b', 'c']);
+      expect(tags.musicBrainzAlbumArtistIds, ['d', 'e']);
+      // Only id fields are split.
+      expect(tags.artists, ['AC/DC; x']);
+    });
+
+    test('a comment over 50,000 fields is a failure, not an empty success', () {
+      List<int> fields(int count) => [
+        ...u32(0), ...u32(count), //
+        for (var i = 0; i < count; i++) ...[
+          ...u32(7),
+          ...ascii.encode('TITLE=x'),
+        ],
+      ];
+      final flac = fixture('full.flac').sublist(0, 42); // fLaC and STREAMINFO
+      for (final (count, fails) in [(200000, true), (40000, false)]) {
+        final block = fields(count);
+        for (final path in [
+          write('many.flac', [
+            ...flac,
+            0x84,
+            ...be32(block.length).sublist(1),
+            ...block,
+          ]),
+          write(
+            'many.ogg',
+            ogg(
+              List.filled(100, 0),
+              comment: [3, ...ascii.encode('vorbis'), ...block, 1],
+            ),
+          ),
+        ]) {
+          final result = readTags(path);
+          if (fails) {
+            expect(failed(result), TagError.tooLarge, reason: path);
+          } else {
+            expect(ok(result).raw['TITLE'], hasLength(count), reason: path);
+          }
+        }
+      }
     });
   });
 
@@ -246,13 +465,20 @@ void main() {
       expect(File(journal).existsSync(), isFalse);
     });
 
-    test('a journal that cannot be written stops the batch', () async {
-      await expectLater(
-        readTagsBatch([
-          '$fixtures/full.mp3',
-        ], journalPath: '${temp.path}/no/such/dir'),
-        emitsError(isA<StateError>()),
-      );
+    test('a journal that cannot be written is reported once', () async {
+      final errors = <Object>[];
+      final results = await readTagsBatch(
+        ['$fixtures/full.mp3', '$fixtures/full.ogg'],
+        journalPath: '${temp.path}/no/such/dir',
+        onJournalError: errors.add,
+      ).toList();
+      expect(results.map((r) => r is TrackTags), [true, true]);
+      expect(errors, hasLength(1));
+    });
+
+    test('a journal with a cut character is still read', () {
+      final path = write('cut.journal', [...utf8.encode('/a/'), 0xe3, 0x81]);
+      expect(readTagJournal(path), startsWith('/a/'));
     });
 
     test('a killed process leaves the path it was reading', () async {
@@ -365,6 +591,41 @@ void main() {
       final own = print_(write('nomd5.flac', bytes));
       expect(own, startsWith('1:flac:'));
       expect(print_(write('nomd5r.flac', retag)), own);
+    });
+
+    test('a change in the middle or at the end of a long file shows', () {
+      final sound = List.generate(200000, (i) => i % 251);
+      final own = print_(write('long.wav', wav(0, sound)));
+      for (final at in [99500, 199000]) {
+        expect(
+          print_(write('long$at.wav', wav(0, changed(sound, at)))),
+          isNot(own),
+        );
+      }
+      // Not sampled: a match is a hint, not proof.
+      expect(print_(write('gap.wav', wav(0, changed(sound, 50000)))), own);
+    });
+
+    test('Ogg: page breaks, numbering and header pages do not count', () {
+      final sound = List.generate(200000, (i) => i % 251);
+      final own = print_(write('p.ogg', ogg(sound)));
+      expect(own, startsWith('1:ogg:'));
+      for (final other in [
+        ogg(sound, pageSize: 1000),
+        ogg(sound, sequence: 7),
+        ogg(sound, splitHeaders: true),
+      ]) {
+        expect(print_(write('q.ogg', other)), own);
+      }
+    });
+
+    test('Ogg: the length and the middle count', () {
+      final sound = List.generate(200000, (i) => i % 251);
+      final own = print_(write('m.ogg', ogg(sound)));
+      expect(print_(write('mid.ogg', ogg(changed(sound, 99500)))), isNot(own));
+      // One byte longer, in a part that is not sampled.
+      final longer = [...sound.sublist(0, 50000), 0, ...sound.sublist(50000)];
+      expect(print_(write('long.ogg', ogg(longer))), isNot(own));
     });
 
     test('is null for a truncated Ogg file', () {

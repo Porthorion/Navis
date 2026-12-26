@@ -18,7 +18,8 @@ enum TagError {
   /// Not audio TagLib knows, or too damaged.
   unreadable,
 
-  /// A tag larger than the reader is willing to load.
+  /// A tag larger than the reader is willing to load, or a Vorbis comment of
+  /// more than 50,000 fields.
   tooLarge,
 
   /// Anything else; [TagFailure.message] says what.
@@ -107,9 +108,9 @@ final class TrackTags extends TagResult {
       const {'1', 'true'}.contains(_first('COMPILATION')?.toLowerCase());
   String? get musicBrainzRecordingId => _first('MUSICBRAINZ_TRACKID');
   String? get musicBrainzReleaseId => _first('MUSICBRAINZ_ALBUMID');
-  List<String> get musicBrainzArtistIds => _list('MUSICBRAINZ_ARTISTID');
+  List<String> get musicBrainzArtistIds => _ids('MUSICBRAINZ_ARTISTID');
   List<String> get musicBrainzAlbumArtistIds =>
-      _list('MUSICBRAINZ_ALBUMARTISTID');
+      _ids('MUSICBRAINZ_ALBUMARTISTID');
   String? get isrc => _first('ISRC');
 
   /// Null when the file has no gain or peak at all.
@@ -146,7 +147,7 @@ final class TrackTags extends TagResult {
   final Duration? duration;
   final int? sampleRate;
 
-  /// Null for lossy formats that have none.
+  /// Null for lossy formats, which have none.
   final int? bitDepth;
   final int? channels;
 
@@ -160,10 +161,19 @@ final class TrackTags extends TagResult {
   final bool coverTooLarge;
 
   /// Of the sound data, the same before and after retagging. Null when not
-  /// asked for or not reliable for this file.
+  /// asked for or not reliable for this file. A match is a strong hint, not
+  /// proof: only parts are sampled, so a cut FLAC or one muted word can still
+  /// match.
   final String? fingerprint;
 
   List<String> _list(String key) => raw[key] ?? const [];
+
+  /// Ids, also where a tagger joined several into one value.
+  List<String> _ids(String key) => List.unmodifiable([
+    for (final value in _list(key))
+      for (final id in value.split(RegExp('[/;]')))
+        if (id.trim().isNotEmpty) id.trim(),
+  ]);
 
   String? _first(String key) {
     final value = raw[key]?.firstOrNull;
@@ -179,7 +189,12 @@ final class TrackTags extends TagResult {
   }
 
   double? _decimal(String key) {
-    final text = _first(key)?.trim().split(RegExp(r'\s|dB|db')).first;
+    // Some taggers write the locale's decimal comma.
+    final text = _first(key)
+        ?.trim()
+        .split(RegExp(r'\s|dB|db'))
+        .first
+        .replaceAll(',', '.');
     final number = text == null ? null : double.tryParse(text);
     return number != null && number.isFinite ? number : null;
   }

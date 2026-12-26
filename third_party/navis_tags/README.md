@@ -14,7 +14,11 @@ await for (final r in readTagsBatch(paths, journalPath: journal)) {}
 ```
 
 `readTagsFd` reads an open descriptor (Android). The caller keeps ownership of
-it and closes it; its file offset moves; one that cannot seek is refused.
+it and closes it; its file offset is not used or moved; only a regular file is
+read.
+
+Where a file has several tag blocks (ID3v2, APE and ID3v1; ID3v2 and RIFF
+INFO), the first one wins each key and the others only fill keys it lacks.
 
 ## Vendored sources
 
@@ -26,8 +30,8 @@ are unmodified; only these folders and the licence files were copied.
 | TagLib 2.3.2 `taglib/` | github.com/taglib/taglib/archive/refs/tags/v2.3.2.zip | `9a675a99474bfdc6c845b25b481944c6393b660b7c7f1a4f2e1f6a85daa5a8ef` | LGPL-2.1 or MPL-1.1 |
 | utfcpp 4.0.9 `source/` | github.com/nemtrif/utfcpp/archive/refs/tags/v4.0.9.tar.gz | `397a9a2a6ed5238f854f490b0177b840abc6b62571ec3e07baa0bb94d3f14d5a` | BSL-1.0 |
 
-`src/config.h` and `src/taglib_config.h` replace the files CMake would write.
-There is no zlib, so compressed ID3v2 frames are skipped.
+`src/taglib_config.h` replaces the file CMake would write. The shim has its own
+read-only stream in place of TagLib's `FileStream`. There is no zlib, so compressed ID3v2 frames are skipped.
 
 ## Crashes, damaged files and limits
 
@@ -38,7 +42,14 @@ There is no zlib, so compressed ID3v2 frames are skipped.
   job.
 - TagLib may not load a block over 64 MiB (`TagError.tooLarge`). The cover limit
   bounds what is returned, not what TagLib holds while parsing, and data spread
-  over many Ogg pages is not covered by the block limit. 7-minute 96 kHz WAV,
+  over many Ogg pages is not covered by the block limit. A file with many
+  embedded pictures is not capped either: TagLib holds every one (each up to
+  the block limit) while the file is read. A Vorbis comment of more than 50,000
+  fields, which TagLib would drop without a word, is `TagError.tooLarge`.
+- A damaged file can take seconds: 40 MB of false MP3 frame headers took 5 s,
+  and cancelling a batch waits for that file.
+- 32-bit Android is built with 64-bit file offsets, so files over 2 GB are read.
+- 7-minute 96 kHz WAV,
   AIFF, FLAC, WavPack and ALAC files (120 to 242 MB) and a 108 MB MP3 read
   normally, with and without the fingerprint.
 - TagLib is not proven safe. Under UBSan it passes null to `memcpy` in
@@ -47,25 +58,29 @@ There is no zlib, so compressed ID3v2 frames are skipped.
 ## Fingerprint
 
 SHA-256 over a bounded sample of the sound data and its length, to recognise a
-file that was moved and retagged. Treat a match as a hint and require it to be
-unique on both sides; a difference proves nothing.
+file that was moved and retagged. A match is a strong hint, not proof: only the
+length and up to three 32 KiB windows are read, so a cut FLAC or one muted word
+can still match. Require it to be unique on both sides; a difference proves
+nothing.
 
 | Format | Sampled | Retag by mutagen | `ffmpeg -c copy` | Cost per file |
 |---|---|---|---|---|
-| MP3 (CBR, VBR) | frames without ID3, APE, Lyrics3 or the Xing frame | equal | equal | 0.9 ms |
-| FLAC | the audio MD5 and sample count (frames if no MD5) | equal | equal | 0.07 ms |
-| M4A | the one `mdat` atom | equal | equal, atoms moved | 1.0 ms |
-| Ogg Vorbis | first and last packet bytes (no length) | equal | equal | 2.0 ms |
-| Opus | as Vorbis | equal | equal | 1.9 ms |
-| WAV, AIFF, WavPack | the audio chunk or blocks | equal | equal | 1.2 ms |
-| ADTS AAC | frames | equal | not tried | 1.8 ms |
+| MP3 (CBR, VBR) | frames without ID3, APE, Lyrics3 or the Xing frame | equal | equal | 0.07 ms |
+| FLAC | the audio MD5 and sample count (frames if no MD5) | equal | equal | 0.02 ms |
+| M4A | the one `mdat` atom | equal | equal | 0.1 ms |
+| Ogg Vorbis | length, start, middle and end of the audio page bodies | equal | equal | 0.25 ms; 1 h file: 3 ms |
+| Opus | as Vorbis | equal | equal | 0.25 ms |
+| WAV, AIFF, WavPack | the audio chunk or blocks | equal | equal | 0.05 ms |
+| ADTS AAC | frames | equal | not tried | 0.25 ms |
 
 Measured on 200 s files on Linux x64 with a warm cache and NVMe (cost includes
-reading the tags, 0.03 to 0.6 ms without the fingerprint). Two different songs
-of equal length with the same 8 s of silence at the start differed in every
-format. Null for other formats, fragmented or multi-`mdat` MP4, chained or
-truncated Ogg, and MP3 with junk before the first frame. Anything that
-re-encodes or edits frames (mp3gain) changes it.
+reading the tags, under 0.1 ms without the fingerprint). Ogg reads every page
+header once, so its cost grows with the length. Two different songs of equal
+length with the same 8 s of silence at the start differed in every format. Null
+for other formats, fragmented or multi-`mdat` MP4, chained, multiplexed or
+truncated Ogg, MP3 with junk before the first frame, and a file that shrinks or
+fails to read meanwhile. Anything that re-encodes or edits frames (mp3gain)
+changes it.
 
 ## Tests
 
@@ -74,8 +89,8 @@ dart pub get && dart test
 ```
 
 They use the committed files in `test/fixtures/` (CI has no ffmpeg);
-`tool/make_fixtures.py` rebuilds them. `tool/check.sh` formats and analyzes this
-package (`tool/bootstrap.sh` resolves it) but does **not** run its tests.
+`tool/make_fixtures.py` rebuilds them. `tool/check.sh` and the CI `static` job
+run them (`tool/bootstrap.sh` resolves the package).
 
 ## Platforms
 
@@ -83,7 +98,7 @@ package (`tool/bootstrap.sh` resolves it) but does **not** run its tests.
 |---|---|
 | Linux x64 | built and tested; 1.15 MB stripped |
 | Android arm64, armv7 | compiled and linked through the hook (NDK 28.2, 16 KB pages, static libc++; 1.78 / 1.26 MB stripped); **never run** |
-| Windows, macOS, iOS | **not built, not run**. The descriptor reader is refused on Windows |
+| Windows, macOS, iOS | **not built, not run** (the Windows branch is only syntax-checked against a stub `windows.h`). The descriptor reader is refused on Windows |
 
 Speed of a whole library, phones, SAF descriptors and network drives are not
 measured. Before shipping, the app needs the TagLib and utfcpp notices.

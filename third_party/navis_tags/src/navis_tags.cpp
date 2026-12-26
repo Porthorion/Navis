@@ -6,10 +6,15 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX  // its min and max macros break std::min
+#endif
 #include <windows.h>
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -22,10 +27,13 @@
 #include "dsdiffproperties.h"
 #include "dsfproperties.h"
 #include "fileref.h"
+#include "flacfile.h"
 #include "flacproperties.h"
 #include "mp4properties.h"
+#include "oggfile.h"
 #include "shortenproperties.h"
-#include "tfilestream.h"
+#include "tagunion.h"
+#include "tiostream.h"
 #include "tpropertymap.h"
 #include "trueaudioproperties.h"
 #include "wavpackproperties.h"
@@ -39,40 +47,128 @@ namespace {
 // can make it allocate; a real cover is far below it.
 constexpr size_t kMaxBlock = 64 * 1024 * 1024;
 
-class Stream : public TagLib::FileStream {
- public:
+// TagLib drops a Xiph comment with more fields than this without saying so.
+constexpr uint32_t kMaxComments = 50000;
+
+constexpr size_t kAhead = 16 * 1024;
+
 #ifdef _WIN32
-  Stream(const wchar_t *path, const char *name)
-      : TagLib::FileStream(path, true), name_(name) {}
+using Handle = HANDLE;
+using Name = std::wstring;
 #else
-  Stream(int fd, const char *name)
-      : TagLib::FileStream(fd, true), name_(name) {}
+using Handle = int;
+using Name = std::string;
 #endif
 
-  // The extension of this name is TagLib's first guess at the format.
-  TagLib::FileName name() const override {
+// Closes what navis_tags_read_path opened, once, however it is left.
+struct Owned {
+  Handle handle;
+  ~Owned() {
 #ifdef _WIN32
-    return TagLib::FileStream::name();
+    CloseHandle(handle);
 #else
-    return name_.c_str();
+    close(handle);
 #endif
   }
+};
+
+// Read-only, over a handle it does not own, with 64-bit offsets. TagLib's own
+// FileStream seeks with `long`, asks the system for the length again and again
+// (minutes on a crafted file) and on Windows stops others from writing.
+class Stream : public TagLib::IOStream {
+ public:
+  Stream(Handle file, Name name, int64_t length)
+      : file_(file), name_(std::move(name)), length_(length) {}
+
+  // The extension of this name is TagLib's first guess at the format.
+  TagLib::FileName name() const override { return name_.c_str(); }
 
   TagLib::ByteVector readBlock(size_t size) override {
-    const auto left = length() - tell();
-    if (left <= 0) return TagLib::ByteVector();
-    size = std::min(size, static_cast<size_t>(left));
+    if (position_ >= length_) return TagLib::ByteVector();
+    size = static_cast<size_t>(std::min<uint64_t>(size, length_ - position_));
     if (size > kMaxBlock) {
       oversized = true;
       return TagLib::ByteVector();
     }
-    return TagLib::FileStream::readBlock(size);
+    TagLib::ByteVector data;
+    if (size > kAhead / 4) {
+      data = load(position_, size);
+    } else {
+      // TagLib can ask for four bytes millions of times in a damaged file:
+      // small reads come out of one window, not one system call each.
+      if (position_ < ahead_at_ || position_ + size > ahead_at_ + ahead_.size()) {
+        ahead_at_ = position_;
+        ahead_ = load(position_, static_cast<size_t>(std::min<uint64_t>(
+                                     kAhead, length_ - position_)));
+      }
+      data = ahead_.mid(static_cast<unsigned int>(position_ - ahead_at_),
+                        static_cast<unsigned int>(size));
+    }
+    position_ += data.size();
+    return data;
   }
 
+  void seek(TagLib::offset_t offset, Position from) override {
+    const int64_t base = from == Beginning ? 0
+                         : from == Current ? position_
+                                           : length_;
+    if (base + offset >= 0) position_ = base + offset;
+  }
+  TagLib::offset_t tell() const override {
+    return static_cast<TagLib::offset_t>(position_);
+  }
+  TagLib::offset_t length() override {
+    return static_cast<TagLib::offset_t>(length_);
+  }
+  bool isOpen() const override { return true; }
+  bool readOnly() const override { return true; }
+  void writeBlock(const TagLib::ByteVector &) override {}
+  void insert(const TagLib::ByteVector &, TagLib::offset_t, size_t) override {}
+  void removeBlock(TagLib::offset_t, size_t) override {}
+  void truncate(TagLib::offset_t) override {}
+
   bool oversized = false;
+  bool failed = false;
 
  private:
-  std::string name_;
+  TagLib::ByteVector load(int64_t offset, size_t size) {
+    TagLib::ByteVector data(static_cast<unsigned int>(size));
+    const size_t done = readAt(data.data(), size, offset);
+    // Less than the length promised: it shrank, or the read failed.
+    if (done < size) failed = true;
+    data.resize(static_cast<unsigned int>(done));
+    return data;
+  }
+
+  size_t readAt(char *to, size_t size, int64_t offset) const {
+    size_t done = 0;
+    while (done < size) {
+      const int64_t at = offset + static_cast<int64_t>(done);
+#ifdef _WIN32
+      OVERLAPPED where{};
+      where.Offset = static_cast<DWORD>(at);
+      where.OffsetHigh = static_cast<DWORD>(at >> 32);
+      DWORD count = 0;
+      if (!ReadFile(file_, to + done, static_cast<DWORD>(size - done), &count,
+                    &where) ||
+          count == 0)
+        break;
+#else
+      const ssize_t count = pread(file_, to + done, size - done, at);
+      if (count < 0 && errno == EINTR) continue;
+      if (count <= 0) break;
+#endif
+      done += static_cast<size_t>(count);
+    }
+    return done;
+  }
+
+  const Handle file_;
+  const Name name_;
+  const int64_t length_;
+  int64_t position_ = 0;
+  TagLib::ByteVector ahead_;
+  int64_t ahead_at_ = 0;
 };
 
 void put(std::string &out, char kind, const std::string &key, const char *value,
@@ -97,14 +193,19 @@ int bitsPerSample(const TagLib::AudioProperties *audio) {
 #define BITS(type)                                       \
   if (const auto *p = dynamic_cast<const type *>(audio)) \
     return p->bitsPerSample();
+  // Lossy AAC and WMA report a depth that they do not have.
+  if (const auto *p = dynamic_cast<const TagLib::MP4::Properties *>(audio))
+    return p->codec() == TagLib::MP4::Properties::ALAC ? p->bitsPerSample() : 0;
+  if (const auto *p = dynamic_cast<const TagLib::ASF::Properties *>(audio))
+    return p->codec() == TagLib::ASF::Properties::WMA9Lossless
+               ? p->bitsPerSample()
+               : 0;
   BITS(TagLib::FLAC::Properties)
-  BITS(TagLib::MP4::Properties)
   BITS(TagLib::RIFF::WAV::Properties)
   BITS(TagLib::RIFF::AIFF::Properties)
   BITS(TagLib::WavPack::Properties)
   BITS(TagLib::APE::Properties)
   BITS(TagLib::TrueAudio::Properties)
-  BITS(TagLib::ASF::Properties)
   BITS(TagLib::DSF::Properties)
   BITS(TagLib::DSDIFF::Properties)
   BITS(TagLib::Shorten::Properties)
@@ -132,22 +233,66 @@ void cover(std::string &out, const TagLib::File *file, int64_t max) {
       data.size());
 }
 
+// The first tag block wins each key; later ones (APE or ID3v1 behind ID3v2,
+// RIFF INFO) only fill keys it lacks.
+TagLib::PropertyMap properties(const TagLib::File *file) {
+  auto all = file->properties();
+  if (const auto *blocks = dynamic_cast<const TagLib::TagUnion *>(file->tag())) {
+    for (int i = 0; i < 3; ++i) {
+      const auto *block = blocks->tag(i);
+      if (!block) continue;
+      for (const auto &[key, values] : block->properties())
+        if (!all.contains(key)) all.insert(key, values);
+    }
+  }
+  return all;
+}
+
+// Whether the Vorbis comment of a FLAC, Vorbis or Opus file has more fields
+// than TagLib reads.
+bool tooManyComments(TagLib::File *file, Stream &stream) {
+  TagLib::ByteVector block;
+  uint64_t at = 0;  // of the vendor string length
+  if (auto *ogg = dynamic_cast<TagLib::Ogg::File *>(file)) {
+    block = ogg->packet(1);
+    at = block.startsWith("OpusTags") ? 8 : 7;
+  } else if (dynamic_cast<TagLib::FLAC::File *>(file)) {
+    auto offset = file->find("fLaC") + 4;
+    for (int i = 0; i < 1024; ++i) {
+      stream.seek(offset, Stream::Beginning);
+      const auto head = stream.readBlock(4);
+      if (head.size() < 4) break;
+      const unsigned int size = head.toUInt(1, 3, true);
+      if ((head[0] & 0x7f) == 4) {
+        block = stream.readBlock(size);
+        break;
+      }
+      if (head[0] & 0x80) break;
+      offset += 4 + static_cast<TagLib::offset_t>(size);
+    }
+  }
+  if (block.size() < at + 4) return false;
+  at += 4 + uint64_t{block.toUInt(static_cast<unsigned int>(at), false)};
+  return block.size() >= at + 4 &&
+         block.toUInt(static_cast<unsigned int>(at), false) > kMaxComments;
+}
+
 // Returns the error key, or nullptr.
 const char *parse(std::string &out, Stream &stream, int64_t max_cover,
                   bool with_fingerprint) {
-  if (!stream.isOpen()) return "open";
   const TagLib::FileRef ref(&stream);
   if (stream.oversized) return "oversized";
   if (ref.isNull()) return "unreadable";
-  const auto *file = ref.file();
+  auto *file = ref.file();
 
   // TagLib takes any bytes under a known extension for that format.
-  const auto properties = file->properties();
+  const auto tags = properties(file);
   const auto *audio = ref.audioProperties();
-  if (properties.isEmpty() && (!audio || audio->sampleRate() <= 0))
+  if (tooManyComments(file, stream)) return "oversized";
+  if (tags.isEmpty() && (!audio || audio->sampleRate() <= 0))
     return "unreadable";
 
-  for (const auto &[key, values] : properties) {
+  for (const auto &[key, values] : tags) {
     const std::string name = key.to8Bit(true);
     for (const auto &value : values) {
       const std::string text = value.to8Bit(true);
@@ -163,6 +308,7 @@ const char *parse(std::string &out, Stream &stream, int64_t max_cover,
   }
   if (max_cover > 0) cover(out, file, max_cover);
   if (stream.oversized) return "oversized";
+  if (stream.failed) return "unreadable";
 
   if (with_fingerprint) {
     std::string format, sample;
@@ -199,28 +345,13 @@ uint8_t *read(Stream &stream, int64_t max_cover, int fingerprint,
 }
 
 #ifndef _WIN32
-// Takes ownership of owned.
-uint8_t *readOwned(int owned, const char *name, int64_t max_cover,
-                   int fingerprint, size_t *length) {
+uint8_t *readDescriptor(int fd, const char *name, int64_t max_cover,
+                        int fingerprint, size_t *length) {
   struct stat info {};
-  if (fstat(owned, &info) != 0 || !S_ISREG(info.st_mode) ||
-      lseek(owned, 0, SEEK_SET) != 0) {
-    close(owned);
-    return failure("type", length);
-  }
-  std::unique_ptr<Stream> stream;
-  try {
-    stream = std::make_unique<Stream>(owned, name);
-  } catch (...) {
-    close(owned);
-    throw;
-  }
-  // The stream closes the descriptor, but only if it could take it.
-  if (!stream->isOpen()) {
-    close(owned);
-    return failure("open", length);
-  }
-  return read(*stream, max_cover, fingerprint, length);
+  if (fstat(fd, &info) != 0) return failure("open", length);
+  if (!S_ISREG(info.st_mode)) return failure("type", length);
+  Stream stream(fd, name, info.st_size);
+  return read(stream, max_cover, fingerprint, length);
 }
 #endif
 
@@ -237,16 +368,35 @@ uint8_t *navis_tags_read_path(const char *path, int64_t max_cover,
     if (size <= 0) return failure("open", length);
     std::wstring wide(static_cast<size_t>(size), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, path, -1, &wide[0], size);
+    wide.resize(static_cast<size_t>(size) - 1);
+    // Past MAX_PATH only the prefixed form opens.
+    if (wide.size() >= MAX_PATH && wide.compare(0, 4, L"\\\\?\\") != 0) {
+      if (wide.compare(0, 2, L"\\\\") == 0)
+        wide = L"\\\\?\\UNC\\" + wide.substr(2);
+      else
+        wide = L"\\\\?\\" + wide;
+    }
     const DWORD attributes = GetFileAttributesW(wide.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES) return failure("open", length);
     if (attributes & FILE_ATTRIBUTE_DIRECTORY) return failure("type", length);
-    Stream stream(wide.c_str(), path);
+    // Others may write, rename and delete while this reads.
+    const HANDLE file = CreateFileW(
+        wide.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return failure("open", length);
+    const Owned owned{file};
+    LARGE_INTEGER bytes;
+    if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &bytes))
+      return failure("type", length);
+    Stream stream(file, std::move(wide), bytes.QuadPart);
     return read(stream, max_cover, fingerprint, length);
 #else
     // O_NONBLOCK: opening a FIFO must not hang before it is refused.
     const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return failure("open", length);
-    return readOwned(fd, path, max_cover, fingerprint, length);
+    const Owned owned{fd};
+    return readDescriptor(fd, path, max_cover, fingerprint, length);
 #endif
   } catch (...) {
     return failure("internal", length);
@@ -261,9 +411,7 @@ uint8_t *navis_tags_read_fd(int fd, const char *name, int64_t max_cover,
     (void)fd, (void)name, (void)max_cover, (void)fingerprint;
     return failure("type", length);
 #else
-    const int owned = dup(fd);
-    if (owned < 0) return failure("open", length);
-    return readOwned(owned, name, max_cover, fingerprint, length);
+    return readDescriptor(fd, name, max_cover, fingerprint, length);
 #endif
   } catch (...) {
     return failure("internal", length);

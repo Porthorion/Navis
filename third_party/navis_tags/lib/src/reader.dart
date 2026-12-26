@@ -46,7 +46,6 @@ TagResult readTags(
   if (path.contains('\u0000')) return TagFailure(path, TagError.cannotOpen);
   return _read(
     path,
-    path,
     (native, length) =>
         _readPath(native, maxCoverBytes, fingerprint ? 1 : 0, length),
   );
@@ -54,7 +53,7 @@ TagResult readTags(
 
 /// [readTags] for an open descriptor, such as a detached Android one. The
 /// caller keeps ownership of [fd] and closes it, whatever the result; its file
-/// offset moves. A descriptor that cannot seek is refused. [name] is only a
+/// offset is not used or moved. Only regular files are read. [name] is only a
 /// hint for the format and the result's path. Not on Windows.
 TagResult readTagsFd(
   int fd, {
@@ -63,18 +62,16 @@ TagResult readTagsFd(
   bool fingerprint = false,
 }) => _read(
   name,
-  name,
   (native, length) =>
       _readFd(fd, native, maxCoverBytes, fingerprint ? 1 : 0, length),
 );
 
 TagResult _read(
   String path,
-  String argument,
   Pointer<Uint8> Function(Pointer<Utf8>, Pointer<Size>) call,
 ) {
   try {
-    final native = argument.toNativeUtf8();
+    final native = path.toNativeUtf8();
     final length = calloc<Size>();
     var buffer = nullptr.cast<Uint8>();
     try {
@@ -153,7 +150,8 @@ TagResult _decode(String path, Uint8List records) {
 String? readTagJournal(String journalPath) {
   final journal = File(journalPath);
   if (!journal.existsSync()) return null;
-  final path = journal.readAsStringSync();
+  // The process may have died in the middle of a character.
+  final path = utf8.decode(journal.readAsBytesSync(), allowMalformed: true);
   return path.isEmpty ? null : path;
 }
 
@@ -162,11 +160,16 @@ String? readTagJournal(String journalPath) {
 /// Each path is written to [journalPath] before it is read: a native crash
 /// takes the whole process and leaves that file behind, see [readTagJournal].
 /// The journal is removed when the batch ends or is cancelled. Batches running
-/// at the same time need their own journals.
+/// at the same time need their own journals. A journal that cannot be written
+/// does not stop the batch: [onJournalError] hears of it once.
+///
+/// Cancelling waits for the file being read, which native code cannot leave
+/// half way: usually milliseconds, seconds for a crafted file.
 // ponytail: no backpressure; with covers, pass paths in chunks.
 Stream<TagResult> readTagsBatch(
   List<String> paths, {
   required String journalPath,
+  void Function(FileSystemException error)? onJournalError,
   int maxCoverBytes = 0,
   bool fingerprint = false,
 }) async* {
@@ -187,6 +190,8 @@ Stream<TagResult> readTagsBatch(
     await for (final message in messages) {
       if (message is TagResult) {
         yield message;
+      } else if (message is FileSystemException) {
+        onJournalError?.call(message);
       } else {
         over = true;
         if (message == true) break;
@@ -198,8 +203,11 @@ Stream<TagResult> readTagsBatch(
     if (!over) {
       isolate.kill();
       await exit.first;
-      final journal = File(journalPath);
-      if (journal.existsSync()) journal.deleteSync();
+      try {
+        _delete(File(journalPath));
+      } on FileSystemException catch (error) {
+        onJournalError?.call(error);
+      }
     }
     messages.close();
     exit.close();
@@ -211,14 +219,28 @@ Future<void> _worker((SendPort, List<String>, String, int, bool) job) async {
   // A missing library fails the batch here, not once per file.
   _free(nullptr);
   final journal = File(journalPath);
+  var reported = false;
+  void journaled(void Function() write) {
+    try {
+      write();
+    } on FileSystemException catch (error) {
+      if (!reported) port.send(error);
+      reported = true;
+    }
+  }
+
   for (final path in paths) {
     // A turn of the event loop between files is where a cancel stops the batch.
     await Future<void>(() {});
-    journal.writeAsStringSync(path);
+    journaled(() => journal.writeAsStringSync(path));
     port.send(
       readTags(path, maxCoverBytes: maxCoverBytes, fingerprint: fingerprint),
     );
   }
-  if (journal.existsSync()) journal.deleteSync();
+  journaled(() => _delete(journal));
   port.send(true);
+}
+
+void _delete(File file) {
+  if (file.existsSync()) file.deleteSync();
 }
