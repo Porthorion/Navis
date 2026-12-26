@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/server_config_table.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/utils/app_logger.dart';
 
 part 'server_dao.g.dart';
 
@@ -48,6 +49,7 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
   /// Adds the unkeyed profile. A row that exists is never replaced: deleting
   /// it would take its sync state, review entries and aliases with it.
   Future<void> saveServer(ServerConfigTableCompanion companion) async {
+    var dropped = const <String, int>{};
     await transaction(() async {
       final unkeyed = select(serverConfigTable)
         ..where((table) => table.idKey.equals(''));
@@ -58,12 +60,52 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
         companion.url.value,
         companion.username.value,
       );
-      await into(serverConfigTable).insert(
+      final id = await into(serverConfigTable).insert(
         companion.copyWith(
           fingerprint: Value(await freeFingerprint(fingerprint, '')),
         ),
       );
+      // Library rows without an owner become this server's. There was no
+      // profile, so nothing still waiting belongs to this account.
+      await claimOwnerlessRows(id);
+      dropped = await _dropWaitingWork();
     });
+    if (dropped.isNotEmpty) {
+      AppLogger.info('Sign-in dropped work with no account: $dropped.');
+    }
+  }
+
+  /// Deletes all that waits to be sent to, or was read for, an earlier
+  /// account, and says how many rows of which table went. `parent_moves`
+  /// counts: relinking queues the old parent's like and rating.
+  Future<Map<String, int>> _dropWaitingWork() async {
+    final db = attachedDatabase;
+    final dropped = <String, int>{};
+    for (final table in <ResultSetImplementation<Table, Object?>>[
+      db.starSyncQueueTable,
+      db.scrobbleQueueTable,
+      db.listenBrainzFeedbackQueueTable,
+      db.librarySyncLocalMutationsTable,
+      db.librarySyncWorkTable,
+      db.librarySyncCandidateSongsTable,
+      db.librarySyncCandidateAlbumsTable,
+      db.librarySyncCandidateArtistsTable,
+      db.downloadQueueTable,
+      db.parentMoveTable,
+    ]) {
+      final rows = await table.count().getSingle();
+      if (rows > 0) dropped[table.aliasedName] = rows;
+    }
+    // The clear methods sign-out uses.
+    await db.starSyncDao.clearAll();
+    await db.scrobbleDao.clearAll();
+    await db.listenBrainzFeedbackDao.clearAll();
+    await db.librarySyncDao.clearLocalMutations();
+    await db.librarySyncDao.discardAllPendingSessionWork();
+    await db.librarySyncCandidateDao.clearAll();
+    await db.downloadQueueDao.clearQueue();
+    await db.songIdentityDao.clearParentMoves();
+    return dropped;
   }
 
   /// Gives every library row and server playlist that has no owner to
