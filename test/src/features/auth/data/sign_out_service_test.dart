@@ -438,6 +438,25 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('a wipe whose server delete fails still signs out', () async {
+      await _seedAuthenticatedData(
+        database,
+        repository,
+        '${tmpDir.path}/unused.mp3',
+      );
+      await database.customStatement(
+        'CREATE TRIGGER keep_server BEFORE DELETE ON server_config '
+        "BEGIN SELECT RAISE(ABORT, 'keep_server'); END",
+      );
+
+      // The sign-out service logs the failure and goes on.
+      await service.signOut(wipeLocalData: true);
+
+      expect(credentials.password, isNull);
+      expect(await database.serverDao.getActiveServer(), isNull);
+      expect(await database.serverDao.getRetainedServer(), isNotNull);
+    });
+
     test('full wipe tolerates missing cached files', () async {
       final missingPath = '${tmpDir.path}/missing-track.mp3';
       await _seedAuthenticatedData(database, repository, missingPath);

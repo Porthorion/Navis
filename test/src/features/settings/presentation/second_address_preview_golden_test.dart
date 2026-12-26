@@ -56,10 +56,14 @@ class _Service extends ServerConnectionService {
 
 class _Config extends ServerConfigNotifier {
   @override
-  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) async {}
+  Future<void> saveServerFingerprint(
+    int serverId,
+    ServerFingerprint fingerprint,
+  ) async {}
 
   @override
   Future<ServerConfigModel?> build() async => const ServerConfigModel(
+    id: 1,
     name: 'porthorion',
     url: 'https://sub.porthorion.com',
     alternateUrl: 'http://192.168.1.20:4533',

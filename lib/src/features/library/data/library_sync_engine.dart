@@ -1353,11 +1353,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     bool partialOnIncomplete = true,
     bool pendingOnIncomplete = false,
   }) async {
+    // Read before any wait: the target belongs to the server it was asked on.
+    // Ignored here only so that a failed read waits for the await below.
+    final owner = _serverConfigRepository.getActiveServer()..ignore();
+    var waited = false;
     if (beginRun) {
       // A target started while a cancelled plan unwinds must not inherit the
       // cancel: wait for the plan, then start as a fresh run.
       final running = _inFlight;
       if (_cancelled && running != null) {
+        waited = true;
         try {
           await running;
         } on Object {
@@ -1372,6 +1377,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       onProgress?.call(state);
       Object? failure;
       try {
+        metrics.serverId = (await owner)?.id;
+        if (waited &&
+            (await _serverConfigRepository.getActiveServer())?.id !=
+                metrics.serverId) {
+          throw const SyncCancelledException();
+        }
         state = await operation(state, metrics);
         await _updateVerificationCapabilities(const {}, metrics);
       } on Object catch (error) {
@@ -1702,6 +1713,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       return failed;
     }
 
+    metrics.serverId = serverConfig.id;
     final mode = forceFull
         ? LibrarySyncMode.forceFull
         : LibrarySyncMode.incremental;
@@ -1831,10 +1843,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           state.candidateGeneration == null &&
           state.candidateStatus == null;
       if (fullyCurrent && completedMode == LibrarySyncMode.incremental) {
-        await _serverConfigRepository.updateLastSynced(syncedAt);
+        await _serverConfigRepository.updateLastSynced(
+          serverConfig.id!,
+          syncedAt,
+        );
         metrics.addDbWriteBatch();
       } else if (fullyCurrent) {
         await _serverConfigRepository.updateSyncTimestamps(
+          serverConfig.id!,
           lastSynced: syncedAt,
           lastFullSyncedAt: syncedAt,
         );
@@ -2641,7 +2657,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     _SyncRunMetrics metrics,
   ) async {
     final serverConfig = await _serverConfigRepository.getActiveServer();
-    final currentCapabilitiesJson = serverConfig?.capabilitiesJson;
+    if (serverConfig == null || serverConfig.id != metrics.serverId) {
+      return;
+    }
+    final currentCapabilitiesJson = serverConfig.capabilitiesJson;
     final rated = await metrics.ratedAnswers ?? const <String>{};
     final nextCapabilitiesJson = _mergeNavisCapabilities(
       currentCapabilitiesJson,
@@ -2654,7 +2673,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     if (nextCapabilitiesJson == currentCapabilitiesJson) {
       return;
     }
-    await _serverConfigRepository.updateCapabilitiesJson(nextCapabilitiesJson);
+    await _serverConfigRepository.updateCapabilitiesJson(
+      serverConfig.id!,
+      nextCapabilitiesJson,
+    );
     metrics.addDbWriteBatch();
   }
 
@@ -3861,7 +3883,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     try {
       final observation = await _recordScanObservation(
         serverId: serverId,
-        metrics: _SyncRunMetrics(),
+        metrics: _SyncRunMetrics()..serverId = serverId,
       );
       if (observation.read == _ScanRead.unsupported) {
         return TokenlessScan.unsupported;
@@ -7719,6 +7741,10 @@ typedef _AmbiguousSong = ({String matchReason, Set<String> candidateIds});
 const _maxReviewCandidates = 25;
 
 class _SyncRunMetrics {
+  /// The server this run works for. A run that outlived its server row must
+  /// not write its capabilities to the row that replaced it.
+  int? serverId;
+
   /// What [_libraryShortAlbumAnswersKey] will hold after this run, by album
   /// id. Null for an answer that is no evidence for the next run (longer than
   /// its count, or contradicted by the index); its staged songs still keep the

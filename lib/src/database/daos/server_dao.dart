@@ -9,9 +9,12 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$ServerDaoMixin {
   new(super.attachedDatabase);
 
+  // There is one profile today. The order makes every read pick the same row
+  // once there are more.
   Stream<ServerConfigTableData?> watchActiveServer() {
     final query = select(serverConfigTable)
       ..where((table) => table.isAuthenticated.equals(true))
+      ..orderBy([(table) => OrderingTerm(expression: table.id)])
       ..limit(1);
     return query.watchSingleOrNull();
   }
@@ -19,18 +22,25 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
   Future<ServerConfigTableData?> getActiveServer() {
     final query = select(serverConfigTable)
       ..where((table) => table.isAuthenticated.equals(true))
+      ..orderBy([(table) => OrderingTerm(expression: table.id)])
       ..limit(1);
     return query.getSingleOrNull();
   }
 
   Future<ServerConfigTableData?> getRetainedServer() {
-    final query = select(serverConfigTable)..limit(1);
+    final query = select(serverConfigTable)
+      ..orderBy([(table) => OrderingTerm(expression: table.id)])
+      ..limit(1);
     return query.getSingleOrNull();
   }
 
+  /// Adds the first profile. A row that exists is never replaced: deleting it
+  /// would take its sync state, review entries and aliases with it.
   Future<void> saveServer(ServerConfigTableCompanion companion) async {
     await transaction(() async {
-      await delete(serverConfigTable).go();
+      if (await getRetainedServer() != null) {
+        throw StateError('A server profile already exists.');
+      }
       await into(serverConfigTable).insert(companion);
     });
   }
@@ -44,17 +54,22 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
     )..where((table) => table.id.equals(id))).write(companion);
   }
 
-  Future<void> markSignedOut() {
-    return update(serverConfigTable)
-        .write(const ServerConfigTableCompanion(isAuthenticated: Value(false)));
+  Future<void> markSignedOut(int id) {
+    return updateRetainedServer(
+      id,
+      const ServerConfigTableCompanion(isAuthenticated: Value(false)),
+    );
   }
 
-  Future<void> updateLastSynced(DateTime value) {
-    return update(serverConfigTable)
-        .write(ServerConfigTableCompanion(lastSynced: Value(value)));
+  Future<void> updateLastSynced(int id, DateTime value) {
+    return updateRetainedServer(
+      id,
+      ServerConfigTableCompanion(lastSynced: Value(value)),
+    );
   }
 
-  Future<void> updateSyncTimestamps({
+  Future<void> updateSyncTimestamps(
+    int id, {
     required DateTime lastSynced,
     DateTime? lastFullSynced,
   }) {
@@ -64,23 +79,29 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
           ? const Value.absent()
           : Value(lastFullSynced),
     );
-    return update(serverConfigTable).write(companion);
+    return updateRetainedServer(id, companion);
   }
 
-  Future<void> updateCapabilities(String? value) {
-    return update(serverConfigTable)
-        .write(ServerConfigTableCompanion(capabilities: Value(value)));
-  }
-
-  /// Notes that a search on this server returned a remote-catalogue item.
-  Future<void> markRemoteCatalogueSeen() {
-    return (update(
-      serverConfigTable,
-    )..where((table) => table.remoteCatalogueSeen.equals(false))).write(
-      const ServerConfigTableCompanion(remoteCatalogueSeen: Value(true)),
+  Future<void> updateCapabilities(int id, String? value) {
+    return updateRetainedServer(
+      id,
+      ServerConfigTableCompanion(capabilities: Value(value)),
     );
   }
 
+  /// Notes that a search on this server returned a remote-catalogue item.
+  Future<void> markRemoteCatalogueSeen(int id) {
+    return (update(serverConfigTable)..where(
+          (table) =>
+              table.id.equals(id) & table.remoteCatalogueSeen.equals(false),
+        ))
+        .write(
+          const ServerConfigTableCompanion(remoteCatalogueSeen: Value(true)),
+        );
+  }
+
+  // This and [clearServer] take no id: they belong to the full wipe, which
+  // empties every table.
   Future<void> clearSyncTimestamps() {
     return update(serverConfigTable).write(
       const ServerConfigTableCompanion(

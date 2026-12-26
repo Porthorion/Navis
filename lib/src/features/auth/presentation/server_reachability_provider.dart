@@ -585,7 +585,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     if (winner == primary &&
         canIdentifyServer(found!.$2) &&
         found.$2 != stored) {
-      unawaited(_rememberFingerprint(found.$2));
+      unawaited(_rememberFingerprint(config.id!, found.$2));
     }
     if (winner != active) {
       ref.read(activeServerAddressProvider.notifier).use(winner);
@@ -599,10 +599,13 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     return true;
   }
 
-  Future<void> _rememberFingerprint(ServerFingerprint fingerprint) async {
+  Future<void> _rememberFingerprint(
+    int serverId,
+    ServerFingerprint fingerprint,
+  ) async {
     final repository = ref.read(serverConfigRepositoryProvider);
     try {
-      await repository.saveServerFingerprint(fingerprint);
+      await repository.saveServerFingerprint(serverId, fingerprint);
     } on Object {
       // Not stored: the home address stays refused until the next contact.
       AppLogger.warning('Could not store the server fingerprint.');

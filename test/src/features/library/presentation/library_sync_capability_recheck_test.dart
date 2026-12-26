@@ -70,7 +70,10 @@ Future<_Run> _start(_ProbeClient client, String stored) async {
     db,
     lastSynced: DateTime.now().subtract(const Duration(days: 1)),
   );
-  await repo.updateCapabilitiesJson(stored);
+  await repo.updateCapabilitiesJson(
+    (await repo.getRetainedServer())!.id!,
+    stored,
+  );
   final server = (await repo.getActiveServer())!;
   final engine = StubLibrarySyncEngine.returning(
     LibrarySyncState(

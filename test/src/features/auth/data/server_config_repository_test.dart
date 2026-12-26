@@ -465,7 +465,10 @@ void main() {
             error: null,
           );
 
-          await repository.saveServerFingerprint(fingerprint);
+          await repository.saveServerFingerprint(
+            (await repository.getRetainedServer())!.id!,
+            fingerprint,
+          );
 
           final json =
               (await database.serverDao.getActiveServer())!.capabilities!;
@@ -487,8 +490,12 @@ void main() {
             version: null,
             error: null,
           );
-          await repository.saveServerFingerprint(fingerprint);
+          await repository.saveServerFingerprint(
+            (await repository.getRetainedServer())!.id!,
+            fingerprint,
+          );
           await repository.updateCapabilitiesJson(
+            (await repository.getRetainedServer())!.id!,
             jsonEncode({
               ...jsonDecode(
                 (await database.serverDao.getActiveServer())!.capabilities!,
@@ -710,14 +717,37 @@ void main() {
         }
         await repository.save(twoAddresses);
         await expectLater(
-          repository.updateAlternateAddress('home.lan:4533', isInternal: true),
+          repository.updateAlternateAddress(
+            'home.lan:4533',
+            serverId: 1,
+            isInternal: true,
+          ),
           throwsArgumentError,
         );
       }, skip: !sqliteAvailable);
 
+      test('an address entered for a replaced server is not stored', () async {
+        await repository.save(twoAddresses);
+        await expectLater(
+          repository.updateAlternateAddress(
+            'http://192.168.1.9:4533',
+            serverId: 2,
+            isInternal: true,
+          ),
+          throwsStateError,
+        );
+        final row = (await database.serverDao.getRetainedServer())!;
+        expect(row.id, 1);
+        expect(row.alternateUrl, home);
+      }, skip: !sqliteAvailable);
+
       test('updateAlternateAddress may change the role', () async {
         await repository.save(twoAddresses);
-        await repository.updateAlternateAddress(home, isInternal: false);
+        await repository.updateAlternateAddress(
+          home,
+          serverId: 1,
+          isInternal: false,
+        );
         final row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateIsInternal, isFalse);
       }, skip: !sqliteAvailable);
@@ -813,7 +843,11 @@ void main() {
           twoAddresses.copyWith(alternateUrl: null, alternateIsInternal: false),
         );
 
-        await repository.updateAlternateAddress(home, isInternal: true);
+        await repository.updateAlternateAddress(
+          home,
+          serverId: 1,
+          isInternal: true,
+        );
         var row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateUrl, home);
         expect(row.alternateIsInternal, isTrue);
@@ -821,12 +855,17 @@ void main() {
 
         await repository.updateAlternateAddress(
           'http://192.168.1.9:4533/',
+          serverId: 1,
           isInternal: true,
         );
         row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateUrl, 'http://192.168.1.9:4533');
 
-        await repository.updateAlternateAddress(null, isInternal: true);
+        await repository.updateAlternateAddress(
+          null,
+          serverId: 1,
+          isInternal: true,
+        );
         row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateUrl, isNull);
         expect(row.alternateIsInternal, isFalse);
@@ -839,12 +878,17 @@ void main() {
           await expectLater(
             repository.updateAlternateAddress(
               'http://u:p@192.168.1.5',
+              serverId: 1,
               isInternal: true,
             ),
             throwsArgumentError,
           );
           await expectLater(
-            repository.updateAlternateAddress('$outside/', isInternal: false),
+            repository.updateAlternateAddress(
+              '$outside/',
+              serverId: 1,
+              isInternal: false,
+            ),
             throwsArgumentError,
           );
           expect(
@@ -927,7 +971,9 @@ void main() {
             apiVersion: '1.16.1',
           ),
         );
-        await database.serverDao.markSignedOut();
+        await database.serverDao.markSignedOut(
+          (await database.serverDao.getRetainedServer())!.id,
+        );
         // save() stores the password before it marks the row authenticated.
         credentials.password = 'new-secret';
 
@@ -951,7 +997,9 @@ void main() {
             apiVersion: '1.16.1',
           ),
         );
-        await database.serverDao.markSignedOut();
+        await database.serverDao.markSignedOut(
+          (await database.serverDao.getRetainedServer())!.id,
+        );
         final racing = _ReadDuringSaveCredentialStore();
         repository = ServerConfigRepository(database, credentials: racing);
         racing.onSaved = repository.getActiveServer;
@@ -1034,6 +1082,63 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('saveServer refuses a second profile and keeps the first', () async {
+      ServerConfigTableCompanion profile(String username) =>
+          ServerConfigTableCompanion.insert(
+            url: 'https://example.com',
+            username: username,
+            apiVersion: '1.16.1',
+          );
+      await database.serverDao.saveServer(profile('alice'));
+      final server = (await database.serverDao.getRetainedServer())!;
+      await database
+          .into(database.librarySyncStateTable)
+          .insert(
+            LibrarySyncStateTableCompanion.insert(serverId: Value(server.id)),
+          );
+      final state = await database
+          .select(database.librarySyncStateTable)
+          .getSingle();
+
+      await expectLater(
+        database.serverDao.saveServer(profile('bob')),
+        throwsStateError,
+      );
+
+      expect(await database.serverDao.getRetainedServer(), server);
+      expect(
+        await database.select(database.librarySyncStateTable).getSingle(),
+        state,
+      );
+    });
+
+    test('clear() that cannot delete the row signs it out', () async {
+      await repository.save(
+        const ServerConfigModel(
+          url: 'https://user:pass@example.com',
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+      );
+      await database.customStatement(
+        'CREATE TRIGGER keep_server BEFORE DELETE ON server_config '
+        "BEGIN SELECT RAISE(ABORT, 'keep_server'); END",
+      );
+
+      await expectLater(
+        repository.clear(),
+        throwsA(predicate((error) => '$error'.contains('keep_server'))),
+      );
+
+      expect(credentials.password, isNull);
+      expect(credentials.userInfo, isNull);
+      expect(
+        (await database.serverDao.getRetainedServer())!.isAuthenticated,
+        isFalse,
+      );
+    });
+
     test('updateLastSynced updates sync timestamp only', () async {
       await repository.save(
         const ServerConfigModel(
@@ -1047,7 +1152,10 @@ void main() {
       final before = await repository.getActiveServer();
       final syncedAt = DateTime.now();
 
-      await repository.updateLastSynced(syncedAt);
+      await repository.updateLastSynced(
+        (await repository.getRetainedServer())!.id!,
+        syncedAt,
+      );
       final after = await repository.getActiveServer();
 
       expect(after, isNotNull);
@@ -1073,6 +1181,7 @@ void main() {
       final fullSyncedAt = syncedAt.subtract(const Duration(minutes: 1));
 
       await repository.updateSyncTimestamps(
+        (await repository.getRetainedServer())!.id!,
         lastSynced: syncedAt,
         lastFullSyncedAt: fullSyncedAt,
       );
@@ -1242,8 +1351,14 @@ void main() {
         addTearDown(subscription.cancel);
         await pumpEventQueue();
 
-        await repository.updateCapabilitiesJson('{"navis":{"lastChecked":1}}');
-        await repository.updateSyncTimestamps(lastSynced: DateTime.now());
+        await repository.updateCapabilitiesJson(
+          (await repository.getRetainedServer())!.id!,
+          '{"navis":{"lastChecked":1}}',
+        );
+        await repository.updateSyncTimestamps(
+          (await repository.getRetainedServer())!.id!,
+          lastSynced: DateTime.now(),
+        );
         await pumpEventQueue();
 
         expect(emitted, isNotEmpty);
@@ -1295,5 +1410,82 @@ void main() {
         expect((await repository.getActiveServer())!.useLegacyAuth, isFalse);
       }, skip: !sqliteAvailable);
     });
+  });
+
+  group('one profile', () {
+    late NavisDatabase database;
+    late _FakeCredentialStore credentials;
+    late ServerConfigRepository repository;
+
+    setUp(() {
+      database = createTestDatabase();
+      credentials = _FakeCredentialStore();
+      repository = ServerConfigRepository(database, credentials: credentials);
+    });
+    tearDown(() => database.close());
+
+    ServerConfigModel account(String username, String password) =>
+        ServerConfigModel(
+          url: 'https://example.com',
+          username: username,
+          password: password,
+          apiVersion: '1.16.1',
+        );
+
+    test(
+      'an overlapping first sign-in keeps the winner and its password',
+      () async {
+        final first = repository.save(account('alice', 'alice-secret'));
+        final second = expectLater(
+          repository.save(account('bob', 'bob-secret')),
+          throwsA(isA<RetainedServerMismatchException>()),
+        );
+
+        await first;
+        await second;
+
+        final active = await repository.getActiveServer();
+        expect(active?.username, 'alice');
+        expect(active?.password, 'alice-secret');
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a failed sign-in does not block the next one', () async {
+      await expectLater(
+        repository.save(
+          account('alice', 's').copyWith(alternateUrl: 'ftp://nope'),
+        ),
+        throwsArgumentError,
+      );
+
+      await repository.save(account('alice', 's'));
+
+      expect((await repository.getActiveServer())!.username, 'alice');
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a fingerprint never lands on the profile that replaced its server',
+      () async {
+        await repository.save(account('alice', 's'));
+        final old = (await repository.getActiveServer())!.id!;
+        await repository.clear();
+        await repository.save(account('bob', 's'));
+
+        await repository.saveServerFingerprint(old, (
+          type: 'navidrome',
+          serverVersion: '0.53.3',
+          openSubsonic: true,
+          version: null,
+          error: null,
+        ));
+
+        expect(
+          (await database.serverDao.getActiveServer())!.capabilities,
+          null,
+        );
+      },
+      skip: !sqliteAvailable,
+    );
   });
 }

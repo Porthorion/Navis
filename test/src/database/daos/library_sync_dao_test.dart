@@ -1728,7 +1728,7 @@ void main() {
     test(
       '5 a clean release does not recover, and recovery stays per server',
       () async {
-        // saveServer replaces the only server; recovery is keyed by id.
+        // saveServer adds only the first server; recovery is keyed by id.
         await database
             .into(database.serverConfigTable)
             .insert(

@@ -325,6 +325,7 @@ void main() {
       ..['libraryPendingIndexesOffset'] = '24'
       ..['libraryPendingIndexesArtistIds'] = jsonEncode(['artist-1']);
     await repository.updateCapabilitiesJson(
+      (await repository.getRetainedServer())!.id!,
       jsonEncode({...capabilities, 'navis': navis}),
     );
     serve(baseSongs(), baseAlbums(), scan2);
@@ -411,6 +412,7 @@ void main() {
     final server = (await repository.getActiveServer())!;
     final capabilities = jsonDecode(server.capabilitiesJson ?? '{}') as Map;
     await repository.updateCapabilitiesJson(
+      (await repository.getRetainedServer())!.id!,
       jsonEncode({
         ...capabilities,
         'navis': {
@@ -898,6 +900,7 @@ void main() {
       final server = (await repository.getActiveServer())!;
       final capabilities = jsonDecode(server.capabilitiesJson ?? '{}') as Map;
       await repository.updateCapabilitiesJson(
+        (await repository.getRetainedServer())!.id!,
         jsonEncode({
           ...capabilities,
           'navis': {

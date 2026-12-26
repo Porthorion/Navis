@@ -30,6 +30,9 @@ class ServerConfigRepository {
 
   ServerDao get _serverDao => _database.serverDao;
 
+  /// The last [save], so the next one starts only after it.
+  Future<void> _saving = Future<void>.value();
+
   Stream<ServerConfigModel?> watchActiveServer() {
     return _serverDao.watchActiveServer().asyncMap(_mapRowToModel);
   }
@@ -60,13 +63,15 @@ class ServerConfigRepository {
   /// `url` and every identity key stay as they are. This is the explicit
   /// settings action and the only path that changes the address roles: the
   /// caller's [isInternal] (the user's pick) is stored as given. Clearing
-  /// stores a null address, so the flag then does not matter.
+  /// stores a null address, so the flag then does not matter. Throws when
+  /// [serverId] is no longer the stored profile.
   Future<void> updateAlternateAddress(
     String? url, {
+    required int serverId,
     required bool isInternal,
   }) async {
     final retained = await _serverDao.getRetainedServer();
-    if (retained == null) {
+    if (retained == null || retained.id != serverId) {
       throw StateError('No server profile to update.');
     }
     final stored = _checkedAlternate(url, retained.url);
@@ -79,7 +84,16 @@ class ServerConfigRepository {
     );
   }
 
-  Future<void> save(ServerConfigModel config) async {
+  /// Calls run one after another: each decides from the row the one before it
+  /// left, and a failing one clears the credentials.
+  Future<void> save(ServerConfigModel config) {
+    final run = _saving.then((_) => _save(config));
+    // A failure is the caller's; it must not stop the next save.
+    _saving = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<void> _save(ServerConfigModel config) async {
     // Legacy auth sends a reversible password; never over remote plain http.
     if (config.useLegacyAuth && isInsecureRemoteHttpUrl(config.url)) {
       throw const SubsonicInsecureLegacyAuthException();
@@ -233,6 +247,13 @@ class ServerConfigRepository {
     } on Object catch (error, stackTrace) {
       serverError = error;
       serverStackTrace = stackTrace;
+      // A wipe that could not delete the row must not leave it signed in.
+      try {
+        final retained = await _serverDao.getRetainedServer();
+        if (retained != null) await _serverDao.markSignedOut(retained.id);
+      } on Object {
+        // The delete error stays the one reported.
+      }
     }
 
     if (serverError != null && serverStackTrace != null) {
@@ -243,31 +264,37 @@ class ServerConfigRepository {
     }
   }
 
-  Future<void> updateLastSynced(DateTime value) {
-    return _serverDao.updateLastSynced(value);
+  Future<void> updateLastSynced(int serverId, DateTime value) {
+    return _serverDao.updateLastSynced(serverId, value);
   }
 
-  Future<void> updateSyncTimestamps({
+  Future<void> updateSyncTimestamps(
+    int serverId, {
     required DateTime lastSynced,
     DateTime? lastFullSyncedAt,
   }) {
     return _serverDao.updateSyncTimestamps(
+      serverId,
       lastSynced: lastSynced,
       lastFullSynced: lastFullSyncedAt,
     );
   }
 
-  Future<void> updateCapabilitiesJson(String? value) {
-    return _serverDao.updateCapabilities(value);
+  Future<void> updateCapabilitiesJson(int serverId, String? value) {
+    return _serverDao.updateCapabilities(serverId, value);
   }
 
   /// Records what the primary address identified itself as, inside the
   /// capabilities JSON (other keys kept), so a second address can be checked
-  /// against it before it receives credentials.
-  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) {
+  /// against it before it receives credentials. Nothing is stored unless
+  /// [serverId] is still the signed-in server.
+  Future<void> saveServerFingerprint(
+    int serverId,
+    ServerFingerprint fingerprint,
+  ) {
     return _serverDao.transaction(() async {
       final row = await _serverDao.getActiveServer();
-      if (row == null) return;
+      if (row == null || row.id != serverId) return;
       await _serverDao.updateRetainedServer(
         row.id,
         ServerConfigTableCompanion(
@@ -315,7 +342,7 @@ class ServerConfigRepository {
     final migratedRow = await _migrateUrl(row);
     final password = await _credentials.readPassword();
     if (password == null || password.isEmpty) {
-      await _serverDao.markSignedOut();
+      await _serverDao.markSignedOut(row.id);
       return null;
     }
 

@@ -27,6 +27,7 @@ class _Network extends Notifier<NetworkType> {
 const _home = 'http://192.168.1.20:4533';
 const _outside = 'https://music.example.com/navidrome';
 const _two = ServerConfigModel(
+  id: 1,
   url: _outside,
   alternateUrl: _home,
   alternateIsInternal: true,
