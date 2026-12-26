@@ -31,6 +31,12 @@ class ByteVectorList::ByteVectorListPrivate
 {
 };
 
+// Navis: two bytes of a file can become one item of over 100 bytes. Items
+// split off while reading one file; the shim resets it.
+namespace TagLib {
+  thread_local unsigned int navisSplitItems = 0;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // static members
 ////////////////////////////////////////////////////////////////////////////////
@@ -45,6 +51,12 @@ ByteVectorList ByteVectorList::split(const ByteVector &v, const ByteVector &patt
       offset != -1 && (max == 0 || max > static_cast<int>(l.size()) + 1);
       offset = v.find(pattern, offset + pattern.size(), byteAlign))
   {
+    // Navis: the rest is dropped. The first four always arrive, for callers
+    // that read a description and a value.
+    if(l.size() >= 4 && (l.size() >= 50000 || navisSplitItems >= 200000))
+      return l;
+    ++navisSplitItems;
+
     if(offset - previousOffset >= 1)
       l.append(v.mid(previousOffset, offset - previousOffset));
     else

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -6,6 +7,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:navis_tags/navis_tags.dart';
 import 'package:test/test.dart';
+
+import 'support/files.dart';
 
 const fixtures = 'test/fixtures';
 const formats = ['mp3', 'flac', 'ogg', 'opus', 'm4a', 'wav', 'aiff', 'wv'];
@@ -179,6 +182,37 @@ List<int> changed(List<int> bytes, int at) => [
   for (var i = 0; i < bytes.length; i++)
     i >= at && i < at + 1000 ? bytes[i] ^ 0x55 : bytes[i],
 ];
+
+/// Reads [path] in a child process: what came out, how long it took and the
+/// most memory the process held.
+Future<({String? error, int ms, int peakKb})> costOfReading(String path) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    'run',
+    'test/support/read_one.dart',
+    path,
+  ]);
+  var reader = child.pid;
+  // `dart run` may be a wrapper: the VM that reads says who it is.
+  final timer = Timer(const Duration(seconds: 25), () {
+    Process.killPid(reader, ProcessSignal.sigkill);
+    child.kill(ProcessSignal.sigkill);
+  });
+  String? line;
+  await for (final text
+      in child.stdout.transform(utf8.decoder).transform(const LineSplitter())) {
+    reader = int.tryParse(text) ?? reader;
+    if (text.startsWith('{')) line = text;
+  }
+  await child.exitCode;
+  timer.cancel();
+  if (line == null) fail('$path: no result within 25 s, or a crash');
+  final json = jsonDecode(line) as Map<String, dynamic>;
+  return (
+    error: json['error'] as String?,
+    ms: json['ms'] as int,
+    peakKb: json['peakKb'] as int,
+  );
+}
 
 @Native<Int32 Function(Pointer<Utf8>, Int32)>(symbol: 'open')
 external int _open(Pointer<Utf8> path, int flags);
@@ -491,6 +525,40 @@ void main() {
       }
       expect(read, greaterThan(1500));
     });
+  });
+
+  group('hostile files', () {
+    // Each in its own process, so that one peak cannot hide another. The limits
+    // are far above what was measured and below the unfixed reader's cost.
+    for (final (name, error, peakMb) in [
+      ('seek.mka', 'tooLarge', 500),
+      ('chunks.dff', 'tooLarge', 500),
+      ('duplicates.mp3', 'tooLarge', 500),
+      ('wvpk.wv', 'tooLarge', 500),
+      ('comment.ogg', 'tooLarge', 700),
+      ('genre.mp3', null, 500),
+      ('split.mp3', null, 700),
+      ('chapters.mp3', null, 500),
+    ]) {
+      test(name, () async {
+        final path = '${temp.path}/$name';
+        hostile[name]!(path);
+        final cost = await costOfReading(path);
+        expect(cost.error, error);
+        expect(cost.ms, lessThan(8000));
+        if (Platform.isLinux) expect(cost.peakKb, lessThan(peakMb * 1024));
+      }, testOn: '!windows');
+    }
+
+    test('large healthy files stay within the limits', () {
+      for (final format in ['flac', 'mp3', 'wv', 'wav', 'aiff', 'm4a', 'ogg']) {
+        final path = '${temp.path}/healthy.$format';
+        healthy(path, 2000000000);
+        final tags = ok(readTags(path, fingerprint: true));
+        expect(tags.fingerprint, isNotNull, reason: format);
+        File(path).deleteSync();
+      }
+    }, testOn: '!windows');
   });
 
   group('batch', () {

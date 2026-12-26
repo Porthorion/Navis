@@ -54,9 +54,16 @@
 using namespace TagLib;
 using namespace ID3v2;
 
+// Navis: embedded frames made while reading one file; the shim resets it.
+namespace TagLib {
+  thread_local unsigned int navisEmbeddedFrames = 0;
+}
+
 namespace
 {
-  constexpr unsigned int MAX_EMBEDDED_FRAME_DEPTH = 64;
+  // Navis: 64 upstream. Chapters and tables of contents nest a level or two.
+  constexpr unsigned int MAX_EMBEDDED_FRAME_DEPTH = 4;
+  constexpr unsigned int MAX_EMBEDDED_FRAMES = 256;
   thread_local unsigned int embeddedFrameDepth = 0;
 
   class EmbeddedFrameDepth
@@ -82,18 +89,28 @@ namespace
       int offset = 0;
       int end = 0;
 
-      while(static_cast<int>(s.length()) > offset && s[offset] == '(' &&
-            (end = s.find(")", offset + 1)) > offset) {
+      // Navis: move an offset instead of cutting s at each reference, which is
+      // quadratic, and stop after 256 of them.
+      for(int references = 0;
+          references < 256 && static_cast<int>(s.length()) > offset &&
+          s[offset] == '(' && (end = s.find(")", offset + 1)) > offset;
+          ++references) {
         // "(12)Genre"
-        const String genreCode = s.substr(offset + 1, end - 1);
-        s = s.substr(end + 1);
+        const String genreCode = s.substr(offset + 1, end - offset - 1);
+        offset = end + 1;
         bool ok;
         int number = genreCode.toInt(&ok);
-        if((ok && number >= 0 && number <= 255 &&
-            ID3v1::genre(number) != s) ||
+        bool repeated = false;
+        if(ok && number >= 0 && number <= 255) {
+          const String name = ID3v1::genre(number);
+          repeated = name.size() == s.size() - offset && s.substr(offset) == name;
+        }
+        if((ok && number >= 0 && number <= 255 && !repeated) ||
            genreCode == "RX" || genreCode == "CR")
           newfields.append(genreCode);
       }
+      if(offset > 0)
+        s = s.substr(offset);
       if(!s.isEmpty())
         // "Genre" or "12"
         newfields.append(s);
@@ -211,7 +228,9 @@ Frame *FrameFactory::createFrame(const ByteVector &origData,
 Frame *FrameFactory::createEmbeddedFrame(const ByteVector &origData,
                                          const Header *tagHeader)
 {
-  if(embeddedFrameDepth >= MAX_EMBEDDED_FRAME_DEPTH) {
+  // Navis: and at most so many in one file.
+  if(embeddedFrameDepth >= MAX_EMBEDDED_FRAME_DEPTH ||
+     navisEmbeddedFrames++ >= MAX_EMBEDDED_FRAMES) {
     debug("ID3v2: Maximum embedded frame nesting depth exceeded");
     return nullptr;
   }

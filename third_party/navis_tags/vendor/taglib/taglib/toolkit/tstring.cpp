@@ -326,6 +326,9 @@ int String::rfind(const String &s, int offset) const
   return static_cast<int>(d->data.rfind(s.d->data, offset));
 }
 
+// Navis: see ByteVectorList::split.
+extern thread_local unsigned int navisSplitItems;
+
 StringList String::split(const String &separator) const
 {
   StringList list;
@@ -337,6 +340,9 @@ StringList String::split(const String &separator) const
     }
     list.append(substr(index, sep - index));
     index = sep + separator.size();
+    // Navis: as in ByteVectorList::split.
+    if(list.size() >= 4 && (list.size() >= 50000 || ++navisSplitItems >= 200000))
+      break;
   }
   return list;
 }
