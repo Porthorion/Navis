@@ -941,7 +941,6 @@ internal fun readNavisFlacIdentity(input: java.io.InputStream): Map<String, Stri
         val length = ((header[1].toInt() and 0xff) shl 16) or
             ((header[2].toInt() and 0xff) shl 8) or (header[3].toInt() and 0xff)
         if (type == 4) {
-            if (length > 1024 * 1024) return emptyMap()
             return parseNavisVorbisComments(readUpTo(input, length))
         }
         var remaining = length.toLong()

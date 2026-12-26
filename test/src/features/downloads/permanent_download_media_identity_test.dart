@@ -141,6 +141,22 @@ void main() {
       await expectUntouched(whole.sublist(0, whole.length - 8));
     });
 
+    test('reads its own tags behind more than 1 MB of comments', () async {
+      final picture = [
+        ...'METADATA_BLOCK_PICTURE='.codeUnits,
+        ...List<int>.filled(700000, 65),
+      ];
+      final file = store(_flac(_comment([picture, picture])));
+      await tag(file);
+      expect(
+        (await identity.read(file))[PermanentDownloadMediaIdentity.songIdKey],
+        'id',
+      );
+      file.setLastModifiedSync(old);
+      await tag(file);
+      expect(file.lastModifiedSync(), old, reason: 'rewritten');
+    });
+
     test('leaves a block that would pass 16 MB alone', () async {
       // FLAC block lengths are 24 bits: this one fits, the tagged one cannot.
       final filler = List<int>.filled(0xFFFFFF - 40, 0x61);

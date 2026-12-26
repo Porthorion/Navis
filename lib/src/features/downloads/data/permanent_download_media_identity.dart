@@ -16,7 +16,6 @@ const String identityRewriteSuffix = '.navis-writing';
 class PermanentDownloadMediaIdentity {
   static const songIdKey = 'NAVIS_SONG_ID';
   static const profileFingerprintKey = 'NAVIS_PROFILE_FINGERPRINT';
-  static const int _maxCommentBytes = 1024 * 1024;
 
   Future<Map<String, String>> read(File file) async {
     if (file.path.toLowerCase().endsWith('.flac')) {
@@ -41,7 +40,6 @@ class PermanentDownloadMediaIdentity {
         final type = header[0] & 0x7f;
         final length = (header[1] << 16) | (header[2] << 8) | header[3];
         if (type == 4) {
-          if (length > _maxCommentBytes) return const <String, String>{};
           final bytes = await handle.read(length);
           return bytes.length == length
               ? _readVorbisComment(Uint8List.fromList(bytes))
