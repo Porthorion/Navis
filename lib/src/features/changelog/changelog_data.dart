@@ -384,7 +384,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
       ChangelogEntry(
-        'If Navis is closed by force while it loads or rebuilds your library, it carries on at the next start instead of refusing for up to 10 minutes.',
+        'If Navis is closed by force while it loads your library, it carries on at the next start instead of refusing for up to 10 minutes.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Playlists get their songs back after the library is reset or rebuilt, and changes made to them on the server arrive without opening each one. On restricted mobile data they wait for Wi-Fi, unless you allow mobile data for that sync.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

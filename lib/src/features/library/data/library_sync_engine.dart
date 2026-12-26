@@ -5788,7 +5788,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
     final serverConfig = await _serverConfigRepository.getActiveServer();
     final serverId = serverConfig?.id;
-    final observedAt = DateTime.now();
     final evidenceById = <String, String>{};
     final workById = <String, LibrarySyncWorkTableData?>{};
     final existing = <String, PlaylistsTableData>{
@@ -5827,17 +5826,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       } on FormatException {
         /* Legacy work will acquire evidence on this observation. */
       }
-      final contentDue =
-          playlist.changed == null &&
-          work?.status == 'completed' &&
-          observedAt.difference(work!.updatedAt) >=
-              librarySyncAuxiliaryInterval;
       final current = existing[playlist.id];
       final cachedSongCount = cachedSongCounts[playlist.id] ?? 0;
       final expectedSongCount = playlist.songCount;
       if (current == null ||
           previousEvidence != evidence ||
-          contentDue ||
+          // A cancelled open: nothing else would queue it again (#1596).
+          work?.status == 'cancelled' ||
           _playlistHeaderChanged(current, playlist) ||
           (expectedSongCount != null && expectedSongCount != cachedSongCount)) {
         if (expectedSongCount != 0 || cachedSongCount > 0) {
@@ -5870,7 +5865,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           kind: LibrarySyncPlanKind.targetedHydration.name,
           entityId: librarySyncTargetWorkKey(target),
           priority: 30,
-          reactivateTerminal: workById[playlistId]?.status == 'completed',
+          reactivateTerminal: const {
+            'completed',
+            'cancelled',
+          }.contains(workById[playlistId]?.status),
           evidenceVersion: evidenceById[playlistId],
           checkpointJson: jsonEncode(<String, String>{
             'targetKind': target.kind.name,

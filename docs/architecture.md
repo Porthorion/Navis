@@ -8364,7 +8364,7 @@ collaborators does not read locale settings or open the database for localizatio
     removing or reordering songs only while the page is open). Only opening the
     page does not. The check after signing in to kept data is such a request
     too, so it may send one `getPlaylists`. Changed playlists are only queued;
-    their songs load when opened or on an unrestricted connection. The grant is
+    their songs load when opened or on an unrestricted connection (see item 11). The grant is
     never stored with the queued work: a playlist refresh that needed it and
     fails or is cancelled goes back to the queue without backoff, where
     automatic sync still finds it on an unrestricted connection. A finished interactive row passes
@@ -8394,6 +8394,7 @@ collaborators does not read locale settings or open the database for localizatio
     are excluded from header reconciliation and fetch scheduling. The
     authoritative header list prunes confirmed server deletions and queues new, count-changed,
     or metadata-changed playlist contents for resumable targeted hydration.
+    A server that sends no `changed` date is not reloaded for age.
     Explicit favorites include referenced external/provisional identities while
     ordinary library enumeration remains canonical. Best-effort detail
     hydration of incomplete starred songs stops at the first non-successful
@@ -8422,6 +8423,26 @@ collaborators does not read locale settings or open the database for localizatio
     Reliable providers also run a weekly rotating audit;
     incompatible providers use one bounded daily partition, never a periodic
     full scan.
+11. Queued playlist contents are loaded by the sync itself (#1596). Each
+    catalog request starts, behind its companion refresh and without awaiting
+    it (a rebuild screen or Sync Library Now is done before them), one load at
+    a time over the runnable `playlist:` work rows: never-failed rows first,
+    each an ordinary targeted request with its own execution lease, budgets
+    and backoff, so another sync can take the lease between two. They are
+    background work: playback, a hidden app, offline, a restricted metered
+    link (unless the request held the one-time `broadMeteredOnce` grant),
+    cancel, sign-out, an account change or a held lease stop the load, and a
+    stopped row stays `queued` for the next catalog request, also after a
+    kill. A budget stop passes on to the next playlist. A cancelled open of a
+    playlist is queued again by the next header refresh, and a library reset
+    from the app cancels these loads and waits for them first. Three loads in a row without an answer from the server end the pass;
+    a failing playlist otherwise only backs off itself. The Android worker
+    does not load them: its run is short and the app does it. A library reset
+    drops the server playlists' work rows with their songs, so the next header
+    refresh queues each again, also without `songCount`. An answer without its
+    entries or an explicit zero count empties nothing. Server playlist edits
+    go straight to the server and have no unsent state on the device; device
+    playlists are not part of this.
 11. Home ListenBrainz discovery polls the startup sync gate and uses the sync
     completion bridge for refreshes instead of subscribing the stream to sync
     progress. Its derived showcase watches the discovery stream once, avoiding

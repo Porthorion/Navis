@@ -158,9 +158,11 @@ class RequiredLibraryRebuildController
         // A check still running would go on with the library the reset erases,
         // and the rebuild would join it instead of starting its own (#1503).
         final librarySync = ref.read(librarySyncControllerProvider.notifier);
-        if (librarySync.hasActiveCatalogSync) {
+        if (librarySync.hasActiveCatalogSync ||
+            librarySync.isLoadingPlaylists) {
           librarySync.cancelSync();
           await librarySync.waitForActiveCatalogSync();
+          await librarySync.waitForPlaylistLoads();
           // Signing out stays possible while this waits: erase nothing then.
           if (!_isCurrent(runEpoch)) return;
         }

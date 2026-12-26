@@ -1,0 +1,846 @@
+// #1596: after a library reset and rebuild, every server playlist has its
+// songs on the device again. Real loopback HTTP server, API client, controller,
+// coordinator, planner, engine and database.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
+import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
+import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
+import 'package:navis/src/features/library/data/library_sync_execution_bootstrap.dart';
+import 'package:navis/src/features/library/domain/library_sync_request.dart';
+import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
+import 'package:navis/src/features/playlists/data/playlist_actions.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/connectivity.dart';
+
+import '../../../../helpers/library_sync_fakes.dart';
+import '../../../../helpers/reachability_fakes.dart';
+import '../../../../helpers/test_database.dart';
+
+const _songs = 20;
+const _kept = 5;
+
+List<String> _ids(int from, int to) => [for (var i = from; i < to; i++) 's$i'];
+
+class _Fixture {
+  _Fixture() : requests = [], loaded = [], writes = [];
+
+  /// The same server and database; only the container differs.
+  _Fixture._over(_Fixture other)
+    : requests = other.requests,
+      loaded = other.loaded,
+      writes = other.writes {
+    db = other.db;
+    api = other.api;
+    repository = other.repository;
+  }
+
+  final List<String> requests;
+  final List<String> loaded;
+
+  /// Playlist writes the server received, as raw queries.
+  final List<Uri> writes;
+  List<String> catalog = _ids(0, _songs);
+  Map<String, List<String>> playlists = {'p': _ids(0, _songs)};
+  bool sendsSongCount = true;
+
+  /// The next getPlaylist answer waits for this.
+  Completer<void>? hold;
+  var held = Completer<void>();
+
+  /// Runs as each getPlaylist is received.
+  void Function(String id)? onLoad;
+
+  /// Playlists whose answer is a server error, or has no playlist in it.
+  final broken = <String>{};
+  final unreadable = <String>{};
+  final names = <String, String>{};
+  late final SubsonicApiClient api;
+  late final ServerConfigRepository repository;
+  late ProviderContainer container;
+  late final NavisDatabase db;
+
+  LibrarySyncController get controller =>
+      container.read(librarySyncControllerProvider.notifier);
+
+  Map<String, Object?> _song(String id) => {
+    'id': id,
+    'title': 'Song $id',
+    'isDir': false,
+    'album': 'Album',
+    'albumId': 'al',
+    'artist': 'Artist',
+    'artistId': 'ar',
+    'duration': 100,
+    'track': int.parse(id.substring(1)) + 1,
+  };
+
+  Map<String, Object?> _header(String id) => {
+    'id': id,
+    'name': names[id] ?? 'List $id',
+    'owner': 'fixture',
+    if (sendsSongCount) 'songCount': playlists[id]!.length,
+    'duration': 100 * playlists[id]!.length,
+  };
+
+  Map<String, Object?> get _album => {
+    'id': 'al',
+    'name': 'Album',
+    'artist': 'Artist',
+    'artistId': 'ar',
+    'songCount': catalog.length,
+    'duration': 100 * catalog.length,
+    'created': '2026-01-01T00:00:00Z',
+  };
+
+  Map<String, Object?> get _artist => {
+    'id': 'ar',
+    'name': 'Artist',
+    'albumCount': 1,
+  };
+
+  Map<String, Object?> answer(Uri uri) {
+    final endpoint = uri.pathSegments.last.replaceAll('.view', '');
+    final query = uri.queryParameters;
+    requests.add(endpoint);
+    final first =
+        (query['offset'] ?? query['songOffset'] ?? '0') == '0' &&
+        (query['albumOffset'] ?? '0') == '0';
+    Map<String, Object?> index(String key) => {
+      key: {
+        'lastModified': 1,
+        'ignoredArticles': '',
+        'index': [
+          {
+            'name': 'A',
+            'artist': [_artist],
+          },
+        ],
+      },
+    };
+    switch (endpoint) {
+      case 'getIndexes':
+        return index('indexes');
+      case 'getArtists':
+        return index('artists');
+      case 'getArtist':
+        return {
+          'artist': {
+            ..._artist,
+            'album': [_album],
+          },
+        };
+      case 'getAlbum':
+        return {
+          'album': {
+            ..._album,
+            'song': [for (final id in catalog) _song(id)],
+          },
+        };
+      case 'getAlbumList2':
+        return {
+          'albumList2': {
+            'album': [if (first) _album],
+          },
+        };
+      case 'search3':
+        return {
+          'searchResult3': {
+            'song': [
+              if (first)
+                for (final id in catalog) _song(id),
+            ],
+          },
+        };
+      case 'getStarred2':
+        return {'starred2': <String, Object?>{}};
+      case 'getPlaylists':
+        return {
+          'playlists': {
+            'playlist': [for (final id in playlists.keys) _header(id)],
+          },
+        };
+      case 'getPlaylist':
+        final id = query['id']!;
+        loaded.add(id);
+        onLoad?.call(id);
+        if (broken.contains(id)) {
+          return {
+            'status': 'failed',
+            'error': {'code': 0, 'message': 'broken'},
+          };
+        }
+        if (unreadable.contains(id)) return const {};
+        return {
+          'playlist': {
+            ..._header(id),
+            'entry': [for (final song in playlists[id]!) _song(song)],
+          },
+        };
+      case 'createPlaylist':
+        writes.add(uri);
+        playlists[query['playlistId']!] = [
+          ...uri.queryParametersAll['songId'] ?? const <String>[],
+        ];
+      case 'updatePlaylist':
+        writes.add(uri);
+        if (query['name'] != null) names[query['playlistId']!] = query['name']!;
+        final list = playlists[query['playlistId']!]!;
+        final remove = query['songIndexToRemove'];
+        if (remove != null) list.removeAt(int.parse(remove));
+        list.addAll(uri.queryParametersAll['songIdToAdd'] ?? const <String>[]);
+    }
+    return const {};
+  }
+
+  Future<List<String>> stored([String id = 'p']) async => [
+    for (final song in await db.playlistDao.watchPlaylistSongs(id).first)
+      song.id,
+  ];
+
+  Future<LibrarySyncWorkTableData?> work([String id = 'p']) =>
+      db.librarySyncDao.getWork(
+        serverId: 1,
+        kind: LibrarySyncPlanKind.targetedHydration.name,
+        entityId: librarySyncTargetWorkKey(LibrarySyncTarget.playlist(id)),
+      );
+
+  Future<void> openPlaylist([String id = 'p']) =>
+      controller.requestTarget(LibrarySyncTarget.playlist(id));
+
+  /// Waits for the playlists that load behind a sync.
+  Future<void> drain() =>
+      (container.read(librarySyncEngineProvider)!
+              as AdaptiveLibrarySyncCoordinator)
+          .playlistLoads;
+
+  Future<void> repair() async {
+    await controller.repairLibrary();
+    await drain();
+  }
+
+  Future<void> sync() async {
+    await controller.syncNow();
+    await drain();
+  }
+
+  /// A second engine on the same database: what the app does after a kill,
+  /// and, with [worker], the Android background worker.
+  AdaptiveLibrarySyncCoordinator engine({
+    bool Function()? playing,
+    bool worker = false,
+    ({NetworkType type, bool metered}) Function()? link,
+    int? Function()? budget,
+  }) => LibrarySyncExecutionBootstrap.createCoordinator(
+    readClient: () => api,
+    database: db,
+    serverConfigRepository: repository,
+    readSyncNetworkPolicy: () {
+      final now = link?.call() ?? (type: NetworkType.wifi, metered: false);
+      return resolveSyncNetworkPolicy(
+        networkType: now.type,
+        nativeMetered: now.metered,
+        backgroundSyncUnmeteredOnly: true,
+      );
+    },
+    readMeteredResponseBudgetBytes: budget,
+    staleAfter: const Duration(hours: 1),
+    initialNetworkType: NetworkType.wifi,
+    readHasActivePlayback: playing ?? () => false,
+    readIsForeground: () => !worker,
+    executionOwnerKind: worker ? 'androidWorker' : 'foreground',
+    isBackgroundExecution: worker,
+  );
+
+  /// Playlists p0, p1, ... queued and not loaded, as after a metered check.
+  Future<void> queue(int count) async {
+    playlists = {for (var i = 0; i < count; i++) 'p$i': _ids(0, 3)};
+    final metered = await _open(metered: true, shared: this);
+    await metered.controller.syncNow();
+    await metered.drain();
+    expect(loaded, isEmpty);
+  }
+
+  Future<void> age() => db.customStatement(
+    'UPDATE library_sync_work SET updated_at = updated_at - 86400',
+  );
+
+  /// Clears what the reset clears (the app-update rebuild calls the same
+  /// service) and rebuilds.
+  Future<void> resetAndRebuild() async {
+    await LibraryCacheResetService(database: db).reset();
+    final result = await controller.resetCachesAndRebuildLibrary();
+    expect(result.status, LibrarySyncStatus.succeeded);
+    await drain();
+  }
+
+  /// The timer's check, once per elapsed interval.
+  Future<void> automaticChecks(int count) async {
+    for (var i = 0; i < count; i++) {
+      final past = DateTime.now().toUtc().subtract(const Duration(hours: 2));
+      await db.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: const Value(1),
+          lastCheckedAt: Value(past),
+          nextAutomaticCheckAt: Value(past),
+        ),
+      );
+      await controller.syncIfStale();
+      await drain();
+    }
+  }
+
+  Future<void> queueFirstSongs() async {
+    await db.customStatement(
+      'INSERT OR REPLACE INTO play_queue (id, updated_at) VALUES (1, 0)',
+    );
+    for (var i = 0; i < _kept; i++) {
+      await db.customStatement(
+        'INSERT INTO play_queue_items (queue_id, song_id, sort_order) '
+        "VALUES (1, 's$i', $i)",
+      );
+    }
+  }
+}
+
+/// [shared] gives a second container, with its own network, on the same server
+/// and database.
+Future<_Fixture> _open({bool metered = false, _Fixture? shared}) async {
+  final f = shared == null ? _Fixture() : _Fixture._over(shared);
+  if (shared != null) return _container(f, metered);
+  final server = await HttpServer.bind('127.0.0.1', 0);
+  addTearDown(() => server.close(force: true));
+  server.listen((r) async {
+    final node = f.answer(r.uri);
+    final hold = f.hold;
+    if (hold != null && r.uri.path.contains('getPlaylist.view')) {
+      f.hold = null;
+      f.held.complete();
+      await hold.future;
+    }
+    r.response.headers.contentType = ContentType.json;
+    r.response.write(
+      jsonEncode({
+        'subsonic-response': {'status': 'ok', 'version': '1.16.1', ...node},
+      }),
+    );
+    r.response.close().ignore();
+  });
+  final url = 'http://127.0.0.1:${server.port}';
+  final api = SubsonicApiClient(
+    baseUrl: url,
+    authConfig: const SubsonicAuthConfig(
+      username: 'fixture',
+      password: 'fixture',
+      apiVersion: '1.16.1',
+    ),
+  );
+  addTearDown(api.close);
+  f.api = api;
+  f.db = createTestDatabase();
+  addTearDown(f.db.close);
+  final repository = ServerConfigRepository(
+    f.db,
+    credentials: FakeSyncCredentialStore(),
+  );
+  await repository.save(
+    ServerConfigModel(
+      url: url,
+      username: 'fixture',
+      password: 'fixture',
+      apiVersion: '1.16.1',
+      lastSynced: DateTime.now(),
+    ),
+  );
+  f.repository = repository;
+  return _container(f, metered);
+}
+
+Future<_Fixture> _container(_Fixture f, bool metered) async {
+  final network = metered ? NetworkType.cellular : NetworkType.wifi;
+  f.container = ProviderContainer(
+    overrides: [
+      ...withTestDatabase(f.db),
+      // Without the artwork caches, which need the platform.
+      libraryCacheResetServiceProvider.overrideWithValue(
+        LibraryCacheResetService(database: f.db),
+      ),
+      serverConfigRepositoryProvider.overrideWithValue(f.repository),
+      subsonicApiProvider.overrideWithValue(f.api),
+      syncIntervalMinutesProvider.overrideWithValue(60),
+      // No sync-model repair of its own at startup.
+      requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+      networkTypeProvider.overrideWithValue(network),
+      syncNetworkPolicyProvider.overrideWithValue(
+        resolveSyncNetworkPolicy(
+          networkType: network,
+          nativeMetered: metered,
+          backgroundSyncUnmeteredOnly: true,
+        ),
+      ),
+      serverReachabilityControllerProvider.overrideWith(
+        () => StaticReachabilityController(
+          const ServerReachabilityState(
+            status: ServerReachabilityStatus.online,
+          ),
+        ),
+      ),
+    ],
+  );
+  addTearDown(f.container.dispose);
+  // The controller's own startup pass ends before its container does.
+  addTearDown(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+  f.container.listen(serverConfigStateProvider, (_, _) {});
+  while (f.container.read(serverConfigStateProvider).value == null) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  return f;
+}
+
+/// A library with the whole playlist on the device, then the reset.
+Future<_Fixture> _afterReset({bool sendsSongCount = true}) async {
+  final f = await _open();
+  f.sendsSongCount = sendsSongCount;
+  await f.repair();
+  await f.openPlaylist();
+  expect(await f.stored(), _ids(0, _songs));
+  await f.queueFirstSongs();
+  f.loaded.clear();
+  await f.resetAndRebuild();
+  expect(
+    await f.db.libraryDao.getSongsByIds(_ids(0, _songs)),
+    hasLength(_songs),
+    reason: 'the catalog itself is back',
+  );
+  return f;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
+
+  test('the rebuild or the next automatic checks fill the playlist', () async {
+    final f = await _afterReset();
+    final row = (await f.db.playlistDao.getServerPlaylists()).single;
+    expect(row.songCount, _songs);
+    printOnFailure('after rebuild: ${await f.stored()} ${await f.work()}');
+    await f.automaticChecks(3);
+    printOnFailure('requests: ${f.requests}');
+    printOnFailure('after checks: ${await f.work()}');
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  test('the same on a server that sends no song count', () async {
+    final f = await _afterReset(sendsSongCount: false);
+    printOnFailure('after rebuild: ${await f.stored()} ${await f.work()}');
+    await f.automaticChecks(3);
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  test('songs added to a playlist on the server arrive', () async {
+    final f = await _open();
+    f.playlists['p'] = _ids(0, 10);
+    await f.repair();
+    await f.openPlaylist();
+    expect(await f.stored(), _ids(0, 10));
+    f.playlists['p'] = _ids(0, _songs);
+    await f.sync();
+    printOnFailure('${await f.work()}');
+    await f.automaticChecks(3);
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  test('songs that left the server and came back are in it again', () async {
+    final f = await _open();
+    await f.repair();
+    await f.openPlaylist();
+    f
+      ..catalog = _ids(0, 15)
+      ..playlists['p'] = _ids(0, 15);
+    await f.repair();
+    printOnFailure('gone: ${await f.stored()}');
+    f
+      ..catalog = _ids(0, _songs)
+      ..playlists['p'] = _ids(0, _songs);
+    await f.repair();
+    printOnFailure('back: ${await f.stored()}');
+    await f.automaticChecks(3);
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  test('CONTROL Repair Library alone removes nothing', () async {
+    final f = await _open();
+    await f.repair();
+    await f.openPlaylist();
+    await f.repair();
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  group('edits of a partial playlist never shorten it on the server', () {
+    Future<(_Fixture, PlaylistActions, PlaylistsTableData)> partial() async {
+      final f = await _afterReset();
+      await f.db.customStatement(
+        "DELETE FROM playlist_songs WHERE sort_order >= $_kept",
+      );
+      expect(await f.stored(), _ids(0, _kept));
+      f.writes.clear();
+      return (
+        f,
+        f.container.read(playlistActionsProvider),
+        (await f.db.playlistDao.getServerPlaylists()).single,
+      );
+    }
+
+    test('add', () async {
+      final (f, actions, row) = await partial();
+      f.catalog = _ids(0, _songs + 1);
+      await actions.addSongs(row, ['s20']);
+      expect(f.playlists['p'], _ids(0, _songs + 1));
+    });
+
+    test('remove', () async {
+      final (f, actions, row) = await partial();
+      await actions.removeAt(row, songId: 's2', occurrence: 0, copies: 1);
+      expect(f.playlists['p'], _ids(0, _songs)..removeAt(2));
+    });
+
+    test('reorder is refused, nothing is written', () async {
+      final (f, actions, row) = await partial();
+      await expectLater(
+        actions.reorder(row, await f.stored(), 0, 2),
+        throwsA(isA<PlaylistChangedException>()),
+      );
+      expect(f.writes, isEmpty);
+      expect(f.playlists['p'], _ids(0, _songs));
+    });
+
+    test('rename', () async {
+      final (f, actions, row) = await partial();
+      await actions.rename(row, 'New');
+      expect(f.playlists['p'], _ids(0, _songs));
+    });
+  });
+
+  test('metered: checks and Sync Library Now load no playlist songs', () async {
+    final f = await _open(metered: true);
+    f.playlists['q'] = _ids(0, 3);
+    await f.sync();
+    expect((await f.work())?.status, 'queued');
+    await f.automaticChecks(3);
+    await f.sync();
+    expect(f.loaded, isEmpty);
+    expect((await f.work())?.status, 'queued');
+    expect((await f.work('q'))?.status, 'queued');
+  });
+
+  test('no song count, contents last stored by background work', () async {
+    final f = await _open();
+    f.sendsSongCount = false;
+    await f.repair();
+    // Never opened: the drain stored them.
+    expect(await f.stored(), _ids(0, _songs));
+    expect((await f.work())?.checkpointJson, contains('evidenceVersion'));
+    await f.queueFirstSongs();
+    f.loaded.clear();
+    await f.resetAndRebuild();
+    printOnFailure('after rebuild: ${await f.stored()} ${await f.work()}');
+    await f.automaticChecks(3);
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  test('50 playlists: each is loaded once, none again', () async {
+    final f = await _open();
+    f.playlists = {for (var i = 0; i < 50; i++) 'p$i': _ids(0, 3 + i % 5)};
+    final watch = Stopwatch()..start();
+    await f.repair();
+    printOnFailure('repair: ${watch.elapsedMilliseconds} ms ${f.loaded}');
+    await f.automaticChecks(3);
+    await f.sync();
+    await f.sync();
+    expect(f.loaded, unorderedEquals(f.playlists.keys));
+  });
+
+  test('emptied and deleted on the server', () async {
+    final f = await _open();
+    f.playlists['q'] = _ids(0, 3);
+    await f.repair();
+    await f.openPlaylist();
+    await f.openPlaylist('q');
+    f.playlists['p'] = [];
+    f.playlists.remove('q');
+    await f.repair();
+    await f.automaticChecks(1);
+    expect(await f.stored('q'), isEmpty);
+    expect(await f.work('q'), isNull);
+    expect(await f.stored(), isEmpty);
+  });
+
+  test('the rebuild is done before the playlists are', () async {
+    final f = await _open();
+    await f.repair();
+    final hold = f.hold = Completer<void>();
+    await LibraryCacheResetService(database: f.db).reset();
+    final result = await f.controller.resetCachesAndRebuildLibrary();
+    expect(result.status, LibrarySyncStatus.succeeded);
+    await f.held.future;
+    expect(await f.stored(), isEmpty);
+    hold.complete();
+    await f.drain();
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  test('metered with the one-time consent: the rebuild loads them', () async {
+    final f = await _open(metered: true);
+    await f.controller.resetCachesAndRebuildLibrary(
+      allowMeteredBroadOverride: true,
+    );
+    await f.drain();
+    expect(f.loaded, ['p']);
+    expect(await f.stored(), _ids(0, _songs));
+  });
+
+  test('cancel midway: the rest load at the next sync', () async {
+    final f = await _open();
+    await f.queue(3);
+    final hold = f.hold = Completer<void>();
+    final first = f.engine();
+    await first.requestSync(const LibrarySyncRequest.automatic());
+    await f.held.future;
+    await first.cancelAndWait();
+    hold.complete();
+    expect((await f.work(f.loaded.single))?.status, 'queued');
+    f.loaded.clear();
+    final next = f.engine();
+    await next.requestSync(const LibrarySyncRequest.automatic());
+    await next.playlistLoads;
+    expect(f.loaded, unorderedEquals(f.playlists.keys));
+  });
+
+  test('playback stops the loads; only the rest follow it', () async {
+    final f = await _open();
+    await f.queue(3);
+    var playing = false;
+    f.onLoad = (_) => playing = true;
+    final engine = f.engine(playing: () => playing);
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(1));
+    final rest = f.playlists.keys.toSet()..removeAll(f.loaded);
+    for (final id in rest) {
+      expect((await f.work(id))?.status, 'queued');
+    }
+    f.onLoad = null;
+    playing = false;
+    f.loaded.clear();
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await engine.playlistLoads;
+    expect(f.loaded, unorderedEquals(rest));
+  });
+
+  test('the Android worker leaves the playlists to the app', () async {
+    final f = await _open();
+    await f.queue(2);
+    final worker = f.engine(worker: true);
+    await worker.requestSync(
+      const LibrarySyncRequest.automatic(origin: SyncRunOrigin.androidWorker),
+    );
+    await worker.playlistLoads;
+    expect(f.loaded, isEmpty);
+    expect((await f.work('p0'))?.status, 'queued');
+  });
+
+  test('broken playlists block neither the others nor the catalog', () async {
+    final f = await _open();
+    await f.queue(6);
+    f.broken.addAll(['p0', 'p1', 'p2']);
+    final engine = f.engine();
+    final result = await engine.requestSync(
+      const LibrarySyncRequest.automatic(),
+    );
+    expect(result.status, LibrarySyncStatus.succeeded);
+    await engine.playlistLoads;
+    printOnFailure('first pass: ${f.loaded}');
+    // Three errors in a row may end the first pass; the next one begins with
+    // those that never failed.
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await engine.playlistLoads;
+    for (final id in ['p3', 'p4', 'p5']) {
+      expect(await f.stored(id), _ids(0, 3), reason: id);
+    }
+    final work = await f.work('p0');
+    expect(work?.status, 'failed');
+    expect(work?.notBefore, isNotNull);
+    expect(f.loaded.where((id) => id == 'p0'), hasLength(1));
+  });
+
+  test('a failed or unreadable answer empties no playlist', () async {
+    final f = await _open();
+    f.playlists['q'] = _ids(0, 3);
+    await f.repair();
+    f
+      ..broken.add('p')
+      ..unreadable.add('q')
+      ..playlists['p'] = _ids(0, 2)
+      ..playlists['q'] = _ids(0, 2);
+    await f.sync();
+    expect(await f.stored(), _ids(0, _songs));
+    expect(await f.stored('q'), _ids(0, 3));
+  });
+
+  test('no changed date: nothing is loaded again for its age', () async {
+    final f = await _open();
+    await f.repair();
+    f.loaded.clear();
+    await f.age();
+    await f.automaticChecks(2);
+    expect(f.loaded, isEmpty);
+  });
+
+  test('an edit made while a playlist loads is not undone', () async {
+    final f = await _open();
+    await f.queue(1);
+    final hold = f.hold = Completer<void>();
+    await f.controller.syncNow();
+    await f.held.future;
+    final row = (await f.db.playlistDao.getServerPlaylists()).single;
+    await f.container.read(playlistActionsProvider).rename(row, 'New');
+    // The list refresh the edit asks for runs after the load in flight.
+    final headers = f.controller.requestTarget(
+      const LibrarySyncTarget.playlistHeaders(),
+      requireFresh: true,
+    );
+    hold.complete();
+    await headers;
+    await f.drain();
+    await f.sync();
+    expect((await f.db.playlistDao.getServerPlaylists()).single.name, 'New');
+    expect(await f.stored('p0'), _ids(0, 3));
+  });
+
+  test('a device playlist is left alone', () async {
+    final f = await _open();
+    await f.repair();
+    final id = await f.db.playlistDao.createLocalPlaylist('Mine', _ids(0, 2));
+    await f.resetAndRebuild();
+    expect(await f.stored(id), _ids(0, 2));
+    expect(f.loaded, isNot(contains(id)));
+  });
+
+  for (final link in [
+    (name: 'metered', type: NetworkType.cellular, metered: true),
+    (name: 'offline', type: NetworkType.offline, metered: false),
+  ]) {
+    test('the link turns ${link.name} midway: the rest wait', () async {
+      final f = await _open();
+      await f.queue(3);
+      var changed = false;
+      f.onLoad = (_) => changed = true;
+      final engine = f.engine(
+        link: () => changed
+            ? (type: link.type, metered: link.metered)
+            : (type: NetworkType.wifi, metered: false),
+      );
+      await engine.requestSync(const LibrarySyncRequest.automatic());
+      await engine.playlistLoads;
+      expect(f.loaded, hasLength(1));
+      for (final id in f.playlists.keys.where((id) => id != f.loaded.single)) {
+        expect((await f.work(id))?.status, 'queued');
+      }
+    });
+  }
+
+  test('a playlist over the budget does not stop the others', () async {
+    final f = await _open();
+    await f.queue(3);
+    // Far over the budget; every other answer is far under it.
+    f.playlists['p0'] = [for (var i = 0; i < 10; i++) ..._ids(0, _songs)];
+    final engine = f.engine(
+      link: () => (type: NetworkType.cellular, metered: true),
+      budget: () => 10000,
+    );
+    // The client's progress callback also throws outside the request's future.
+    final done = Completer<void>();
+    unawaited(
+      runZonedGuarded(() async {
+        await engine.requestSync(
+          LibrarySyncRequest.checkForUpdates(
+            grant: SyncNetworkGrant.broadMeteredOnce,
+          ),
+        );
+        await engine.playlistLoads;
+        done.complete();
+      }, (error, _) => printOnFailure('uncaught: ${error.runtimeType}')),
+    );
+    await done.future;
+    printOnFailure('${f.loaded} ${await f.work('p0')}');
+    expect(await f.stored('p0'), isEmpty);
+    expect(await f.stored('p1'), _ids(0, 3));
+    expect(await f.stored('p2'), _ids(0, 3));
+  });
+
+  test('sign-out midway: nothing loads afterwards', () async {
+    final f = await _open();
+    await f.queue(3);
+    final hold = f.hold = Completer<void>();
+    await f.controller.syncNow();
+    await f.held.future;
+    await f.controller.cancelAndWait();
+    hold.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(f.loaded, hasLength(1));
+  });
+
+  test('a reset while playlists load stops them first', () async {
+    final f = await _open();
+    await f.queue(2);
+    final hold = f.hold = Completer<void>();
+    await f.controller.syncNow();
+    await f.held.future;
+    expect(f.controller.isLoadingPlaylists, isTrue);
+    final rebuild = requiredLibraryRebuildControllerProvider(
+      RequiredLibraryRebuildReason.manualCacheReset,
+    );
+    f.container.listen(rebuild, (_, _) {});
+    await f.container.read(rebuild.notifier).start();
+    hold.complete();
+    await f.drain();
+    for (final id in f.playlists.keys) {
+      expect(await f.stored(id), _ids(0, 3));
+    }
+  });
+
+  for (final counted in [true, false]) {
+    test('a cancelled open is queued again, song count: $counted', () async {
+      final f = await _open();
+      f.sendsSongCount = counted;
+      await f.repair();
+      await f.openPlaylist();
+      f.playlists['p'] = _ids(0, 10);
+      final hold = f.hold = Completer<void>();
+      final open = f.openPlaylist();
+      await f.held.future;
+      f.controller.cancelSync();
+      await open;
+      hold.complete();
+      expect((await f.work())?.status, 'cancelled');
+      await f.sync();
+      expect(await f.stored(), _ids(0, 10));
+    });
+  }
+}

@@ -1704,6 +1704,20 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// and post-processing) after the status has left running.
   bool get hasActiveCatalogSync => _activeCatalogSync != null;
 
+  /// The engine, only if one was built: asking must not build the API client.
+  AdaptiveLibrarySyncCoordinator? get _runningCoordinator {
+    if (!ref.exists(librarySyncEngineProvider)) return null;
+    final engine = ref.read(librarySyncEngineProvider);
+    return engine is AdaptiveLibrarySyncCoordinator ? engine : null;
+  }
+
+  /// Playlist contents still loading behind a finished sync (#1596).
+  bool get isLoadingPlaylists =>
+      _runningCoordinator?.isLoadingPlaylists ?? false;
+
+  Future<void> waitForPlaylistLoads() async =>
+      _runningCoordinator?.playlistLoads;
+
   /// Waits for active catalog work and any successor queued while waiting.
   /// Failed earlier runs do not prevent setup from starting its own catalog.
   Future<void> waitForActiveCatalogSync() async {

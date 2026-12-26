@@ -90,6 +90,12 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   final bool _isBackgroundExecution;
   final Set<int> _recoveredServers = <int>{};
   Future<LibrarySyncState>? _inFlight;
+  Future<void>? _playlistLoads;
+
+  /// The playlist contents still loading behind the last catalog request.
+  Future<void> get playlistLoads => _playlistLoads ?? Future<void>.value();
+
+  bool get isLoadingPlaylists => _playlistLoads != null;
   Future<void>? _auxiliaryDrain;
   int _cancellationGeneration = 0;
 
@@ -284,6 +290,16 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         _auxiliaryDrain = null;
       }
     }
+    // Not awaited: a rebuild or a sync is done before the playlists are.
+    _startPlaylistLoads(
+      serverId,
+      cancellationGeneration,
+      meteredAllowed:
+          request.grant == SyncNetworkGrant.broadMeteredOnce ||
+          (request.intent == SyncRunIntent.repairLibrary &&
+              _repairSessionServerId == serverId &&
+              _repairSessionMeteredGrant),
+    );
     final persisted = await _database.librarySyncDao.getOrCreateState(serverId);
     final completed = result.copyWith(
       pendingWorkCount: await _database.librarySyncDao.countPendingWork(
@@ -343,6 +359,110 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         );
       } on Object {
         // _executePlanned records the failed attempt and work backoff.
+      }
+    }
+  }
+
+  /// Loads the playlist contents the header refresh queued (#1596), behind
+  /// any load still running. The Android worker leaves them to the app: its
+  /// run is short and still has scrobbles to deliver.
+  void _startPlaylistLoads(
+    int serverId,
+    int cancellationGeneration, {
+    required bool meteredAllowed,
+  }) {
+    if (_isBackgroundExecution) return;
+    late final Future<void> loads;
+    loads = playlistLoads
+        .then(
+          (_) => _loadQueuedPlaylists(
+            serverId,
+            cancellationGeneration,
+            meteredAllowed: meteredAllowed,
+          ),
+        )
+        .catchError((Object error) {
+          AppLogger.warning(
+            'Could not load the queued playlists: ${error.runtimeType}.',
+          );
+        })
+        .whenComplete(() {
+          if (identical(_playlistLoads, loads)) _playlistLoads = null;
+        });
+    _playlistLoads = loads;
+  }
+
+  /// One playlist at a time, each under its own execution lease, so another
+  /// sync can run between two. What stops it stays queued for the next pass.
+  Future<void> _loadQueuedPlaylists(
+    int serverId,
+    int cancellationGeneration, {
+    required bool meteredAllowed,
+  }) async {
+    final tried = <int>{};
+    var unreachable = 0;
+    // Three in a row without an answer: the server, not the playlists.
+    while (unreachable < 3) {
+      if ((await _serverConfigRepository.getActiveServer())?.id != serverId) {
+        return;
+      }
+      // Read again each time: rows are loaded, removed and added meanwhile.
+      final queued = [
+        for (final work in await _database.librarySyncDao.getRunnableWork(
+          serverId: serverId,
+          now: _now(),
+          limit: 10000,
+        ))
+          if (!tried.contains(work.id) &&
+              _requestFromWork(
+                    work,
+                    fallback: const LibrarySyncRequest.automatic(),
+                  ).target.kind ==
+                  LibrarySyncTargetKind.playlist)
+            work,
+      ];
+      if (queued.isEmpty) return;
+      // Those that never failed go first, so a broken one blocks none.
+      final work = queued.firstWhere(
+        (work) => work.attemptCount == 0,
+        orElse: () => queued.first,
+      );
+      tried.add(work.id);
+      // Checked last, with nothing awaited before the request takes its own
+      // cancellation generation.
+      if (cancellationGeneration != _cancellationGeneration ||
+          _syncPolicy.isOffline ||
+          !(meteredAllowed || _syncPolicy.allowsBackgroundSync)) {
+        return;
+      }
+      try {
+        final result = await _requestSync(
+          LibrarySyncRequest(
+            // Not the origin of the request before: a user's would release
+            // the cooldown of a broken playlist.
+            origin: const LibrarySyncRequest.automatic().origin,
+            intent: SyncRunIntent.automaticCatalogCheck,
+            target: _requestFromWork(
+              work,
+              fallback: const LibrarySyncRequest.automatic(),
+            ).target,
+            grant: meteredAllowed
+                ? SyncNetworkGrant.broadMeteredOnce
+                : SyncNetworkGrant.none,
+          ),
+        );
+        // Another deferral, such as a budget stop, is this playlist's own.
+        if (result.status == LibrarySyncStatus.cancelled ||
+            result.planReason == 'leaseHeld' ||
+            result.planReason == 'networkPolicyDeferred') {
+          return;
+        }
+        unreachable = result.failureCategory == 'transport'
+            ? unreachable + 1
+            : 0;
+      } on Object {
+        // _executePlanned records the failed attempt and work backoff.
+        unreachable++;
       }
     }
   }
@@ -678,7 +798,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         entityId: targetWorkKey,
         priority: request.priority,
         workClass: workClass,
-        checkpointJson: _workCheckpoint(request),
+        checkpointJson: _workCheckpoint(request, previousWork),
         releaseCooldown: canProbeCircuitEarly,
         reactivateTerminal:
             request.intent != SyncRunIntent.automaticCatalogCheck ||
@@ -768,7 +888,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     }
 
     Future<LibrarySyncState> cancelledBeforeExecution() async {
-      if (!_isMeteredPlaylistRefresh(resumedRequest, policy)) {
+      if (!_isMeteredPlaylistRefresh(resumedRequest, policy) &&
+          !_isPlaylistLoad(resumedRequest)) {
         await _database.librarySyncDao.cancelQueuedWork(
           serverId: serverId,
           kind: plan.kind.name,
@@ -1114,9 +1235,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                     activeWork.id,
                     now: _now(),
                   );
-                } else if (cancelled) {
+                } else if (cancelled && !_isPlaylistLoad(request)) {
                   await _database.librarySyncDao.markCancelled(activeWork.id);
-                } else if (deferred || explicitBudgetPartial) {
+                } else if (cancelled || deferred || explicitBudgetPartial) {
                   // Preserve checkpoints; return the row to the queue for later.
                   await _database.librarySyncDao.requeue(
                     activeWork.id,
@@ -1968,7 +2089,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       evidenceVersion: observation?.observedToken ?? 'tokenless',
       reactivateTerminal: true,
       releaseCooldown: manual,
-      checkpointJson: _workCheckpoint(request) ?? '{"intent":null}',
+      checkpointJson: _workCheckpoint(request, null) ?? '{"intent":null}',
       now: now,
     );
   }
@@ -2033,6 +2154,12 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       request.grant == SyncNetworkGrant.boundedMeteredDiscovery &&
       policy.isMetered &&
       !policy.allowsBackgroundSync;
+
+  /// Contents the sync loads by itself: a stopped load stays queued, since
+  /// nothing would bring a cancelled row back.
+  bool _isPlaylistLoad(LibrarySyncRequest request) =>
+      request.target.kind == LibrarySyncTargetKind.playlist &&
+      request.isAutomatic;
 
   Future<void> _markWorkFailure(
     LibrarySyncWorkTableData work,
@@ -2299,12 +2426,28 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     }
   }
 
-  String? _workCheckpoint(LibrarySyncRequest request) {
+  String? _workCheckpoint(
+    LibrarySyncRequest request,
+    LibrarySyncWorkTableData? previous,
+  ) {
     if (request.target.kind == LibrarySyncTargetKind.catalog &&
         request.intent != SyncRunIntent.manualCatalogCheck) {
       return null;
     }
-    return jsonEncode(<String, String>{
+    // The header evidence a playlist was queued with; without it the next
+    // header refresh takes the playlist for changed and loads it again.
+    Object? stored;
+    if (request.target.kind == LibrarySyncTargetKind.playlist) {
+      try {
+        stored = jsonDecode(previous?.checkpointJson ?? '');
+      } on FormatException {
+        // Nothing to keep.
+      }
+    }
+    return jsonEncode(<String, Object?>{
+      if (stored is Map)
+        for (final key in const ['evidence', 'evidenceVersion'])
+          key: ?stored[key],
       if (request.target.kind != LibrarySyncTargetKind.catalog)
         'targetKind': request.target.kind.name,
       if (request.intent == SyncRunIntent.manualCatalogCheck)
@@ -2382,5 +2525,6 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     if (auxiliary != null) {
       await auxiliary;
     }
+    await playlistLoads;
   }
 }
