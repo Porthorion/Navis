@@ -8435,12 +8435,21 @@ collaborators does not read locale settings or open the database for localizatio
     stopped row stays `queued` for the next catalog request, also after a
     kill. A budget stop passes on to the next playlist. A cancelled open of a
     playlist is queued again by the next header refresh, and a library reset
-    from the app cancels these loads and waits for them first. Three loads in a row without an answer from the server end the pass;
+    from the app cancels these loads and waits for them first.
+    Three loads in a row without an answer from the server end the pass;
     a failing playlist otherwise only backs off itself. The Android worker
     does not load them: its run is short and the app does it. A library reset
     drops the server playlists' work rows with their songs, so the next header
     refresh queues each again, also without `songCount`. An answer without its
-    entries or an explicit zero count empties nothing. Server playlist edits
+    entries or an explicit zero count empties nothing. A server that sends no
+    `songCount` cannot empty a playlist at all: an answer without songs looks
+    incomplete there, so the stored songs are kept. A playlist stopped at the
+    mobile-data limit stays `queued` with `overBudgetUntil` in its checkpoint:
+    the loads skip it on a metered link until that backoff has run, and ask at
+    once on an unmetered one; the user's own open or pull always asks. At app
+    start, and on each later check that finds no catalog check due, a
+    non-empty queue resumes these loads under the same limits (no metered
+    grant) without a catalog request. Server playlist edits
     go straight to the server and have no unsent state on the device; device
     playlists are not part of this.
 11. Home ListenBrainz discovery polls the startup sync gate and uses the sync

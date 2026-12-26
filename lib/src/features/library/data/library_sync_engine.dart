@@ -1389,7 +1389,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         }
       }
       state = _terminal(
-        state,
+        failure is SubsonicResponseBudgetExceededException
+            ? state.copyWith(failureCategory: 'responseBudget')
+            : state,
         metrics,
         failure,
         deferrable: deferrable,

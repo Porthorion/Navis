@@ -1489,6 +1489,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     }
     final interval = ref.read(syncIntervalDurationProvider);
     if (interval == null || !ref.mounted) {
+      await _resumePlaylistLoads(serverId);
       return state;
     }
 
@@ -1504,6 +1505,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     );
     if (!automaticCheckIsDue && !hasEligibleManualCatalogWork) {
       _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
+      await _resumePlaylistLoads(serverId);
       return state;
     }
 
@@ -1528,6 +1530,25 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
     }
     return result;
+  }
+
+  /// Playlists still queued load at app start, also with no check due (#1596).
+  Future<void> _resumePlaylistLoads(int serverId) async {
+    if (!ref.mounted) return;
+    try {
+      final dao = ref.read(navisDatabaseProvider).librarySyncDao;
+      // Nothing queued: no engine is built for it.
+      if (await dao.countPendingWork(serverId) == 0) return;
+      if (!ref.mounted || _startupSyncSuppressed) return;
+      final engine = ref.read(librarySyncEngineProvider);
+      if (engine is AdaptiveLibrarySyncCoordinator) {
+        await engine.resumePlaylistLoads();
+      }
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Could not resume the queued playlists: ${error.runtimeType}.',
+      );
+    }
   }
 
   /// A deferred user action must not be held behind a future automatic

@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/api/subsonic_error.dart';
+import 'package:navis/src/api/sync_request_scope.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -39,10 +41,10 @@ const _kept = 5;
 List<String> _ids(int from, int to) => [for (var i = from; i < to; i++) 's$i'];
 
 class _Fixture {
-  _Fixture() : requests = [], loaded = [], writes = [];
+  new() : requests = [], loaded = [], writes = [];
 
   /// The same server and database; only the container differs.
-  _Fixture._over(_Fixture other)
+  new _over(_Fixture other)
     : requests = other.requests,
       loaded = other.loaded,
       writes = other.writes {
@@ -62,7 +64,7 @@ class _Fixture {
 
   /// The next getPlaylist answer waits for this.
   Completer<void>? hold;
-  var held = Completer<void>();
+  Completer<void> held = Completer<void>();
 
   /// Runs as each getPlaylist is received.
   void Function(String id)? onLoad;
@@ -496,7 +498,7 @@ void main() {
     Future<(_Fixture, PlaylistActions, PlaylistsTableData)> partial() async {
       final f = await _afterReset();
       await f.db.customStatement(
-        "DELETE FROM playlist_songs WHERE sort_order >= $_kept",
+        'DELETE FROM playlist_songs WHERE sort_order >= $_kept',
       );
       expect(await f.stored(), _ids(0, _kept));
       f.writes.clear();
@@ -774,20 +776,12 @@ void main() {
       link: () => (type: NetworkType.cellular, metered: true),
       budget: () => 10000,
     );
-    // The client's progress callback also throws outside the request's future.
-    final done = Completer<void>();
-    unawaited(
-      runZonedGuarded(() async {
-        await engine.requestSync(
-          LibrarySyncRequest.checkForUpdates(
-            grant: SyncNetworkGrant.broadMeteredOnce,
-          ),
-        );
-        await engine.playlistLoads;
-        done.complete();
-      }, (error, _) => printOnFailure('uncaught: ${error.runtimeType}')),
+    await engine.requestSync(
+      LibrarySyncRequest.checkForUpdates(
+        grant: SyncNetworkGrant.broadMeteredOnce,
+      ),
     );
-    await done.future;
+    await engine.playlistLoads;
     printOnFailure('${f.loaded} ${await f.work('p0')}');
     expect(await f.stored('p0'), isEmpty);
     expect(await f.stored('p1'), _ids(0, 3));
@@ -843,4 +837,174 @@ void main() {
       expect(await f.stored(), _ids(0, 10));
     });
   }
+
+  /// Queued playlists and no catalog check due: all an app start can act on.
+  Future<_Fixture> startNotDue({int count = 3, bool metered = false}) async {
+    final f = await _open(metered: metered);
+    await f.queue(count);
+    await f.db.librarySyncDao.setNextAutomaticCheckAt(
+      serverId: 1,
+      nextAutomaticCheckAt: DateTime.now().toUtc().add(
+        const Duration(minutes: 30),
+      ),
+    );
+    f.requests.clear();
+    return f;
+  }
+
+  for (final killed in [false, true]) {
+    test(
+      'app start loads queued playlists, no check due, killed: $killed',
+      () async {
+        final f = await startNotDue(count: killed ? 1 : 3);
+        if (killed) {
+          await f.db.librarySyncDao.markRunning((await f.work('p0'))!.id);
+        }
+        await f.controller.syncIfStale();
+        await f.drain();
+        expect(f.loaded, unorderedEquals(f.playlists.keys));
+        // No catalog request; the capability re-check is the startup pass's.
+        expect(f.requests.toSet()..remove('getOpenSubsonicExtensions'), {
+          'getPlaylist',
+        });
+      },
+    );
+  }
+
+  test('app start on mobile data loads no queued playlist', () async {
+    final f = await startNotDue(metered: true);
+    await f.controller.syncIfStale();
+    await f.drain();
+    expect(f.loaded, isEmpty);
+  });
+
+  test(
+    'over the mobile limit: not asked again until Wi-Fi, backoff or the user',
+    () async {
+      final f = await _open();
+      await f.queue(2);
+      f.playlists['p0'] = [for (var i = 0; i < 10; i++) ..._ids(0, _songs)];
+      var metered = true;
+      final engine = f.engine(
+        link: () => metered
+            ? (type: NetworkType.cellular, metered: true)
+            : (type: NetworkType.wifi, metered: false),
+        budget: () => 10000,
+      );
+      Future<int> pass() async {
+        f.loaded.clear();
+        await engine.requestSync(
+          LibrarySyncRequest.checkForUpdates(
+            grant: SyncNetworkGrant.broadMeteredOnce,
+          ),
+        );
+        await engine.playlistLoads;
+        return f.loaded.where((id) => id == 'p0').length;
+      }
+
+      expect(await pass(), 1);
+      expect(await pass(), 0, reason: 'mobile data is not spent on it again');
+      expect((await f.work('p0'))?.status, 'queued');
+      await f.db.customStatement(
+        'UPDATE library_sync_work SET checkpoint_json = '
+        r"json_replace(checkpoint_json, '$.overBudgetUntil', 0)",
+      );
+      expect(await pass(), 1, reason: 'the backoff has run');
+      expect(await pass(), 0);
+      metered = false;
+      expect(await pass(), 1, reason: 'Wi-Fi does not wait');
+      expect(await f.stored('p0'), hasLength(200));
+    },
+  );
+
+  test('over the mobile limit: the user opening it asks at once', () async {
+    final f = await _open();
+    await f.queue(1);
+    f.playlists['p0'] = [for (var i = 0; i < 10; i++) ..._ids(0, _songs)];
+    final engine = f.engine(
+      link: () => (type: NetworkType.cellular, metered: true),
+      budget: () => 10000,
+    );
+    await engine.requestSync(
+      LibrarySyncRequest.checkForUpdates(
+        grant: SyncNetworkGrant.broadMeteredOnce,
+      ),
+    );
+    await engine.playlistLoads;
+    f.loaded.clear();
+    await engine.requestSync(
+      const LibrarySyncRequest(
+        intent: SyncRunIntent.manualCatalogCheck,
+        target: LibrarySyncTarget.playlist('p0'),
+        origin: SyncRunOrigin.interaction,
+        grant: SyncNetworkGrant.boundedMeteredDiscovery,
+      ),
+    );
+    expect(f.loaded, ['p0']);
+  });
+
+  test('another account signs in while playlists load', () async {
+    final f = await _open();
+    await f.queue(3);
+    final hold = f.hold = Completer<void>();
+    final engine = f.engine();
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await f.held.future;
+    // As signing out does, before the other account can sign in.
+    await engine.cancelAndWait();
+    await f.repository.clear();
+    await f.repository.save(
+      ServerConfigModel(
+        url: 'http://127.0.0.1:1',
+        username: 'other',
+        password: 'other',
+        apiVersion: '1.16.1',
+        lastSynced: DateTime.now(),
+      ),
+    );
+    hold.complete();
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(1), reason: 'nothing more of A is requested');
+    for (final id in f.playlists.keys) {
+      expect(await f.stored(id), isEmpty, reason: 'nothing of A is written');
+    }
+  });
+
+  for (final guard in ['playing', 'offline', 'worker']) {
+    test('app start loads no queued playlist: $guard', () async {
+      final f = await startNotDue();
+      final engine = f.engine(
+        playing: () => guard == 'playing',
+        worker: guard == 'worker',
+        link: () => (
+          type: guard == 'offline' ? NetworkType.offline : NetworkType.wifi,
+          metered: false,
+        ),
+      );
+      await engine.resumePlaylistLoads();
+      await engine.playlistLoads;
+      expect(f.loaded, isEmpty);
+    });
+  }
+
+  test('a run byte limit fails the request and throws nothing else', () async {
+    final f = await _open();
+    final scope = SyncRequestScope(
+      allowedEndpoints: {'getPlaylist'},
+      maxRequests: 5,
+      maxNewestPages: 0,
+      maxAlbumHydrations: 0,
+      maxResponseBytes: 100,
+      maxTotalBytes: 1000000,
+      maxConcurrency: 1,
+      maxDuration: const Duration(minutes: 1),
+      now: DateTime.now,
+      canRequest: () => true,
+      onStop: () {},
+    );
+    await expectLater(
+      scope.run(() => f.api.getPlaylist('p')),
+      throwsA(isA<SubsonicSyncLimitException>()),
+    );
+  });
 }

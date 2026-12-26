@@ -363,6 +363,27 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     }
   }
 
+  /// Loads what an earlier run left queued, with no catalog request (#1596).
+  Future<void> resumePlaylistLoads() async {
+    final cancellationGeneration = _cancellationGeneration;
+    if (_playlistLoads != null || _isBackgroundExecution) return;
+    final serverId = (await _serverConfigRepository.getActiveServer())?.id;
+    if (serverId == null) return;
+    // A killed load is still marked as running, so nothing would pick it up.
+    if (!_recoveredServers.contains(serverId)) {
+      await _withLease<void>(
+        serverId: serverId,
+        unavailable: ({required busy}) async {},
+        action: () => _database.librarySyncDao.resetInterruptedWork(serverId),
+      );
+    }
+    _startPlaylistLoads(
+      serverId,
+      cancellationGeneration,
+      meteredAllowed: false,
+    );
+  }
+
   /// Loads the playlist contents the header refresh queued (#1596), behind
   /// any load still running. The Android worker leaves them to the app: its
   /// run is short and still has scrobbles to deliver.
@@ -414,6 +435,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
           limit: 10000,
         ))
           if (!tried.contains(work.id) &&
+              !(_syncPolicy.isMetered && _isOverBudget(work)) &&
               _requestFromWork(
                     work,
                     fallback: const LibrarySyncRequest.automatic(),
@@ -1235,6 +1257,11 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                     activeWork.id,
                     now: _now(),
                   );
+                } else if (deferred &&
+                    _isPlaylistLoad(request) &&
+                    _syncPolicy.isMetered &&
+                    (result.failureCategory?.endsWith('Budget') ?? false)) {
+                  await _holdOverBudget(activeWork);
                 } else if (cancelled && !_isPlaylistLoad(request)) {
                   await _database.librarySyncDao.markCancelled(activeWork.id);
                 } else if (cancelled || deferred || explicitBudgetPartial) {
@@ -2175,6 +2202,43 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     );
   }
 
+  /// A playlist over the mobile-data limit stays queued, but the loads do not
+  /// ask for it again on mobile data until its backoff has run. The next
+  /// request for it rewrites the checkpoint and so drops the mark.
+  Future<void> _holdOverBudget(LibrarySyncWorkTableData work) async {
+    final dao = _database.librarySyncDao;
+    await _markWorkFailure(work, 'responseBudget');
+    final failed = await dao.getWork(
+      serverId: work.serverId,
+      kind: work.kind,
+      entityId: work.entityId,
+    );
+    await dao.requeue(work.id, now: _now());
+    await dao.updateCheckpoint(
+      work.id,
+      checkpointJson: jsonEncode({
+        ..._checkpointOf(failed),
+        'overBudgetUntil': failed?.notBefore?.millisecondsSinceEpoch,
+      }),
+      now: _now(),
+    );
+  }
+
+  bool _isOverBudget(LibrarySyncWorkTableData work) {
+    final until = _checkpointOf(work)['overBudgetUntil'];
+    return until is int && _now().millisecondsSinceEpoch < until;
+  }
+
+  Map<String, Object?> _checkpointOf(LibrarySyncWorkTableData? work) {
+    try {
+      final value = jsonDecode(work?.checkpointJson ?? '');
+      if (value is Map<String, Object?>) return value;
+    } on FormatException {
+      // Legacy work has none.
+    }
+    return const {};
+  }
+
   // ponytail: the work-row attempt count counts failures since the row was
   // reactivated, not strictly consecutive ones; a row with older failures gets
   // fewer quick retries. A target run with no work row counts as attempt 1.
@@ -2436,18 +2500,12 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     }
     // The header evidence a playlist was queued with; without it the next
     // header refresh takes the playlist for changed and loads it again.
-    Object? stored;
-    if (request.target.kind == LibrarySyncTargetKind.playlist) {
-      try {
-        stored = jsonDecode(previous?.checkpointJson ?? '');
-      } on FormatException {
-        // Nothing to keep.
-      }
-    }
+    final stored = request.target.kind == LibrarySyncTargetKind.playlist
+        ? _checkpointOf(previous)
+        : const <String, Object?>{};
     return jsonEncode(<String, Object?>{
-      if (stored is Map)
-        for (final key in const ['evidence', 'evidenceVersion'])
-          key: ?stored[key],
+      for (final key in const ['evidence', 'evidenceVersion'])
+        key: ?stored[key],
       if (request.target.kind != LibrarySyncTargetKind.catalog)
         'targetKind': request.target.kind.name,
       if (request.intent == SyncRunIntent.manualCatalogCheck)
