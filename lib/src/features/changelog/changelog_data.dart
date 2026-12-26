@@ -225,6 +225,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'When Navis may no longer write to the download folder, downloads now wait until you fix it, instead of starting over again and again.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Download now fetches a song again when its file is gone, and a missing file no longer stops Remove All Downloads.',
         type: ChangelogEntryType.fix,
       ),

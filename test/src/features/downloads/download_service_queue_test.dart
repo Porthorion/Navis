@@ -2472,6 +2472,53 @@ void main() {
     );
   }
 
+  test(
+    'a folder check already running does not undo a permission hold',
+    () async {
+      Completer<void>? checking;
+      final transfer = Completer<void>();
+      var transfers = 0;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => supportDir.path,
+        validateCustomRoot: (_) async => checking?.future,
+      );
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((_) async {
+        transfers++;
+        await transfer.future;
+        throw const FileSystemException(
+          'Fixture permission lost',
+          '',
+          OSError('denied', 13),
+        );
+      });
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await waitUntil(() => transfers == 1);
+
+      checking = Completer<void>();
+      final check = service.processQueuedDownloads();
+      await pumpEventQueue();
+      transfer.complete();
+      await waitUntil(() => service.folderProblem != null);
+      checking.complete();
+      await check;
+      await pumpEventQueue();
+
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(transfers, 1);
+    },
+    skip: !sqliteAvailable,
+  );
+
   test('runs up to the configured number of downloads at once', () async {
     final service = buildService();
     await service.start();

@@ -488,6 +488,9 @@ class DownloadService {
       return true;
     }
     if (_isPermissionError(error)) {
+      // A check that is still running began before this failure: its answer
+      // must not lift the hold, or the same download starts over at once.
+      _folderCheckGeneration++;
       _setFolderProblem(DownloadFolderProblem.inaccessible, recheck: false);
       return true;
     }
