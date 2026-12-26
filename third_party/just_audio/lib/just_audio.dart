@@ -1738,8 +1738,9 @@ class AudioPlayer {
     bool checkInterruption() {
       // No interruption.
       if (!wasInterrupted()) return false;
-      pluginLoadRequest?.checkInterruption();
       // An interruption that we can ignore
+      // Navis: that includes a newer setAudioSources marking this activation's
+      // load request. Throwing then would leave _platform a failed future.
       if (!active) return true;
       // An interruption that should throw
       throw PlayerInterruptedException('Loading interrupted');
@@ -1926,7 +1927,14 @@ class AudioPlayer {
         _platformValue = platform;
         return platform;
       });
-      if (checkInterruption() || _disposed) return inactiveResult(platform);
+      if (checkInterruption() || _disposed) {
+        // Navis: only a newer request interrupted this, so the idle platform
+        // stays in use and its events are still wanted.
+        if (_activationCount == activationNumber && !_disposed) {
+          subscribeToEvents(platform);
+        }
+        return inactiveResult(platform);
+      }
 
       if (active) {
         if (playlist.children.isNotEmpty) {

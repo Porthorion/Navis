@@ -568,3 +568,12 @@ disable before the sink flushes) clears the carry. A fresh start fills the histo
 frame, not zeros. Tests:
 `JustAudioPitchQualityTest` (the app module takes `media3-exoplayer` as `testImplementation`
 for the types).
+
+A failed load followed at once by an empty `setAudioSources` (the app clearing
+a queue it cannot load) no longer leaves the player throwing "Loading
+interrupted" until restart. The clear marks the failed load request as
+interrupted while the switch to the idle player is still tearing down the
+failed one; that switch now ends silently and still subscribes to the idle
+player's events. One other, older way to a failed `_platform` remains: a second
+`setAudioSources` while the native player is still being created. The handler
+could not be made to reach it in our tests.
