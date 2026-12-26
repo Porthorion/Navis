@@ -696,6 +696,42 @@ void main() {
     expect(rows.single.checkpointJson, '{"page":2}');
   }, skip: !sqliteAvailable);
 
+  test('a finished interactive request passes on neither its class nor its '
+      'priority, an open one keeps both', () async {
+    final now = DateTime.utc(2026, 8, 4);
+    Future<(String, int)> requeued(String status) async {
+      Future<void> enqueue(String workClass, int priority) =>
+          database.librarySyncDao.enqueueWork(
+            serverId: 1,
+            kind: 'targetedHydration',
+            entityId: status,
+            priority: priority,
+            workClass: workClass,
+            reactivateTerminal: true,
+            now: now,
+          );
+      await enqueue('interactive', 100);
+      await database.customStatement(
+        'UPDATE library_sync_work SET status = ? WHERE entity_id = ?',
+        <Object>[status, status],
+      );
+      await enqueue('background', 30);
+      final row = (await database.librarySyncDao.getWork(
+        serverId: 1,
+        kind: 'targetedHydration',
+        entityId: status,
+      ))!;
+      return (row.workClass, row.priority);
+    }
+
+    for (final open in ['queued', 'running', 'failed']) {
+      expect(await requeued(open), ('interactive', 100), reason: open);
+    }
+    for (final finished in ['completed', 'cancelled']) {
+      expect(await requeued(finished), ('background', 30), reason: finished);
+    }
+  }, skip: !sqliteAvailable);
+
   test(
     'cooldown survives ordinary enqueue and manual action releases it',
     () async {

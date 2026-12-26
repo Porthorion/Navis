@@ -228,7 +228,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     if (serverId == null || cancellationGeneration != _cancellationGeneration) {
       return result;
     }
-    final running = _auxiliaryDrain;
+    var running = _auxiliaryDrain;
+    // An automatic pass may share a running refresh. An explicit one runs its
+    // own afterwards: another's carries neither its grant nor its freshness.
+    while (running != null && !request.isAutomatic) {
+      await running;
+      running = _auxiliaryDrain;
+    }
     if (running != null) {
       await running;
     } else {
@@ -298,11 +304,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 ? SyncRunIntent.manualCatalogCheck
                 : SyncRunIntent.automaticCatalogCheck,
             target: target,
-            grant:
-                isExplicit &&
-                    sourceRequest.grant == SyncNetworkGrant.broadMeteredOnce
-                ? SyncNetworkGrant.broadMeteredOnce
-                : SyncNetworkGrant.none,
+            grant: isExplicit ? sourceRequest.grant : SyncNetworkGrant.none,
           ),
         );
       } on Object {

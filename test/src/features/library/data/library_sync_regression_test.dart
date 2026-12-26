@@ -223,8 +223,10 @@ void main() {
           request.grant == SyncNetworkGrant.broadMeteredOnce) {
         expect(api.calls, containsAll(['getStarredContent', 'getPlaylists']));
       } else {
+        // The playlist list comes with the check the user asked for; liked
+        // songs stay out.
         expect(api.calls, isNot(contains('getStarredContent')));
-        expect(api.calls, isNot(contains('getPlaylists')));
+        expect(api.calls, contains('getPlaylists'));
       }
     });
   }

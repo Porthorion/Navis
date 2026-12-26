@@ -213,7 +213,9 @@ final playlistSyncProvider = FutureProvider.autoDispose<void>((ref) async {
       .read(librarySyncControllerProvider.notifier)
       .requestTarget(
         const LibrarySyncTarget.playlistHeaders(),
-        requireFresh: true,
+        // Every rebuild is the user's: a pull, Retry or an edit. Opening the
+        // page is not, and stays within the metered limits.
+        requireFresh: !ref.isFirstBuild,
       );
   if (result.status == LibrarySyncStatus.failed && !result.isSilentFailure) {
     throw StateError(result.errorMessage ?? 'Playlist refresh failed.');

@@ -11,12 +11,14 @@ void main() {
     'queuedManualDelta',
     'repair',
     'explicitAuxiliary',
+    'explicitLiked',
   };
   const automaticBroad = {
     'automaticDelta',
     'snapshot',
     'audit',
     'auxiliary',
+    'automaticHeaders',
     'backlog',
   };
   const all = {...probe, ...interactive, ...explicit, ...automaticBroad};
@@ -116,6 +118,20 @@ void main() {
           LibrarySyncTargetKind.playlistHeaders,
           'background',
         ),
+        'explicitLiked': (
+          LibrarySyncPlanKind.targetedHydration,
+          SyncRunIntent.manualCatalogCheck,
+          SyncRunOrigin.libraryPullToRefresh,
+          LibrarySyncTargetKind.starred,
+          'background',
+        ),
+        'automaticHeaders': (
+          LibrarySyncPlanKind.targetedHydration,
+          SyncRunIntent.automaticCatalogCheck,
+          SyncRunOrigin.timer,
+          LibrarySyncTargetKind.playlistHeaders,
+          'background',
+        ),
         'backlog': (
           LibrarySyncPlanKind.targetedHydration,
           SyncRunIntent.automaticCatalogCheck,
@@ -192,6 +208,7 @@ void main() {
         'automaticDelta',
         'manualDelta',
         'queuedManualDelta',
+        'explicitAuxiliary',
       },
     ),
     (
@@ -201,7 +218,13 @@ void main() {
       true,
       false,
       bounded,
-      {...probe, ...interactive, 'manualDelta', 'queuedManualDelta'},
+      {
+        ...probe,
+        ...interactive,
+        'manualDelta',
+        'queuedManualDelta',
+        'explicitAuxiliary',
+      },
     ),
     (
       'bounded metered hidden',
@@ -210,7 +233,7 @@ void main() {
       false,
       false,
       bounded,
-      {...probe, 'manualDelta', 'queuedManualDelta'},
+      {...probe, 'manualDelta', 'queuedManualDelta', 'explicitAuxiliary'},
     ),
     ('broad metered', NetworkType.cellular, true, false, false, broad, all),
     (
@@ -253,6 +276,7 @@ void main() {
         'automaticDelta',
         'manualDelta',
         'queuedManualDelta',
+        'explicitAuxiliary',
       },
     ),
     (
