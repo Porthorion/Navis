@@ -2427,21 +2427,47 @@ void main() {
     );
 
     test('audio bootstrap gives up on a library a newer Navis used', () async {
-      final container = ProviderContainer(
-        overrides: [
-          audioHandlerInitializerProvider.overrideWithValue(
-            () async => throw const DatabaseNewerException(),
-          ),
-        ],
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final directory = await Directory.systemTemp.createTemp('navis-newer-');
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/navis.sqlite';
+      final created = NavisDatabase.atPath(path);
+      await created.customStatement(
+        'PRAGMA user_version = ${NavisDatabase.currentSchemaVersion + 1}',
       );
-      addTearDown(container.dispose);
+      await created.close();
+      final database = NavisDatabase.atPath(path);
+      addTearDown(database.close);
+      // The real initializer: its failure must arrive unwrapped. Watchers of
+      // any unreadable database also report uncaught errors, which the app
+      // only logs.
+      late ProviderContainer container;
+      final uncaught = <Object>[];
+      final attempted = Completer<void>();
+      runZonedGuarded(() {
+        container = ProviderContainer(
+          retry: navisProviderRetry,
+          overrides: [navisDatabaseProvider.overrideWithValue(database)],
+        );
+        attempted.complete(
+          container.read(audioBootstrapControllerProvider.notifier).retry(),
+        );
+      }, (error, _) => uncaught.add(error));
+      addTearDown(() => container.dispose());
 
-      await container.read(audioBootstrapControllerProvider.notifier).retry();
+      await attempted.future;
 
-      final controller = container.read(
-        audioBootstrapControllerProvider.notifier,
+      expect(database.newerFile.value, isTrue);
+      expect(
+        container.read(audioBootstrapControllerProvider).status,
+        AudioBootstrapStatus.failed,
       );
-      expect(controller.isRetryScheduled, isFalse);
+      expect(
+        container
+            .read(audioBootstrapControllerProvider.notifier)
+            .isRetryScheduled,
+        isFalse,
+      );
     });
 
     test('audio bootstrap retries automatically after a failure', () async {

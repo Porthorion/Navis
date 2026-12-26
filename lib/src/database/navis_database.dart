@@ -2567,6 +2567,8 @@ class _ReopeningExecutor extends QueryExecutor {
     // Before the marker check and Drift, which both open the file to write.
     if (!_repairing && !_opened) {
       final version = await _readVersionInIsolate(file.path);
+      // Closed while reading: a closed executor must not open.
+      if (_closed) throw StateError('database closed');
       if (version != null && version > NavisDatabase.currentSchemaVersion) {
         newer.value = true;
         throw const DatabaseNewerException();
