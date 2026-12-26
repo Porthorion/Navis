@@ -3497,9 +3497,21 @@ void main() {
       expect(await db.libraryDao.getAllAlbums(), hasLength(21));
     });
 
-    test('newest list page 2 is refused: the repair goes on', () async {
+    // The client passes code 70 on as a plain failure after the first page.
+    const laterNotFound = SubsonicGenericException(message: 'gone', code: 70);
+    for (final refusal in [notFound, laterNotFound]) {
+      test('newest list page 2 answers $refusal: the repair goes on', () async {
+        await syncedLibrary();
+        api.newestErrors[20] = refusal;
+        await expectRecovery();
+      });
+    }
+
+    test('album list page 2 answers the later code 70', () async {
       await syncedLibrary();
-      api.newestErrors[20] = notFound;
+      api.fastPathErrors[20] = laterNotFound;
+      await expectFailedAndKept(await repair());
+      api.fastPathErrors.clear();
       await expectRecovery();
     });
 

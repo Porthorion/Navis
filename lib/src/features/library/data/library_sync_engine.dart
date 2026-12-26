@@ -6758,7 +6758,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       } on Object catch (error) {
         // Servers without a newest endpoint cannot supply an ordering
         // snapshot. Keep the repair viable and use their server dates only.
-        if (_isIndexesUnsupported(error)) break;
+        // After the first page the client passes code 70 on as a failure.
+        if (_isIndexesUnsupported(error) ||
+            (offset > 0 &&
+                error is SubsonicGenericException &&
+                error.code == 70)) {
+          break;
+        }
         rethrow;
       }
       if (page.isEmpty) break;
