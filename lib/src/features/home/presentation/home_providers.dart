@@ -1076,6 +1076,29 @@ Stream<List<ListenBrainzDiscoverPlaylist>> _resolveListenBrainzWeeklyPlaylists({
   if (!ref.mounted) {
     return;
   }
+  // The stored week, which a failed request must not lose. A full refresh
+  // passes no cached playlists, so read them then.
+  Future<List<ListenBrainzDiscoverPlaylist>> storedPlaylists() async =>
+      cachedPlaylists.isNotEmpty
+      ? cachedPlaylists
+      : await _loadListenBrainzWeeklyCache(
+          cacheDao: cacheDao,
+          libraryDao: dao,
+          userName: sessionKey,
+        );
+  if (playlistMetadata == null) {
+    final stored = await storedPlaylists();
+    if (!ref.mounted) {
+      return;
+    }
+    _listenBrainzDiscoverLastVisible = stored;
+    if (stored.isNotEmpty) {
+      // A rematch saves the session's list: without it, only its own playlist.
+      _listenBrainzDiscoverSessionCache = stored;
+    }
+    yield stored;
+    return;
+  }
   final targetMetadata = _selectListenBrainzShowcaseMetadata(playlistMetadata);
   AppLogger.debug(
     'ListenBrainz discover metadata fetched count='
@@ -1137,6 +1160,7 @@ Stream<List<ListenBrainzDiscoverPlaylist>> _resolveListenBrainzWeeklyPlaylists({
       yield const <ListenBrainzDiscoverPlaylist>[];
       return;
     }
+    final stored = await storedPlaylists();
     final detailQueue = _BoundedAsyncQueue(
       _listenBrainzDiscoverPlaylistDetailParallelism,
     );
@@ -1148,6 +1172,12 @@ Stream<List<ListenBrainzDiscoverPlaylist>> _resolveListenBrainzWeeklyPlaylists({
             metadata: metadata,
             token: token,
             cancelToken: cancelToken,
+            onFailure: stored
+                .where(
+                  (playlist) =>
+                      playlist.playlist.sourcePatch == metadata.sourcePatch,
+                )
+                .firstOrNull,
           ),
         ),
       ),
@@ -1368,7 +1398,9 @@ Future<ListenBrainzDiscoverPlaylist> _rematchListenBrainzPlaylist(
   return resolved;
 }
 
-Future<List<ListenBrainzPlaylist>> _fetchListenBrainzPlaylistMetadata({
+/// Null when ListenBrainz could not be asked; an empty list is its answer.
+/// A rejected token (401/403) is rethrown.
+Future<List<ListenBrainzPlaylist>?> _fetchListenBrainzPlaylistMetadata({
   required ListenBrainzApiClient client,
   required String userName,
   required String token,
@@ -1389,8 +1421,8 @@ Future<List<ListenBrainzPlaylist>> _fetchListenBrainzPlaylistMetadata({
       '${recommendations.map((playlist) => playlist.sourcePatch ?? 'none').toSet().join(',')}.',
     );
     return recommendations;
-  } on DioException catch (error) {
-    final status = error.response?.statusCode;
+  } on Object catch (error) {
+    final status = error is DioException ? error.response?.statusCode : null;
     if (status == 401 || status == 403) {
       rethrow;
     }
@@ -1398,9 +1430,8 @@ Future<List<ListenBrainzPlaylist>> _fetchListenBrainzPlaylistMetadata({
       'ListenBrainz discover recommendations fetch failed: '
       'status=${status ?? 'unknown'}.',
     );
+    return null;
   }
-
-  return const <ListenBrainzPlaylist>[];
 }
 
 Future<ListenBrainzDiscoverPlaylist?> _fetchListenBrainzTargetDetail({
@@ -1408,6 +1439,8 @@ Future<ListenBrainzDiscoverPlaylist?> _fetchListenBrainzTargetDetail({
   required ListenBrainzPlaylist metadata,
   required String token,
   CancelToken? cancelToken,
+  // Returned when the request fails, not when the playlist has no tracks.
+  ListenBrainzDiscoverPlaylist? onFailure,
 }) async {
   final identifier = metadata.identifier.trim();
   if (identifier.isEmpty) {
@@ -1421,8 +1454,8 @@ Future<ListenBrainzDiscoverPlaylist?> _fetchListenBrainzTargetDetail({
       userToken: token,
       cancelToken: cancelToken,
     );
-  } on DioException catch (error) {
-    final status = error.response?.statusCode;
+  } on Object catch (error) {
+    final status = error is DioException ? error.response?.statusCode : null;
     if (status == 401 || status == 403) {
       rethrow;
     }
@@ -1430,7 +1463,7 @@ Future<ListenBrainzDiscoverPlaylist?> _fetchListenBrainzTargetDetail({
       'ListenBrainz discover skipped target detail fetch: '
       'title="${metadata.title}" status=${status ?? 'unknown'}.',
     );
-    return null;
+    return onFailure;
   }
 
   final playlist = playlistDetail.copyWith(
