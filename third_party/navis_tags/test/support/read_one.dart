@@ -21,7 +21,7 @@ void main(List<String> args) {
   final before = millis(watch);
   final result = readTags(args[0], fingerprint: true);
   final ms = millis(watch) - before;
-  var peakKb = 0;
+  var peakKb = ProcessInfo.maxRss ~/ 1024;
   if (Platform.isLinux) {
     final line = File('/proc/self/status')
         .readAsLinesSync()

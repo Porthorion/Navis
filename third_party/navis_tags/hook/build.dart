@@ -67,8 +67,9 @@ void main(List<String> args) async {
           '--version-script=${input.packageRoot.resolve('src/navis_tags.map').toFilePath()}',
         ],
         if (os == OS.android) '-Wl,-z,max-page-size=16384',
+        // The same on Apple's linker, which has no version scripts.
         if (os == OS.macOS || os == OS.iOS)
-          '-fvisibility-global-new-delete-hidden',
+          '-Wl,-exported_symbol,_navis_tags_*',
       ],
       // log10 and ldexpl. Listed here they come after the sources, which the
       // linker needs.
