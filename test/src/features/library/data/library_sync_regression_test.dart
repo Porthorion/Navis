@@ -3197,11 +3197,6 @@ void main() {
     Future<LibrarySyncState> repair() =>
         engine.executeSyncPlan(syncPlanForTest(LibrarySyncPlanKind.fullRepair));
 
-    Future<Map<String, int?>> ranks() async => {
-      for (final row in await db.libraryDao.getAllAlbums())
-        row.id: row.recentlyAddedRank,
-    };
-
     Future<void> expectWholeLibrary() async {
       expect(
         (await db.libraryDao.getAllAlbums()).map((row) => row.id).toSet(),
