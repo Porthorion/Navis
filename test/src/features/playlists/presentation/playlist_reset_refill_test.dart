@@ -29,10 +29,12 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
+import '../../../../helpers/fake_playback_handler.dart';
 import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/reachability_fakes.dart';
 import '../../../../helpers/test_database.dart';
@@ -70,6 +72,13 @@ class _Fixture {
   /// The next getPlaylist answer waits for this.
   Completer<void>? hold;
   Completer<void> held = Completer<void>();
+
+  /// Runs as each request is received.
+  void Function(String endpoint)? onRequest;
+
+  /// The server is already known to be unreachable when the app starts.
+  bool serverOffline = false;
+  _Player? player;
 
   /// Runs as each getPlaylist is received.
   void Function(String id)? onLoad;
@@ -131,6 +140,7 @@ class _Fixture {
     final endpoint = uri.pathSegments.last.replaceAll('.view', '');
     final query = uri.queryParameters;
     requests.add(endpoint);
+    onRequest?.call(endpoint);
     final first =
         (query['offset'] ?? query['songOffset'] ?? '0') == '0' &&
         (query['albumOffset'] ?? '0') == '0';
@@ -339,9 +349,11 @@ Future<_Fixture> _open({
   bool metered = false,
   _Fixture? shared,
   int interval = 60,
+  _Player? player,
 }) async {
   final f = shared == null ? _Fixture() : _Fixture._over(shared);
   f.interval = interval;
+  f.player = player;
   if (shared != null) return _container(f, metered);
   final server = await HttpServer.bind('127.0.0.1', 0);
   addTearDown(() => server.close(force: true));
@@ -393,6 +405,31 @@ Future<_Fixture> _open({
   );
   f.repository = repository;
   return _container(f, metered);
+}
+
+class _Reachability extends StaticReachabilityController {
+  new(super._state);
+
+  void to(ServerReachabilityStatus status) =>
+      state = ServerReachabilityState(status: status);
+}
+
+class _Player extends InertPlaybackHandler {
+  final _changes = StreamController<PlaybackSnapshot>.broadcast();
+  PlaybackSnapshot _now = const PlaybackSnapshot.idle();
+
+  @override
+  PlaybackSnapshot get snapshot => _now;
+
+  @override
+  Stream<PlaybackSnapshot> get snapshotStream => _changes.stream;
+
+  void emit({required bool playing, int seconds = 0}) => _changes.add(
+    _now = const PlaybackSnapshot.idle().copyWith(
+      playing: playing,
+      position: Duration(seconds: seconds),
+    ),
+  );
 }
 
 /// Answers with another active server once [switched], with no cancel and no
@@ -448,12 +485,15 @@ Future<_Fixture> _container(_Fixture f, bool metered) async {
         ),
       ),
       serverReachabilityControllerProvider.overrideWith(
-        () => StaticReachabilityController(
-          const ServerReachabilityState(
-            status: ServerReachabilityStatus.online,
+        () => _Reachability(
+          ServerReachabilityState(
+            status: f.serverOffline
+                ? ServerReachabilityStatus.offline
+                : ServerReachabilityStatus.online,
           ),
         ),
       ),
+      if (f.player != null) audioHandlerProvider.overrideWithValue(f.player),
     ],
   );
   addTearDown(f.container.dispose);
@@ -1349,5 +1389,214 @@ void main() {
     f.loaded.clear();
     await f.sync();
     expect(f.loaded, ['p']);
+  });
+
+  /// Leaves the app and returns to it, the trigger a desktop or phone sends.
+  Future<void> leaveAndReturn(_Fixture f) async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ].forEach(binding.handleAppLifecycleStateChanged);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await f.drain();
+  }
+
+  Future<_Fixture> startedApp(
+    int count, {
+    _Player? player,
+    bool dead = false,
+    bool offline = false,
+  }) async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    addTearDown(
+      () => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed),
+    );
+    final f = await _open(interval: 0, player: player);
+    await f.queue(count);
+    f.dead = dead;
+    if (offline) {
+      f.serverOffline = true;
+      f.container.invalidate(serverReachabilityControllerProvider);
+    }
+    f.container.listen(librarySyncControllerProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await f.drain();
+    return f;
+  }
+
+  test('a dead server is not asked again at every return', () async {
+    final f = await startedApp(8, dead: true);
+    await f.controller.syncIfStale();
+    await f.drain();
+    for (var i = 0; i < 3; i++) {
+      await leaveAndReturn(f);
+    }
+    // The client asks twice before it gives up on a request.
+    expect(f.loaded.toSet(), hasLength(3));
+  });
+
+  test('triggers during a pass on a dead server ask for no more', () async {
+    final f = await _open();
+    await f.queue(12);
+    f.dead = true;
+    final engine = f.engine();
+    for (var i = 0; i < 3; i++) {
+      await engine.resumePlaylistLoads();
+    }
+    await engine.playlistLoads;
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(3));
+    // A sync is a real change: it loads what was not asked for yet.
+    f.dead = false;
+    await engine.requestSync(const LibrarySyncRequest.automatic());
+    await engine.playlistLoads;
+    expect(f.loaded.toSet(), hasLength(12));
+  });
+
+  test('a server known to be offline is not asked', () async {
+    final f = await startedApp(5, offline: true);
+    await leaveAndReturn(f);
+    expect(f.loaded, isEmpty);
+  });
+
+  for (final count in [2, 5]) {
+    test('the server is back: $count playlists load at once', () async {
+      final f = await startedApp(count, dead: true);
+      final reach = f.container.read(
+        serverReachabilityControllerProvider.notifier,
+      ) as _Reachability;
+      expect(f.loaded, isNotEmpty);
+      reach.to(ServerReachabilityStatus.offline);
+      f.dead = false;
+      f.loaded.clear();
+      reach.to(ServerReachabilityStatus.online);
+      await until(() => f.loaded.length == count);
+      expect(f.loaded.toSet(), hasLength(count));
+      await f.drain();
+      for (final id in f.playlists.keys) {
+        expect((await f.work(id))!.status, 'completed', reason: id);
+        expect(await f.stored(id), _ids(0, 3), reason: id);
+      }
+    });
+  }
+
+  test('playback stopping loads what is queued', () async {
+    final player = _Player()..emit(playing: true);
+    final f = await startedApp(2, player: player);
+    final runs = f.db.select(f.db.librarySyncRunRequestTable);
+    final before = (await runs.get()).length;
+    for (var i = 1; i < 4; i++) {
+      player.emit(playing: true, seconds: i);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(f.loaded, isEmpty);
+    expect((await runs.get()).length, before);
+    player.emit(playing: false);
+    await until(() => f.loaded.length == 2);
+    expect(f.loaded, hasLength(2));
+    await f.drain();
+  });
+
+  test('playback stopping in a hidden app loads nothing', () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    final player = _Player()..emit(playing: true);
+    final f = await startedApp(2, player: player);
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    player.emit(playing: false);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(f.loaded, isEmpty);
+    binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await until(() => f.loaded.length == 2);
+    expect(f.loaded, hasLength(2));
+    await f.drain();
+  });
+
+  test('an engine replaced during the header refresh hands on', () async {
+    final f0 = await _open();
+    await f0.sync();
+    final past = DateTime.now().toUtc().subtract(const Duration(hours: 2));
+    // A check is due, so the startup pass runs it and is done.
+    await f0.db.librarySyncDao.writeState(
+      LibrarySyncStateTableCompanion(
+        serverId: const Value(1),
+        lastCheckedAt: Value(past),
+        nextAutomaticCheckAt: Value(past),
+      ),
+    );
+    f0.container.dispose();
+    final f = await _open(shared: f0);
+    f.container.listen(librarySyncControllerProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(seconds: 2));
+    f0.playlists.addAll({for (var i = 0; i < 3; i++) 'n$i': _ids(0, 3)});
+    f.loaded.clear();
+    f0.onRequest = (endpoint) {
+      if (endpoint != 'getPlaylists') return;
+      f0.onRequest = null;
+      f.container.invalidate(librarySyncEngineProvider);
+      f.container.read(librarySyncEngineProvider);
+    };
+    await f.controller.syncNow();
+    await until(() => f.loaded.length == 3);
+    await f.drain();
+    expect(f.loaded.toSet(), {'n0', 'n1', 'n2'});
+  });
+
+  test('a pass meets a live worker: nothing is asked', () async {
+    final f = await _open();
+    await f.queue(3);
+    final engine = f.engine();
+    var told = 0;
+    engine.onWorkerHoldsLease = () => told++;
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded, hasLength(3));
+    await f.db.customStatement(
+      "UPDATE library_sync_work SET status='queued' "
+      "WHERE entity_id LIKE 'playlist:%'",
+    );
+    f.loaded.clear();
+    await workerTakesTheLease(f);
+    await engine.resumePlaylistLoads();
+    await engine.playlistLoads;
+    expect(f.loaded, isEmpty);
+    expect(await leaseOwner(f), 'worker');
+    expect(told, 1);
+  });
+
+  test('a metered hold ends with a change on the server', () async {
+    final f = await _open();
+    await f.queue(1);
+    f.playlists['p0'] = [for (var i = 0; i < 10; i++) ..._ids(0, _songs)];
+    final engine = f.engine(
+      link: () => (type: NetworkType.cellular, metered: true),
+      budget: () => 5000,
+    );
+    Future<void> pull() async {
+      await engine.requestSync(
+        const LibrarySyncRequest(
+          origin: SyncRunOrigin.libraryPullToRefresh,
+          intent: SyncRunIntent.manualCatalogCheck,
+          grant: SyncNetworkGrant.broadMeteredOnce,
+        ),
+      );
+      await engine.playlistLoads;
+    }
+
+    await pull();
+    await pull();
+    expect(f.loaded, hasLength(1));
+    f.playlists['p0'] = _ids(0, 2);
+    await pull();
+    expect(f.loaded, hasLength(2));
+    expect(await f.stored('p0'), _ids(0, 2));
   });
 }

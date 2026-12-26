@@ -1355,6 +1355,15 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
         lastErrorType: const Value(null),
       );
 
+  /// Ends the backoff of those of [ids] that are still failed.
+  Future<void> requeueFailed(Iterable<int> ids, {DateTime? now}) => _writeWork(
+    (table) => table.id.isIn(ids) & table.status.equals('failed'),
+    status: 'queued',
+    now: now,
+    notBefore: const Value(null),
+    lastErrorType: const Value(null),
+  );
+
   Future<void> markCompleted(
     int id, {
     DateTime? now,

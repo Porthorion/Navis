@@ -556,14 +556,20 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       if (previous is AdaptiveLibrarySyncCoordinator && next != null) {
         final metered =
             previous.isLoadingPlaylists && previous.loadsMeteredAllowed;
+        // It may still be refreshing the list: what it queues comes here too.
+        previous.onLoadsAfterStop = (serverId, {required meteredAllowed}) =>
+            _trackSyncStateTask(
+              _resumeActivePlaylistLoads(
+                consentedFor: meteredAllowed ? serverId : null,
+              ),
+            );
+        final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
         _trackSyncStateTask(
-          previous.playlistLoads.then((_) async {
-            if (!ref.mounted) return;
-            final id = ref.read(serverConfigStateProvider).asData?.value?.id;
-            if (id != null) {
-              await _resumePlaylistLoads(id, meteredAllowed: metered);
-            }
-          }),
+          previous.playlistLoads.then(
+            (_) => _resumeActivePlaylistLoads(
+              consentedFor: metered ? serverId : null,
+            ),
+          ),
         );
       }
       // A session can become visible before its credential-backed API client
@@ -577,6 +583,19 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         _scheduleStartupSync();
       }
     });
+
+    // Playlists that playback held back load when it stops (#1596). Selected,
+    // so that a position update does nothing.
+    ref.listen<bool>(
+      playbackSnapshotProvider.select(
+        (snapshot) => snapshot.asData?.value.defersBackgroundSync ?? false,
+      ),
+      (previous, next) {
+        if (previous == true && !next && _isForeground) {
+          _trackSyncStateTask(_resumeActivePlaylistLoads());
+        }
+      },
+    );
 
     // Kick off the periodic timer with the current interval.
     final intervalMinutes = ref.read(syncIntervalMinutesProvider);
@@ -1282,6 +1301,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (previous == ServerReachabilityStatus.offline &&
         next.status == ServerReachabilityStatus.online) {
       _startupSyncDoneFingerprint = null;
+      _trackSyncStateTask(_resumeActivePlaylistLoads(serverBack: true));
     }
 
     _scheduleStartupSync();
@@ -1556,13 +1576,42 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     return result;
   }
 
+  /// The mobile-data consent holds only for the server it was given for.
+  Future<void> _resumeActivePlaylistLoads({
+    int? consentedFor,
+    bool serverBack = false,
+  }) async {
+    if (!ref.mounted) return;
+    final id = ref.read(serverConfigStateProvider).asData?.value?.id;
+    if (id == null) return;
+    await _resumePlaylistLoads(
+      id,
+      meteredAllowed: consentedFor == id,
+      serverBack: serverBack,
+    );
+  }
+
   /// Playlists still queued load at app start, also with no check due (#1596).
   Future<void> _resumePlaylistLoads(
     int serverId, {
     bool meteredAllowed = false,
+    bool serverBack = false,
   }) async {
     if (!ref.mounted) return;
+    // A server known to be offline is not asked, as by the startup pass.
+    if (ref.read(serverReachabilityControllerProvider).status ==
+        ServerReachabilityStatus.offline) {
+      return;
+    }
     try {
+      // Before the look for queued rows: those in backoff are not among them.
+      if (serverBack) {
+        final engine = ref.read(librarySyncEngineProvider);
+        if (engine is AdaptiveLibrarySyncCoordinator) {
+          await engine.releaseUnanswered();
+        }
+        if (!ref.mounted) return;
+      }
       final dao = ref.read(navisDatabaseProvider).librarySyncDao;
       // Nothing queued: no engine is built for it.
       if (!await dao.hasWaitingPlaylistLoad(serverId, now: DateTime.now())) {

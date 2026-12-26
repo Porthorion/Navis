@@ -94,6 +94,11 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   bool _loadsStopped = false;
   bool _executingLoad = false;
 
+  /// Set by a pass the server did not answer: until then a resume, which is
+  /// no sign that anything changed, asks for nothing.
+  DateTime? _unansweredUntil;
+  final Set<int> _unanswered = <int>{};
+
   /// Whether the newest pass runs under the one-time mobile-data consent.
   bool loadsMeteredAllowed = false;
 
@@ -390,6 +395,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   /// Called when the loads stop because the Android worker holds the lease.
   void Function()? onWorkerHoldsLease;
 
+  /// Called with the loads a replaced engine can no longer start.
+  void Function(int serverId, {required bool meteredAllowed})? onLoadsAfterStop;
+
   /// Ends this engine's playlist loads for good, leaving them queued: another
   /// engine has replaced it. Its other work runs on.
   void stopPlaylistLoads() {
@@ -402,6 +410,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   Future<void> resumePlaylistLoads({bool meteredAllowed = false}) async {
     final cancellationGeneration = _cancellationGeneration;
     if (_isBackgroundExecution ||
+        _isUnanswered ||
         !_mayLoadPlaylists(meteredAllowed: meteredAllowed)) {
       return;
     }
@@ -430,7 +439,19 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       serverId,
       cancellationGeneration,
       meteredAllowed: meteredAllowed,
+      resumed: true,
     );
+  }
+
+  bool get _isUnanswered => _unansweredUntil?.isAfter(_now()) ?? false;
+
+  /// The server is reachable again: what failed only for want of an answer
+  /// loads now, not after its backoff.
+  Future<void> releaseUnanswered() async {
+    await playlistLoads;
+    _unansweredUntil = null;
+    await _database.librarySyncDao.requeueFailed(_unanswered, now: _now());
+    _unanswered.clear();
   }
 
   bool _mayLoadPlaylists({required bool meteredAllowed}) => _workAllowed(
@@ -461,18 +482,27 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     int serverId,
     int cancellationGeneration, {
     required bool meteredAllowed,
+    bool resumed = false,
   }) {
     if (_isBackgroundExecution) return;
+    if (_loadsStopped) {
+      onLoadsAfterStop?.call(serverId, meteredAllowed: meteredAllowed);
+      return;
+    }
     loadsMeteredAllowed = meteredAllowed;
     late final Future<void> loads;
     loads = playlistLoads
-        .then(
-          (_) => _loadQueuedPlaylists(
+        .then((_) async {
+          // Asked again here: the pass before may have just ended on it.
+          if (resumed && _isUnanswered) return;
+          // A sync starts its pass whatever the last one met.
+          _unansweredUntil = null;
+          await _loadQueuedPlaylists(
             serverId,
             cancellationGeneration,
             meteredAllowed: meteredAllowed,
-          ),
-        )
+          );
+        })
         .catchError((Object error) {
           AppLogger.warning(
             'Could not load the queued playlists: ${error.runtimeType}.',
@@ -492,9 +522,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     required bool meteredAllowed,
   }) async {
     final tried = <int>{};
-    var unreachable = 0;
+    final unreachable = <LibrarySyncWorkTableData>[];
     // Three in a row without an answer: the server, not the playlists.
-    while (unreachable < 3) {
+    while (unreachable.length < 3) {
       if ((await _serverConfigRepository.getActiveServer())?.id != serverId) {
         return;
       }
@@ -554,14 +584,29 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 !(result.failureCategory?.endsWith('Budget') ?? false))) {
           return;
         }
-        unreachable = result.failureCategory == 'transport'
-            ? unreachable + 1
-            : 0;
+        if (result.failureCategory == 'transport') {
+          _unanswered.add(work.id);
+          unreachable.add(work);
+        } else {
+          unreachable.clear();
+        }
       } on Object {
         // _executePlanned records the failed attempt and work backoff.
-        unreachable++;
+        unreachable.add(work);
       }
     }
+    // The first of their backoffs to end is when to ask again.
+    final retries = <DateTime>[];
+    for (final work in unreachable) {
+      final failed = await _database.librarySyncDao.getWork(
+        serverId: serverId,
+        kind: work.kind,
+        entityId: work.entityId,
+      );
+      if (failed?.notBefore case final retry?) retries.add(retry);
+    }
+    retries.sort();
+    _unansweredUntil = retries.firstOrNull;
   }
 
   Future<LibrarySyncState> _requestSync(

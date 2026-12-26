@@ -8480,12 +8480,16 @@ collaborators does not read locale settings or open the database for localizatio
     when it ends. They also go on at app start, on a check that finds nothing
     due, when the app returns, and with a new engine after the sync interval
     changes, all without a catalog request and also with automatic sync off.
-    Playback stopping has no trigger of its own: the next of those does it.
-    A cancelled open of a playlist is queued again by the next header refresh,
-    and a library reset from the app cancels these loads and waits for them
-    before it erases.
-    Three loads in a row without an answer from the server end the pass;
-    a failing playlist otherwise only backs off itself. A playlist over its
+    Playback stopping does the same. An engine replaced while it still refreshes
+    the list hands what it queued to the new one. None of these asks a server
+    that is known to be offline. A cancelled open of a playlist is queued again
+    by the next header refresh, and a library reset from the app cancels these
+    loads and waits for them before it erases.
+    Three loads in a row without an answer from the server end the pass, and
+    the triggers above ask nothing until the first of their backoffs has run;
+    a sync or a playlist pull still starts its own pass. When the server is
+    reachable again, the playlists that got no answer load at once. A failing
+    playlist otherwise only backs off itself. A playlist over its
     byte or time limit is held with the same growing backoff, on every network
     if the limit was hit on an unmetered link. A hold made on a metered link
     (`overBudgetUntil` in the checkpoint) binds only there. The user's own
