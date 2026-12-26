@@ -3602,6 +3602,13 @@ even if another panel is open. The gate is
 only for the real `window_manager` adapter on macOS; Linux and Windows still persist, release the close
 prevention, then close.
 
+On Linux the runner ends the process with `_exit(0)` when the window is destroyed
+(`linux/runner/my_application.cc`): tearing the engine down while libmpv runs
+crashes. Nothing after `destroy` runs, so state that must survive a close is saved
+before it. SIGTERM (logout) closes the window and takes the same path. The database is not closed; WAL
+keeps every committed write. The restart after a self-update leaves with Dart's
+`exit(0)` instead.
+
 The Dock menu (`AppDelegate.applicationDockMenu`) lists the current track as a
 disabled "Title — Artist" item when something is loaded, then Play or Pause,
 Next and Previous. `MacosDockMenuBridge`
