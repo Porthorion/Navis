@@ -18,6 +18,7 @@ final _strictLists = <String, _Call>{
   'getAlbums': (c) => c.getAlbums(const AlbumsByName()),
   'getAlbumList2, later page': (c) =>
       c.getAlbumList2(type: 'newest', offset: 20),
+  'getAlbumList2, offset 1': (c) => c.getAlbumList2(type: 'newest', offset: 1),
   'getRandomSongs': (c) => c.getRandomSongs(),
   'getArtists library': (c) => c.getArtists(libraryId: '1'),
   'getStarred2': (c) => c.getStarred2(),

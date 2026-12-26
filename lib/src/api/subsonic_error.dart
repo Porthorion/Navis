@@ -1,3 +1,5 @@
+import 'package:navis/src/api/models/source_features.dart';
+
 /// Base class for Subsonic domain and transport exceptions.
 sealed class SubsonicException implements Exception {
   const new(this.message);
@@ -82,6 +84,15 @@ class SubsonicIncompleteResponseException extends SubsonicException {
 
   /// Identity or membership conflicts still require catalog verification.
   final bool isConflictingSnapshot;
+}
+
+/// The source cannot do this. Not an API or "not found" error: it says nothing
+/// about any item.
+class SourceUnsupportedException extends SubsonicException {
+  const new([this.call]) : super('The server does not support this.');
+
+  /// Null from a test fake, for a member no [SourceCall] names.
+  final SourceCall? call;
 }
 
 /// A Subsonic response exceeded the configured byte budget.

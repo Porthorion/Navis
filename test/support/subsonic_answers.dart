@@ -1,14 +1,21 @@
 import 'package:dio/dio.dart';
+import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 
 /// A client on the real Dio stack that gets [answers] in turn, then the last
-/// one again. A status of 0 stands for a receive timeout.
+/// one again. A status of 0 stands for a receive timeout. With [ping], every
+/// ping gets that answer instead. [onRequest] runs while a request is in the
+/// adapter.
 (SubsonicApiClient, List<RequestOptions>) clientFor(
   List<(int, String)> answers, {
   String contentType = Headers.jsonContentType,
+  (int, String)? ping,
+  void Function(RequestOptions request)? onRequest,
+  SourceFeatures Function()? readFeatures,
+  void Function(SourceCall call)? onUnsupported,
 }) {
-  final adapter = _Answers(answers, contentType);
+  final adapter = _Answers(answers, contentType, ping, onRequest);
   final client = SubsonicApiClient(
     baseUrl: 'https://example.com',
     authConfig: const SubsonicAuthConfig(
@@ -19,6 +26,8 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
     dio: Dio(BaseOptions(baseUrl: 'https://example.com'))
       ..httpClientAdapter = adapter,
     enableLogging: false,
+    readFeatures: readFeatures,
+    onUnsupported: onUnsupported,
   );
   return (client, adapter.requests);
 }
@@ -31,8 +40,11 @@ String failed(int code) =>
     '"error":{"code":$code,"message":"answer $code"}}}';
 
 class _Answers implements HttpClientAdapter {
-  new(this.answers, this.contentType);
+  new(this.answers, this.contentType, this.ping, this.onRequest);
 
+  final void Function(RequestOptions request)? onRequest;
+
+  final (int, String)? ping;
   final List<(int, String)> answers;
   final String contentType;
   final List<RequestOptions> requests = [];
@@ -47,7 +59,9 @@ class _Answers implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    onRequest?.call(options);
     final (status, body) =
+        (options.path.endsWith('/ping.view') ? ping : null) ??
         answers[(requests.length - 1).clamp(0, answers.length - 1)];
     if (status == 0) {
       throw DioException.receiveTimeout(

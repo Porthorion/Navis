@@ -8,21 +8,21 @@
     },
     {
       "kind": "declaration",
+      "path": "lib/src/api/models/source_features.dart",
+      "name": "SourceFeatures.readFrom",
+      "reason": "deliberate: reads stored source capabilities in 2.0, called by the source layer in a later PR"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/api/models/source_features.dart",
+      "name": "SourceFeatures.writeTo",
+      "reason": "deliberate: stores learned source capabilities in 2.0, called by the source layer in a later PR"
+    },
+    {
+      "kind": "declaration",
       "path": "lib/src/api/page_join.dart",
       "name": "joinPages",
       "reason": "deliberate: joins pages of a server list in 2.0, called by the source layer in a later PR"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/api/subsonic_api_client.dart",
-      "name": "SubsonicApiClient.getAllSongsPage",
-      "reason": "deliberate: pages through all songs of a library in 2.0, called by the source layer in a later PR"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/api/subsonic_api_client.dart",
-      "name": "SubsonicApiClient.getMusicFolders",
-      "reason": "deliberate: library list for hidden libraries in 2.0, called by the sync engine in a later PR"
     },
     {
       "kind": "declaration",
