@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/settings/presentation/check_for_updates_button.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -633,7 +631,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
 
       final host = Uri.parse(identity).host;
-      final capabilities = jsonEncode(result.capabilities.toJson());
+      final capabilities = result.capabilitiesJson;
       final config = ServerConfigModel(
         name: host.isEmpty ? null : host,
         url: identity,

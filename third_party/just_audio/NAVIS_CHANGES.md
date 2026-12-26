@@ -576,6 +576,17 @@ frame, not zeros. Tests:
 `JustAudioPitchQualityTest` (the app module takes `media3-exoplayer` as `testImplementation`
 for the types).
 
+A failed load followed at once by an empty `setAudioSources` (the app clearing
+a queue it cannot load) no longer leaves the player throwing "Loading
+interrupted" until restart. The clear marks the failed load request as
+interrupted while the switch to the idle player is still tearing down the
+failed one; that switch now ends silently and still subscribes to the idle
+player's events. One other, older way to a failed `_platform` remains: a second
+`setAudioSources` while the native player is still being created. It needs two
+commands within about a tenth of a second: Clear Queue while the crossfade
+player is being created, or Play while a new album is replacing the old one
+(#1619).
+
 Float-capable processors (#1428 P2). `NavisEqualizerProcessor` and `NavisPitchResampler` accept PCM_16BIT and
 PCM_FLOAT and output the encoding they receive (float: clamp at |x| > 1; the 16-bit path counts a clip when
 round(x * 32768) > 32767; NaN and infinities are sanitized to 0 and +-1 before the filters; the encoding is

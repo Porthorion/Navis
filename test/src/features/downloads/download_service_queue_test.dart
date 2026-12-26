@@ -2611,6 +2611,151 @@ void main() {
     );
   }
 
+  test(
+    'a folder check already running does not undo a permission hold',
+    () async {
+      Completer<void>? checking;
+      final transfer = Completer<void>();
+      var transfers = 0;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => supportDir.path,
+        validateCustomRoot: (_) async => checking?.future,
+      );
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((_) async {
+        transfers++;
+        await transfer.future;
+        throw const FileSystemException(
+          'Fixture permission lost',
+          '',
+          OSError('denied', 13),
+        );
+      });
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await waitUntil(() => transfers == 1);
+
+      checking = Completer<void>();
+      final check = service.processQueuedDownloads();
+      await pumpEventQueue();
+      transfer.complete();
+      await waitUntil(() => service.folderProblem != null);
+      checking.complete();
+      await check;
+      await pumpEventQueue();
+
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(transfers, 1);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  group('a permission hold outlasts', () {
+    late List<Completer<int>> transfers;
+    late bool over;
+
+    // Each transfer fails with the OS error its completer gets.
+    void failTransfers() {
+      transfers = [];
+      over = false;
+      when(
+        () => dio.downloadUri(
+          any<Uri>(),
+          any<dynamic>(),
+          cancelToken: any<CancelToken?>(named: 'cancelToken'),
+          onReceiveProgress: any<ProgressCallback?>(named: 'onReceiveProgress'),
+        ),
+      ).thenAnswer((_) async {
+        final transfer = Completer<int>();
+        transfers.add(transfer);
+        if (over) transfer.complete(13);
+        final code = await transfer.future;
+        throw FileSystemException('Fixture', '', OSError('fixture', code));
+      });
+    }
+
+    // Before the service is disposed, which waits for running transfers.
+    void releaseAtEnd() => addTearDown(() {
+      over = true;
+      for (final transfer in transfers) {
+        if (!transfer.isCompleted) transfer.complete(13);
+      }
+    });
+
+    test('a free-space check already running', () async {
+      failTransfers();
+      const plenty = 1024 * 1024 * 1024;
+      var free = plenty;
+      Completer<void>? measuring;
+      final service = buildService(
+        readFreeBytes: (_) async {
+          await measuring?.future;
+          return free;
+        },
+      );
+      releaseAtEnd();
+      await service.start();
+      await service.setMaxConcurrentDownloads(2);
+      await addSongs(2);
+      await service.enqueueSong('song-0');
+      await waitUntil(() => transfers.length == 1);
+      free = 0;
+      await service.enqueueSong('song-1');
+      await waitUntil(
+        () => service.folderProblem == DownloadFolderProblem.noSpace,
+      );
+
+      free = plenty;
+      measuring = Completer<void>();
+      unawaited(service.processQueuedDownloads());
+      await pumpEventQueue();
+      transfers.first.complete(13);
+      await waitUntil(
+        () => service.folderProblem == DownloadFolderProblem.inaccessible,
+      );
+      measuring.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(transfers, hasLength(1));
+    }, skip: !sqliteAvailable);
+
+    test('a full disk in another download, until the user resumes', () async {
+      failTransfers();
+      final service = buildService(
+        readFreeBytes: (_) async => 1024 * 1024 * 1024,
+        folderRecheckInterval: const Duration(milliseconds: 10),
+      );
+      releaseAtEnd();
+      await service.start();
+      await service.setMaxConcurrentDownloads(2);
+      await addSongs(2);
+      for (var i = 0; i < 2; i++) {
+        await service.enqueueSong('song-$i', quality: '192', format: 'mp3');
+      }
+      await waitUntil(() => transfers.length == 2);
+      transfers.first.complete(13);
+      await waitUntil(() => service.folderProblem != null);
+      transfers.last.complete(Platform.isWindows ? 112 : 28);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(service.folderProblem, DownloadFolderProblem.inaccessible);
+      expect(transfers, hasLength(2));
+
+      await service.refreshDownloadFolder();
+      await waitUntil(() => transfers.length == 4);
+      expect(service.folderProblem, isNull);
+    }, skip: !sqliteAvailable);
+  });
+
   test('runs up to the configured number of downloads at once', () async {
     final service = buildService();
     await service.start();
