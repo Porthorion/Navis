@@ -990,8 +990,9 @@ Schema v144 gives `songs`, `albums`, `artists` and `playlists` their owner,
 through `SnapshotWriteGuard`), so callers pass none; an update never clears it.
 The migration gives existing rows to the unkeyed server. It is null only for
 device playlists, or while no server row exists (a library whose server row an
-old version's keep-data sign-out deleted, or rows 1.5.x wrote after a
-downgrade until they are written again). The sign-in that inserts a server row
+old version's keep-data sign-out deleted). Rows 1.5.x writes after a downgrade
+have no owner either; the next upgrade repeats the step and fills them.
+The sign-in that inserts a server row
 claims all ownerless rows in the same transaction and deletes what waited to be
 sent to, or was read for, an earlier account: likes, ratings, scrobbles,
 ListenBrainz feedback, sync work and candidates, queued downloads and moved
