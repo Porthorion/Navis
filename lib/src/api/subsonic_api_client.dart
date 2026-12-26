@@ -150,6 +150,29 @@ class SubsonicApiClient {
     return ServerCapabilities(extensions: extensions);
   }
 
+  /// The libraries this account may see. A broken entry fails the whole call:
+  /// a shorter list would read as a library that was hidden from the account.
+  Future<List<MusicLibrary>> getMusicFolders({CancelToken? cancelToken}) async {
+    final root = await _readRoot(
+      '/rest/getMusicFolders.view',
+      cancelToken: cancelToken,
+    );
+    return _snapshotList(_snapshotNode(root, 'musicFolders')['musicFolder'])
+        .map((folder) {
+          // A number on Navidrome, gonic and Airsonic, where 0 is a real id.
+          final rawId = folder['id'];
+          final id = rawId is int || rawId is String ? '$rawId'.trim() : '';
+          if (id.isEmpty) {
+            throw const SubsonicIncompleteResponseException(
+              'A music folder has no id.',
+            );
+          }
+          final name = '${folder['name'] ?? ''}'.trim();
+          return MusicLibrary(id: id, name: name.isEmpty ? id : name);
+        })
+        .toList(growable: false);
+  }
+
   Future<List<Artist>> getArtists({CancelToken? cancelToken}) async {
     final root = await _readRoot(
       '/rest/getArtists.view',

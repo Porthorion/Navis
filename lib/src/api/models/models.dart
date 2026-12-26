@@ -6,6 +6,7 @@ export 'artist_ref.dart';
 export 'indexes.dart';
 export 'internet_radio_station.dart';
 export 'lyrics.dart';
+export 'music_library.dart';
 export 'playlist.dart';
 export 'scan_status.dart';
 export 'search_result3.dart';

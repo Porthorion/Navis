@@ -8,6 +8,12 @@
     },
     {
       "kind": "declaration",
+      "path": "lib/src/api/subsonic_api_client.dart",
+      "name": "SubsonicApiClient.getMusicFolders",
+      "reason": "deliberate: library list for hidden libraries in 2.0, called by the sync engine in a later PR"
+    },
+    {
+      "kind": "declaration",
       "path": "lib/src/common_widgets/cover_art_recovery.dart",
       "name": "CoverArtFailureCategory.decodeFailure",
       "reason": "suspected missing call: image codec failures are not emitted as decodeFailure"
