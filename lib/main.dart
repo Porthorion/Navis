@@ -153,6 +153,11 @@ Future<void> _runNavis() async {
       }
 
       damage.addListener(onCleared);
+    } on DatabaseNewerException {
+      // Nothing can read or change the file; the update page opens.
+      AppLogger.warning(
+        'Clone diagnostics: the database is from a newer Navis.',
+      );
     }
   }
   final desktopBootstrap = await _configureDesktopWindow(

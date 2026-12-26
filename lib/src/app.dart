@@ -134,10 +134,12 @@ class _NavisAppState extends ConsumerState<NavisApp>
 
   @override
   Widget build(BuildContext context) {
-    // A proven-damaged database makes every setting unreadable, so the repair
-    // page replaces the app before anything below is watched. It stays up
-    // through the repair's last step, the session refresh.
-    if (ref.watch(databaseDamageProvider) != null ||
+    // A newer or proven-damaged database makes every setting unreadable, so a
+    // page replaces the app before anything below is watched. The repair page
+    // stays up through the repair's last step, the session refresh.
+    final newer = ref.watch(databaseNewerProvider);
+    if (newer ||
+        ref.watch(databaseDamageProvider) != null ||
         ref.watch(databaseRepairControllerProvider) ==
             DatabaseRepairStatus.repairing) {
       return MaterialApp(
@@ -148,7 +150,9 @@ class _NavisAppState extends ConsumerState<NavisApp>
         supportedLocales: AppLocalizations.supportedLocales,
         theme: buildLightTheme(defaultColorSchemeSeedColor),
         darkTheme: buildDarkTheme(defaultColorSchemeSeedColor),
-        home: const DatabaseRepairScreen(),
+        home: newer
+            ? const DatabaseNewerScreen()
+            : const DatabaseRepairScreen(),
       );
     }
     final router = ref.watch(appRouterProvider);

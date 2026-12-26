@@ -6090,6 +6090,9 @@ class SyncDiagnosticsServer {
     } on DatabaseDamagedException {
       // The repair page is showing; there is nothing to sample.
       return;
+    } on DatabaseNewerException {
+      // The update page is showing.
+      return;
     } finally {
       eventLoopTimer.cancel();
       _canaryRunning = false;

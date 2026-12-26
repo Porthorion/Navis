@@ -4571,6 +4571,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadsRemoveAction => 'Remove Download';
 
   @override
+  String get databaseNewerMessage =>
+      'This library was used by a newer Navis. Update Navis to open it.';
+
+  @override
   String get databaseRepairTitle => 'Navis Needs to Repair Itself';
 
   @override

@@ -15,6 +15,7 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -3205,6 +3206,49 @@ void main() {
       expect(file.existsSync(), isTrue);
       expect(orphan.existsSync(), isFalse);
     }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('a library a newer Navis used keeps every download on disk', () async {
+      final sandbox = await Directory.systemTemp.createTemp('navis_support_');
+      addTearDown(() => sandbox.delete(recursive: true));
+      final unknown = File('${sandbox.path}/audio/permanent/Artist/Newer.mp3')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(<int>[4]);
+      final part = File('${unknown.path}.part')..writeAsBytesSync(<int>[5]);
+      final path = '${sandbox.path}/navis.sqlite';
+      await database.close();
+      final created = NavisDatabase.atPath(path);
+      await created.customSelect('SELECT 1').get();
+      await created.customStatement(
+        'PRAGMA user_version = ${NavisDatabase.currentSchemaVersion + 1}',
+      );
+      await created.close();
+      final newer = NavisDatabase.atPath(path);
+      addTearDown(newer.close);
+      final guarded = DownloadService(
+        appSettingsDao: newer.appSettingsDao,
+        cacheDao: newer.cacheDao,
+        downloadQueueDao: newer.downloadQueueDao,
+        libraryDao: newer.libraryDao,
+        readApiClient: () => null,
+        readWifiOnly: () => false,
+        readIsWifi: () => true,
+        readCustomDownloadFolderEnabled: () => false,
+        readCustomDownloadFolderPath: () => null,
+        lrclibClient: LrclibClient(),
+        readCoverArtCacheManager: _MockCacheManager.new,
+        artworkStore: _OfflineArtworkStore(),
+        readApplicationSupportDirectory: () async => sandbox,
+      );
+      addTearDown(guarded.stop);
+
+      await expectLater(
+        guarded.start(),
+        throwsA(isA<DatabaseNewerException>()),
+      );
+
+      expect(unknown.existsSync(), isTrue);
+      expect(part.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
 
     group('partial files', () {
       late Directory supportDir;

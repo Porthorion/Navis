@@ -7173,6 +7173,12 @@ abstract class AppLocalizations {
   /// **'Remove Download'**
   String get downloadsRemoveAction;
 
+  /// No description provided for @databaseNewerMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This library was used by a newer Navis. Update Navis to open it.'**
+  String get databaseNewerMessage;
+
   /// No description provided for @databaseRepairTitle.
   ///
   /// In en, this message translates to:

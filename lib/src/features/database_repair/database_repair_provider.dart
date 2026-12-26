@@ -28,6 +28,23 @@ class DatabaseDamageNotifier extends Notifier<DatabaseDamage?> {
   }
 }
 
+/// Whether the library comes from a newer Navis. `NavisApp` then shows only
+/// the page asking for an update.
+final databaseNewerProvider = NotifierProvider<DatabaseNewerNotifier, bool>(
+  DatabaseNewerNotifier.new,
+);
+
+class DatabaseNewerNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    final newer = ref.watch(navisDatabaseProvider).newerFile;
+    void mirror() => state = newer.value;
+    newer.addListener(mirror);
+    ref.onDispose(() => newer.removeListener(mirror));
+    return newer.value;
+  }
+}
+
 enum DatabaseRepairStatus { idle, repairing, failed }
 
 /// Runs the repair a person confirmed on the repair page.

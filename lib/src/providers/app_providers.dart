@@ -28,6 +28,7 @@ import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/daos/match_flow_dao.dart';
 import 'package:navis/src/database/daos/network_usage_dao.dart';
+import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -2063,7 +2064,10 @@ class AudioBootstrapController extends Notifier<AudioBootstrapState> {
           elapsedMs: stopwatch.elapsedMilliseconds,
           timedOut: timedOut || error is TimeoutException,
         );
-        if (error is! TimeoutException) _scheduleRetry();
+        // Neither a timeout nor a newer library is cured by trying again.
+        if (error is! TimeoutException && error is! DatabaseNewerException) {
+          _scheduleRetry();
+        }
       } finally {
         deadline.cancel();
         stopwatch.stop();

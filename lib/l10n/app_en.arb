@@ -2082,6 +2082,7 @@
   "downloadsDownloadedEmpty": "No Downloaded Tracks",
   "downloadsDownloadedEmptySubtitle": "Downloaded tracks will appear here.",
   "downloadsRemoveAction": "Remove Download",
+  "databaseNewerMessage": "This library was used by a newer Navis. Update Navis to open it.",
   "databaseRepairTitle": "Navis Needs to Repair Itself",
   "databaseRepairIntro": "Something went wrong with the information Navis keeps on this device, and it can't be fixed in place. Navis can rebuild it for you.",
   "databaseRepairListHeading": "Repairing Will:",
