@@ -49,12 +49,16 @@ void main(List<String> args) async {
           '-fvisibility=hidden',
           '-w',
         ],
+        // A symbol nothing provides must fail the build, not dlopen.
+        if (os == OS.android || os == OS.linux) '-Wl,--no-undefined',
         if (os == OS.android) ...[
           '-Wl,-z,max-page-size=16384',
           // Keep the static libc++ to ourselves.
           '-Wl,--exclude-libs,ALL',
         ],
       ],
+      // log10 and ldexpl; on Linux libstdc++ brings libm.
+      libraries: [if (os == OS.android) 'm'],
       // Nothing else in the app ships libc++_shared.
       cppLinkStdLib: os == OS.android ? 'c++_static' : null,
     ).run(input: input, output: output);
