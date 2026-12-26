@@ -8166,11 +8166,11 @@ collaborators does not read locale settings or open the database for localizatio
    then had a hiccup. That, and a later page refused, fail the run without
    removing anything. Whatever the artist pages leave out is held for
    confirmation, however little it is, and a song waiting since a library
-   reset goes on waiting (#1628).
+   reset goes on waiting when they do not list its album (#1628).
    If `getArtists` is unsupported, the collector falls back to the compatible
    `getIndexes` artist index before treating the catalog as unavailable.
    With both refused and no album listed, the run fails unless the local
-   library is empty too, with nothing waiting since a reset.
+   library is empty too, with no song waiting since a reset.
 5. Unhydrated artist, album, and playlist interactions upgrade matching work to
    interactive priority instead of starting parallel hydrators. Artist detail
    fetches `getArtist` on its first open in each server session (an in-memory

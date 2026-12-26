@@ -3330,6 +3330,29 @@ void main() {
       expect(await db.select(db.libraryRecoveryReviewTable).get(), isEmpty);
     });
 
+    test('no album list: a reset still notices a song that is gone', () async {
+      await session();
+      serve();
+      api.fastPathErrors[0] = notFound;
+      final liked = track(5).copyWith(starred: DateTime.utc(2026));
+      api.albumDetails['al5'] = all[5].copyWith(songs: [liked]);
+      api.starredContent = StarredContent(songs: [liked]);
+      api.playlists = const [];
+      expect((await repair()).errorMessage, isNull);
+      expect(await db.libraryDao.getStarredIds('song'), {'so5'});
+
+      await db.libraryDao.clearLibraryData();
+      api.starredContent = const StarredContent();
+      api.albumDetails['al5'] = all[5].copyWith(
+        songs: [const Song(id: 'other', title: 'Other', albumId: 'al5')],
+      );
+      expect((await repair()).errorMessage, isNull);
+      expect(
+        (await db.libraryDao.getSongById('so5'))?.catalogAvailability,
+        'confirmedMissing',
+      );
+    });
+
     test('after a library reset, everything refused loses nothing', () async {
       await syncedLibrary();
       await db.libraryDao.clearLibraryData();
@@ -3547,7 +3570,7 @@ void main() {
       expect(await db.libraryDao.getAllAlbums(), hasLength(20));
 
       final held = await db.select(db.librarySyncStateTable).getSingle();
-      final confirmed = await engine.executeSyncPlan(
+      Future<LibrarySyncState> confirm() => engine.executeSyncPlan(
         syncPlanForTest(
           LibrarySyncPlanKind.fullRepair,
           confirms: HeldDeletionConfirmation(
@@ -3558,6 +3581,13 @@ void main() {
           ),
         ),
       );
+      // A scan that lands meanwhile keeps the hold, however small it is.
+      api.scanStatusQueue.add(const ScanStatus(scanning: true, count: 1));
+      expect((await confirm()).candidateStatus, 'awaitingDeletionConfirmation');
+      expect(await db.libraryDao.getAllAlbums(), hasLength(20));
+      api.scanStatusQueue.clear();
+
+      final confirmed = await confirm();
       expect(confirmed.status, LibrarySyncStatus.succeeded);
       expect(await db.libraryDao.getAllAlbums(), hasLength(19));
     });

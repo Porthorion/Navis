@@ -3625,6 +3625,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final holdStillNeeded =
         held &&
         _deletionNeedsConfirmation(
+          alwaysAsk: fromArtistPages,
           staleArtistCount: staleArtistIds.length,
           staleAlbumCount: staleAlbumIds.length,
           staleSongCount: staleSongIds.length,
@@ -3638,7 +3639,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       scanTokenAtCollection: scanTokenAtCollection,
       startedHeld: holdStillNeeded,
       droppedHold: held && !holdStillNeeded,
-      keepPendingRebuild: fromArtistPages,
+      artistPageAlbumIds: fromArtistPages ? nextAlbumIds : null,
       // With the current scan unknown, a resumed candidate still reconciles
       // only the scan its pages were collected under.
       reconcileToken:
@@ -4111,7 +4112,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required _ScanObservation scanTokenAtCollection,
     required bool startedHeld,
     required bool droppedHold,
-    required bool keepPendingRebuild,
+    required Set<String>? artistPageAlbumIds,
     required DateTime? collectionStartedAt,
     required String? reconcileToken,
     required bool explicitRepair,
@@ -4634,11 +4635,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       )) {
         final unlisted = [
           for (final song in staleSongs)
-            // Artist pages do not show that a song waiting since a library
-            // reset is gone: it goes on waiting (#1628).
+            // A song waiting since a library reset goes on waiting when no
+            // artist page lists its album: that does not show it is gone
+            // (#1628).
             if (!metrics.listedSongIds.contains(song.id) &&
-                !(keepPendingRebuild &&
-                    song.catalogAvailability ==
+                (artistPageAlbumIds == null ||
+                    artistPageAlbumIds.contains(song.albumId) ||
+                    song.catalogAvailability !=
                         CatalogAvailability.pendingRebuild.name))
               song,
         ];
@@ -4881,14 +4884,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// A removal of over 10% of the artists or albums, or over 500 songs, waits
-  /// for the user's confirmation.
+  /// for the user's confirmation; with [alwaysAsk], any removal does.
   bool _deletionNeedsConfirmation({
+    required bool alwaysAsk,
     required int staleArtistCount,
     required int staleAlbumCount,
     required int staleSongCount,
     required int artistCount,
     required int albumCount,
   }) =>
+      (alwaysAsk && staleArtistCount + staleAlbumCount + staleSongCount > 0) ||
       staleArtistCount * 10 > artistCount ||
       staleAlbumCount * 10 > albumCount ||
       staleSongCount > 500;
@@ -4935,15 +4940,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         staleSongCount == 0) {
       return true;
     }
-    final requiresConfirmation =
-        alwaysAsk ||
-        _deletionNeedsConfirmation(
-          staleArtistCount: staleArtistIds.length,
-          staleAlbumCount: staleAlbumIds.length,
-          staleSongCount: staleSongCount,
-          artistCount: artistCount,
-          albumCount: albumCount,
-        );
+    final requiresConfirmation = _deletionNeedsConfirmation(
+      alwaysAsk: alwaysAsk,
+      staleArtistCount: staleArtistIds.length,
+      staleAlbumCount: staleAlbumIds.length,
+      staleSongCount: staleSongCount,
+      artistCount: artistCount,
+      albumCount: albumCount,
+    );
     if (!requiresConfirmation || serverId == null || persistentState == null) {
       return true;
     }

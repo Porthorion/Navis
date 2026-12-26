@@ -265,7 +265,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A server that stops answering halfway through a library sync no longer makes Navis remove albums.',
+        'A server that answers "not found" for a moment during a library sync no longer makes Navis remove albums.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
