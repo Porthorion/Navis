@@ -5,6 +5,8 @@
 <name>.<ext>        a tagged quarter-second tone
 retag.<ext>         the same audio with other, longer tags (and moved atoms in M4A)
 other.<ext>         a different tone of the same length with the same tags
+flac.mka, flac.mp4  FLAC in other containers, as ffmpeg tags it
+title.webm          ffmpeg's title goes to the segment, not to a TITLE tag
 """
 import base64
 import pathlib
@@ -168,6 +170,11 @@ if __name__ == '__main__':
             # Opus: a comment over 64 KiB adds a header page, so every audio page is renumbered.
             extra = 'x' * (70000 if ext == 'opus' else 1500)
             tag(OUT / f'retag.{ext}', 'Another title', cover, extra)
+        for name, codec in (('flac.mka', ('8000', '-c:a', 'flac')),
+                            ('flac.mp4', ('8000', '-c:a', 'flac', '-movflags', '+faststart')),
+                            ('title.webm', ('48000', '-c:a', 'libopus', '-b:a', '12k'))):
+            tone(OUT / name, 440, *codec,
+                 '-metadata', 'title=Sine title', '-metadata', 'artist=Sine artist')
         tone(OUT / 'full.aac', 440, '8000', '-c:a', 'aac', '-b:a', '12k', '-f', 'adts')
         # ID3v1 only: 'TAG', title, artist, 65 more bytes of nothing.
         tone(OUT / 'v1.mp3', 440, '8000', '-c:a', 'libmp3lame', '-b:a', '8k',

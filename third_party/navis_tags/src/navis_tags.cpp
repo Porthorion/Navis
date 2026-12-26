@@ -96,9 +96,21 @@ class Stream : public TagLib::IOStream {
       : file_(file), name_(std::move(name)), length_(length) {}
 
   // The extension of this name is TagLib's first guess at the format; while
-  // byContent is set there is none, and the content decides.
+  // byContent is set it is the hint (usually none), and the content decides.
   TagLib::FileName name() const override {
-    return byContent ? none_.c_str() : name_.c_str();
+    return byContent ? hint.c_str() : name_.c_str();
+  }
+
+  // TagLib takes anything with `fLaC` in its first 1,024 bytes for FLAC, so
+  // the containers that may hold one are told apart by their own magic.
+  bool hintContainer() {
+    const auto head = readBlock(8);
+    seek(0, Beginning);
+    const char *as = head.startsWith("\x1a\x45\xdf\xa3") ? "x.mka"
+                     : head.containsAt("ftyp", 4)          ? "x.m4a"
+                                                           : "";
+    hint.assign(as, as + std::strlen(as));
+    return !hint.empty();
   }
 
   TagLib::ByteVector readBlock(size_t size) override {
@@ -158,6 +170,7 @@ class Stream : public TagLib::IOStream {
   bool oversized = false;
   bool failed = false;
   bool byContent = true;
+  Name hint;
 
  private:
   bool spend(uint64_t bytes) {
@@ -199,7 +212,6 @@ class Stream : public TagLib::IOStream {
 
   const Handle file_;
   const Name name_;
-  const Name none_;
   const int64_t length_;
   int64_t position_ = 0;
   TagLib::ByteVector ahead_;
@@ -319,6 +331,9 @@ TagLib::PropertyMap properties(const TagLib::File *file) {
           all.insert(key, values);
     }
   }
+  // ffmpeg's Matroska and WebM title is the segment's, not a TITLE tag.
+  if (!all.contains("TITLE") && file->tag() && !file->tag()->title().isEmpty())
+    all.insert("TITLE", file->tag()->title());
   return all;
 }
 
@@ -368,9 +383,14 @@ const char *parse(std::string &out, Stream &stream, int64_t max_cover,
   // By content first: files with another format's extension are common. What
   // the content does not give away (MP3 with junk before the first frame) is
   // taken by name.
+  const bool hinted = stream.hintContainer();
   TagLib::FileRef ref(&stream);
-  if (!stream.oversized && (ref.isNull() || !ref.audioProperties() ||
-                            ref.audioProperties()->sampleRate() <= 0)) {
+  // A container is what its magic says, whatever its audio properties: by
+  // content alone it could turn into the FLAC inside.
+  if (!stream.oversized &&
+      (ref.isNull() || (!hinted && (!ref.audioProperties() ||
+                                    ref.audioProperties()->sampleRate() <= 0)))) {
+    stream.hint.clear();
     stream.byContent = false;
     ref = TagLib::FileRef();  // free the first parse
     stream.seek(0, Stream::Beginning);

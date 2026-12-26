@@ -503,6 +503,24 @@ void main() {
     });
   });
 
+  group('containers', () {
+    // Small files as ffmpeg writes them. Its title is the segment's, and the
+    // first 1,024 bytes of both FLAC ones hold the FLAC magic.
+    for (final name in ['flac.mka', 'flac.mp4', 'title.webm']) {
+      test(name, () {
+        for (final path in [
+          '$fixtures/$name',
+          write('no-extension', fixture(name)),
+          write('wrong.mp3', fixture(name)),
+        ]) {
+          final tags = ok(readTags(path));
+          expect(tags.title, 'Sine title', reason: path);
+          expect(tags.artists, ['Sine artist'], reason: path);
+        }
+      });
+    }
+  });
+
   group('tag blocks', () {
     test('ReplayGain in APEv2 is added to an ID3v2 MP3', () {
       final audio = fixture('v1.mp3');
