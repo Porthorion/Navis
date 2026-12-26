@@ -40,6 +40,9 @@ void main(List<String> args) async {
         'NDEBUG': '1',
         // 32-bit Android: makes TagLib's off_t offsets 64-bit (API 24 up).
         if (os == OS.android) '_FILE_OFFSET_BITS': '64',
+        // Lets the tests lower the limits and read the counters. Only this
+        // package's own pubspec asks, so no app ships them.
+        if (input.userDefines['test_hooks'] == true) 'NAVIS_TEST_HOOKS': '1',
       },
       flags: [
         if (os == OS.windows) ...[
@@ -49,7 +52,8 @@ void main(List<String> args) async {
           '-fvisibility=hidden',
           '-w',
           // operator new in src/guard.cpp counts and refuses: the compiler
-          // must not assume it does neither.
+          // must not assume it does neither. Only clang has this flag (GCC
+          // refuses it), so the build needs clang.
           '-fno-assume-sane-operator-new',
         ],
         // A symbol nothing provides must fail the build, not dlopen.
@@ -58,7 +62,9 @@ void main(List<String> args) async {
         // the static C++ library calls it instead of another one's.
         if (os == OS.android || os == OS.linux) ...[
           '-static-libgcc',
-          '-Wl,--version-script=${input.packageRoot.resolve('src/navis_tags.map').toFilePath()}',
+          // Not -Wl, which splits a path at its commas.
+          '-Xlinker',
+          '--version-script=${input.packageRoot.resolve('src/navis_tags.map').toFilePath()}',
         ],
         if (os == OS.android) '-Wl,-z,max-page-size=16384',
         if (os == OS.macOS || os == OS.iOS)
@@ -79,9 +85,11 @@ void main(List<String> args) async {
         _ => null,
       },
     ).run(input: input, output: output);
+    // The folders too, so that a new source file rebuilds.
     output.dependencies.addAll([
-      for (final file in files)
-        if (file is File) file.uri,
+      input.packageRoot.resolve('src/'),
+      taglib.uri,
+      for (final entry in files) entry.uri,
     ]);
   });
 }

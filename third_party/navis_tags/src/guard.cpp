@@ -261,6 +261,7 @@ int navis_tags_test_guard(void) {
   return bad;
 }
 
+#ifdef NAVIS_TEST_HOOKS
 void navis_tags_test_limits(int64_t heap, int64_t cpu_ms, int64_t fail,
                             int once) {
   max_heap = heap < 0 ? NAVIS_MAX_HEAP : heap;
@@ -275,5 +276,6 @@ void navis_tags_test_last(int64_t *allocations, int64_t *used,
   *used = state.used;
   *lowest = state.lowest;
 }
+#endif
 
 }  // extern "C"

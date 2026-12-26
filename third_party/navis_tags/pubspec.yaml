@@ -14,3 +14,9 @@ dependencies:
 
 dev_dependencies:
   test: ^1.30.0
+
+# Counts only when this package is the root one: its own tests.
+hooks:
+  user_defines:
+    navis_tags:
+      test_hooks: true
