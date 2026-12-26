@@ -4665,9 +4665,19 @@ works like the weekly playlists. `homeTrendingProvider`
   401 or 429, and also a 501 to the POST) without a Subsonic answer to such a long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
   goes in steps (`_rewriteInSteps`), one song per request: add everything from the
   first difference on at the end, read back, then remove the old rows by index,
-  last first. A failed request may have landed, so the list is read before it is
-  sent again (three tries, no sooner than a Retry-After asks). Every request reads
-  the live client, since a network or address switch replaces it, and an edit stops
+  last first. A proxy that answers a 5xx or nothing may leave the server to apply
+  the write later. A failed add is therefore read back before it is sent again
+  (three tries, no sooner than a Retry-After asks), and the final list is read and
+  compared: rows of a song sent twice are taken out in one more pass, and rows
+  this edit cannot have added end it with `PlaylistChangedException`. An index
+  removal applied twice would take the next song, so it is sent again only after
+  a Subsonic error answer, a bare 404 or 405, or 429; otherwise the list is only
+  read again, up to three times, and the edit fails if the row stays. An upload
+  deletes the device copy only when the list read back holds nothing extra.
+  A removal the server still holds when the next edit starts is not covered: if
+  it lands during that edit, the rows below it shift.
+  Every request reads the live client, since a network or address switch
+  replaces it, and an edit stops
   when the account changed (`connectionIdentity`). The list never gets shorter than it was: a failure
   while adding takes the added rows out again, one while removing leaves songs
   twice, and both are reported. Steps need exact indexes, so they write nothing

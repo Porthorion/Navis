@@ -17,7 +17,18 @@ import 'package:navis/src/providers/app_providers.dart';
 import '../../../../helpers/test_database.dart';
 
 /// What the server does with one write, chosen by [_Server.onWrite].
-enum _Fault { none, refuse, notFound, tooMany, dropAnswer, page }
+enum _Fault {
+  none,
+  refuse,
+  notFound,
+  tooMany,
+  dropAnswer,
+  page,
+
+  /// A 504, or a hang-up, for a write the server applies later.
+  late504,
+  lateDropped,
+}
 
 typedef _Write = ({String endpoint, Map<String, List<String>> params});
 
@@ -54,6 +65,32 @@ class _Server {
   bool reusesNames = false;
   _Fault Function(_Write write) onWrite = (_) => _Fault.none;
   var _nextId = 0;
+
+  /// A late write lands after this many further requests; null holds it until
+  /// [landAll].
+  int? lateAfter = 1;
+  final _late = <({int? left, _Write write})>[];
+  void Function() beforeRead = () {};
+
+  void landAll() {
+    for (final (left: _, :write) in _late) {
+      _apply(write.endpoint, write.params);
+    }
+    _late.clear();
+  }
+
+  void _landDue() {
+    for (var i = 0; i < _late.length; i++) {
+      final (:left, :write) = _late[i];
+      if (left == null) continue;
+      if (left == 0) {
+        _apply(write.endpoint, write.params);
+        _late.removeAt(i--);
+      } else {
+        _late[i] = (left: left - 1, write: write);
+      }
+    }
+  }
 
   /// The fewest listed songs any write left [watched] with.
   String? watched;
@@ -96,6 +133,8 @@ class _Server {
       }
     }
     final endpoint = request.uri.pathSegments.last.split('.').first;
+    _landDue();
+    if (endpoint == 'getPlaylist') beforeRead();
     var fault = _Fault.none;
     if (!endpoint.startsWith('get')) {
       final write = (endpoint: endpoint, params: params);
@@ -109,6 +148,14 @@ class _Server {
         return await status(HttpStatus.tooManyRequests);
       }
       if (fault == _Fault.notFound) return await status(HttpStatus.notFound);
+      if (fault == _Fault.late504 || fault == _Fault.lateDropped) {
+        _late.add((left: lateAfter, write: write));
+        if (fault == _Fault.late504) {
+          return await status(HttpStatus.gatewayTimeout);
+        }
+        final socket = await response.detachSocket(writeHeaders: false);
+        return socket.destroy();
+      }
       // A proxy's own page with a 200: nothing reached the server.
       if (fault == _Fault.page) return await status(HttpStatus.ok);
     } else if (down) {
@@ -182,7 +229,8 @@ class _Server {
         return namesCreated ? {'playlist': _json(id)} : {};
       case 'updatePlaylist':
         final id = q['playlistId']!.single;
-        final row = playlists[id]!;
+        final row = playlists[id];
+        if (row == null) break;
         if (q['songIdToAdd'] case [final song] when gone.contains(song)) {
           return {
             'status': 'failed',
@@ -191,7 +239,9 @@ class _Server {
         }
         final songs = [...row.songs];
         if (q['songIndexToRemove'] case [final index]) {
-          songs.removeAt(int.parse(index));
+          if (int.parse(index) < songs.length) {
+            songs.removeAt(int.parse(index));
+          }
         }
         if (q['songIdToAdd'] case [final song] when !unknown.contains(song)) {
           songs.add(song);
@@ -872,5 +922,204 @@ void main() {
       );
       expect(server.playlists['p']!.songs.toSet(), containsAll(_songs.skip(1)));
     });
+
+    /// Runs [edit] and returns what it threw, if anything.
+    Future<Object?> attempt(Future<Object?> edit) =>
+        edit.then<Object?>((_) => null, onError: (Object error) => error);
+
+    Future<bool> deviceCopyKept(String local) async =>
+        await db.playlistDao.watchPlaylistById(local).first != null;
+
+    /// Makes the [at]th write commit late.
+    void lateWrite(int at, _Fault fault) =>
+        server.onWrite = (_) =>
+            server.writes.length == at ? fault : _Fault.none;
+
+    for (final fault in [_Fault.late504, _Fault.lateDropped]) {
+      test(
+        'a late add (${fault.name}) during a move leaves no duplicate',
+        () async {
+          seed();
+          server.lateAfter = 2;
+          lateWrite(3, fault);
+          await actions.reorder(_mix, _songs, 299, 290);
+          server.landAll();
+          expect(server.playlists['p']!.songs, moved(299, 290));
+        },
+      );
+
+      test(
+        'a late add (${fault.name}) during an upload leaves no duplicate',
+        () async {
+          server.lateAfter = 2;
+          lateWrite(50, fault);
+          final local = await actions.create('Dev', _songs, onServer: false);
+          final result = await actions.uploadToServer(local);
+          expect((result.kept, result.total), (300, 300));
+          server.landAll();
+          expect(server.playlists.values.single.songs, _songs);
+          expect(await deviceCopyKept(local), isFalse);
+        },
+      );
+    }
+
+    test(
+      'a late add that lands before the upload is read back keeps the device '
+      'copy, and the next save heals it',
+      () async {
+        server.lateAfter = null;
+        lateWrite(50, _Fault.late504);
+        var full = 0;
+        server.beforeRead = () {
+          final songs = server.playlists.values.singleOrNull?.songs;
+          // The rewrite's last read sees the exact list, the upload's does not.
+          if ((songs?.length ?? 0) >= 300 && full++ == 1) server.landAll();
+        };
+        final local = await actions.create('Dev', _songs, onServer: false);
+        expect(
+          await attempt(actions.uploadToServer(local)),
+          isA<PlaylistPartlySavedException>().having(
+            (e) => e.kept,
+            'kept',
+            300,
+          ),
+        );
+        expect(server.playlists.values.single.songs, hasLength(301));
+        expect(await deviceCopyKept(local), isTrue);
+        server
+          ..beforeRead = () {}
+          ..onWrite = (_) => _Fault.none;
+        await actions.uploadToServer(local);
+        expect(server.playlists.values.single.songs, _songs);
+        expect(await deviceCopyKept(local), isFalse);
+      },
+    );
+
+    test('a late add whose duplicate cannot be taken out is a partial save '
+        'that keeps the device copy', () async {
+      server.lateAfter = 2;
+      server.onWrite = (write) => server.writes.length == 50
+          ? _Fault.late504
+          : write.params.containsKey('songIndexToRemove')
+          ? _Fault.refuse
+          : _Fault.none;
+      final local = await actions.create('Dev', _songs, onServer: false);
+      expect(
+        await attempt(actions.uploadToServer(local)),
+        isA<PlaylistPartlySavedException>().having((e) => e.kept, 'kept', 300),
+      );
+      expect(await deviceCopyKept(local), isTrue);
+    });
+
+    test('a late add that hides an unsent repeat is put in order', () async {
+      final want = [..._songs, _songs[0], _songs[1], _songs[0]];
+      var tries = 0;
+      server.lateAfter = 2;
+      // The first 20 songs go with the create, so these adds are the repeats:
+      // late, sent again, and the last one never arrives.
+      server.onWrite = (write) =>
+          write.params['songIdToAdd']?.single == _songs[0]
+          ? switch (++tries) {
+              1 => _Fault.late504,
+              3 => _Fault.page,
+              _ => _Fault.none,
+            }
+          : _Fault.none;
+      final local = await actions.create('Dev', want, onServer: false);
+      await actions.uploadToServer(local);
+      expect(server.playlists.values.single.songs, want);
+    });
+
+    // A move of 299 to 290 removes in writes 11 to 20.
+    for (final (name, at) in [('first', 11), ('middle', 15), ('last', 20)]) {
+      for (final fault in [_Fault.late504, _Fault.lateDropped]) {
+        test('a $name removal (${fault.name}) that lands while it is read back '
+            'is not sent again', () async {
+          seed();
+          server.lateAfter = 2;
+          lateWrite(at, fault);
+          await actions.reorder(_mix, _songs, 299, 290);
+          server.landAll();
+          expect(server.playlists['p']!.songs, moved(299, 290));
+          expect(server.writes, hasLength(20));
+        });
+
+        test('a $name removal (${fault.name}) that lands after the move has '
+            'failed costs no song', () async {
+          seed();
+          server.lateAfter = null;
+          lateWrite(at, fault);
+          expect(
+            await attempt(actions.reorder(_mix, _songs, 299, 290)),
+            isNotNull,
+          );
+          expect(server.writes, hasLength(at));
+          expectNothingLost('p');
+          server.landAll();
+          expectNothingLost('p');
+        });
+      }
+    }
+
+    for (final fault in [_Fault.notFound, _Fault.tooMany]) {
+      test('a removal answered ${fault.name} is sent again', () async {
+        seed();
+        lateWrite(15, fault);
+        await actions.reorder(_mix, _songs, 299, 290);
+        expect(server.playlists['p']!.songs, moved(299, 290));
+        expect(server.writes, hasLength(21));
+      });
+    }
+
+    test("another client's song survives, and the move says so", () async {
+      seed();
+      server.onWrite = (_) {
+        if (server.writes.length == 5) {
+          server.playlists['p']!.songs.add('theirs');
+        }
+        return _Fault.none;
+      };
+      expect(
+        await attempt(actions.reorder(_mix, _songs, 299, 290)),
+        isA<PlaylistChangedException>(),
+      );
+      expect(server.playlists['p']!.songs, containsAll([..._songs, 'theirs']));
+    });
+
+    test(
+      "another client's song during an upload is named, not counted",
+      () async {
+        server.onWrite = (_) {
+          if (server.writes.length == 50) {
+            server.playlists.values.single.songs.add('theirs');
+          }
+          return _Fault.none;
+        };
+        final local = await actions.create('Dev', _songs, onServer: false);
+        expect(
+          await attempt(actions.uploadToServer(local)),
+          isA<PlaylistChangedException>(),
+        );
+        expect(server.playlists.values.single.songs, contains('theirs'));
+        expect(await deviceCopyKept(local), isTrue);
+      },
+    );
+
+    test(
+      "another client's song keeps a new playlist from being deleted",
+      () async {
+        server.onWrite = (_) {
+          if (server.writes.length == 50) {
+            server.playlists.values.single.songs.add('theirs');
+          }
+          return _Fault.none;
+        };
+        expect(
+          await attempt(actions.create('Queue', _songs, onServer: true)),
+          isA<PlaylistChangedException>(),
+        );
+        expect(server.playlists.values.single.songs, contains('theirs'));
+      },
+    );
   });
 }
