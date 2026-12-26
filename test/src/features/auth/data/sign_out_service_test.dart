@@ -498,9 +498,11 @@ void main() {
         repository,
         '${tmpDir.path}/unused.mp3',
       );
+      // On a table a cascade from the server row would not reach, so only
+      // RESTRICT keeps that row.
       await database.customStatement(
-        'CREATE TRIGGER keep_songs BEFORE DELETE ON songs '
-        "BEGIN SELECT RAISE(ABORT, 'keep_songs'); END",
+        'CREATE TRIGGER keep_searches BEFORE DELETE ON recent_searches '
+        "BEGIN SELECT RAISE(ABORT, 'keep_searches'); END",
       );
 
       // Replace, step one. The failure is logged and the sign-out goes on.
@@ -515,7 +517,7 @@ void main() {
         throwsA(isA<RetainedServerMismatchException>()),
       );
 
-      await database.customStatement('DROP TRIGGER keep_songs');
+      await database.customStatement('DROP TRIGGER keep_searches');
       await service.signOut(wipeLocalData: true);
       await repository.save(_otherAccount);
 
