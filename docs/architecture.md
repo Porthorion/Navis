@@ -9602,8 +9602,23 @@ and error documents (`notAudio`) fail immediately without backoff; HTTP 5xx,
 network/timeout errors and truncation use the existing bounded backoff. The
 existing `networkTypeProvider` listener pumps the same service when connectivity
 returns. Offline queues have zero workers, and failures observed after a
-connection loss return to queued without increasing attempts. HTTP 401/403 and
-filesystem permission loss hold the queue for an explicit repair action.
+connection loss return to queued without increasing attempts. Filesystem
+permission loss holds the queue for an explicit repair action.
+
+**Server refusals.** HTTP 401/403 belongs to the song: the row fails at once as
+`serverError` (detail `HTTP 403`) with no automatic retry. Three refusals with no
+finished transfer between them hold the queue (`serverRefused`), because a proxy
+may block an address that keeps asking. From the first refusal on, one download
+runs at a time. The hold cancels nothing: transfers already running finish or
+fail their own song. No folder check lifts it, only **Try Again**, Resume, Retry,
+a new folder, the next return to the app (not a mere window focus on desktop:
+each look fails one more song) or a drained queue. Try Again, Resume, Retry and a
+new folder start the count over, so up to three songs are asked before it holds
+again, and a new hold is announced. A return keeps the count: one more refusal
+holds again, unannounced. With nothing queued and nothing running (failed rows do
+not count), the count and the hold are cleared. A real folder or space problem
+replaces the hold. The count
+lives in the service instance, which sign-out rebuilds.
 
 **Capacity and storage holds.** Each worker checks destination free bytes
 against the song size for originals or duration × bitrate / 8 for transcodes,
@@ -9684,7 +9699,8 @@ A no-space hold clears when no queued items remain, even while offline or
 paused; unset, missing and inaccessible folder problems persist with an empty
 queue. The service exposes hold changes through `downloadFolderProblemProvider`,
 and Downloads shows the existing filled-card notice pattern with **Try Again**,
-**Choose folder** and **Use app storage** actions across tabs. **Try Again** is
+**Choose folder** and **Use app storage** actions across tabs (a server refusal
+offers only **Try Again**). **Try Again** is
 the explicit repair (`refreshDownloadFolder`); Retry on a failed download runs
 it too; with no folder set there is nothing to try and the button is absent.
 The other two reuse the same picker,

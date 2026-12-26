@@ -359,6 +359,7 @@ String downloadFolderProblemMessage(
   DownloadFolderProblem.missing => l10n.downloadsFolderHoldMissing,
   DownloadFolderProblem.inaccessible => l10n.downloadsFolderHoldInaccessible,
   DownloadFolderProblem.noSpace => l10n.downloadsFolderHoldNoSpace,
+  DownloadFolderProblem.serverRefused => l10n.downloadsHoldServerRefused,
 };
 
 /// Try Again and Retry: the user's repair of a held download folder. Without a
@@ -389,6 +390,8 @@ class _DownloadFolderHoldBannerState
     final problem = widget.problem;
     final l10n = AppLocalizations.of(context)!;
     final busy = ref.watch(customDownloadFolderControllerProvider).busy;
+    // Another folder does not help against a server that refuses.
+    final serverRefused = problem == DownloadFolderProblem.serverRefused;
     // With large text on a phone the banner scrolls instead of pushing the
     // tabs off the screen.
     return ConstrainedBox(
@@ -410,7 +413,11 @@ class _DownloadFolderHoldBannerState
               child: Column(
                 children: [
                   ListTile(
-                    leading: const Icon(Icons.folder_off_outlined),
+                    leading: Icon(
+                      serverRefused
+                          ? Icons.cloud_off_outlined
+                          : Icons.folder_off_outlined,
+                    ),
                     title: Text(downloadFolderProblemMessage(l10n, problem)),
                   ),
                   Padding(
@@ -426,22 +433,24 @@ class _DownloadFolderHoldBannerState
                                 : () => _repairHeldFolder(ref),
                             child: Text(l10n.downloadsFolderHoldTryAgain),
                           ),
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => _pickCustomDownloadFolder(context, ref),
-                          child: Text(l10n.downloadsFolderHoldChoose),
-                        ),
-                        TextButton(
-                          onPressed: busy
-                              ? null
-                              : () => _toggleCustomDownloadFolder(
-                                  context,
-                                  ref,
-                                  false,
-                                ),
-                          child: Text(l10n.downloadsFolderHoldUseAppStorage),
-                        ),
+                        if (!serverRefused)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _pickCustomDownloadFolder(context, ref),
+                            child: Text(l10n.downloadsFolderHoldChoose),
+                          ),
+                        if (!serverRefused)
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _toggleCustomDownloadFolder(
+                                    context,
+                                    ref,
+                                    false,
+                                  ),
+                            child: Text(l10n.downloadsFolderHoldUseAppStorage),
+                          ),
                       ],
                     ),
                   ),
