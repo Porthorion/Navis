@@ -374,6 +374,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Adding a second server address no longer leaves Navis offline when the first address redirects, for example from http to https.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Pulling down on Playlists refreshes them even when you only have a few.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
