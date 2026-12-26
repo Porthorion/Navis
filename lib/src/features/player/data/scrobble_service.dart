@@ -233,8 +233,8 @@ class DriftScrobbleService implements ScrobbleService {
   static const int refusalLimit = 48;
   static const Duration refusalMinAge = Duration(days: 7);
 
-  /// Due rows of the providers that can take them now, one batch for each: a
-  /// long queue of one must not hold back the other.
+  /// Due rows of the providers that can take them now, one batch for each and
+  /// for each server: a long queue of one must not hold back the other.
   Future<List<ScrobbleQueueTableData>> dueEntries({
     bool submissionsOnly = false,
   }) async {
@@ -246,15 +246,21 @@ class DriftScrobbleService implements ScrobbleService {
       if (!_readScrobbleEnabled()) ScrobbleProvider.subsonic,
       if (!listenBrainz) ScrobbleProvider.listenBrainz,
     };
+    final taken = <SubsonicApiClient, int>{};
     return [
       if (!held.contains(ScrobbleProvider.subsonic))
-        // All due rows, so plays that wait for their server fill no batch.
+        // ponytail: reads every due play (20,000 rows blocked a desktop debug
+        // build for 150 ms); a limit per server in the query once several can
+        // be connected.
         ...(await _dao.getDueEntries(
           _now(),
           limit: -1,
           provider: ScrobbleProvider.subsonic.id,
           submissionsOnly: submissionsOnly,
-        )).where((row) => _sourceFor(row.songId) != null).take(50),
+        )).where((row) {
+          final api = _sourceFor(row.songId)?.api;
+          return api != null && (taken[api] = (taken[api] ?? 0) + 1) <= 50;
+        }),
       for (final provider in ScrobbleProvider.values)
         if (provider != ScrobbleProvider.subsonic && !held.contains(provider))
           ...await _dao.getDueEntries(

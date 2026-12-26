@@ -1316,6 +1316,33 @@ void main() {
       expect((await rows()).map((row) => row.songId), ['1', '2']);
     });
 
+    test(
+      'a long queue of a dead server does not hold back the other',
+      () async {
+        for (var i = 0; i < 60; i++) {
+          await play('$i', age: 5);
+        }
+        await play('12~$key');
+        a.nextError = const SubsonicConnectionException('timeout');
+
+        await serviceFor(both).flushDue();
+
+        expect(a.calls, hasLength(1));
+        expect(b.calls.map((call) => call.songId), ['12']);
+      },
+    );
+
+    test('a pass takes 50 plays of one server', () async {
+      for (var i = 0; i < 60; i++) {
+        await play('$i');
+      }
+
+      await serviceFor(both).flushDue();
+
+      expect(a.calls, hasLength(50));
+      expect(await rows(), hasLength(10));
+    });
+
     test('each server is pinged once, and a dead one stops alone', () async {
       await play('1', age: 6);
       await play('2', age: 5);

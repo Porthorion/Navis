@@ -238,7 +238,7 @@ Future<void> runBackgroundPostSyncWork({
       for (final row in await scrobbles.dueEntries(submissionsOnly: true))
         row.id,
     };
-    // flushDue handles at most 50 rows per provider per pass. Rows a rate limit skips stay
+    // flushDue handles at most 50 rows per provider and server in a pass. Rows a rate limit skips stay
     // due, so a pass that changes nothing ends the loop.
     while (!shouldStop()) {
       final before = await due();

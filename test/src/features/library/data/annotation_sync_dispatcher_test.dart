@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
@@ -578,6 +579,46 @@ void main() {
       });
     }
 
+    test('behind a blocked head only a due, deliverable row goes', () async {
+      await like('x~$key');
+      await like('ext-deezer-1');
+      await like('later');
+      await like('s');
+      await (db.update(
+        db.starSyncQueueTable,
+      )..where((row) => row.itemId.equals('later'))).write(
+        StarSyncQueueTableCompanion(
+          notBefore: Value(now.add(const Duration(minutes: 1))),
+        ),
+      );
+
+      await writer(
+        sourceFor: (id) => sourceOf(id, api: a.client, knownIdKeys: {key}),
+      ).flush();
+
+      expect(a.sent, ['star s']);
+      expect((await pending()).map((row) => row.itemId), [
+        'x~$key',
+        'ext-deezer-1',
+        'later',
+      ]);
+    });
+
+    test('an album and an artist unlike send the raw id', () async {
+      for (final type in ['album', 'artist']) {
+        await db.starSyncDao.queueStarAction(
+          itemId: '$type~$key',
+          itemType: type,
+          action: 'unstar',
+        );
+      }
+
+      await writer(sourceFor: resolve).flush();
+
+      expect(b.sent, ['unstar album', 'unstar artist']);
+      expect(a.sent, isEmpty);
+    });
+
     test('an album rating asks and sends the raw id', () async {
       await rate('12~$key', itemType: 'album');
       b.directory = [
@@ -613,6 +654,25 @@ void main() {
       expect(a.sent, isEmpty);
       expect(b.sent, ['star s']);
       expect(left, isEmpty);
+    });
+
+    test('a like deleted during the lease is not sent', () async {
+      await like('12');
+      var calls = 0;
+
+      await writer(
+        sourceFor: (id) {
+          calls++;
+          return sourceOf(id, api: a.client);
+        },
+        clock: () {
+          if (calls == 2) unawaited(db.starSyncDao.clearAll());
+          return now;
+        },
+      ).flush();
+
+      expect(calls, 2);
+      expect(a.sent, isEmpty);
     });
 
     test('a wipe and another account during the lease send nothing', () async {
@@ -652,7 +712,10 @@ class _Server {
         InterceptorsWrapper(
           onRequest: (options, handler) {
             final endpoint = options.path.split('/').last.split('.').first;
-            sent.add('$endpoint ${options.queryParameters['id']}');
+            final query = options.queryParameters;
+            sent.add(
+              '$endpoint ${query['id'] ?? query['albumId'] ?? query['artistId']}',
+            );
             if (failure == 'timeout') {
               handler.reject(
                 DioException(
