@@ -180,7 +180,8 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
     return null;
   }
 
-  Future<void> updateRetainedServer(
+  /// Returns how many rows it changed: 0 when the profile is gone.
+  Future<int> updateRetainedServer(
     int id,
     ServerConfigTableCompanion companion,
   ) {

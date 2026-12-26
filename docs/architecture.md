@@ -927,6 +927,11 @@ the empty overwrite still covers it when it succeeded; when both failed the old
 value can return, a known gap that mainly affects ad-hoc rebuilt dev binaries.
 Profile identity excludes URL credentials.
 
+A sign-out step that runs past its time limit is abandoned and starts no further
+write: database steps ask, as the first statement of their one transaction and so
+under the writer lock, and throw. A wipe that had already committed still deletes
+its files, except those a `cached_tracks` row names again.
+
 Credential read failures are transient and must never sign the user out or
 delete secure data. Auth and external scrobble storage disable Android's
 `resetOnError` while retaining the default namespace and ciphers. The auth

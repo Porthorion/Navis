@@ -514,6 +514,32 @@ void main() {
       apiVersion: '1.16.1',
     );
 
+    test(
+      'a row that goes while signing in again fails the save, and the next one '
+      'works',
+      () async {
+        final store = _ReadDuringSaveCredentialStore();
+        final repository = ServerConfigRepository(database, credentials: store);
+        const config = ServerConfigModel(
+          url: 'https://music.example',
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        );
+        await repository.save(config);
+        // A late clear() deletes the row between the read and the update.
+        store.onSaved = database.serverDao.clearServer;
+
+        await expectLater(repository.save(config), throwsStateError);
+        expect(store.password, isNull);
+
+        store.onSaved = null;
+        await repository.save(config);
+        expect((await repository.getActiveServer())?.username, 'alice');
+      },
+      skip: !sqliteAvailable,
+    );
+
     test('fresh sign-in works without a keyring or URL credentials', () async {
       final storage = _MockSecureStorage();
       when(() => storage.delete(key: any(named: 'key')))
