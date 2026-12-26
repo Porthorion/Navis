@@ -85,3 +85,14 @@ own row, moved by the edit, and the queue is reported completed. Before, the end
 was lost and media_kit's row named another song.
 `_currentMedia` is null while media_kit's row lies past a list it has already
 shortened (a `RangeError` in the playlist listener before).
+
+A source that fails to open is named by its entry, not by a row: neither
+media_kit's row nor mpv's is reliable when the error line arrives (mpv is often
+on the next song, and "Failed to recognize file format." names no file). The
+`on_load` hook notes the first entry mpv opened since a song last played
+(`_opening`, until it leaves the list); `_sourceFailed` looks its row up by
+identity and reports it, or nothing when an edit removed it. A failure during an
+edit (`_editError`, the first one) waits for the edit's end and replaces that
+event: one event, idle, with the failed row in the edited list. It is dropped
+when the entry plays after all, or on a jump or a new load. A line that comes
+during an edit while the current song plays is only logged.

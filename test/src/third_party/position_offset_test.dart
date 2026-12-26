@@ -485,6 +485,25 @@ void main() {
       });
     }
 
+    test('remove: the next song fails under the row the old one had', () async {
+      await start(4, 2);
+      final failed = <String?>[];
+      final subscription = player.errorStream.listen(
+        (error) => failed.add(tagAt(error.index)),
+      );
+      addTearDown(subscription.cancel);
+      native.player.onEdit = (_) async => native.player.emit(
+        index: 2,
+        errorCode: 1,
+        state: platform.ProcessingStateMessage.idle,
+      );
+      await player.removeAudioSourceAt(0);
+      await pumpEventQueue();
+      expect(failed, ['song-3']);
+      expect(tagAt(player.currentIndex), 'song-3');
+      expect(player.processingState, ProcessingState.idle);
+    });
+
     test('removing the playing row is an advance at once', () async {
       await start(3, 1);
       native.player.onEdit = (_) async => native.player.emit(index: 1);

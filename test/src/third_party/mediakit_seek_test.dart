@@ -1,15 +1,22 @@
 import 'dart:async';
+import 'dart:ffi';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio_media_kit/mediakit_player.dart';
 import 'package:just_audio_media_kit/src/icy_metadata.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
+import 'package:media_kit/ffi/ffi.dart';
+import 'package:media_kit/generated/libmpv/bindings.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:mocktail/mocktail.dart';
 
 class _Player extends Mock implements Player;
 
 class _Streams extends Mock implements PlayerStream;
+
+class _NativePlayer extends Mock implements NativePlayer;
+
+class _Mpv extends Mock implements MPV;
 
 class _Properties implements IcyPropertySource {
   String inputRate = '';
@@ -42,14 +49,18 @@ void main() {
   late StreamController<Duration> position;
   late StreamController<Duration> buffer;
   late StreamController<Playlist> playlists;
+  late StreamController<String> errors;
   late PlayerState state;
   Duration? nativeAt;
   int? nativeRow;
+  // While set, mpv plays this entry, whatever row an edit gives it.
+  Media? following;
   var idle = false;
 
   setUp(() async {
     nativeAt = null;
     nativeRow = null;
+    following = null;
     idle = false;
     player = _Player();
     final streams = _Streams();
@@ -59,6 +70,7 @@ void main() {
     position = StreamController<Duration>.broadcast();
     buffer = StreamController<Duration>.broadcast();
     playlists = StreamController<Playlist>.broadcast();
+    errors = StreamController<String>.broadcast();
     final playlist = Playlist([
       Media('https://stream.example.invalid/a'),
       Media('https://stream.example.invalid/b'),
@@ -78,7 +90,7 @@ void main() {
     when(() => streams.buffer).thenAnswer((_) => buffer.stream);
     when(() => streams.volume).thenAnswer((_) => const Stream.empty());
     when(() => streams.completed).thenAnswer((_) => completed.stream);
-    when(() => streams.error).thenAnswer((_) => const Stream.empty());
+    when(() => streams.error).thenAnswer((_) => errors.stream);
     when(() => streams.playlist).thenAnswer((_) => playlists.stream);
     when(() => streams.playlistMode).thenAnswer((_) => const Stream.empty());
     when(() => streams.pitch).thenAnswer((_) => const Stream.empty());
@@ -89,7 +101,7 @@ void main() {
     when(() => player.jump(any())).thenAnswer((call) async {
       // media_kit may still expose the previous duration when jump returns.
       state = state.copyWith(
-        playlist: playlist.copyWith(
+        playlist: state.playlist.copyWith(
           index: call.positionalArguments.single as int,
         ),
       );
@@ -104,7 +116,13 @@ void main() {
       player: player,
       icyPropertySource: properties,
       positionReader: (_) => nativeAt,
-      playingRowReader: (_) => idle ? null : nativeRow,
+      playingRowReader: (_) {
+        if (idle || following == null) return idle ? null : nativeRow;
+        final row = state.playlist.medias.indexWhere(
+          (media) => identical(media, following),
+        );
+        return row < 0 ? null : row;
+      },
     );
     await adapter.load(
       LoadRequest(
@@ -137,6 +155,7 @@ void main() {
     await position.close();
     await buffer.close();
     await playlists.close();
+    await errors.close();
   });
 
   group('playlist index change', () {
@@ -312,21 +331,23 @@ void main() {
       });
     }
 
-    Future<void> insertInFront(int rows) => adapter.concatenatingInsertAll(
-      ConcatenatingInsertAllRequest(
-        id: 'queue',
-        index: 0,
-        children: [
-          for (var i = 0; i < rows; i++)
-            ProgressiveAudioSourceMessage(
-              id: '$i',
-              uri: 'https://stream.example.invalid/$i',
-              headers: null,
-            ),
-        ],
-        shuffleOrder: [],
-      ),
-    );
+    ConcatenatingInsertAllRequest front(int rows, {int index = 0}) =>
+        ConcatenatingInsertAllRequest(
+          id: 'queue',
+          index: index,
+          children: [
+            for (var i = 0; i < rows; i++)
+              ProgressiveAudioSourceMessage(
+                id: '$i',
+                uri: 'https://stream.example.invalid/$i',
+                headers: null,
+              ),
+          ],
+          shuffleOrder: [],
+        );
+
+    Future<void> insertInFront(int rows) =>
+        adapter.concatenatingInsertAll(front(rows));
 
     test(
       'rows inserted in front send one event, with the row of mpv',
@@ -361,6 +382,44 @@ void main() {
         ],
         [(4, Duration.zero)],
       );
+    });
+
+    test('the row of the event is the one libmpv names', () async {
+      registerFallbackValue(Media('https://stream.example.invalid/x'));
+      registerFallbackValue(Pointer<mpv_handle>.fromAddress(0));
+      registerFallbackValue(Pointer<Int8>.fromAddress(0));
+      registerFallbackValue(Pointer<Void>.fromAddress(0));
+      final mpv = _Mpv();
+      final native = _NativePlayer();
+      when(() => native.mpv).thenReturn(mpv);
+      when(() => native.ctx).thenReturn(nullptr);
+      when(() => mpv.mpv_free(any())).thenAnswer(
+        (call) => calloc.free(call.positionalArguments.single as Pointer),
+      );
+      when(() => mpv.mpv_get_property_string(any(), any())).thenAnswer((call) {
+        final name = call.positionalArguments[1] as Pointer<Int8>;
+        return name.cast<Utf8>().toDartString() == 'playlist-playing-pos'
+            ? '4'.toNativeUtf8().cast<Int8>()
+            : nullptr;
+      });
+      // As in the app: no reader is injected.
+      final reading = MediaKitPlayer(
+        'reading',
+        player: player,
+        icyPropertySource: properties,
+      );
+      final rows = <int?>[];
+      final subscription = reading.playbackEventMessageStream.listen(
+        (event) => rows.add(event.currentIndex),
+      );
+      addTearDown(subscription.cancel);
+      nativeRow = 0;
+      fakeInsert();
+      when(() => player.platform).thenReturn(native);
+      // The song ends meanwhile: row 3 is its own, mpv is on the next.
+      await reading.concatenatingInsertAll(front(3));
+      await Future<void>.delayed(Duration.zero);
+      expect(rows, [4]);
     });
 
     test('the last song ending during an insert ends the queue', () async {
@@ -454,6 +513,305 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(events.last.currentIndex, 0);
       expect(events.last.processingState, ProcessingStateMessage.completed);
+    });
+
+    group('a song that fails to open during an edit', () {
+      const url = 'https://stream.example.invalid';
+      const line = 'Failed to open $url/bad.';
+
+      /// Plays "a" of x, a, bad, c, d; [whileEditing] runs in the first step
+      /// of each edit: after an added or moved row, before a removed one goes.
+      Future<void> playing(Future<void> Function() whileEditing) async {
+        registerFallbackValue(Media('$url/x'));
+        await emit(
+          Playlist([
+            for (final id in ['x', 'a', 'bad', 'c', 'd']) Media('$url/$id'),
+          ], index: 1),
+        );
+        nativeRow = 1;
+        await playTo90();
+        var step = 0;
+        Future<void> apply(List<Media> medias) async {
+          await emit(Playlist(medias, index: state.playlist.index));
+          if (step++ == 0) await whileEditing();
+        }
+
+        when(() => player.add(any())).thenAnswer(
+          (call) => apply([
+            ...state.playlist.medias,
+            call.positionalArguments.single as Media,
+          ]),
+        );
+        when(() => player.move(any(), any())).thenAnswer((call) {
+          final [from as int, to as int] = call.positionalArguments;
+          final medias = [...state.playlist.medias];
+          final media = medias.removeAt(from);
+          return apply(medias..insert(to > from ? to - 1 : to, media));
+        });
+        when(() => player.remove(any())).thenAnswer((call) async {
+          if (step++ == 0) await whileEditing();
+          await apply(
+            [...state.playlist.medias]
+              ..removeAt(call.positionalArguments.single as int),
+          );
+        });
+      }
+
+      int rowOf(Media media) =>
+          state.playlist.medias.indexWhere((entry) => identical(entry, media));
+
+      /// "a" ends, "bad" does not open, "c" plays: as libmpv and media_kit
+      /// tell it, the hook of "c" before the [lines] about "bad".
+      Future<void> fail(List<String> lines, {bool playsNext = true}) async {
+        final [_, _, bad, next, _] = [
+          for (final id in ['x', 'a', 'bad', 'c', 'd'])
+            state.playlist.medias.firstWhere(
+              (media) => media.uri == '$url/$id',
+            ),
+        ];
+        adapter.writeLoadChain(bad.uri, index: rowOf(bad));
+        buffering.add(true);
+        adapter.writeLoadChain(next.uri, index: rowOf(next));
+        buffering.add(true);
+        lines.forEach(errors.add);
+        await Future<void>.delayed(Duration.zero);
+        if (!playsNext) {
+          idle = true;
+          return;
+        }
+        nativeAt = const Duration(milliseconds: 40);
+        position.add(nativeAt!);
+        buffering.add(false);
+        completed.add(true);
+        await Future<void>.delayed(Duration.zero);
+        following = next;
+      }
+
+      Future<void> move(int from, int to) => adapter.concatenatingMove(
+        ConcatenatingMoveRequest(
+          id: 'queue',
+          currentIndex: from,
+          newIndex: to,
+          shuffleOrder: [],
+        ),
+      );
+      Future<void> remove(int start, int end) =>
+          adapter.concatenatingRemoveRange(
+            ConcatenatingRemoveRangeRequest(
+              id: 'queue',
+              startIndex: start,
+              endIndex: end,
+              shuffleOrder: [],
+            ),
+          );
+
+      Future<void> insert(int index) =>
+          adapter.concatenatingInsertAll(front(3, index: index));
+
+      List<(int?, int?)> reports() => [
+        for (final event in events) (event.errorCode, event.currentIndex),
+      ];
+
+      final edits = <(String, Future<void> Function(), int)>[
+        ('rows inserted in front', () => insert(0), 5),
+        ('rows inserted before it', () => insert(2), 5),
+        ('rows appended', () => insert(5), 2),
+        ('a row removed above', () => remove(0, 1), 1),
+        ('rows removed below', () => remove(3, 5), 2),
+        ('a row moved below it', () => move(0, 4), 1),
+        ('a row moved above it', () => move(4, 0), 3),
+        ('it moved itself', () => move(2, 0), 0),
+      ];
+      for (final (kind, lines) in [
+        ('a url', [line]),
+        // Two lines for one missing file; the first names no file.
+        ('a file', ["Cannot open file 'bad': No such file", line]),
+        ('no file', ['Failed to recognize file format.']),
+      ]) {
+        for (final (name, edit, row) in edits) {
+          test('$name, the line names $kind: one report, its row', () async {
+            await playing(() => fail(lines));
+            await edit();
+            await Future<void>.delayed(Duration.zero);
+            expect(reports(), [(MediaKitPlayer.kErrorCode, row)]);
+            expect(events.single.processingState, ProcessingStateMessage.idle);
+            expect(events.single.errorMessage, lines.first);
+            expect(events.single.updatePosition, Duration.zero);
+            expect(events.single.duration, isNull);
+          });
+        }
+      }
+
+      test('the edit removes it: no report', () async {
+        await playing(() => fail([line]));
+        await remove(2, 3);
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(null, 2)]);
+      });
+
+      test('the edit removes it while it opens: the next one that fails is '
+          'reported', () async {
+        await playing(() async {
+          adapter.writeLoadChain('$url/bad', index: 2);
+        });
+        await remove(2, 3);
+        await emit(Playlist(state.playlist.medias, index: 2));
+        events.clear();
+        adapter.writeLoadChain('$url/c', index: 2);
+        errors.add('Failed to open $url/c.');
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(MediaKitPlayer.kErrorCode, 2)]);
+      });
+
+      test('the edit removes it once it failed: the next one that fails is '
+          'reported', () async {
+        await playing(() async {
+          adapter
+            ..writeLoadChain('$url/bad', index: 2)
+            ..writeLoadChain('$url/c', index: 3);
+          errors.add(line);
+          await Future<void>.delayed(Duration.zero);
+        });
+        await remove(2, 3);
+        await emit(Playlist(state.playlist.medias, index: 2));
+        events.clear();
+        errors.add('Failed to open $url/c.');
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(MediaKitPlayer.kErrorCode, 2)]);
+      });
+
+      test('its other copy in the queue is not blamed', () async {
+        await playing(() => fail([line]));
+        await emit(
+          Playlist([...state.playlist.medias, Media('$url/bad')], index: 1),
+        );
+        events.clear();
+        await remove(2, 3);
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(null, 2)]);
+      });
+
+      test('nothing plays after it: still reported', () async {
+        await playing(() => fail([line], playsNext: false));
+        await insert(0);
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(MediaKitPlayer.kErrorCode, 5)]);
+      });
+
+      test('it opened before the edit began: still its row', () async {
+        await playing(() async => errors.add(line));
+        adapter.writeLoadChain('$url/bad', index: 2);
+        nativeRow = 5;
+        await insert(0);
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(MediaKitPlayer.kErrorCode, 5)]);
+      });
+
+      test('the line comes right after the edit: still its row', () async {
+        await playing(() => fail([]));
+        await insert(0);
+        // mpv has "c" by now, and the line names no file.
+        await emit(Playlist(state.playlist.medias, index: 6));
+        nativeAt = null;
+        events.clear();
+        adapter.writeLoadChain('$url/bad', index: 5);
+        errors.add('Failed to recognize file format.');
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(MediaKitPlayer.kErrorCode, 5)]);
+      });
+
+      test('it plays after all: no report', () async {
+        await playing(() async {
+          await fail([line]);
+          following = state.playlist.medias.firstWhere(
+            (media) => media.uri == '$url/bad',
+          );
+        });
+        await insert(0);
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(null, 5)]);
+      });
+
+      test('a tap on another song during the edit: no report', () async {
+        await playing(() async {
+          await fail([line]);
+          await adapter.seek(SeekRequest(index: 4, position: null));
+        });
+        await insert(5);
+        await Future<void>.delayed(Duration.zero);
+        expect(events.map((event) => event.errorCode).toSet(), {null});
+      });
+
+      Future<void> loadNew() => adapter.load(
+        LoadRequest(
+          audioSourceMessage: ProgressiveAudioSourceMessage(
+            id: 'new',
+            uri: '$url/new',
+            headers: null,
+          ),
+          initialIndex: 0,
+          initialPosition: null,
+        ),
+      );
+
+      test('a new queue during the edit: no report', () async {
+        await playing(() async {
+          await fail([line]);
+          unawaited(loadNew());
+        });
+        await insert(5);
+        await Future<void>.delayed(Duration.zero);
+        expect(events.map((event) => event.errorCode).toSet(), {null});
+      });
+
+      for (final (name, id, row, start) in [
+        ('tapped', 'd', 4, () => adapter.seek(SeekRequest(index: 4))),
+        ('of a new queue', 'new', 0, loadNew),
+      ]) {
+        test('a song $name that fails is the one reported', () async {
+          await playing(() async {});
+          adapter.writeLoadChain('$url/bad', index: 2);
+          final started = start().then<void>((_) {}, onError: (_) {});
+          if (id == 'new') await emit(Playlist([Media('$url/new')]));
+          await Future<void>.delayed(Duration.zero);
+          events.clear();
+          adapter.writeLoadChain('$url/$id', index: row);
+          errors.add('Failed to open $url/$id.');
+          await started;
+          await Future<void>.delayed(Duration.zero);
+          expect(reports().last, (MediaKitPlayer.kErrorCode, row));
+        });
+      }
+
+      for (final skew in [-1, 1]) {
+        test('libmpv is one step behind ($skew): still its row', () async {
+          await playing(() async {
+            final row = state.playlist.medias.indexWhere(
+              (media) => media.uri == '$url/bad',
+            );
+            adapter.writeLoadChain('$url/bad', index: row + skew);
+            errors.add(line);
+            await Future<void>.delayed(Duration.zero);
+          });
+          nativeRow = 6;
+          await insert(0);
+          await Future<void>.delayed(Duration.zero);
+          expect(reports(), [(MediaKitPlayer.kErrorCode, 5)]);
+        });
+      }
+
+      test('a song that plays is not blamed for a line', () async {
+        await playing(() async {
+          adapter.writeLoadChain('$url/a', index: 1);
+          position.add(at);
+          await Future<void>.delayed(Duration.zero);
+          errors.add('Some other line.');
+          nativeRow = 4;
+        });
+        await insert(0);
+        await Future<void>.delayed(Duration.zero);
+        expect(reports(), [(null, 4)]);
+      });
     });
 
     for (final (name, from, to, row) in [

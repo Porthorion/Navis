@@ -15,6 +15,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart'
     as platform;
+import 'package:logging/logging.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
@@ -318,8 +319,127 @@ void main() {
       );
       expect(player.sequence[player.currentIndex!].tag, 1500);
     });
+
+    group('a missing file that comes up during an edit is reported, once, '
+        'under its own row:', () {
+      /// Plays "song", then the missing file, [above] rows below the top.
+      /// Returns what is reported when it fails during [edit], or null when it
+      /// fails before or after.
+      Future<List<String>?> reports(int above, _Edit edit) async {
+        final directory = await Directory.systemTemp.createTemp('missing-');
+        final player = AudioPlayer(activateAudioSession: (_) async => true);
+        final song = File('${directory.path}/song.wav')
+          ..writeAsBytesSync(_silence(1.2));
+        final other = File('${directory.path}/other.wav')
+          ..writeAsBytesSync(_silence(60));
+        AudioSource row(String tag) => AudioSource.uri(switch (tag) {
+          'song' => song.uri,
+          'missing' => directory.uri.resolve('missing.wav'),
+          _ => other.uri,
+        }, tag: tag);
+        var editing = false;
+        bool? failedInEdit;
+        // The adapter logs each error line of mpv as it comes in.
+        final lines = Logger.root.onRecord.listen((record) {
+          if (record.message.startsWith('ERROR OCCURRED')) {
+            failedInEdit ??= editing;
+          }
+        });
+        final reported = <String>[];
+        final errors = player.errorStream.listen(
+          (error) => reported.add('${player.sequence[error.index!].tag}'),
+        );
+        try {
+          await player.setVolume(0);
+          await player.setAudioSources([
+            for (var i = 0; i < above; i++) row('above'),
+            for (final tag in ['song', 'missing', 'next', 'below']) row(tag),
+          ], initialIndex: above);
+          unawaited(player.play());
+          await until(
+            () => player.position > const Duration(milliseconds: 800),
+            cap: const Duration(seconds: 20),
+            reason: 'the song is near its end',
+          );
+          editing = true;
+          await edit(player, row, () => failedInEdit != null);
+          editing = false;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          if (failedInEdit != true) return null;
+          if (reported.isNotEmpty) {
+            expect(player.processingState, ProcessingState.idle);
+            expect(player.sequence[player.currentIndex!].tag, 'missing');
+          }
+          return reported;
+        } finally {
+          await errors.cancel();
+          await lines.cancel();
+          await player.dispose();
+          await directory.delete(recursive: true);
+        }
+      }
+
+      final cases = <(String, int, _Edit, List<String>)>[
+        (
+          'rows inserted in front',
+          0,
+          (player, row, _) => player.insertAudioSources(0, [
+            for (var i = 0; i < 2000; i++) row('new'),
+          ]),
+          ['missing'],
+        ),
+        (
+          'rows appended',
+          0,
+          (player, row, _) => player.addAudioSources([
+            for (var i = 0; i < 4000; i++) row('new'),
+          ]),
+          ['missing'],
+        ),
+        (
+          'rows removed above',
+          2000,
+          (player, _, _) => player.removeAudioSourceRange(0, 2000),
+          ['missing'],
+        ),
+        (
+          // One move is too short to hit: a row goes down and up again.
+          'a row moved past it',
+          40,
+          (player, _, failed) async {
+            for (var down = true; !failed(); down = !down) {
+              await player.moveAudioSource(down ? 0 : 43, down ? 43 : 0);
+              await Future<void>.delayed(Duration.zero);
+            }
+          },
+          ['missing'],
+        ),
+        (
+          'unless the edit removes it',
+          2000,
+          (player, _, _) => player.removeAudioSourceRange(0, 2002),
+          [],
+        ),
+      ];
+      for (final (name, above, edit, expected) in cases) {
+        test(name, () async {
+          // On a busy machine the song can end before or after the edit.
+          List<String>? reported;
+          for (var tries = 0; reported == null && tries < 5; tries++) {
+            reported = await reports(above, edit);
+          }
+          expect(reported, expected);
+        });
+      }
+    });
   });
 }
+
+typedef _Edit = Future<void> Function(
+  AudioPlayer player,
+  AudioSource Function(String tag) row,
+  bool Function() failed,
+);
 
 /// A WAV file with [seconds] of silence, 8 kHz mono 8-bit.
 Uint8List _silence(double seconds) {

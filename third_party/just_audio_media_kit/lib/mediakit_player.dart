@@ -154,6 +154,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }),
       _player.stream.position.listen((position) {
         if (!_mediaOpened) return;
+        _opening = null;
         _position = _withinMedia(position);
         _updatePlaybackEvent();
       }),
@@ -213,11 +214,13 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           return;
         }
         final errorUri = RegExp(r'Failed to open (.*)\.').firstMatch(error)?[1];
-        if (errorUri == null || errorUri == _currentMedia?.uri) {
-          _processingState = ProcessingStateMessage.idle;
-          _errorCode = kErrorCode;
-          _errorMessage = error;
-          _updatePlaybackEvent();
+        final opening = _opening;
+        if (errorUri == null || errorUri == (opening ?? _currentMedia)?.uri) {
+          if (!_bulkPlaylistMutation) {
+            _sourceFailed(opening, error);
+          } else if (opening != null) {
+            _editError ??= (entry: opening, message: error);
+          }
           final load = _loadCompleter;
           if (load != null && !load.isCompleted) {
             load.completeError(StateError('Media source failed to load.'));
@@ -505,15 +508,62 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// True while [_editPlaylist] runs: playback events wait for its end.
   bool _bulkPlaylistMutation = false;
 
+  /// The first entry mpv opened since a song last played: the one an error
+  /// line means. Rows cannot tell, mpv is often on the next one by then.
+  Media? _opening;
+
+  /// The first source that failed during an edit, reported at its end.
+  ({Media entry, String message})? _editError;
+
+  /// The `on_load` hook: mpv opens [path], its row [index].
+  void _noteOpening(String path, int? index) {
+    final medias = _player.state.playlist.medias;
+    if (index == null || medias.any((media) => identical(media, _opening))) {
+      return;
+    }
+    final uri = replayGainBoostKey(path);
+    // During an edit media_kit's list can be one step ahead of mpv's.
+    _opening = [index, index + 1, if (index > 0) index - 1]
+        .map(medias.elementAtOrNull)
+        .nonNulls
+        .where((media) => media.uri == uri)
+        .firstOrNull;
+  }
+
+  /// Reports that [entry] failed, null for the current one. False without a
+  /// report when an edit has removed it.
+  bool _sourceFailed(Media? entry, String message) {
+    if (entry != null) {
+      // By identity: one song can be queued twice.
+      final row = _player.state.playlist.medias
+          .indexWhere((media) => identical(media, entry));
+      if (row < 0) {
+        _opening = null;
+        return false;
+      }
+      _currentIndex = row;
+      _bufferedPosition = _position = Duration.zero;
+      _duration = null;
+    }
+    _processingState = ProcessingStateMessage.idle;
+    _errorCode = kErrorCode;
+    _errorMessage = message;
+    _updatePlaybackEvent();
+    return true;
+  }
+
   /// Runs [edit] and then sends one playback event. just_audio already holds
   /// the edited list, so every row mpv passes through on the way names a wrong
   /// song there. [kept] is where the playing entry ends up, null when it goes.
   Future<void> _editPlaylist(Future<void> Function() edit, int? kept) async {
     _bulkPlaylistMutation = true;
+    final ({Media entry, String message})? error;
     try {
       await edit();
     } finally {
       _bulkPlaylistMutation = false;
+      error = _editError;
+      _editError = null;
     }
     if (_released) return;
     // mpv names no row once its last song ended: that entry then stays the
@@ -530,6 +580,12 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     // The next song is a new one even where it takes over the removed row, and
     // rows removed before it left the position read from the old file.
     if (kept == null) _bufferedPosition = _position = Duration.zero;
+    if (error != null) {
+      final current = _player.state.playlist.medias.elementAtOrNull(row);
+      final plays =
+          identical(current, error.entry) && _positionReader(_player) != null;
+      if (!plays && _sourceFailed(error.entry, error.message)) return;
+    }
     _updatePlaybackEvent();
   }
 
@@ -599,6 +655,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     _currentIndex = request.initialIndex ?? 0;
     _levels.clear();
     _entryIds = [];
+    _editError = null;
     final initialPosition = request.initialPosition;
     _nativeStart = _nativeStartSupported &&
             initialPosition != null &&
@@ -805,6 +862,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// rejected it (see [_writeAf]), and then the level stays at what mpv holds.
   @visibleForTesting
   bool writeLoadChain(String path, {int? index}) {
+    _noteOpening(path, index);
     final before = _levels.current;
     if (_writeAf(_loadLevel(path, index))) return true;
     // mpv keeps the chain of [before]; the level must say so, or a live step
@@ -934,6 +992,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     if (request.index != null && !sameEntry) {
       final position = request.position;
       _playbackInitialized = false;
+      _opening = null;
+      _editError = null;
       // A fresh entry starts at zero; only non-zero positions need a seek.
       _deferredSeek.beginLoad(position);
       _nativeStart =

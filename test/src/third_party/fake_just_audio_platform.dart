@@ -56,6 +56,7 @@ class FakeNativePlayer extends platform.AudioPlayerPlatform {
     Duration buffered = Duration.zero,
     Duration? duration,
     int? index,
+    int? errorCode,
     DateTime? at,
     platform.ProcessingStateMessage state =
         platform.ProcessingStateMessage.ready,
@@ -71,6 +72,7 @@ class FakeNativePlayer extends platform.AudioPlayerPlatform {
         icyMetadata: null,
         currentIndex: _index,
         androidAudioSessionId: null,
+        errorCode: errorCode,
       ),
     );
   }
