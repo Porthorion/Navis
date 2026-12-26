@@ -5323,19 +5323,23 @@ CREATE TABLE scrobble_queue (
       );
     });
 
-    test('a second unkeyed row is marked removed, nothing deleted', () async {
+    test('further unkeyed rows are marked removed, nothing deleted', () async {
       final before = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final db = open(
         await fixture([
           insert(1, auth: 0),
           insert(2),
+          insert(3),
           'INSERT INTO library_recovery_review (server_id, entity_type, '
               "old_id, reason, created_at, updated_at) VALUES (1, 'song', "
               "'s', 'missing', 0, 0)",
         ]),
       );
 
-      final [extra, kept] = await rows(db);
+      final [extra, kept, signedIn] = await rows(db);
+      // 1.5.5 reads only is_authenticated: a second signed-in row must not stay.
+      expect(signedIn['is_authenticated'], 0);
+      expect(signedIn['removed_at'], isNotNull);
       expect(kept['id_key'], '');
       expect(kept['is_authenticated'], 1);
       expect(kept['removed_at'], isNull);

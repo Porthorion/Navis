@@ -128,23 +128,36 @@ void main() {
     );
   });
 
-  test('keyed rows neither block a new profile nor make it fail', () async {
-    final taken = accountFingerprintFor('https://example.com', 'alice');
-    await database
-        .into(database.serverConfigTable)
-        .insert(
-          _profile('alice').copyWith(
-            idKey: const Value('bbbbbbbb'),
-            fingerprint: Value(taken),
-            removedAt: Value(syncedAt),
-          ),
-        );
+  for (final removedAt in [null, syncedAt]) {
+    test('a keyed row (removed: ${removedAt != null}) neither blocks a new '
+        'profile nor makes it fail', () async {
+      final taken = accountFingerprintFor('https://example.com', 'alice');
+      await database
+          .into(database.serverConfigTable)
+          .insert(
+            _profile('alice').copyWith(
+              idKey: const Value('bbbbbbbb'),
+              fingerprint: Value(taken),
+              removedAt: Value(removedAt),
+            ),
+          );
 
+      await database.serverDao.saveServer(_profile('alice'));
+
+      final added = (await rows()).last;
+      expect(added.idKey, '');
+      expect(added.fingerprint, isNot(taken));
+      expect(added.fingerprint, isNotNull);
+    });
+  }
+
+  test('signing out keeps the identity', () async {
     await database.serverDao.saveServer(_profile('alice'));
+    final before = (await rows()).single;
 
-    final added = (await rows()).last;
-    expect(added.idKey, '');
-    expect(added.fingerprint, isNot(taken));
-    expect(added.fingerprint, isNotNull);
+    await database.serverDao.markSignedOut(before.id);
+
+    expect(before.fingerprint, isNotNull);
+    expect((await rows()).single, before.copyWith(isAuthenticated: false));
   });
 }

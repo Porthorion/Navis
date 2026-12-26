@@ -539,8 +539,8 @@ class ServerConfigTableData extends DataClass
   /// Never changes: ids of this profile's rows will be built from it.
   final String idKey;
 
-  /// The account this row was created for (`accountFingerprintFor`). Kept when
-  /// the address is edited.
+  /// The account this row was created for, or had when it was upgraded
+  /// (`accountFingerprintFor`). Kept when the address is edited.
   final String? fingerprint;
   final String? sourceData;
 

@@ -978,8 +978,8 @@ Schema v143 gives that row an identity: `source_type` (`subsonic`), `id_key`,
 changes: it is empty for the one profile, and any further row an older step
 finds gets a random suffix and is marked removed (`removed_at`), never deleted;
 reads skip removed rows. `fingerprint` is the SHA-256 of the lower-cased
-`<credential-free url>|<username>` of the address the row was created for
-(`accountFingerprintFor`); editing the address or signing in again does not
+`<credential-free url>|<username>` of the address the row was created for,
+or had when it was upgraded to v143 (`accountFingerprintFor`); editing the address or signing in again does not
 change it. Both columns are unique. A second row of the same account gets a
 hash of its own, or none, so the index can never stop the database from
 opening. It is not the importer's manifest hash and not the capabilities JSON's

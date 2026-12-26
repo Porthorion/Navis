@@ -55,8 +55,8 @@ class ServerConfigTable extends Table {
   /// Never changes: ids of this profile's rows will be built from it.
   TextColumn get idKey => text().withDefault(const Constant(''))();
 
-  /// The account this row was created for (`accountFingerprintFor`). Kept when
-  /// the address is edited.
+  /// The account this row was created for, or had when it was upgraded
+  /// (`accountFingerprintFor`). Kept when the address is edited.
   TextColumn get fingerprint => text().nullable()();
 
   TextColumn get sourceData => text().nullable()();
