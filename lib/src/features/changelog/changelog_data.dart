@@ -229,6 +229,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song your server refuses to send no longer stops all other downloads or blames the download folder. If the server refuses several in a row, downloads wait and Navis tells you.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Download now fetches a song again when its file is gone, and a missing file no longer stops Remove All Downloads.',
         type: ChangelogEntryType.fix,
       ),

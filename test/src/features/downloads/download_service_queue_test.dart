@@ -3264,6 +3264,8 @@ void main() {
       expect(service.effectiveConcurrency, 0);
 
       await service.processQueuedDownloads();
+      // A desktop window getting focus again asks nothing.
+      await service.recheckHeldFolder();
       await settle();
       expect(server.requests, hasLength(first));
 

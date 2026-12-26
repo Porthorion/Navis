@@ -677,9 +677,13 @@ class DownloadService {
   }
 
   /// A desktop window got focus again: only a hold that waits for the user is
-  /// worth a look, not every switch between windows.
+  /// worth a look, not every switch between windows. A server refusal is not:
+  /// each look would ask the server and fail one more song.
   Future<void> recheckHeldFolder() async {
-    if (_folderActionRequired) await recheckAfterReturn();
+    if (_folderActionRequired &&
+        _folderProblem != DownloadFolderProblem.serverRefused) {
+      await recheckAfterReturn();
+    }
   }
 
   /// Rechecks after a folder choice, storage switch or explicit resume request.

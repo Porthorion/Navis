@@ -9557,8 +9557,8 @@ finished transfer between them hold the queue (`serverRefused`), because a proxy
 may block an address that keeps asking. From the first refusal on, one download
 runs at a time. The hold cancels nothing: transfers already running finish or
 fail their own song. No folder check lifts it, only **Try Again**, Resume, Retry,
-a new folder or the next return to the app (on desktop, window focus), and then
-one more refusal holds again. A return that meets the refusal again is not
+a new folder or the next return to the app (not a mere window focus on desktop:
+each look fails one more song), and then one more refusal holds again. A return that meets the refusal again is not
 announced again. A real folder or space problem replaces the hold. The count
 lives in the service instance, which sign-out rebuilds.
 
