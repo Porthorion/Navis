@@ -18,10 +18,11 @@ enum TagError {
   /// Not audio TagLib knows, or too damaged.
   unreadable,
 
-  /// A tag larger than the reader is willing to load, a Vorbis comment of more
-  /// than 50,000 fields, or a file that needs over 256 MB or 5 s of reading.
-  /// The time can run out for a healthy file on slow storage, so do not treat
-  /// this as final.
+  /// A read that would hold over 128 MB, use over 10 s of processor time or
+  /// read over 256 MB, a block over 64 MiB, over 16 MB of text, or a Vorbis
+  /// comment of more than 50,000 fields. The same file gives the same answer,
+  /// except near the processor time limit on a slower device; slow storage
+  /// does not count.
   tooLarge,
 
   /// Anything else; [TagFailure.message] says what.

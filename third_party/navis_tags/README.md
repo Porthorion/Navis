@@ -21,7 +21,9 @@ Where a file has several tag blocks (ID3v2, APE and ID3v1; ID3v2 and RIFF
 INFO), the first one wins each key and the others only fill keys it lacks; nor
 do they add another spelling of one it has (`ARTISTS` to `ARTIST`,
 `TRACKTOTAL` to `3/12`). The format is taken from the content, then from the
-name. Tracker modules are not read.
+name, except that Matroska and MP4 are known by their first bytes whatever is
+inside them. Where there is no `TITLE`, the container's own title stands in
+(ffmpeg's Matroska and WebM files). Tracker modules are not read.
 
 Gains over 60 dB either way, peaks of zero or less and numbers over 99,999 are
 left out. Control and bidirectional override characters are removed; outside
@@ -58,8 +60,10 @@ read-only stream in place of TagLib's `FileStream`. There is no zlib, so compres
 - A bad file gives a `TagFailure`; no C++ exception leaves the shim. A native
   crash or running out of memory still takes the whole app (an isolate does not
   contain it), so `readTagsBatch` writes each path to a journal before reading
-  it. `readTagJournal` names a path once batches have died on it twice in a row.
-  Skipping that file is the caller's job.
+  it. `readTagJournal` names a path once batches have died on it twice. The path
+  stays in the journal while batches read other files (one such path at a time;
+  a newer death replaces it) and until it is read once. Skipping that file, and
+  remembering that, is the caller's job.
 - One read is `TagError.tooLarge` once it holds more than 128 MB, uses more
   than 10 s of CPU time, has TagLib load a block over 64 MiB or reads more than
   256 MB. CPU time, so that slow storage or a paused app does not fail a healthy
@@ -78,11 +82,15 @@ read-only stream in place of TagLib's `FileStream`. There is no zlib, so compres
   (ID3v2, FLAC, M4A, Ogg, Opus, WavPack, WMA, Matroska).
 - A Vorbis comment of more than 50,000 fields, which TagLib would drop without a
   word, is `TagError.tooLarge`; TagLib itself drops APE items (and some ASF, MP4
-  and Matroska elements) over 50,000.
+  and Matroska elements) over 50,000. An MP4 with more than 50,000 parts
+  (atoms) before the end of its tags is refused as a whole, as unreadable.
+- There is no duration for the fragmented M4A and the Ogg FLAC that ffmpeg
+  writes.
 - The cover limit bounds what is returned, not what TagLib holds while parsing:
   every embedded picture is held, and counts towards the 128 MB. A returned
   40 MB cover of an MP3 or M4A takes 80 MB, a 15 MB cover of an Ogg or Opus
-  file 105 MB; a 40 MB one there is too large.
+  file 105 MB; a 40 MB one there is too large. Very large covers are refused:
+  in Opus above about 23 MB, in FLAC above about 11 scans of 10 MB.
 - 32-bit Android is built with 64-bit file offsets, so files over 2 GB are read.
   Sparse 2 GB FLAC, MP3, WavPack, WAV, AIFF, M4A and Ogg files stay within the
   limits with the fingerprint.
@@ -128,10 +136,15 @@ dart pub get && dart test
 
 They use the committed files in `test/fixtures/` (CI has no ffmpeg);
 `tool/make_fixtures.py` rebuilds them. The hostile files are generated, and read
-by a reader that the first test run compiles with `dart build cli` (about a
-minute, then cached). `tool/check.sh` and the CI `static` job run them
+by a reader that each test run compiles with `dart build cli`; only the native
+library it links is kept between runs (in `.dart_tool`, about a minute to build
+the first time). `tool/check.sh` and the CI `static` job run them
 (`tool/bootstrap.sh` resolves the package). The build needs clang and, on Linux,
 the static `libstdc++.a`.
+
+The tests lower the limits through two functions that are built only where the
+`test_hooks` user define is true. This package's `pubspec.yaml` sets it, which
+counts only when the package is the root one, so an app does not ship them.
 
 ## Platforms
 
