@@ -1930,7 +1930,6 @@ createHandler(
   // Off keeps every older test on "stop at the end"; queue-end tests turn it on.
   bool queueEndStartAgain = false,
   bool Function()? readQueueEndStartAgain,
-  AudioPlayer Function()? deckFactory,
   int savedQueueIndex = -1,
   NavisQueueWindow queueWindow = const NavisQueueWindow(),
   bool? desktopRuntimeOverride,
