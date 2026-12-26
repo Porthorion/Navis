@@ -46,6 +46,7 @@ void main() {
   late NavisDatabase database;
   final decks = <ControllableAudioPlayer>[];
   final offline = <String>{};
+  Timer? ticks;
 
   ControllableAudioPlayer deck() =>
       handler.debugActivePlayer as ControllableAudioPlayer;
@@ -96,6 +97,13 @@ void main() {
     for (final deck in decks) {
       deck.simulateProgress = true;
     }
+    // Desktop engines repeat the index with every position report.
+    ticks?.cancel();
+    ticks = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      for (final deck in decks) {
+        if (!deck.disposed && deck.index != null) deck.emitIndexAgain();
+      }
+    });
   }
 
   Future<List<String>> storedSongs() => database.playQueueDao.getQueueSongIds();
@@ -143,6 +151,7 @@ void main() {
   });
 
   tearDown(() async {
+    ticks?.cancel();
     await handler.disposeHandler();
     await database.close();
     await directory.delete(recursive: true);
