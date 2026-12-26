@@ -127,6 +127,8 @@ NetworkUsageCategory networkUsageCategoryForSubsonicPath(String path) {
     case '/rest/getAlbumList2.view':
     case '/rest/getIndexes.view':
     case '/rest/getMusicFolders.view':
+    case '/rest/getGenres.view':
+    case '/rest/getSongsByGenre.view':
     case '/rest/getStarred2.view':
     case '/rest/search3.view':
     case '/rest/getPlaylists.view':

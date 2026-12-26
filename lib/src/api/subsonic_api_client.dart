@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:dio/io.dart';
+import 'package:navis/src/api/album_query.dart';
 import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
@@ -173,24 +174,39 @@ class SubsonicApiClient {
         .toList(growable: false);
   }
 
-  Future<List<Artist>> getArtists({CancelToken? cancelToken}) async {
-    final root = await _readRoot(
-      '/rest/getArtists.view',
-      cancelToken: cancelToken,
-    );
-    final artistsNode = _snapshotNode(root, 'artists');
-    final indexEntries = _snapshotList(artistsNode['index']);
+  /// With [libraryId] a failure is strict; see [_strictList]. Without it a
+  /// "not found" stays one: the sync engine reads that as a missing method and
+  /// takes `getIndexes` instead.
+  Future<List<Artist>> getArtists({
+    CancelToken? cancelToken,
+    String? libraryId,
+  }) async {
+    Future<List<Artist>> read() async {
+      final root = await _readRoot(
+        '/rest/getArtists.view',
+        query: libraryId == null ? null : {'musicFolderId': libraryId},
+        cancelToken: cancelToken,
+      );
+      final artistsNode = _snapshotNode(root, 'artists');
+      final indexEntries = _snapshotList(artistsNode['index']);
 
-    final artists = <Artist>[];
-    for (final indexEntry in indexEntries) {
-      artists.addAll(_snapshotList(indexEntry['artist']).map(Artist.fromJson));
+      final artists = <Artist>[];
+      for (final indexEntry in indexEntries) {
+        artists.addAll(
+          _snapshotList(indexEntry['artist']).map(Artist.fromJson),
+        );
+      }
+
+      if (artists.isEmpty) {
+        artists.addAll(
+          _snapshotList(artistsNode['artist']).map(Artist.fromJson),
+        );
+      }
+
+      return artists;
     }
 
-    if (artists.isEmpty) {
-      artists.addAll(_snapshotList(artistsNode['artist']).map(Artist.fromJson));
-    }
-
-    return artists;
+    return await (libraryId == null ? read() : _strictList(read));
   }
 
   Future<Artist> getArtist(
@@ -297,20 +313,112 @@ class SubsonicApiClient {
     return AlbumInfo.fromJson(_asMap(root['albumInfo2']));
   }
 
+  /// Keeps a "not found" as one: the sync engine reads it as a missing method
+  /// and takes another way to the catalog. [getAlbums] is strict.
   Future<List<Album>> getAlbumList2({
     required String type,
     int size = 20,
     int offset = 0,
     CancelToken? cancelToken,
+  }) => _readAlbumList({
+    'type': type,
+    'size': size,
+    'offset': offset,
+  }, cancelToken);
+
+  Future<List<Album>> getAlbums(
+    AlbumQuery query, {
+    int size = 20,
+    int offset = 0,
+    CancelToken? cancelToken,
   }) async {
+    _checkPageSize(size);
+    final libraryId = query.libraryId;
+    return await _strictList(
+      () => _readAlbumList({
+        ...switch (query) {
+          AlbumsByName() => {'type': 'alphabeticalByName'},
+          AlbumsByArtist() => {'type': 'alphabeticalByArtist'},
+          NewestAlbums() => {'type': 'newest'},
+          // A from-year above the to-year asks for the newest first.
+          AlbumsByYearDescending() => {
+            'type': 'byYear',
+            'fromYear': 9999,
+            'toYear': 0,
+          },
+          FrequentAlbums() => {'type': 'frequent'},
+          RandomAlbums() => {'type': 'random'},
+          AlbumsByGenre(:final genre) => {'type': 'byGenre', 'genre': genre},
+          AlbumsByYears(:final from, :final to) => {
+            'type': 'byYear',
+            'fromYear': from,
+            'toYear': to,
+          },
+        },
+        'size': size,
+        'offset': offset,
+        'musicFolderId': ?libraryId,
+      }, cancelToken),
+    );
+  }
+
+  Future<List<Album>> _readAlbumList(
+    Map<String, dynamic> query,
+    CancelToken? cancelToken,
+  ) async {
     final root = await _readRoot(
       '/rest/getAlbumList2.view',
-      query: {'type': type, 'size': size, 'offset': offset},
+      query: query,
       cancelToken: cancelToken,
     );
     return _snapshotList(_snapshotNode(root, 'albumList2')['album'])
         .map(Album.fromJson)
         .toList(growable: false);
+  }
+
+  /// A genre without a name is left out: nothing could open it.
+  Future<List<Genre>> getGenres({CancelToken? cancelToken}) =>
+      _strictList(() async {
+        final root = await _readRoot(
+          '/rest/getGenres.view',
+          cancelToken: cancelToken,
+        );
+        return [
+          for (final genre in _snapshotList(
+            _snapshotNode(root, 'genres')['genre'],
+          ))
+            if ('${genre['value'] ?? ''}'.trim().isNotEmpty)
+              Genre(
+                name: '${genre['value']}',
+                songCount: int.tryParse('${genre['songCount']}'),
+                albumCount: int.tryParse('${genre['albumCount']}'),
+              ),
+        ];
+      });
+
+  Future<List<Song>> getSongsByGenre(
+    String genre, {
+    int size = 20,
+    int offset = 0,
+    String? libraryId,
+    CancelToken? cancelToken,
+  }) async {
+    _checkPageSize(size);
+    return await _strictList(() async {
+      final root = await _readRoot(
+        '/rest/getSongsByGenre.view',
+        query: {
+          'genre': genre,
+          'count': size,
+          'offset': offset,
+          'musicFolderId': ?libraryId,
+        },
+        cancelToken: cancelToken,
+      );
+      return _snapshotList(_snapshotNode(root, 'songsByGenre')['song'])
+          .map(Song.fromJson)
+          .toList(growable: false);
+    });
   }
 
   Future<Indexes> getIndexes({
@@ -338,23 +446,49 @@ class SubsonicApiClient {
     return Indexes.fromJson(normalized);
   }
 
+  /// With a filter the answer is read strictly and [size] is at most 500.
   Future<List<Song>> getRandomSongs({
     int size = 20,
     CancelToken? cancelToken,
+    String? genre,
+    int? fromYear,
+    int? toYear,
+    String? libraryId,
   }) async {
-    final root = await _readRoot(
-      '/rest/getRandomSongs.view',
-      query: {'size': size},
-      cancelToken: cancelToken,
-    );
-    return _asMapList(_asMap(root['randomSongs'])['song'])
-        .map(Song.fromJson)
-        .toList(growable: false);
+    final filtered =
+        genre != null ||
+        fromYear != null ||
+        toYear != null ||
+        libraryId != null;
+    if (filtered) _checkPageSize(size);
+    Future<List<Song>> read() async {
+      final root = await _readRoot(
+        '/rest/getRandomSongs.view',
+        query: {
+          'size': size,
+          'genre': ?genre,
+          'fromYear': ?fromYear,
+          'toYear': ?toYear,
+          'musicFolderId': ?libraryId,
+        },
+        cancelToken: cancelToken,
+      );
+      final songs = filtered
+          ? _snapshotList(_snapshotNode(root, 'randomSongs')['song'])
+          : _asMapList(_asMap(root['randomSongs'])['song']);
+      return songs.map(Song.fromJson).toList(growable: false);
+    }
+
+    return await (filtered ? _strictList(read) : read());
   }
 
-  Future<StarredContent> getStarred2({CancelToken? cancelToken}) async {
+  Future<StarredContent> getStarred2({
+    CancelToken? cancelToken,
+    String? libraryId,
+  }) => _strictList(() async {
     final root = await _readRoot(
       '/rest/getStarred2.view',
+      query: libraryId == null ? null : {'musicFolderId': libraryId},
       cancelToken: cancelToken,
     );
     final starred = _snapshotNode(root, 'starred2');
@@ -369,7 +503,7 @@ class SubsonicApiClient {
           .map(Song.fromJson)
           .toList(growable: false),
     );
-  }
+  });
 
   /// OpenSubsonic scan status. Servers without the endpoint report it through
   /// the typed [SubsonicApiException] path, so callers can treat unsupported
@@ -517,20 +651,16 @@ class SubsonicApiClient {
     int albumOffset = 0,
     int songOffset = 0,
     CancelToken? cancelToken,
-  }) async {
-    final root = await _readRoot(
-      '/rest/search3.view',
-      query: {
-        'query': query,
-        'artistCount': artistCount,
-        'albumCount': albumCount,
-        'songCount': songCount,
-        'artistOffset': artistOffset,
-        'albumOffset': albumOffset,
-        'songOffset': songOffset,
-      },
-      cancelToken: cancelToken,
-    );
+  }) => _strictList(() async {
+    final root = await _readSearch3({
+      'query': query,
+      'artistCount': artistCount,
+      'albumCount': albumCount,
+      'songCount': songCount,
+      'artistOffset': artistOffset,
+      'albumOffset': albumOffset,
+      'songOffset': songOffset,
+    }, cancelToken);
 
     final result = _asMap(root['searchResult3']);
     return SearchResult3(
@@ -544,17 +674,77 @@ class SubsonicApiClient {
           .map(Song.fromJson)
           .toList(growable: false),
     );
-  }
+  });
 
-  Future<List<Playlist>> getPlaylists({CancelToken? cancelToken}) async {
-    final root = await _readRoot(
-      '/rest/getPlaylists.view',
-      cancelToken: cancelToken,
+  /// [search3] read strictly: a broken answer fails instead of reading as no
+  /// matches.
+  Future<SearchResult3> search(
+    String query, {
+    int artistCount = 20,
+    int albumCount = 20,
+    int songCount = 20,
+    int artistOffset = 0,
+    int albumOffset = 0,
+    int songOffset = 0,
+    String? libraryId,
+    CancelToken? cancelToken,
+  }) => _strictList(() async {
+    final root = await _readSearch3({
+      'query': query,
+      'artistCount': artistCount,
+      'albumCount': albumCount,
+      'songCount': songCount,
+      'artistOffset': artistOffset,
+      'albumOffset': albumOffset,
+      'songOffset': songOffset,
+      'musicFolderId': ?libraryId,
+    }, cancelToken);
+    final result = _snapshotNode(root, 'searchResult3');
+    return SearchResult3(
+      artists: _snapshotList(result['artist'])
+          .map(Artist.fromJson)
+          .toList(growable: false),
+      albums: _snapshotList(result['album'])
+          .map(Album.fromJson)
+          .toList(growable: false),
+      songs: _snapshotList(result['song'])
+          .map(Song.fromJson)
+          .toList(growable: false),
     );
-    return _snapshotList(_snapshotNode(root, 'playlists')['playlist'])
-        .map(Playlist.fromJson)
-        .toList(growable: false);
-  }
+  });
+
+  /// One page of all songs. Some servers (Airsonic-Advanced) answer an empty
+  /// query with nothing, so an empty first page does not mean "no music".
+  Future<List<Song>> getAllSongsPage({
+    required int size,
+    int offset = 0,
+    String? libraryId,
+    CancelToken? cancelToken,
+  }) async => (await search(
+    '',
+    artistCount: 0,
+    albumCount: 0,
+    songCount: size,
+    songOffset: offset,
+    libraryId: libraryId,
+    cancelToken: cancelToken,
+  )).songs;
+
+  Future<Map<String, dynamic>> _readSearch3(
+    Map<String, dynamic> query,
+    CancelToken? cancelToken,
+  ) => _readRoot('/rest/search3.view', query: query, cancelToken: cancelToken);
+
+  Future<List<Playlist>> getPlaylists({CancelToken? cancelToken}) =>
+      _strictList(() async {
+        final root = await _readRoot(
+          '/rest/getPlaylists.view',
+          cancelToken: cancelToken,
+        );
+        return _snapshotList(_snapshotNode(root, 'playlists')['playlist'])
+            .map(Playlist.fromJson)
+            .toList(growable: false);
+      });
 
   Future<Playlist> getPlaylist(
     String id, {
@@ -1222,6 +1412,27 @@ class SubsonicApiClient {
       deduped.add(artist);
     }
     return deduped;
+  }
+
+  /// Navidrome answers code 70 on a list when a library is hidden from the
+  /// account. Passed on as "not found" it would read as "the music is gone" and
+  /// could delete it, so on a list it is a failure. A bare 404 stays as it is.
+  Future<T> _strictList<T>(Future<T> Function() read) async {
+    try {
+      return await read();
+    } on SubsonicEndpointNotFoundException {
+      rethrow;
+    } on SubsonicNotFoundException catch (error) {
+      throw SubsonicGenericException(code: 70, message: error.message);
+    }
+  }
+
+  // Navidrome and Airsonic-Advanced cap a page at 500, so a larger request
+  // would look like a short last page and cut the list.
+  static void _checkPageSize(int size) {
+    if (size > 500) {
+      throw ArgumentError.value(size, 'size', 'must be at most 500');
+    }
   }
 
   Map<String, dynamic> _snapshotNode(Map<String, dynamic> root, String key) {

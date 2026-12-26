@@ -110,6 +110,7 @@ class SubsonicRetryInterceptor extends Interceptor {
           'getArtistInfo2.view',
           'getArtists.view',
           'getCoverArt.view',
+          'getGenres.view',
           'getIndexes.view',
           'getInstantMix.view',
           'getInternetRadioStations.view',
@@ -126,6 +127,7 @@ class SubsonicRetryInterceptor extends Interceptor {
           'getSimilarSongs2.view',
           'getSonicSimilarTracks.view',
           'getSong.view',
+          'getSongsByGenre.view',
           'getStarred2.view',
         }.contains(endpoint);
     if (!safeRead || err.requestOptions.extra['navisDisableRetry'] == true) {
