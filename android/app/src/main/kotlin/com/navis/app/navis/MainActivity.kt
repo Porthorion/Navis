@@ -960,9 +960,10 @@ private fun parseNavisVorbisComments(bytes: ByteArray): Map<String, String> {
         ((bytes[offset + 3].toInt() and 0xff) shl 24)
     if (bytes.size < 8) return emptyMap()
     var offset = 0
+    // Lengths come from the file: compared without a sum that could overflow.
     val vendorLength = u32(offset)
+    if (vendorLength < 0 || vendorLength > bytes.size - 8) return emptyMap()
     offset += 4 + vendorLength
-    if (offset + 4 > bytes.size) return emptyMap()
     val count = u32(offset)
     offset += 4
     val result = mutableMapOf<String, String>()
@@ -970,9 +971,12 @@ private fun parseNavisVorbisComments(bytes: ByteArray): Map<String, String> {
         if (offset + 4 > bytes.size) return result
         val length = u32(offset)
         offset += 4
-        if (length < 0 || offset + length > bytes.size) return result
-        val value = bytes.copyOfRange(offset, offset + length).toString(Charsets.UTF_8)
+        if (length < 0 || length > bytes.size - offset) return result
+        val start = offset
         offset += length
+        // An embedded cover, never a tag Navis reads: not sent to Dart.
+        if (length > 65536) return@repeat
+        val value = String(bytes, start, length, Charsets.UTF_8)
         val equals = value.indexOf('=')
         if (equals > 0) result[value.substring(0, equals).uppercase()] = value.substring(equals + 1)
     }
