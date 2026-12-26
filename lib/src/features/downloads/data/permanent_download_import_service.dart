@@ -1193,7 +1193,8 @@ class PermanentDownloadImportService {
     if (record == null || !sameAudioFormat(record.format, format)) {
       return origin == PermanentDownloadMatchOrigin.filenameOnly;
     }
-    // Navis' own tag write can also shrink a FLAC, by merging repeated tags.
+    // Up to 1.5.5 Navis' own tag write could also shrink a FLAC, by merging
+    // repeated tags.
     final tagSlack = origin == PermanentDownloadMatchOrigin.embeddedIdentity
         ? math.min(64 * 1024, record.fileSize ~/ 16)
         : 0;

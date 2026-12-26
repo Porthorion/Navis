@@ -145,6 +145,12 @@ class SubsonicApiClient implements MusicSource {
     );
 
     final extensionsRoot = root['openSubsonicExtensions'];
+    // An "ok" without a list says nothing; it is not an empty list.
+    if (extensionsRoot is! List && extensionsRoot is! Map) {
+      throw const SubsonicUnreadableResponseException(
+        'The server sent no list of extensions.',
+      );
+    }
     final rawExtensions = extensionsRoot is List
         ? extensionsRoot
         : _asMap(extensionsRoot)['openSubsonicExtension'];
@@ -1575,10 +1581,14 @@ class SubsonicApiClient implements MusicSource {
       );
     }
 
-    return SubsonicConnectionException(
-      err.message ??
-          'Unexpected network error while talking to Subsonic server.',
-    );
+    final message =
+        err.message ??
+        'Unexpected network error while talking to Subsonic server.';
+    // Dio could not turn the body into JSON.
+    if (error is FormatException || error is TypeError) {
+      return SubsonicUnreadableResponseException(message);
+    }
+    return SubsonicConnectionException(message);
   }
 
   Uri _buildMediaUri(String path, Map<String, String> query) {
