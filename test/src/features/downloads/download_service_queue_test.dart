@@ -3018,7 +3018,7 @@ void main() {
         'until the drive is back', (tester) async {
       tester.view
         ..devicePixelRatio = 1
-        ..physicalSize = const Size(360, 640);
+        ..physicalSize = const Size(640, 360);
       addTearDown(tester.view.reset);
       late final Directory drive;
       late final DownloadService service;

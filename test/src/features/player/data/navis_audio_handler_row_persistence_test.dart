@@ -353,6 +353,25 @@ void main() {
     expect((await saved()).positionMs, inInclusiveRange(33000, 35000));
   });
 
+  test('Clear right after an edit empties the stored queue, though that '
+      'save hangs', () async {
+    await playing();
+    ticks?.cancel();
+    advanceTo(1);
+    final stuck = Completer<void>();
+    dao.hang = stuck.future;
+    await handler.removeAt(3);
+    final clearing = handler.clearQueue();
+    await wait(400);
+    dao.hang = null;
+    stuck.complete();
+    await clearing;
+    await wait(700);
+    expect(await database.playQueueDao.getQueueSongIds(), isEmpty);
+    await handler.savePlaybackNow();
+    expect(await database.playQueueDao.getQueueSongIds(), isEmpty);
+  });
+
   test('a stuck database does not hold a station back', () async {
     await playing();
     final stuck = Completer<void>();

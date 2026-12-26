@@ -2130,7 +2130,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// A timeout leaves the player in an uncertain state and is rethrown, as is
   /// cancellation. Any other failure skips the whole batch, matching the
   /// previous per-song skip semantics at batch granularity; a desktop keeps
-  /// those songs stored until the queue is edited, and loads them next time.
+  /// those songs stored until the songs are next saved (an edit, Shuffle, a
+  /// gone song), and loads them when it reopens before that.
   Future<({int applied, bool ended})> _fillQueueBatch({
     required List<SongsTableData> batch,
     required bool before,
@@ -3557,6 +3558,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     queue.add(const <MediaItem>[]);
     _setCurrentMediaItem(null);
     if (persist) {
+      // A running save would bring the cleared songs back.
+      await _persistTail;
       await _playQueueDao.clearQueue();
       _savedQueueIds = null;
       checkCurrent();
