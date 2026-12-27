@@ -401,8 +401,8 @@ class RequiredLibraryRebuildController
   }
 
   /// The deletion a sync holds back from the library this screen erased, or
-  /// null. [committed]: a catalog was promoted since the erase. Otherwise only
-  /// the rows the erase kept are live, and [confirmation] approves the removal.
+  /// null. `committed`: a catalog was promoted since the erase. Otherwise only
+  /// the rows the erase kept are live, and `confirmation` approves the removal.
   Future<({bool committed, HeldDeletionConfirmation? confirmation})?>
   _heldDeletion({required bool renewal}) async {
     final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
