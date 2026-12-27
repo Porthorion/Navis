@@ -44,6 +44,26 @@ List<Override> withTestDatabase(
   ];
 }
 
+/// Sees the read of all profile keys, the one `server_config` select without a
+/// condition, and can make it fail.
+class KeyReads extends QueryInterceptor {
+  bool fail = false;
+  void Function()? onRead;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains('server_config') && !statement.contains('WHERE')) {
+      onRead?.call();
+      if (fail) throw StateError('synthetic read failure');
+    }
+    return executor.runSelect(statement, args);
+  }
+}
+
 /// Whether the native SQLite3 library is available on this machine.
 ///
 /// Use this to skip database-dependent tests in environments where the native

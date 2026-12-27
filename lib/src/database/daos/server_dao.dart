@@ -18,12 +18,20 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
   /// use. Filled before a config leaves the repository.
   final Map<int, String> _idKeys = {};
 
-  /// Reads the keys of all profiles, removed ones too. It adds and never
-  /// replaces: a read that started before an insert must not drop the new key,
-  /// and a key is never changed or reused.
+  bool _idKeysLoaded = false;
+
+  /// Reads the keys of all profiles, removed ones too, until one read has
+  /// succeeded. Later profiles arrive through [saveServer], which adds them,
+  /// and a key is never changed or reused. So a config event of a running
+  /// session has no read that could fail and end it.
+  ///
+  /// It adds and never replaces: a read that started before an insert must not
+  /// drop the new key.
   Future<void> loadIdKeys() async {
+    if (_idKeysLoaded) return;
     final rows = await select(serverConfigTable).get();
     _idKeys.addAll({for (final row in rows) row.id: row.idKey});
+    _idKeysLoaded = true;
   }
 
   /// Empty for the first profile, and for an id no load has seen. Every stored

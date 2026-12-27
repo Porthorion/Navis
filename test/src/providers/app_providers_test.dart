@@ -646,8 +646,9 @@ void main() {
       List<ServerConfigTableCompanion> rows, {
       required List<SubsonicApiClient> clients,
       required List<Source?> asMade,
+      KeyReads? reads,
     }) async {
-      final database = createTestDatabase();
+      final database = createTestDatabase(interceptor: reads);
       for (final row in rows) {
         await database.into(database.serverConfigTable).insert(row);
       }
@@ -706,22 +707,55 @@ void main() {
     test('a new key does not replace the client', () async {
       final clients = <SubsonicApiClient>[];
       final (database, container) = await start(
-        [profile('')],
+        [profile('bbbbbbbb')],
         clients: clients,
         asMade: [],
       );
-      final sourceFor = container.read(sourceForProvider);
-      expect(sourceFor('12~removedk')?.rawId, '12~removedk');
+      expect(clients.single.knownIdKeys, {'bbbbbbbb'});
 
-      // The write makes the config stream read the profile again.
-      await database
-          .into(database.serverConfigTable)
-          .insert(profile('removedk', removed: true));
+      await database.serverDao.saveServer(profile('cccccccc', removed: true));
       await pumpEventQueue();
 
-      expect(sourceFor('12~removedk'), isNull);
+      expect(clients.single.knownIdKeys, {'bbbbbbbb', 'cccccccc'});
       expect(container.read(subsonicApiProvider), same(clients.single));
       expect(clients, hasLength(1));
+    }, skip: !sqliteAvailable);
+
+    test('a key read that would fail later keeps the session', () async {
+      final clients = <SubsonicApiClient>[];
+      final reads = KeyReads();
+      final (database, container) = await start(
+        [profile('')],
+        clients: clients,
+        asMade: [],
+        reads: reads,
+      );
+      final id = container.read(serverConfigProvider).value!.id!;
+      final synced = DateTime(2026, 2, 3);
+
+      reads.fail = true;
+      await database.serverDao.updateLastSynced(id, synced);
+      await pumpEventQueue();
+
+      final state = container.read(serverConfigProvider);
+      expect(state.hasError, isFalse);
+      expect(state.value?.lastSynced, synced);
+      expect(container.read(subsonicApiProvider), same(clients.single));
+    }, skip: !sqliteAvailable);
+
+    test('a sign-in beside a removed profile still learns its key', () async {
+      final asMade = <Source?>[];
+      final (database, _) = await start(
+        [profile('removedk', removed: true)],
+        clients: [],
+        asMade: asMade,
+      );
+      expect(asMade, isEmpty);
+
+      await database.serverDao.saveServer(profile(''));
+      await pumpEventQueue();
+
+      expect(asMade, [null]);
     }, skip: !sqliteAvailable);
   });
 

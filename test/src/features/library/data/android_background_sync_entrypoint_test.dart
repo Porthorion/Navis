@@ -856,9 +856,13 @@ void main() {
     },
   );
 
-  for (final syncFails in [false, true]) {
+  for (final (syncFails, ownKey) in [
+    (false, ''),
+    (true, ''),
+    (false, 'aaaaaaaa'),
+  ]) {
     test('queued scrobbles are delivered after a background sync only when '
-        'it succeeded (sync fails: $syncFails)', () async {
+        'it succeeded (sync fails: $syncFails, key: "$ownKey")', () async {
       const connectivityChannel = MethodChannel(
         'dev.fluttercommunity.plus/connectivity',
       );
@@ -925,15 +929,23 @@ void main() {
 
       final database = createTestDatabase();
       addTearDown(database.close);
-      await database.serverDao.saveServer(
-        ServerConfigTableCompanion.insert(
-          url: 'http://127.0.0.1:$port',
-          username: 'fixture',
-          apiVersion: '1.16.1',
-          isAuthenticated: const Value(true),
-          lastSynced: Value(DateTime.now().subtract(const Duration(days: 1))),
-        ),
-      );
+      // Direct: saveServer adds the unkeyed profile only.
+      await database
+          .into(database.serverConfigTable)
+          .insert(
+            ServerConfigTableCompanion.insert(
+              url: 'http://127.0.0.1:$port',
+              username: 'fixture',
+              apiVersion: '1.16.1',
+              idKey: Value(ownKey),
+              isAuthenticated: const Value(true),
+              lastSynced: Value(
+                DateTime.now().subtract(const Duration(days: 1)),
+              ),
+            ),
+          );
+      // The id as the library stores it; the server knows it as `song-1`.
+      final ownSong = ownKey.isEmpty ? 'song-1' : 'song-1~$ownKey';
       final server = (await database.serverDao.getActiveServer())!;
       await serveReconciledScan(database, server.id, const []);
       await database.librarySyncDao.writeState(
@@ -945,7 +957,11 @@ void main() {
         ),
       );
       await database.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(id: 'song-1', title: 'Song 1'),
+        SongsTableCompanion.insert(
+          id: ownSong,
+          title: 'Song 1',
+          serverId: Value(server.id),
+        ),
       ]);
       // A downloaded song missing lyrics (backfill work) and a queued
       // download (which the worker must never start). LRCLIB is off so the
@@ -955,7 +971,7 @@ void main() {
           .write(const AppSettingsTableCompanion(useLrclib: Value(false)));
       await database.cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
-          songId: 'song-1',
+          songId: ownSong,
           filePath: '/nonexistent/song-1.mp3',
           fileSize: 1,
           format: 'mp3',
@@ -992,7 +1008,7 @@ void main() {
           serverId: Value(removed),
         ),
       ]);
-      for (final songId in ['song-1', removedSong]) {
+      for (final songId in [ownSong, removedSong]) {
         await database.scrobbleDao.enqueue(
           songId: songId,
           provider: 'subsonic',
@@ -1039,7 +1055,7 @@ void main() {
         expect(result['category'], isNot('succeeded'));
         expect(scrobbleRequests, isEmpty);
         expect(otherRequests, isEmpty);
-        expect(plays, ['song-1', removedSong]);
+        expect(plays, [ownSong, removedSong]);
       } else {
         expect(result['category'], 'succeeded');
         expect(scrobbleRequests, ['song-1']);

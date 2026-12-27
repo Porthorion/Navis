@@ -215,4 +215,20 @@ void main() {
 
     expect(gated.serverDao.knownIdKeys, {'cccccccc'});
   });
+
+  test('a failed load of the keys is tried again', () async {
+    final reads = KeyReads();
+    final flaky = createTestDatabase(interceptor: reads);
+    addTearDown(flaky.close);
+    await flaky
+        .into(flaky.serverConfigTable)
+        .insert(_profile('bob').copyWith(idKey: const Value('bbbbbbbb')));
+
+    reads.fail = true;
+    await expectLater(flaky.serverDao.loadIdKeys(), throwsStateError);
+    reads.fail = false;
+    await flaky.serverDao.loadIdKeys();
+
+    expect(flaky.serverDao.knownIdKeys, {'bbbbbbbb'});
+  });
 }
