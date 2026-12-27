@@ -156,9 +156,10 @@ class RequiredLibraryRebuildController
         ref.read(serverConfigStateProvider).asData?.value == null) {
       return Future<void>.value();
     }
-    _cancelRetry();
     final inFlight = _inFlight;
     if (inFlight != null && _inFlightEpoch == _epoch) return inFlight;
+    // Below the join: a run that just armed its timer keeps it.
+    _cancelRetry();
     final link = ref.keepAlive();
     _inFlightEpoch = _epoch;
     late final Future<void> run;
@@ -353,7 +354,8 @@ class RequiredLibraryRebuildController
         !_isCurrent(runEpoch) ||
         state.status == RequiredLibraryRebuildStatus.cancelling;
     final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
-    if (superseded() || serverId == null) return;
+    if (superseded()) return;
+    if (serverId == null) return await _fail(runEpoch, result.errorMessage);
     // The repair page owns a damaged database. First setup erased nothing and
     // keeps its Retry.
     if (result.planReason != databaseDamageDeferral.planReason &&
