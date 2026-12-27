@@ -909,11 +909,22 @@ build their own containers keep Riverpod's default unless they pass it.
 Credential redaction treats URL user info as a credential: request logging and
 free-text error redaction strip it, and OS media URL guards reject it. The server password and URL user info use separate keys in the existing secure
 credential store, with a memory-only fallback on desktop when platform storage is unavailable (Android and iOS fail the login instead).
+Both are plain strings, kept per server profile and named by its `id_key`. The
+bare profile (`id_key = ''`) keeps `navis.auth.active_server.password` and
+`navis.auth.active_server.user_info`; a keyed profile uses
+`navis.auth.profile.<id_key>.password` and
+`navis.auth.profile.<id_key>.user_info`. The bare entries are frozen, names and
+raw values, because 1.5.x reads and writes exactly them: there is no second copy
+and no adoption write. A profile never reads another profile's entry. The
+desktop fallback is kept by entry name and is read before the stored value,
+which is older than the refused save. Clone diagnostics keeps a keyed
+profile's password in memory only.
 On macOS every `FlutterSecureStorage` uses the login keychain (`macOsLoginKeychain`: `usesDataProtectionKeychain: false` and the service name `com.navis.app.navis`): the plugin's default data-protection keychain needs a `keychain-access-groups` entitlement no build has, so writes fail with -34018, and its default service name is shared with every other Flutter app using the plugin. Login-keychain items are readable while the login keychain is unlocked; the plugin's accessibility attribute does not apply there. Another process of the same user needs a user prompt to read the secret but can overwrite it without one. After an ad-hoc dev rebuild (the signature changes, and legacy items are bound to it), each of up to four items (password, user info, ListenBrainz token, shortcuts) can prompt separately, a read that waits on a prompt surfaces as the temporary credential-read failure, and sign-out from a rebuilt dev binary can fail with -25244 and leave the item in place. Choosing "Always Allow" or deleting the items in Keychain Access recovers. Developer ID builds signed by `tool/macos_notarize.sh` keep a stable identity, so release users do not hit this. On macOS, desktop shortcut storage goes through the same serialized native queue and 5-second deadline as the credential stores; other platforms call the plugin directly. On iOS every `FlutterSecureStorage` (password, user info, ListenBrainz token, and the shortcut bindings the shell still hydrates) passes `iosKeychain` (`IOSOptions`: accessibility `first_unlock_this_device`, so the items stay on this device, as on Android where backup and device transfer are excluded, service name `com.navis.app.navis`) as `iOptions`: the plugin's default `unlocked` accessibility would make background playback on a locked phone fail to read the session or scrobble keys. A failed iOS keychain write fails the login as on Android (`mustPersistDurableCredentialsOn`) instead of degrading to a session-only login. There is no migration code because Navis has never shipped on iOS; dev installs with older `first_unlock` items still read them (the plugin falls back across accessibility levels) and rewrite them as this-device on the next write. `test/src/architecture/secure_storage_macos_keychain_test.dart` pins both options.
 Drift stores the credential-free URL; active configs merge user info back in memory
 for HTTP and media Basic authentication, including Android background sync. Loads
 scrub legacy URLs once; signed-out profiles are scrubbed without restoring secrets.
-Both sign-out modes delete both keys, and both clear the ListenBrainz secure
+Both sign-out modes delete the bare profile's two entries (no keyed profile can
+be signed in yet), and both clear the ListenBrainz secure
 token, username, token-valid flag and scrobbling enablement through the existing
 store and targeted settings writer.
 The auth store logs credential deletion failures and never throws, so sign-out
@@ -938,7 +949,7 @@ delete secure data. Auth and external scrobble storage disable Android's
 store throws `CredentialReadException` when a platform read fails without a
 session fallback; only a successful read returning a missing or empty password
 marks the retained profile signed out. A password-only session fallback also
-allows absent optional URL credentials when platform storage is unavailable.
+allows absent optional URL credentials of the same profile when platform storage is unavailable.
 After hydration, credential stream errors retain the active session and API
 client; a later row emission or refresh re-reads storage. Provider bootstrap
 retries this exception with `navisProviderRetry`; after those retries are
@@ -1056,7 +1067,8 @@ sent; HTML, a foreign envelope, an auth error or any transport error mean "not
 this address". The headless Android worker resolves its base URL with
 `resolveReachableServerUrl` (internal 2 s/3 s, outside 5 s/8 s windows; no
 mid-run failover). Only keep-data
-logout, wipe logout and `clear()` delete the stored password. Reading the
+logout, wipe logout and `clear()` delete the stored password (a sign-in
+that fails after its password was stored deletes the entries of that profile). Reading the
 active server while no row is authenticated returns nothing and leaves the
 password alone, because sign-in stores the password before it marks the row
 authenticated. An earlier read path deleted it in that gap, so a sign-in after

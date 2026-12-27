@@ -469,17 +469,20 @@ Future<void> _warmHomeArtworkTarget(
   Ref ref,
   HomeArtworkWarmupTarget target,
 ) async {
-  final api = ref.read(subsonicApiProvider);
-  if (api == null) {
+  if (ref.read(subsonicApiProvider) == null) {
     return;
   }
   final cacheManager = ref.read(coverArtCacheManagerProvider);
   final cacheKey = coverArtImageCacheKey(target.coverArtId, target.size);
-  if (await cacheManager.getFileFromCache(cacheKey) != null) {
+  if (await cacheManager.getFileFromCache(cacheKey) != null || !ref.mounted) {
     return;
   }
-  final url = api
-      .getCoverArtUrl(id: target.coverArtId, size: target.size)
+  final source = ref.read(sourceForProvider)(target.coverArtId);
+  if (source == null) {
+    return;
+  }
+  final url = source.api
+      .getCoverArtUrl(id: source.rawId, size: target.size)
       .toString();
   // No visible/critical load interest is registered for this cache request,
   // so the shared file service schedules it at background priority.
@@ -494,15 +497,15 @@ Future<void> _decodeHomeArtworkTarget(
   if (!context.mounted) {
     return;
   }
-  final api = ref.read(subsonicApiProvider);
-  if (api == null) {
+  final source = ref.read(sourceForProvider)(target.coverArtId);
+  if (source == null) {
     return;
   }
   final cacheManager = ref.read(coverArtCacheManagerProvider);
   final cacheKey = coverArtImageCacheKey(target.coverArtId, target.size);
   final provider = boundedDecode(
     CachedNetworkImageProvider(
-      api.getCoverArtUrl(id: target.coverArtId, size: target.size).toString(),
+      source.api.getCoverArtUrl(id: source.rawId, size: target.size).toString(),
       cacheKey: cacheKey,
       cacheManager: cacheManager,
       maxWidth: target.size,

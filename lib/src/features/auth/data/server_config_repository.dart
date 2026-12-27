@@ -129,15 +129,16 @@ class ServerConfigRepository {
     final alternateIsInternal = retained == null
         ? alternateUrl != null && config.alternateIsInternal
         : match!.isInternal;
-    await _credentials.savePassword(config.password);
+    final idKey = retained?.idKey ?? '';
+    await _credentials.savePassword(config.password, idKey: idKey);
     try {
       if (_credentials case final ServerUrlCredentialStore store) {
         if (!bringsIdentity) {
           // The stored user-info belongs to the identity address.
         } else if (uri.userInfo.isEmpty) {
-          await store.clearUserInfo();
+          await store.clearUserInfo(idKey: idKey);
         } else {
-          await store.saveUserInfo(uri.userInfo);
+          await store.saveUserInfo(uri.userInfo, idKey: idKey);
         }
       } else if (uri.userInfo.isNotEmpty) {
         throw StateError('Credential store cannot retain URL credentials.');
@@ -190,7 +191,7 @@ class ServerConfigRepository {
       }
     } on Object catch (error, stackTrace) {
       try {
-        await _clearCredentials();
+        await _clearCredentials(idKey: idKey);
       } on Object {
         // Keep the original persistence error as the primary failure signal.
       }
@@ -371,12 +372,12 @@ class ServerConfigRepository {
     }
 
     final migratedRow = await _migrateUrl(row);
-    final password = await _credentials.readPassword();
+    final password = await _credentials.readPassword(idKey: row.idKey);
     if (password == null || password.isEmpty) {
       // A write outside a transaction waits for every open one, so a sign-in
       // could commit first and be signed out by it. Ask again under the lock.
       await _database.transaction(() async {
-        final current = await _credentials.readPassword();
+        final current = await _credentials.readPassword(idKey: row.idKey);
         if (current == null || current.isEmpty) {
           await _serverDao.markSignedOut(row.id);
         }
@@ -385,7 +386,7 @@ class ServerConfigRepository {
     }
 
     final userInfo = _credentials is ServerUrlCredentialStore
-        ? await _credentials.readUserInfo()
+        ? await _credentials.readUserInfo(idKey: row.idKey)
         : null;
     return ServerConfigModel(
       id: migratedRow.id,
@@ -557,7 +558,7 @@ class ServerConfigRepository {
     if (cleanUrl == row.url) return row;
     if (uri.userInfo.isNotEmpty && row.isAuthenticated) {
       if (_credentials case final ServerUrlCredentialStore store) {
-        await store.saveUserInfo(uri.userInfo);
+        await store.saveUserInfo(uri.userInfo, idKey: row.idKey);
       } else {
         throw StateError('Credential store cannot migrate URL credentials.');
       }
@@ -569,12 +570,12 @@ class ServerConfigRepository {
     return row.copyWith(url: cleanUrl);
   }
 
-  Future<void> _clearCredentials() async {
+  Future<void> _clearCredentials({String idKey = ''}) async {
     // Attempt both deletions even when one fails.
     await Future.wait([
-      _credentials.clearPassword(),
+      _credentials.clearPassword(idKey: idKey),
       if (_credentials case final ServerUrlCredentialStore store)
-        store.clearUserInfo(),
+        store.clearUserInfo(idKey: idKey),
     ]);
   }
 }

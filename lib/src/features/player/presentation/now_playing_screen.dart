@@ -304,7 +304,7 @@ ImageProvider<Object>? resolveNowPlayingImageProvider({
     final provider = coverArtImageProviderFor(
       coverArtId: trimmedCoverArtId,
       size: size,
-      api: ref.read(subsonicApiProvider),
+      source: ref.read(sourceForProvider)(trimmedCoverArtId),
       cacheManager: cacheManager,
       permanentFile: ref
           .read(permanentArtworkStoreProvider)
@@ -1898,12 +1898,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     if (trimmedCoverArt.isEmpty) {
       return;
     }
-    final api = ref.read(subsonicApiProvider);
-    if (api == null) {
+    final source = ref.read(sourceForProvider)(trimmedCoverArt);
+    if (source == null) {
       return;
     }
-    final artUrl = api
-        .getCoverArtUrl(id: trimmedCoverArt, size: 768)
+    final artUrl = source.api
+        .getCoverArtUrl(id: source.rawId, size: 768)
         .toString();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _lastPrefetchedNextSongId != nextSongId) {
@@ -1962,20 +1962,20 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       hold.close();
     }
     final coverArtId = song?.coverArt?.trim() ?? '';
-    final api = ref.read(subsonicApiProvider);
     if (!mounted ||
         !identical(batch, _lastPrefetchedUpNext) ||
         song == null ||
-        coverArtId.isEmpty ||
-        api == null) {
+        coverArtId.isEmpty) {
       return;
     }
+    final owner = ref.read(sourceForProvider)(coverArtId);
+    if (owner == null) return;
     final revision = song.coverArtRevision ?? 0;
     final source = coverArtImageProviderFor(
       coverArtId: coverArtId,
       size: kCoverArtStandardSize,
       revision: revision,
-      api: api,
+      source: owner,
       cacheManager: ref.read(coverArtCacheManagerProvider),
     );
     if (source == null) return;

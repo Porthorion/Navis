@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -104,7 +105,7 @@ class _RecordingColourCache extends DynamicAccentColorCache {
   @override
   Future<int?> resolve({
     required String source,
-    required SubsonicApiClient? api,
+    required SourceFor sourceFor,
     required BaseCacheManager cacheManager,
   }) async {
     sources.add(source);

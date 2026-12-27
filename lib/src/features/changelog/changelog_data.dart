@@ -223,6 +223,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'A changed password now works right after you sign in, also when the system password storage refuses to save it.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'A sign-out that took very long can no longer empty the library of the next sign-in.',
         type: ChangelogEntryType.fix,
       ),

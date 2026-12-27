@@ -1,3 +1,6 @@
+import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -21,6 +24,7 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
+import '../../../../helpers/recording_cover_cache.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/fake_eq_controller.dart';
 import '../../../../helpers/now_playing_harness.dart';
@@ -494,4 +498,85 @@ void main() {
       expect(find.byType(CastButton), findsOneWidget);
     });
   });
+
+  for (final owned in <bool>[true, false]) {
+    testWidgets('the next covers are prefetched from '
+        '${owned ? 'their owner' : 'no other server'}', (tester) async {
+      debugDesktopRuntimeOverride = false;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      final cache = RecordingCoverCache();
+      final container = createNowPlayingContainer(
+        overrides: connectedCoverServer(cache, idKey: owned ? 'key' : ''),
+      );
+      await tester.runAsync(
+        () => container.read(navisDatabaseProvider).libraryDao.upsertAlbums(
+          <AlbumsTableCompanion>[
+            AlbumsTableCompanion.insert(id: 'album', name: 'Album'),
+          ],
+        ),
+      );
+      await tester.runAsync(
+        () => container.read(navisDatabaseProvider).libraryDao.upsertSongs(
+          <SongsTableCompanion>[
+            for (final (id, cover) in const <(String, String?)>[
+              ('s1', null),
+              ('s2', '12~key'),
+            ])
+              SongsTableCompanion.insert(
+                id: id,
+                title: id,
+                albumId: const Value('album'),
+                artistName: const Value('Artist'),
+                albumName: const Value('Album'),
+                duration: const Value(180),
+                coverArt: Value(cover),
+              ),
+          ],
+        ),
+      );
+      // The 768 px prefetch is only asked for a next song already loaded.
+      container.listen(songByIdProvider('s2'), (_, _) {});
+      await tester.runAsync(
+        () => container.read(songByIdProvider('s2').future),
+      );
+      await pumpPlainNowPlayingScreen(
+        tester,
+        container,
+        viewport: const Size(400, 900),
+      );
+      emitNowPlayingPlayback(
+        container,
+        const PlaybackSnapshot.idle().copyWith(
+          queueSongIds: <String>['s1', 's2'],
+          currentSongId: 's1',
+          currentIndex: 0,
+        ),
+      );
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      if (!owned) {
+        expect(cache.loads, isEmpty);
+      } else {
+        expect(
+          cache.loads.map((request) => request.key),
+          containsAll(<String>[
+            coverArtImageCacheKey('12~key', 768),
+            coverArtImageCacheKey('12~key', kCoverArtStandardSize),
+          ]),
+        );
+        for (final request in cache.loads) {
+          expect(Uri.parse(request.url).queryParameters['id'], '12');
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 }
