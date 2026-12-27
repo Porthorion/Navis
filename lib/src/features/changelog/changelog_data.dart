@@ -226,6 +226,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.linux},
       ),
       ChangelogEntry(
+        'With a reduced streaming quality such as Opus or MP3, the song you start is the song that plays. Before, starting any song but the first of an album, playlist or queue often played another one.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
         type: ChangelogEntryType.fix,
         platforms: ChangelogPlatform.desktop,

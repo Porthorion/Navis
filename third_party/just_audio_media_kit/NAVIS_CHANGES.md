@@ -72,3 +72,29 @@ index while mpv still holds the removed file).
 Removing a range that holds the playing row resets both before the range's
 event: media_kit keeps the row index, or moves it while mpv still answers for
 the removed file.
+
+Playlist edits (insert, remove range, move) run in `_editPlaylist`: no playback
+event while the edit runs, one at its end. just_audio already holds the edited
+list, so the rows mpv passes through name other songs there and read as
+automatic advances. The row of that last event is mpv's own
+`playlist-playing-pos` (`nativePlayingRow`, injectable as `playingRowReader`):
+media_kit's is one short after an insert in front, until a later property event.
+A song that ends during the edit is reported with it, row and position together.
+mpv names no row once its last song has ended; the playing entry then keeps its
+own row, moved by the edit, and the queue is reported completed. Before, the end
+was lost and media_kit's row named another song.
+`_currentMedia` is null while media_kit's row lies past a list it has already
+shortened (a `RangeError` in the playlist listener before).
+
+A source that fails to open is named by its entry, not by a row: neither
+media_kit's row nor mpv's is reliable when the error line arrives (mpv is often
+on the next song, and "Failed to recognize file format." names no file). The
+`on_load` hook notes the first entry mpv opened since a song last played
+(`_opening`, until it leaves the list); `_sourceFailed` looks its row up by
+identity and reports it, or nothing when an edit removed it. A failure during an
+edit (`_editError`, the first one) waits for the edit's end and replaces that
+event: one event, idle, with the failed row in the edited list. It is dropped
+when the entry plays after all, when mpv went on to another song by itself (that
+song plays on; a recovery would reload the queue while the app edits it), or on a
+jump or a new load. A line that comes
+during an edit while the current song plays is only logged.

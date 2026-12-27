@@ -25,11 +25,13 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       IcyPropertySource? icyPropertySource,
       Player? player,
       Duration? Function(Player)? positionReader,
+      int? Function(Player)? playingRowReader,
       bool Function(String)? commandSync,
       bool Function(String, String)? setPropertySync,
       bool? replayGainFilter,
       bool? limiterSupported})
       : _positionReader = positionReader ?? nativePosition,
+        _playingRowReader = playingRowReader ?? nativePlayingRow,
         _replayGainFilter = replayGainFilter ?? true,
         _limiterOverride = limiterSupported {
     _commandSync = commandSync ?? ((line) => nativeCommandSync(_player, line));
@@ -152,6 +154,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }),
       _player.stream.position.listen((position) {
         if (!_mediaOpened) return;
+        _opening = null;
         _position = _withinMedia(position);
         _updatePlaybackEvent();
       }),
@@ -195,13 +198,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }),
       _player.stream.completed.listen((completed) {
         if (!completed || !_mediaOpened) return;
-        if (completed &&
-            // is at the end of the [Playlist]
-            _currentIndex == _player.state.playlist.medias.length - 1 &&
-            // is not looping (technically this shouldn't be fired if the player is looping)
-            _player.state.playlistMode == PlaylistMode.none) {
-          _processingState = ProcessingStateMessage.completed;
-        }
+        if (!_bulkPlaylistMutation) _completeAtEnd();
         _errorCode = null;
         _errorMessage = null;
 
@@ -217,11 +214,13 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           return;
         }
         final errorUri = RegExp(r'Failed to open (.*)\.').firstMatch(error)?[1];
-        if (errorUri == null || errorUri == _currentMedia?.uri) {
-          _processingState = ProcessingStateMessage.idle;
-          _errorCode = kErrorCode;
-          _errorMessage = error;
-          _updatePlaybackEvent();
+        final opening = _opening;
+        if (errorUri == null || errorUri == (opening ?? _currentMedia)?.uri) {
+          if (!_bulkPlaylistMutation) {
+            _sourceFailed(opening, error);
+          } else if (opening != null) {
+            _editError ??= (entry: opening, message: error);
+          }
           final load = _loadCompleter;
           if (load != null && !load.isCompleted) {
             load.completeError(StateError('Media source failed to load.'));
@@ -230,20 +229,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         _logger.severe('ERROR OCCURRED: $error');
       }),
       _player.stream.playlist.listen((playlist) {
-        if (_currentIndex != playlist.index) {
-          _currentIndex = playlist.index;
-          // Shuffle, inserts and moves shift the playing file to another row.
-          // mpv plays on and, paused, reports no further position, so ask it.
-          // Not once completed: removing the playing last row announces the new
-          // index while mpv still holds the removed file.
-          final at = _mediaOpened && !_player.state.completed
-              ? _positionReader(_player)
-              : null;
-          if (at != null) {
-            _position = _withinMedia(at);
-          } else {
-            _bufferedPosition = _position = Duration.zero;
-          }
+        if (!_bulkPlaylistMutation && _currentIndex != playlist.index) {
+          _setRow(playlist.index);
         }
         final uri = _currentMedia?.uri;
         if (_mediaOpened && uri != _icyMetadata.sourceUri) {
@@ -251,7 +238,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           unawaited(_icyMetadata.refresh());
         }
         _duration = _currentMedia?.extras?['overrideDuration'];
-        if (!_bulkPlaylistMutation) _updatePlaybackEvent();
+        _updatePlaybackEvent();
       }),
       _player.stream.playlistMode.listen((playlistMode) {
         _dataController.add(
@@ -371,6 +358,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// Reads mpv's own playback position; injectable for tests.
   final Duration? Function(Player) _positionReader;
 
+  /// Reads mpv's row of the entry it plays; injectable for tests.
+  final int? Function(Player) _playingRowReader;
+
   /// True while [seek] moves a finished queue; see [seek].
   bool _leavingCompleted = false;
 
@@ -433,10 +423,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     }
   }
 
+  /// Null too while rows go: media_kit drops them before mpv's row follows.
   Media? get _currentMedia {
-    final medias = _player.state.playlist.medias;
-    if (medias.isEmpty) return null;
-    return medias[_player.state.playlist.index];
+    final playlist = _player.state.playlist;
+    return playlist.medias.elementAtOrNull(playlist.index);
   }
 
   /// mpv's [position] in the file as a position in the current media, which may
@@ -515,12 +505,125 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   Stream<PlayerDataMessage> get playerDataMessageStream =>
       _dataController.stream;
 
-  /// Updates the playback event
-  /// True while [concatenatingInsertAll] applies several children; playlist
-  /// updates then defer their playback event to the end of the insert.
+  /// True while [_editPlaylist] runs: playback events wait for its end.
   bool _bulkPlaylistMutation = false;
 
+  /// The first entry mpv opened since a song last played: the one an error
+  /// line means. Rows cannot tell, mpv is often on the next one by then.
+  Media? _opening;
+
+  /// The first source that failed during an edit, reported at its end unless
+  /// mpv went on to another song.
+  ({Media entry, String message})? _editError;
+
+  /// The `on_load` hook: mpv opens [path], its row [index].
+  void _noteOpening(String path, int? index) {
+    final medias = _player.state.playlist.medias;
+    if (index == null || medias.any((media) => identical(media, _opening))) {
+      return;
+    }
+    final uri = replayGainBoostKey(path);
+    // During an edit media_kit's list can be one step ahead of mpv's.
+    _opening = [index, index + 1, if (index > 0) index - 1]
+        .map(medias.elementAtOrNull)
+        .nonNulls
+        .where((media) => media.uri == uri)
+        .firstOrNull;
+  }
+
+  /// Reports that [entry] failed, null for the current one. False without a
+  /// report when an edit has removed it.
+  bool _sourceFailed(Media? entry, String message) {
+    if (entry != null) {
+      // By identity: one song can be queued twice.
+      final row = _player.state.playlist.medias
+          .indexWhere((media) => identical(media, entry));
+      if (row < 0) {
+        _opening = null;
+        return false;
+      }
+      _currentIndex = row;
+      _bufferedPosition = _position = Duration.zero;
+      _duration = null;
+    }
+    _processingState = ProcessingStateMessage.idle;
+    _errorCode = kErrorCode;
+    _errorMessage = message;
+    _updatePlaybackEvent();
+    return true;
+  }
+
+  /// Runs [edit] and then sends one playback event. just_audio already holds
+  /// the edited list, so every row mpv passes through on the way names a wrong
+  /// song there. [kept] is where the playing entry ends up, null when it goes.
+  Future<void> _editPlaylist(Future<void> Function() edit, int? kept) async {
+    _bulkPlaylistMutation = true;
+    final ({Media entry, String message})? error;
+    try {
+      await edit();
+    } finally {
+      _bulkPlaylistMutation = false;
+      error = _editError;
+      _editError = null;
+    }
+    if (_released) return;
+    // mpv names no row once its last song ended: that entry then stays the
+    // current one. media_kit's own row is still one short after an insert in
+    // front.
+    final playing = _playingRowReader(_player);
+    final row = playing ?? kept ?? _player.state.playlist.index;
+    if (row == kept) {
+      _currentIndex = row;
+      if (_player.state.completed) _completeAtEnd();
+    } else {
+      _setRow(row);
+    }
+    // The next song is a new one even where it takes over the removed row, and
+    // rows removed before it left the position read from the old file.
+    if (kept == null) _bufferedPosition = _position = Duration.zero;
+    if (error != null) {
+      final medias = _player.state.playlist.medias;
+      // Where mpv went on to another song by itself, that song just plays: a
+      // recovery would reload the queue while the app still edits it.
+      final wentOn = playing != null &&
+          (!identical(medias.elementAtOrNull(playing), error.entry) ||
+              _positionReader(_player) != null);
+      if (!wentOn && _sourceFailed(error.entry, error.message)) return;
+      if (identical(_opening, error.entry)) _opening = null;
+    }
+    _updatePlaybackEvent();
+  }
+
+  void _completeAtEnd() {
+    if (
+        // is at the end of the [Playlist]
+        _currentIndex == _player.state.playlist.medias.length - 1 &&
+            // is not looping (technically this shouldn't be fired if the player is looping)
+            _player.state.playlistMode == PlaylistMode.none) {
+      _processingState = ProcessingStateMessage.completed;
+    }
+  }
+
+  /// Another file plays, or the same one on another row.
+  void _setRow(int row) {
+    _currentIndex = row;
+    // Shuffle, inserts and moves shift the playing file to another row.
+    // mpv plays on and, paused, reports no further position, so ask it.
+    // Not once completed: removing the playing last row announces the new
+    // index while mpv still holds the removed file.
+    final at = _mediaOpened && !_player.state.completed
+        ? _positionReader(_player)
+        : null;
+    if (at != null) {
+      _position = _withinMedia(at);
+    } else {
+      _bufferedPosition = _position = Duration.zero;
+    }
+  }
+
+  /// Updates the playback event
   void _updatePlaybackEvent() {
+    if (_bulkPlaylistMutation) return;
     _eventController.add(PlaybackEventMessage(
       processingState: _nativeSeeking &&
               _processingState != ProcessingStateMessage.loading &&
@@ -557,6 +660,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     _currentIndex = request.initialIndex ?? 0;
     _levels.clear();
     _entryIds = [];
+    _editError = null;
     final initialPosition = request.initialPosition;
     _nativeStart = _nativeStartSupported &&
             initialPosition != null &&
@@ -763,6 +867,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// rejected it (see [_writeAf]), and then the level stays at what mpv holds.
   @visibleForTesting
   bool writeLoadChain(String path, {int? index}) {
+    _noteOpening(path, index);
     final before = _levels.current;
     if (_writeAf(_loadLevel(path, index))) return true;
     // mpv keeps the chain of [before]; the level must say so, or a live step
@@ -892,6 +997,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     if (request.index != null && !sameEntry) {
       final position = request.position;
       _playbackInitialized = false;
+      _opening = null;
+      _editError = null;
       // A fresh entry starts at zero; only non-zero positions need a seek.
       _deferredSeek.beginLoad(position);
       _nativeStart =
@@ -945,8 +1052,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     // Each add/move re-emits the playlist. Emit one playback event after the
     // whole insert instead of two per child, so a large queue fill does not
     // flood just_audio (and its listeners) with intermediate states.
-    _bulkPlaylistMutation = true;
-    try {
+    final playing =
+        _player.state.playlist.medias.isEmpty ? null : _currentIndex;
+    await _editPlaylist(() async {
       for (var offset = 0; offset < request.children.length; offset++) {
         await _player
             .add(_convertAudioSourceIntoMediaKit(request.children[offset]));
@@ -970,10 +1078,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           }
         }
       }
-    } finally {
-      _bulkPlaylistMutation = false;
-    }
-    _updatePlaybackEvent();
+    },
+        playing != null && request.index <= playing
+            ? playing + request.children.length
+            : playing);
 
     return ConcatenatingInsertAllResponse();
   }
@@ -981,26 +1089,22 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   @override
   Future<ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
       ConcatenatingRemoveRangeRequest request) async {
-    final playing = _player.state.playlist.index;
+    final playing = _currentIndex;
     // One playback event for the range, as for inserts, rather than one per
     // removed child.
-    _bulkPlaylistMutation = true;
-    try {
+    await _editPlaylist(() async {
       for (var i = request.startIndex; i < request.endIndex; i++) {
         await _player.remove(request.startIndex);
         if (request.startIndex < _entryIds.length) {
           _entryIds.removeAt(request.startIndex);
         }
       }
-    } finally {
-      _bulkPlaylistMutation = false;
-    }
-    // The next song is a new one even where it takes over the removed row, and
-    // rows removed before it left the position read from the old file.
-    if (playing >= request.startIndex && playing < request.endIndex) {
-      _bufferedPosition = _position = Duration.zero;
-    }
-    _updatePlaybackEvent();
+    },
+        playing < request.startIndex
+            ? playing
+            : playing < request.endIndex
+                ? null
+                : playing - (request.endIndex - request.startIndex));
 
     return ConcatenatingRemoveRangeResponse();
   }
@@ -1015,14 +1119,21 @@ class MediaKitPlayer extends AudioPlayerPlatform {
         request.newIndex < ids.length) {
       ids.insert(request.newIndex, ids.removeAt(request.currentIndex));
     }
-    return _player
-        .move(
-            request.currentIndex,
-            // not sure why, but apparently there's an underlying difference between just_audio's move implementation
-            // and media_kit, so let's fix it
-            request.currentIndex > request.newIndex
-                ? request.newIndex
-                : request.newIndex + 1)
+    final ConcatenatingMoveRequest(currentIndex: from, newIndex: to) = request;
+    final playing = _currentIndex;
+    return _editPlaylist(
+            () => _player.move(
+                from,
+                // not sure why, but apparently there's an underlying difference between just_audio's move implementation
+                // and media_kit, so let's fix it
+                from > to ? to : to + 1),
+            playing == from
+                ? to
+                : playing > from && playing <= to
+                    ? playing - 1
+                    : playing < from && playing >= to
+                        ? playing + 1
+                        : playing)
         .then((_) => ConcatenatingMoveResponse());
   }
 
