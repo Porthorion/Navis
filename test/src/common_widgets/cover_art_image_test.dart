@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:cached_network_image/cached_network_image.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -322,6 +324,77 @@ void main() {
       expect(manager.requests, hasLength(1));
       PaintingBinding.instance.imageCache.clear();
       PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+
+    testWidgets('the owner left and nothing is cached: one more lookup only', (
+      tester,
+    ) async {
+      final file = File('${cacheDirectory.path}/owner-leaves-uncached.png')
+        ..writeAsBytesSync(_onePixelPng);
+      final manager = _ServingCacheManager(file);
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      Future<void> settle() async {
+        for (var i = 0; i < 5; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+
+      await _pumpOwnedCover(tester, manager: manager, idKey: 'key');
+      await settle();
+      expect(manager.lookups, hasLength(1));
+
+      manager.cached.clear();
+      await _pumpOwnedCover(tester, manager: manager);
+      await settle();
+      expect(manager.lookups, hasLength(2));
+      await settle();
+      expect(manager.lookups, hasLength(2));
+      expect(manager.requests, hasLength(1));
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+
+    testWidgets('the backdrop image is asked only from the owner', (
+      tester,
+    ) async {
+      final api = _FakeSubsonicApiClient();
+      Future<ImageProvider<Object>?> resolve(String idKey) async {
+        ImageProvider<Object>? image;
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          _buildWidget(
+            overrides: <Object>[
+              subsonicApiProvider.overrideWithValue(api),
+              sourceForProvider.overrideWithValue(
+                (id) =>
+                    sourceOf(id, api: api, idKey: idKey, knownIdKeys: {'key'}),
+              ),
+              coverArtCacheManagerProvider.overrideWithValue(
+                _RecordingCacheManager(),
+              ),
+            ],
+            child: Consumer(
+              builder: (_, ref, _) {
+                image = resolveNowPlayingImageProvider(
+                  ref: ref,
+                  coverArtId: '12~key',
+                );
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        return image;
+      }
+
+      expect(await resolve(''), isNull);
+      final owned = (await resolve('key'))! as ResizeImage;
+      final network = owned.imageProvider as CachedNetworkImageProvider;
+      expect(Uri.parse(network.url).queryParameters['id'], '12');
     });
 
     testWidgets('no owner: the tint is read from the downloaded cover', (
