@@ -8,12 +8,13 @@
 #   ./tool/r2_publish.sh publish --tag=<vX.Y.Z> --channel=<stable|dev|staging> [--notes-file=<md>] FILE...
 #   ./tool/r2_publish.sh verify  --channel=<stable|dev|staging>
 #   ./tool/r2_publish.sh check   --tag=<vX.Y.Z> --channel=<stable|dev|staging>
-#   ./tool/r2_publish.sh point   --tag=<vX.Y.Z-dev.N> --channel=dev [--back [--delete]] [--dry-run]
+#   ./tool/r2_publish.sh point   --tag=<vX.Y.Z-dev.N> --channel=dev [--back [--delete=<tag>]] [--dry-run]
 # publish/check also accept --build=<int>; dev/staging tags can be
 # vX.Y.Z-<channel>.<build>. publish accepts --dry-run: it signs locally and prints
 # the remote operations.
-# On dev it also takes --commit=<full sha> (added to the signed manifest) and
-# --unlisted (upload and store the manifest, never write the channel or prune).
+# On dev, publish/check also take --commit=<full sha> (added to the signed manifest)
+# and --unlisted (upload and store the manifest, never write the channel or prune).
+# A listed build needs a commit on github/dev that contains the live build's commit.
 # check accepts --live-commit-out=<file>: the commit of the live manifest, if any.
 #
 # point makes an already uploaded dev build the current one by copying its stored
@@ -21,8 +22,9 @@
 # build than the live one, or a lower one with --back.
 #
 # Once verified, publishing or pointing a unique dev tag deletes dev builds older
-# than three days, except the one live before and any a channel manifest names.
-# point --back never prunes; with --delete it removes the build it moved away from.
+# than three days, except the one live before, the three newest below the live one
+# and any a channel manifest names. point --back never prunes; with --delete=<tag>
+# it removes that build, which must be the one it moves away from.
 #
 # publish uploads each FILE to navis/releases/<tag>/ (never overwriting a different
 # file), rewrites SHA256SUMS, then signs and uploads the channel manifest last, and

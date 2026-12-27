@@ -6901,7 +6901,8 @@ these hold; each failure is recorded as a reject reason and nothing is offered:
   `getInstallSource` response includes `primaryAbi` from `Build.SUPPORTED_ABIS[0]`.
   For `arm64-v8a`, `armeabi-v7a` and `x86_64`, the updater prefers
   `androidApk-<abi>` when present, otherwise `androidApk` (universal). Unknown or
-  unavailable ABIs also use universal. This adds optional asset keys while
+  unavailable ABIs also use universal. Dev manifests carry no `androidApk`, so on
+  dev such a device gets no offer. This adds optional asset keys while
   retaining schema 1 and existing manifests;
 - the asset URL is HTTPS under `AppConstants.updateBaseUrl`, and its `sha256` and `size`
   are well formed (`invalid_asset_url`, `invalid_asset_sha256`, `invalid_asset_size`).

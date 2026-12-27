@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and publish the Navis Dev APKs (one per ABI) and Linux x64 portable bundle
 # on R2 (one release, one manifest, same build number). r2_publish.sh prunes dev
-# builds older than three days once a listed build has verified.
+# builds older than three days once a listed build has verified, but keeps the newest.
 # Usage: ./tool/dev_release.sh [--dry-run] [--unlisted [--own-risk]]
 # Dry-run builds/signs locally and prints the remote PUT/VERIFY/DELETE plan.
 # The release notes are the feat/fix/perf commit subjects since the live build.

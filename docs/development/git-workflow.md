@@ -62,6 +62,8 @@ Keep the separate `github` remote: `tool/release.sh --github` pushes to it.
 - Conventional Commits: `type(scope)?: summary`. Imperative summary, at most
   72 characters. The body explains why, not what.
 - One logical change per commit.
+- `feat` and `fix` mean users notice the change; title other work `refactor`, so
+  it stays out of the Navis Dev release notes.
 - Generated files (`make gen`) go in the commit that needs them.
 - Never commit secrets.
 - Agents add a `Co-Authored-By: <Agent/Model> <noreply@...>` trailer

@@ -125,6 +125,8 @@ release. Dev-channel `release.sh` builds use the `navis-dev` prefix.
 The 1.5.0+ updater reads `Build.SUPPORTED_ABIS[0]` through the existing Android
 distribution channel and prefers the corresponding split asset. Missing split
 assets, unknown ABIs and unavailable device metadata fall back to `androidApk`.
+That works on stable; a dev manifest has no generic `androidApk`, so such a device
+gets no offer there.
 The chosen asset still requires the signed URL, size and SHA-256 checks.
 
 `android/gradle.properties` sets `force-version-code-ignoring-abi=true`.
@@ -269,9 +271,9 @@ it does not upload or delete. The last lines print the APK and Linux download UR
 Release signing is required even in dry-run; debug signing is refused.
 
 The working tree must be clean, because the signed manifest names the built
-commit (`commit`). A listed build must also be contained in `github/dev` (the
-local remote-tracking ref; fetch first). `--unlisted` may come from any commit,
-but is refused when `currentSchemaVersion` is higher than on `github/dev`:
+commit (`commit`); it is checked again after the build, and `HEAD` must not have
+moved. A listed build also has to follow the commit rule below. `--unlisted` may
+come from any commit, but is refused when `currentSchemaVersion` is higher than on `github/dev`:
 whoever installs such a build cannot go back to a normal one. `--own-risk`
 overrides that; it is for a person at the keyboard, never for a timer.
 
@@ -300,9 +302,25 @@ keeps numbers increasing across days and clock rollback. Numbers must exceed
 building. Manual `dev_app.sh apk` builds use the same allocator unless an explicit
 Flutter `--build-number` is supplied. Dry-runs and failed builds consume numbers.
 Keep the counter; gaps are harmless. Use one coordinator for publishing: its
-`release.lock` serializes the complete dev build/publish/cleanup, while the R2
-preflight rejects stale builds from other machines. The lock is local, so do not
-run competing publishers on other hosts.
+`release.lock` serializes the complete dev build/publish/cleanup, and a dev
+`publish` or `point` started by hand takes the same lock. Waiting for it ends with
+an error after 2 hours. Right before the channel is written it is read again; a
+channel that changed during the run is not overwritten. The R2 preflight rejects
+stale builds from other machines. The lock is local, so do not run competing
+publishers on other hosts.
+
+### Commit rule
+
+A listed dev `publish` (and its `check`) and a forward `point` need a commit that
+is on `github/dev` (the local remote-tracking ref; fetch first) and, when the live
+manifest names a commit, is that commit or a descendant of it. `--unlisted` and
+`point --back` are not held to it. `publish` takes the commit from
+`--commit=<full sha>` or from the tag's stored manifest; `release.sh` passes none,
+so `release.sh --channel=dev` is refused before it builds.
+
+Publishing a dev tag again keeps the assets, commit and notes of its stored
+manifest (and of the channel, when it names the tag). Given files and notes win; a
+different commit is refused.
 
 Each build uses `v<version>-dev.<build>` as its R2 tag and
 `Navis-Dev-<version>-<build>-android-<abi>.apk` as its immutable APK names
@@ -319,19 +337,23 @@ protects that tag from dev cleanup.
 
 `dev_release.sh` writes them from commit subjects only, from the `commit` of the
 live dev manifest to `HEAD`: `feat`, `perf` and `fix` titles under New, Faster
-and Fixed, newest first, each once, at most 15, then "And N more." Scopes `ci`,
+and Fixed (bold lines), newest first, each once, at most 15, then "And N more." Scopes `ci`,
 `tool`, `test`, `docs`, `build`, `release` and `deps` are left out, trailing
-`(#123)` is removed, and a title that could become a link, a mention or markup
-(or is longer than 140 characters) is dropped. Without a live `commit` that is an
-ancestor of `HEAD`, or without such a title, the notes read "Small fixes and
+`(#123)` or `(1.5.6)` is removed, and a title that could become a link (a bare
+domain such as `name.com` included), a mention or markup (or is longer than 140
+characters) is dropped. A `Revert "<subject>"` removes that subject from the
+notes. Title work that users cannot see `refactor:` to keep it out. Without a live `commit` that is an
+ancestor of `HEAD`, for a commit that is not on `github/dev`, or without such a
+title, the notes read "Small fixes and
 internal work."
 
 ### Pruning
 
 After a listed publish or a forward `point` on dev has verified, `r2_publish.sh`
 deletes the files of every tag that is all of: `vX.Y.Z-dev.N` with `N` from the
-clock of `dev_build_number.py`, older than three days by that number, not the
-tag that was live before the run, and not named (tag or asset URL) by the
+clock of `dev_build_number.py`, older than three days by that number, not one of
+the three newest dev builds below the live one, not the tag that was live before
+the run, and not named (tag or asset URL) by the
 stable, dev or staging manifest, all three read and authenticated right before
 the delete. Everything else stays. A listing or manifest that cannot be read, an
 unexpected object in a tag's folder or a dev channel that no longer names the new
@@ -357,7 +379,8 @@ local fake S3 store. `tool/check.sh` includes this shell test.
 ### Stored manifest, unlisted builds and `point`
 
 Every dev publish also stores its signed manifest at
-`releases/<tag>/manifest.dev.json`, after the files and before the channel.
+`releases/<tag>/manifest.dev.json`, after the files and before the channel. Every
+file is checked (signed size and SHA-256) before the channel is written.
 `--unlisted` stops there: it checks the uploaded files, never writes the channel
 manifest and never prunes. Its build installs over an existing Navis Dev from the
 printed link and moves to the next listed build by itself.
@@ -366,21 +389,22 @@ printed link and moves to the next listed build by itself.
 to the dev channel, byte for byte:
 
 ```sh
-./tool/r2_publish.sh point --channel=dev --tag=v1.5.0-dev.10500001 [--back [--delete]] [--dry-run]
+./tool/r2_publish.sh point --channel=dev --tag=v1.5.0-dev.10500001 [--back [--delete=<tag>]] [--dry-run]
 ```
 
 It refuses, before writing, a tag without a stored manifest, a manifest that is
 not signed by the pinned key or does not belong to that tag, a file that does not
 answer with the signed size and SHA-256, and a build that is not higher than the
-live one. `--back` requires a lower one instead. Installed apps never downgrade:
+live one, or breaks the commit rule. `--back` requires a lower build instead. Installed apps never downgrade:
 after `--back`, those on the bad build wait for the next one.
 
-`--back` alone removes nothing. To withdraw a bad build, add `--delete`: once the
-channel is verified on the older build, the files of the build that was live are
-deleted, whatever their age. It fails if a manifest still names that tag (the
-channel has moved by then), and refuses up front if the live tag is not a clock
-numbered dev build. If the delete is interrupted, what is left goes with a later
-prune. Only builds that were not pruned can be pointed at.
+`--back` alone removes nothing. To withdraw a bad build, add `--delete=<tag>`
+with the live tag: once the channel is verified on the older build, that tag's
+files are deleted, whatever their age. It fails if a manifest still names the tag
+(the channel has moved by then), and refuses up front if the tag is not the live
+one or not a clock numbered dev build. If the delete is interrupted, run the same
+command again: with the channel already on the target it only deletes, and only a
+tag with a higher build than the target. Only builds that were not pruned can be pointed at.
 
 ## Signing key
 
