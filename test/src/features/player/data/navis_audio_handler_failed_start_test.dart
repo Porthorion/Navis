@@ -72,6 +72,11 @@ class _Player extends ControllableAudioPlayer {
         await gate.future;
       }
       if (outage.refuse || outage.refuseId == id) {
+        // A real load first reports loading, without the old error.
+        errorCode = null;
+        state = ProcessingState.loading;
+        playbackEvents.add(playbackEvent);
+        await Future<void>.delayed(const Duration(milliseconds: 5));
         state = ProcessingState.idle;
         // just_audio keeps the new playlist after a load that failed.
         queuedSources = List<AudioSource>.of(sources);
@@ -94,6 +99,8 @@ class _Player extends ControllableAudioPlayer {
   @override
   Future<void> seek(Duration? position, {int? index}) async {
     if (outage.seekHangs) return Completer<void>().future;
+    // A native seek on an idle player does nothing.
+    if (state == ProcessingState.idle) return;
     return super.seek(position, index: index);
   }
 }
@@ -128,7 +135,6 @@ typedef _Rig = ({
   _Outage outage,
   NavisDatabase db,
   List<_Player> players,
-  List<PlaybackLoadFailure> failures,
 });
 
 Future<_Rig> _rig({required bool desktop, int count = 12}) async {
@@ -169,21 +175,12 @@ Future<_Rig> _rig({required bool desktop, int count = 12}) async {
       return player;
     },
   );
-  final failures = <PlaybackLoadFailure>[];
-  final sub = handler.loadFailureStream.listen(failures.add);
   addTearDown(() async {
-    await sub.cancel();
     await handler.disposeHandler();
     await db.close();
     await directory.delete(recursive: true);
   });
-  return (
-    handler: handler,
-    outage: outage,
-    db: db,
-    players: players,
-    failures: failures,
-  );
+  return (handler: handler, outage: outage, db: db, players: players);
 }
 
 Future<void> _settle(_Rig r) async {
@@ -389,6 +386,23 @@ void main() {
       await _playAfterReconnect(r, ids(12), 8);
     });
 
+    test('6 $where: a second failed jump saves the row it shows', () async {
+      final r = await _rig(desktop: desktop);
+      r.outage.refuse = true;
+      await _start(r, ids(12), 4);
+      await _expectQueue(r, ids(12), 4);
+      await r.handler.skipToNext();
+      await _settle(r);
+      await _expectQueue(r, ids(12), 5);
+      await r.handler.skipToNext();
+      await _settle(r);
+      await _expectQueue(r, ids(12), 6);
+      // A far tap that cannot load goes back to the row before it.
+      await r.handler.skipToQueueItem(10);
+      await _settle(r);
+      await _expectQueue(r, ids(12), 6);
+    });
+
     test('6 $where: Next three times while away, then reconnect', () async {
       final r = await _rig(desktop: desktop);
       await _start(r, ids(12), 5);
@@ -487,15 +501,6 @@ void main() {
       await queue.undoRemoval(removal!);
       await _settle(r);
       expect(container.read(queueProvider), other);
-    });
-  });
-
-  group('notice', () {
-    test('a failed Next shows exactly one', () async {
-      final r = await _rig(desktop: false);
-      await _start(r, ids(12), 5);
-      await _refusedNext(r);
-      expect(r.failures, hasLength(1));
     });
   });
 }

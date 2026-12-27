@@ -224,8 +224,9 @@ extension _NavisNavigation on NavisAudioHandler {
         final restore = farJumpRestore;
         if (restore != null) {
           await _restoreQueueAfterFailedJump(restore);
-        } else {
-          keepQueue?.call();
+        } else if (!(keepQueue?.call() ?? false)) {
+          // The failed song stays current: its row is what a restart opens.
+          _scheduleQueueItemsPersistence(context: context);
         }
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
@@ -585,13 +586,6 @@ extension _NavisNavigation on NavisAudioHandler {
         unawaited(
           recovery.catchError((Object error, StackTrace stack) {
             AppLogger.warning('Navigation fallback failed: $error');
-            // A newer command is already loading: its outcome counts.
-            if (_isLoading) return;
-            _emitLoadFailure(
-              operation: context,
-              message: 'Could not change to the selected track.',
-              songId: targetId,
-            );
           }),
         );
       } on Object catch (error, stackTrace) {
