@@ -7512,10 +7512,10 @@ or loaded, whatever the queue's length, and the restore starts at the current
 song or the next one left (from its beginning). Listing at startup only asks
 which songs are downloaded; the load also opens those files and leaves out a
 download only when its file is really gone and its record with it. A download
-that is only away (an unmounted drive) stays in the list and the saved queue,
-so Play
-fails while the drive is away; the next start with it back plays the song. Android Auto playlists and new queues by
-id follow the same rule. The shorter queue
+that is only away (an unmounted drive) stays in the list and the saved queue, so
+Play fails while the drive is away; the next start with it back plays the song.
+Android Auto playlists and `_replaceQueueFromIds` follow the same rule;
+`replaceQueue` does not check for lost songs. The shorter queue
 is saved at once, since a later position save carries an index into the list
 shown; if that write or the download lookup fails, the list is shown whole, and
 a queue with nothing left keeps its rows. `watchRecentlyPlayedSongs`, the
