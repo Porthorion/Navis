@@ -186,19 +186,27 @@ void main() {
       () async {
         final database = createTestDatabase();
         addTearDown(database.close);
+        await database.customStatement(
+          'INSERT INTO server_config (id, url, username, api_version) '
+          "VALUES (1, 'https://example.com', 'alice', '1.16.1')",
+        );
         await database
             .into(database.songsTable)
             .insert(SongsTableCompanion.insert(id: 'song', title: 'Song'));
         await database.customStatement(
-          "INSERT INTO playlists (id, name, is_local) VALUES ('local:list', 'Device list', 1), ('local:empty', 'Empty device list', 1), ('server:stale', 'Stale', 0), ('server:kept', 'Old name', 0)",
+          "INSERT INTO playlists (id, name, is_local, server_id) VALUES ('local:list', 'Device list', 1, NULL), ('local:empty', 'Empty device list', 1, NULL), ('server:stale', 'Stale', 0, 1), ('server:kept', 'Old name', 0, 1)",
         );
         await database.customStatement(
           "INSERT INTO playlist_songs VALUES ('local:list', 'song', 0), ('local:list', 'song', 1), ('server:stale', 'song', 0), ('server:kept', 'song', 0)",
         );
-        await database.playlistDao.reconcileServerPlaylists([
-          for (final id in serverIds)
-            PlaylistsTableCompanion.insert(id: id, name: 'Server list'),
-        ], serverIds);
+        await database.playlistDao.reconcileServerPlaylists(
+          [
+            for (final id in serverIds)
+              PlaylistsTableCompanion.insert(id: id, name: 'Server list'),
+          ],
+          serverIds,
+          serverId: 1,
+        );
         expect(
           (await database.select(database.playlistsTable).get()).map(
             (p) => p.id,
@@ -220,7 +228,8 @@ void main() {
         );
         expect(await database.select(database.songsTable).get(), hasLength(1));
         expect(
-          (await database.playlistDao.getServerPlaylists()).map((p) => p.id),
+          (await database.playlistDao.getServerPlaylists(serverId: 1))
+              .map((p) => p.id),
           unorderedEquals(serverIds),
         );
       },

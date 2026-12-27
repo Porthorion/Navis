@@ -45,6 +45,7 @@ import 'package:navis/src/utils/connectivity.dart';
 
 import '../../helpers/fake_playback_handler.dart';
 import '../../helpers/library_sync_fakes.dart';
+import '../../helpers/profile_keys.dart';
 import '../../helpers/test_database.dart';
 
 class _MockSettingsRepository extends Mock implements SettingsRepository;
@@ -60,7 +61,9 @@ class _MockLrclibClient extends Mock implements LrclibClient {
   bool get isRateLimited => false;
 }
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 class _MutableServerConfigState
     extends Notifier<AsyncValue<ServerConfigModel?>> {

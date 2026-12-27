@@ -8,6 +8,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
@@ -26,10 +27,14 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../helpers/test_database.dart';
+import '../../../helpers/only_source.dart';
+import '../../../helpers/profile_keys.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 class _MockLrclibClient extends Mock implements LrclibClient {
   @override
@@ -44,12 +49,12 @@ class _OfflineArtworkStore extends PermanentArtworkStore {
     : super(readApplicationSupportDirectory: Directory.systemTemp.createTemp);
 
   @override
-  Future<bool> ensure(String? coverArtId, SubsonicApiClient api) async => false;
+  Future<bool> ensure(String? coverArtId, Source source) async => false;
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? coverArtId,
-    SubsonicApiClient api,
-  ) async => await ensure(coverArtId, api)
+    Source source,
+  ) async => await ensure(coverArtId, source)
       ? ArtworkEnsureResult.stored
       : ArtworkEnsureResult.failed;
 }
@@ -64,7 +69,7 @@ class _CountingArtworkStore extends PermanentArtworkStore {
   final ensuredIds = <String?>[];
 
   @override
-  Future<bool> ensure(String? coverArtId, SubsonicApiClient api) async {
+  Future<bool> ensure(String? coverArtId, Source source) async {
     ensureCalls++;
     ensuredIds.add(coverArtId);
     onEnsure?.call();
@@ -74,8 +79,8 @@ class _CountingArtworkStore extends PermanentArtworkStore {
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? coverArtId,
-    SubsonicApiClient api,
-  ) async => await ensure(coverArtId, api)
+    Source source,
+  ) async => await ensure(coverArtId, source)
       ? ArtworkEnsureResult.stored
       : ArtworkEnsureResult.failed;
 }
@@ -248,7 +253,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => null, // No API client — will skip actual HTTP.
+        sourceFor: onlySource(() => null),
+        isConnected: () => false,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -715,7 +721,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -853,7 +860,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => api,
+        sourceFor: onlySource(() => api),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => true,
@@ -918,7 +926,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -989,7 +998,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: _rejectingApiClient,
+          sourceFor: onlySource(_rejectingApiClient),
+          isConnected: () => true,
           readWifiOnly: () => true,
           readIsWifi: () => false,
           readCustomDownloadFolderEnabled: () => false,
@@ -1031,7 +1041,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: _rejectingApiClient,
+        sourceFor: onlySource(_rejectingApiClient),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => false,
         readCustomDownloadFolderEnabled: () => false,
@@ -1058,7 +1069,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: _rejectingApiClient,
+        sourceFor: onlySource(_rejectingApiClient),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => false,
         readCustomDownloadFolderEnabled: () => false,
@@ -1094,7 +1106,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => apiReady ? client : null,
+        sourceFor: onlySource(() => apiReady ? client : null),
+        isConnected: () => apiReady,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -1202,7 +1215,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => api,
+          sourceFor: onlySource(() => api),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -1268,7 +1282,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => api,
+          sourceFor: onlySource(() => api),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -1333,7 +1348,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => api,
+          sourceFor: onlySource(() => api),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -1440,7 +1456,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: _rejectingApiClient,
+          sourceFor: onlySource(_rejectingApiClient),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -1492,7 +1509,8 @@ void main() {
             cacheDao: database.cacheDao,
             downloadQueueDao: database.downloadQueueDao,
             libraryDao: database.libraryDao,
-            readApiClient: _lyriclessApiClient,
+            sourceFor: onlySource(_lyriclessApiClient),
+            isConnected: () => true,
             readWifiOnly: () => false,
             readIsWifi: () => true,
             readCustomDownloadFolderEnabled: () => false,
@@ -1584,7 +1602,8 @@ void main() {
             cacheDao: database.cacheDao,
             downloadQueueDao: database.downloadQueueDao,
             libraryDao: database.libraryDao,
-            readApiClient: _lyriclessApiClient,
+            sourceFor: onlySource(_lyriclessApiClient),
+            isConnected: () => true,
             readWifiOnly: () => true,
             readIsWifi: () => wifi,
             readCustomDownloadFolderEnabled: () => false,
@@ -1655,7 +1674,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: _rejectingApiClient,
+        sourceFor: onlySource(_rejectingApiClient),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -1757,7 +1777,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -1847,7 +1868,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -1916,7 +1938,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: _rejectingApiClient,
+        sourceFor: onlySource(_rejectingApiClient),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -2015,7 +2038,8 @@ void main() {
             cacheDao: database.cacheDao,
             downloadQueueDao: database.downloadQueueDao,
             libraryDao: database.libraryDao,
-            readApiClient: () => apiClient,
+            sourceFor: onlySource(() => apiClient),
+            isConnected: () => true,
             readWifiOnly: () => false,
             readIsWifi: () => true,
             readCustomDownloadFolderEnabled: () => false,
@@ -2103,7 +2127,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => apiClient,
+        sourceFor: onlySource(() => apiClient),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -2223,7 +2248,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -2274,7 +2300,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => wifiOnly,
           readIsWifi: () => isWifi,
           readCustomDownloadFolderEnabled: () => false,
@@ -2336,7 +2363,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => apiClient,
+          sourceFor: onlySource(() => apiClient),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -2380,7 +2408,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -2445,7 +2474,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => customEnabled,
@@ -2532,7 +2562,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => false,
@@ -2593,7 +2624,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => null,
+        sourceFor: onlySource(() => null),
+        isConnected: () => false,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => customEnabled,
@@ -2668,7 +2700,8 @@ void main() {
             cacheDao: database.cacheDao,
             downloadQueueDao: database.downloadQueueDao,
             libraryDao: database.libraryDao,
-            readApiClient: () => null,
+            sourceFor: onlySource(() => null),
+            isConnected: () => false,
             readWifiOnly: () => false,
             readIsWifi: () => true,
             readCustomDownloadFolderEnabled: () => false,
@@ -2771,7 +2804,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => customEnabled,
@@ -3066,7 +3100,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => customEnabled,
@@ -3115,7 +3150,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => true,
@@ -3188,7 +3224,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => null,
+        sourceFor: onlySource(() => null),
+        isConnected: () => false,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -3229,7 +3266,8 @@ void main() {
         cacheDao: newer.cacheDao,
         downloadQueueDao: newer.downloadQueueDao,
         libraryDao: newer.libraryDao,
-        readApiClient: () => null,
+        sourceFor: onlySource(() => null),
+        isConnected: () => false,
         readWifiOnly: () => false,
         readIsWifi: () => true,
         readCustomDownloadFolderEnabled: () => false,
@@ -3261,15 +3299,18 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => SubsonicApiClient(
-            baseUrl: 'https://example.com',
-            authConfig: const SubsonicAuthConfig(
-              username: 'alice',
-              password: 'secret',
-              apiVersion: '1.16.1',
+          sourceFor: onlySource(
+            () => SubsonicApiClient(
+              baseUrl: 'https://example.com',
+              authConfig: const SubsonicAuthConfig(
+                username: 'alice',
+                password: 'secret',
+                apiVersion: '1.16.1',
+              ),
+              enableLogging: false,
             ),
-            enableLogging: false,
           ),
+          isConnected: () => true,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => customFolder != null,
@@ -3425,7 +3466,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => true,
@@ -3469,7 +3511,8 @@ void main() {
           cacheDao: database.cacheDao,
           downloadQueueDao: database.downloadQueueDao,
           libraryDao: database.libraryDao,
-          readApiClient: () => null,
+          sourceFor: onlySource(() => null),
+          isConnected: () => false,
           readWifiOnly: () => false,
           readIsWifi: () => true,
           readCustomDownloadFolderEnabled: () => true,
@@ -3479,6 +3522,10 @@ void main() {
           artworkStore: _OfflineArtworkStore(),
         );
         addTearDown(service.stop);
+        await database.customStatement(
+          'INSERT INTO server_config (id, name, url, username, api_version) '
+          "VALUES (1, 's', 'https://x', 'alice', '1.16.1')",
+        );
         final files = <String, File>{};
         for (final id in ['local-only', 'on-server', 'liked', 'played']) {
           files[id] = File('${dir.path}/$id.mp3')..writeAsBytesSync([1, 2, 3]);
@@ -3486,6 +3533,7 @@ void main() {
               .into(database.songsTable)
               .insert(
                 SongsTableCompanion.insert(
+                  serverId: const Value(1),
                   id: id,
                   title: id,
                   serverDeletedAt: Value(
@@ -3523,10 +3571,6 @@ void main() {
         );
         // What the user chose stays, and the next check can list it.
         expect((await database.libraryDao.getSongById('liked'))?.userRating, 5);
-        await database.customStatement(
-          'INSERT INTO server_config (id, name, url, username, api_version) '
-          "VALUES (1, 's', 'https://x', 'alice', '1.16.1')",
-        );
         await database.librarySyncDao.listHiddenChosenSongs(
           serverId: 1,
           owner: 'alice',

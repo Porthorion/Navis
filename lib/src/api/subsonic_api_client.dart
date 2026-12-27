@@ -1450,10 +1450,11 @@ class SubsonicApiClient implements MusicSource {
       }
       // Which 4xx a long URL gets depends on the proxy (414, 400, 404, 431). A
       // Subsonic answer means the request did arrive.
+      // 501 to the form POST: the method is not taken, so nothing was applied.
       final status = err.response?.statusCode ?? 0;
       if (refusalMeansTooLong &&
-          status >= 300 &&
-          status < 500 &&
+          (status >= 300 && status < 500 ||
+              formPost && status == HttpStatus.notImplemented) &&
           status != HttpStatus.unauthorized &&
           status != HttpStatus.tooManyRequests &&
           !(failedData is Map && failedData.containsKey('subsonic-response'))) {

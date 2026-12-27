@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'dart:ui' show AppLifecycleState;
 
@@ -49,13 +50,14 @@ import '../../../../helpers/test_database.dart';
 
 const _songs = 20;
 
-/// Songs whose one answer is over what a playlist load may read (64 MiB).
-List<String> _overLimit() => [
-  for (var i = 0; i < 600000; i++) 's${i % _songs}',
-];
 const _kept = 5;
 
 List<String> _ids(int from, int to) => [for (var i = from; i < to; i++) 's$i'];
+
+/// A playlist the server answers with more than the 64 MiB an unmetered load
+/// may be: 65 MiB of blanks, so nothing that size is built.
+const _overLimitSongs = 130000;
+List<String> _overLimit() => List.filled(_overLimitSongs, 's0');
 
 class _Fixture {
   new() : requests = [], loaded = [], writes = [];
@@ -391,6 +393,15 @@ Future<_Fixture> _open({
       await hold.future;
     }
     r.response.headers.contentType = ContentType.json;
+    if (r.uri.path.contains('getPlaylist.view') &&
+        f.playlists[r.uri.queryParameters['id']]?.length == _overLimitSongs) {
+      final blank = Uint8List(1024 * 1024)..fillRange(0, 1024 * 1024, 0x20);
+      for (var i = 0; i < 65; i++) {
+        r.response.add(blank);
+      }
+      r.response.close().ignore();
+      return;
+    }
     r.response.write(
       jsonEncode({
         'subsonic-response': {'status': 'ok', 'version': '1.16.1', ...node},
@@ -607,7 +618,7 @@ void main() {
 
   test('the rebuild or the next automatic checks fill the playlist', () async {
     final f = await _afterReset();
-    final row = (await f.db.playlistDao.getServerPlaylists()).single;
+    final row = (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single;
     expect(row.songCount, _songs);
     printOnFailure('after rebuild: ${await f.stored()} ${await f.work()}');
     await f.automaticChecks(3);
@@ -673,7 +684,7 @@ void main() {
       return (
         f,
         f.container.read(playlistActionsProvider),
-        (await f.db.playlistDao.getServerPlaylists()).single,
+        (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single,
       );
     }
 
@@ -888,7 +899,7 @@ void main() {
     final hold = f.hold = Completer<void>();
     await f.controller.syncNow();
     await f.held.future;
-    final row = (await f.db.playlistDao.getServerPlaylists()).single;
+    final row = (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single;
     await f.container.read(playlistActionsProvider).rename(row, 'New');
     // The list refresh the edit asks for runs after the load in flight.
     final headers = f.controller.requestTarget(
@@ -899,7 +910,10 @@ void main() {
     await headers;
     await f.drain();
     await f.sync();
-    expect((await f.db.playlistDao.getServerPlaylists()).single.name, 'New');
+    expect(
+      (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single.name,
+      'New',
+    );
     expect(await f.stored('p0'), _ids(0, 3));
   });
 

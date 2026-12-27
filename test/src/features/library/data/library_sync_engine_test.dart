@@ -245,6 +245,7 @@ void main() {
     /// A stored album whose songs still await hydration.
     AlbumsTableCompanion unhydratedAlbum(String id, String name) =>
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: id,
           name: name,
           songsHydrated: const Value(false),
@@ -753,6 +754,7 @@ void main() {
         await saveSession();
         await database.libraryDao.upsertAlbums([
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'a',
             name: 'A',
             songCount: const Value(2),
@@ -760,11 +762,13 @@ void main() {
         ]);
         await database.libraryDao.upsertSongs([
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 's1',
             title: 'One',
             albumId: const Value('a'),
           ),
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 's2',
             title: 'Two',
             albumId: const Value('a'),
@@ -784,10 +788,15 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertAlbums([
-          AlbumsTableCompanion.insert(id: 'a', name: 'A'),
+          AlbumsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'a',
+            name: 'A',
+          ),
         ]);
         await database.libraryDao.upsertSongs([
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 's1',
             title: 'One',
             albumId: const Value('a'),
@@ -855,15 +864,15 @@ void main() {
           LibrarySyncStatus.succeeded,
         );
         expect(
-          await database.libraryDao.getStarredIds('song'),
+          await database.libraryDao.getStarredIds('song', serverId: 1),
           contains('remote-song'),
         );
         expect(
-          await database.libraryDao.getStarredIds('album'),
+          await database.libraryDao.getStarredIds('album', serverId: 1),
           contains('remote-album'),
         );
         expect(
-          await database.libraryDao.getStarredIds('artist'),
+          await database.libraryDao.getStarredIds('artist', serverId: 1),
           contains('remote-artist'),
         );
         expect(
@@ -886,6 +895,7 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       await database.libraryDao.upsertProvisionalSongs([
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'song-known',
           title: 'Rich Title',
           albumName: const Value('Rich Album'),
@@ -922,8 +932,16 @@ void main() {
       }) async {
         await saveSession(lastSynced: DateTime.now());
         await database.libraryDao.upsertSongs(<SongsTableCompanion>[
-          SongsTableCompanion.insert(id: 'lib-1', title: 'Song'),
-          SongsTableCompanion.insert(id: extId, title: 'Remote'),
+          SongsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'lib-1',
+            title: 'Song',
+          ),
+          SongsTableCompanion.insert(
+            serverId: const Value(1),
+            id: extId,
+            title: 'Remote',
+          ),
         ]);
         await database.libraryDao.setEntityStarred(
           'song',
@@ -1265,10 +1283,15 @@ void main() {
         await saveSession();
         final created = DateTime.utc(2026, 8, 10);
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Album',
             artistId: const Value('artist-1'),
@@ -1280,6 +1303,7 @@ void main() {
         ]);
         await database.libraryDao.upsertSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'song-1',
             title: 'Song',
             albumId: const Value('album-1'),
@@ -1377,10 +1401,15 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Old Artist'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Old Artist',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Old Album',
             artistId: const Value('artist-1'),
@@ -1389,6 +1418,7 @@ void main() {
         ]);
         await database.libraryDao.upsertSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'song-1',
             title: 'Old Song',
             albumId: const Value('album-1'),
@@ -1541,13 +1571,19 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       final localStarredAt = DateTime(2026, 2, 1);
       await database.libraryDao.upsertSongs(<SongsTableCompanion>[
-        SongsTableCompanion.insert(id: 'server-liked', title: 'Server liked'),
         SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'server-liked',
+          title: 'Server liked',
+        ),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'pending-local',
           title: 'Pending local',
           starred: Value(localStarredAt),
         ),
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'server-unliked',
           title: 'Server unliked',
           starred: Value(DateTime(2026, 1, 1)),
@@ -1616,6 +1652,7 @@ void main() {
         await saveSession(lastSynced: DateTime.now());
         await database.libraryDao.upsertSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'gone-liked',
             title: 'Gone liked',
             starred: Value(DateTime(2026, 1, 1)),
@@ -1640,6 +1677,7 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       await database.libraryDao.upsertSongs(<SongsTableCompanion>[
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'gone-liked',
           title: 'Gone liked',
           starred: Value(DateTime(2026, 1, 1)),
@@ -1667,6 +1705,7 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       await database.libraryDao.upsertSongs(<SongsTableCompanion>[
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'flaky',
           title: 'Flaky',
           starred: Value(DateTime(2026, 1, 1)),
@@ -1741,6 +1780,7 @@ void main() {
         // A playlist owned by the promoted server's user (case differs).
         await database.playlistDao.upsertPlaylists([
           PlaylistsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'pl',
             name: 'Mine',
             owner: const Value('ALICE'),
@@ -1805,7 +1845,11 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       final serverId = (await serverConfigRepository.getActiveServer())!.id!;
       await database.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(id: 'song', title: 'Song'),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'song',
+          title: 'Song',
+        ),
       ]);
       await database.playlistDao.upsertPlaylists([
         PlaylistsTableCompanion.insert(
@@ -1903,11 +1947,23 @@ void main() {
         final raceApi = _PlaylistRaceApi()
           ..playlists = const [Playlist(id: 'updated', name: 'Stale')];
         await database.playlistDao.upsertPlaylists([
-          PlaylistsTableCompanion.insert(id: 'updated', name: 'Before'),
-          PlaylistsTableCompanion.insert(id: 'deleted', name: 'Old'),
+          PlaylistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'updated',
+            name: 'Before',
+          ),
+          PlaylistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'deleted',
+            name: 'Old',
+          ),
         ]);
         await database.libraryDao.upsertSongs([
-          SongsTableCompanion.insert(id: 'song', title: 'Song'),
+          SongsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'song',
+            title: 'Song',
+          ),
         ]);
         final device = await database.playlistDao.createLocalPlaylist(
           'Device',
@@ -1915,8 +1971,16 @@ void main() {
         );
         raceApi.duringFetch = () async {
           await database.playlistDao.upsertPlaylists([
-            PlaylistsTableCompanion.insert(id: 'inserted', name: 'New'),
-            PlaylistsTableCompanion.insert(id: 'updated', name: 'After'),
+            PlaylistsTableCompanion.insert(
+              serverId: const Value(1),
+              id: 'inserted',
+              name: 'New',
+            ),
+            PlaylistsTableCompanion.insert(
+              serverId: const Value(1),
+              id: 'updated',
+              name: 'After',
+            ),
           ]);
           await database.playlistDao.replacePlaylistSongs('inserted', [
             PlaylistSongsTableCompanion.insert(
@@ -1961,20 +2025,27 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       final serverId = (await serverConfigRepository.getActiveServer())!.id!;
       await database.libraryDao.upsertSongs(<SongsTableCompanion>[
-        SongsTableCompanion.insert(id: 'song-1', title: 'Song 1'),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'song-1',
+          title: 'Song 1',
+        ),
       ]);
       await database.playlistDao.upsertPlaylists(<PlaylistsTableCompanion>[
         PlaylistsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'stable',
           name: 'Stable',
           songCount: const Value(1),
         ),
         PlaylistsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'changed',
           name: 'Changed',
           songCount: const Value(1),
         ),
         PlaylistsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'deleted',
           name: 'Deleted',
           songCount: const Value(1),
@@ -2045,10 +2116,15 @@ void main() {
     test('targeted album hydration uses one request and auto-merges a cached remote identity', () async {
       await saveSession(lastSynced: DateTime.now());
       await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-        ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-1',
+          name: 'Artist 1',
+        ),
       ]);
       await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-1',
           name: 'Album 1',
           artistId: const Value('artist-1'),
@@ -2057,6 +2133,7 @@ void main() {
       ]);
       await database.libraryDao.upsertProvisionalSongs(<SongsTableCompanion>[
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'remote-song',
           title: 'Track',
           albumId: const Value('album-1'),
@@ -2095,10 +2172,15 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       final existingCreated = DateTime.utc(2026, 8, 10);
       await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-        ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-1',
+          name: 'Artist 1',
+        ),
       ]);
       await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-old',
           name: 'Old Album',
           artistId: const Value('artist-1'),
@@ -2106,6 +2188,7 @@ void main() {
           serverCreatedAt: Value(existingCreated),
         ),
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-new',
           name: 'New Album',
           artistId: const Value('artist-1'),
@@ -2150,10 +2233,15 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       final restoredCreated = DateTime.utc(2026, 8, 11);
       await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-        ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-1',
+          name: 'Artist 1',
+        ),
       ]);
       await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-missing-date',
           name: 'Missing Date Album',
           artistId: const Value('artist-1'),
@@ -2161,6 +2249,7 @@ void main() {
           songsHydrated: const Value(true),
         ),
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-older',
           name: 'Older Album',
           artistId: const Value('artist-1'),
@@ -2279,6 +2368,7 @@ void main() {
       await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
         for (final album in newest)
           ArtistsTableCompanion.insert(
+            serverId: const Value(1),
             id: album.artistId!,
             name: album.artist!,
           ),
@@ -2286,6 +2376,7 @@ void main() {
       await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
         for (final album in newest)
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: album.id,
             name: album.name,
             artistId: Value(album.artistId),
@@ -2315,6 +2406,7 @@ void main() {
         ]);
         await database.libraryDao.upsertSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'existing-song',
             title: 'Existing',
             albumId: const Value('album-1'),
@@ -2363,7 +2455,11 @@ void main() {
         () async {
           await saveSession(lastSynced: DateTime.now());
           await database.libraryDao.upsertArtists([
-            ArtistsTableCompanion.insert(id: 'artist-1', name: 'Existing'),
+            ArtistsTableCompanion.insert(
+              serverId: const Value(1),
+              id: 'artist-1',
+              name: 'Existing',
+            ),
           ]);
           api.artistDetails['artist-1'] = detail;
           final result = await engine.hydrateArtist('artist-1');
@@ -2464,6 +2560,7 @@ void main() {
       await database.libraryDao.upsertProvisionalArtists(
         <ArtistsTableCompanion>[
           ArtistsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'remote-artist',
             name: 'Remote Artist',
             isExternal: const Value(true),
@@ -2472,6 +2569,7 @@ void main() {
       );
       await database.libraryDao.upsertProvisionalAlbums(<AlbumsTableCompanion>[
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'remote-album',
           name: 'Remote Album',
           artistId: const Value('remote-artist'),
@@ -2697,16 +2795,26 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-keep', name: 'Keep'),
-          ArtistsTableCompanion.insert(id: 'artist-stale', name: 'Stale'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-keep',
+            name: 'Keep',
+          ),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-stale',
+            name: 'Stale',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-keep',
             name: 'Keep',
             artistId: const Value('artist-keep'),
           ),
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-stale',
             name: 'Stale',
             artistId: const Value('artist-stale'),
@@ -2841,10 +2949,15 @@ void main() {
       Future<void> seedAlbum({Album? server}) async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-keep', name: 'Keep'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-keep',
+            name: 'Keep',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-keep',
             name: 'Keep',
             artistId: const Value('artist-keep'),
@@ -2970,6 +3083,7 @@ void main() {
             );
             await database.libraryDao.upsertSongs(<SongsTableCompanion>[
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: 'song-keep',
                 title: 'Keep',
                 albumId: const Value('album-keep'),
@@ -3058,13 +3172,18 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-stale', name: 'Stale'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-stale',
+            name: 'Stale',
+          ),
         ]);
         await database.batch((batch) {
           for (var index = 0; index < 501; index++) {
             batch.insert(
               database.songsTable,
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: 'stale-song-$index',
                 title: 'Stale song $index',
                 artistId: const Value('artist-stale'),
@@ -3108,10 +3227,15 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-stale', name: 'Artist'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-stale',
+            name: 'Artist',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-stale',
             name: 'Album',
             artistId: const Value('artist-stale'),
@@ -3120,6 +3244,7 @@ void main() {
         ]);
         await database.libraryDao.upsertSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'song-playing',
             title: 'Playing',
             albumId: const Value('album-stale'),
@@ -3160,10 +3285,15 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Album',
             artistId: const Value('artist-1'),
@@ -3172,6 +3302,7 @@ void main() {
         ]);
         await database.libraryDao.upsertProvisionalSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'ext-deezer-song-1',
             title: 'Track',
             artistName: const Value('Artist'),
@@ -3224,10 +3355,15 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Album',
             artistId: const Value('artist-1'),
@@ -3236,6 +3372,7 @@ void main() {
         ]);
         await database.libraryDao.upsertProvisionalSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'cached-remote-song',
             title: 'Track',
             albumId: const Value('album-1'),
@@ -3372,10 +3509,15 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Album',
             artistId: const Value('artist-1'),
@@ -3384,6 +3526,7 @@ void main() {
         ]);
         await database.libraryDao.upsertProvisionalSongs(<SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'cached-remote-song',
             title: 'Track',
             albumId: const Value('album-1'),
@@ -3452,6 +3595,7 @@ void main() {
       await saveSession();
       await database.libraryDao.upsertProvisionalAlbums([
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-stale',
           name: 'Stale Album',
           starred: Value(DateTime.utc(2026, 9, 5)),
@@ -3459,6 +3603,7 @@ void main() {
       ]);
       await database.libraryDao.upsertProvisionalSongs([
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'song-old',
           title: 'Track',
           albumId: const Value('album-stale'),
@@ -3534,6 +3679,7 @@ void main() {
       await saveSession();
       await database.libraryDao.upsertProvisionalAlbums([
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-old',
           name: 'Retagged',
           artistName: const Value('Artist'),
@@ -3542,12 +3688,17 @@ void main() {
         ),
       ]);
       await database.libraryDao.upsertArtists([
-        ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-1',
+          name: 'Artist',
+        ),
       ]);
       if (liveBefore) {
         // A confirmed live album that only changes (song count) this run.
         await database.libraryDao.upsertAlbums([
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-new',
             name: 'Retagged',
             artistId: const Value('artist-1'),
@@ -3643,10 +3794,19 @@ void main() {
     }) async {
       await saveSession();
       await database.libraryDao.upsertArtists([
-        ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist'),
-        for (var i = 1; i <= 8; i++)
-          ArtistsTableCompanion.insert(id: 'artist-fill-$i', name: 'A$i'),
         ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-1',
+          name: 'Artist',
+        ),
+        for (var i = 1; i <= 8; i++)
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-fill-$i',
+            name: 'A$i',
+          ),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'artist-old',
           name: 'Old Artist',
           artistMbid: Value(oldArtistMbid),
@@ -3658,11 +3818,13 @@ void main() {
       await database.libraryDao.upsertAlbums([
         for (var i = 1; i <= 9; i++)
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-fill-$i',
             name: 'Filler $i',
             artistId: const Value('artist-1'),
           ),
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-old',
           name: oldAlbumName,
           artistId: const Value('artist-1'),
@@ -3679,6 +3841,7 @@ void main() {
       await seedExtra?.call();
       await database.libraryDao.upsertSongs([
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'song-old',
           title: 'Track',
           albumId: const Value('album-old'),
@@ -3859,6 +4022,7 @@ void main() {
         likedAlbum: false,
         seedExtra: () => database.libraryDao.upsertProvisionalAlbums([
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-ext',
             name: 'External',
             starred: Value(DateTime.utc(2026, 9, 5)),
@@ -4029,6 +4193,7 @@ void main() {
               ? null
               : () => database.libraryDao.upsertAlbums([
                   AlbumsTableCompanion.insert(
+                    serverId: const Value(1),
                     id: 'album-new',
                     name: 'Retagged',
                     artistId: const Value('artist-1'),
@@ -4350,6 +4515,7 @@ void main() {
         seedExtra: () async {
           await database.libraryDao.upsertSongs([
             SongsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'song-old',
               title: 'Track',
               recordingMbid: const Value(mbid),
@@ -4433,7 +4599,11 @@ void main() {
       // What an incremental run writes for it: canonical again, but no new
       // generation. The server then lists it exactly as stored.
       await database.libraryDao.upsertArtists([
-        ArtistsTableCompanion.insert(id: 'artist-old', name: 'Old Artist'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-old',
+          name: 'Old Artist',
+        ),
       ]);
       api.artists.add(
         Artist(
@@ -4483,6 +4653,7 @@ void main() {
           seedExtra: () async {
             await database.libraryDao.upsertSongs([
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: 'song-old',
                 title: 'Track',
                 recordingMbid: const Value(songMbid),
@@ -4713,6 +4884,7 @@ void main() {
           await vanish();
           await database.playlistDao.upsertPlaylists([
             PlaylistsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'pl',
               name: 'Mine',
               owner: const Value('alice'),
@@ -4776,6 +4948,7 @@ void main() {
         await vanish();
         await database.playlistDao.upsertPlaylists([
           PlaylistsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'pl',
             name: 'Mine',
             owner: const Value('alice'),
@@ -4861,7 +5034,11 @@ void main() {
         await foldedNamePromotion(liveBefore: true);
         await database.libraryDao.clearLibraryData();
         await database.libraryDao.upsertAlbums([
-          AlbumsTableCompanion.insert(id: 'album-extra', name: 'Extra'),
+          AlbumsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'album-extra',
+            name: 'Extra',
+          ),
         ]);
         list(extra);
         await sync(LibrarySyncPlanKind.fullRepair);
@@ -4944,6 +5121,7 @@ void main() {
               seedExtra: () async {
                 await database.libraryDao.upsertSongs([
                   SongsTableCompanion.insert(
+                    serverId: const Value(1),
                     id: 'song-mine',
                     title: 'Mine',
                     albumId: const Value('album-old'),
@@ -4997,6 +5175,7 @@ void main() {
           database.libraryDao.upsertSongs([
             for (final id in many)
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: id,
                 title: id,
                 albumId: Value(albumId),
@@ -5056,14 +5235,23 @@ void main() {
             await vanish(likedSong: false);
             await database.libraryDao.upsertAlbums([
               if (type == 'album')
-                AlbumsTableCompanion.insert(id: 'moved', name: 'Moved'),
+                AlbumsTableCompanion.insert(
+                  serverId: const Value(1),
+                  id: 'moved',
+                  name: 'Moved',
+                ),
             ]);
             await database.libraryDao.upsertArtists([
               if (type == 'artist')
-                ArtistsTableCompanion.insert(id: 'moved', name: 'Moved'),
+                ArtistsTableCompanion.insert(
+                  serverId: const Value(1),
+                  id: 'moved',
+                  name: 'Moved',
+                ),
             ]);
             await database.libraryDao.upsertSongs([
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: 'song-mine',
                 title: 'Mine',
                 albumId: Value(type == 'album' ? 'moved' : null),
@@ -5072,6 +5260,7 @@ void main() {
             ]);
             await database.playlistDao.upsertPlaylists([
               PlaylistsTableCompanion.insert(
+                serverId: const Value(1),
                 id: 'pl',
                 name: 'Mine',
                 owner: const Value('alice'),
@@ -5505,6 +5694,7 @@ void main() {
               .into(database.playlistsTable)
               .insert(
                 PlaylistsTableCompanion.insert(
+                  serverId: const Value(1),
                   id: 'p',
                   name: 'P',
                   owner: Value(owner),
@@ -5544,6 +5734,7 @@ void main() {
           final listed = song('x', 'zz', liked: true, mbid: 'm');
           await database.libraryDao.upsertProvisionalSongs([
             SongsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'x',
               title: 'm',
               recordingMbid: const Value('m'),
@@ -5602,6 +5793,7 @@ void main() {
           await seedSongs([song('l', 'a', mbid: 'm'), s2]);
           await database.libraryDao.upsertProvisionalSongs([
             SongsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'x',
               title: 'm',
               recordingMbid: const Value('m'),
@@ -5871,6 +6063,7 @@ void main() {
                 .into(database.playlistsTable)
                 .insert(
                   PlaylistsTableCompanion.insert(
+                    serverId: const Value(1),
                     id: 'p',
                     name: 'P',
                     owner: const Value('alice'),
@@ -5891,7 +6084,11 @@ void main() {
             // Playing a stored copy before the first catalog run is no proof
             // that the server has it.
             await database.libraryDao.upsertProvisionalSongs([
-              SongsTableCompanion.insert(id: 's3', title: 's3'),
+              SongsTableCompanion.insert(
+                serverId: const Value(1),
+                id: 's3',
+                title: 's3',
+              ),
             ]);
             expect((await row('s3'))?.serverDeletedAt, isNotNull);
             // The rolling cache runs this clean-up whenever it trims.
@@ -6241,6 +6438,7 @@ void main() {
           await database.libraryDao.upsertProvisionalSongs([
             for (final (id, mbid) in [('p1', 'm'), ('p2', 'q')])
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: id,
                 title: 'T',
                 albumName: const Value('N b'),
@@ -6389,6 +6587,7 @@ void main() {
                 .into(database.playlistsTable)
                 .insert(
                   PlaylistsTableCompanion.insert(
+                    serverId: const Value(1),
                     id: 'p',
                     name: 'P',
                     owner: const Value('alice'),
@@ -7032,6 +7231,7 @@ void main() {
           offer([renamed()]);
           await database.libraryDao.upsertSongs([
             SongsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'hidden',
               title: 'Hidden',
               userRating: const Value(5),
@@ -7407,7 +7607,11 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 1));
         }
         await database.libraryDao.upsertAlbums([
-          AlbumsTableCompanion.insert(id: 'newer', name: 'Name'),
+          AlbumsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'newer',
+            name: 'Name',
+          ),
         ]);
         await database.songIdentityDao.remapAlbumIdentity(
           oldAlbumId: 'new',
@@ -7934,8 +8138,13 @@ void main() {
       for (final id in ['ext-1', 'remote-1']) {
         test('an $id parent is never recorded', () async {
           await database.libraryDao.upsertAlbums([
-            AlbumsTableCompanion.insert(id: 'lib', name: 'L'),
             AlbumsTableCompanion.insert(
+              serverId: const Value(1),
+              id: 'lib',
+              name: 'L',
+            ),
+            AlbumsTableCompanion.insert(
+              serverId: const Value(1),
               id: id,
               name: 'R',
               starred: Value(likedAt),
@@ -7945,6 +8154,7 @@ void main() {
           await sql("UPDATE albums SET is_external = 0 WHERE id = '$id'");
           await database.libraryDao.upsertSongs([
             SongsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'r1',
               title: 'r1',
               albumId: Value(id),
@@ -7952,6 +8162,7 @@ void main() {
           ]);
           await database.libraryDao.upsertSongs([
             SongsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'r1',
               title: 'r1',
               albumId: const Value('lib'),
@@ -8975,7 +9186,10 @@ void main() {
             (await database.libraryDao.getSongById(id))?.starred != null;
 
         Future<int> likedSongCount() async =>
-            (await database.libraryDao.getStarredIds('song')).length;
+            (await database.libraryDao.getStarredIds(
+              'song',
+              serverId: 1,
+            )).length;
 
         /// Album `old`, its song likes made here; another client's list is
         /// empty from now on. The album answers with its songs unstarred.
@@ -9189,7 +9403,13 @@ void main() {
           await observed('song', ['gs40']);
           await starred();
           expect(await songLiked('gs40'), isFalse);
-          expect((await database.libraryDao.getStarredIds('album')).length, 40);
+          expect(
+            (await database.libraryDao.getStarredIds(
+              'album',
+              serverId: 1,
+            )).length,
+            40,
+          );
         });
 
         test('every group of gone songs gets its turn', () async {
@@ -9244,6 +9464,7 @@ void main() {
               .into(database.songsTable)
               .insert(
                 SongsTableCompanion.insert(
+                  serverId: const Value(1),
                   id: 'ext-s',
                   title: 'Outside',
                   starred: Value(likedAt),
@@ -9265,6 +9486,7 @@ void main() {
                 .into(database.songsTable)
                 .insert(
                   SongsTableCompanion.insert(
+                    serverId: const Value(1),
                     id: 'plain-x',
                     title: 'Outside',
                     starred: Value(likedAt),
@@ -9448,6 +9670,7 @@ void main() {
           await seed(likeAlbum: false);
           await database.libraryDao.upsertProvisionalAlbums([
             AlbumsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'ext-a',
               name: 'Outside',
               starred: Value(likedAt),
@@ -9490,7 +9713,10 @@ void main() {
         }
 
         Future<int> stillLiked() async =>
-            (await database.libraryDao.getStarredIds('album')).length;
+            (await database.libraryDao.getStarredIds(
+              'album',
+              serverId: 1,
+            )).length;
 
         test('300 unlikes clear over several syncs, dead ids aside', () async {
           final ids = await unlikedElsewhere(300);
@@ -9510,7 +9736,10 @@ void main() {
             syncs++;
           }
           expect(await stillLiked(), dead.length, reason: '$syncs syncs');
-          expect(await database.libraryDao.getStarredIds('album'), dead);
+          expect(
+            await database.libraryDao.getStarredIds('album', serverId: 1),
+            dead,
+          );
         });
 
         test('one run asks about twenty likes at most', () async {
@@ -9543,7 +9772,10 @@ void main() {
           for (var i = 0; i < 6; i++) {
             await starred();
           }
-          expect(await database.libraryDao.getStarredIds('album'), {ids.first});
+          expect(
+            await database.libraryDao.getStarredIds('album', serverId: 1),
+            {ids.first},
+          );
         });
 
         test('slow checks stop early and the rest wait', () async {
@@ -9578,10 +9810,10 @@ void main() {
           }
           gate.complete();
           await running;
-          expect(await database.libraryDao.getStarredIds('album'), {
-            ids[1],
-            ids[2],
-          });
+          expect(
+            await database.libraryDao.getStarredIds('album', serverId: 1),
+            {ids[1], ids[2]},
+          );
         });
 
         test('an empty artist clears only without a stored album', () async {
@@ -9589,6 +9821,7 @@ void main() {
           // A track-only performer: liked, no album of its own.
           await database.libraryDao.upsertProvisionalArtists([
             ArtistsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'solo',
               name: 'Solo',
               starred: Value(likedAt),
@@ -9607,6 +9840,7 @@ void main() {
           await seed(likeAlbum: false);
           await database.libraryDao.upsertProvisionalAlbums([
             AlbumsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'outside',
               name: 'Outside',
               starred: Value(likedAt),
@@ -9674,6 +9908,7 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       await database.libraryDao.upsertProvisionalAlbums([
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-held',
           name: 'Held',
           starred: Value(DateTime(2026, 1, 1)),
@@ -9730,12 +9965,14 @@ void main() {
       await saveSession(lastSynced: DateTime.now());
       await database.libraryDao.upsertProvisionalAlbums([
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-ext',
           name: 'External',
           starred: Value(DateTime(2026, 1, 1)),
           isExternal: const Value(true),
         ),
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-placeholder',
           name: 'Placeholder',
           starred: Value(DateTime(2026, 1, 1)),
@@ -9783,7 +10020,11 @@ void main() {
       // A song the previous catalog validated as absent: retained with
       // typed confirmed-missing evidence.
       await database.libraryDao.upsertProvisionalSongs([
-        SongsTableCompanion.insert(id: 'song-return', title: 'Track'),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'song-return',
+          title: 'Track',
+        ),
       ]);
       await (database.update(
         database.songsTable,
@@ -10438,12 +10679,17 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.replaceArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'existing-artist', name: 'Artist'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'existing-artist',
+            name: 'Artist',
+          ),
         ]);
         await database.batch(
           (batch) =>
               batch.insertAll(database.albumsTable, <AlbumsTableCompanion>[
                 AlbumsTableCompanion.insert(
+                  serverId: const Value(1),
                   id: 'existing-album',
                   name: 'Existing Album',
                   artistId: const Value('existing-artist'),
@@ -11135,10 +11381,15 @@ void main() {
       );
       api.artists.add(const Artist(id: 'artist-1', name: 'Artist 1'));
       await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-        ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-1',
+          name: 'Artist 1',
+        ),
       ]);
       await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-1',
           name: 'Album 1',
           artistId: const Value('artist-1'),
@@ -11146,6 +11397,7 @@ void main() {
           songsHydrated: const Value(true),
         ),
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-empty',
           name: 'Album Empty',
           artistId: const Value('artist-1'),
@@ -11155,11 +11407,13 @@ void main() {
       ]);
       await database.libraryDao.upsertSongs(<SongsTableCompanion>[
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'song-old',
           title: 'Old Song',
           albumId: const Value('album-1'),
         ),
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'song-empty-old',
           title: 'Empty Old Song',
           albumId: const Value('album-empty'),
@@ -11304,7 +11558,11 @@ void main() {
         lastFullSyncedAt: DateTime.now(),
       );
       await database.libraryDao.replaceArtists(<ArtistsTableCompanion>[
-        ArtistsTableCompanion.insert(id: 'artist-old', name: 'Artist Old'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-old',
+          name: 'Artist Old',
+        ),
       ]);
       api.indexes = const Indexes(
         indexes: <IndexesIndex>[
@@ -11719,6 +11977,7 @@ void main() {
       api.indexes = Indexes(lastModified: cursor);
       await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
         ArtistsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'artist-existing',
           name: 'Existing Artist',
         ),
@@ -11776,6 +12035,7 @@ void main() {
       api.indexes = Indexes(lastModified: cursor);
       await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
         ArtistsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'artist-existing',
           name: 'Existing Artist',
         ),
@@ -11794,6 +12054,7 @@ void main() {
         knownAlbums
             .map(
               (album) => AlbumsTableCompanion.insert(
+                serverId: const Value(1),
                 id: album.id,
                 name: album.name,
                 artistId: Value(album.artistId),
@@ -12070,6 +12331,7 @@ void main() {
       final artists = List<ArtistsTableCompanion>.generate(
         artistCount,
         (index) => ArtistsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'artist-$index',
           name: 'Artist $index',
           albumCount: const Value(1),
@@ -12079,6 +12341,7 @@ void main() {
       final albums = List<AlbumsTableCompanion>.generate(
         artistCount,
         (index) => AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'album-$index',
           name: 'Album $index',
           artistId: Value('artist-$index'),
@@ -12093,6 +12356,7 @@ void main() {
         (index) {
           final artistIndex = index ~/ songsPerAlbum;
           return SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'song-$index',
             title: 'Song $index',
             albumId: Value('album-$artistIndex'),
@@ -12192,10 +12456,15 @@ void main() {
           lastFullSyncedAt: DateTime.now(),
         );
         await database.libraryDao.replaceArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist 1',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Album 1',
             artistId: const Value('artist-1'),
@@ -12491,11 +12760,16 @@ void main() {
         lastFullSyncedAt: DateTime.now().subtract(const Duration(hours: 30)),
       );
       await database.libraryDao.replaceArtists(<ArtistsTableCompanion>[
-        ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist-1',
+          name: 'Artist 1',
+        ),
       ]);
       await database.batch(
         (batch) => batch.insertAll(database.albumsTable, <AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Album 1',
             artistId: const Value('artist-1'),
@@ -12508,6 +12782,7 @@ void main() {
       await database.batch(
         (batch) => batch.insertAll(database.songsTable, <SongsTableCompanion>[
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'song-1',
             title: 'Song 1',
             albumId: const Value('album-1'),
@@ -12899,10 +13174,15 @@ void main() {
       () async {
         await saveSession();
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist 1',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Old album title',
             artistId: const Value('artist-1'),
@@ -12913,6 +13193,7 @@ void main() {
             .into(database.songsTable)
             .insert(
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: 'existing-song',
                 title: 'Existing Song',
                 albumId: const Value('album-1'),
@@ -13124,7 +13405,11 @@ void main() {
           ],
         );
         await database.libraryDao.replaceArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist 1',
+          ),
         ]);
 
         final state = await engine.executeSyncPlan(
@@ -13161,10 +13446,15 @@ void main() {
           lastFullSyncedAt: DateTime.now(),
         );
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist 1',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-1',
             name: 'Album 1',
             artistId: const Value('artist-1'),
@@ -13195,10 +13485,15 @@ void main() {
           lastFullSyncedAt: DateTime.now(),
         );
         await database.libraryDao.upsertArtists(<ArtistsTableCompanion>[
-          ArtistsTableCompanion.insert(id: 'artist-1', name: 'Artist 1'),
+          ArtistsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'artist-1',
+            name: 'Artist 1',
+          ),
         ]);
         await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'album-retained',
             name: 'Retained Album',
             artistId: const Value('artist-1'),

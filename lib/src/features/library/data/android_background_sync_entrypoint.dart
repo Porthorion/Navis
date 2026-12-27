@@ -574,7 +574,8 @@ class _HeadlessBackgroundSyncRunner {
           Provider<DownloadService>((ref) {
             final service = buildDownloadService(
               ref,
-              readApiClient: () => client,
+              sourceFor: (id) => sourceOf(id, api: client),
+              isConnected: () => true,
               ownsProgressNotification: false,
               // Offline reads as "stop": the backfill ends at its next check.
               readIsOnline: () =>

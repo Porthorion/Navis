@@ -73,8 +73,6 @@ class _FakeCredentialStore implements ServerUrlCredentialStore {
   }
 }
 
-/// Runs [onSaved] right after the password is stored, like another reader of
-/// the active server landing between save()'s two writes.
 class _LoggingCredentialStore extends _FakeCredentialStore {
   new(this.log);
 
@@ -87,6 +85,8 @@ class _LoggingCredentialStore extends _FakeCredentialStore {
   }
 }
 
+/// Runs [onSaved] right after the password is stored, like another reader of
+/// the active server landing between save()'s two writes.
 class _ReadDuringSaveCredentialStore extends _FakeCredentialStore {
   Future<void> Function()? onSaved;
 

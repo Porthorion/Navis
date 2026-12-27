@@ -56,7 +56,7 @@ void main() {
   }
 
   Future<List<String>> starred(NavisDatabase db) async =>
-      (await db.libraryDao.getStarredIds('song')).toList();
+      (await db.libraryDao.getStarredIds('song', serverId: null)).toList();
 
   for (final (name, count, index, gone, current) in [
     ('the next song', 3, 0, ['song-1'], 'song-0'),

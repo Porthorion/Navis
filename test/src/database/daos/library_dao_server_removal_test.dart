@@ -144,7 +144,9 @@ void main() {
         await expectLater(
           database.transaction(() async {
             if (albumDeletion) {
-              await database.libraryDao.deleteAlbumsByIds(['album']);
+              await database.libraryDao.deleteAlbumsByIds([
+                'album',
+              ], serverId: 1);
             } else {
               await database.libraryDao.reconcileSongsForAlbumsChunk({
                 'album': [],

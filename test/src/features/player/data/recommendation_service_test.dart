@@ -25,8 +25,11 @@ import 'package:navis/src/features/player/data/recommendation_service.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/test_database.dart';
+import '../../../../helpers/profile_keys.dart';
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 /// Holds the first chunk yield until the catalog change or disposal finishes.
 Future<T> _duringChunkYield<T>(
@@ -157,6 +160,56 @@ class _FakeDeezer extends DeezerApiClient {
 }
 
 void main() {
+  test("server mix of a signed-out server's seed sends nothing", () async {
+    final api = _MockSubsonicApiClient();
+    final container = ProviderContainer(
+      overrides: [
+        subsonicApiProvider.overrideWithValue(api),
+        sourceForProvider.overrideWithValue((_) => null),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final batch = await container
+        .read(recommendationServiceProvider)
+        .serverMix('seed');
+
+    expect(batch.issue, RecommendationIssue.networkFailure);
+    verifyZeroInteractions(api);
+  });
+
+  test('server mix of a keyed profile excludes the raw seed id', () async {
+    final api = _MockSubsonicApiClient()
+      ..idKey = 'key'
+      ..knownIdKeys = {'key'};
+    when(
+      () => api.getSimilarSongs2(
+        any(),
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer(
+      (_) async => const [
+        Song(id: 'ext-12', title: 'Seed'),
+        Song(id: '13', title: 'Next'),
+      ],
+    );
+    // A remote seed mixes from its library copy, so only the exclusion keeps
+    // the seed itself out.
+    when(() => api.getSong(any(), cancelToken: any(named: 'cancelToken')))
+        .thenAnswer((_) async => const Song(id: '12', title: 'Seed'));
+    final container = ProviderContainer(
+      overrides: [subsonicApiProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+
+    final batch = await container
+        .read(recommendationServiceProvider)
+        .serverMix('ext-12~key');
+
+    expect(batch.songs.map((song) => song.id), ['13']);
+  });
+
   Song song(String id, String artist, {String? recording}) => Song(
     id: id,
     title: 'Title $id',

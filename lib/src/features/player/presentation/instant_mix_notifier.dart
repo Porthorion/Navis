@@ -356,11 +356,18 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
             .ensureSeedLoadable(
               ref.read(playerStateProvider),
               seedSongId,
-              () => session.withCancelToken(
-                (cancelToken) => ref
-                    .read(subsonicApiProvider)!
-                    .getSong(seedSongId, cancelToken: cancelToken),
-              ),
+              () => session.withCancelToken((cancelToken) {
+                final source = ref.read(sourceForProvider)(seedSongId);
+                if (source == null) {
+                  throw const SubsonicConnectionException(
+                    'The server is unavailable.',
+                  );
+                }
+                return source.api.getSong(
+                  source.rawId,
+                  cancelToken: cancelToken,
+                );
+              }),
             );
         // The store awaited; a newer mix must not be retained over or failed.
         if (!ref.mounted) return;

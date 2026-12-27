@@ -38,7 +38,7 @@ Future<void> playSearchSong(ProviderContainer container, Song song) async {
       .read(settingsRepositoryProvider)
       .getSettings();
   if (!sameVibesFromSearchEnabled(settings.disabledIntegrations) ||
-      container.read(subsonicApiProvider) == null ||
+      container.read(sourceForProvider)(song.id) == null ||
       container.read(searchIsOfflineProvider)) {
     return;
   }

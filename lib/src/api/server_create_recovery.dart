@@ -83,6 +83,11 @@ class ServerCreateRecovery<T> {
           rethrow;
         }
         // The server may have committed. Resolve before allowing another create.
+        final found = await matches(pending);
+        // A 5xx that left nothing behind is the server's own answer. A later
+        // call still looks for a create that lands late.
+        if (found.isEmpty && error is SubsonicGenericException) rethrow;
+        pending.id = only(found);
       }
       pending.id ??= only(await matches(pending));
     }

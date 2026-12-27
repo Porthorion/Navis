@@ -282,6 +282,17 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
           playlistId.startsWith('local:')) {
         return;
       }
+      // Another server's playlist is never asked of the connected one; it is
+      // not gone either, so with nothing stored the page offers Retry.
+      if (ref.read(sourceForProvider)(playlistId) == null &&
+          ref.read(subsonicApiProvider) != null) {
+        if (playlist?.songCount != 0 &&
+            (await db.playlistDao.watchPlaylistSongs(playlistId).first)
+                .isEmpty) {
+          throw StateError('Playlist could not be loaded from the server.');
+        }
+        return;
+      }
       final result = await ref
           .read(librarySyncControllerProvider.notifier)
           .requestTarget(LibrarySyncTarget.playlist(playlistId));
@@ -291,7 +302,13 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
           playlist == null &&
           ref.mounted) {
         try {
-          await ref.read(subsonicApiProvider)?.getPlaylist(playlistId);
+          final source = ref.read(sourceForProvider)(playlistId);
+          // "Not found" is tiny: a failure after a large download must not
+          // fetch the whole list again, so stop at a small answer.
+          await source?.api.getPlaylist(
+            source.rawId,
+            maxResponseBytes: 64 * 1024,
+          );
         } on SubsonicEndpointNotFoundException {
           // A plain 404, for example a proxy whose server is away: offer Retry.
         } on SubsonicNotFoundException {

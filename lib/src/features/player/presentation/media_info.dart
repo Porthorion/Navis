@@ -70,9 +70,11 @@ final songServerDetailsProvider = FutureProvider.autoDispose
       final token = CancelToken();
       ref.onDispose(token.cancel);
       try {
-        return await ref
-            .read(subsonicApiProvider)
-            ?.getSongPayload(songId, cancelToken: token);
+        final source = ref.read(sourceForProvider)(songId);
+        return await source?.api.getSongPayload(
+          source.rawId,
+          cancelToken: token,
+        );
       } on SubsonicNotFoundException {
         return null;
       } on Object catch (error) {

@@ -306,6 +306,7 @@ void main() {
     );
     final row = (await SnapshotWriteGuard.read(database, null)).song(
       SongsTableCompanion.insert(
+        serverId: const Value(1),
         id: 's1',
         title: 's1',
         starred: const Value(null),

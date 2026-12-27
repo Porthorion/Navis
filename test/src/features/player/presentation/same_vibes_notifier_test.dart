@@ -20,8 +20,11 @@ import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart'
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/recommendation_test_harness.dart';
+import '../../../../helpers/profile_keys.dart';
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 class _MockLastFmApiClient extends Mock implements LastFmApiClient;
 
@@ -164,7 +167,13 @@ class _LiveRig {
     List<bool> appendInserts = const <bool>[],
     Map<int, Completer<void>> appendGates = const <int, Completer<void>>{},
     this.initialQueue = const <String>['seed'],
+    String? idKey,
   }) : answers = answers ?? [_liveTracks('ABCDEFGHIJ')] {
+    if (idKey != null) {
+      api
+        ..idKey = idKey
+        ..knownIdKeys = {idKey};
+    }
     final first = this.answers.first;
     final gated = {
       if (gateFrom != null)
@@ -341,6 +350,93 @@ void main() {
       jp,
     );
   });
+
+  test('a seed of a signed-out server asks no other server', () async {
+    final api = _MockSubsonicApiClient();
+    final container = createRecommendationContainer(
+      overrides: [
+        queueProvider.overrideWith(RecordingRecommendationQueue.new),
+        subsonicApiProvider.overrideWithValue(api),
+        sourceForProvider.overrideWithValue((_) => null),
+        currentMediaItemProvider.overrideWith(
+          (ref) => Stream<MediaItem?>.value(null),
+        ),
+      ],
+    );
+    container
+        .read(recommendationSnapshotProvider.notifier)
+        .emitSnapshot(
+          recommendationSnapshot(
+            queueSongIds: const ['seed'],
+            currentSongId: 'seed',
+            currentIndex: 0,
+          ),
+        );
+
+    await container.read(sameVibesProvider.notifier).activate('seed');
+
+    verifyNever(() => api.getSong(any()));
+    verifyNever(() => api.getSimilarSongs(any(), count: any(named: 'count')));
+    verifyNever(
+      () => api.search3(
+        query: any(named: 'query'),
+        artistCount: any(named: 'artistCount'),
+        albumCount: any(named: 'albumCount'),
+        songCount: any(named: 'songCount'),
+      ),
+    );
+  });
+
+  test('the server fill asks a keyed profile for the raw id', () async {
+    final rig = _LiveRig(answers: [[]], idKey: 'key');
+
+    await rig.start('12~key');
+
+    verify(
+      () => rig.api.getSimilarSongs(
+        '12',
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).called(1);
+    verify(() => rig.api.getSong('12', cancelToken: any(named: 'cancelToken')))
+        .called(1);
+  });
+
+  test(
+    'a song without an owner leaves the mix growing from its seed',
+    () async {
+      var fills = 0;
+      final rig = _LiveRig(
+        answers: [[]],
+        fill: () async {
+          fills += 1;
+          return [Song(id: 'fill-$fills', title: 'Fill $fills')];
+        },
+      );
+      await rig.start();
+      rig.now = rig.now.add(const Duration(minutes: 1));
+
+      rig.emit(['seed', 'fill-1', 'local:now'], 'local:now');
+      await pumpEventQueue(times: 200);
+
+      expect(fills, 2);
+      expect(rig.ids(1), ['fill-2']);
+      verify(
+        () => rig.api.getSimilarSongs(
+          'seed',
+          count: any(named: 'count'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).called(2);
+      verifyNever(
+        () => rig.api.getSong(
+          'local:now',
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      );
+    },
+  );
 
   group('integration policy gate', () {
     for (final entry in <String, IntegrationPolicy>{

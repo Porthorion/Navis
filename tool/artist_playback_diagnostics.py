@@ -117,10 +117,12 @@ def main():
         clone.execute('DELETE FROM play_queue_items')
         clone.execute('DELETE FROM play_queue')
         clone.execute("UPDATE cached_tracks SET file_path=? || song_id", (str(output / 'missing-cache-'),))
-        clone.execute('INSERT INTO artists(id,name,album_count) VALUES(?,?,3)', (ARTIST_ID, 'Playback Fixture'))
+        # A sync touches only rows of its own server, so the rows need the owner.
+        server_id = clone.execute('SELECT id FROM server_config WHERE removed_at IS NULL ORDER BY id LIMIT 1').fetchone()[0]
+        clone.execute('INSERT INTO artists(server_id,id,name,album_count) VALUES(?,?,?,3)', (server_id, ARTIST_ID, 'Playback Fixture'))
         for i, album_id in enumerate(ALBUM_IDS, 1):
-            clone.execute('INSERT INTO albums(id,name,artist_id,artist_name,year,song_count,songs_hydrated,is_external,is_provisional) VALUES(?,?,?,?,?,1,?,?,?)', (album_id, f'Release {i}', ARTIST_ID, 'Playback Fixture', 2020+i, i == 1, i == 3, i == 3))
-        clone.execute('INSERT INTO songs(id,title,album_id,album_name,artist_id,track,disc_number,duration,suffix,content_type) VALUES(?,?,?,?,?,1,1,30,?,?)', (SONG_IDS[0], 'Track 1', ALBUM_IDS[0], 'Release 1', ARTIST_ID, 'wav', 'audio/wav'))
+            clone.execute('INSERT INTO albums(server_id,id,name,artist_id,artist_name,year,song_count,songs_hydrated,is_external,is_provisional) VALUES(?,?,?,?,?,?,1,?,?,?)', (server_id, album_id, f'Release {i}', ARTIST_ID, 'Playback Fixture', 2020+i, i == 1, i == 3, i == 3))
+        clone.execute('INSERT INTO songs(server_id,id,title,album_id,album_name,artist_id,track,disc_number,duration,suffix,content_type) VALUES(?,?,?,?,?,?,1,1,30,?,?)', (server_id, SONG_IDS[0], 'Track 1', ALBUM_IDS[0], 'Release 1', ARTIST_ID, 'wav', 'audio/wav'))
         clone.commit()
     os.chmod(database, 0o600)
     process = None

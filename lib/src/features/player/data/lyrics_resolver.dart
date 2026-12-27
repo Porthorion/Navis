@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
-import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -31,7 +31,7 @@ class LyricsResolver {
   const new({
     required this._libraryDao,
     required this._lrclibClient,
-    required this._apiClient,
+    required this._source,
     this.background = false,
     this.cancelToken,
   });
@@ -40,7 +40,9 @@ class LyricsResolver {
   final CancelToken? cancelToken;
   final LibraryDao _libraryDao;
   final LrclibClient _lrclibClient;
-  final SubsonicApiClient? _apiClient;
+
+  /// The song's owner; null asks no server.
+  final Source? _source;
 
   Future<LyricsResolution> resolve({
     required String songId,
@@ -144,7 +146,7 @@ class LyricsResolver {
         lyrics: const LyricsList(),
         source: LyricsSource.lrclibPlain,
         confirmedMiss:
-            _apiClient != null && !lrclibResult.failed && !server.failed,
+            _source != null && !lrclibResult.failed && !server.failed,
       );
     }
 
@@ -179,7 +181,7 @@ class LyricsResolver {
     return LyricsResolution(
       lyrics: const LyricsList(),
       source: LyricsSource.serverPlain,
-      confirmedMiss: _apiClient != null && !server.failed,
+      confirmedMiss: _source != null && !server.failed,
       serverLookupFailed: server.failed,
     );
   }
@@ -333,26 +335,29 @@ class LyricsResolver {
     required bool cacheServerLyrics,
     required int lyricsCacheTtlSeconds,
   }) async {
-    final api = _apiClient;
-    if (api == null) {
+    final source = _source;
+    if (source == null) {
       return (resolution: null, failed: false);
     }
 
     var failed = false;
     try {
-      final serverLyrics = await api.getLyricsBySongId(songId);
-      final source = resolveServerLyricsSource(serverLyrics);
-      if (source != null) {
+      final serverLyrics = await source.api.getLyricsBySongId(source.rawId);
+      final lyricsSource = resolveServerLyricsSource(serverLyrics);
+      if (lyricsSource != null) {
         if (cacheServerLyrics) {
           await _cacheServerLyrics(
             songId: songId,
-            source: source,
+            source: lyricsSource,
             lyrics: serverLyrics,
             ttlSeconds: lyricsCacheTtlSeconds,
           );
         }
         return (
-          resolution: LyricsResolution(lyrics: serverLyrics, source: source),
+          resolution: LyricsResolution(
+            lyrics: serverLyrics,
+            source: lyricsSource,
+          ),
           failed: false,
         );
       }
@@ -365,7 +370,7 @@ class LyricsResolver {
     }
 
     try {
-      final legacy = await api.getLyrics(
+      final legacy = await source.api.getLyrics(
         artist: metadata.artist,
         title: metadata.title,
       );

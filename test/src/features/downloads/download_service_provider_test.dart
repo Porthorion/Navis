@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/routing/desktop_layout.dart'
     show debugDesktopRuntimeOverride;
 import 'package:navis/src/api/models/models.dart';
@@ -28,6 +29,7 @@ import 'package:navis/src/utils/connectivity.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
+import '../../../helpers/profile_keys.dart';
 import '../../../helpers/test_database.dart';
 
 class _TrackingDio extends DioForNative {
@@ -42,7 +44,7 @@ class _TrackingDio extends DioForNative {
   }
 }
 
-class _Api extends Mock implements SubsonicApiClient;
+class _Api extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _Handler extends Mock implements NavisPlaybackHandler;
 
@@ -70,7 +72,7 @@ class _Artwork extends PermanentArtworkStore {
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? id,
-    SubsonicApiClient api,
+    Source source,
   ) async {
     calls++;
     return ArtworkEnsureResult.failed;
