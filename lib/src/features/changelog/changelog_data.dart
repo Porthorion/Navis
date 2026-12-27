@@ -235,7 +235,7 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Closing the window no longer sometimes ends in a crash.',
         type: ChangelogEntryType.fix,
-        platforms: {ChangelogPlatform.linux},
+        platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
       ),
       ChangelogEntry(
         'With a reduced streaming quality such as Opus or MP3, the song you start is the song that plays. Before, starting any song but the first of an album, playlist or queue often played another one.',

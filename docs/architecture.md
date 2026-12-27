@@ -3615,6 +3615,13 @@ before it. SIGTERM (logout) closes the window and takes the same path. The datab
 keeps every committed write. The restart after a self-update leaves with Dart's
 `exit(0)` instead.
 
+On Windows the runner ends the process with `TerminateProcess` when the window is
+destroyed (`windows/runner/flutter_window.cpp`), for the same reason; an ordinary
+`ExitProcess` is too late as well. As on Linux, nothing after the window's
+destruction runs, so state is saved before the close and the database is not
+closed. Logging off or shutting down sends no close, so nothing extra is saved
+there. The restart after a self-update leaves with Dart's `exit(0)` instead.
+
 The Dock menu (`AppDelegate.applicationDockMenu`) lists the current track as a
 disabled "Title — Artist" item when something is loaded, then Play or Pause,
 Next and Previous. `MacosDockMenuBridge`
