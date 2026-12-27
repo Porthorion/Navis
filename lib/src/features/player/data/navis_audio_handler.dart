@@ -572,6 +572,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// queue is there, at 0:00, whatever the player still reports.
   int? _unlandedRow;
 
+  /// The queue a new one (`by`, its song ids) replaced, to `relist` if the new
+  /// one's start fails.
+  ({List<String> by, void Function() relist})? _replacedQueue;
+
   /// The song ids last written to the saved queue, null while its songs may
   /// differ from the listed ones: a place is then never saved without them.
   /// The stored list can still hold more: see `_storedRow`.
@@ -2828,7 +2832,7 @@ class NavisAudioHandler extends BaseAudioHandler
         _currentMediaItem?.id != seed.single;
     return _queueLane.enqueue((token) async {
       await _ready;
-      // The load failed before the song was listed, so the old queue stayed:
+      // The load failed and the old queue stayed, or came back:
       // nothing of it may be cut, and the mix that asked must not add to it.
       // Songs added behind the seed while it loaded are cut below.
       if (loading &&
@@ -4259,6 +4263,8 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> stop() async {
     _userPlaybackIntent++;
+    // A Stop keeps the queue that was coming.
+    _replacedQueue = null;
     _invalidatePendingStartupSelection();
     final transportGeneration = _supersedeTransportIntent(shouldPlay: false);
     if (_isLoading) {

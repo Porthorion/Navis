@@ -35,6 +35,9 @@ class _Outage {
   Completer<void>? refusalGate;
   final refusalEntered = Completer<void>();
 
+  /// Loads never answer.
+  bool hang = false;
+
   /// The native seek of a jump to a song whose data cannot come never returns.
   bool seekHangs = false;
 
@@ -43,6 +46,7 @@ class _Outage {
 
   void clear() {
     refuse = false;
+    hang = false;
     seekHangs = false;
     refuseId = null;
     noSourceId = null;
@@ -62,6 +66,7 @@ class _Player extends ControllableAudioPlayer {
     ShuffleOrder? shuffleOrder,
   }) async {
     if (sources.isNotEmpty) {
+      if (outage.hang) return Completer<Duration?>().future;
       final source = sources[initialIndex ?? 0] as IndexedAudioSource;
       final id = navisNativeSourceSongId(source)!;
       final gate = outage.refusalGate;
@@ -440,13 +445,193 @@ void main() {
       await _playAfterReconnect(r, ids(12), 6);
     });
 
-    // A new queue replaces the old one once it is listed, one song or many.
-    test('7 $where: a one-song start that fails is the listed queue', () async {
+    // #1708: the queue a new one replaced comes back when its start fails.
+    for (final (name, fail) in <(String, Future<void> Function(_Rig))>[
+      (
+        'a one-song start that is refused',
+        (r) async {
+          r.outage.refuse = true;
+          await _start(r, ['song-3'], 0);
+        },
+      ),
+      (
+        'a one-song start that hangs',
+        (r) async {
+          r.outage.hang = true;
+          await _start(r, ['song-3'], 0);
+        },
+      ),
+      (
+        'two taps in a row that both fail',
+        (r) async {
+          final gate = Completer<void>();
+          r.outage
+            ..refuseId = 'song-3'
+            ..refusalGate = gate;
+          unawaited(_start(r, ['song-3'], 0, settle: false));
+          await r.outage.refusalEntered.future;
+          r.outage
+            ..refuse = true
+            ..refusalGate = null;
+          final second = _start(r, ['song-7'], 0);
+          gate.complete();
+          await second;
+        },
+      ),
+    ]) {
+      test('7 $where: $name keeps the old queue', () async {
+        final r = await _rig(desktop: desktop);
+        await _start(r, ids(12), 5);
+        await r.handler.pause();
+        // The player's own seek: a handler seek reloads a transcoded stream.
+        await r.players.first.seek(const Duration(seconds: 7));
+        await r.handler.setRepeatMode(AudioServiceRepeatMode.one);
+        await _settle(r);
+
+        await fail(r);
+
+        expect(r.handler.snapshot.playing, isFalse);
+        await _expectQueue(r, ids(12), 5);
+        final state = await r.db.playQueueDao.getQueueState();
+        expect(state?.positionMs, 7000, reason: 'saved position');
+        expect(state?.repeatMode.name, 'one');
+        expect(r.handler.playbackState.value.repeatMode.name, 'one');
+
+        r.outage.clear();
+        await r.handler.play();
+        await _settle(r);
+        expect(r.handler.snapshot.playing, isTrue);
+        expect(r.players.last.position, const Duration(seconds: 7));
+        await _expectQueue(r, ids(12), 5);
+      });
+    }
+
+    test('7 $where: a new queue of several songs that is refused stays '
+        'listed', () async {
       final r = await _rig(desktop: desktop);
       await _start(r, ids(12), 5);
       r.outage.refuse = true;
+      await _start(r, ['song-3', 'song-2', 'song-1'], 1);
+      await _expectQueue(r, ['song-3', 'song-2', 'song-1'], 1);
+    });
+
+    test('7 $where: a one-song queue that played is the one that comes '
+        'back', () async {
+      final r = await _rig(desktop: desktop);
+      await _start(r, ids(12), 5);
       await _start(r, ['song-3'], 0);
+      r.outage.refuse = true;
+      await _start(r, ['song-7'], 0);
       await _expectQueue(r, ['song-3'], 0);
+    });
+
+    test('7 $where: a Stop keeps the queue that was coming', () async {
+      final r = await _rig(desktop: desktop);
+      await _start(r, ids(12), 5);
+      final gate = Completer<void>();
+      r.outage
+        ..refuseId = 'song-3'
+        ..refusalGate = gate;
+      final first = _start(r, ['song-3'], 0, settle: false);
+      await r.outage.refusalEntered.future;
+      final stop = r.handler.stop();
+      r.outage
+        ..refuse = true
+        ..refusalGate = null;
+      gate.complete();
+      await stop;
+      await first;
+      await _settle(r);
+      await _start(r, ['song-7'], 0);
+      await _expectQueue(r, ['song-3'], 0);
+    });
+
+    test('7 $where: after a station, a failed start gives back the song that '
+        'was coming', () async {
+      final r = await _rig(desktop: desktop);
+      await _start(r, ids(12), 5);
+      final gate = Completer<void>();
+      r.outage
+        ..refuseId = 'song-3'
+        ..refusalGate = gate;
+      final first = _start(r, ['song-3'], 0, settle: false);
+      await r.outage.refusalEntered.future;
+      final radio = r.handler.playRadioStream(
+        stationId: 'r',
+        stationName: 'R',
+        streamUrl: 'https://example.com/live',
+      );
+      r.outage
+        ..refuse = true
+        ..refusalGate = null;
+      gate.complete();
+      await first;
+      try {
+        await radio;
+      } on Object {
+        // The station cannot load either.
+      }
+      await _settle(r);
+      await _start(r, ['song-7'], 0);
+      await _expectQueue(r, ['song-3'], 0);
+    });
+
+    test('7 $where: Repeat pressed during a failing start stays', () async {
+      final r = await _rig(desktop: desktop);
+      await _start(r, ids(12), 5);
+      final gate = Completer<void>();
+      r.outage
+        ..refuseId = 'song-3'
+        ..refusalGate = gate;
+      final tap = _start(r, ['song-3'], 0, settle: false);
+      await r.outage.refusalEntered.future;
+      final press = r.handler.setRepeatMode(AudioServiceRepeatMode.one);
+      gate.complete();
+      await press;
+      await tap;
+      await _settle(r);
+      await _expectQueue(r, ids(12), 5);
+      final state = await r.db.playQueueDao.getQueueState();
+      expect(state?.repeatMode.name, 'one');
+    });
+
+    test('7 $where: a shuffled old queue comes back shuffled', () async {
+      final r = await _rig(desktop: desktop);
+      await _start(r, ids(12), 5);
+      await r.handler.setShuffleMode(AudioServiceShuffleMode.all);
+      await _settle(r);
+      final shuffled = r.handler.snapshot.queueSongIds;
+      final row = r.handler.snapshot.currentIndex!;
+      r.outage.refuse = true;
+      await _start(r, ['song-3'], 0);
+      await _expectQueue(r, shuffled, row);
+      expect((await r.db.playQueueDao.getQueueState())?.positionMs, 0);
+      expect(
+        r.handler.playbackState.value.shuffleMode,
+        AudioServiceShuffleMode.all,
+      );
+      await r.handler.setShuffleMode(AudioServiceShuffleMode.none);
+      await _settle(r);
+      expect(r.handler.snapshot.queueSongIds, ids(12));
+    });
+
+    test('7 $where: an edit during a failing start stays with the new queue, '
+        'not the old one', () async {
+      final r = await _rig(desktop: desktop);
+      await _start(r, ids(12), 5);
+      final gate = Completer<void>();
+      r.outage
+        ..refuseId = 'song-3'
+        ..refusalGate = gate;
+      final tap = _start(r, ['song-3'], 0, settle: false);
+      await r.outage.refusalEntered.future;
+      final edit = r.handler.addToQueue(['song-4'], expandMatchFlows: false);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      gate.complete();
+      await tap;
+      await edit;
+      await _settle(r);
+      await _expectQueue(r, ['song-3', 'song-4'], 0);
     });
 
     test('7 $where: radio started during the failure wins', () async {
@@ -543,6 +728,22 @@ void main() {
       await queue.undoRemoval(removal!);
       await _settle(r);
       expect(container.read(queueProvider), other);
+    });
+
+    // The queue that comes back is the one from after the removal.
+    test('a failed one-song start: Undo does nothing', () async {
+      final (r, container, queue) = await app();
+      await queue.replace(ids(12), startIndex: 5, expandMatchFlows: false);
+      await _settle(r);
+      final removal = await queue.removeForUndo(10, 'song-10');
+      r.outage.refuse = true;
+      await queue
+          .replace(['song-3'], startIndex: 0, expandMatchFlows: false)
+          .catchError((Object _) {});
+      await _settle(r);
+      await queue.undoRemoval(removal!);
+      await _settle(r);
+      expect(container.read(queueProvider), ids(12)..removeAt(10));
     });
   });
 }

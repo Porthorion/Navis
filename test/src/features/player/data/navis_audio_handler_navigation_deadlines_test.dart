@@ -5363,8 +5363,8 @@ void main() {
       (TargetPlatform.iOS, true),
       (TargetPlatform.macOS, false),
     ]) {
-      test('a timed-out replacement publishes the failed queue over the '
-          'previous one (${platform.name})', () async {
+      test('a timed-out one-song replacement gives the previous queue back '
+          '(${platform.name})', () async {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
         final rebuilt = <ControllableAudioPlayer>[];
@@ -5388,13 +5388,15 @@ void main() {
         hung.add('song-3');
         await handler.replaceQueueQuiet(['song-3'], expandMatchFlows: false);
         await idle(handler);
-        await expectFailedFinalSongKept(
-          handler,
-          queue: ['song-3'],
-          current: 'song-3',
-          hung: hung,
-          rebuilt: rebuilt,
-        );
+        expect(handler.snapshot.queueSongIds, ['song-0', 'song-1']);
+        expect(handler.snapshot.currentSongId, 'song-0');
+        expect(handler.snapshot.playing, isFalse);
+        hung.clear();
+        await handler.play();
+        await idle(handler);
+        expect(handler.snapshot.queueSongIds, ['song-0', 'song-1']);
+        expect(handler.snapshot.playing, isTrue);
+        expect(rebuilt.last.processingState, ProcessingState.ready);
       });
     }
 

@@ -8935,7 +8935,14 @@ given up (Stop, app close), leaves the old queue with nothing to put back. The
 listing is final: from then on only the new queue exists and it is what gets
 saved. If its start song then fails to load natively, the whole new queue stays
 listed and saved on that row at 0:00 with its own modes, not playing; the player
-stays silent, and Play or a tap loads it. While the player does not hold a listed queue (that
+stays silent, and Play or a tap loads it. That is for a queue that had none
+before it, and for a new queue of several songs. A new queue of one song over a
+listed one gives that one back when its start fails (refused or timed out): the
+old songs, modes, row and position are listed and saved again, not playing, and
+Play loads them (`_restoreReplacedQueue`); a Repeat pressed meanwhile stays. With several failed one-song starts
+in a row the queue from before the first comes back. It does not once the user
+has moved on: an edit made while the start was in flight stays with the new
+song, as do a Stop and a station. While the player does not hold a listed queue (that
 failure, or a restore whose load failed), a queue edit changes the lists only,
 with no native call or load: the start row follows its song (removing it takes
 the next row, or the previous one at the end), the result is saved, the media
