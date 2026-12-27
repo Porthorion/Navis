@@ -190,9 +190,10 @@ class PlaylistActions {
         if (existing.contains(id)) throw partial;
         final ours = songIds.toSet();
         try {
-          final now = await _patiently((_) => _entryIds(api, id));
+          // Not _entryIds: a count that is off must not keep a short playlist.
+          final now = await _patiently((_) => api().getPlaylist(id));
           // Someone else's song is in it by now: not ours to delete.
-          if (now.any((song) => !ours.contains(song))) throw partial;
+          if (now.entries.any((song) => !ours.contains(song.id))) throw partial;
           await api().deletePlaylist(id);
         } on Object {
           throw partial;

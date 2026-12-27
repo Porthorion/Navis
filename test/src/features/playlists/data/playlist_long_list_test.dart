@@ -57,6 +57,9 @@ class _Server {
 
   /// Unlisted rows `getPlaylists` counts.
   int hidden = 0;
+
+  /// Songs `getPlaylist` counts but does not list.
+  int unlisted = 0;
   int longUrlStatus = HttpStatus.requestUriTooLong;
   int? postStatus;
 
@@ -260,7 +263,7 @@ class _Server {
   Map<String, dynamic> _json(String id) => {
     'id': id,
     'name': playlists[id]!.name,
-    'songCount': playlists[id]!.songs.length,
+    'songCount': playlists[id]!.songs.length + unlisted,
     'entry': [
       for (final song in playlists[id]!.songs) {'id': song, 'title': song},
     ],
@@ -1204,6 +1207,16 @@ void main() {
         server.playlists['p']!.songs.where((id) => id == _songs[291]),
         hasLength(2),
       );
+    });
+
+    test('a failed save deletes its playlist also when the server counts a '
+        'song it does not list', () async {
+      server.unlisted = 1;
+      expect(
+        await attempt(actions.create('Queue', _songs, onServer: true)),
+        isA<StateError>(),
+      );
+      expect(server.playlists, isEmpty);
     });
 
     test("a failed save does not delete another client's song with the new "
