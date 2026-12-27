@@ -668,6 +668,22 @@ void main() {
         }, skip: !sqliteAvailable);
       }
     }
+    test('a liked song the server lost keeps its like when played', () async {
+      final song = await _insertSong(
+        database,
+        id: 'song-hidden',
+        title: 'Hidden Song',
+        serverDeletedAt: DateTime.now(),
+      );
+      await database.customStatement('UPDATE songs SET starred = 1');
+      await expectLater(
+        resolverFor(withLibrary: true).resolveForSong(song),
+        throwsA(isA<PlaybackSourceUnavailableException>()),
+      );
+      expect(await database.libraryDao.getStarredIds('song', serverId: null), {
+        song.id,
+      });
+    }, skip: !sqliteAvailable);
 
     test('failed iOS path rebase keeps a missing local-only record unavailable '
         'but unpruned', () async {

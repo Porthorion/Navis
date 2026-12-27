@@ -19,6 +19,7 @@ navis/channels/dev/manifest.json      Cache-Control: no-cache
 navis/channels/staging/manifest.json  test channel; no shipped build reads it
 navis/releases/<tag>/<asset>          Cache-Control: public, max-age=31536000, immutable
 navis/releases/<tag>/SHA256SUMS      Cache-Control: no-cache (SHA256SUMS.<channel> off stable)
+navis/releases/<tag>/manifest.dev.json  Cache-Control: no-cache (dev publishes; read by `point`)
 navis/cast-receiver/{index.html,receiver.js}  Cache-Control: no-cache (tool/publish_cast_receiver.sh)
 ```
 
@@ -27,7 +28,9 @@ whose content differs, and Cloudflare's edge keeps serving a cached copy for a
 year anyway. Fix a bad release by publishing a newer version, and never delete and re-upload a
 release file under the same name: clients behind a cache that still holds the old bytes
 would fail the SHA-256 check for up to a year. Channels never
-move to an older version, or to an older build at the same version on dev/staging.
+move to an older version, or to an older build at the same version on dev/staging;
+the one exception is `point --back` on dev. The stored `manifest.dev.json` of a dev
+tag is metadata like `SHA256SUMS`, not a release file.
 
 ## Manifest
 
@@ -72,6 +75,9 @@ size and digest like any asset, and then links to the GitHub release page: iOS
 cannot install an update itself, so the IPA is never downloaded in-app. The
 App Store IPA is never published. Additional asset keys do not change
 schema 1; clients ignore keys they do not select.
+
+`commit` is the full sha of the built commit, in dev publishes only; the app
+ignores it.
 
 `build` is an optional integer in the signed payload. Stable compares only
 semver. Dev and staging also accept an equal semver when `build` is greater
@@ -119,6 +125,8 @@ release. Dev-channel `release.sh` builds use the `navis-dev` prefix.
 The 1.5.0+ updater reads `Build.SUPPORTED_ABIS[0]` through the existing Android
 distribution channel and prefers the corresponding split asset. Missing split
 assets, unknown ABIs and unavailable device metadata fall back to `androidApk`.
+That works on stable; a dev manifest has no generic `androidApk`, so such a device
+gets no offer there.
 The chosen asset still requires the signed URL, size and SHA-256 checks.
 
 `android/gradle.properties` sets `force-version-code-ignoring-abi=true`.
@@ -163,7 +171,7 @@ authentication and a `github` remote matching `Porthorion/Navis` (or the existin
 see this release. GitHub publishing is stable-only: `--github --channel=dev`
 is rejected. `--prerelease` on stable is also rejected unless `--no-github` is
 explicit, including when the prerelease flag comes from a staged bundle. Use
-dev (or standalone R2 staging publication) for prereleases.
+`tool/dev_release.sh` (or standalone R2 staging publication) for prereleases.
 
 After R2 verifies the signature and every artifact's size and SHA-256,
 `release.sh` takes the exact fetched envelope and attaches it as `manifest.json`
@@ -249,15 +257,29 @@ settings in `tool/release.env`, run:
 ```sh
 ./tool/dev_release.sh --dry-run
 ./tool/dev_release.sh
+./tool/dev_release.sh --unlisted   # upload only; the dev channel stays as it is
 ```
 
-Both commands build an arm64, release-signed `.dev` sidecar through
+Each run builds release-signed `.dev` sidecar APKs for `arm64-v8a`,
+`armeabi-v7a` and `x86_64` in one Flutter call (`--split-per-abi`), through
 `dev_app.sh apk`, with `NAVIS_UPDATE_CHANNEL=dev`, no Dart obfuscation and split
-debug info. Dry-run does the local build, validates the APK package/version and
-release certificate, signs the planned manifest, and performs read-only R2
+debug info. All three have the same `versionCode`
+(`force-version-code-ignoring-abi` in `android/gradle.properties`). Dry-run does the
+local build, validates each APK's package, version and release certificate, signs the planned manifest, and performs read-only R2
 checks. It prints `DRY-RUN PUT`, `DRY-RUN VERIFY` and `DRY-RUN DELETE` operations;
-it does not upload or delete. The last two lines print the APK and Linux download URLs.
+it does not upload or delete. The last lines print the APK and Linux download URLs.
 Release signing is required even in dry-run; debug signing is refused.
+
+The working tree must be clean, because the signed manifest names the built
+commit (`commit`); it is checked again after the build, and `HEAD` must not have
+moved. A listed build also has to follow the commit rule below. `--unlisted` may
+come from any commit, but is refused when `currentSchemaVersion` is higher than on `github/dev`:
+whoever installs such a build cannot go back to a normal one. `--own-risk`
+overrides that; it is for a person at the keyboard, never for a timer.
+
+`NAVIS_DEV_CHECK=<program>` runs your own check on the finished files (the APKs,
+then the tarball, as arguments) before anything is uploaded, for example for
+strings of the build machine. When it fails, nothing is uploaded.
 
 After the APK, the script builds the Linux x64 Navis Dev bundle with
 `dev_app.sh linux-bundle` (the Ubuntu container of
@@ -267,13 +289,12 @@ dev defines, the `.dev` Linux identity (`com.navis.app.navis.dev`) and its own
 bundle dir `build/dev-releases/linux-bundle`, so the stable launcher's
 `build/linux/x64/release/bundle` is never replaced. The tarball is renamed
 `Navis-Dev-<version>-<build>-linux.tar.gz`, which `r2_publish.sh` files under the
-`linuxPortable` manifest key. Before any remote write the script checks that the
+`linuxBundle` manifest key. Before any remote write the script checks that the
 tarball holds `data/com.navis.app.navis.dev.desktop`, that the runner binary
 carries the dev id and that `data/flutter_assets/version.json` matches the
 version and build; a mismatch or missing file stops the release. APK and tarball
-go out in one `r2_publish.sh` call: one manifest, one tag, one prune of the
-previous tag. The Linux app then self-updates from this manifest like the
-phone does (`linuxPortable` install mode, see
+go out in one `r2_publish.sh` call: one manifest, one tag. The Linux app then self-updates from this manifest like the
+phone does (`linuxBundle` manifest key, see
 [../platforms/linux-navis-dev.md](../platforms/linux-navis-dev.md)).
 
 The version name remains the semver from `pubspec.yaml`. `dev_build_number.py`
@@ -285,47 +306,109 @@ keeps numbers increasing across days and clock rollback. Numbers must exceed
 building. Manual `dev_app.sh apk` builds use the same allocator unless an explicit
 Flutter `--build-number` is supplied. Dry-runs and failed builds consume numbers.
 Keep the counter; gaps are harmless. Use one coordinator for publishing: its
-`release.lock` serializes the complete dev build/publish/cleanup, while the R2
-preflight rejects stale builds from other machines. The lock is local, so do not
-run competing publishers on other hosts.
+`release.lock` serializes the complete dev build/publish/cleanup, and a dev
+`publish` or `point` started by hand takes the same lock. Waiting for it ends with
+an error after 2 hours. Right before the channel is written it is read again; a
+channel that changed during the run is not overwritten. The R2 preflight rejects
+stale builds from other machines. The lock is local, so do not run competing
+publishers on other hosts.
+
+### Commit rule
+
+A listed dev `publish` (and its `check`) and a forward `point` need a commit that
+is on `github/dev` (the local remote-tracking ref; fetch first) and, when the live
+manifest names a commit, is that commit or a descendant of it. `point --back` needs
+only the first half, `--unlisted` neither. `publish` takes the commit from
+`--commit=<full sha>` or from the tag's stored manifest; `release.sh --channel=dev`
+only builds.
+
+Publishing a dev tag again keeps the assets, commit and notes of its stored
+manifest (and of the channel, when it names the tag). Given files and notes win; a
+different commit is refused.
 
 Each build uses `v<version>-dev.<build>` as its R2 tag and
-`Navis-Dev-<version>-<build>-arm64.apk` as its immutable asset name. No Git tag or
+`Navis-Dev-<version>-<build>-android-<abi>.apk` as its immutable APK names
+(manifest keys `androidApk-<abi>`; there is no generic `androidApk`). No Git tag or
 pubspec change is made. Symbols stay under
-`~/.cache/navis/dev-releases/<tag>/symbols` (Linux ones in `.../symbols/linux`); the APK and tarball stay in `build/dev-releases/`.
+`~/.cache/navis/dev-releases/<tag>/symbols` (Linux ones in `.../symbols/linux`); the APKs and tarball stay in `build/dev-releases/`.
 `r2_publish.sh` infers the signed `build` from the unique tag, or accepts
 `--build=<int>` (which must agree with the tag). Dev and staging accept
 `v<version>-dev.<build>` and `v<version>-staging.<build>`; stable tags stay strictly
 `vX.Y.Z`. Staging can therefore test the same dev tag; any live staging reference
 protects that tag from dev cleanup.
 
-After the new manifest and every asset verify, `--prune-previous` lists all
-objects under the previous unique dev tag using the existing curl SigV4 S3
-helper and deletes only that namespace, including `SHA256SUMS.dev`. Before
-cleanup it authenticates the live stable/dev/staging manifests and refuses
-cleanup if any still points at that tag or one of its objects, or if dev no
-longer points at the new tag. Pagination and namespace validation are checked
-before deletion starts. A prior plain/shared tag such as `v1.5.0` is kept to
-protect stable assets. The normal unique-tag flow retains only the current dev
-build. Failed verification leaves the previous release untouched and returns an
-error; a cleanup failure returns an error and may leave some previous objects.
-If cleanup fails after publication, the coordinator must resolve the
-reported condition before cleaning the leftover namespace; a subsequent build
-only knows its immediate predecessor. Never remove an object referenced by a
-live manifest. Builds installed before this equal-version comparison change
-need this updated sidecar installed once manually.
+### Release notes
+
+`dev_release.sh` writes them from commit subjects only, from the `commit` of the
+live dev manifest to `HEAD`: `feat`, `perf` and `fix` titles under New, Faster
+and Fixed (bold lines), newest first, each once, at most 15, then "And N more."
+Scopes `ci`, `tool`, `test`, `docs`, `build`, `release` and `deps` are left out,
+trailing `(#123)` or `(1.5.6)` is removed, and a title that could become a link
+(a bare domain such as `name.com` included), a mention or markup (or is longer
+than 140 characters) is dropped. A `Revert "<subject>"` removes that subject
+from the notes. Work that users cannot see is titled `refactor:`, which keeps it
+out. Without a live `commit` that is an ancestor of `HEAD`, for a commit that is
+not on `github/dev`, or without such a title, the notes read "Small fixes and
+internal work."
+
+### Pruning
+
+After a listed publish or a forward `point` on dev has verified, `r2_publish.sh`
+deletes the files of every tag that is all of: `vX.Y.Z-dev.N` with `N` from the
+clock of `dev_build_number.py`, older than three days by that number, not one of
+the three newest dev builds below the live one, not the tag that was live before
+the run, and not named (tag or asset URL) by the
+stable, dev or staging manifest, all three read and authenticated right before
+the delete. Everything else stays. A listing or manifest that cannot be read, an
+unexpected object in a tag's folder or a dev channel that no longer names the new
+build deletes nothing. The run then fails and says that the build is published.
+Publishing the already live tag again prunes nothing, because the build before it
+is no longer known. Unlisted runs never prune.
+
+Builds installed before the equal-version comparison change need the updated
+sidecar installed once manually.
 
 The plan can also be checked for an already-built APK, without rebuilding:
 
 ```sh
 ./tool/r2_publish.sh publish --channel=dev --tag=v1.5.0-dev.10500001 \
-  --prune-previous --dry-run build/dev-releases/Navis-Dev-1.5.0-10500001-arm64.apk
+  --commit=<full sha> --dry-run build/dev-releases/Navis-Dev-1.5.0-10500001-android-*.apk
 ```
 
 Run `./tool/dev_release_test.sh` for hermetic tag, counter, signed manifest,
-immutable asset, dry-run, verification-before-cleanup, referenced-object and APK
+immutable asset, `--unlisted`, `point`, git state, release notes, dry-run, pruning and APK
 validation coverage. It uses disposable keys, fake Flutter/Android tools and a
 local fake S3 store. `tool/check.sh` includes this shell test.
+
+### Stored manifest, unlisted builds and `point`
+
+Every dev publish also stores its signed manifest at
+`releases/<tag>/manifest.dev.json`, after the files and before the channel. Every
+file is checked (signed size and SHA-256) before the channel is written.
+`--unlisted` stops there: it checks the uploaded files, never writes the channel
+manifest and never prunes. Its build installs over an existing Navis Dev from the
+printed link and moves to the next listed build by itself.
+
+`point` makes an uploaded build the current one by copying its stored manifest
+to the dev channel, byte for byte:
+
+```sh
+./tool/r2_publish.sh point --channel=dev --tag=v1.5.0-dev.10500001 [--back [--delete=<tag>]] [--dry-run]
+```
+
+It refuses, before writing, a tag without a stored manifest, a manifest that is
+not signed by the pinned key or does not belong to that tag, a file that does not
+answer with the signed size and SHA-256, and a build that is not higher than the
+live one, or breaks the commit rule. `--back` requires a lower build instead. Installed apps never downgrade:
+after `--back`, those on the bad build wait for the next one.
+
+`--back` alone removes nothing. To withdraw a bad build, add `--delete=<tag>`
+with the live tag: once the channel is verified on the older build, that tag's
+files are deleted, whatever their age. It fails if a manifest still names the tag
+(the channel has moved by then), and refuses up front if the tag is not the live
+one or not a clock numbered dev build. If the delete is interrupted, run the same
+command again: with the channel already on the target it only deletes, and only a
+tag with a higher build than the target. Only builds that were not pruned can be pointed at.
 
 ## Signing key
 

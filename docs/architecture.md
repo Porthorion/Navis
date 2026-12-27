@@ -6838,7 +6838,7 @@ checks cannot write a cache for a newly selected source.
 
 Home and Library pulls (including Library tabs and Liked see-all pages) call
 `checkForUpdatesFromPull`. This uses the same integrations policy and forced
-check request, bypassing the one-hour throttle only when the master, Updates
+check request, bypassing the throttle only when the master, Updates
 service and `updates.automatic` switches are on. A temporary manual listener
 keeps the auto-disposed provider active until it resolves and closes on
 completion or widget disposal. Home uses its existing update tile; Library
@@ -6853,7 +6853,11 @@ key after showing;
 Home dismissal records its own tag and build identity. Null and error
 results are silent. Neither refresh callback waits for the update check.
 
-Automatic checks are throttled to one hour: coming back to the app after at
+Automatic checks are throttled to one hour, or one day on dev-channel builds
+("Check now" and pulls stay immediate). When a download answers 404 or 410
+(the build was pruned or withdrawn), the open dialog runs one forced check: a
+different build returns it to the confirm step, no update closes it with "up to
+date", and the same build or a failed check shows the download error. Coming back to the app after at
 least 30 seconds away invalidates `updateProvider` through the library sync
 controller's existing resume hook, and the store's throttle decides whether
 a manifest is fetched again. When the throttle skips the fetch,
@@ -6970,13 +6974,14 @@ these hold; each failure is recorded as a reject reason and nothing is offered:
   `getInstallSource` response includes `primaryAbi` from `Build.SUPPORTED_ABIS[0]`.
   For `arm64-v8a`, `armeabi-v7a` and `x86_64`, the updater prefers
   `androidApk-<abi>` when present, otherwise `androidApk` (universal). Unknown or
-  unavailable ABIs also use universal. This adds optional asset keys while
+  unavailable ABIs also use universal. Dev manifests carry no `androidApk`, so on
+  dev such a device gets no offer. This adds optional asset keys while
   retaining schema 1 and existing manifests;
 - the asset URL is HTTPS under `AppConstants.updateBaseUrl`, and its `sha256` and `size`
   are well formed (`invalid_asset_url`, `invalid_asset_sha256`, `invalid_asset_size`).
 
 A transport failure is not a reject: it surfaces through the provider's error state, and
-a successful fetch keeps the one-hour check throttle. The release notes link comes from
+a successful fetch keeps the check throttle. The release notes link comes from
 the manifest's `notes_url` only when it is an HTTPS URL on `navis.porthorion.com`;
 otherwise "Download Manually" opens `AppConstants.updateManualDownloadUrl`.
 
@@ -9514,7 +9519,10 @@ is asked of the whole list (`_hasQueue`): the player may hold none of it. A
 new queue still leaves such songs out, so it plays gapless, and a song that is
 gone for good leaves any queue, shown at once. A downloaded song the server
 lost is not gone while its file is only out of reach (`mayForget`: a user
-folder whose drive is away): it waits like an offline one. A batch the player
+folder whose drive is away): it waits like an offline one. When that song is
+the current one, Play passes over it to the next playable song; it stays queued
+with its download record, and the saved place moves with what plays.
+A batch the player
 refuses leaves the listed queue, but a desktop keeps it stored until the songs
 are next saved (an edit, Shuffle, a gone song). Only when no song can play does the queue stay listed at its
 saved place and Play fall back to recent songs. A tap, Next or Previous made
@@ -9652,9 +9660,14 @@ kept. A saved song the server lost (`server_deleted_at`) and no download can
 play is not such a case: `_goneSongIds` leaves it out before anything is listed
 or loaded, whatever the queue's length, and the restore starts at the current
 song or the next one left (from its beginning). Listing at startup only asks
-which songs are downloaded; the load also opens those files. The next save
-writes the shorter queue. `watchRecentlyPlayedSongs`, the fallback when no queue
-is left, leaves such songs out too. `DeferredQueueRestoreController`, kept alive by the app shell, calls
+which songs are downloaded; the load also opens those files and leaves out a
+download only when its file is really gone. The next save writes the shorter
+queue. Android Auto playlists and `_replaceQueueFromIds` leave such songs out
+by the same rule; if the download lookup fails, everything is kept.
+`_replaceQueueFromIds` also leaves out another server's songs without a
+download (`_unreachableSongIds`); those are not lost, only that load skips them.
+`watchRecentlyPlayedSongs`, the fallback when no queue is left, shows a song the
+server lost only with a complete download. `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The
 retry restores paused, runs as queue-lane edit work that never supersedes a
@@ -11172,8 +11185,9 @@ contract.
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
   that lists songs settles its rows (an artist that lists albums drops them);
-  one that answers empty keeps them and changes nothing. After a not-found, the replacement must
-  answer in the same run (a proxy's 404 looks like not-found). A transaction
+  one that answers empty keeps them and changes nothing, as does a bare HTTP 404
+  without a Subsonic error (a proxy whose server is away). After a not-found, the
+  replacement must answer in the same run. A transaction
   then decides. For an album, a recorded song that sits on that replacement
   locally but is missing from its live answer means our rows are stale, so
   nothing is decided yet. Otherwise there must be one recorded target, no
@@ -11967,7 +11981,11 @@ only after validation and relocation, with path/kind/enablement committed in a
 transaction. Folder setting changes and explicit queue processing recheck access
 and resume work when usable. A held root is also probed every five seconds so
 reconnected storage or restored access resumes automatically, without retrying
-transfers or incrementing failure counts. A permission failure below a writable
+transfers or incrementing failure counts. The newest folder check wins; one
+that overtakes an explicit repair still waiting for its folder takes over the
+repair's right to lift any space hold, and nothing waits for the slow answer. A
+full disk found by a download in the meantime still holds, as does a hold that
+waits for the user. A permission failure below a writable
 root requires an explicit folder action; a root probe cannot establish its repair.
 Returning to the app is one such action (`recheckAfterReturn`: the foreground
 coming back, or on desktop the window getting focus again): the hold is checked

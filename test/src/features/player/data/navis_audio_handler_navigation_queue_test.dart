@@ -3356,7 +3356,12 @@ void main() {
           // The player holds nothing and the whole new queue is listed; Play or
           // a tap loads it from the song that failed.
           expect(player.sourceIds, isEmpty);
+          expect(handler.queue.value.map((item) => item.id), ['song-0']);
           expect(handler.snapshot.queueSongIds, allSongs);
+          expect(handler.snapshot.currentSongId, 'song-0');
+          expect(handler.snapshot.currentIndex, 0);
+          await handler.debugFlushQueuePersistence();
+          expect(await database.playQueueDao.getQueueSongIds(), allSongs);
           player.failLoadSongId = null;
           if (usePlay) {
             unawaited(handler.play());

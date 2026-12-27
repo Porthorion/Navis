@@ -255,6 +255,14 @@ void main() {
     });
   }
 
+  test('an unknown field in the signed payload keeps the offer', () async {
+    payload['channel'] = 'dev';
+    payload['commit'] = 'a' * 40;
+    envelope = await sign(payload);
+    final result = await repository().checkForUpdate(updateChannel: 'dev');
+    expect(result!.downloadUrl, _assetUrl);
+  });
+
   test('dev ignores a stored GitHub preference', () async {
     payload['channel'] = 'dev';
     envelope = await sign(payload);

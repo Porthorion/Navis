@@ -2133,11 +2133,8 @@ Advanced release packaging options:
 ./tool/release.sh v0.2.0 --targets=macos --macos-notarize
 ```
 
-Pre-release builds (from `dev` branch when needed):
-
-```bash
-./tool/release.sh v0.3.1 --channel=dev
-```
+Navis Dev builds are published with `./tool/dev_release.sh` only;
+`release.sh --channel=dev` needs `--build-only`.
 
 The `dev` channel publishes to `navis/channels/dev/manifest.json`, which only dev
 builds read. Stable tags must be plain `vX.Y.Z`; `tool/r2_publish.sh` additionally

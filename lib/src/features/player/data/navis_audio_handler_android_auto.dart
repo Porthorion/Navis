@@ -38,6 +38,27 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     return _hasQueue;
   }
 
+  /// Loads a playlist without the songs that left the server, so that one does
+  /// not stop it. A [tapped] song that is itself one of them loads as before.
+  Future<bool> _loadAutoPlaylist(
+    List<SongsTableData> songs, {
+    required bool autoPlay,
+    int startIndex = 0,
+    String? tapped,
+  }) async {
+    final owner = _activeLoadGeneration;
+    final gone = await _goneSongIds(songs, repair: true);
+    // Overtaken while the downloads were looked up: what is coming is newer.
+    if (songs.any((song) => song.serverDeletedAt != null) &&
+        !_isActiveLoadGeneration(owner)) {
+      return true;
+    }
+    final (left, start) = gone.contains(tapped)
+        ? (songs, startIndex)
+        : _withoutSongs(songs, gone, startIndex);
+    return _loadAutoRows(left, startIndex: start, autoPlay: autoPlay);
+  }
+
   Future<bool> _loadFromMediaId(
     String mediaId, {
     required bool autoPlay,
@@ -160,9 +181,10 @@ extension _NavisAndroidAuto on NavisAudioHandler {
             (item) => item.id == parsed.entityId,
           );
           if (startIndex >= 0) {
-            return await _loadAutoRows(
+            return await _loadAutoPlaylist(
               playlistSongs,
               startIndex: startIndex,
+              tapped: parsed.entityId,
               autoPlay: autoPlay,
             );
           }
@@ -202,10 +224,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         final songs = await _playlistDao
             .watchPlaylistSongs(parsed.entityId!)
             .first;
-        // A song that left the server must not stop the whole playlist.
-        final gone = await _goneSongIds(songs, repair: false);
-        final (left, _) = _withoutSongs(songs, gone, 0);
-        return await _loadAutoRows(left, autoPlay: autoPlay);
+        return await _loadAutoPlaylist(songs, autoPlay: autoPlay);
       case AutoMediaIdType.artist:
         final albums = await _libraryDao
             .watchAlbumsByArtist(parsed.entityId!)
