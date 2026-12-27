@@ -1602,6 +1602,226 @@ void main() {
     );
   }, skip: !sqliteAvailable);
 
+  /// A download held by a full Android provider, with folder checks the test
+  /// can delay.
+  Future<
+    ({
+      DownloadService service,
+      int Function() checks,
+      int Function() writes,
+      void Function(Completer<void>?) answerAfter,
+      void Function() makeRoom,
+      void Function() chooseOtherFolder,
+    })
+  >
+  heldByFullProvider({Duration interval = const Duration(minutes: 1)}) async {
+    const channel = MethodChannel('com.navis.app/permanent_download_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var checks = 0;
+    var writes = 0;
+    var full = true;
+    var folder = 'content://fixture/tree/root';
+    Completer<void>? slow;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'validateWritableTree':
+          checks++;
+          await slow?.future;
+          return {
+            'uri': folder,
+            'canRead': true,
+            'canWrite': true,
+            'canReplace': true,
+          };
+        case 'writeFromFile':
+          if ((call.arguments as Map)['relativePath'] ==
+              '.navis-downloads.sqlite') {
+            return 'content://fixture/document/index';
+          }
+          writes++;
+          if (full) throw PlatformException(code: 'NO_SPACE');
+          return 'content://fixture/document/audio';
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    server.releaseAll();
+    final service = buildService(
+      isAndroid: true,
+      customEnabled: () => true,
+      customPath: () => folder,
+      readFreeBytes: (_) async => 1024 * 1024 * 1024,
+      folderRecheckInterval: interval,
+    );
+    await service.start();
+    await addSongs(1);
+    await service.enqueueSong('song-0');
+    await service.processQueuedDownloads();
+    expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    expect(writes, 1);
+    return (
+      service: service,
+      checks: () => checks,
+      writes: () => writes,
+      answerAfter: (Completer<void>? gate) => slow = gate,
+      makeRoom: () => full = false,
+      chooseOtherFolder: () {
+        folder = 'content://fixture/tree/other';
+        full = false;
+      },
+    );
+  }
+
+  for (final asked in [false, true]) {
+    final overtaker = asked ? 'a check asked for' : 'the recheck timer';
+    test('$overtaker lifts the hold for a slow try again', () async {
+      final held = await heldByFullProvider(
+        interval: asked
+            ? const Duration(minutes: 1)
+            : const Duration(milliseconds: 200),
+      );
+      held.makeRoom();
+      final answer = Completer<void>();
+      final checks = held.checks();
+      held.answerAfter(answer);
+      final retry = held.service.refreshDownloadFolder();
+      await waitUntil(() => held.checks() == checks + 1);
+      held.answerAfter(null);
+      if (asked) await held.service.processQueuedDownloads();
+      // While the try again still waits for its folder.
+      await waitUntil(
+        () => held.writes() == 2 && held.service.folderProblem == null,
+      );
+      answer.complete();
+      await retry;
+      await held.service.processQueuedDownloads();
+      expect(await queue(), isEmpty);
+      expect(held.service.folderProblem, isNull);
+    }, skip: !sqliteAvailable);
+  }
+
+  test('a try again overtaken before its answer still counts', () async {
+    final held = await heldByFullProvider();
+    held.makeRoom();
+    final first = Completer<void>();
+    final second = Completer<void>();
+    var checks = held.checks();
+    held.answerAfter(first);
+    final retry = held.service.refreshDownloadFolder();
+    await waitUntil(() => held.checks() == checks + 1);
+    held.answerAfter(second);
+    final other = held.service.processQueuedDownloads();
+    await waitUntil(() => held.checks() == checks + 2);
+    held.answerAfter(null);
+    first.complete();
+    await retry;
+    second.complete();
+    await other;
+    expect(await queue(), isEmpty);
+    expect(held.service.folderProblem, isNull);
+  }, skip: !sqliteAvailable);
+
+  test('a check that starts no download resumes the queue itself', () async {
+    final held = await heldByFullProvider();
+    held.makeRoom();
+    final never = Completer<void>();
+    final checks = held.checks();
+    held.answerAfter(never);
+    final retry = held.service.refreshDownloadFolder();
+    await waitUntil(() => held.checks() == checks + 1);
+    held.answerAfter(null);
+    // Already queued: nothing changes that would start the queue.
+    await held.service.enqueueSong('song-0');
+    await waitUntil(() => held.writes() == 2);
+    await waitUntil(() => held.service.activeQueueIds.isEmpty);
+    expect(await queue(), isEmpty);
+    never.complete();
+    await retry;
+  }, skip: !sqliteAvailable);
+
+  test('a full provider found while a try again waits still holds', () async {
+    const channel = MethodChannel('com.navis.app/permanent_download_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var checks = 0;
+    var writes = 0;
+    final write = Completer<void>();
+    Completer<void>? answer;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'validateWritableTree':
+          checks++;
+          await answer?.future;
+          return {
+            'uri': 'content://fixture/tree/root',
+            'canRead': true,
+            'canWrite': true,
+            'canReplace': true,
+          };
+        case 'writeFromFile':
+          if ((call.arguments as Map)['relativePath'] ==
+              '.navis-downloads.sqlite') {
+            return 'content://fixture/document/index';
+          }
+          writes++;
+          await write.future;
+          throw PlatformException(code: 'NO_SPACE');
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    server.releaseAll();
+    final service = buildService(
+      isAndroid: true,
+      customEnabled: () => true,
+      customPath: () => 'content://fixture/tree/root',
+      readFreeBytes: (_) async => 1024 * 1024 * 1024,
+      folderRecheckInterval: const Duration(minutes: 1),
+    );
+    await service.start();
+    await addSongs(1);
+    await service.enqueueSong('song-0');
+    await waitUntil(() => writes == 1);
+    final pending = answer = Completer<void>();
+    final before = checks;
+    final retry = service.refreshDownloadFolder();
+    await waitUntil(() => checks == before + 1);
+    answer = null;
+    write.complete();
+    await waitUntil(
+      () => service.folderProblem == DownloadFolderProblem.noSpace,
+    );
+    // A later check must not take over the outdated try again.
+    await service.processQueuedDownloads();
+    expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    expect(writes, 1);
+    pending.complete();
+    await retry;
+    expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    expect(writes, 1);
+  }, skip: !sqliteAvailable);
+
+  test('a folder chosen during a try again drops the old answer', () async {
+    final held = await heldByFullProvider();
+    final old = Completer<void>();
+    final checks = held.checks();
+    held.answerAfter(old);
+    final first = held.service.refreshDownloadFolder();
+    await waitUntil(() => held.checks() == checks + 1);
+    held.answerAfter(null);
+    held.chooseOtherFolder();
+    // What the folder setting's listener does.
+    await held.service.refreshDownloadFolder();
+    await waitUntil(() => held.writes() == 2);
+    old.completeError(PlatformException(code: 'NO_SPACE'));
+    await first;
+    await held.service.processQueuedDownloads();
+    expect(held.service.folderProblem, isNull);
+  }, skip: !sqliteAvailable);
+
   test(
     'playlist warns through the existing notice when its estimate cannot fit',
     () async {
@@ -2736,6 +2956,72 @@ void main() {
       expect(transfers, hasLength(1));
     }, skip: !sqliteAvailable);
 
+    for (final (failure, code, problem) in [
+      ('a full disk', 28, DownloadFolderProblem.noSpace),
+      ('a refused write', 13, DownloadFolderProblem.inaccessible),
+    ]) {
+      test('$failure found while a try again waits still holds', () async {
+        failTransfers();
+        var checks = 0;
+        Completer<void>? answer;
+        final service = buildService(
+          customEnabled: () => true,
+          customPath: () => supportDir.path,
+          validateCustomRoot: (_) async {
+            checks++;
+            await answer?.future;
+          },
+          readFreeBytes: (_) async => 1024 * 1024 * 1024,
+        );
+        releaseAtEnd();
+        await service.start();
+        await addSongs(1);
+        await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+        await waitUntil(() => transfers.length == 1);
+        answer = Completer<void>();
+        final before = checks;
+        final retry = service.refreshDownloadFolder();
+        await waitUntil(() => checks == before + 1);
+        transfers.first.complete(code);
+        await waitUntil(() => service.folderProblem == problem);
+        final pending = answer;
+        answer = null;
+        // Staging space may rightly be rechecked; a refusal waits for the user.
+        if (code == 13) {
+          await service.processQueuedDownloads();
+          expect(service.folderProblem, problem);
+          expect(transfers, hasLength(1));
+        }
+        pending.complete();
+        await retry;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        expect(service.folderProblem, problem);
+        expect(transfers, hasLength(1));
+      }, skip: !sqliteAvailable);
+    }
+
+    test('an app storage reading error is not a folder problem', () async {
+      var broken = false;
+      final service = buildService(
+        readFreeBytes: (_) async =>
+            broken ? throw const FileSystemException('no reading') : 0,
+      );
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0');
+      await waitUntil(
+        () => service.folderProblem == DownloadFolderProblem.noSpace,
+      );
+      broken = true;
+
+      await expectLater(
+        service.refreshDownloadFolder(),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    }, skip: !sqliteAvailable);
+
     test('a full disk in another download, until the user resumes', () async {
       failTransfers();
       final service = buildService(
@@ -2830,6 +3116,105 @@ void main() {
 
     Future<void> settle() =>
         Future<void>.delayed(const Duration(milliseconds: 100));
+
+    for (final operation in ['a sign-out', 'a folder change']) {
+      test(
+        'a try again that gets no answer does not block $operation',
+        () async {
+          writeRefused = false;
+          stubTransfers();
+          final never = Completer<void>();
+          var hang = false;
+          final service = buildService(
+            customEnabled: () => true,
+            customPath: () => supportDir.path,
+            validateCustomRoot: (_) async {
+              if (!hang) return;
+              hang = false;
+              await never.future;
+            },
+          );
+          await service.start();
+          await addSongs(1);
+          hang = true;
+          final retry = service.refreshDownloadFolder();
+          await waitUntil(() => !hang);
+          const limit = Duration(seconds: 5);
+          await service
+              .enqueueSong('song-0', quality: '192', format: 'mp3')
+              .timeout(limit);
+          final next = Directory(p.join(supportDir.path, 'next'));
+          await next.create();
+          await (operation == 'a sign-out'
+                  ? service.stopAndWait()
+                  : service.configureCustomDownloadFolder(
+                      enabled: true,
+                      path: next.path,
+                    ))
+              .timeout(limit);
+          never.complete();
+          await retry;
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+
+    test('nothing checks or holds after stopping', () async {
+      writeRefused = false;
+      stubTransfers();
+      final service = folderService();
+      await service.start();
+      probing = Completer<void>();
+      probes = 0;
+      final retry = service.refreshDownloadFolder();
+      await waitUntil(() => probes == 1);
+      final other = service.processQueuedDownloads();
+      await waitUntil(() => probes == 2);
+      await service.stopAndWait();
+      probeRefused = true;
+      probing!.complete();
+      await retry;
+      await other;
+      await settle();
+      expect(probes, 2);
+      expect(service.folderProblem, isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a second try again that fails starts no timed rechecks', () async {
+      stubTransfers();
+      final answers = <Completer<void>>[];
+      var slow = false;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => supportDir.path,
+        folderRecheckInterval: const Duration(milliseconds: 10),
+        validateCustomRoot: (_) async {
+          probes++;
+          if (!slow) return;
+          final answer = Completer<void>();
+          answers.add(answer);
+          await answer.future;
+        },
+      );
+      await holdOnWrite(service);
+      slow = true;
+      final first = service.refreshDownloadFolder();
+      await waitUntil(() => answers.length == 1);
+      final failed = expectLater(
+        service.refreshDownloadFolder(),
+        throwsStateError,
+      );
+      await waitUntil(() => answers.length == 2);
+      slow = false;
+      answers[1].completeError(StateError('no answer'));
+      await failed;
+      answers[0].complete();
+      await first;
+      probes = 0;
+      await settle();
+      expect(probes, 0);
+      expect(attempts, 1);
+    }, skip: !sqliteAvailable);
 
     test('a return checks once, and a refused folder waits again', () async {
       stubTransfers();
