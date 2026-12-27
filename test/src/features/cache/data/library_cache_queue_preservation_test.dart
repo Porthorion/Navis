@@ -28,6 +28,11 @@ void main() {
   tearDown(() => database.close());
 
   Future<void> seedLibrary() async {
+    // Before the upserts, so they give the rows their owner.
+    await database.customStatement(
+      'INSERT INTO server_config (id, url, username, api_version) '
+      "VALUES (1, 'https://example.com', 'alice', '1.16.1')",
+    );
     await database.libraryDao.upsertArtists([
       for (final id in ['song-artist', 'album-artist', 'unrelated-artist'])
         ArtistsTableCompanion.insert(id: id, name: id),
