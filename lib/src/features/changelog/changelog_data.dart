@@ -228,7 +228,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A downloaded or cached song whose file is damaged or missing now plays from your server, or is skipped when that is not possible. Before, playback could stop on it.',
+        'A downloaded or cached song whose file is missing or does not open now plays from your server. When your server cannot be reached, it is usually skipped. Before, playback could stop on it.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
       ),

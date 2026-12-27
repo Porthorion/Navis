@@ -279,16 +279,21 @@ list (header, drag handle) move the sheet even when the list is not at the top.
 - `lyricsProvider` - Lyrics for a song
 - `playerStateProvider` - Playback state
 
-**A local file that does not open (Linux and Windows).** A damaged or missing
-download or cache file streams instead: libmpv waits in its `on_load_fail` hook
-while the handler names that song's stream (see
+**A local file that does not open (Linux and Windows).** A download or cache
+file that is missing or does not open streams instead: libmpv waits in its
+`on_load_fail` hook while the handler names that song's stream (see
 `third_party/just_audio_media_kit/NAVIS_CHANGES.md`). Without a stream (offline,
 server error or no answer, song gone from the server) playback passes over to
 the next song, stays paused if it was paused, starts again at the top under
-Repeat All, and stops after the usual limit of automatic skips in a row. The
-queue and the saved place stay, and the file and its cache or download row are
-never deleted. macOS and phones do not use the hook: the player's error is
-reported as for any song.
+Repeat All, and stops after the usual limit of automatic skips in a row. A
+missing file that starts a new queue while the server answers with an error is
+an ordinary failed stream instead: playback stops there. A file that opens and
+breaks off later is not covered. The queue and the saved place stay, and the
+file and its cache or download row are never deleted. While the file's size and
+modified time stay the same, a transcoded seek or recovery at an offset asks the
+server for that offset instead of going back to the file; this is remembered
+until the app closes. macOS and phones do not use the hook: the player's error
+is reported as for any song.
 
 #### Library Feature (`lib/src/features/library/presentation/`)
 

@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart';
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
@@ -25,6 +27,7 @@ import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/domain/streaming_quality.dart';
 
 import '../../../../helpers/test_database.dart';
 import 'navis_audio_handler_navigation_harness.dart';
@@ -110,11 +113,25 @@ class _LibraryDao extends LibraryDao {
 }
 
 class _Rig {
-  new({this.downloads = false, this.window = _smallWindow, int length = 6})
-    : songs = [for (var i = 0; i < length; i++) 'song-$i'];
+  new({
+    this.downloads = false,
+    this.window = _smallWindow,
+    int length = 6,
+    this.transcoded = false,
+  }) : songs = [for (var i = 0; i < length; i++) 'song-$i'];
 
   final List<String> songs;
   final NavisQueueWindow window;
+
+  /// Streams are transcoded, and the server starts one at an offset.
+  final bool transcoded;
+
+  /// The stream arrives at playing speed, without ranges, and the download of
+  /// Navis never ends: a seek ahead of it needs the offset.
+  bool slow = false;
+
+  /// The offset of every stream request, as `song@seconds`.
+  final requests = <String>[];
 
   late NavisAudioHandler handler;
   late NavisDatabase database;
@@ -179,6 +196,14 @@ class _Rig {
       directory,
       songs.length,
       cacheSongs: false,
+      streamingQuality: transcoded
+          ? const StreamingQuality(
+              label: 'low',
+              format: 'opus',
+              maxBitRate: 128,
+            )
+          : const StreamingQuality(label: 'original'),
+      supportsTranscodeOffset: transcoded,
       desktopRuntimeOverride: true,
       sharedDatabase: saved,
       crossfade: _crossfade,
@@ -270,6 +295,14 @@ class _Rig {
         (await response.detachSocket(writeHeaders: false)).destroy();
         return;
       }
+      final offset = int.parse(
+        request.uri.queryParameters['timeOffset'] ?? '0',
+      );
+      requests.add('${request.uri.queryParameters['id']}@$offset');
+      if (transcoded) {
+        await _answerTranscoded(request, offset, byLibmpv: byLibmpv);
+        return;
+      }
       if (answers == '500') {
         response.statusCode = 500;
       } else if (answers == 'unknown') {
@@ -296,6 +329,36 @@ class _Rig {
     } on Object {
       // The client went away.
     }
+  }
+
+  Future<void> _answerTranscoded(
+    HttpRequest request,
+    int offset, {
+    required bool byLibmpv,
+  }) async {
+    // 16000 bytes a second.
+    final body = _audio.sublist(0, _audio.length - offset * 16000);
+    ByteData.view(body.buffer)
+      ..setUint32(4, body.length - 8, Endian.little)
+      ..setUint32(40, body.length - 44, Endian.little);
+    final response = request.response..bufferOutput = false;
+    response.headers.set('Content-Type', 'audio/wav');
+    if (!slow) {
+      response.add(body);
+    } else if (!byLibmpv) {
+      response.add(Uint8List.sublistView(body, 0, 4096));
+      await response.flush();
+      return;
+    } else {
+      for (var at = 0; at < body.length; at += 1600) {
+        response.add(
+          Uint8List.sublistView(body, at, math.min(at + 1600, body.length)),
+        );
+        await response.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    await response.close();
   }
 
   void _sample() {
@@ -359,8 +422,16 @@ class _Rig {
     expect(await isAudible(), isTrue, reason: 'heard $heard');
   }
 
+  /// A slow machine can take long to get there.
+  Future<void> expectTitle(String song) async => expect(
+    await until(() => current == song, const Duration(seconds: 30)),
+    isTrue,
+    reason: 'heard $heard, title $current',
+  );
+
   /// Nothing plays and [song] keeps its title.
   Future<void> expectSilentOn(String song, {int after = 2500}) async {
+    await expectTitle(song);
     await rest(after);
     expect(await isAudible(), isFalse, reason: 'heard $heard');
     expect(current, song, reason: 'heard $heard');
@@ -442,8 +513,14 @@ void main() {
     bool downloads = false,
     int length = 6,
     NavisQueueWindow window = _smallWindow,
+    bool transcoded = false,
   }) => test(name, () async {
-    rig = _Rig(downloads: downloads, length: length, window: window);
+    rig = _Rig(
+      downloads: downloads,
+      length: length,
+      window: window,
+      transcoded: transcoded,
+    );
     await rig.start(crossfade: crossfade);
     try {
       await body();
@@ -954,6 +1031,13 @@ void main() {
     rig.file(rig.songs.indexOf(order[5])).writeAsBytesSync(_damaged);
     await rig.handler.pause();
     unawaited(rig.handler.skipToNext());
+    expect(
+      await rig.until(
+        () => !listEquals(rig.handler.snapshot.queueSongIds, order),
+        const Duration(seconds: 30),
+      ),
+      isTrue,
+    );
     await rig.rest(2500);
     final pass = List.of(rig.handler.snapshot.queueSongIds);
     expect(pass, isNot(order));
@@ -1047,9 +1131,11 @@ void main() {
       }
       await rig.restart();
       unawaited(rig.handler.skipToNext());
-      await rig.rest(3000);
       // Nothing follows a song right before a missing one: it stays on it.
-      expect(rig.current, 'song-${gap == 1 ? next : next + 1}');
+      final on = 'song-${gap == 1 ? next : next + 1}';
+      await rig.expectTitle(on);
+      await rig.rest(3000);
+      expect(rig.current, on);
       final state = await rig.database.playQueueDao.getQueueState();
       final saved = await rig.database.playQueueDao.getQueueSongIds();
       expect(saved, rig.songs);
@@ -1714,4 +1800,93 @@ void main() {
     expect(rig.heard, isNot(contains('song-2')));
     await rig.expectIntact(1, good: false);
   }, crossfade: true);
+
+  /// The position passes [seconds] on [song].
+  Future<void> expectPast(String song, double seconds) async {
+    final target = Duration(milliseconds: (seconds * 1000).round());
+    expect(
+      await rig.until(
+        () => rig.current == song && rig.handler.snapshot.position > target,
+        const Duration(seconds: 30),
+      ),
+      isTrue,
+      reason:
+          'at ${rig.handler.snapshot.position} of ${rig.current}, '
+          'asked ${rig.requests}',
+    );
+  }
+
+  for (final downloads in [false, true]) {
+    run(
+      'a seek ahead of a stream that stands in for a damaged '
+      '${downloads ? 'download' : 'cache file'} asks for its offset',
+      () async {
+        rig.slow = true;
+        await rig.queue(damaged: [1]);
+        unawaited(rig.handler.skipToNext());
+        await rig.expectPlays('song-1');
+        unawaited(rig.handler.seek(const Duration(seconds: 12)));
+        await expectPast('song-1', 12.6);
+        expect(rig.requests, contains('song-1@12'));
+        expect(rig.kind, 'directStream');
+        await rig.expectIntact(1, good: false);
+      },
+      transcoded: true,
+      downloads: downloads,
+    );
+  }
+
+  for (final crossfade in [false, true]) {
+    run(
+      'the next song is a second damaged file (crossfade: $crossfade)',
+      () async {
+        rig.slow = true;
+        await rig.queue(damaged: [1, 2]);
+        unawaited(rig.handler.skipToNext());
+        await rig.expectPlays('song-1');
+        unawaited(rig.handler.seek(_nearEnd));
+        // Too late for a crossfade: the stream starts when the song ends.
+        await rig.until(
+          () => rig.heard.lastOrNull == 'song-2',
+          const Duration(seconds: 30),
+        );
+        await rig.expectPlays('song-2');
+        unawaited(rig.handler.seek(const Duration(seconds: 12)));
+        await expectPast('song-2', 12.6);
+        expect(rig.requests, containsAll(['song-1@18', 'song-2@12']));
+        await rig.expectIntact(2, good: false);
+      },
+      transcoded: true,
+      crossfade: crossfade,
+    );
+  }
+
+  run('a seek inside what has arrived sends no request', () async {
+    await rig.queue(damaged: [1]);
+    unawaited(rig.handler.skipToNext());
+    await rig.expectPlays('song-1');
+    final asked = List.of(rig.requests);
+    await rig.handler.seek(const Duration(seconds: 12));
+    await expectPast('song-1', 12.6);
+    expect(rig.requests, asked);
+  }, transcoded: true);
+
+  run('a finished download at the path is used by a seek, and by the next '
+      'queue from 0:00', () async {
+    rig.slow = true;
+    await rig.queue(damaged: [1]);
+    unawaited(rig.handler.skipToNext());
+    await rig.expectPlays('song-1');
+    await rig.download(1);
+    unawaited(rig.handler.seek(const Duration(seconds: 12)));
+    await expectPast('song-1', 12.6);
+    expect(rig.kind, 'file');
+    await rig.handler.replaceQueue(rig.songs, startIndex: 1);
+    await rig.expectPlays('song-1');
+    expect(rig.kind, 'file');
+    await rig.handler.seek(const Duration(seconds: 12));
+    await expectPast('song-1', 12.6);
+    expect(rig.kind, 'file');
+    expect(rig.requests.where((r) => !r.endsWith('@0')), isEmpty);
+  }, transcoded: true);
 }

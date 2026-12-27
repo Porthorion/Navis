@@ -103,6 +103,142 @@ void main() {
       return file;
     }
 
+    group('a file that did not open, streamed transcoded (#1546)', () {
+      const at = Duration(seconds: 12);
+      var online = true;
+      var offsets = true;
+
+      PlaybackSourceResolver transcoding({String? format = 'opus'}) =>
+          resolverFor(
+            quality: () => StreamingQuality(
+              label: 'low',
+              format: format,
+              maxBitRate: format == null ? null : 128,
+            ),
+            usesSidecar: () => true,
+            canStream: () => online,
+            supportsTranscodeOffset: () => offsets,
+          );
+
+      setUp(() => online = offsets = true);
+
+      /// A download of [id], or the rolling file at the path Navis streams it to.
+      Future<(SongsTableData, File)> damaged(
+        PlaybackSourceResolver resolver,
+        String id, {
+        bool download = false,
+      }) async {
+        final song = await _insertSong(database, id: id, title: id);
+        var name = 'download-$id.mp3';
+        if (!download) {
+          final streamed = await resolver.resolveForSong(song);
+          name = p.relative(
+            streamed.sidecarCacheFilePath!,
+            from: rollingDir.path,
+          );
+        }
+        final file = await seedCached(
+          song,
+          name,
+          format: 'opus',
+          bitRate: 128,
+          cacheType: download ? CacheType.permanent : CacheType.rolling,
+        );
+        return (song, file);
+      }
+
+      for (final download in [false, true]) {
+        test('a seek asks for its offset and leaves the '
+            '${download ? 'download' : 'cache file'}', () async {
+          final resolver = transcoding();
+          final (song, file) = await damaged(resolver, 'a', download: download);
+          final (other, otherFile) = await damaged(resolver, 'b');
+          await resolver.streamInsteadOf(song, file);
+          await resolver.streamInsteadOf(other, otherFile);
+
+          for (final (asked, kept) in [(song, file), (other, otherFile)]) {
+            final source = await resolver.resolveForSong(
+              asked,
+              transcodeOffset: at,
+            );
+            expect(source.kind, PlaybackSourceKind.directStream);
+            expect(source.uri!.queryParameters['timeOffset'], '12');
+            expect(source.positionOffset, at);
+            expect(source.sidecarCacheFilePath, isNot(kept.path));
+            expect(
+              source.sidecarCacheFilePath,
+              download && asked == song ? isNotNull : isNull,
+            );
+            expect(kept.readAsBytesSync(), [1, 1, 1]);
+            final row = await database.cacheDao.getCachedTrack(asked.id);
+            expect(row?.filePath, kept.path);
+          }
+        });
+      }
+
+      test(
+        'a seek keeps the download that replaces a missing cache file',
+        () async {
+          final resolver = transcoding();
+          final (song, file) = await damaged(resolver, 'a');
+          file.deleteSync();
+          final standIn = await resolver.streamInsteadOf(song, file);
+          final source = await resolver.resolveForSong(
+            song,
+            transcodeOffset: at,
+          );
+          expect(source.uri!.queryParameters['timeOffset'], '12');
+          expect(standIn!.sidecarCacheFilePath, file.path);
+          expect(source.sidecarCacheFilePath, file.path);
+          expect(source.sidecarStreamUri, isNotNull);
+        },
+      );
+
+      test('the file is used from 0:00, when nothing can stream, and once it '
+          'changed', () async {
+        final resolver = transcoding();
+        final (song, file) = await damaged(resolver, 'a');
+        await resolver.streamInsteadOf(song, file);
+        Future<PlaybackSourceKind> kind([Duration? offset]) async =>
+            (await resolver.resolveForSong(song, transcodeOffset: offset)).kind;
+
+        expect(await kind(), PlaybackSourceKind.file);
+        expect(
+          await kind(const Duration(milliseconds: 900)),
+          PlaybackSourceKind.file,
+        );
+        online = false;
+        expect(await kind(at), PlaybackSourceKind.file);
+        online = true;
+        offsets = false;
+        expect(await kind(at), PlaybackSourceKind.file);
+        offsets = true;
+        expect(await kind(at), PlaybackSourceKind.directStream);
+
+        final seen = file.lastModifiedSync();
+        file.writeAsBytesSync([2, 2, 2, 2]);
+        file.setLastModifiedSync(seen);
+        expect(await kind(at), PlaybackSourceKind.file, reason: 'size');
+        await resolver.streamInsteadOf(song, file);
+        file.setLastModifiedSync(seen.add(const Duration(seconds: 2)));
+        expect(await kind(at), PlaybackSourceKind.file, reason: 'time');
+      });
+
+      test('an untranscoded stream seeks in the file as before', () async {
+        final resolver = transcoding(format: null);
+        final song = await _insertSong(database, id: 'a', title: 'a');
+        final file = await seedCached(
+          song,
+          'a.mp3',
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+        );
+        await resolver.streamInsteadOf(song, file);
+        final source = await resolver.resolveForSong(song, transcodeOffset: at);
+        expect(source.kind, PlaybackSourceKind.file);
+      });
+    });
+
     test('a remote catalogue song gets a 60 s lock-cache header deadline, a '
         'library song the 15 s default (#653)', () async {
       final external = await _insertSong(
