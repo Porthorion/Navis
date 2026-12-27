@@ -13,9 +13,10 @@ import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/profile_keys.dart';
 import '../../../../helpers/test_database.dart';
 
-class _MockApi extends Mock implements SubsonicApiClient;
+class _MockApi extends Mock with ProfileKeys implements SubsonicApiClient;
 
 const _playlist = PlaylistsTableData(isLocal: false, id: 'p', name: 'Mix');
 const _response = Playlist(id: 'p', name: 'Mix');

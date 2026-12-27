@@ -73,6 +73,18 @@ class _FakeCredentialStore implements ServerUrlCredentialStore {
   }
 }
 
+class _LoggingCredentialStore extends _FakeCredentialStore {
+  new(this.log);
+
+  final List<String> log;
+
+  @override
+  Future<String?> readPassword({String idKey = ''}) {
+    log.add('password');
+    return super.readPassword(idKey: idKey);
+  }
+}
+
 /// Runs [onSaved] right after the password is stored, like another reader of
 /// the active server landing between save()'s two writes.
 class _ReadDuringSaveCredentialStore extends _FakeCredentialStore {
@@ -246,6 +258,32 @@ void main() {
 
     tearDown(() async {
       await database.close();
+    });
+
+    // A sign-out that lands while the keys load must still be seen.
+    test('the keys are loaded before the password is read', () async {
+      final log = <String>[];
+      final logged = createTestDatabase(
+        interceptor: KeyReads()..onRead = () => log.add('keys'),
+      );
+      addTearDown(logged.close);
+      await logged.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.com',
+          username: 'alice',
+          apiVersion: '1.16.1',
+          isAuthenticated: const Value(true),
+        ),
+      );
+      final store = _LoggingCredentialStore(log)..password = 'secret';
+      log.clear();
+
+      await ServerConfigRepository(
+        logged,
+        credentials: store,
+      ).getActiveServer();
+
+      expect(log, ['keys', 'password']);
     });
 
     group('a sign-in claims what has no owner', () {

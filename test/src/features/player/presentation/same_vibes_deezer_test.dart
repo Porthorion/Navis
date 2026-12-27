@@ -24,10 +24,13 @@ import 'package:navis/src/features/player/presentation/recommendation_session_co
 import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/profile_keys.dart';
 import '../../../../helpers/recommendation_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient {}
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient {}
 
 class _MockLastFmApiClient extends Mock implements LastFmApiClient {}
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -19,8 +20,11 @@ import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/recommendation_test_harness.dart';
 import '../../../../helpers/test_database.dart';
+import '../../../../helpers/profile_keys.dart';
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 /// Accepts the first recommendation append, then inserts nothing.
 class _DryingQueueController extends RecordingRecommendationQueue {
@@ -111,6 +115,78 @@ void main() {
   }
 
   const snapshot = recommendationSnapshot;
+
+  test('a seed whose server went away is not asked of another', () async {
+    final api = _MockSubsonicApiClient();
+    var connected = true;
+    when(
+      () => api.getSimilarSongs2(
+        any(),
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer((_) async {
+      connected = false;
+      return songs(5);
+    });
+    final container = createRecommendationContainer(
+      overrides: [
+        queueProvider.overrideWith(RecordingRecommendationQueue.new),
+        audioHandlerProvider.overrideWithValue(null),
+        subsonicApiProvider.overrideWithValue(api),
+        sourceForProvider.overrideWithValue(
+          (id) => connected ? sourceOf(id, api: api) : null,
+        ),
+        queueSeedStoredLookupProvider.overrideWithValue((_) async => false),
+      ],
+      seedsStored: false,
+    );
+    container.listen(instantMixProvider, (_, _) {});
+
+    await container.read(instantMixProvider.notifier).activate('seed');
+
+    expect(connected, isFalse);
+    verifyNever(
+      () => api.getSong(any(), cancelToken: any(named: 'cancelToken')),
+    );
+  });
+
+  test('a keyed profile is asked for the raw seed id', () async {
+    final api = _MockSubsonicApiClient()
+      ..idKey = 'key'
+      ..knownIdKeys = {'key'};
+    when(
+      () => api.getSimilarSongs2(
+        any(),
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer((_) async => songs(5));
+    when(() => api.getSong(any(), cancelToken: any(named: 'cancelToken')))
+        .thenAnswer((_) async => const Song(id: '12', title: 'Seed'));
+    final container = createRecommendationContainer(
+      overrides: [
+        queueProvider.overrideWith(RecordingRecommendationQueue.new),
+        audioHandlerProvider.overrideWithValue(null),
+        subsonicApiProvider.overrideWithValue(api),
+        queueSeedStoredLookupProvider.overrideWithValue((_) async => false),
+      ],
+      seedsStored: false,
+    );
+    container.listen(instantMixProvider, (_, _) {});
+
+    await container.read(instantMixProvider.notifier).activate('12~key');
+
+    verify(
+      () => api.getSimilarSongs2(
+        '12',
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).called(1);
+    verify(() => api.getSong('12', cancelToken: any(named: 'cancelToken')))
+        .called(1);
+  });
 
   group('refill cancellation tokens', () {
     late ProviderContainer container;

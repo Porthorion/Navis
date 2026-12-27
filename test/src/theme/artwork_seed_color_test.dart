@@ -56,7 +56,7 @@ class _ImageCache extends DynamicAccentColorCache {
   }
 }
 
-SubsonicApiClient _api() => SubsonicApiClient(
+SubsonicApiClient _api({String idKey = ''}) => SubsonicApiClient(
   baseUrl: 'https://example.com',
   authConfig: const SubsonicAuthConfig(
     username: 'a',
@@ -64,6 +64,8 @@ SubsonicApiClient _api() => SubsonicApiClient(
     apiVersion: '1.16.1',
   ),
   enableLogging: false,
+  idKey: idKey,
+  readKnownIdKeys: () => {'key'},
 );
 
 const _request = (coverArtId: 'c1', size: 208);
@@ -174,12 +176,8 @@ void main() {
 
     test('asks the owner with the raw id and keys by the full one', () async {
       final cache = _ImageCache();
-      final api = _api();
-      await _container(
-        cache,
-        sourceFor: (id) =>
-            sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key'}),
-      ).read(
+      final api = _api(idKey: 'key');
+      await _container(cache, sourceFor: (id) => sourceOf(id, api: api)).read(
         artworkSeedColorProvider((coverArtId: '12~key', size: 208)).future,
       );
       final image = cache.images.single as ResizeImage;

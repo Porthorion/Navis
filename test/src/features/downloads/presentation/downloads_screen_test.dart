@@ -46,6 +46,7 @@ import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
+import '../../../../helpers/only_source.dart';
 
 /// Opens the Advanced group of the Download Settings page (collapsed unless a
 /// custom folder is on or the folder is held).
@@ -515,7 +516,8 @@ void main() {
         cacheDao: database.cacheDao,
         downloadQueueDao: database.downloadQueueDao,
         libraryDao: database.libraryDao,
-        readApiClient: () => api,
+        sourceFor: onlySource(() => api),
+        isConnected: () => true,
         readWifiOnly: () => false,
         readIsWifi: () => false,
         readFreeBytes: (_) async => null,

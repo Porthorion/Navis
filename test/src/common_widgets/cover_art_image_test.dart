@@ -12,7 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:file/local.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
@@ -29,15 +28,18 @@ import 'package:path/path.dart' as p;
 import 'package:visibility_detector/visibility_detector.dart';
 
 class _FakeSubsonicApiClient extends SubsonicApiClient {
-  new({super.baseUrl = 'https://example.com'})
-    : super(
-        authConfig: const SubsonicAuthConfig(
-          username: 'alice',
-          password: 'secret',
-          apiVersion: '1.16.1',
-        ),
-        enableLogging: false,
-      );
+  new({
+    super.baseUrl = 'https://example.com',
+    super.idKey,
+    super.readKnownIdKeys,
+  }) : super(
+         authConfig: const SubsonicAuthConfig(
+           username: 'alice',
+           password: 'secret',
+           apiVersion: '1.16.1',
+         ),
+         enableLogging: false,
+       );
 }
 
 Widget _buildWidget({
@@ -176,14 +178,14 @@ Future<void> _pumpOwnedCover(
   String idKey = '',
   Map<String, File> stored = const <String, File>{},
 }) async {
-  final client = _FakeSubsonicApiClient();
+  final client = _FakeSubsonicApiClient(
+    idKey: idKey,
+    readKnownIdKeys: () => {'key'},
+  );
   await tester.pumpWidget(
     _buildWidget(
       overrides: <Object>[
         subsonicApiProvider.overrideWithValue(client),
-        sourceForProvider.overrideWithValue(
-          (id) => sourceOf(id, api: client, idKey: idKey, knownIdKeys: {'key'}),
-        ),
         coverArtCacheManagerProvider.overrideWithValue(manager),
         permanentArtworkStoreProvider.overrideWithValue(_StoredArtwork(stored)),
       ],
@@ -361,18 +363,17 @@ void main() {
     testWidgets('the backdrop image is asked only from the owner', (
       tester,
     ) async {
-      final api = _FakeSubsonicApiClient();
       Future<ImageProvider<Object>?> resolve(String idKey) async {
+        final api = _FakeSubsonicApiClient(
+          idKey: idKey,
+          readKnownIdKeys: () => {'key'},
+        );
         ImageProvider<Object>? image;
         await tester.pumpWidget(const SizedBox());
         await tester.pumpWidget(
           _buildWidget(
             overrides: <Object>[
               subsonicApiProvider.overrideWithValue(api),
-              sourceForProvider.overrideWithValue(
-                (id) =>
-                    sourceOf(id, api: api, idKey: idKey, knownIdKeys: {'key'}),
-              ),
               coverArtCacheManagerProvider.overrideWithValue(
                 _RecordingCacheManager(),
               ),

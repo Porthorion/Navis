@@ -17,6 +17,7 @@ import 'package:navis/src/features/playlists/presentation/playlist_providers.dar
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
+import '../../../../helpers/profile_keys.dart';
 import '../../../../helpers/test_database.dart';
 
 class _Reachability extends ServerReachabilityController {
@@ -28,7 +29,7 @@ class _Reachability extends ServerReachabilityController {
       state = state.copyWith(status: status);
 }
 
-class _MockApi extends Mock implements SubsonicApiClient;
+class _MockApi extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _QueueHandler extends Mock implements NavisPlaybackHandler {
   List<SongsTableData>? songs;

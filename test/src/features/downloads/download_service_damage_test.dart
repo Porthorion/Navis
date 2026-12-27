@@ -19,6 +19,7 @@ import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 
 import '../../../helpers/damaged_database_fakes.dart';
+import '../../../helpers/only_source.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
@@ -123,7 +124,8 @@ void main() {
       cacheDao: database.cacheDao,
       downloadQueueDao: queueDao,
       libraryDao: database.libraryDao,
-      readApiClient: () => null,
+      sourceFor: onlySource(() => null),
+      isConnected: () => false,
       readWifiOnly: () => false,
       readIsWifi: () => true,
       readCustomDownloadFolderEnabled: () => false,

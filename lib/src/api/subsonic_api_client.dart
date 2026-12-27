@@ -44,6 +44,8 @@ class SubsonicApiClient implements MusicSource {
     // the client is built.
     this.readSupportsSonicSimilarity,
     this.readSupportsFormPost,
+    this.idKey = '',
+    this._readKnownIdKeys,
     this.readFeatures,
     // Told when a call turns out not to exist on this server; two calls at
     // once can both report it.
@@ -95,6 +97,15 @@ class SubsonicApiClient implements MusicSource {
   final NetworkUsageReporter? _reportNetworkUsage;
   final bool Function()? readSupportsSonicSimilarity;
   final bool Function()? readSupportsFormPost;
+
+  /// The `id_key` of the profile this client talks for: empty for the first.
+  final String idKey;
+  final Set<String> Function()? _readKnownIdKeys;
+
+  /// The `id_key` of every profile, removed ones too. Read at each use: a
+  /// profile may be added after the client is built.
+  Set<String> get knownIdKeys => _readKnownIdKeys?.call() ?? const {};
+
   final SourceFeatures Function()? readFeatures;
   final void Function(SourceCall call)? onUnsupported;
 
@@ -1439,10 +1450,11 @@ class SubsonicApiClient implements MusicSource {
       }
       // Which 4xx a long URL gets depends on the proxy (414, 400, 404, 431). A
       // Subsonic answer means the request did arrive.
+      // 501 to the form POST: the method is not taken, so nothing was applied.
       final status = err.response?.statusCode ?? 0;
       if (refusalMeansTooLong &&
-          status >= 300 &&
-          status < 500 &&
+          (status >= 300 && status < 500 ||
+              formPost && status == HttpStatus.notImplemented) &&
           status != HttpStatus.unauthorized &&
           status != HttpStatus.tooManyRequests &&
           !(failedData is Map && failedData.containsKey('subsonic-response'))) {
