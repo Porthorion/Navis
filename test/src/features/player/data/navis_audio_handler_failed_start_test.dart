@@ -386,22 +386,38 @@ void main() {
       await _playAfterReconnect(r, ids(12), 8);
     });
 
-    test('6 $where: a second failed jump saves the row it shows', () async {
+    test('6 $where: a second failed jump keeps every song', () async {
       final r = await _rig(desktop: desktop);
       r.outage.refuse = true;
       await _start(r, ids(12), 4);
-      await _expectQueue(r, ids(12), 4);
       await r.handler.skipToNext();
       await _settle(r);
-      await _expectQueue(r, ids(12), 5);
-      await r.handler.skipToNext();
-      await _settle(r);
-      await _expectQueue(r, ids(12), 6);
-      // A far tap that cannot load goes back to the row before it.
-      await r.handler.skipToQueueItem(10);
-      await _settle(r);
-      await _expectQueue(r, ids(12), 6);
+      expect(r.handler.snapshot.queueSongIds, ids(12));
+      expect(r.handler.snapshot.currentIndex, 5);
+      expect(await r.db.playQueueDao.getQueueSongIds(), ids(12));
+      await _playAfterReconnect(r, ids(12), 5);
     });
+
+    for (final (count, target) in [(12, 8), (150, 120)]) {
+      test('6 $where: a jump that fails while $count songs fill in leaves '
+          'the saved queue alone', () async {
+        final r = await _rig(desktop: desktop, count: count);
+        final gate = Completer<void>();
+        final entered = Completer<void>();
+        r.players.first
+          ..appendGate = gate
+          ..appendEntered = entered;
+        unawaited(_start(r, ids(count), 5, settle: false));
+        await entered.future;
+        r.outage.noSourceId = 'song-$target';
+        unawaited(r.handler.playFromIndex(target));
+        gate.complete();
+        await _settle(r);
+        await r.handler.debugFlushQueuePersistence();
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        expect(await r.db.playQueueDao.getQueueSongIds(), ids(count));
+      });
+    }
 
     test('6 $where: Next three times while away, then reconnect', () async {
       final r = await _rig(desktop: desktop);

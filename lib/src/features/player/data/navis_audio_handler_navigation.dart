@@ -224,9 +224,8 @@ extension _NavisNavigation on NavisAudioHandler {
         final restore = farJumpRestore;
         if (restore != null) {
           await _restoreQueueAfterFailedJump(restore);
-        } else if (!(keepQueue?.call() ?? false)) {
-          // The failed song stays current: its row is what a restart opens.
-          _scheduleQueueItemsPersistence(context: context);
+        } else {
+          keepQueue?.call();
         }
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
