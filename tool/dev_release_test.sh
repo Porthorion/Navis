@@ -110,7 +110,7 @@ if 'list-type' in query:
     root = ET.Element('ListBucketResult', xmlns='http://s3.amazonaws.com/doc/2006-03-01/')
     for kind, value in entries[start:start + 2]:
         ET.SubElement(ET.SubElement(root, kind), 'Prefix' if kind == 'CommonPrefixes' else 'Key').text = value
-    more = start + 2 < len(entries)
+    more = start + 2 < len(entries) or bool(os.getenv('FAKE_ENDLESS'))
     ET.SubElement(root, 'IsTruncated').text = str(more).lower()
     if more and not os.getenv('FAKE_NO_TOKEN'):
         ET.SubElement(root, 'NextContinuationToken').text = str(start + 2)
@@ -287,6 +287,10 @@ for run in "publish ${new} --unlisted" "${r2} publish --channel=staging --tag=${
   ${run} > /dev/null
   [[ -z "$(deleted)" ]] || fail "pruned after: ${run}"
 done
+world
+if FAKE_READ_ERROR=staging publish "${new}" --dry-run > "${tmp}/refused.log" 2>&1; then fail 'dry run hid a failed prune'; fi
+if rg -Fq 'is published' "${tmp}/refused.log"; then fail 'dry run claims it published'; fi
+no_writes 'failed prune --dry-run'
 # A failed verification deletes nothing.
 world
 FAKE_FAIL_VERIFY=1 refused publish "${new}"
@@ -306,6 +310,7 @@ world; prune_fails 'returned error' FAKE_LIST_FAIL=navis/releases/
 world; prune_fails 'returned error' "FAKE_LIST_FAIL=navis/releases/${old2}/"
 world; prune_fails 'Unexpected folder' FAKE_EXTRA_PREFIX=navis/other/
 world; prune_fails 'Missing S3 continuation token' FAKE_NO_TOKEN=1
+world; prune_fails 'too many cleanup pages' FAKE_ENDLESS=1
 world; prune_fails 'Unexpected object' "FAKE_EXTRA_KEY=navis/releases/other/evil.apk"
 world; prune_fails 'Unexpected object' FAKE_EXTRA_KEY=stray-root-object
 world; prune_fails 'Unexpected object' FAKE_EXTRA_NAME=..

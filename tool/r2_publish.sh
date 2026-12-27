@@ -486,8 +486,9 @@ cleanup() {
     echo "==> ${TAG} was already live, so the build before it is unknown: nothing pruned."
     return
   fi
-  PRUNING="${TAG}"
+  [[ "${DRY_RUN}" == true ]] || PRUNING="${TAG}"
   prune "$@"
+  PRUNING=""
 }
 
 # Copies the stored, already signed manifest of an uploaded build to the channel.
