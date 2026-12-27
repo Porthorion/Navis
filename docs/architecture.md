@@ -6769,7 +6769,7 @@ checks cannot write a cache for a newly selected source.
 
 Home and Library pulls (including Library tabs and Liked see-all pages) call
 `checkForUpdatesFromPull`. This uses the same integrations policy and forced
-check request, bypassing the one-hour throttle only when the master, Updates
+check request, bypassing the throttle only when the master, Updates
 service and `updates.automatic` switches are on. A temporary manual listener
 keeps the auto-disposed provider active until it resolves and closes on
 completion or widget disposal. Home uses its existing update tile; Library
@@ -6784,7 +6784,11 @@ key after showing;
 Home dismissal records its own tag and build identity. Null and error
 results are silent. Neither refresh callback waits for the update check.
 
-Automatic checks are throttled to one hour: coming back to the app after at
+Automatic checks are throttled to one hour, or one day on dev-channel builds
+("Check now" and pulls stay immediate). When a download answers 404 or 410
+(the build was pruned or withdrawn), the open dialog runs one forced check: a
+different build returns it to the confirm step, no update closes it with "up to
+date", and the same build or a failed check shows the download error. Coming back to the app after at
 least 30 seconds away invalidates `updateProvider` through the library sync
 controller's existing resume hook, and the store's throttle decides whether
 a manifest is fetched again. When the throttle skips the fetch,
@@ -6908,7 +6912,7 @@ these hold; each failure is recorded as a reject reason and nothing is offered:
   are well formed (`invalid_asset_url`, `invalid_asset_sha256`, `invalid_asset_size`).
 
 A transport failure is not a reject: it surfaces through the provider's error state, and
-a successful fetch keeps the one-hour check throttle. The release notes link comes from
+a successful fetch keeps the check throttle. The release notes link comes from
 the manifest's `notes_url` only when it is an HTTPS URL on `navis.porthorion.com`;
 otherwise "Download Manually" opens `AppConstants.updateManualDownloadUrl`.
 

@@ -21,6 +21,7 @@ class _ArtifactAdapter implements HttpClientAdapter {
   List<int> bytes;
   final List<RequestOptions> requests = [];
   String? redirect;
+  int status = 200;
 
   @override
   Future<ResponseBody> fetch(
@@ -40,7 +41,7 @@ class _ArtifactAdapter implements HttpClientAdapter {
     }
     return ResponseBody.fromBytes(
       bytes,
-      200,
+      status,
       headers: {
         Headers.contentLengthHeader: ['${bytes.length}'],
       },
@@ -105,6 +106,23 @@ void main() {
       );
       expect(adapter.requests.map((r) => r.uri.host), ['github.com', host]);
       expect(adapter.requests.every((r) => !r.followRedirects), isTrue);
+      expect(temp.listSync(recursive: true).whereType<File>(), isEmpty);
+    });
+  }
+
+  for (final status in [404, 410]) {
+    test('a $status surfaces as DioException and leaves no file', () async {
+      adapter.status = status;
+      await expectLater(
+        service.downloadArtifact(info()),
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.response?.statusCode,
+            'statusCode',
+            status,
+          ),
+        ),
+      );
       expect(temp.listSync(recursive: true).whereType<File>(), isEmpty);
     });
   }

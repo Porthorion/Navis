@@ -3809,7 +3809,7 @@ final packageInfoProvider = FutureProvider<PackageInfo>((ref) async {
 });
 
 /// Carries a manual "Check now" request to the next [updateProvider] run,
-/// which then bypasses the one-hour throttle.
+/// which then bypasses the throttle.
 ///
 /// The request is a plain field rather than provider state: [updateProvider]
 /// consumes it while building, and a provider must not modify another
@@ -3838,8 +3838,11 @@ final installSourceServiceProvider = Provider<InstallSourceService>((ref) {
   return InstallSourceService();
 });
 
+/// Automatic checks run hourly; dev builds, published often, once a day.
 final updateCheckStoreProvider = Provider<UpdateCheckStore>((ref) {
-  return UpdateCheckStore();
+  return ref.watch(devChannelBuildProvider)
+      ? UpdateCheckStore(throttle: const Duration(days: 1))
+      : UpdateCheckStore();
 });
 
 /// The tag and build identity of the update dismissed on Home.

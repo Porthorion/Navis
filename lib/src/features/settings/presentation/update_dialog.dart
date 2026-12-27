@@ -15,11 +15,13 @@ import 'package:navis/src/utils/external_url.dart';
 /// Shows a dialog that downloads and applies an update, or redirects to a store.
 ///
 /// Call [showUpdateDialog] to display this from anywhere in the widget tree.
+/// [refresh] runs one fresh check when the offered file is gone (404/410).
 Future<void> showUpdateDialog(
   BuildContext context,
   UpdateInfo info, {
   required UpdateService updateService,
   UpdateInstallMode Function() installModeDetector = detectInstallMode,
+  required Future<UpdateInfo?> Function() refresh,
 }) {
   return showDialog<void>(
     context: context,
@@ -28,6 +30,7 @@ Future<void> showUpdateDialog(
       info: info,
       updateService: updateService,
       installModeDetector: installModeDetector,
+      refresh: refresh,
     ),
   );
 }
@@ -50,10 +53,12 @@ class _UpdateDownloadDialog extends StatefulWidget {
     required this.info,
     required this.updateService,
     required this.installModeDetector,
+    required this.refresh,
   });
   final UpdateInfo info;
   final UpdateService updateService;
   final UpdateInstallMode Function() installModeDetector;
+  final Future<UpdateInfo?> Function() refresh;
 
   @override
   State<_UpdateDownloadDialog> createState() => _UpdateDownloadDialogState();
@@ -61,6 +66,7 @@ class _UpdateDownloadDialog extends StatefulWidget {
 
 class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
   late final UpdateService _service;
+  late UpdateInfo _info;
   _DownloadPhase _phase = _DownloadPhase.confirm;
   double _progress = 0;
   // True when the error occurred while *applying* the downloaded artifact
@@ -75,6 +81,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
   void initState() {
     super.initState();
     _service = widget.updateService;
+    _info = widget.info;
     _installMode = widget.installModeDetector();
   }
 
@@ -84,16 +91,15 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
     super.dispose();
   }
 
-  bool get _isStoreRedirect =>
-      widget.info.delivery == UpdateDelivery.storeRedirect;
+  bool get _isStoreRedirect => _info.delivery == UpdateDelivery.storeRedirect;
 
-  bool get _isReleasePage => widget.info.delivery == UpdateDelivery.releasePage;
+  bool get _isReleasePage => _info.delivery == UpdateDelivery.releasePage;
 
-  bool get _isSelfUpdate => widget.info.delivery == UpdateDelivery.selfUpdate;
+  bool get _isSelfUpdate => _info.delivery == UpdateDelivery.selfUpdate;
 
   Future<void> _openPlayStore() async {
     final launched = await _service.openPlayStoreListing(
-      fallbackUrl: widget.info.htmlUrl,
+      fallbackUrl: _info.htmlUrl,
     );
     if (!mounted) {
       return;
@@ -111,7 +117,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
   }
 
   Future<void> _openReleasePage() async {
-    await launchExternalHttpUrl(widget.info.htmlUrl);
+    await launchExternalHttpUrl(_info.htmlUrl);
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -143,7 +149,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
 
     try {
       final path = await _service.downloadArtifact(
-        widget.info,
+        _info,
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
         },
@@ -174,7 +180,10 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
         return;
       }
       AppLogger.error('Update download failed', e);
-      if (mounted) {
+      final status = e.response?.statusCode;
+      if (status == 404 || status == 410) {
+        await _offerReplacement();
+      } else if (mounted) {
         setState(() {
           _phase = _DownloadPhase.error;
         });
@@ -203,6 +212,42 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
     }
   }
 
+  /// The offered file is gone: look once for what replaced it. Nothing
+  /// downloads until the person taps Install again.
+  Future<void> _offerReplacement() async {
+    UpdateInfo? fresh;
+    var failed = false;
+    try {
+      fresh = await widget.refresh();
+    } on Object catch (e) {
+      AppLogger.error('Update re-check failed', e);
+      failed = true;
+    }
+    if (!mounted) return;
+    // A cancelled dialog stays mounted while it animates out.
+    final route = ModalRoute.of(context)!;
+    if (!route.isActive) return;
+    if (failed ||
+        (fresh != null &&
+            fresh.downloadUrl == _info.downloadUrl &&
+            fresh.notificationKey == _info.notificationKey)) {
+      setState(() => _phase = _DownloadPhase.error);
+    } else if (fresh == null) {
+      showAppNotice(
+        context,
+        message: AppLocalizations.of(context)!.updateUpToDate,
+        level: AppNoticeLevel.info,
+      );
+      Navigator.of(context).removeRoute(route);
+    } else {
+      final replacement = fresh;
+      setState(() {
+        _info = replacement;
+        _phase = _DownloadPhase.confirm;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -228,11 +273,11 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
           children: [
             Text(
               _isStoreRedirect
-                  ? l10n.updatePlayStoreBody(widget.info.tagName)
-                  : l10n.updateAvailableBody(widget.info.tagName),
+                  ? l10n.updatePlayStoreBody(_info.tagName)
+                  : l10n.updateAvailableBody(_info.tagName),
             ),
-            if (widget.info.releaseNotes != null &&
-                widget.info.releaseNotes!.isNotEmpty) ...[
+            if (_info.releaseNotes != null &&
+                _info.releaseNotes!.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(l10n.updateReleaseNotes, style: theme.textTheme.labelLarge),
               const SizedBox(height: 4),
@@ -245,7 +290,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
                   child: MaterialUiCompatibilityBridge(
                     child: Builder(
                       builder: (context) => MarkdownBody(
-                        data: widget.info.releaseNotes!,
+                        data: _info.releaseNotes!,
                         styleSheet: MarkdownStyleSheet.fromTheme(
                           legacy.Theme.of(context),
                         ).copyWith(p: theme.textTheme.bodySmall),
@@ -264,7 +309,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(l10n.updateDownloading(widget.info.tagName)),
+            Text(l10n.updateDownloading(_info.tagName)),
             const SizedBox(height: 16),
             LinearProgressIndicator(value: _progress),
             const SizedBox(height: 8),
@@ -411,7 +456,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
                   await _service.applyDesktopUpdate(
                     _apkPath!,
                     _installMode,
-                    expectedSha256: widget.info.sha256,
+                    expectedSha256: _info.sha256,
                   );
                 } on UpdateCancelledException {
                   if (mounted) {
@@ -488,7 +533,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
             child: Text(l10n.updateDismiss),
           ),
           FilledButton.icon(
-            onPressed: () => launchExternalHttpUrl(widget.info.htmlUrl),
+            onPressed: () => launchExternalHttpUrl(_info.htmlUrl),
             icon: const Icon(Icons.open_in_new),
             label: Text(l10n.updateDownloadManually),
           ),
@@ -501,7 +546,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
             child: Text(l10n.updateDismiss),
           ),
           FilledButton.icon(
-            onPressed: () => launchExternalHttpUrl(widget.info.htmlUrl),
+            onPressed: () => launchExternalHttpUrl(_info.htmlUrl),
             icon: const Icon(Icons.open_in_new),
             label: Text(l10n.updateDownloadManually),
           ),
@@ -514,7 +559,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
             child: Text(l10n.updateDismiss),
           ),
           TextButton(
-            onPressed: () => launchExternalHttpUrl(widget.info.htmlUrl),
+            onPressed: () => launchExternalHttpUrl(_info.htmlUrl),
             child: Text(l10n.updateDownloadManually),
           ),
           if (!_isApplyError)

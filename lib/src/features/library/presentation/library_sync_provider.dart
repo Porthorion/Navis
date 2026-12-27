@@ -2765,7 +2765,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       return;
     }
     // Coming back to the app re-runs the automatic update check watched by
-    // Home and About; the store's one-hour throttle decides whether it fetches.
+    // Home and About; the store's throttle decides whether it fetches.
     ref.invalidate(updateProvider);
     if (ref.read(serverConfigStateProvider).asData?.value == null) {
       return;
