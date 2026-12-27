@@ -706,31 +706,44 @@ void main() {
       () async {
         final scrobbles = NoopScrobbleService();
         final r = await _rig(desktop: desktop, scrobbles: scrobbles);
+        // Long enough to be submitted well before it ends.
+        await r.db.customStatement('UPDATE songs SET duration = 600');
         await _start(r, ids(12), 5);
         Future<void> tickAt(int seconds) async {
           (r.handler.debugActivePlayer as ControllableAudioPlayer)
-              .simulatedPosition = Duration(
-            seconds: seconds,
-          );
+            ..simulatedDuration = const Duration(minutes: 10)
+            ..simulatedPosition = Duration(seconds: seconds);
           await Future<void>.delayed(const Duration(milliseconds: 420));
         }
 
+        Future<int> plays() async =>
+            (await r.db
+                    .customSelect(
+                      "SELECT * FROM play_history WHERE song_id = 'song-5'",
+                    )
+                    .get())
+                .length;
+
         await r.handler.play();
         await _settle(r);
-        await tickAt(60);
         await tickAt(100);
-        await tickAt(179);
+        await tickAt(250);
         expect(scrobbles.submissions, ['song-5']);
+        expect(await plays(), 1);
         r.outage.refuseId = 'song-3';
         await _start(r, ['song-3'], 0);
         r.outage.clear();
         await r.handler.play();
         await _settle(r);
-        await tickAt(110);
-        await tickAt(179);
+        await tickAt(260);
+        await tickAt(420);
+        // Past the moment a new listen ignores the position.
+        await Future<void>.delayed(const Duration(seconds: 3));
+        await tickAt(590);
 
         expect(scrobbles.submissions, ['song-5']);
-        expect(scrobbles.nowPlaying.where((id) => id == 'song-3'), isEmpty);
+        expect(scrobbles.nowPlaying, ['song-5']);
+        expect(await plays(), 1);
       },
     );
 

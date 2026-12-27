@@ -3454,16 +3454,19 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// song that is about to take its place never start. While one such song
   /// never landed, the next keeps what is noted. A queue of several [songs]
   /// stays listed when its start fails.
-  ({List<String> by, void Function() relist})? _replacementNote(
-    List<SongsTableData> songs,
-  ) {
+  ({List<String> by, void Function() relist, void Function() resumeListen})?
+  _replacementNote(List<SongsTableData> songs) {
     if (songs.length != 1) return null;
     final by = [songs.single.id];
     final earlier = _replacedQueue;
     if (earlier != null &&
         _unlandedRow != null &&
         listEquals(_listedQueueIds, earlier.by)) {
-      return (by: by, relist: earlier.relist);
+      return (
+        by: by,
+        relist: earlier.relist,
+        resumeListen: earlier.resumeListen,
+      );
     }
     // Not a new queue: this one is loaded again.
     if (_incoming?.modes == null || !_hasQueue) return null;
@@ -3476,6 +3479,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
     return (
       by: by,
+      resumeListen: _keptListen(),
       relist: () {
         // A Repeat pressed since the new song was listed stays.
         final pressed = _desiredLoopMode != _newQueueLoopMode;
@@ -3516,7 +3520,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     replaced.relist();
     // Also the Play pressed while the new song loaded: it was not for this one.
     _supersedeTransportIntent(shouldPlay: false);
-    return _unloadReplacingSong(generation);
+    // Once the player is empty: until then its reports are the failed song's.
+    return _unloadReplacingSong(generation).then((_) {
+      if (_isActiveLoadGeneration(generation)) replaced.resumeListen();
+    });
   }
 
   /// Takes the song that never started out of the player.

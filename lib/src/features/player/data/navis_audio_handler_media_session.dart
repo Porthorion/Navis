@@ -1716,6 +1716,27 @@ extension _NavisMediaSession on NavisAudioHandler {
     _queueItems.replaceAt(index, item);
   }
 
+  /// Notes the open listen; the call returned takes it up again, so a song
+  /// whose queue comes back is not announced or counted a second time.
+  void Function() _keptListen() {
+    final item = _activeScrobbleItem;
+    final index = _activeScrobbleIndex;
+    final songId = _activeScrobbleSongId;
+    final sessionKey = _activeScrobbleSessionKey;
+    final sentNowPlaying = _sentNowPlayingScrobble;
+    final sentSubmission = _sentSubmissionScrobble;
+    final skipped = _scrobbleReplaySkipped;
+    return () {
+      _activeScrobbleItem = item;
+      _activeScrobbleIndex = index;
+      _activeScrobbleSongId = songId;
+      _activeScrobbleSessionKey = sessionKey;
+      _sentNowPlayingScrobble = sentNowPlaying;
+      _sentSubmissionScrobble = sentSubmission;
+      _scrobbleReplaySkipped = skipped;
+    };
+  }
+
   void _updateScrobbleSession(MediaItem? currentItem, {int? currentIndex}) {
     // Logical: a reload that starts with the current song alone keeps it.
     final logicalIndex = _logicalIndexOf(currentIndex);

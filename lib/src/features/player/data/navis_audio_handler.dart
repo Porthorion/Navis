@@ -573,8 +573,9 @@ class NavisAudioHandler extends BaseAudioHandler
   int? _unlandedRow;
 
   /// The queue a new one (`by`, its song ids) replaced, to `relist` if the new
-  /// one's start fails.
-  ({List<String> by, void Function() relist})? _replacedQueue;
+  /// one's start fails, and then to carry on with its open listen.
+  ({List<String> by, void Function() relist, void Function() resumeListen})?
+  _replacedQueue;
 
   /// The song ids last written to the saved queue, null while its songs may
   /// differ from the listed ones: a place is then never saved without them.
