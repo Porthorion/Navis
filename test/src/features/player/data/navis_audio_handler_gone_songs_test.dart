@@ -209,6 +209,11 @@ void main() {
         );
       },
     );
+    // Startup only lists: the files are not judged yet.
+    await pumpEventQueue(times: 200);
+    const all = ['song-0', 'song-1', 'song-2'];
+    expect(handler.snapshot.queueSongIds, all);
+    expect(await db.playQueueDao.getQueueSongIds(), all);
     await handler.play();
     await until(() => player.isPlaying, reason: 'plays');
     expect(handler.snapshot.queueSongIds, ['song-0', 'song-2']);
