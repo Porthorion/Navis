@@ -2170,6 +2170,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           starredSongIds: const <String>{},
           starred: false,
         );
+      } on SubsonicEndpointNotFoundException {
+        // A bare HTTP 404 may be a proxy whose server is away: cannot tell.
+        // Not halted, since a server may lack just this endpoint.
+        return null;
       } on SubsonicNotFoundException {
         return (
           found: false,

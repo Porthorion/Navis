@@ -3445,9 +3445,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
     startIndex = expansion.startIndex;
     final all = await _libraryDao.getSongsByIds(expansion.songIds);
-    final gone = await _goneSongIds(all, repair: false);
+    final gone = await _goneSongIds(all, repair: true);
     final (songs, start) = _withoutSongs(all, gone, startIndex);
-    // Overtaken while the rows were read: what is coming now is not this.
+    // Overtaken while the rows and downloads were read: what is coming now is
+    // not this.
     if (!_isActiveLoadGeneration(generation)) {
       throw OperationCancelledException();
     }

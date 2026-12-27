@@ -9560,9 +9560,12 @@ kept. A saved song the server lost (`server_deleted_at`) and no download can
 play is not such a case: `_goneSongIds` leaves it out before anything is listed
 or loaded, whatever the queue's length, and the restore starts at the current
 song or the next one left (from its beginning). Listing at startup only asks
-which songs are downloaded; the load also opens those files. The next save
-writes the shorter queue. `watchRecentlyPlayedSongs`, the fallback when no queue
-is left, leaves such songs out too. `DeferredQueueRestoreController`, kept alive by the app shell, calls
+which songs are downloaded; the load also opens those files and leaves out a
+download only when its file is really gone. The next save writes the shorter
+queue. Android Auto playlists and `_replaceQueueFromIds` leave such songs out
+by the same rule; if the download lookup fails, everything is kept.
+`watchRecentlyPlayedSongs`, the fallback when no queue is left, shows a song the
+server lost only with a complete download. `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The
 retry restores paused, runs as queue-lane edit work that never supersedes a
@@ -11080,8 +11083,9 @@ contract.
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
   that lists songs settles its rows (an artist that lists albums drops them);
-  one that answers empty keeps them and changes nothing. After a not-found, the replacement must
-  answer in the same run (a proxy's 404 looks like not-found). A transaction
+  one that answers empty keeps them and changes nothing, as does a bare HTTP 404
+  without a Subsonic error (a proxy whose server is away). After a not-found, the
+  replacement must answer in the same run. A transaction
   then decides. For an album, a recorded song that sits on that replacement
   locally but is missing from its live answer means our rows are stale, so
   nothing is decided yet. Otherwise there must be one recorded target, no
