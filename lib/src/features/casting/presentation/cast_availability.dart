@@ -21,7 +21,7 @@ IconData castDeviceIcon(CastDevice d) => switch (d.kind) {
     (d.group?.memberIds.length ?? 0) > 1 ? Icons.speaker_group : Icons.speaker,
 };
 
-/// A receiver's protocol: "Google Cast · UPnP" (Cast first) for a row merged
+/// A receiver's protocol: "Google Cast (Beta) · UPnP" (Cast first) for a row merged
 /// over both, else its one kind.
 String castDeviceKindLabel(AppLocalizations l10n, CastDevice d) {
   String one(CastDeviceKind kind) => switch (kind) {

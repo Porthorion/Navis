@@ -469,7 +469,7 @@ connects over UPnP first for 10 minutes (in memory; a UPnP failure clears it). A
 before: the protocol never switches mid-session. `session.device` is the entry actually connected (its id and kind), with the row's name and the other entry as `alt`.
 Settings and `remember` stay per transport id. Diagnostics list `alt: {id, kind}` per device.
 
-The picker keys a row by `rowKey` and labels a merged row "Google Cast · UPnP" (`castDeviceKindLabel`: Cast first) as its
+The picker keys a row by `rowKey` and labels a merged row "Google Cast (Beta) · UPnP" (`castDeviceKindLabel`: Cast first) as its
 subtitle, and in its semantics label and the current-device row. Known Devices stay one row per transport
 id, each with its protocol as subtitle ("UPnP · Added manually" for a manual entry), so the two entries of a dual TV tell apart.
 
