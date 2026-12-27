@@ -67,6 +67,13 @@ for arg in "$@"; do
   esac
 done
 
+# Before any upload, so that neither R2 nor GitHub (--github) gets it.
+for file in "${FILES[@]}"; do
+  [[ "${file}" != *-windows.zip ]] || {
+    echo "Error: not publishing ${file##*/}: portable Windows updaters up to 1.5.5 would delete the user's files. Publish the installer." >&2; exit 1;
+  }
+done
+
 [[ "${CHANNEL}" =~ ^(stable|dev|staging)$ ]] || { echo "Error: --channel must be lowercase letters (stable, dev, staging)." >&2; exit 1; }
 
 if [[ "${MODE}" != verify ]]; then
@@ -367,10 +374,6 @@ fi
 for file in "${FILES[@]}"; do
   name="$(basename "${file}")"
   key="$(asset_key_for "${name}")"
-  if [[ "${name}" == *-windows.zip ]]; then
-    echo "Warning: not publishing ${name}: portable Windows updaters up to 1.5.5 would delete the user's files. Publish the installer (--windows-package=exe)." >&2
-    continue
-  fi
   if [[ -z "${key}" && "${name}" != *-macos.dmg ]]; then
     echo "==> Skipping ${name} (no updater install mode)"
     continue

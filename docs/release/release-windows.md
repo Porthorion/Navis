@@ -2,7 +2,7 @@
 
 Navis for Windows is released as an installer. The portable bundle is not released at present: its
 updater up to 1.5.5 can delete files the user keeps in the app folder (see "Auto-update flow" of
-the portable bundle). `release.sh`, `--publish-from` and `r2_publish.sh` all refuse or skip it.
+the portable bundle). `release.sh`, `--publish-from` and `r2_publish.sh` all refuse it.
 
 | Format | Filename | Type |
 |---|---|---|
@@ -269,8 +269,8 @@ A `.zip` of the entire `Release/` directory: `navis.exe`, all `.dll` files,
 
 ### Building
 
-`release.sh` refuses `--windows-package=zip`. For tests, build it on Windows with
-`tool/remote_build_windows.sh --package=zip`.
+`release.sh` refuses `--windows-package=zip`. For tests, build it from the release
+host with `tool/remote_build_windows.sh --ssh=<user@host> --version=v0.x.y --package=zip`.
 
 Output: `navis-v0.x.y-windows.zip`
 
@@ -318,7 +318,7 @@ signed manifest and rewrites `SHA256SUMS`; existing assets are kept.
 
 Windows installs pick their asset by detected install mode: installer installs read
 `windowsInstaller` and portable installs read `windowsPortable`, which is never published (see
-above): `r2_publish.sh` leaves the ZIP out with a warning. A manifest that lacks the
+above): `r2_publish.sh` refuses the ZIP. A manifest that lacks the
 key for an install reports no update for that install (reject reason `missing_asset`).
 
 ---
@@ -429,7 +429,7 @@ uploads over SCP, builds remotely, packages, and copies the artifact back.
 ./tool/release.sh v0.x.y --channel=dev --targets=windows --windows-package=exe
 ```
 
-Assets: `navis-dev-v0.x.y-windows-installer.exe` / `navis-dev-v0.x.y-windows.zip`
+Asset: `navis-dev-v0.x.y-windows-installer.exe`
 
 The Inno Setup AppId for the dev channel is distinct from stable, so both can be installed
 side-by-side.

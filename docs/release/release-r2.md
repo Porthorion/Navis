@@ -224,7 +224,7 @@ for the exact 1.5.0 build, verify and publish commands.
 - 1.5.0 only: `./tool/release.sh v1.5.0 --forgejo …` also creates the Forgejo
   release that 1.4.x installs look for.
 - Later releases: `./tool/release.sh v1.5.1 …`.
-- More files for the same version (the other Linux or Windows package, or the
+- More files for the same version (another Linux package, or the
   macOS zip built on a Mac): run `release.sh` again with `--allow-existing-version`,
   or `tool/r2_publish.sh publish --github` with just those files. When the channel already
   points at that tag, the new assets are added to its manifest (after checking the
