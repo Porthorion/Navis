@@ -320,14 +320,14 @@ there is no card: a flat current-device row leads the list (accent icon, device 
 48 dp gear that opens Device Settings), the volume row sits directly under it (speaker, slider, %; a Sonos group
 adds the group slider and a name/slider/leave row per room; a receiver with a fixed volume shows one dimmed
 "Volume is set on {device}" row), then the "Other devices" label with the "This phone" row first (hand-back:
-`disconnect()`; there is no Stop Casting button) and the devices. Every device row shows its kind (Google Cast /
-UPnP / Sonos, "Google Cast · UPnP" for a merged row) joined with its extra subtitle (" · Added manually",
-" · With Kitchen"); a Sonos room with UPnP off is dimmed and says why. Beta is not in the rows (only the Device
-Settings banner). Add by Address is the last row of the scrolling list (not a pinned footer) and expands inline.
+`disconnect()`; there is no Stop Casting button) and the devices. Every device row shows its kind ("Google Cast (Beta)" /
+UPnP / "Sonos (Beta)", "Google Cast (Beta) · UPnP" for a merged row) joined with its extra subtitle (" · Added manually",
+" · With Kitchen"); a Sonos room with UPnP off is dimmed and says why. Device Settings
+of every device that is not plain UPnP starts with a beta note. Add by Address is the last row of the scrolling list (not a pinned footer) and expands inline.
 A discovery block shows a status card: no Wi-Fi offers Settings on Android only (`openWifiSettings` on the
 `com.navis.app/power` channel; iOS has no public Wi-Fi settings link), local network denied offers Settings
 (`app-settings:`), multicast hidden offers Add, which opens the address field. Every block keeps the Add by
-Address row. Tall containers (the `StatusCard` block and Sonos beta banner) use the card radius `lg`, never the
+Address row. Tall containers (the `StatusCard` block and the beta note) use the card radius `lg`, never the
 pill `control` radius. Device Settings' segmented controls draw the selected segment as an inset control-shaped
 pill (Flutter clips each segment to a rectangle).
 

@@ -37,6 +37,10 @@ String castDeviceKindLabel(AppLocalizations l10n, CastDevice d) {
   return '${one(first)} · ${one(second)}';
 }
 
+/// Whether [d] can be reached over a protocol that is still in beta.
+bool castDeviceIsBeta(CastDevice d) =>
+    d.kind != CastDeviceKind.upnp || d.alt != null;
+
 /// The device Navis is casting to (or connecting to), null when the flag is
 /// off or playback is local. A casting group reads "Living Room + 1". Surfaces
 /// show casting state only while non-null.

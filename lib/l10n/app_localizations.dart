@@ -14398,7 +14398,7 @@ abstract class AppLocalizations {
   /// No description provided for @castDeviceKindCast.
   ///
   /// In en, this message translates to:
-  /// **'Google Cast'**
+  /// **'Google Cast (Beta)'**
   String get castDeviceKindCast;
 
   /// No description provided for @castDeviceRowLabel.
@@ -14524,7 +14524,7 @@ abstract class AppLocalizations {
   /// No description provided for @castDeviceKindSonos.
   ///
   /// In en, this message translates to:
-  /// **'Sonos'**
+  /// **'Sonos (Beta)'**
   String get castDeviceKindSonos;
 
   /// No description provided for @castSonosGroupedWith.
@@ -14617,11 +14617,11 @@ abstract class AppLocalizations {
   /// **'{device} plays with a cast key. Others on your network can see the stream link until casting stops.'**
   String castNoticeFirstCastKey(String device);
 
-  /// No description provided for @castSonosBetaNote.
+  /// No description provided for @castBetaNote.
   ///
   /// In en, this message translates to:
-  /// **'Sonos support is in beta and hasn\'t been tested on every speaker yet. If something doesn\'t work, please tell us.'**
-  String get castSonosBetaNote;
+  /// **'Google Cast and Sonos are in beta and may not work with every device. If something doesn\'t work, please tell us.'**
+  String get castBetaNote;
 
   /// No description provided for @castSonosTokenUnavailable.
   ///
