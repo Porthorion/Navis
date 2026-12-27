@@ -11627,6 +11627,15 @@ are and keep playing in place (those builds were never released).
 
 ### Download quality, concurrency and artwork
 
+Downloads, cover and lyrics backfill, lyrics, and song, album and artist details
+are asked only from the server that owns the item (`sourceForProvider`; raw id in
+the request, full id in keys, rows and file names); a cover's owner is read from
+the cover id. With a server connected that does not own a queued song, the row
+waits without a failure, retry, timer or notice, and does not hold the completion
+notice, a refusal hold or the no-space hold. A backfill pass leaves such songs
+and covers out of its gap check, work list and totals, unmarked; the client
+change when their server connects finds them.
+
 **Quality preference.** Every download action calls `requestDownloadQuality`
 (`download_quality_sheet.dart`); single-song menus share
 `downloadSongWithQualityPrompt` (picker, enqueue, queued notice). It reads the saved preference from the
@@ -12213,15 +12222,6 @@ lets later rows through. A sign-in or connection failure stops only that
 server for the pass, and so does a dead ping after a refused play. Diagnostics
 builds disable transmission of copied annotations. ID3 album and artist favorite
 writes use `albumId` and `artistId`; songs use `id`.
-
-Downloads, cover and lyrics backfill, lyrics, and song, album and artist details
-follow the same rule (`SourceFor`, raw id in the request, full id in keys, rows
-and file names); a cover's owner is read from the cover id. With a server
-connected that does not own a queued song, the row waits without a failure,
-retry, timer or notice, and does not hold the completion notice, a refusal hold
-or the no-space hold. A backfill pass leaves such songs and covers out of its
-gap check, work list and totals, unmarked; the client change when their server
-connects finds them.
 
 #### Sync execution ceilings and track-verification age
 
