@@ -40,6 +40,7 @@ Future<(ProviderContainer, NavisDatabase)> _open(
   int count, {
   bool metered = false,
   bool gone = false,
+  List<String>? asked,
 }) async {
   List<int> answer(Map<String, Object?> node) => gzip.encode(
     utf8.encode(
@@ -68,6 +69,7 @@ Future<(ProviderContainer, NavisDatabase)> _open(
   addTearDown(() => server.close(force: true));
   server.listen((r) {
     final path = r.uri.path;
+    asked?.add(path);
     r.response.headers.contentType = ContentType.json;
     r.response.headers.set('content-encoding', 'gzip');
     r.response.add(
@@ -148,7 +150,7 @@ void main() {
     final (container, _) = await _open(0, gone: true);
 
     expect(await _openPage(container), isA<PlaylistGoneException>());
-  });
+  }, skip: !sqliteAvailable);
 
   const count = 14000;
 
@@ -176,9 +178,16 @@ void main() {
   test(
     'over the metered limit the page reports it, never "No Tracks"',
     () async {
-      final (container, db) = await _open(count, metered: true);
+      final asked = <String>[];
+      final (container, db) = await _open(count, metered: true, asked: asked);
       expect(await _openPage(container), isStateError);
       expect(await db.playlistDao.watchPlaylistSongs('p').first, isEmpty);
+      // A stop at a byte limit is not a failed request: the "is it gone?"
+      // probe must not fetch the whole list again.
+      expect(
+        asked.where((path) => path.contains('getPlaylist.')),
+        hasLength(1),
+      );
     },
     skip: !sqliteAvailable,
   );

@@ -1,5 +1,6 @@
 #include "my_application.h"
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -7,6 +8,7 @@
 #include <unistd.h>
 
 #include <flutter_linux/flutter_linux.h>
+#include <glib-unix.h>
 #include <glib/gstdio.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
@@ -62,11 +64,33 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+static gboolean exit_cb(gpointer user_data) { _exit(0); }
+
+// DesktopWindowController._persistThenClose saves the playback state before the
+// window closes. Tearing the engine down while libmpv still runs crashes: its
+// threads call back into a stopped Dart VM. GTK normally hands copied text to
+// the clipboard manager at shutdown, which _exit skips.
+static void window_destroy_cb(GtkWidget* window, gpointer user_data) {
+  // GTK waits 10 s for a manager that hangs, and the music would go on.
+  g_timeout_add_seconds(2, exit_cb, nullptr);
+  gtk_clipboard_store(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+  _exit(0);
+}
+
+// Logging out sends SIGTERM: close the window, so the state is saved. The
+// handler runs once: if that save hangs, a second SIGTERM ends the app.
+static gboolean sigterm_cb(gpointer window) {
+  gtk_window_close(GTK_WINDOW(window));
+  return G_SOURCE_REMOVE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  g_signal_connect(window, "destroy", G_CALLBACK(window_destroy_cb), nullptr);
+  g_unix_signal_add(SIGTERM, sigterm_cb, window);
 
   // Register the bundled icon directory in the GTK icon theme search path.
   // This lets gtk_window_set_icon_name() resolve the icon name from the bundle's

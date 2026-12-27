@@ -530,6 +530,37 @@ void main() {
         expect(serverReads, 2);
       });
 
+      test(
+        'a create the server answers with HTTP 500 shows that error',
+        () async {
+          final device = await addDevice();
+          const failure = SubsonicGenericException(
+            code: 500,
+            message: 'Subsonic server returned HTTP 500.',
+          );
+          when(() => api.getInternetRadioStations())
+              .thenAnswer((_) async => []);
+          when(
+            () => api.createInternetRadioStation(
+              name: any(named: 'name'),
+              streamUrl: any(named: 'streamUrl'),
+              homepageUrl: any(named: 'homepageUrl'),
+            ),
+          ).thenThrow(failure);
+
+          await expectLater(
+            actions.save(
+              existing: device,
+              isLocal: true,
+              moveToServer: true,
+              name: 'Dev',
+              streamUrl: device.streamUrl,
+            ),
+            throwsA(same(failure)),
+          );
+        },
+      );
+
       test('keeps the device station when the server create fails', () async {
         final device = await addDevice();
         final failure = StateError('Permission denied');

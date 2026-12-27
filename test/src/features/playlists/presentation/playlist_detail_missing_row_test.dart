@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
@@ -84,8 +85,11 @@ void main() {
   });
   tearDown(() => rows.close());
 
+  Future<Playlist> probe() =>
+      api.getPlaylist('pl', maxResponseBytes: any(named: 'maxResponseBytes'));
+
   void serverAnswers(Object error) =>
-      when(() => api.getPlaylist('pl')).thenAnswer((_) => Future.error(error));
+      when(probe).thenAnswer((_) => Future.error(error));
 
   Future<_Sync> pump(
     WidgetTester tester,
@@ -184,11 +188,32 @@ void main() {
     });
   }
 
+  for (final status in [
+    LibrarySyncStatus.partial,
+    LibrarySyncStatus.deferred,
+  ]) {
+    testWidgets('${status.name}: Retry without asking again', (tester) async {
+      await pump(
+        tester,
+        Future.value(
+          LibrarySyncState(status: status, stage: LibrarySyncStage.completed),
+        ),
+      );
+      expect(failed, findsOneWidget);
+      expect(notFound, findsNothing);
+      verifyNever(probe);
+      await leave(tester);
+    });
+  }
+
   testWidgets('the server has no such playlist: Not Found', (tester) async {
     serverAnswers(const SubsonicNotFoundException(message: 'gone'));
     await pump(tester, Future.value(_bad));
     expect(notFound, findsOneWidget);
     expect(failed, findsNothing);
+    // The probe never downloads a whole list: a "not found" answer is tiny.
+    verify(() => api.getPlaylist('pl', maxResponseBytes: 64 * 1024))
+        .called(greaterThan(0));
     await leave(tester);
   });
 
@@ -280,7 +305,12 @@ void main() {
     expect(title, findsWidgets);
     expect(failed, findsNothing);
     expect(notFound, findsNothing);
-    verifyNever(() => api.getPlaylist(any()));
+    verifyNever(
+      () => api.getPlaylist(
+        any(),
+        maxResponseBytes: any(named: 'maxResponseBytes'),
+      ),
+    );
     expect(sync.requests, 0);
     await leave(tester);
   });
