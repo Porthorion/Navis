@@ -477,7 +477,9 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   /// Moves [oldSongId]'s references, user state and cache onto
   /// [canonicalSongId] and records the alias.
   ///
-  /// The losing cache file is deleted once the remap commits. When the remap
+  /// The losing cache file is deleted once the remap commits, except a
+  /// permanent one outside app storage ([mayForgetMissingDownload]), or a file
+  /// another row names too. When the remap
   /// runs inside a caller's transaction (catalog promotion), pass
   /// [deferredFileDeletions]: the paths are added to it instead, for the
   /// caller to delete after its own commit, so a rollback never leaves the
@@ -1174,14 +1176,46 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     }
 
     final losingPaths = <String>{
-      if (oldCache != null && oldCache != winner) oldCache.filePath,
-      if (canonicalCache != null && canonicalCache != winner)
-        canonicalCache.filePath,
-    }..remove(winner?.filePath);
+      for (final row in [oldCache, canonicalCache])
+        if (row != null &&
+            row != winner &&
+            // A download in a folder of the user's may be their own file
+            // (adopted music has the same kind of row): only its row goes.
+            (row.cacheType != CacheType.permanent ||
+                await mayForgetMissingDownload(row.filePath)) &&
+            !await _anotherRowNamesFile(row))
+          row.filePath,
+    };
     return _CacheChoice(
       winner: winner,
       losingFilePaths: losingPaths.toList(growable: false),
     );
+  }
+
+  /// Whether a row other than [row] names its file, in any spelling: the same
+  /// text, a link, or another letter case. A comparison that fails counts as
+  /// yes, so the file stays.
+  // ponytail: compares with every cache row, only for a file about to be
+  // deleted; key the rows once per sync if merges with losers ever get common.
+  Future<bool> _anotherRowNamesFile(CachedTracksTableData row) async {
+    final others = await (select(
+      cachedTracksTable,
+    )..where((table) => table.songId.equals(row.songId).not())).get();
+    for (final other in others) {
+      if (other.filePath == row.filePath) return true;
+      try {
+        // Keep storage latency off the UI isolate.
+        // ignore: avoid_slow_async_io
+        if (await FileSystemEntity.identical(row.filePath, other.filePath)) {
+          return true;
+        }
+      } on PathNotFoundException {
+        // No such file, so not this one.
+      } on FileSystemException {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<bool> _isValidCache(CachedTracksTableData? row) async {

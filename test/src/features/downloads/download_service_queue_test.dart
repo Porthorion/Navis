@@ -20,6 +20,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
+import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
@@ -6151,4 +6152,253 @@ void main() {
       },
     );
   }, skip: !sqliteAvailable);
+  group('a sync that merges two songs', () {
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+
+    // Without it the merge cannot tell where app storage is and keeps
+    // everything.
+    setUp(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, (_) async => supportDir.path);
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, null);
+    });
+
+    Directory custom() =>
+        Directory(p.join(supportDir.path, 'custom'))..createSync();
+
+    Future<void> addCopies(Map<String, String> suffixById) =>
+        database.libraryDao.upsertSongs([
+          for (final MapEntry(key: id, value: suffix) in suffixById.entries)
+            SongsTableCompanion.insert(
+              id: id,
+              title: 'Song',
+              artistName: const Value('Artist'),
+              albumName: const Value('Album'),
+              duration: const Value(200),
+              track: const Value(1),
+              recordingMbid: const Value('mbid-1'),
+              suffix: Value(suffix),
+            ),
+        ]);
+
+    File copy(Directory folder, String suffix) =>
+        File(p.join(folder.path, 'Artist', 'Song.$suffix'))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(suffix.codeUnits);
+
+    Future<void> putPermanent(
+      String songId,
+      String path, {
+      CacheType type = CacheType.permanent,
+    }) => database.cacheDao.upsertCachedTrack(
+      CachedTracksTableCompanion.insert(
+        songId: songId,
+        filePath: path,
+        fileSize: 3,
+        format: 'mp3',
+        lastAccessedAt: DateTime.now(),
+        cacheType: type,
+        downloadStatus: DownloadStatus.complete,
+      ),
+    );
+
+    Future<DownloadService> adopt(
+      Directory folder,
+      Map<String, String> idByFormat,
+    ) async {
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => folder.path,
+      );
+      await service.start();
+      final preview = await service.previewCustomDownloadFolder(folder.path);
+      await service.importCustomDownloadFolder(
+        preview,
+        manualSongIds: {
+          for (final item in preview.items)
+            if (idByFormat[item.format] case final id?) item.relativePath: id,
+        },
+      );
+      for (final id in idByFormat.values) {
+        expect(await database.cacheDao.getCachedTrack(id), isNotNull);
+      }
+      return service;
+    }
+
+    // What a catalog promotion does when the server no longer lists [gone].
+    Future<void> mergeInSync(String gone, String into) async {
+      final song = (await database.libraryDao.getSongById(gone))!;
+      final removal = await database.libraryDao.retainOrRemoveServerSongs([
+        song,
+      ]);
+      final deferred = [...removal.deferredCacheFiles];
+      final session = await SongIdentityReconciler(
+        database.songIdentityDao,
+        deferredFileDeletions: deferred,
+      ).startSession();
+      await session.reconcile([(await database.libraryDao.getSongById(into))!]);
+      await session.finalize();
+      expect(await database.libraryDao.getSongById(gone), isNull);
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+    }
+
+    Future<void> expectOnlyRow(String songId, File file) async {
+      final rows = await database.cacheDao.getPermanentEntries();
+      expect(rows.map((row) => row.songId), [songId]);
+      expect(
+        File(rows.single.filePath).resolveSymbolicLinksSync(),
+        file.resolveSymbolicLinksSync(),
+      );
+    }
+
+    test('keeps both adopted files, also after two restarts', () async {
+      final folder = custom();
+      final flac = copy(folder, 'flac');
+      final mp3 = copy(folder, 'mp3');
+      await addCopies({'a': 'flac', 'b': 'mp3'});
+      var service = await adopt(folder, {'flac': 'a', 'mp3': 'b'});
+
+      await mergeInSync('b', 'a');
+
+      expect(flac.existsSync(), isTrue);
+      expect(mp3.existsSync(), isTrue);
+      await expectOnlyRow('a', flac);
+
+      for (var restart = 0; restart < 2; restart++) {
+        await service.dispose();
+        service = buildService(
+          customEnabled: () => true,
+          customPath: () => folder.path,
+        );
+        await service.start();
+        final result = await service.importCustomDownloadFolder(
+          await service.previewCustomDownloadFolder(folder.path),
+        );
+        expect(result.importedCount, 0);
+        expect(mp3.readAsBytesSync(), 'mp3'.codeUnits);
+        await expectOnlyRow('a', flac);
+        expect(await queue(), isEmpty);
+      }
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('keeps every file through two merges in a row', () async {
+      final folder = custom();
+      final files = [
+        for (final s in ['flac', 'mp3', 'ogg']) copy(folder, s),
+      ];
+      await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'ogg'});
+      await adopt(folder, {'flac': 'a', 'mp3': 'b', 'ogg': 'c'});
+
+      // One at a time, so that neither match is ambiguous.
+      final c = (await database.libraryDao.getSongById('c'))!;
+      await database.libraryDao.upsertSongs([
+        c.toCompanion(false).copyWith(recordingMbid: const Value('other')),
+      ]);
+      await mergeInSync('b', 'a');
+      await database.libraryDao.upsertSongs([c.toCompanion(false)]);
+      await mergeInSync('c', 'a');
+
+      expect(files.map((file) => file.existsSync()), everyElement(isTrue));
+      await expectOnlyRow('a', files.first);
+    }, skip: !sqliteAvailable);
+
+    test('keeps the library copy when it loses, with no deferral', () async {
+      final folder = custom();
+      final flac = copy(folder, 'flac');
+      final mp3 = copy(folder, 'mp3');
+      await addCopies({'a': 'flac', 'b': 'mp3'});
+      await adopt(folder, {'flac': 'a', 'mp3': 'b'});
+      // An unreadable canonical copy loses to the old one.
+      flac.writeAsBytesSync(const []);
+
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'b',
+        canonicalSongId: 'a',
+        matchReason: 'recordingMbid',
+      );
+
+      expect(flac.existsSync(), isTrue);
+      await expectOnlyRow('a', mp3);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'still removes a duplicate in app storage and a cached copy',
+      () async {
+        await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+        final folder = Directory(p.join(supportDir.path, 'audio', 'permanent'));
+        final kept = copy(folder, 'flac');
+        final duplicate = copy(folder, 'mp3');
+        // Outside app storage: rolling copies never depend on that rule.
+        final cached = copy(custom(), 'mp3');
+        await putPermanent('a', kept.path);
+        await putPermanent('b', duplicate.path);
+        await putPermanent('c', cached.path, type: CacheType.rolling);
+
+        for (final old in ['b', 'c']) {
+          await database.songIdentityDao.remapSongIdentity(
+            oldSongId: old,
+            canonicalSongId: 'a',
+            matchReason: 'recordingMbid',
+          );
+        }
+
+        expect(duplicate.existsSync(), isFalse);
+        expect(cached.existsSync(), isFalse);
+        await expectOnlyRow('a', kept);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    for (final (name, ownerId) in [
+      ('the surviving song', 'a'),
+      ('a song outside the merge', 'c'),
+    ]) {
+      test('keeps a file that $name names by another spelling', () async {
+        await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+        final folder = Directory(p.join(supportDir.path, 'audio', 'permanent'));
+        final shared = copy(folder, 'mp3');
+        final link = Link(p.join(supportDir.path, 'audio', 'linked'))
+          ..createSync(folder.path);
+        final spelled = p.join(link.path, 'Artist', 'Song.mp3');
+        await putPermanent(ownerId, shared.path);
+        if (ownerId != 'a') {
+          await putPermanent('a', copy(folder, 'flac').path);
+        }
+        await putPermanent('b', spelled);
+
+        await database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'b',
+          canonicalSongId: 'a',
+          matchReason: 'recordingMbid',
+        );
+
+        expect(shared.existsSync(), isTrue);
+      }, skip: !sqliteAvailable || Platform.isWindows);
+    }
+
+    test('keeps a file when another row cannot be compared', () async {
+      await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+      final folder = Directory(p.join(supportDir.path, 'audio', 'permanent'));
+      final duplicate = copy(folder, 'mp3');
+      final locked = Directory(p.join(supportDir.path, 'locked'))..createSync();
+      final hidden = copy(locked, 'mp3');
+      await putPermanent('a', copy(folder, 'flac').path);
+      await putPermanent('b', duplicate.path);
+      await putPermanent('c', hidden.path);
+      await Process.run('chmod', ['000', locked.path]);
+      addTearDown(() => Process.run('chmod', ['755', locked.path]));
+
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'b',
+        canonicalSongId: 'a',
+        matchReason: 'recordingMbid',
+      );
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+  });
 }
