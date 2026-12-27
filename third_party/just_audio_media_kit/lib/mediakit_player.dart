@@ -18,6 +18,9 @@ import 'src/tls_options.dart';
 import 'src/equalizer_chain.dart';
 import 'src/replay_gain_boost.dart';
 
+/// A load ended with [MediaKitPlayer.kUnopenedFileErrorCode].
+class UnopenedFileException implements Exception {}
+
 /// An [AudioPlayerPlatform] which wraps `package:media_kit`'s [Player]
 class MediaKitPlayer extends AudioPlayerPlatform {
   MediaKitPlayer(super.id,
@@ -26,12 +29,18 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       Player? player,
       Duration? Function(Player)? positionReader,
       int? Function(Player)? playingRowReader,
+      OpenFallback? Function(
+              Player,
+              Future<String?> Function(String, bool Function()),
+              void Function({required bool? opened}))?
+          openFallback,
       bool Function(String)? commandSync,
       bool Function(String, String)? setPropertySync,
       bool? replayGainFilter,
       bool? limiterSupported})
       : _positionReader = positionReader ?? nativePosition,
         _playingRowReader = playingRowReader ?? nativePlayingRow,
+        _configureOpenFallback = openFallback ?? configureOpenFallback,
         _replayGainFilter = replayGainFilter ?? true,
         _limiterOverride = limiterSupported {
     _commandSync = commandSync ?? ((line) => nativeCommandSync(_player, line));
@@ -213,6 +222,12 @@ class MediaKitPlayer extends AudioPlayerPlatform {
           _logger.warning('Decoder error (recovered by mpv): $error');
           return;
         }
+        // mpv asks [_findStandIn] about a local file, which reports a failure.
+        if (_standIn != null ||
+            (_openFallback?.isOn() == true &&
+                _localOpenError.hasMatch(error))) {
+          return;
+        }
         final errorUri = RegExp(r'Failed to open (.*)\.').firstMatch(error)?[1];
         final opening = _opening;
         if (errorUri == null || errorUri == (opening ?? _currentMedia)?.uri) {
@@ -255,7 +270,85 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       }),
     ];
   }
+
+  /// Null where it cannot be used, and then a file mpv cannot open is known by
+  /// mpv's error line alone.
+  OpenFallback? _openFallback;
+
+  static final _localOpenError =
+      RegExp(r"^(Failed to open (?!\w+://)|Cannot open file ')");
+
+  /// The playlist entry mpv is opening a stream for in place of its file, and
+  /// what to call once that is open.
+  ({Media? media, void Function() onOpened})? _standIn;
+
+  /// Set once [_entryFailed] reported a failure, until the next load.
+  bool _entryHasFailed = false;
+
+  /// mpv could not open [path]: what it opens instead, in the same entry.
+  Future<String?> _findStandIn(String path, bool Function() isWanted) async {
+    var late = false;
+    ({String url, void Function() onOpened})? found;
+    try {
+      found = await JustAudioMediaKit.standInForFile
+          ?.call(path, () => !late && isWanted())
+          .timeout(const Duration(seconds: 4), onTimeout: () {
+        late = true;
+        return null;
+      });
+    } on Object catch (error) {
+      _logger.warning('No stand-in: ${error.runtimeType}');
+    }
+    // An edit moves the rows, and nothing is reported before it ends. mpv waits.
+    await _edit;
+    if (!isWanted()) return null;
+    final index = _playingRowReader(_player) ?? _currentIndex;
+    if (found == null) {
+      _entryFailed('Failed to open $path.', index);
+      return null;
+    }
+    _standIn = (
+      media: _player.state.playlist.medias.elementAtOrNull(index),
+      onOpened: found.onOpened
+    );
+    return found.url;
+  }
+
+  Future<void> _onStandIn({required bool? opened}) async {
+    final standIn = _standIn;
+    _standIn = null;
+    if (standIn == null || _released) return;
+    if (opened != false) {
+      if (opened != null) standIn.onOpened();
+      return _finishLoadLater();
+    }
+    final generation = _loadGeneration;
+    if (_bulkPlaylistMutation) await _edit;
+    final index = _player.state.playlist.medias
+        .indexWhere((entry) => identical(entry, standIn.media));
+    // An edit took the song out: mpv has gone on to the next one.
+    if (index < 0 || _released || generation != _loadGeneration) return;
+    _entryFailed('The stream in place of a file failed to load.', index);
+  }
+
+  /// The song at [index] cannot play. just_audio disposes this player when it
+  /// hears that: until then mpv must not start the next song, nor may a line or
+  /// an index that comes late change what failed.
+  void _entryFailed(String error, int index) {
+    _commandSync('stop');
+    _currentIndex = index;
+    _sourceFailed(null, error, code: kUnopenedFileErrorCode);
+    _entryHasFailed = true;
+    final load = _loadCompleter;
+    if (load != null && !load.isCompleted) {
+      load.completeError(UnopenedFileException());
+    }
+  }
+
   static const kErrorCode = 1;
+
+  /// A local file did not open, and no stream could stand in for it.
+  static const kUnopenedFileErrorCode = 2;
 
   /// `package:media_kit`'s [Player]
   late final Player _player;
@@ -270,6 +363,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// Completes when the player is ready, and the limiter probe has answered.
   Future<void> ready() => _ready;
   late final Future<void> _ready = _readyCompleter.future.then((_) {
+    // No stand-in wanted (phones, macOS): mpv's error line reports as ever.
+    if (!_released && JustAudioMediaKit.standInForFile != null) {
+      _openFallback = _configureOpenFallback(_player, _findStandIn, _onStandIn);
+    }
     if (_replayGainFilter) {
       _limiterOk = _limiterOverride ??
           EqualizerChain.probeLimiter(
@@ -360,6 +457,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
 
   /// Reads mpv's row of the entry it plays; injectable for tests.
   final int? Function(Player) _playingRowReader;
+  final OpenFallback? Function(
+      Player,
+      Future<String?> Function(String, bool Function()),
+      void Function({required bool? opened})) _configureOpenFallback;
 
   /// True while [seek] moves a finished queue; see [seek].
   bool _leavingCompleted = false;
@@ -408,7 +509,10 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   }
 
   Future<void> _finishLoad(int generation) async {
-    if (!_mediaOpened || generation != _loadGeneration) return;
+    // What [_onStandIn] calls must know before the caller of [load] does.
+    if (!_mediaOpened || _standIn != null || generation != _loadGeneration) {
+      return;
+    }
     await _deferredSeek.flush();
     if (generation != _loadGeneration || _deferredSeek.isPending) return;
     final start = _currentMedia?.start;
@@ -508,6 +612,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// True while [_editPlaylist] runs: playback events wait for its end.
   bool _bulkPlaylistMutation = false;
 
+  /// The last [_editPlaylist]; done once its closing event is out.
+  Future<void> _edit = Future<void>.value();
+
   /// The first entry mpv opened since a song last played: the one an error
   /// line means. Rows cannot tell, mpv is often on the next one by then.
   Media? _opening;
@@ -535,7 +642,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
 
   /// Reports that [entry] failed, null for the current one. False without a
   /// report when an edit has removed it.
-  bool _sourceFailed(Media? entry, String message) {
+  bool _sourceFailed(Media? entry, String message, {int code = kErrorCode}) {
     if (entry != null) {
       // By identity: one song can be queued twice.
       final row = _player.state.playlist.medias
@@ -549,7 +656,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       _duration = null;
     }
     _processingState = ProcessingStateMessage.idle;
-    _errorCode = kErrorCode;
+    _errorCode = code;
     _errorMessage = message;
     _updatePlaybackEvent();
     return true;
@@ -559,6 +666,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// the edited list, so every row mpv passes through on the way names a wrong
   /// song there. [kept] is where the playing entry ends up, null when it goes.
   Future<void> _editPlaylist(Future<void> Function() edit, int? kept) async {
+    final done = Completer<void>();
+    _edit = done.future;
     _bulkPlaylistMutation = true;
     final ({Media entry, String message})? error;
     try {
@@ -567,6 +676,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       _bulkPlaylistMutation = false;
       error = _editError;
       _editError = null;
+      done.complete();
     }
     if (_released) return;
     // mpv names no row once its last song ended: that entry then stays the
@@ -625,7 +735,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
 
   /// Updates the playback event
   void _updatePlaybackEvent() {
-    if (_bulkPlaylistMutation) return;
+    if (_bulkPlaylistMutation || _entryHasFailed) return;
     _eventController.add(PlaybackEventMessage(
       processingState: _nativeSeeking &&
               _processingState != ProcessingStateMessage.loading &&
@@ -651,6 +761,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     // even if libmpv never emits a ready event for its retired source.
     _completeLoad(null);
     final generation = ++_loadGeneration;
+    _entryHasFailed = false;
     final load = Completer<Duration?>();
     unawaited(
         load.future.then<void>((_) {}, onError: (Object _, StackTrace __) {}));
@@ -791,6 +902,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
       double? pitch,
       EqualizerConfigurationMessage? equalizer}) async {
     await ready();
+    if (_released) return;
     final nextRate = rate ?? _rate;
     final nextPitch = pitch ?? _pitch;
     final nextEq = equalizer ?? _equalizer;
@@ -1149,6 +1261,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     _loadCompleter = null;
     _mediaOpened = false;
     _nativeStart = null;
+    _openFallback?.end();
     await _icyMetadata.dispose();
     await _player.dispose();
     // cancel all stream subscriptions

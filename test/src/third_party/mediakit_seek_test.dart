@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ffi';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:just_audio_media_kit/mediakit_player.dart';
 import 'package:just_audio_media_kit/src/icy_metadata.dart';
 import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
@@ -45,11 +46,11 @@ void main() {
   late _Properties properties;
   late StreamController<Duration> duration;
   late StreamController<bool> completed;
+  late StreamController<String> errors;
   late StreamController<bool> buffering;
   late StreamController<Duration> position;
   late StreamController<Duration> buffer;
   late StreamController<Playlist> playlists;
-  late StreamController<String> errors;
   late PlayerState state;
   Duration? nativeAt;
   int? nativeRow;
@@ -66,11 +67,11 @@ void main() {
     final streams = _Streams();
     duration = StreamController<Duration>.broadcast();
     completed = StreamController<bool>.broadcast();
+    errors = StreamController<String>.broadcast();
     buffering = StreamController<bool>.broadcast();
     position = StreamController<Duration>.broadcast();
     buffer = StreamController<Duration>.broadcast();
     playlists = StreamController<Playlist>.broadcast();
-    errors = StreamController<String>.broadcast();
     final playlist = Playlist([
       Media('https://stream.example.invalid/a'),
       Media('https://stream.example.invalid/b'),
@@ -151,11 +152,124 @@ void main() {
     await adapter.release();
     await duration.close();
     await completed.close();
+    await errors.close();
     await buffering.close();
     await position.close();
     await buffer.close();
     await playlists.close();
-    await errors.close();
+  });
+
+  group('a local file that does not open', () {
+    const line = "Cannot open file '/music/a.mp3': No such file or directory";
+    late Future<String?> Function(String, bool Function()) findStandIn;
+    late int created;
+    late bool isOn;
+    late List<PlaybackEventMessage> events;
+
+    /// A second adapter, with a fake in place of the mpv client of the hook.
+    Future<MediaKitPlayer> open({required bool standIn}) async {
+      created = 0;
+      JustAudioMediaKit.standInForFile = standIn ? (_, _) async => null : null;
+      addTearDown(() => JustAudioMediaKit.standInForFile = null);
+      final opened = MediaKitPlayer(
+        'stand-in',
+        player: player,
+        icyPropertySource: properties,
+        positionReader: (_) => null,
+        playingRowReader: (_) => null,
+        openFallback: (_, find, _) {
+          created++;
+          isOn = true;
+          findStandIn = find;
+          return (isOn: () => isOn, end: () => isOn = false);
+        },
+      );
+      events = [];
+      final subscription = opened.playbackEventMessageStream.listen(events.add);
+      addTearDown(subscription.cancel);
+      await opened.load(
+        LoadRequest(
+          audioSourceMessage: ProgressiveAudioSourceMessage(
+            id: 'a',
+            uri: 'file:///music/a.mp3',
+            headers: null,
+          ),
+          initialIndex: 0,
+          initialPosition: null,
+        ),
+      );
+      duration.add(state.duration);
+      await Future<void>.delayed(Duration.zero);
+      events.clear();
+      return opened;
+    }
+
+    Iterable<int?> codes() =>
+        events.map((event) => event.errorCode).where((code) => code != null);
+
+    test('off: no client, and the error line of mpv fails it', () async {
+      final opened = await open(standIn: false);
+      errors.add(line);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(created, 0);
+      expect(codes(), [MediaKitPlayer.kErrorCode]);
+      await opened.release();
+    });
+
+    test('on: the error line is left to the client', () async {
+      final opened = await open(standIn: true);
+      errors.add(line);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(created, 1);
+      expect(events, isEmpty);
+      await opened.release();
+      expect(isOn, isFalse);
+    });
+
+    test('a failure during an edit is reported after it', () async {
+      registerFallbackValue(Media('https://stream.example.invalid/x'));
+      final opened = await open(standIn: true);
+      final gate = Completer<void>();
+      when(() => player.add(any())).thenAnswer((_) => gate.future);
+      final insert = opened.concatenatingInsertAll(
+        ConcatenatingInsertAllRequest(
+          id: 'queue',
+          index: state.playlist.medias.length,
+          children: [
+            ProgressiveAudioSourceMessage(
+              id: 'c',
+              uri: 'https://stream.example.invalid/c',
+              headers: null,
+            ),
+          ],
+          shuffleOrder: [0],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final answer = findStandIn('/music/a.mp3', () => true);
+      await Future<void>.delayed(Duration.zero);
+      expect(codes(), isEmpty);
+
+      gate.complete();
+      await insert;
+      expect(await answer, isNull);
+      await Future<void>.delayed(Duration.zero);
+      expect(codes(), [MediaKitPlayer.kUnopenedFileErrorCode]);
+      await opened.release();
+    });
+
+    test('nothing is reported after release', () async {
+      final opened = await open(standIn: true);
+      // As the client: nobody waits once it has ended.
+      final answer = findStandIn('/music/a.mp3', () => isOn);
+      await opened.release();
+      expect(await answer, isNull);
+      errors.add(line);
+      await Future<void>.delayed(Duration.zero);
+      expect(codes(), isEmpty);
+    });
   });
 
   group('playlist index change', () {

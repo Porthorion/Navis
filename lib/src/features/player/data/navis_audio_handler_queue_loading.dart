@@ -37,6 +37,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _loadedSourceApplied = false;
     _loadStartSource = _nativeSourceAt(_player.currentIndex);
     _failedAfterApply = false;
+    _unopenedSongId = null;
     _isLoading = isLoading;
     _loadingSongId = isLoading ? loadingSongId : null;
     // A superseding load inherits the warm mute; anything else ends it.
@@ -368,7 +369,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _loadedSourceApplied = false;
     _loadStartSource = null;
     _failedAfterApply = false;
-    if (!failed && failedAfterApply && _remoteSourceFailed) {
+    // The same for a local file that Next, Previous or a tap could not open.
+    if (!failed &&
+        (failedAfterApply || _unopenedSongId != null) &&
+        _remoteSourceFailed) {
       unawaited(
         _recoverCurrentSongFromRemotePlaybackFailure(
           reason: 'failed while loading',
@@ -542,14 +546,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
   }
 
-  int? _nextPlayableIndexAfterFailure(int failedIndex, int totalCount) {
+  int? _nextPlayableIndexAfterFailure(
+    int failedIndex,
+    int totalCount, {
+    bool wraps = false,
+  }) {
     // Past the cap the trouble is not one song: stop quietly on this one.
     if (_autoFailovers >= _maxAutoFailovers) return null;
     final nextIndex = failedIndex + 1;
     if (nextIndex >= 0 && nextIndex < totalCount) {
       return nextIndex;
     }
-    return null;
+    return wraps && totalCount > 1 ? 0 : null;
   }
 
   Future<void> _recoverPlayersFromTimeout({
@@ -941,6 +949,92 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
   }
 
+  /// Desktop: libmpv could not open the local file at [path] and waits for what
+  /// to open instead: the stream of the song the player holds that file for.
+  /// Null when the file has to fail: offline, or the server does not have the
+  /// song. The file and its cache row stay.
+  Future<({String url, void Function() onOpened})?> _streamForUnopenedFile(
+    String path,
+    bool Function() isWanted,
+  ) async {
+    final file = File(path.startsWith(r'\\?\') ? path.substring(4) : path);
+    final held = [_player, ?_crossfadePlayer]
+        .expand((player) => player.sequence)
+        .where(
+          (source) =>
+              source is UriAudioSource &&
+              source.uri.isScheme('file') &&
+              p.equals(source.uri.toFilePath(), file.path),
+        )
+        .map((source) => source.tag)
+        .whereType<MediaItem>()
+        .firstOrNull;
+    if (held == null) return null;
+    final song = await _libraryDao.getSongById(held.id) ?? _remoteRows[held.id];
+    if (song == null || song.serverDeletedAt != null) return null;
+    final stream = await _sourceResolver.streamInsteadOf(song, file);
+    final uri = stream?.uri;
+    if (stream == null ||
+        uri == null ||
+        (await reconcileNetwork?.call())?.serverReachable == false ||
+        !isWanted() ||
+        !await RollingCacheSidecarDownloader.answersWithAudio(
+          uri,
+          userAgent: _playbackUserAgent,
+        )) {
+      return null;
+    }
+    return (url: uri.toString(), onOpened: () => _useStandIn(song, stream));
+  }
+
+  /// The player opened [stream] in place of the local file of [song]: from now
+  /// on the queue treats it as the stream it is.
+  void _useStandIn(SongsTableData song, ResolvedPlaybackSource stream) {
+    if (_disposeHandlerStarted) return;
+    final streamed = _mediaItemForSong(song, source: stream);
+    _standIn = _PreparedQueueItem(
+      song: song,
+      source: stream,
+      mediaItem: streamed,
+      audioSource: stream.asAudioSource(tag: streamed),
+    );
+    if (stream.sidecarCacheFilePath == null) {
+      _completedCacheSongIds.remove(song.id);
+    } else {
+      _rememberSidecarSong(song, stream.uri);
+    }
+    var changed = false;
+    for (var i = 0; i < _queueItems.length; i++) {
+      final item = _queueItems[i];
+      if (item.id != song.id ||
+          item.extras?['sourceKind'] != PlaybackSourceKind.file.name) {
+        continue;
+      }
+      // A like given while mpv waited is not in [song].
+      final replaced = streamed.copyWith(
+        extras: <String, Object?>{
+          ...?streamed.extras,
+          'liked': item.extras?['liked'],
+        },
+      );
+      _replaceQueueItem(i, replaced);
+      if (identical(item, _currentMediaItem)) _setCurrentMediaItem(replaced);
+      changed = true;
+    }
+    if (!changed) return;
+    queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    _emitSnapshot();
+  }
+
+  /// [item] as the player holds it once loaded: the stream that stood in for
+  /// its local file, if one did.
+  _PreparedQueueItem _heldItem(_PreparedQueueItem item) {
+    final standIn = _standIn;
+    return item.source.isLocal && standIn?.song.id == item.song.id
+        ? standIn!
+        : item;
+  }
+
   Future<void> _setQueueFromSongs(
     List<SongsTableData> songs, {
     required int startIndex,
@@ -953,6 +1047,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     OperationToken? token,
   }) async {
     final wasLoading = _isLoading;
+    var unopened = false;
     final selectionGeneration = generation > 0
         ? generation
         : _activeLoadGeneration;
@@ -1073,8 +1168,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
       _broadcastPlaybackState();
       _emitSnapshot();
+    } on UnopenedFileException {
+      unopened = true;
+      rethrow;
     } finally {
-      if (!wasLoading) _completeQueueLoad(selectionGeneration);
+      if (!wasLoading) {
+        _completeQueueLoad(selectionGeneration, failed: unopened);
+      }
     }
   }
 
@@ -1655,6 +1755,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         songId: startSong.id,
         timeout: _loadTimeoutFor(startItem),
       );
+      startItem = _heldItem(startItem);
     } on OperationCancelledException {
       rethrow;
     } on Object catch (error, stackTrace) {
@@ -1730,6 +1831,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
             ? _timeouts.seekProgress
             : _loadTimeoutFor(startItem),
       );
+      startItem = _heldItem(startItem);
     }
     _checkQueueWorkCurrent(token, generation);
     startupTrace?.mark('selectedSourceApplyComplete');
@@ -1936,6 +2038,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _loadedSourceFailed = false;
     _loadedSourceApplied = false;
     _failedAfterApply = false;
+    _standIn = null;
     const operations = <String>[
       'active queue apply',
       'active queue apply retry',
@@ -2833,19 +2936,29 @@ extension _NavisQueueLoading on NavisAudioHandler {
             failed: true,
           );
         }
-      } on Object {
+      } on Object catch (error) {
+        final kept = keepQueue?.call() ?? false;
+        final passOver = kept && error is UnopenedFileException;
         // A queue that never started must not leave its own "play" for a
         // later failed tap or recovery to start the old song with.
-        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+        if (!passOver &&
+            _isActiveLoadGeneration(generation) &&
+            !_player.playing) {
           _dropFailedLoadPlay();
         }
-        final kept = keepQueue?.call() ?? false;
         // A kept queue keeps its failed song current, also on an empty player.
         _completeQueueLoad(
           generation,
           loadingSongId: kept ? _queueItems.single.id : loadingSongId,
           failed: kept,
         );
+        if (passOver) {
+          unawaited(
+            _recoverCurrentSongFromRemotePlaybackFailure(
+              reason: 'file did not open',
+            ),
+          );
+        }
         rethrow;
       }
     });

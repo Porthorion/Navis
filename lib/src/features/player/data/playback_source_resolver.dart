@@ -223,6 +223,33 @@ class PlaybackSourceResolver {
 
   bool get supportsFastSeeking => _readUsesSidecarRollingCache();
 
+  /// Desktop: the stream of [song], whose local file [unopened] libmpv could not
+  /// open. Null when Navis cannot stream now. The file and its cache row stay.
+  Future<ResolvedPlaybackSource?> streamInsteadOf(
+    SongsTableData song,
+    File unopened,
+  ) async {
+    final api = _readApiClient();
+    if (api == null || !_readCanStream()) return null;
+    final quality = _readStreamingQuality();
+    final cacheFile = await _resolveRollingCacheFile(
+      song: song,
+      quality: quality,
+    );
+    // A file where the stream would be cached counts as its finished download:
+    // a seek or a stall would go back to the damaged one.
+    final occupied =
+        p.equals(unopened.path, cacheFile.path) &&
+        cacheFile.existsSync() &&
+        cacheFile.lengthSync() > 0;
+    return ResolvedPlaybackSource.directStream(
+      songId: song.id,
+      uri: _buildStreamUri(api: api, song: song, quality: quality),
+      metadata: _resolveStreamingMetadata(song: song, quality: quality),
+      sidecarCacheFilePath: occupied ? null : cacheFile.path,
+    );
+  }
+
   /// Representation and session identity used to invalidate a seek preview.
   Object get seekPreviewRepresentation {
     final quality = _readStreamingQuality();

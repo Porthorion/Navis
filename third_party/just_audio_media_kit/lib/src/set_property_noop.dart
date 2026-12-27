@@ -24,6 +24,14 @@ bool configureReplayGainFilter(
         Player player, bool Function(String path, int? index) write) =>
     false;
 
+typedef OpenFallback = ({bool Function() isOn, void Function() end});
+
+OpenFallback? configureOpenFallback(
+        Player player,
+        Future<String?> Function(String path, bool Function() isWanted) standIn,
+        void Function({required bool? opened}) onStandIn) =>
+    null;
+
 bool nativeSetPropertySync(Player player, String name, String value) => false;
 
 bool nativeCommandSync(Player player, String line) => false;

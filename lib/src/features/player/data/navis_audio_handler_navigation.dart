@@ -197,6 +197,7 @@ extension _NavisNavigation on NavisAudioHandler {
       // Set for a far jump, so a target that cannot load leaves the old
       // queue playing.
       _QueueRestorePoint? farJumpRestore;
+      List<SongsTableData>? rebuildSongs;
       void confirmSelection() {
         if (selectionConfirmed ||
             !_isActiveLoadGeneration(generation) ||
@@ -221,14 +222,20 @@ extension _NavisNavigation on NavisAudioHandler {
         if (_navigationIntent.isCurrent(decision.revision)) {
           _dropFailedLoadPlay();
         }
+        final unopened = _unopenedSongId == targetId;
         final restore = farJumpRestore;
-        if (restore != null) {
+        if (restore != null && !(rebuiltPendingQueue && unopened)) {
           await _restoreQueueAfterFailedJump(restore);
         } else {
           keepQueue?.call();
         }
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
+        if (unopened) {
+          return _recoverCurrentSongFromRemotePlaybackFailure(
+            reason: 'file did not open',
+          );
+        }
         _emitLoadFailure(
           operation: context,
           message: 'Could not change to the selected track.',
@@ -242,7 +249,6 @@ extension _NavisNavigation on NavisAudioHandler {
         _checkQueueWorkCurrent(token, generation);
         _cancelCrossfade();
 
-        List<SongsTableData>? rebuildSongs;
         if (_pendingLogicalQueueSongIds != null) {
           rebuildSongs =
               pendingSongs ?? await _libraryDao.getSongsByIds(logicalIds);

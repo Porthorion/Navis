@@ -324,6 +324,21 @@ class RollingCacheSidecarDownloader {
 
   bool _isCurrent(int generation) => generation == _generation;
 
+  /// Whether [uri] answers with something that may be audio. Reads no body.
+  static Future<bool> answersWithAudio(Uri uri, {String? userAgent}) async {
+    final client = HttpClient()..userAgent = userAgent;
+    try {
+      final response = await (await client.getUrl(uri)).close();
+      return response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          _mayBeAudio(response.headers.contentType);
+    } on Object {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   /// Whether a response of [contentType] may be audio. Servers label audio
   /// many ways (including `application/octet-stream`, `text/plain` or no type
   /// at all), so only document types are refused.
