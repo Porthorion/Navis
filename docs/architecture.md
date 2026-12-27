@@ -286,8 +286,8 @@ file that is missing or does not open streams instead: libmpv waits in its
 server error or no answer, song gone from the server) playback passes over to
 the next song, stays paused if it was paused, starts again at the top under
 Repeat All, and stops after the usual limit of automatic skips in a row. A
-missing file that starts a new queue while the server answers with an error is
-an ordinary failed stream instead: playback stops there. A file that opens and
+missing file that starts a new queue is an ordinary stream from the start: when
+the server refuses it or cannot be reached, playback stops there. A file that opens and
 breaks off later is not covered. The queue and the saved place stay, and the
 file and its cache or download row are never deleted. While the file's size and
 modified time stay the same, a transcoded seek or recovery at an offset asks the
