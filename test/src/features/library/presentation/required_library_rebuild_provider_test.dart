@@ -383,11 +383,14 @@ ProviderContainer _setupContainer({
   bool realGate = false,
   Future<int?> Function()? upgradeEpoch,
   CacheSystemUpgradeService? upgradeService,
+  bool noEngine = false,
 }) => ProviderContainer(
   overrides: [
     // The router only shows the renewal screen while the gate holds it.
     if (!realGate) cacheUpgradeGateProvider.overrideWith(_HeldGate.new),
-    librarySyncEngineProvider.overrideWithValue(engine ?? _freeEngine()),
+    librarySyncEngineProvider.overrideWithValue(
+      noEngine ? null : engine ?? _freeEngine(),
+    ),
     libraryCacheEpochProvider.overrideWith((ref) async => 1004),
     ...extra,
     navisDatabaseProvider.overrideWithValue(database),
@@ -763,6 +766,30 @@ void main() {
       container.read(requiredLibraryRebuildControllerProvider(reason)).status,
       RequiredLibraryRebuildStatus.waitingForNetwork,
     );
+  }, skip: !sqliteAvailable);
+
+  test('a first setup goes on by itself when the server returns', () async {
+    final (database, server) = await _committedCatalog();
+    late _MutableReachability reachability;
+    final sync = _ControlledSync(const LibrarySyncState.idle());
+    final container = _setupContainer(
+      database: database,
+      server: server,
+      sync: sync,
+      reachability: serverReachabilityControllerProvider.overrideWith(
+        () => reachability = _MutableReachability(
+          ServerReachabilityStatus.offline,
+        ),
+      ),
+    );
+    addTearDown(container.dispose);
+    _mount(container, RequiredLibraryRebuildReason.initialLogin);
+    await drainMicrotasks();
+    expect(sync.calls, 0);
+
+    reachability.set(ServerReachabilityStatus.online);
+    await drainMicrotasks(turns: 60);
+    expect(sync.calls, 1);
   }, skip: !sqliteAvailable);
 
   test(
@@ -2652,6 +2679,150 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    group('a reset the person asked for erases under the sync lease', () {
+      const manual = RequiredLibraryRebuildReason.manualCacheReset;
+      const minute = Duration(minutes: 1);
+      late _Timers timers;
+      late _MutableReachability reachability;
+      late List<RequiredLibraryRebuildStatus> statuses;
+      setUp(() {
+        timers = _Timers();
+        statuses = [];
+      });
+
+      Future<ProviderContainer> open({
+        bool renewal = false,
+        bool noEngine = false,
+      }) async {
+        final container = _setupContainer(
+          database: database,
+          server: server,
+          cacheReset: cacheReset,
+          engine: engine,
+          noEngine: noEngine,
+          sync: newSync(),
+          session: serverConfigStateProvider.overrideWith(
+            (ref) => ref.watch(_sessionProvider),
+          ),
+          reachability: serverReachabilityControllerProvider.overrideWith(
+            () => reachability = _MutableReachability(
+              ServerReachabilityStatus.online,
+            ),
+          ),
+          extra: [
+            _sessionProvider.overrideWith(() => _Session(server)),
+            cacheSystemUpgradeRequiredProvider.overrideWithValue(renewal),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(
+          requiredLibraryRebuildControllerProvider(manual),
+          (_, next) => statuses.add(next.status),
+        );
+        await drainMicrotasks(turns: 60);
+        return container;
+      }
+
+      RequiredLibraryRebuildState screen(ProviderContainer container) =>
+          container.read(requiredLibraryRebuildControllerProvider(manual));
+
+      for (final renewal in [false, true]) {
+        test(
+          'a refused lease waits, then erases once (renewal: $renewal)',
+          () => timers.run(() async {
+            engine.leaseFree = false;
+            final container = await open(renewal: renewal);
+            expect(cacheReset.resets, 0);
+            expect(syncCalls(), 0);
+            expect(screen(container).retryPending, isTrue);
+            expect(
+              statuses,
+              isNot(contains(RequiredLibraryRebuildStatus.clearingCache)),
+            );
+            expect(timers.waiting, [minute]);
+
+            engine.leaseFree = true;
+            await timers.fire();
+            expect(cacheReset.resets, 1);
+            expect(syncCalls(), 1);
+            expect(
+              statuses,
+              contains(RequiredLibraryRebuildStatus.clearingCache),
+            );
+          }),
+          skip: !sqliteAvailable,
+        );
+      }
+
+      test(
+        'without an engine nothing is erased',
+        () => timers.run(() async {
+          final container = await open(noEngine: true);
+          expect(cacheReset.resets, 0);
+          expect(syncCalls(), 0);
+          expect(screen(container).retryPending, isTrue);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'signing out while the lease is awaited erases nothing',
+        () => timers.run(() async {
+          late ProviderContainer container;
+          engine.beforeLease = () async {
+            container.read(_sessionProvider.notifier).set(null);
+            await drainMicrotasks();
+          };
+          container = _setupContainer(
+            database: database,
+            server: server,
+            cacheReset: cacheReset,
+            engine: engine,
+            sync: newSync(),
+            session: serverConfigStateProvider.overrideWith(
+              (ref) => ref.watch(_sessionProvider),
+            ),
+            extra: [_sessionProvider.overrideWith(() => _Session(server))],
+          );
+          addTearDown(container.dispose);
+          _mount(container, manual);
+          await drainMicrotasks(turns: 60);
+          expect(cacheReset.resets, 0);
+          expect(syncCalls(), 0);
+          expect(timers.waiting, isEmpty);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      for (final leaseFree in [true, false]) {
+        test(
+          'a server lost while the lease is awaited erases nothing, and its '
+          'return erases once (lease granted: $leaseFree)',
+          () => timers.run(() async {
+            engine
+              ..leaseFree = leaseFree
+              ..beforeLease = () async =>
+                  reachability.set(ServerReachabilityStatus.offline);
+            final container = await open();
+            expect(cacheReset.resets, 0);
+            expect(
+              screen(container).status,
+              RequiredLibraryRebuildStatus.waitingForNetwork,
+            );
+            expect(timers.waiting, isEmpty);
+
+            engine
+              ..leaseFree = true
+              ..beforeLease = null;
+            reachability.set(ServerReachabilityStatus.online);
+            await drainMicrotasks(turns: 60);
+            expect(cacheReset.resets, 1);
+          }),
+          skip: !sqliteAvailable,
+        );
+      }
+    });
+
     group('heals by itself', () {
       late _Timers timers;
       late _ControlledSync sync;
@@ -2682,6 +2853,7 @@ void main() {
         RequiredLibraryRebuildReason reason = upgrade,
         List<Override> extra = const <Override>[],
         Future<void> Function()? beforeResult,
+        Override? policyOverride,
       }) async {
         sync = _ControlledSync(
           result,
@@ -2702,6 +2874,7 @@ void main() {
           engine: engine,
           sync: sync,
           policy: policy,
+          policyOverride: policyOverride,
           realGate: true,
           reachability: serverReachabilityControllerProvider.overrideWith(
             () => reachability = _MutableReachability(
@@ -2906,7 +3079,6 @@ void main() {
       healing('a retry that finds the server offline waits for it', () async {
         final container = await open(deferred);
         reachability.set(ServerReachabilityStatus.offline);
-        await timers.fire();
         expect(
           status(container),
           RequiredLibraryRebuildStatus.waitingForNetwork,
@@ -2932,9 +3104,9 @@ void main() {
         await controller(container).startUsingMobileData();
         await timers.fire();
         reachability.set(ServerReachabilityStatus.offline);
-        await timers.fire();
         reachability.set(ServerReachabilityStatus.online);
         await drainMicrotasks(turns: 60);
+        await timers.fire();
         expect(sync.meteredGrants, [true, true, true]);
 
         container
@@ -3072,6 +3244,134 @@ void main() {
           expect(status(container), RequiredLibraryRebuildStatus.complete);
         });
       }
+
+      RequiredLibraryRebuildState waitingScreen(ProviderContainer c) =>
+          c.read(requiredLibraryRebuildControllerProvider(upgrade));
+
+      healing('going offline during a wait shows the network wait and keeps '
+          'the rest of it', () async {
+        final container = await open(deferred);
+        reachability.set(ServerReachabilityStatus.offline);
+        expect(
+          waitingScreen(container).status,
+          RequiredLibraryRebuildStatus.waitingForNetwork,
+        );
+        expect(timers.waiting, isEmpty);
+
+        reachability.set(ServerReachabilityStatus.online);
+        await drainMicrotasks(turns: 60);
+        expect(sync.calls, 1);
+        expect(waitingScreen(container).retryPending, isTrue);
+        expect(timers.waiting.single, greaterThan(const Duration(seconds: 55)));
+        expect(timers.waiting.single, lessThan(minute));
+        // The outage itself climbed nothing; the timer that fires does.
+        await timers.fire();
+        expect(timers.waiting, [const Duration(minutes: 2)]);
+      });
+
+      healing('a check during a wait does not change the screen', () async {
+        final container = await open(deferred);
+        reachability.set(ServerReachabilityStatus.checking);
+        expect(waitingScreen(container).retryPending, isTrue);
+        expect(timers.waiting, [minute]);
+        reachability.set(ServerReachabilityStatus.offline);
+        expect(
+          waitingScreen(container).status,
+          RequiredLibraryRebuildStatus.waitingForNetwork,
+        );
+      });
+
+      healing('the device going offline or metered during a wait shows what it '
+          'waits for', () async {
+        var policy = _wifi;
+        final container = await open(
+          deferred,
+          policyOverride: syncNetworkPolicyProvider.overrideWith((_) => policy),
+        );
+        Future<void> change(NetworkType network) async {
+          policy = resolveSyncNetworkPolicy(
+            networkType: network,
+            nativeMetered: false,
+            backgroundSyncUnmeteredOnly: true,
+          );
+          container.invalidate(syncNetworkPolicyProvider);
+          await drainMicrotasks(turns: 60);
+        }
+
+        for (final (network, status) in [
+          (NetworkType.offline, RequiredLibraryRebuildStatus.waitingForNetwork),
+          // Back on mobile data, without consent.
+          (
+            NetworkType.cellular,
+            RequiredLibraryRebuildStatus.waitingForMobileConsent,
+          ),
+          (NetworkType.wifi, RequiredLibraryRebuildStatus.syncing),
+          // And straight from the wait.
+          (
+            NetworkType.cellular,
+            RequiredLibraryRebuildStatus.waitingForMobileConsent,
+          ),
+        ]) {
+          await change(network);
+          expect(waitingScreen(container).status, status, reason: '$network');
+          expect(
+            timers.waiting,
+            hasLength(status == RequiredLibraryRebuildStatus.syncing ? 1 : 0),
+          );
+        }
+        expect(sync.calls, 1);
+      });
+
+      healing(
+        'Retry pressed offline runs as soon as the server is back',
+        () async {
+          final container = await open(deferred);
+          reachability.set(ServerReachabilityStatus.offline);
+          await controller(container).retry();
+          expect(
+            waitingScreen(container).status,
+            RequiredLibraryRebuildStatus.waitingForNetwork,
+          );
+          expect(timers.waiting, isEmpty);
+          expect(sync.calls, 1);
+
+          reachability.set(ServerReachabilityStatus.online);
+          await drainMicrotasks(turns: 60);
+          expect(sync.calls, 2);
+        },
+      );
+
+      healing(
+        'an outage does not move a quick retry to the slow ladder',
+        () async {
+          candidate = 'collecting';
+          final container = await open(succeeded);
+          expect(timers.waiting, [const Duration(seconds: 5)]);
+          reachability.set(ServerReachabilityStatus.offline);
+          reachability.set(ServerReachabilityStatus.online);
+          await drainMicrotasks(turns: 60);
+          expect(waitingScreen(container).retryPending, isTrue);
+          await timers.fire();
+          expect(timers.waiting, [const Duration(seconds: 10)]);
+        },
+      );
+
+      healing(
+        'an outage longer than the wait runs at once on the same rung',
+        () async {
+          candidate = 'collecting';
+          await open(succeeded);
+          reachability.set(ServerReachabilityStatus.offline);
+          // Really: the time of the next start is a wall-clock time.
+          await Zone.root.run(
+            () => Future<void>.delayed(const Duration(milliseconds: 5100)),
+          );
+          reachability.set(ServerReachabilityStatus.online);
+          await drainMicrotasks(turns: 60);
+          expect(sync.calls, 2);
+          expect(timers.waiting, [const Duration(seconds: 5)]);
+        },
+      );
 
       healing('coming back runs a waiting retry, once', () async {
         final container = await open(deferred);
@@ -3833,6 +4133,94 @@ void main() {
       );
 
       test(
+        'a rebuild committed but not stamped opens the app when the server is '
+        'lost during the wait',
+        () => timers.run(() async {
+          await commit();
+          late _MutableReachability server;
+          final container = await open(
+            upgradeService: _LockedStamp(
+              database: database,
+              cacheReset: cacheReset,
+              failures: 2,
+            ),
+            reachability: serverReachabilityControllerProvider.overrideWith(
+              () => server = _MutableReachability(
+                ServerReachabilityStatus.online,
+              ),
+            ),
+          );
+          expect(screen(container).retryPending, isTrue);
+          server.set(ServerReachabilityStatus.offline);
+          await settle(container);
+          expect(
+            screen(container).status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'a sync lease lost during a manual reset erases nothing and is tried '
+        'again',
+        () => timers.run(() async {
+          await commit();
+          var lose = true;
+          cacheReset = _CountingCacheReset(
+            database,
+            // Runs right before the database erase, outside the lease.
+            clearCoverArt: () async {
+              if (!lose) return;
+              lose = false;
+              await database.customStatement(
+                'DELETE FROM library_sync_execution_lease',
+              );
+            },
+          );
+          const manual = RequiredLibraryRebuildReason.manualCacheReset;
+          sync = _EngineSync(coordinator);
+          final container = _setupContainer(
+            database: database,
+            server: server,
+            cacheReset: cacheReset,
+            engine: coordinator,
+            sync: sync,
+          );
+          addTearDown(container.dispose);
+          _mount(container, manual);
+          RequiredLibraryRebuildState state() =>
+              container.read(requiredLibraryRebuildControllerProvider(manual));
+          for (var turn = 0; turn < 500 && !state().retryPending; turn++) {
+            await Future<void>.delayed(const Duration(milliseconds: 4));
+          }
+          expect(state().retryPending, isTrue);
+          expect(sync.methods, isEmpty);
+          expect(
+            await database.select(database.albumsTable).get(),
+            hasLength(2),
+          );
+
+          await timers.fire();
+          for (
+            var turn = 0;
+            turn < 500 &&
+                state().status != RequiredLibraryRebuildStatus.complete;
+            turn++
+          ) {
+            await Future<void>.delayed(const Duration(milliseconds: 4));
+          }
+          expect(state().status, RequiredLibraryRebuildStatus.complete);
+          expect(cacheReset.resets, 2);
+          expect(
+            await database.select(database.albumsTable).get(),
+            hasLength(2),
+          );
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
         'a library erased for an older version is not stamped as renewed',
         () => timers.run(() async {
           await commit();
@@ -4137,10 +4525,8 @@ void main() {
       skip: !sqliteAvailable,
     );
 
-    test('a manual reset erases despite a scan and a held lease', () async {
-      engine
-        ..scanning = true
-        ..leaseFree = false;
+    test('a manual reset erases despite a scan', () async {
+      engine.scanning = true;
       await visit(RequiredLibraryRebuildReason.manualCacheReset);
       expect(cacheReset.resets, 1);
     }, skip: !sqliteAvailable);

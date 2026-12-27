@@ -103,6 +103,9 @@ class RequiredLibraryRebuildController
   DateTime? _retryAt;
   DateTime? _serverRetryAt;
 
+  /// Which ladder the wait up to [_retryAt] belongs to.
+  bool _retryQuick = false;
+
   @override
   RequiredLibraryRebuildState build() {
     // A visit also belongs to one signed-in session. A quick sign-out and
@@ -122,6 +125,7 @@ class RequiredLibraryRebuildController
     _quickRetries = 0;
     _retryAt = null;
     _serverRetryAt = null;
+    _retryQuick = false;
     ref.onDispose(_cancelRetry);
     // Automatic syncs stand down while a reset screen is open: however it ends,
     // they go on.
@@ -137,6 +141,7 @@ class RequiredLibraryRebuildController
       _,
       next,
     ) {
+      if (state.retryPending) return _showNetworkWait();
       if ((state.status == RequiredLibraryRebuildStatus.waitingForNetwork &&
               next.status == ServerReachabilityStatus.online) ||
           (state.status == RequiredLibraryRebuildStatus.checkingNetwork &&
@@ -145,6 +150,7 @@ class RequiredLibraryRebuildController
       }
     });
     ref.listen<SyncNetworkPolicy>(syncNetworkPolicyProvider, (_, next) {
+      if (state.retryPending) return _showNetworkWait();
       if ((state.status == RequiredLibraryRebuildStatus.waitingForNetwork &&
               !next.isOffline) ||
           state.status == RequiredLibraryRebuildStatus.checkingNetwork) {
@@ -195,8 +201,26 @@ class RequiredLibraryRebuildController
     final rest = _retryAt?.difference(DateTime.now());
     if (rest != null && rest > Duration.zero) {
       // No "waiting to try again" without a network that may be used.
-      if (!_waitsForNetwork(allowMetered: _allowMetered)) _waitFor(rest);
+      if (!_waitsForNetwork(allowMetered: _allowMetered)) {
+        _waitFor(rest, quick: _retryQuick);
+      }
     } else {
+      unawaited(start());
+    }
+  }
+
+  /// A retry that waits while no network may be used says so at once. The
+  /// start cancels the timer and keeps [_retryAt] for [_resume]; a rebuild
+  /// that committed already is done without a network.
+  void _showNetworkWait() {
+    final server = ref.read(serverReachabilityControllerProvider).status;
+    final policy = ref.read(syncNetworkPolicyProvider);
+    // A check alone changes nothing: its answer is heard here too.
+    if (server == ServerReachabilityStatus.offline ||
+        policy.isOffline ||
+        (server != ServerReachabilityStatus.checking &&
+            policy.isMetered &&
+            !_allowMetered)) {
       unawaited(start());
     }
   }
@@ -235,6 +259,7 @@ class RequiredLibraryRebuildController
     final asked = _serverRetryAt?.difference(DateTime.now());
     if (asked != null && asked > wait) wait = asked;
     _retryAt = DateTime.now().add(wait);
+    _retryQuick = quick;
     return (wait: wait, quick: quick);
   }
 
@@ -293,6 +318,8 @@ class RequiredLibraryRebuildController
       // The answer may have come during that read, when this run could not
       // be started again.
       if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) return;
+      // Or it came with time left to wait, and [_resume] set the next start.
+      if (state.retryPending) return;
     }
     if (_reason != RequiredLibraryRebuildReason.initialLogin &&
         !_resetPrepared) {
@@ -334,24 +361,12 @@ class RequiredLibraryRebuildController
           )) {
             return;
           }
-        } else {
-          // A reset the person asked for erases at once.
-          state = const RequiredLibraryRebuildState(
-            status: RequiredLibraryRebuildStatus.clearingCache,
-          );
-          if (renewsCache) {
-            final service = ref.read(cacheSystemUpgradeServiceProvider);
-            final epoch = await service.currentEpoch();
-            // Signing out stays possible while this waits: erase nothing then.
-            if (!_isCurrent(runEpoch) ||
-                _waitsForNetwork(allowMetered: allowMeteredBroadOverride)) {
-              return;
-            }
-            if (epoch == null) throw StateError('No cache epoch.');
-            await service.resetRecoverableCache(epoch);
-          } else {
-            await ref.read(libraryCacheResetServiceProvider).reset();
-          }
+        } else if (!await _eraseForReset(
+          runEpoch,
+          renewsCache: renewsCache,
+          allowMetered: allowMeteredBroadOverride,
+        )) {
+          return;
         }
       } on Object catch (error) {
         AppLogger.warning('Library cache reset failed: ${error.runtimeType}.');
@@ -769,6 +784,50 @@ class RequiredLibraryRebuildController
         failure: RequiredLibraryRebuildFailure.incomplete,
       );
     }
+    return false;
+  }
+
+  /// The erase of a reset the person asked for: at once, but under the sync
+  /// lease, so a worker that passed its own check before cannot write into the
+  /// empty library. Without the lease nothing is erased and it is tried again.
+  /// Whether the rebuild goes on.
+  Future<bool> _eraseForReset(
+    int runEpoch, {
+    required bool renewsCache,
+    required bool allowMetered,
+  }) async {
+    bool superseded() =>
+        !_isCurrent(runEpoch) || _waitsForNetwork(allowMetered: allowMetered);
+    // All read before the lease: the epoch waits for a running sync, which may
+    // want it, and a provider first built inside would keep the fence.
+    final service = ref.read(cacheSystemUpgradeServiceProvider);
+    final reset = ref.read(libraryCacheResetServiceProvider);
+    final epoch = renewsCache ? await service.currentEpoch() : null;
+    // Signing out stays possible while this waits: erase nothing then.
+    if (superseded()) return false;
+    if (renewsCache && epoch == null) throw StateError('No cache epoch.');
+    // No engine means no client: handled like a refused lease.
+    final engine = ref.read(librarySyncEngineProvider);
+    var erased = false;
+    await engine?.withSyncLease(() async {
+      final erase = SyncWriteFence.outside(() {
+        if (superseded()) return false;
+        state = const RequiredLibraryRebuildState(
+          status: RequiredLibraryRebuildStatus.clearingCache,
+        );
+        return true;
+      });
+      if (!erase) return;
+      if (epoch != null) {
+        await service.resetRecoverableCache(epoch);
+      } else {
+        await reset.reset();
+      }
+      erased = true;
+    });
+    if (erased) return true;
+    // Outside the lease: a timer made inside would keep its fence.
+    if (!superseded()) _waitFor(_backOff().wait);
     return false;
   }
 

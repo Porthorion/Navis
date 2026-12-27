@@ -1170,7 +1170,10 @@ lease, with the database erase write-fenced, and only if the gate still holds th
 route. Without both, nothing is erased and
 `CacheUpgradeGate.openOldLibraryForNow` opens the app with the old library. A
 library that is already partly or fully erased stays on the rebuild screen when
-the lease is refused. A reset the person asked for has neither condition.
+the lease is refused. A reset the person asked for erases at once, scan or not,
+but it too holds the lease, so that a worker which passed its own check before
+cannot write into the empty library: refused, nothing is erased, and the screen
+waits and tries again.
 
 The erase records the catalog generation it starts from
 (`CacheSystemStateDao.erasedGenerationId`, written in its own transaction); a
@@ -1198,7 +1201,8 @@ transport failure (timeout, lost connection, 429, 5xx) when the server answers
 again. A `collecting` snapshot (also of a partial run) retries, after 5 and 10
 seconds first when no scan runs. Only a timer run lengthens the wait. The time
 of the next start survives waiting for the network: a returning network starts a
-run only once it has passed. Retry starts at once. A return to the foreground or
+run only once it has passed. Going offline, or onto mobile data without consent,
+during a wait shows that network wait at once. Retry starts at once. A return to the foreground or
 to the desktop window also does, unless the server's `Retry-After` is still
 running, and a `Retry-After` longer than the wait delays the timer too. A run
 that fails while the server no longer answers waits for the network, also when a

@@ -5774,4 +5774,69 @@ void main() {
       );
     },
   );
+
+  test(
+    'a stale retry waits while a reset screen is open and runs after it',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final server = await _saveAuthenticatedServer(database);
+      var runs = 0;
+      final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+        if (runs++ > 0) return _succeeded;
+        return LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          completedAt: DateTime.now(),
+          failureCategory: 'staleClient',
+          errorMessage: '',
+        );
+      });
+      // The retry timers, held instead of run.
+      final retries = <void Function()>[];
+      await runZoned(
+        () async {
+          // Offline, the reset screen only waits: it starts no run itself.
+          final container = _container(
+            engine,
+            database: database,
+            server: server,
+            reachability: ServerReachabilityStatus.offline,
+          );
+          addTearDown(container.dispose);
+          await container
+              .read(librarySyncControllerProvider.notifier)
+              .syncNow();
+          expect(retries, hasLength(1));
+
+          final screen = container.listen(
+            requiredLibraryRebuildControllerProvider(
+              RequiredLibraryRebuildReason.manualCacheReset,
+            ),
+            (_, _) {},
+          );
+          await drainMicrotasks(turns: 20);
+          retries.removeLast()();
+          await drainMicrotasks(turns: 60);
+          expect(runs, 1);
+          expect(retries, hasLength(1));
+
+          screen.close();
+          await drainMicrotasks(turns: 20);
+          retries.removeLast()();
+          await _until(() => runs > 1);
+          expect(runs, 2);
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (duration != databaseBusyRetryDelay) {
+              return parent.createTimer(zone, duration, callback);
+            }
+            retries.add(self.bindCallbackGuarded(callback));
+            return parent.createTimer(zone, Duration.zero, () {});
+          },
+        ),
+      );
+    },
+  );
 }

@@ -213,7 +213,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get initialSyncWaitingForNetwork =>
-      'Connect to a network, then retry to continue setup.';
+      'Waiting for your server. This will continue by itself.';
 
   @override
   String get initialSyncMobileDataRequired =>
