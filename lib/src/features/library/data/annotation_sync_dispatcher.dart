@@ -105,14 +105,14 @@ class AnnotationSyncDispatcher {
 
   /// The oldest due row that a connected server owns and that is not in
   /// [stopped], with that server.
-  Future<({StarSyncQueueTableData entry, Source source})?> _next(
+  Future<({StarSyncQueueTableData entry, SubsonicApiClient source})?> _next(
     Set<SubsonicApiClient> stopped,
   ) async {
-    ({StarSyncQueueTableData entry, Source source})? sendable(
+    ({StarSyncQueueTableData entry, SubsonicApiClient source})? sendable(
       StarSyncQueueTableData entry,
     ) {
       final source = _sourceFor(entry.itemId);
-      return source == null || stopped.contains(source.api)
+      return source == null || stopped.contains(source)
           ? null
           : (entry: entry, source: source);
     }
@@ -149,22 +149,22 @@ class AnnotationSyncDispatcher {
       final next = await _next(stopped);
       if (next == null || _disposed) return;
       final entry = next.entry;
-      final client = next.source.api;
+      final client = next.source;
       if (!await _dao.renewDispatchLease(owner, _now())) return;
       // The last wait before the send: a sign-in with another account deletes
       // the row before its client exists.
       if (!await _dao.isCurrent(entry.id)) continue;
       if (_disposed) return;
       final source = _sourceFor(entry.itemId);
-      if (source == null || !identical(source.api, client)) continue;
+      if (source == null || !identical(source, client)) continue;
       final token = CancelToken();
       _cancelToken = token;
       try {
         if (entry.operation == 'rating') {
           if (entry.itemType != 'album' ||
-              await _ratingReachesAlbum(client, source.rawId, token)) {
+              await _ratingReachesAlbum(client, entry.itemId, token)) {
             await client.setRating(
-              source.rawId,
+              entry.itemId,
               int.parse(entry.action),
               cancelToken: token,
             );
@@ -174,19 +174,19 @@ class AnnotationSyncDispatcher {
           }
         } else if (entry.action == 'star') {
           await client.star(
-            source.rawId,
+            entry.itemId,
             itemType: entry.itemType,
             cancelToken: token,
           );
         } else {
           await client.unstar(
-            source.rawId,
+            entry.itemId,
             itemType: entry.itemType,
             cancelToken: token,
           );
         }
         if (_disposed ||
-            !identical(client, _sourceFor(entry.itemId)?.api) ||
+            !identical(client, _sourceFor(entry.itemId)) ||
             account != await _readAccountIdentity()) {
           return;
         }
@@ -197,7 +197,7 @@ class AnnotationSyncDispatcher {
         }
       } on Object catch (error) {
         if (_disposed ||
-            !identical(client, _sourceFor(entry.itemId)?.api) ||
+            !identical(client, _sourceFor(entry.itemId)) ||
             account != await _readAccountIdentity()) {
           return;
         }
@@ -254,10 +254,7 @@ class AnnotationSyncDispatcher {
       );
       // A subfolder means an artist's folder, even beside a loose song.
       return inside.isNotEmpty &&
-          inside.every(
-            (child) =>
-                '${child['albumId']}' == client.fullId(client.rawId(albumId)),
-          );
+          inside.every((child) => '${child['albumId']}' == albumId);
     } on SubsonicApiException catch (error) {
       // The server's own "no such folder"; anything else is asked again later.
       if (const {0, 50, 70}.contains(error.code)) return false;

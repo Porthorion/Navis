@@ -258,7 +258,7 @@ class DriftScrobbleService implements ScrobbleService {
           provider: ScrobbleProvider.subsonic.id,
           submissionsOnly: submissionsOnly,
         )).where((row) {
-          final api = _sourceFor(row.songId)?.api;
+          final api = _sourceFor(row.songId);
           return api != null && (taken[api] = (taken[api] ?? 0) + 1) <= 50;
         }),
       for (final provider in ScrobbleProvider.values)
@@ -327,7 +327,7 @@ class DriftScrobbleService implements ScrobbleService {
         }
         final subsonic = event.provider == ScrobbleProvider.subsonic.id;
         if (stopped.contains(
-          subsonic ? _sourceFor(event.songId)?.api : event.provider,
+          subsonic ? _sourceFor(event.songId) : event.provider,
         )) {
           continue;
         }
@@ -370,7 +370,7 @@ class DriftScrobbleService implements ScrobbleService {
           if (source != null &&
               (error is SubsonicConnectionException ||
                   error is SubsonicAuthException)) {
-            stopped.add(source.api);
+            stopped.add(source);
           }
           if (error is ListenBrainzUnavailableException &&
               error.statusCode != 400) {
@@ -387,7 +387,7 @@ class DriftScrobbleService implements ScrobbleService {
           // A proxy answers 404 while its server is down, so a refusal counts
           // only when the server itself answers.
           if (refusal && source != null) {
-            final api = source.api;
+            final api = source;
             refusal = serverAnswers[api] ??= await _answersPing(api);
             if (!refusal) {
               stopped.add(api);
@@ -425,7 +425,7 @@ class DriftScrobbleService implements ScrobbleService {
 
   Future<bool> _dispatchEvent(
     ScrobbleQueueTableData event,
-    Source? source,
+    SubsonicApiClient? source,
   ) async {
     final provider =
         ScrobbleProvider.fromId(event.provider) ?? ScrobbleProvider.subsonic;
@@ -434,8 +434,8 @@ class DriftScrobbleService implements ScrobbleService {
         if (!_readScrobbleEnabled() || source == null) {
           return false;
         }
-        await source.api.scrobble(
-          source.rawId,
+        await source.scrobble(
+          event.songId,
           submission: event.submission,
           time: event.createdAt,
         );

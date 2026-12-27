@@ -2901,7 +2901,7 @@ final albumInfoProvider = FutureProvider.family<AlbumInfo?, String>((
   }
 
   try {
-    final info = await source.api.getAlbumInfo2(source.rawId);
+    final info = await source.getAlbumInfo2(albumId);
     await dao.upsertAlbumInfoCache(
       albumId: albumId,
       notes: info.notes,
@@ -2935,7 +2935,7 @@ final artistInfoProvider = FutureProvider.family<ArtistInfo?, String>((
     return null;
   }
 
-  return await source.api.getArtistInfo2(source.rawId);
+  return await source.getArtistInfo2(artistId);
 });
 
 final downloadQueueProvider = StreamProvider<List<DownloadQueueTableData>>((

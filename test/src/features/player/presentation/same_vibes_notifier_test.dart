@@ -387,20 +387,21 @@ void main() {
     );
   });
 
-  test('the server fill asks a keyed profile for the raw id', () async {
+  test('the server fill asks a keyed profile for the full id', () async {
     final rig = _LiveRig(answers: [[]], idKey: 'key');
 
     await rig.start('12~key');
 
     verify(
       () => rig.api.getSimilarSongs(
-        '12',
+        '12~key',
         count: any(named: 'count'),
         cancelToken: any(named: 'cancelToken'),
       ),
     ).called(1);
-    verify(() => rig.api.getSong('12', cancelToken: any(named: 'cancelToken')))
-        .called(1);
+    verify(
+      () => rig.api.getSong('12~key', cancelToken: any(named: 'cancelToken')),
+    ).called(1);
   });
 
   test(

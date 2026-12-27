@@ -309,9 +309,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
         // Asked per cover: the owner can change while the loop runs.
         final source = ref.read(sourceForProvider)(id);
         if (source != null) {
-          final url = source.api
-              .getCoverArtUrl(id: source.rawId, size: 300)
-              .toString();
+          final url = source.getCoverArtUrl(id: id, size: 300).toString();
           await ref
               .read(coverArtCacheManagerProvider)
               .downloadFile(url, key: coverArtImageCacheKey(id, 300));

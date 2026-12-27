@@ -11684,9 +11684,9 @@ are and keep playing in place (those builds were never released).
 ### Download quality, concurrency and artwork
 
 Downloads, cover and lyrics backfill, lyrics, and song, album and artist details
-are asked only from the server that owns the item (`sourceForProvider`; raw id in
-the request, full id in keys, rows and file names); a cover's owner is read from
-the cover id. With a server connected that does not own a queued song, the row
+are asked only from the server that owns the item (`sourceForProvider` returns
+its client, which is given the full id like keys, rows and file names); a cover's
+owner is read from the cover id. With a server connected that does not own a queued song, the row
 waits without a failure, retry, timer or notice, and does not hold the completion
 notice, a refusal hold or the no-space hold. A backfill pass leaves such songs
 and covers out of its gap check, work list and totals, unmarked; the client

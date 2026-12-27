@@ -1902,8 +1902,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     if (source == null) {
       return;
     }
-    final artUrl = source.api
-        .getCoverArtUrl(id: source.rawId, size: 768)
+    final artUrl = source
+        .getCoverArtUrl(id: trimmedCoverArt, size: 768)
         .toString();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _lastPrefetchedNextSongId != nextSongId) {

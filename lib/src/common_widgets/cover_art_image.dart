@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' as ui;
 
+import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/common_widgets/cover_art_source.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -11,7 +12,6 @@ import 'package:material_color_utilities/material_color_utilities.dart';
 
 import 'dart:io' as io show File;
 
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -289,7 +289,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
   Widget _buildResolved({
     required BuildContext context,
     required int? resolvedSize,
-    required Source? source,
+    required SubsonicApiClient? source,
     required CacheManager cacheManager,
     required CoverArtLoadCoordinator coordinator,
   }) {
@@ -569,7 +569,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
   Widget _buildNetworkImageChild(
     BuildContext context,
     int? resolvedSize,
-    Source source,
+    SubsonicApiClient source,
     CacheManager cacheManager,
   ) {
     final cacheKey = coverArtImageCacheKey(

@@ -19,7 +19,7 @@ final serverMixSeedAvailableProvider = FutureProvider.autoDispose
         return false;
       }
       final service = ref.read(recommendationServiceProvider);
-      return await service.libraryCopyId(source.api, source.rawId) != null;
+      return await service.libraryCopyId(source, seedSongId) != null;
     });
 
 /// The synchronous form widgets gate the control on.

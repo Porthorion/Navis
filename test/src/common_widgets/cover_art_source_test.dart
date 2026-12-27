@@ -149,7 +149,7 @@ void main() {
       coverArtImageProviderFor(
         coverArtId: 'cover',
         size: 600,
-        source: (api: api, rawId: 'cover'),
+        source: api,
         cacheManager: manager,
         permanentFile: permanent,
       ),
@@ -158,7 +158,7 @@ void main() {
     final image = coverArtImageProviderFor(
       coverArtId: 'cover',
       size: 600,
-      source: (api: api, rawId: 'cover'),
+      source: api,
       cacheManager: manager,
       permanentFile: permanent,
       revision: 2,
