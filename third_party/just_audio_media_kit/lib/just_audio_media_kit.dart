@@ -63,6 +63,12 @@ class JustAudioMediaKit extends JustAudioPlatform {
   /// otherwise be opened without checking who answers.
   static bool tlsVerify = false;
 
+  /// Navis: the URL to play instead of the local file at a path that mpv could
+  /// not open, and what to call once mpv opened it; null to let the file fail.
+  /// mpv waits up to four seconds for the answer, or until `isWanted` is false.
+  static Future<({String url, void Function() onOpened})?> Function(
+      String path, bool Function() isWanted)? standInForFile;
+
   static final _logger = Logger('JustAudioMediaKit');
   final _players = HashMap<String, MediaKitPlayer>();
 

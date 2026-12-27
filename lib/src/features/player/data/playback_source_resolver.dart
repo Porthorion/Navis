@@ -161,7 +161,7 @@ class PlaybackSourceTemporarilyUnavailableException
 }
 
 class PlaybackSourceResolver {
-  const new({
+  new({
     required this._cacheDao,
     this._libraryDao,
     required this._rollingCacheManager,
@@ -218,10 +218,51 @@ class PlaybackSourceResolver {
   final bool Function() _readSupportsTranscodeOffset;
   static const AndroidSafStorage _safStorage = AndroidSafStorage();
 
+  /// The files libmpv did not open, as they were then.
+  // ponytail: size and time (whole seconds) only; hash if that ever misses.
+  final _unopened = <String, (int, DateTime)>{};
+
+  (int, DateTime) _stamp(String path) {
+    final stat = File(path).statSync();
+    return (stat.size, stat.modified);
+  }
+
+  bool _stillUnopened(String path) =>
+      _unopened[p.canonicalize(path)] == _stamp(path);
+
   /// Whether the active server accepts `timeOffset` on `stream.view`.
   bool get supportsTranscodeOffset => _readSupportsTranscodeOffset();
 
   bool get supportsFastSeeking => _readUsesSidecarRollingCache();
+
+  /// Desktop: the stream of [song], whose local file [unopened] libmpv could not
+  /// open. Null when Navis cannot stream now. The file and its cache row stay.
+  /// Until the file changes, [resolveForSong] takes a server offset over it.
+  Future<ResolvedPlaybackSource?> streamInsteadOf(
+    SongsTableData song,
+    File unopened,
+  ) async {
+    _unopened[p.canonicalize(unopened.path)] = _stamp(unopened.path);
+    final api = _readApiClient();
+    if (api == null || !_readCanStream()) return null;
+    final quality = _readStreamingQuality();
+    final cacheFile = await _resolveRollingCacheFile(
+      song: song,
+      quality: quality,
+    );
+    // A file where the stream would be cached counts as its finished download:
+    // a seek or a stall would go back to the damaged one.
+    final occupied =
+        p.equals(unopened.path, cacheFile.path) &&
+        cacheFile.existsSync() &&
+        cacheFile.lengthSync() > 0;
+    return ResolvedPlaybackSource.directStream(
+      songId: song.id,
+      uri: _buildStreamUri(api: api, song: song, quality: quality),
+      metadata: _resolveStreamingMetadata(song: song, quality: quality),
+      sidecarCacheFilePath: occupied ? null : cacheFile.path,
+    );
+  }
 
   /// Representation and session identity used to invalidate a seek preview.
   Object get seekPreviewRepresentation {
@@ -291,9 +332,21 @@ class PlaybackSourceResolver {
                 quality: quality,
                 policy: cachePolicy,
               ));
+    // A seek in the stream that stood in for this file must not go back to it.
+    final seeksPastUnopened =
+        cachedTrack != null &&
+        cachePolicy != null &&
+        allowStreaming &&
+        cachePolicy.canStream &&
+        _readApiClient() != null &&
+        offsetSeconds > 0 &&
+        supportsTranscodeOffset &&
+        (bridge || streamingMetadata.isTranscoded) &&
+        _stillUnopened(cachedTrack.filePath);
     // Recovery keeps an active bridge; explicit seeks use the complete original.
     if (cachedTrack != null &&
         acceptsCache &&
+        !seeksPastUnopened &&
         (!bridge || cachedTrack.cacheType == CacheType.permanent) &&
         await _cachedLocatorExists(cachedTrack)) {
       if (cachePolicy != null) {
@@ -410,14 +463,22 @@ class PlaybackSourceResolver {
         'maxBitRate=${quality.maxBitRate?.toString() ?? 'original'} '
         'format=${quality.format ?? 'original'}',
       );
+      // Never over a file that did not open: it stays as it is, and its path
+      // must not pass for a finished download.
+      // A missing one leaves the path free for its download.
+      final occupied =
+          offsetUri != null &&
+          cacheFile.existsSync() &&
+          cacheFile.lengthSync() > 0 &&
+          _stillUnopened(cacheFile.path);
       return ResolvedPlaybackSource.directStream(
         songId: song.id,
         uri: offsetUri ?? streamUri,
         metadata: streamingMetadata,
         bridgeFormat: bridge ? 'opus' : null,
         bridgeBitRate: bridge ? 256 : null,
-        sidecarCacheFilePath: cacheFile.path,
-        sidecarStreamUri: offsetUri == null ? null : streamUri,
+        sidecarCacheFilePath: occupied ? null : cacheFile.path,
+        sidecarStreamUri: offsetUri == null || occupied ? null : streamUri,
         positionOffset: positionOffset,
       );
     }
