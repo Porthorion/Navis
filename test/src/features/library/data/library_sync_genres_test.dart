@@ -257,12 +257,14 @@ void main() {
   test('external rows are not indexed', () async {
     await database.libraryDao.upsertSongs([
       SongsTableCompanion.insert(
+        serverId: const Value(1),
         id: 'remote-1',
         title: 'Remote',
         genres: const Value(['Rock']),
         isExternal: const Value(true),
       ),
       SongsTableCompanion.insert(
+        serverId: const Value(1),
         id: 'local-1',
         title: 'Local',
         genres: const Value(['Rock']),

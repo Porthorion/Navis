@@ -185,6 +185,7 @@ void main() {
               .into(database.songsTable)
               .insert(
                 SongsTableCompanion.insert(
+                  serverId: const Value(1),
                   id: 'p0',
                   title: 'Unowned',
                   albumId: const Value('b0'),
@@ -208,6 +209,7 @@ void main() {
             .into(database.songsTable)
             .insert(
               SongsTableCompanion.insert(
+                serverId: const Value(1),
                 id: 's0new',
                 title: 'New',
                 albumId: const Value('b0'),
@@ -486,6 +488,7 @@ void main() {
         batch.insertAll(database.songsTable, [
           for (var i = 0; i < 20000; i++)
             SongsTableCompanion.insert(
+              serverId: const Value(1),
               id: 'song-$i',
               title: '$i',
               albumId: const Value('big'),
@@ -983,6 +986,7 @@ void resetKeepsTests() {
 
         await database.libraryDao.upsertProvisionalSongs([
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 's1',
             title: 's1',
             albumId: const Value('a'),
@@ -1026,6 +1030,7 @@ void resetKeepsTests() {
       batch.insertAll(database.songsTable, [
         for (var i = 0; i < 501; i++)
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'old-$i',
             title: 'old',
             starred: Value(_likedAt),

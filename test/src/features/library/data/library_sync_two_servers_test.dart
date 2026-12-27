@@ -35,11 +35,7 @@ void main() {
 
   /// Artists a0..a9, each with album al$i holding song s$i; album al0 also
   /// holds `extra`. [gone] numbers lose artist, album and song.
-  void serve({
-    Set<int> gone = const {},
-    bool extra = true,
-    DateTime? starred,
-  }) {
+  void serve({Set<int> gone = const {}, bool extra = true, DateTime? starred}) {
     final albums = <Album>[
       for (var i = 0; i < 10; i++)
         if (!gone.contains(i))
@@ -73,9 +69,8 @@ void main() {
   }
 
   /// A full check, confirming a large removal a former one held.
-  Future<LibrarySyncState> fullCheck() async => engine.executeSyncPlan(
-    await repairPlanAfterDialog(database),
-  );
+  Future<LibrarySyncState> fullCheck() async =>
+      engine.executeSyncPlan(await repairPlanAfterDialog(database));
 
   Future<void> syncOnly(LibrarySyncTarget target) => engine.executeSyncPlan(
     syncPlanForTest(LibrarySyncPlanKind.targetedHydration, target: target),
@@ -116,10 +111,7 @@ void main() {
       );
       expect(held.candidateStatus, 'awaitingDeletionConfirmation');
       final state = await database.librarySyncDao.getOrCreateState(1);
-      return (
-        state.deletionCandidateCount,
-        state.deletionCandidateFingerprint,
-      );
+      return (state.deletionCandidateCount, state.deletionCandidateFingerprint);
     }
 
     final alone = await holdEmpty();
@@ -177,10 +169,10 @@ void main() {
     await syncOnly(const LibrarySyncTarget.playlistHeaders());
 
     final left = await database.select(database.playlistsTable).get();
-    expect(left.map((row) => row.id), unorderedEquals([
-      device,
-      b('b-playlist'),
-    ]));
+    expect(
+      left.map((row) => row.id),
+      unorderedEquals([device, b('b-playlist')]),
+    );
     await expectSecondServerUntouched(database, second);
     await expectOwned(database, tables: const {'songs'});
   });
@@ -188,7 +180,9 @@ void main() {
   test("A's like goes after the usual proof and B's stays", () async {
     serve(starred: DateTime.utc(2026, 1, 2));
     await fullCheck();
-    expect(await database.libraryDao.getStarredIds('song', serverId: 1), {'s0'});
+    expect(await database.libraryDao.getStarredIds('song', serverId: 1), {
+      's0',
+    });
     final second = await seedSecondServer(database);
 
     // A lists no like, and says so when asked about the song.
@@ -200,6 +194,8 @@ void main() {
         .customSelect('SELECT id FROM songs WHERE starred IS NOT NULL')
         .get();
     expect(liked.map((row) => row.read<String>('id')), isNot(contains('s0')));
+    // B's starred song lacks an album name: A must not fetch that album.
+    expect(api.calls.where((call) => call.contains(secondKey)), isEmpty);
     await expectSecondServerUntouched(database, second);
     await expectOwned(database, tables: const {'songs'});
   });
@@ -341,6 +337,25 @@ void main() {
         b('b-artist'),
       ], serverId: 1);
       await expectSecondServerUntouched(database, second);
+    });
+
+    test('an album delete leaves a song without an owner', () async {
+      await database
+          .into(database.songsTable)
+          .insert(
+            SongsTableCompanion.insert(
+              id: 'orphan-s',
+              title: 'Orphan',
+              albumId: Value(b('b-rebuild')),
+            ),
+          );
+      await database.libraryDao.deleteAlbumsByIds([
+        b('b-rebuild'),
+      ], serverId: second.id);
+      expect(
+        await database.libraryDao.getSongsByIds(['orphan-s']),
+        hasLength(1),
+      );
     });
 
     test('starred ids', () async {
