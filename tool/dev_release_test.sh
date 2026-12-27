@@ -247,6 +247,26 @@ jq -cn --arg payload "$(base64 -w0 "${tmp}/payload")" --arg signature "$(base64 
 "${r2}" publish --channel=stable --tag=v1.5.0 navis-v1.5.0-linux-amd64.deb > "${tmp}/linux"
 jq -r .payload "${FAKE_STORE}/navis/channels/stable/manifest.json" | base64 -d \
   | jq -e '.assets | keys == ["linuxBundle", "linuxDeb-amd64"]' >/dev/null || fail 'an older manifest carried linuxPortable over'
+# Portable Windows updaters up to 1.5.5 read windowsPortable and delete their whole folder:
+# the zip is never published, alone or beside other files, nor kept from an older manifest.
+seed
+printf 'zip bytes' > navis-v1.5.0-windows.zip
+printf 'exe bytes' > navis-v1.5.0-windows-installer.exe
+for channel in stable staging; do
+  refused "${r2}" publish --channel="${channel}" --tag=v1.5.0 navis-v1.5.0-windows.zip
+  rg -q 'not publishing navis-v1.5.0-windows.zip' "${tmp}/refused.log" || fail 'no reason given for the Windows zip'
+done
+"${r2}" publish --channel=stable --tag=v1.5.0 navis-v1.5.0-windows.zip navis-v1.5.0-windows-installer.exe > "${tmp}/windows" 2>&1
+jq -r .payload "${FAKE_STORE}/navis/channels/stable/manifest.json" | base64 -d > "${tmp}/payload"
+jq -e '.assets | keys == ["windowsInstaller"]' "${tmp}/payload" >/dev/null || fail 'the Windows zip entered the manifest'
+[[ ! -e "${FAKE_STORE}/navis/releases/v1.5.0/navis-v1.5.0-windows.zip" ]] || fail 'the Windows zip was uploaded'
+jq -c '.assets |= {windowsPortable: .windowsInstaller}' "${tmp}/payload" > "${tmp}/old-payload"
+openssl pkeyutl -sign -inkey "${tmp}/test.pem" -rawin -in "${tmp}/old-payload" -out "${tmp}/signature"
+jq -cn --arg payload "$(base64 -w0 "${tmp}/old-payload")" --arg signature "$(base64 -w0 "${tmp}/signature")" \
+  '{payload:$payload,signature:$signature}' > "${FAKE_STORE}/navis/channels/stable/manifest.json"
+"${r2}" publish --channel=stable --tag=v1.5.0 navis-v1.5.0-windows-installer.exe > "${tmp}/windows"
+jq -r .payload "${FAKE_STORE}/navis/channels/stable/manifest.json" | base64 -d \
+  | jq -e '.assets | keys == ["windowsInstaller"]' >/dev/null || fail 'an older manifest carried windowsPortable over'
 # The macOS DMG is uploaded and listed in SHA256SUMS, but never enters the signed manifest.
 seed
 printf 'zip bytes' > navis-v1.5.0-macos.zip

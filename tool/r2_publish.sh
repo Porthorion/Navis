@@ -184,7 +184,8 @@ asset_key_for() {
     *-android-x86_64.apk) echo "androidApk-x86_64" ;;
     *.apk) echo "androidApk" ;;
     *-windows-installer.exe) echo "windowsInstaller" ;;
-    *-windows.zip) echo "windowsPortable" ;;
+    # No key for *-windows.zip: portable updaters up to 1.5.5 read windowsPortable and
+    # delete the whole app folder, with any files the user keeps in it.
     *-macos.zip) echo "macosBundle" ;;
     *-ios-sideload.ipa) echo "iosSideload" ;;
     *-linux-amd64.deb) echo "linuxDeb-amd64" ;;
@@ -358,14 +359,18 @@ fi
 # the channel already points at this tag, keep its assets and add the new ones.
 ASSETS_JSON='{}'
 if [[ "${PREVIOUS_TAG}" == "${TAG}" ]]; then
-  # A manifest from an older copy of this script can still carry linuxPortable.
-  ASSETS_JSON="$(jq -c '.assets | (if has("linuxPortable") then {linuxBundle: .linuxPortable} + . else . end) | del(.linuxPortable)' \
+  # A manifest from an older copy of this script can still carry these two keys.
+  ASSETS_JSON="$(jq -c '.assets | (if has("linuxPortable") then {linuxBundle: .linuxPortable} + . else . end) | del(.linuxPortable, .windowsPortable)' \
     "${WORK_DIR}/current-payload.json")"
   echo "==> Adding to the existing ${TAG} manifest ($(jq -r 'keys | join(", ")' <<< "${ASSETS_JSON}"))"
 fi
 for file in "${FILES[@]}"; do
   name="$(basename "${file}")"
   key="$(asset_key_for "${name}")"
+  if [[ "${name}" == *-windows.zip ]]; then
+    echo "Warning: not publishing ${name}: portable Windows updaters up to 1.5.5 would delete the user's files. Publish the installer (--windows-package=exe)." >&2
+    continue
+  fi
   if [[ -z "${key}" && "${name}" != *-macos.dmg ]]; then
     echo "==> Skipping ${name} (no updater install mode)"
     continue

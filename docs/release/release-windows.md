@@ -291,6 +291,11 @@ The auto-updater uses portable mode when `unins000.exe` does **not** exist next 
 
 ### Auto-update flow
 
+**Not offered at present.** The script below renames the whole app folder and deletes it after the
+update, with any files the user keeps in it. Installed versions up to 1.5.5 carry that script, so
+`r2_publish.sh` never publishes the key `windowsPortable`, and it must not come back on any channel.
+Portable installs then find no update. A script that keeps the user's files needs a new key.
+
 1. Downloads `navis-vX.Y.Z-windows.zip` (manifest key `windowsPortable`) and checks its
    size and SHA-256 against the signed manifest.
 2. Extracts using PowerShell `Expand-Archive` to a temp staging directory.
@@ -317,7 +322,8 @@ When the channel already points at that tag, the publish adds the new asset to t
 signed manifest and rewrites `SHA256SUMS`; existing assets are kept.
 
 Windows installs pick their asset by detected install mode: installer installs read
-`windowsInstaller` and portable installs read `windowsPortable`. A manifest that lacks the
+`windowsInstaller` and portable installs read `windowsPortable`, which is never published (see
+above): `r2_publish.sh` leaves the ZIP out with a warning. A manifest that lacks the
 key for an install reports no update for that install (reject reason `missing_asset`).
 
 ---
