@@ -31,6 +31,9 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// The most recently played songs, each once. A song the server lost stays in
+  /// the history but is left out here unless a complete download still plays
+  /// it; a rolling cache copy does not.
   Stream<List<SongsTableData>> watchRecentlyPlayedSongs({int limit = 20}) {
     // Over-fetch to compensate for duplicate song entries, then
     // deduplicate in Dart so each song appears only once (most recent
@@ -42,6 +45,18 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
               songsTable.id.equalsExp(playHistoryTable.songId),
             ),
           ])
+          // selectableForBulkUse accepts any complete copy; the resolver plays
+          // a song the server lost only from a download.
+          ..where(
+            attachedDatabase.libraryDao.selectableForBulkUse &
+                (songsTable.serverDeletedAt.isNull() |
+                    const CustomExpression<bool>(
+                      'EXISTS (SELECT 1 FROM cached_tracks c '
+                      'WHERE c.song_id = songs.id '
+                      "AND c.cache_type = 'permanent' "
+                      "AND c.download_status = 'complete')",
+                    )),
+          )
           ..orderBy([OrderingTerm.desc(playHistoryTable.playedAt)])
           ..limit(limit * 5);
 

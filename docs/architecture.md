@@ -7506,7 +7506,22 @@ starts the handler before the gated UI subscribes to connectivity. If the
 current song still has no source (offline without a cached copy, or no
 session), the restore is deferred (`queueRestoreOutcome: deferred_auth`, with
 the resolver's reason in `queueRestoreDeferredReason`) and the saved queue is
-kept. `DeferredQueueRestoreController`, kept alive by the app shell, calls
+kept. A saved song the server lost (`server_deleted_at`) and no download can
+play is not such a case: `_goneSongIds` leaves it out before anything is listed
+or loaded, whatever the queue's length, and the restore starts at the current
+song or the next one left (from its beginning). Listing at startup only asks
+which songs are downloaded; the load also opens those files and leaves out a
+download only when its file is really gone and its record with it. A download
+that is only away (an unmounted drive) stays in the list and the saved queue, so
+Play fails while the drive is away; the next start with it back plays the song.
+Android Auto playlists and `_replaceQueueFromIds` follow the same rule;
+`replaceQueue` does not check for lost songs. The shorter queue
+is saved at once, since a later position save carries an index into the list
+shown; if that write or the download lookup fails, the list is shown whole, and
+a queue with nothing left keeps its rows. `watchRecentlyPlayedSongs`, the
+fallback when no queue is left, shows such a song only with a complete
+download.
+`DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The
 retry restores paused, runs as queue-lane edit work that never supersedes a
@@ -9000,8 +9015,9 @@ contract.
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
   that lists songs settles its rows (an artist that lists albums drops them);
-  one that answers empty keeps them and changes nothing. After a not-found, the replacement must
-  answer in the same run (a proxy's 404 looks like not-found). A transaction
+  one that answers empty keeps them and changes nothing, as does a bare HTTP 404
+  without a Subsonic error (a proxy whose server is away). After a not-found, the
+  replacement must answer in the same run. A transaction
   then decides. For an album, a recorded song that sits on that replacement
   locally but is missing from its live answer means our rows are stale, so
   nothing is decided yet. Otherwise there must be one recorded target, no
@@ -9721,7 +9737,11 @@ permanent-cache files are requeued when library metadata still permits a
 server download. Filesystem absence requires an explicit missing-path errno;
 `stat`/`exists` can hide access failures and do not authorize record removal.
 Permission and I/O failures retain permanent records, including local-only
-songs, and finish intents until storage returns. Startup repair completes
+songs, and finish intents until storage returns. Removing the download of a song
+the server lost deletes its row (`deleteLocalOnlySong`) only when nothing of the
+user hangs on it: a like, rating, play history, pending submission, saved-queue
+row, device or own server-playlist entry, or an open Unavailable Items entry
+keeps it, and the next published check lists a chosen one there. Startup repair completes
 before workers start. Deferred recovery belongs to the service lifecycle:
 teardown invalidates its generation and awaits it before server data can be
 cleared. Reconciliation checks the generation after

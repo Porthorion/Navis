@@ -457,6 +457,14 @@ const List<ChangelogVersion> changelogs = [
         'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Removing the download of a song that is no longer on your server keeps its like, rating, playlist entries and listening history. Liked, rated or listed songs appear in Unavailable Items.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
