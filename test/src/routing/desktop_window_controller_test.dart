@@ -632,7 +632,7 @@ void main() {
       test('playback is saved before the window closes', () async {
         final (adapter, controller) = await start(hideOnClose: false);
         final saving = Completer<void>();
-        controller.savePlayback = () => saving.future;
+        controller.beforeExit = () => saving.future;
 
         controller.onWindowClose();
         await settle();
@@ -640,6 +640,19 @@ void main() {
 
         saving.complete();
         await adapter.closed;
+      });
+
+      test('closing twice runs the exit step once', () async {
+        final (adapter, controller) = await start(hideOnClose: false);
+        var exits = 0;
+        controller.beforeExit = () async => exits++;
+
+        controller.onWindowClose();
+        controller.onWindowClose();
+        await adapter.closed;
+
+        expect(exits, 1);
+        expect(adapter.closeCalls, 1);
       });
 
       test('on macOS a hide saves playback without waiting for it', () async {
@@ -650,10 +663,14 @@ void main() {
           return Completer<void>().future;
         };
 
+        var exits = 0;
+        controller.beforeExit = () async => exits++;
+
         controller.onWindowClose();
         await untilHidden(adapter, 1);
         expect(adapter.hideCalls, 1);
         expect(saves, 1);
+        expect(exits, 0, reason: 'the app keeps running, and casting');
       });
 
       // The whole way out: this controller and a real audio handler (#1556).
@@ -668,7 +685,7 @@ void main() {
             createPlayQueueDao: (db) => dao = _UnreliableQueueDao(db),
           );
           player.simulateProgress = true;
-          controller.savePlayback = handler.savePlaybackNow;
+          controller.beforeExit = handler.savePlaybackNow;
           await handler.replaceQueue(['song-0', 'song-1', 'song-2']);
           await handler.debugFlushQueuePersistence();
           final stuck = Completer<void>();

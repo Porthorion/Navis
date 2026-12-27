@@ -1577,6 +1577,26 @@ void main() {
       expect(h.stopsAtRevoke, [1], reason: 'the STOP was already out');
     });
 
+    // #1694: an exit's disconnect cannot wait for another one's local reload.
+    _t('a sign-out joining a plain hand-back stops the receiver at once, '
+        'once', (h) {
+      connectDirect(h);
+      h.r.backGate = Completer<void>();
+      unawaited(h.disconnect());
+      expect(h.appStops, 0, reason: 'a plain disconnect reloads first');
+
+      unawaited(h.disconnect(signOut: true));
+      expect(h.appStops, 1, reason: 'the reload is still held');
+      expect(h.s.status, CastStatus.handingBack);
+
+      h.r.backGate!.complete();
+      h.pump(const Duration(seconds: 3));
+      expect(h.s.status, CastStatus.idle);
+      expect(h.appStops, 1);
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.stopsAtRevoke, [1]);
+    });
+
     _t('a slow GET_STATUS: the revoke still follows the STOP', (h) {
       connectDirect(h);
       h.cast.statusDelay = const Duration(milliseconds: 1500);

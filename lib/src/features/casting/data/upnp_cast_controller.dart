@@ -710,6 +710,9 @@ class UpnpCastController implements CastController {
   Duration? _reported;
   // The hand-back in flight: a connect or a second hand-back waits for it.
   Future<void>? _handingBack;
+  // Its receiver STOP, sent once however often this is called. Null without a
+  // receiver to stop (none, or a takeover).
+  Future<void> Function()? _stopReceiverNow;
 
   /// Clone diagnostics only (`POST /v1/cast/connect`): the address the media
   /// server advertises to the renderer, as in `/v1/cast/proxy/session`.
@@ -2459,13 +2462,25 @@ class UpnpCastController implements CastController {
     Duration? position,
     bool signOut = false,
     bool takeover = false,
-  }) => _handingBack ??= _doHandBack(
-    notify: notify,
-    play: play,
-    position: position,
-    signOut: signOut,
-    takeover: takeover,
-  ).whenComplete(() => _handingBack = null);
+  }) {
+    if (_handingBack case final running?) {
+      // A sign-out (or the app's exit) joining a hand-back that reloads first
+      // cannot wait for that reload to stop the renderer.
+      if (signOut) _stopReceiverNow?.call().ignore();
+      return running;
+    }
+    return _handingBack =
+        _doHandBack(
+          notify: notify,
+          play: play,
+          position: position,
+          signOut: signOut,
+          takeover: takeover,
+        ).whenComplete(() {
+          _handingBack = null;
+          _stopReceiverNow = null;
+        });
+  }
 
   Future<void> _doHandBack({
     required bool notify,
@@ -2521,11 +2536,14 @@ class UpnpCastController implements CastController {
     }
 
     final hasReceiver = transport != null || castSession != null;
+    Future<void>? receiverStop;
+    Future<void> stopOnce() => receiverStop ??= stopReceiver();
+    if (!skipStop && hasReceiver) _stopReceiverNow = stopOnce;
     var stopped = false;
     if (signOut && hasReceiver) {
       stopped = true;
       await Future.wait([
-        if (!skipStop) stopReceiver(),
+        if (!skipStop) stopOnce(),
         _closeRender(render).then((_) => _closeHost()),
       ]);
     }
@@ -2536,7 +2554,7 @@ class UpnpCastController implements CastController {
         AppLogger.warning('Cast hand-back could not switch the output: $e');
       }
     }
-    if (!stopped && !skipStop && hasReceiver) await stopReceiver();
+    if (!stopped && !skipStop && hasReceiver) await stopOnce();
     if (transport != null) {
       // Its GENA stop can take seconds: never waited for.
       unawaited(
