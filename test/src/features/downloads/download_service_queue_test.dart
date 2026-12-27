@@ -1633,7 +1633,7 @@ void main() {
     await addSongs(1);
     await service.enqueueSong('song-0');
     await waitUntil(() => writes == 1);
-    final late = answer = Completer<void>();
+    final pending = answer = Completer<void>();
     final before = checks;
     final retry = service.refreshDownloadFolder();
     await waitUntil(() => checks == before + 1);
@@ -1646,7 +1646,7 @@ void main() {
     await service.processQueuedDownloads();
     expect(service.folderProblem, DownloadFolderProblem.noSpace);
     expect(writes, 1);
-    late.complete();
+    pending.complete();
     await retry;
     expect(service.folderProblem, DownloadFolderProblem.noSpace);
     expect(writes, 1);
@@ -2832,7 +2832,7 @@ void main() {
         await waitUntil(() => checks == before + 1);
         transfers.first.complete(code);
         await waitUntil(() => service.folderProblem == problem);
-        final late = answer;
+        final pending = answer;
         answer = null;
         // Staging space may rightly be rechecked; a refusal waits for the user.
         if (code == 13) {
@@ -2840,7 +2840,7 @@ void main() {
           expect(service.folderProblem, problem);
           expect(transfers, hasLength(1));
         }
-        late!.complete();
+        pending.complete();
         await retry;
         await Future<void>.delayed(const Duration(milliseconds: 100));
 
