@@ -1195,7 +1195,8 @@ class DownloadService {
         continue;
       }
       await _cacheDao.removeCachedTrack(songId);
-      // A song the server no longer has existed only for this download.
+      // A song the server no longer has existed only for this download,
+      // unless the user liked, rated, played or listed it.
       await _libraryDao.deleteLocalOnlySong(songId);
       removedPermanent = true;
     }
@@ -3343,7 +3344,8 @@ class DownloadService {
         await _cacheDao.removeCachedTrack(entry.songId);
         _checkRecovery(generation);
         if (song?.serverDeletedAt != null) {
-          // A song the server no longer has existed only for this download.
+          // A song the server no longer has existed only for this download,
+          // unless the user liked, rated, played or listed it.
           await _libraryDao.deleteLocalOnlySong(entry.songId);
           return;
         }
