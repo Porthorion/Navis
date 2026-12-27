@@ -1462,7 +1462,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                     activeWork,
                     'sync',
                     retryAt: result.nextRetryAt,
-                    busy: result.failureCategory == 'databaseBusy',
+                    busy: result.needsBusyRetry,
                   );
                 } else if (status == LibrarySyncStatus.partial &&
                     !_didCommitCatalogCandidate(plan, result)) {
@@ -1543,7 +1543,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                   : persisted.lastAuxiliarySyncedAt;
               // Past the quick retries a lock timeout is a real failure again:
               // the state surfaces it, though the ledger keeps databaseBusy.
-              final busy = failed && result.failureCategory == 'databaseBusy';
+              final busy = failed && result.needsBusyRetry;
               final busyCapped =
                   busy &&
                   !_isQuickBusyRetry(

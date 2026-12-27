@@ -226,15 +226,14 @@ class LibrarySyncState {
   /// A lock timeout, or a client that was out of date: the next run heals it,
   /// so it is never shown as an error.
   bool get isSilentFailure =>
-      status == LibrarySyncStatus.failed &&
-      (failureCategory == 'databaseBusy' || failureCategory == 'staleClient');
+      status == LibrarySyncStatus.failed && needsBusyRetry;
 
   /// A lock timeout the scheduler retries in a minute: [isSilentFailure], or
   /// a run deferred before it started because the writer lock was held.
   bool get needsBusyRetry =>
       (status == LibrarySyncStatus.failed ||
           status == LibrarySyncStatus.deferred) &&
-      failureCategory == 'databaseBusy';
+      (failureCategory == 'databaseBusy' || failureCategory == 'staleClient');
 
   LibrarySyncState copyWith({
     LibrarySyncStatus? status,

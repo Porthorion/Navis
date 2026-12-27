@@ -874,17 +874,18 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   ]) async {
     final server = await _serverConfigRepository.getActiveServer();
     final id = server?.id;
-    if (id == null) return server;
+    // Another server, or signed out since the run began.
     if (metrics?.serverId case final own? when own != id) {
       throw const SyncCancelledException();
     }
+    if (id == null) return server;
     final row = await (_database.select(
       _database.serverConfigTable,
     )..where((table) => table.id.equals(id))).getSingleOrNull();
-    final clientKey = _api.idKey;
-    if (row != null && clientKey != null) {
-      _checkClientKey(row.idKey);
+    if (row != null) {
+      // Kept before the check: a client that appears later is checked too.
       metrics?.idKey = row.idKey;
+      _checkClientKey(row.idKey);
     }
     return server;
   }
@@ -1974,7 +1975,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         _logSyncSummary(state: deferred, metrics: metrics);
         return deferred;
       }
-      if (_cancelled) {
+      if (_cancelled || error is SyncCancelledException) {
         final cancelled = _terminal(
           state,
           metrics,
@@ -2878,7 +2879,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           'Newest feed repeated or returned invalid identities.',
         );
       }
-      await _repairExternalSourceEvidence(albums: page);
+      await _repairExternalSourceEvidence(albums: page, metrics: metrics);
       pages.addAll(page);
       offset += page.length;
       if (!overlapCheckActive) {
@@ -3423,7 +3424,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
     final listedArtists = await _loadCatalogArtists(metrics);
     final observedArtists = listedArtists ?? const <Artist>[];
-    await _repairExternalSourceEvidence(artists: observedArtists);
+    await _repairExternalSourceEvidence(
+      artists: observedArtists,
+      metrics: metrics,
+    );
     var artists = observedArtists
         .where(
           (artist) => !isExternalCatalogSource(
@@ -5564,6 +5568,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           failedArtistIds.add(artistId);
           publishArtistProgress();
           return null;
+        } on SyncStaleClientException {
+          rethrow;
         } on Object catch (error) {
           metrics.recordFailureDiagnostic(
             stage: LibrarySyncStage.fetchingAlbums.name,
@@ -5607,6 +5613,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     await _repairExternalSourceEvidence(
       artists: details.whereType<Artist>(),
       albums: details.whereType<Artist>().expand((artist) => artist.albums),
+      metrics: metrics,
     );
     final artistDetails = details
         .whereType<Artist>()
@@ -5838,6 +5845,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     Iterable<Artist> artists = const [],
     Iterable<Album> albums = const [],
     Iterable<Song> songs = const [],
+    _SyncRunMetrics? metrics,
   }) async {
     final artistIds = artists
         .where((row) => row.isExternal == true)
@@ -5856,7 +5864,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       artistIds: artistIds,
       albumIds: albumIds,
       songIds: songIds,
-      serverId: (await _serverToWriteFor())?.id,
+      serverId: (await _serverToWriteFor(metrics))?.id,
     );
   }
 
@@ -6744,7 +6752,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
       final songs = page.songs;
       metrics.listedSongIds.addAll(songs.map((song) => song.id));
-      await _repairExternalSourceEvidence(songs: songs);
+      await _repairExternalSourceEvidence(songs: songs, metrics: metrics);
       if (songs.isEmpty) {
         reachedEnd = true;
         break;
@@ -7012,7 +7020,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         if (offset == 0 || !_isIndexesUnsupported(error)) rethrow;
         throw StateError('Album list refused at offset $offset: $error');
       }
-      await _repairExternalSourceEvidence(albums: page);
+      await _repairExternalSourceEvidence(albums: page, metrics: metrics);
       final catalogPage = page
           .where(
             (album) => !isExternalCatalogSource(

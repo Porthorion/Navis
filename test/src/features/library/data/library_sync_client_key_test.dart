@@ -5,6 +5,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
+import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -121,4 +123,51 @@ void main() {
     expect(state.failureCategory, 'staleClient');
     expect(await db.libraryDao.getAlbumById('album-1'), isNull);
   });
+
+  test('a server replaced between two answers cancels the run', () async {
+    final page = api.pageGates[0] = Completer<void>();
+    final run = sync();
+    while (!api.calls.any((call) => call.startsWith('getAlbumListPage'))) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    await db.customStatement('UPDATE server_config SET is_authenticated = 0');
+    page.complete();
+
+    expect((await run).status, LibrarySyncStatus.cancelled);
+    expect(await db.libraryDao.getAlbumById('album-1'), isNull);
+  });
+
+  test(
+    'the coordinator stays silent and retries a stale client soon',
+    () async {
+      final start = DateTime.now().toUtc();
+      var now = start;
+      final coordinator = AdaptiveLibrarySyncCoordinator(
+        executor: engine,
+        database: db,
+        serverConfigRepository: repository,
+        networkType: NetworkType.wifi,
+        staleAfter: const Duration(hours: 1),
+        readHasActivePlayback: () => false,
+        now: () => now,
+      );
+      const request = LibrarySyncRequest.automatic();
+      api.idKey = 'bbbbbbbb';
+
+      final stale = await coordinator.requestSync(request);
+      expect(stale.failureCategory, 'staleClient');
+      expect(stale.isSilentFailure, isTrue);
+      expect(stale.needsBusyRetry, isTrue);
+
+      api.idKey = '';
+      now = stale.nextRetryAt!.add(const Duration(seconds: 1));
+      // Partial: the fake has no album details.
+      expect((await coordinator.requestSync(request)).failureCategory, isNull);
+      expect(await db.libraryDao.getAlbumById('album-1'), isNotNull);
+      expect(
+        stale.nextRetryAt!.difference(start),
+        lessThan(const Duration(minutes: 2)),
+      );
+    },
+  );
 }
