@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
@@ -102,7 +103,9 @@ void main() {
   });
 
   test('an emptied A removes, holds and counts only its own rows', () async {
-    Future<(int, String?)> holdEmpty() async {
+    // The fingerprint also covers the start second of the check, so two runs
+    // are compared by their count, and the held rows are searched for B.
+    Future<int> holdEmpty() async {
       serve();
       await fullCheck();
       serve(gone: {for (var i = 0; i < 10; i++) i});
@@ -111,7 +114,7 @@ void main() {
       );
       expect(held.candidateStatus, 'awaitingDeletionConfirmation');
       final state = await database.librarySyncDao.getOrCreateState(1);
-      return (state.deletionCandidateCount, state.deletionCandidateFingerprint);
+      return state.deletionCandidateCount;
     }
 
     final alone = await holdEmpty();
@@ -132,10 +135,9 @@ void main() {
     );
     final state = await database.librarySyncDao.getOrCreateState(1);
 
-    expect((
-      state.deletionCandidateCount,
-      state.deletionCandidateFingerprint,
-    ), alone);
+    expect(state.deletionCandidateCount, alone);
+    final work = await database.select(database.librarySyncWorkTable).get();
+    expect(work.where((row) => '$row'.contains(secondKey)), isEmpty);
     await fullCheck();
     expect(await ownIds('artists'), isEmpty);
     expect(await ownIds('albums'), isEmpty);
@@ -155,6 +157,19 @@ void main() {
     expect(await ownIds('songs'), contains('s0'));
     await expectSecondServerUntouched(database, second);
     await expectOwned(database);
+  });
+
+  test('a new, empty A beside B without artist lists syncs', () async {
+    final second = await seedSecondServer(database);
+    const refused = SubsonicNotFoundException(message: 'not found');
+    api.getArtistsError = refused;
+    api.throwOnIndexes = refused;
+
+    final result = await fullCheck();
+
+    expect(result.errorMessage, isNull);
+    expect(result.status, LibrarySyncStatus.succeeded);
+    await expectSecondServerUntouched(database, second);
   });
 
   test('A without playlists leaves B and the device playlist', () async {
@@ -309,7 +324,10 @@ void main() {
   group('each query answers for one server only', () {
     late SecondServer second;
 
-    setUp(() async => second = await seedSecondServer(database));
+    // No sync runs here, so the rows of the later step can be present.
+    setUp(
+      () async => second = await seedSecondServer(database, phase3Rows: true),
+    );
 
     test('stale songs', () async {
       final stale = await database.librarySyncCandidateDao.getStaleSongsPage(
@@ -325,7 +343,7 @@ void main() {
       expect(await database.libraryDao.getArtistsOf(1), isEmpty);
       expect(await database.libraryDao.getAlbumsOf(1), isEmpty);
       expect(await database.libraryDao.getArtistsOf(second.id), hasLength(1));
-      expect(await database.libraryDao.getAlbumsOf(second.id), hasLength(2));
+      expect(await database.libraryDao.getAlbumsOf(second.id), hasLength(3));
     });
 
     test('album and artist deletes take only rows of their server', () async {

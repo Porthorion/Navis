@@ -111,6 +111,8 @@ Future<SecondServer> seedSecondServer(
     title: twinTitle,
     artistName: twinArtist,
     recording: twinRecording,
+    // A like with nothing waiting to be sent: only the scope keeps it.
+    starred: when,
   );
   await song('b-hidden', starred: when, gone: true);
   await db
