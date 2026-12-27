@@ -72,7 +72,7 @@ class UpdateService {
     ProcessRunner? processRunner,
     this._relaunchAndExit,
     this._executableSearchPath,
-    this._savePlayback,
+    this._beforeExit,
   }) : _dio = dio ?? Dio(),
        _processRunner = processRunner ?? Process.run;
 
@@ -80,8 +80,8 @@ class UpdateService {
   final void Function()? _relaunchAndExit;
   final String? _executableSearchPath;
 
-  /// Saves the queue, row and position; bounded and never throws.
-  final Future<void> Function()? _savePlayback;
+  /// The app's exit step (`beforeExitProvider`); bounded and never throws.
+  final Future<void> Function()? _beforeExit;
 
   final Dio _dio;
   final UpdateSource source;
@@ -509,10 +509,11 @@ class UpdateService {
     await _launchAndExit(Platform.resolvedExecutable, []);
   }
 
-  /// Hands over to [executable] and quits. Playback is saved first: what
-  /// starts here may close this app, or read the saved queue itself.
+  /// Hands over to [executable] and quits. The exit step runs first (playback
+  /// saved, cast ended): what starts here may close this app, or read the
+  /// saved queue itself.
   Future<void> _launchAndExit(String executable, List<String> arguments) async {
-    await _savePlayback?.call();
+    await _beforeExit?.call();
     if (_relaunchAndExit != null) {
       _relaunchAndExit();
       return;

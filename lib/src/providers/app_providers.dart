@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/integrations/domain/update_source.dart';
 import 'package:navis/src/features/settings/domain/update_delivery.dart';
 import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
@@ -2521,6 +2522,30 @@ final savePlaybackNowProvider = Provider<Future<void> Function()>(
   },
 );
 
+/// Longest an exit waits for a speaker to be told to stop.
+const _exitHandBackCap = Duration(seconds: 2);
+
+/// What every exit of the app waits for: [savePlaybackNowProvider], then the
+/// end of a cast session, which sends the renderer its Stop (#1694). Never
+/// throws.
+final beforeExitProvider = Provider<Future<void> Function()>(
+  (ref) => () async {
+    await ref.read(savePlaybackNowProvider)();
+    // A cast controller nobody built has no session: never build one here.
+    if (!ref.mounted || !ref.exists(castControllerProvider)) return;
+    try {
+      // signOut orders the Stop before the local player reload, which can
+      // take longer than the cap.
+      await ref
+          .read(castControllerProvider)
+          .disconnect(signOut: true)
+          .timeout(_exitHandBackCap);
+    } on Object catch (error) {
+      AppLogger.warning('Cast hand-back on exit: ${error.runtimeType}');
+    }
+  },
+);
+
 final audioHandlerProvider = Provider<NavisPlaybackHandler?>((ref) {
   return ref.watch(audioHandlerStateProvider);
 });
@@ -3886,7 +3911,7 @@ final updateServiceProvider = Provider<UpdateService>((ref) {
       options: BaseOptions(headers: {'User-Agent': AppConstants.userAgent}),
     ),
     networkUsageReporter: meter.record,
-    savePlayback: ref.watch(savePlaybackNowProvider),
+    beforeExit: ref.watch(beforeExitProvider),
   );
 });
 

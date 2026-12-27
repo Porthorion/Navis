@@ -350,6 +350,11 @@ class DesktopWindowController extends ChangeNotifier
   /// `savePlaybackNowProvider`.
   Future<void> Function()? savePlayback;
 
+  /// What a close that quits the app waits for (`beforeExitProvider`): the
+  /// playback save, then the end of a cast session. A close that only hides
+  /// uses [savePlayback] and keeps casting.
+  Future<void> Function()? beforeExit;
+
   bool get desktopRuntime => _desktopRuntime;
 
   /// Whether closing the window hides it and keeps the app (and playback)
@@ -705,7 +710,7 @@ class DesktopWindowController extends ChangeNotifier
   Future<void> _persistThenClose() async {
     final adapter = _adapter;
     if (adapter == null) return;
-    await savePlayback?.call();
+    await beforeExit?.call();
     await _persistCurrentState(reason: 'close');
     await adapter.setPreventClose(false);
     await adapter.close();
