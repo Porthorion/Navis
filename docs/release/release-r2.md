@@ -337,14 +337,14 @@ protects that tag from dev cleanup.
 
 `dev_release.sh` writes them from commit subjects only, from the `commit` of the
 live dev manifest to `HEAD`: `feat`, `perf` and `fix` titles under New, Faster
-and Fixed (bold lines), newest first, each once, at most 15, then "And N more." Scopes `ci`,
-`tool`, `test`, `docs`, `build`, `release` and `deps` are left out, trailing
-`(#123)` or `(1.5.6)` is removed, and a title that could become a link (a bare
-domain such as `name.com` included), a mention or markup (or is longer than 140
-characters) is dropped. A `Revert "<subject>"` removes that subject from the
-notes. Title work that users cannot see `refactor:` to keep it out. Without a live `commit` that is an
-ancestor of `HEAD`, for a commit that is not on `github/dev`, or without such a
-title, the notes read "Small fixes and
+and Fixed (bold lines), newest first, each once, at most 15, then "And N more."
+Scopes `ci`, `tool`, `test`, `docs`, `build`, `release` and `deps` are left out,
+trailing `(#123)` or `(1.5.6)` is removed, and a title that could become a link
+(a bare domain such as `name.com` included), a mention or markup (or is longer
+than 140 characters) is dropped. A `Revert "<subject>"` removes that subject
+from the notes. Work that users cannot see is titled `refactor:`, which keeps it
+out. Without a live `commit` that is an ancestor of `HEAD`, for a commit that is
+not on `github/dev`, or without such a title, the notes read "Small fixes and
 internal work."
 
 ### Pruning
