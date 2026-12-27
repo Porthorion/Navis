@@ -4832,7 +4832,9 @@ In-app download notices come from `DownloadService.downloadNotices`
 default) is emitted once per drained batch: when the last worker finishes, no
 item is still queued and at least one download finished since the last event.
 A final background failure (retries exhausted) emits a `downloadFailed` notice
-with the plain-language reason and a View action to the Downloads page; folder
+with the plain-language reason and a View action to the Downloads page. That
+notice closes when the queue (`downloadQueueProvider`) goes from some failed
+rows to none, by retry or removal; other notices are left alone. Folder
 holds keep their own uncategorised folder notice. Android system notifications
 are unchanged and ignore the mute switches.
 
@@ -6615,7 +6617,9 @@ In-app download notices come from `DownloadService.downloadNotices`
 default) is emitted once per drained batch: when the last worker finishes, no
 item is still queued and at least one download finished since the last event.
 A final background failure (retries exhausted) emits a `downloadFailed` notice
-with the plain-language reason and a View action to the Downloads page; folder
+with the plain-language reason and a View action to the Downloads page. That
+notice closes when the queue (`downloadQueueProvider`) goes from some failed
+rows to none, by retry or removal; other notices are left alone. Folder
 holds keep their own uncategorised folder notice. Android system notifications
 are unchanged and ignore the mute switches.
 
