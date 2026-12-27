@@ -8,9 +8,16 @@
 #   ./tool/r2_publish.sh publish --tag=<vX.Y.Z> --channel=<stable|dev|staging> [--notes-file=<md>] FILE...
 #   ./tool/r2_publish.sh verify  --channel=<stable|dev|staging>
 #   ./tool/r2_publish.sh check   --tag=<vX.Y.Z> --channel=<stable|dev|staging>
+#   ./tool/r2_publish.sh point   --tag=<vX.Y.Z-dev.N> --channel=dev [--back] [--dry-run]
 # publish/check also accept --build=<int>; dev/staging tags can be
 # vX.Y.Z-<channel>.<build>. publish accepts --dry-run and --prune-previous
 # (unique dev tags only). Dry-run signs locally and prints remote operations.
+# On dev it also takes --commit=<full sha> (added to the signed manifest) and
+# --unlisted (upload and store the manifest, never write the channel or prune).
+#
+# point makes an already uploaded dev build the current one by copying its stored
+# manifest (releases/<tag>/manifest.dev.json) to the channel. It needs a higher
+# build than the live one, or a lower one with --back.
 #
 # publish uploads each FILE to navis/releases/<tag>/ (never overwriting a different
 # file), rewrites SHA256SUMS, then signs and uploads the channel manifest last, and
@@ -33,12 +40,12 @@ PUBLIC_BASE="https://downloads.porthorion.com"
 source "${SCRIPT_DIR}/lib/r2_tags.sh"
 
 usage() {
-  sed -n '7,10p' "${BASH_SOURCE[0]}" | sed 's/^# //'
+  sed -n '7,11p' "${BASH_SOURCE[0]}" | sed 's/^# //'
   exit 1
 }
 
 MODE="${1:-}"
-[[ "${MODE}" =~ ^(publish|verify|check)$ ]] || usage
+[[ "${MODE}" =~ ^(publish|verify|check|point)$ ]] || usage
 shift
 
 TAG=""
@@ -50,6 +57,9 @@ PRUNE_PREVIOUS=false
 PUBLISH_GITHUB=false
 MANIFEST_OUT=""
 CHECKSUMS_OUT=""
+COMMIT=""
+UNLISTED=false
+BACK=false
 FILES=()
 for arg in "$@"; do
   case "${arg}" in
@@ -61,6 +71,9 @@ for arg in "$@"; do
     --manifest-out=*) MANIFEST_OUT="${arg#--manifest-out=}" ;;
     --checksums-out=*) CHECKSUMS_OUT="${arg#--checksums-out=}" ;;
     --prune-previous) PRUNE_PREVIOUS=true ;;
+    --commit=*) COMMIT="${arg#--commit=}" ;;
+    --unlisted) UNLISTED=true ;;
+    --back) BACK=true ;;
     --notes-file=*) NOTES_FILE="${arg#--notes-file=}" ;;
     --*) echo "Unknown option: ${arg}" >&2; usage ;;
     *) FILES+=("${arg}") ;;
@@ -86,6 +99,18 @@ fi
 }
 [[ "${PRUNE_PREVIOUS}" == false || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${TAG}" == *-dev.* ) ]] || {
   echo "Error: --prune-previous requires publish on a unique dev build tag." >&2; exit 1;
+}
+
+[[ -z "${COMMIT}" || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${COMMIT}" =~ ^[0-9a-f]{40}$ ) ]] || {
+  echo "Error: --commit takes a full commit sha on a dev publish." >&2; exit 1;
+}
+[[ "${UNLISTED}" == false || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${TAG}" == *-dev.* \
+  && "${PRUNE_PREVIOUS}" == false ) ]] || {
+  echo "Error: --unlisted requires publish on a unique dev build tag, without --prune-previous." >&2; exit 1;
+}
+[[ "${BACK}" == false || "${MODE}" == point ]] || { echo "Error: --back belongs to point." >&2; exit 1; }
+[[ "${MODE}" != point || ( "${CHANNEL}" == dev && "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*$ ) ]] || {
+  echo "Error: point requires --channel=dev and a unique dev build tag." >&2; exit 1;
 }
 
 if [[ -f "${SCRIPT_DIR}/release.env" ]]; then
@@ -201,6 +226,31 @@ semver_gt() {
   [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
 }
 
+# Every asset of a manifest payload answers with its signed size and SHA-256.
+check_assets() {
+  jq -e '.assets | length > 0' "$1" >/dev/null || { echo "Error: manifest lists no assets." >&2; return 1; }
+  local failed=0 key url sha size
+  while IFS=$'\t' read -r key url sha size; do
+    if [[ "${url}" != "${PUBLIC_ROOT}/"* ]]; then
+      echo "    ${key}: FAIL url is not under ${PUBLIC_ROOT}/"; failed=1; continue
+    fi
+    # The query string bypasses the edge cache so the origin object is checked.
+    if ! curl -sSf "${url}?verify=$(date +%s)" -o "${WORK_DIR}/asset"; then
+      echo "    ${key}: FAIL not downloadable"; failed=1; continue
+    fi
+    local got_sha got_size
+    got_sha="$(sha256sum "${WORK_DIR}/asset" | awk '{print $1}')"
+    got_size="$(stat -c %s "${WORK_DIR}/asset")"
+    if [[ "${got_sha}" == "${sha}" && "${got_size}" == "${size}" ]]; then
+      echo "    ${key}: OK (${size} bytes)"
+    else
+      echo "    ${key}: FAIL sha/size mismatch"; failed=1
+    fi
+    rm -f "${WORK_DIR}/asset"
+  done < <(jq -r '.assets | to_entries[] | [.key, .value.url, .value.sha256, (.value.size|tostring)] | @tsv' "$1")
+  [[ "${failed}" == "0" ]] || { echo "Error: verification failed." >&2; return 1; }
+}
+
 verify() {
   local pinned
   pinned="$(pinned_public_key)"
@@ -221,24 +271,7 @@ verify() {
   [[ "${payload_channel}" == "${CHANNEL}" ]] || { echo "Error: manifest channel is ${payload_channel}" >&2; return 1; }
   echo "    version $(jq -r '.version' "${WORK_DIR}/verify-payload.json"), channel ${payload_channel}"
 
-  local failed=0 key url sha size
-  while IFS=$'\t' read -r key url sha size; do
-    if [[ "${url}" != "${PUBLIC_ROOT}/"* ]]; then
-      echo "    ${key}: FAIL url is not under ${PUBLIC_ROOT}/"; failed=1; continue
-    fi
-    # The query string bypasses the edge cache so the origin object is checked.
-    curl -sSf "${url}?verify=$(date +%s)" -o "${WORK_DIR}/asset"
-    local got_sha got_size
-    got_sha="$(sha256sum "${WORK_DIR}/asset" | awk '{print $1}')"
-    got_size="$(stat -c %s "${WORK_DIR}/asset")"
-    if [[ "${got_sha}" == "${sha}" && "${got_size}" == "${size}" ]]; then
-      echo "    ${key}: OK (${size} bytes)"
-    else
-      echo "    ${key}: FAIL sha/size mismatch"; failed=1
-    fi
-    rm -f "${WORK_DIR}/asset"
-  done < <(jq -r '.assets | to_entries[] | [.key, .value.url, .value.sha256, (.value.size|tostring)] | @tsv' "${WORK_DIR}/verify-payload.json")
-  [[ "${failed}" == "0" ]] || { echo "Error: verification failed." >&2; return 1; }
+  check_assets "${WORK_DIR}/verify-payload.json"
   echo "==> Verified."
 }
 
@@ -271,11 +304,12 @@ if [[ "${PUBLISH_GITHUB}" == true ]]; then
 fi
 
 # ─── Publish ────────────────────────────────────────────────────────────────
-[[ "${MODE}" == "check" ]] || (( ${#FILES[@]} > 0 )) || { echo "Error: no files given." >&2; exit 1; }
+[[ "${MODE}" == check || "${MODE}" == point ]] || (( ${#FILES[@]} > 0 )) || { echo "Error: no files given." >&2; exit 1; }
 : "${R2_ACCOUNT_ID:?Set R2_ACCOUNT_ID in tool/release.env}"
 : "${R2_BUCKET:?Set R2_BUCKET in tool/release.env}"
 : "${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID in tool/release.env}"
 : "${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY in tool/release.env}"
+if [[ "${MODE}" != point ]]; then
 : "${NAVIS_UPDATE_SIGNING_KEY:?Set NAVIS_UPDATE_SIGNING_KEY in tool/release.env}"
 [[ -r "${NAVIS_UPDATE_SIGNING_KEY}" ]] || { echo "Error: cannot read ${NAVIS_UPDATE_SIGNING_KEY}" >&2; exit 1; }
 
@@ -285,34 +319,75 @@ if [[ "${SIGNING_PUB}" != "$(pinned_public_key)" ]]; then
   echo "Error: NAVIS_UPDATE_SIGNING_KEY does not match updateSigningPublicKey in constants.dart." >&2
   exit 1
 fi
+fi
 
 VERSION="$(semver_core "${TAG}")"
 
 # Read origin and authenticate the current manifest before using its build,
 # tag or assets for ordering, merging or cleanup. Only 404 means absent.
-read_channel_manifest() {
-  local channel="$1" out="$2" status
-  status="$(s3_curl -o "${WORK_DIR}/read-envelope.json" -w '%{http_code}' \
-    "$(s3_url "channels/${channel}/manifest.json")")"
+read_manifest() {
+  local object="$1" channel="$2" out="$3" status
+  status="$(s3_curl -o "${WORK_DIR}/read-envelope.json" -w '%{http_code}' "$(s3_url "${object}")")"
   if [[ "${status}" == 404 ]]; then
     printf '{}\n' > "${out}"
     return
   fi
-  [[ "${status}" == 200 ]] || { echo "Error: reading ${channel} manifest returned ${status}." >&2; return 1; }
+  [[ "${status}" == 200 ]] || { echo "Error: reading ${object} returned ${status}." >&2; return 1; }
   jq -er '.payload' "${WORK_DIR}/read-envelope.json" | base64 -d > "${out}"
   jq -er '.signature' "${WORK_DIR}/read-envelope.json" | base64 -d > "${WORK_DIR}/read-sig.bin"
   write_public_pem "$(pinned_public_key)" "${WORK_DIR}/pinned.pem"
   openssl pkeyutl -verify -pubin -inkey "${WORK_DIR}/pinned.pem" -rawin \
     -in "${out}" -sigfile "${WORK_DIR}/read-sig.bin" >/dev/null || {
-      echo "Error: the current ${channel} manifest is not signed by the pinned key." >&2; return 1;
+      echo "Error: ${object} is not signed by the pinned key." >&2; return 1;
     }
   jq -e --arg channel "${channel}" \
     '.schema == 1 and .channel == $channel and (.version | type == "string")
      and (.tag | type == "string") and (.assets | type == "object")
      and all(.assets[]; type == "object" and (.url | type == "string"))
      and (.build == null or (.build | type == "number" and . >= 0 and . == floor))' \
-    "${out}" >/dev/null || { echo "Error: malformed ${channel} manifest." >&2; return 1; }
+    "${out}" >/dev/null || { echo "Error: ${object} is malformed or not for the ${channel} channel." >&2; return 1; }
 }
+read_channel_manifest() { read_manifest "channels/$1/manifest.json" "$1" "$2"; }
+
+# Copies the stored, already signed manifest of an uploaded build to the channel.
+point() {
+  local stored="releases/${TAG}/manifest.dev.json" live_build live_version
+  # A dev release in flight would otherwise overwrite this a moment later.
+  mkdir -p "${HOME}/.cache/navis/dev-releases"
+  exec 9>"${HOME}/.cache/navis/dev-releases/release.lock"
+  flock 9
+  read_manifest "${stored}" dev "${WORK_DIR}/target.json"
+  [[ "$(cat "${WORK_DIR}/target.json")" != '{}' ]] || { echo "Error: ${TAG} has no stored manifest." >&2; return 1; }
+  cp "${WORK_DIR}/read-envelope.json" "${WORK_DIR}/stored-envelope.json"
+  jq -e --arg tag "${TAG}" --argjson build "${BUILD}" '.tag == $tag and .build == $build' \
+    "${WORK_DIR}/target.json" >/dev/null || { echo "Error: ${stored} is not the manifest of ${TAG}." >&2; return 1; }
+  read_channel_manifest dev "${WORK_DIR}/current-payload.json"
+  live_build="$(jq -r '.build // 0' "${WORK_DIR}/current-payload.json")"
+  live_version="$(jq -r '.version // empty' "${WORK_DIR}/current-payload.json")"
+  if [[ "${BACK}" == true ]]; then
+    (( BUILD < live_build )) || { echo "Error: --back needs a build lower than the live ${live_build}." >&2; return 1; }
+  else
+    (( BUILD > live_build )) || { echo "Error: build is not higher than the live ${live_build}; use --back to go back." >&2; return 1; }
+    ! semver_gt "${live_version}" "$(semver_core "${TAG}")" || {
+      echo "Error: dev is at ${live_version}; installed apps would not take ${TAG}." >&2; return 1;
+    }
+  fi
+  check_assets "${WORK_DIR}/target.json"
+  upload "${WORK_DIR}/stored-envelope.json" "${MANIFEST_KEY}" "application/json" "no-cache" \
+    "$(sha256sum "${WORK_DIR}/stored-envelope.json" | awk '{print $1}')"
+  if [[ "${DRY_RUN}" == true ]]; then
+    echo "DRY-RUN VERIFY ${PUBLIC_ROOT}/${MANIFEST_KEY} -> ${TAG} (after PUT)"
+    return
+  fi
+  verify
+  cmp -s "${WORK_DIR}/envelope.json" "${WORK_DIR}/stored-envelope.json" || {
+    echo "Error: the live manifest differs from the stored one of ${TAG}." >&2; return 1;
+  }
+}
+if [[ "${MODE}" == point ]]; then
+  point
+  exit 0
+fi
 
 read_channel_manifest "${CHANNEL}" "${WORK_DIR}/current-payload.json"
 current_version="$(jq -r '.version // empty' "${WORK_DIR}/current-payload.json")"
@@ -388,16 +463,32 @@ jq -cn \
   --arg channel "${CHANNEL}" --arg version "${VERSION}" --arg tag "${TAG}" \
   --arg published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg notes "${NOTES}" \
   --arg notes_url "${NAVIS_RELEASE_NOTES_URL:-}" --argjson assets "${ASSETS_JSON}" \
-  --argjson build "${BUILD:-null}" \
+  --argjson build "${BUILD:-null}" --arg commit "${COMMIT}" \
   '{schema: 1, channel: $channel, version: $version, tag: $tag, published_at: $published, assets: $assets}
    + (if $build == null then {} else {build: $build} end)
    + (if $notes == "" then {} else {notes: $notes} end)
-   + (if $notes_url == "" then {} else {notes_url: $notes_url} end)' \
+   + (if $notes_url == "" then {} else {notes_url: $notes_url} end)
+   + (if $commit == "" then {} else {commit: $commit} end)' \
   > "${WORK_DIR}/payload.json"
 openssl pkeyutl -sign -inkey "${NAVIS_UPDATE_SIGNING_KEY}" -rawin \
   -in "${WORK_DIR}/payload.json" -out "${WORK_DIR}/payload.sig"
 jq -cn --arg payload "$(base64 -w0 "${WORK_DIR}/payload.json")" --arg signature "$(base64 -w0 "${WORK_DIR}/payload.sig")" \
   '{payload: $payload, signature: $signature}' > "${WORK_DIR}/manifest.json"
+
+# Stored beside the files (and before the channel moves) for `point`.
+if [[ "${CHANNEL}" == dev ]]; then
+  upload "${WORK_DIR}/manifest.json" "releases/${TAG}/manifest.dev.json" "application/json" "no-cache" \
+    "$(sha256sum "${WORK_DIR}/manifest.json" | awk '{print $1}')"
+fi
+if [[ "${UNLISTED}" == true ]]; then
+  if [[ "${DRY_RUN}" == true ]]; then
+    echo "==> Unlisted dry run: nothing uploaded; ${MANIFEST_KEY} would stay unchanged."
+  else
+    check_assets "${WORK_DIR}/payload.json"
+    echo "==> Unlisted: ${TAG} is uploaded; ${MANIFEST_KEY} is unchanged."
+  fi
+  exit 0
+fi
 
 echo "==> Publishing ${MANIFEST_KEY} -> ${TAG}"
 upload "${WORK_DIR}/manifest.json" "${MANIFEST_KEY}" "application/json" "no-cache" \

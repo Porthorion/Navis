@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
-# Build, publish and retain only the current Navis Dev arm64 APK and Linux x64
+# Build, publish and retain only the current Navis Dev APKs (one per ABI) and Linux x64
 # portable bundle on R2 (one release, one manifest, same build number).
-# Usage: ./tool/dev_release.sh [--dry-run]
+# Usage: ./tool/dev_release.sh [--dry-run] [--unlisted [--own-risk]]
 # Dry-run builds/signs locally and prints the remote PUT/VERIFY/DELETE plan.
+# Needs a clean tree and a commit that is on github/dev. --unlisted uploads the
+# build without touching the dev channel and may come from a branch.
+# --own-risk lets --unlisted carry a newer database schema than github/dev. It is
+# for a person at the keyboard, never for a timer.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}/.."
 PUBLISH_ARGS=()
+UNLISTED=false
+OWN_RISK=false
 for arg in "$@"; do
   case "${arg}" in
     --dry-run) PUBLISH_ARGS+=(--dry-run) ;;
-    *) echo "Usage: ./tool/dev_release.sh [--dry-run]" >&2; exit 1 ;;
+    --unlisted) UNLISTED=true ;;
+    --own-risk) OWN_RISK=true ;;
+    *) echo "Usage: ./tool/dev_release.sh [--dry-run] [--unlisted [--own-risk]]" >&2; exit 1 ;;
   esac
 done
+[[ "${OWN_RISK}" == false || "${UNLISTED}" == true ]] || { echo "Error: --own-risk only goes with --unlisted." >&2; exit 1; }
+if [[ "${UNLISTED}" == true ]]; then PUBLISH_ARGS+=(--unlisted); else PUBLISH_ARGS+=(--prune-previous); fi
 # Like release.sh, refuse debug signing before loading any secrets or building.
 [[ -f android/key.properties ]] || {
   echo "Error: android/key.properties is required for Android releases." >&2; exit 1;
@@ -27,6 +37,31 @@ fi
 mkdir -p "${HOME}/.cache/navis/dev-releases"
 exec 9>"${HOME}/.cache/navis/dev-releases/release.lock"
 flock 9
+# What is built must be a commit: the manifest names it.
+DIRTY="$(git status --porcelain)"
+[[ -z "${DIRTY}" ]] || { echo "Error: the working tree is not clean." >&2; exit 1; }
+COMMIT="$(git rev-parse HEAD)"
+git rev-parse --verify -q refs/remotes/github/dev >/dev/null || {
+  echo "Error: github/dev is unknown; run 'git fetch github dev'." >&2; exit 1;
+}
+if [[ "${UNLISTED}" == false ]]; then
+  git merge-base --is-ancestor "${COMMIT}" refs/remotes/github/dev || {
+    echo "Error: ${COMMIT} is not on github/dev; use --unlisted for a branch build." >&2; exit 1;
+  }
+elif [[ "${OWN_RISK}" == false ]]; then
+  schema_of() { sed -nE 's/^ *static const currentSchemaVersion = ([0-9]+);.*/\1/p'; }
+  DATABASE=lib/src/database/navis_database.dart
+  SCHEMA="$(schema_of < "${DATABASE}")"
+  DEV_SCHEMA="$(git show "refs/remotes/github/dev:${DATABASE}" | schema_of)"
+  [[ "${SCHEMA}" =~ ^[0-9]+$ && "${DEV_SCHEMA}" =~ ^[0-9]+$ ]] || {
+    echo "Error: cannot read currentSchemaVersion here and on github/dev." >&2; exit 1;
+  }
+  (( SCHEMA <= DEV_SCHEMA )) || {
+    echo "Error: database schema ${SCHEMA} is newer than ${DEV_SCHEMA} on github/dev. Whoever installs it cannot go back; --own-risk overrides." >&2
+    exit 1
+  }
+fi
+
 VERSION="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+.*/\1/p' pubspec.yaml)"
 [[ -n "${VERSION}" ]] || { echo "Error: cannot read pubspec version." >&2; exit 1; }
 BUILD="$(python3 "${SCRIPT_DIR}/dev_build_number.py")"
@@ -34,12 +69,16 @@ TAG="v${VERSION}-dev.${BUILD}"
 "${SCRIPT_DIR}/r2_publish.sh" check --tag="${TAG}" --channel=dev --build="${BUILD}"
 SYMBOLS_DIR="${HOME}/.cache/navis/dev-releases/${TAG}/symbols"
 mkdir -p "${SYMBOLS_DIR}" build/dev-releases
-APK="build/dev-releases/Navis-Dev-${VERSION}-${BUILD}-arm64.apk"
 echo "==> Building ${TAG}; symbols: ${SYMBOLS_DIR}"
 NAVIS_APP_ID_SUFFIX=.dev NAVIS_APP_NAME='Navis Dev' NAVIS_ALLOW_DEBUG_SIGNED_RELEASE=0 \
-  "${SCRIPT_DIR}/dev_app.sh" apk --target-platform=android-arm64 \
-  "--split-debug-info=${SYMBOLS_DIR}" "--build-number=${BUILD}" "--build-name=${VERSION}"
-cp build/app/outputs/flutter-apk/app-sideload-release.apk "${APK}"
+  "${SCRIPT_DIR}/dev_app.sh" apk --target-platform=android-arm,android-arm64,android-x64 \
+  --split-per-abi "--split-debug-info=${SYMBOLS_DIR}" "--build-number=${BUILD}" "--build-name=${VERSION}"
+ABIS=(arm64-v8a armeabi-v7a x86_64)
+APKS=()
+for abi in "${ABIS[@]}"; do
+  APKS+=("build/dev-releases/Navis-Dev-${VERSION}-${BUILD}-android-${abi}.apk")
+  cp "build/app/outputs/flutter-apk/app-${abi}-sideload-release.apk" "${APKS[-1]}"
+done
 
 # Apply release.sh's metadata and signer checks before any remote write. Never
 # print key.properties or passwords; keytool gets its password via environment.
@@ -47,16 +86,6 @@ SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-${HOME}/Android/Sdk}}"
 TOOLS_DIR="$(find "${SDK_DIR}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
 [[ -x "${TOOLS_DIR}/aapt" && -x "${TOOLS_DIR}/apksigner" ]] || {
   echo "Error: Android aapt/apksigner build tools are required." >&2; exit 1;
-}
-BADGING="$("${TOOLS_DIR}/aapt" dump badging "${APK}")"
-APK_PACKAGE="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
-APK_CODE="$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
-APK_VERSION="$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
-# Sidecar builds carry Gradle's "-sidecar" versionNameSuffix; the updater
-# ignores that label when comparing versions.
-[[ "${APK_PACKAGE}" == com.navis.app.navis.dev && "${APK_CODE}" == "${BUILD}" \
-  && ( "${APK_VERSION}" == "${VERSION}" || "${APK_VERSION}" == "${VERSION}-sidecar" ) ]] || {
-  echo "Error: dev APK package/version metadata does not match the release plan." >&2; exit 1;
 }
 STORE_FILE="$(sed -n 's/^storeFile=//p' android/key.properties)"
 STORE_PASSWORD="$(sed -n 's/^storePassword=//p' android/key.properties)"
@@ -68,11 +97,23 @@ KEY_ALIAS="$(sed -n 's/^keyAlias=//p' android/key.properties)"
 EXPECTED_CERT="$(STORE_PASSWORD="${STORE_PASSWORD}" keytool -list -v -keystore "${STORE_FILE}" \
   -storepass:env STORE_PASSWORD -alias "${KEY_ALIAS}" 2>/dev/null \
   | awk -F': ' '/SHA256:/{gsub(":", "", $2); print tolower($2); exit}')"
-ACTUAL_CERT="$("${TOOLS_DIR}/apksigner" verify --print-certs "${APK}" \
-  | awk '/SHA-256 digest/{print tolower($NF); exit}')"
-[[ -n "${EXPECTED_CERT}" && "${EXPECTED_CERT}" == "${ACTUAL_CERT}" ]] || {
-  echo "Error: dev APK release signer mismatch." >&2; exit 1;
-}
+for APK in "${APKS[@]}"; do
+  BADGING="$("${TOOLS_DIR}/aapt" dump badging "${APK}")"
+  APK_PACKAGE="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
+  APK_CODE="$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
+  APK_VERSION="$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
+  # Sidecar builds carry Gradle's "-sidecar" versionNameSuffix; the updater
+  # ignores that label when comparing versions.
+  [[ "${APK_PACKAGE}" == com.navis.app.navis.dev && "${APK_CODE}" == "${BUILD}" \
+    && ( "${APK_VERSION}" == "${VERSION}" || "${APK_VERSION}" == "${VERSION}-sidecar" ) ]] || {
+    echo "Error: ${APK##*/} package/version metadata does not match the release plan." >&2; exit 1;
+  }
+  ACTUAL_CERT="$("${TOOLS_DIR}/apksigner" verify --print-certs "${APK}" \
+    | awk '/SHA-256 digest/{print tolower($NF); exit}')"
+  [[ -n "${EXPECTED_CERT}" && "${EXPECTED_CERT}" == "${ACTUAL_CERT}" ]] || {
+    echo "Error: ${APK##*/} release signer mismatch." >&2; exit 1;
+  }
+done
 
 # Linux x64 Navis Dev bundle, built in the Ubuntu container into its own bundle
 # dir (never build/linux/x64/release/bundle, which the stable launcher runs).
@@ -101,6 +142,8 @@ tar -xzf "${LINUX_TAR}" -C "${LINUX_CHECK}" "./navis" "./data/${LINUX_ID}.deskto
   echo "Error: Linux bundle identity/version does not match the dev release plan (${LINUX_ID}, ${VERSION}+${BUILD})." >&2; exit 1;
 }
 "${SCRIPT_DIR}/r2_publish.sh" publish --tag="${TAG}" --channel=dev --build="${BUILD}" \
-  --prune-previous "${PUBLISH_ARGS[@]}" "${APK}" "${LINUX_TAR}"
-echo "APK download URL: https://downloads.porthorion.com/${R2_PREFIX:-navis}/releases/${TAG}/$(basename "${APK}")"
+  "--commit=${COMMIT}" "${PUBLISH_ARGS[@]}" "${APKS[@]}" "${LINUX_TAR}"
+for APK in "${APKS[@]}"; do
+  echo "APK download URL: https://downloads.porthorion.com/${R2_PREFIX:-navis}/releases/${TAG}/$(basename "${APK}")"
+done
 echo "Linux download URL: https://downloads.porthorion.com/${R2_PREFIX:-navis}/releases/${TAG}/$(basename "${LINUX_TAR}")"

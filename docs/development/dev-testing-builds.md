@@ -46,7 +46,8 @@ Result:
 ### Linux Navis Dev install and self-update
 
 `./tool/dev_release.sh` also publishes the Linux bundle (see
-[../release/release-r2.md](../release/release-r2.md)). Install it next to the
+[../release/release-r2.md](../release/release-r2.md), which also covers the three
+Android APKs, `--unlisted` and `r2_publish.sh point`). Install it next to the
 stable Navis with:
 
 ```bash
@@ -180,7 +181,8 @@ Stable release tags stay plain `vX.Y.Z`; dev/staging additionally accept
 `vX.Y.Z-<channel>.<build>`. Equal-version dev/staging offers compare the signed
 manifest build with the installed build number. See [release-r2.md](../release/release-r2.md)
 for `./tool/dev_release.sh`, the monotonic dev APK counter, dry-run and cleanup.
-A channel never moves to an older version/build.
+A channel never moves to an older version/build, except through
+`r2_publish.sh point --back` on dev.
 Settings -> About shows the dev build as `X.Y.Z-dev.<build>` (tap copies it); stable shows `X.Y.Z`.
 
 Dev-channel builds also record the playback transport trace and offer Settings ->

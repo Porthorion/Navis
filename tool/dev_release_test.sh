@@ -2,7 +2,7 @@
 # Hermetic release tests: fake Flutter/Android tools and a local fake S3 store.
 # No application, credentials, R2 requests or network publication are used.
 set -euo pipefail
-unset NAVIS_RELEASE_NOTES_URL
+unset NAVIS_RELEASE_NOTES_URL GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/r2_tags.sh"
 fail() { echo "dev_release_test: $*" >&2; exit 1; }
@@ -106,6 +106,8 @@ if prefix:
     ET.SubElement(root, 'IsTruncated').text = str(more).lower()
     if more: ET.SubElement(root, 'NextContinuationToken').text = 'next'
     body = ET.tostring(root)
+elif method == 'PUT' and os.getenv('FAKE_FAIL_PUT') and key.endswith(os.environ['FAKE_FAIL_PUT']):
+    status = 500
 elif method == 'PUT':
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(upload, path)
@@ -267,6 +269,104 @@ jq -cn --arg payload "$(base64 -w0 "${tmp}/legacy-payload")" --arg signature "$(
   '{payload:$payload,signature:$signature}' > "${FAKE_STORE}/navis/channels/dev/manifest.json"
 "${r2}" check --channel=dev --tag=v1.5.0-dev.10502 >/dev/null
 
+# Signed commit, stored manifest, --unlisted and point, on real publishes.
+channel="${FAKE_STORE}/navis/channels/dev/manifest.json"
+releases="${FAKE_STORE}/navis/releases"
+payload_of() { jq -r .payload "$1" | base64 -d; }
+no_writes() { if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail "wrote to S3: $1"; fi; }
+# refused_with <message> <command...>: refused for that reason, nothing written.
+refused_with() {
+  local message="$1"
+  shift
+  : > "${FAKE_LOG}"
+  refused "$@"
+  rg -Fq -- "${message}" "${tmp}/refused.log" || fail "expected '${message}' from $*: $(cat "${tmp}/refused.log")"
+  no_writes "$*"
+}
+a=Navis-Dev-1.5.0-10502-android-arm64-v8a.apk
+b=Navis-Dev-1.5.0-10502-android-armeabi-v7a.apk
+printf 'arm64 bytes' > "${a}"
+printf 'arm32 bytes' > "${b}"
+seed
+cp "${channel}" "${tmp}/before"
+FAKE_FAIL_PUT="${b}" refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}"
+[[ ! -e "${releases}/v1.5.0-dev.10502/manifest.dev.json" ]] || fail 'manifest stored before every file was uploaded'
+cmp "${tmp}/before" "${channel}" || fail 'interrupted unlisted publish moved the channel'
+"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}" > "${tmp}/unlisted"
+cmp "${tmp}/before" "${channel}" || fail 'unlisted publish moved the channel'
+if rg -q '^DELETE |^PUT navis/channels/' "${FAKE_LOG}"; then fail 'unlisted publish pruned or wrote a channel'; fi
+payload_of "${releases}/v1.5.0-dev.10502/manifest.dev.json" \
+  | jq -e '.tag == "v1.5.0-dev.10502" and (.assets | keys == ["androidApk-arm64-v8a","androidApk-armeabi-v7a"])' >/dev/null || fail 'stored manifest wrong'
+FAKE_FAIL_VERIFY=1 refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}"
+rg -Fq 'sha/size mismatch' "${tmp}/refused.log" || fail 'unlisted publish did not check the uploaded files'
+: > "${FAKE_LOG}"
+"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted --dry-run "${a}" "${b}" > "${tmp}/unlisted-plan"
+rg -Fq 'Unlisted dry run' "${tmp}/unlisted-plan" || fail 'unlisted dry-run claims an upload'
+no_writes 'unlisted --dry-run'
+refused_with '--unlisted requires' "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted --prune-previous "${a}"
+refused_with '--unlisted requires' "${r2}" publish --channel=stable --tag=v1.5.0 --unlisted "${a}"
+refused_with '--commit takes' "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --commit=abc "${a}"
+
+# 10502 is uploaded, 10503 is published: go back, then forward again.
+"${r2}" publish --channel=dev --tag=v1.5.0-dev.10503 "--commit=$(printf 'a%.0s' {1..40})" "${a}" > /dev/null
+payload_of "${channel}" | jq -e '.commit == ("a" * 40)' >/dev/null || fail 'commit missing from the signed payload'
+cmp "${channel}" "${releases}/v1.5.0-dev.10503/manifest.dev.json" || fail 'stored manifest differs from the channel'
+stored_line="$(rg -n -m1 '^PUT .*10503/manifest.dev.json' "${FAKE_LOG}" | cut -d: -f1)"
+channel_line="$(rg -n '^PUT navis/channels/dev/' "${FAKE_LOG}" | tail -1 | cut -d: -f1)"
+[[ -n "${stored_line}" && "${stored_line}" -lt "${channel_line}" ]] || fail 'stored manifest not written before the channel'
+point() { "${r2}" point --channel=dev "--tag=v1.5.0-dev.$1" "${@:2}"; }
+refused_with 'not higher than the live' point 10503
+refused_with 'not higher than the live' point 10502
+refused_with 'lower than the live' point 10503 --back
+: > "${FAKE_LOG}"
+point 10502 --back --dry-run > "${tmp}/point-plan"
+rg -Fq 'DRY-RUN PUT navis/channels/dev/manifest.json' "${tmp}/point-plan" || fail 'point dry-run has no plan'
+no_writes 'point --dry-run'
+point 10502 --back > "${tmp}/point"
+cmp "${channel}" "${releases}/v1.5.0-dev.10502/manifest.dev.json" || fail 'point --back did not copy the stored bytes'
+rg -Fq '==> Verified.' "${tmp}/point" || fail 'point did not verify'
+refused_with 'lower than the live' point 10503 --back
+point 10503 > /dev/null
+cmp "${channel}" "${releases}/v1.5.0-dev.10503/manifest.dev.json" || fail 'point forward did not copy the stored bytes'
+for tag in v1.5.0 v1.5.0-staging.10502; do
+  refused_with 'unique dev build tag' "${r2}" point --channel=dev --tag="${tag}"
+done
+refused_with 'unique dev build tag' "${r2}" point --channel=staging --tag=v1.5.0-dev.10502
+refused_with '--back belongs' "${r2}" check --channel=dev --tag=v1.5.0-dev.10504 --back
+refused_with 'no stored manifest' point 10599 --back
+mkdir -p "${releases}/v1.5.0-dev.10500"
+cp "${releases}/v1.5.0-dev.10502/manifest.dev.json" "${releases}/v1.5.0-dev.10500/manifest.dev.json"
+refused_with 'is not the manifest of' point 10500 --back
+stored="${releases}/v1.5.0-dev.10502/manifest.dev.json"
+cp "${stored}" "${tmp}/stored"
+# resign <jq filter>: a stored manifest that differs but carries a valid signature.
+resign() {
+  payload_of "${tmp}/stored" | jq -c "$1" > "${tmp}/payload"
+  openssl pkeyutl -sign -inkey "${tmp}/test.pem" -rawin -in "${tmp}/payload" -out "${tmp}/signature"
+  jq -cn --arg payload "$(base64 -w0 "${tmp}/payload")" --arg signature "$(base64 -w0 "${tmp}/signature")" \
+    '{payload:$payload,signature:$signature}' > "${stored}"
+}
+jq --arg p "$(payload_of "${tmp}/stored" | jq -c '.notes = "x"' | base64 -w0)" '.payload = $p' "${tmp}/stored" > "${stored}"
+refused_with 'not signed by the pinned key' point 10502 --back
+resign '.channel = "staging"'
+refused_with 'not for the dev channel' point 10502 --back
+resign '.assets = {}'
+refused_with 'lists no assets' point 10502 --back
+resign '.version = "1.4.0" | .build = 10503'
+refused_with 'is not the manifest of' point 10502
+cp "${tmp}/stored" "${stored}"
+# An older version with a higher build would never be offered to anyone.
+mkdir -p "${releases}/v1.4.0-dev.10600"
+payload_of "${tmp}/stored" | jq -c '.version = "1.4.0" | .tag = "v1.4.0-dev.10600" | .build = 10600' > "${tmp}/payload"
+openssl pkeyutl -sign -inkey "${tmp}/test.pem" -rawin -in "${tmp}/payload" -out "${tmp}/signature"
+jq -cn --arg payload "$(base64 -w0 "${tmp}/payload")" --arg signature "$(base64 -w0 "${tmp}/signature")" \
+  '{payload:$payload,signature:$signature}' > "${releases}/v1.4.0-dev.10600/manifest.dev.json"
+refused_with 'would not take' "${r2}" point --channel=dev --tag=v1.4.0-dev.10600
+printf 'arm32 bytez' > "${releases}/v1.5.0-dev.10502/${b}"
+refused_with 'sha/size mismatch' point 10502 --back
+rm "${releases}/v1.5.0-dev.10502/${b}"
+refused_with 'not downloadable' point 10502 --back
+
 # The one-command flow, using the actual dev_app script but fake build tools.
 seed
 refused ./tool/dev_release.sh --dry-run
@@ -278,12 +378,20 @@ cat > "${tmp}/bin/flutter" <<'SHFLUTTER'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "${NAVIS_ALLOW_DEBUG_SIGNED_RELEASE}" == 0 && "${NAVIS_APP_ID_SUFFIX}" == .dev && "${NAVIS_APP_NAME}" == 'Navis Dev' ]]
-[[ "$*" != *--obfuscate* && "$*" == *--split-debug-info=* && "$*" == *--target-platform=android-arm64* && "$*" == *--dart-define=NAVIS_UPDATE_CHANNEL=dev* ]]
+[[ "$*" != *--obfuscate* && "$*" == *--split-debug-info=* && "$*" == *--target-platform=android-arm* && "$*" == *--dart-define=NAVIS_UPDATE_CHANNEL=dev* ]]
+echo "$*" >> "${FAKE_FLUTTER_LOG}"
 for arg in "$@"; do
   case "${arg}" in --build-number=*) echo "${arg#--build-number=}" > "${FAKE_BUILD}" ;; esac
 done
 mkdir -p build/app/outputs/flutter-apk
-printf 'fake apk' > build/app/outputs/flutter-apk/app-sideload-release.apk
+if [[ "$*" == *--split-per-abi* ]]; then
+  [[ "$*" == *--target-platform=android-arm,android-arm64,android-x64* ]]
+  for abi in arm64-v8a armeabi-v7a x86_64; do
+    printf 'fake apk %s' "${abi}" > "build/app/outputs/flutter-apk/app-${abi}-sideload-release.apk"
+  done
+else
+  printf 'fake apk' > build/app/outputs/flutter-apk/app-sideload-release.apk
+fi
 SHFLUTTER
 cat > "${tmp}/bin/keytool" <<'SHKEY'
 #!/usr/bin/env bash
@@ -291,11 +399,15 @@ printf 'SHA256: aa:bb\n'
 SHKEY
 cat > "${tmp}/sdk/build-tools/1/apksigner" <<'SHSIGN'
 #!/usr/bin/env bash
-printf 'Signer #1 certificate SHA-256 digest: aabb\n'
+digest=aabb
+[[ -z "${FAKE_BAD_SIGNER:-}" || "${!#}" != *-"${FAKE_BAD_SIGNER}".apk ]] || digest=ccdd
+printf 'Signer #1 certificate SHA-256 digest: %s\n' "${digest}"
 SHSIGN
 cat > "${tmp}/sdk/build-tools/1/aapt" <<'SHAAPT'
 #!/usr/bin/env bash
-printf "package: name='%s' versionCode='%s' versionName='1.5.0'\n" "${FAKE_PACKAGE:-com.navis.app.navis.dev}" "$(cat "${FAKE_BUILD}")"
+code="$(cat "${FAKE_BUILD}")"
+[[ -z "${FAKE_BAD_CODE:-}" || "${!#}" != *-"${FAKE_BAD_CODE}".apk ]] || code=$((code + 2000))
+printf "package: name='%s' versionCode='%s' versionName='1.5.0'\n" "${FAKE_PACKAGE:-com.navis.app.navis.dev}" "${code}"
 SHAAPT
 chmod +x "${tmp}/bin/"{flutter,keytool} "${tmp}/sdk/build-tools/1/"{aapt,apksigner}
 # Fake Linux container build: asserts the Navis Dev identity contract, then
@@ -333,15 +445,36 @@ printf '{"app_name":"navis","version":"%s","build_number":"%s"}' "${name}" "${FA
 tar -czf "navis-dev-${version}-linux.tar.gz" -C "${bundle}" .
 SHBUILD
 chmod +x tool/linux/build_in_container.sh
-export FAKE_LINUX_LOG="${tmp}/linux-args"
+export FAKE_LINUX_LOG="${tmp}/linux-args" FAKE_FLUTTER_LOG="${tmp}/flutter-args"
+# The publisher only builds commits: make the fake tree one that is on github/dev.
+database=lib/src/database/navis_database.dart
+mkdir -p lib/src/database
+printf '  static const currentSchemaVersion = 100;\n' > "${database}"
+printf '/build/\n/android/key.properties\n/*.apk\n/navis-*\n' > .gitignore
+commit() { git add -A && git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm "$1" --allow-empty; }
+git init -q
+commit base
+git update-ref refs/remotes/github/dev HEAD
 ./tool/dev_release.sh --dry-run > "${tmp}/dev-plan"
 build="$(cat "${FAKE_BUILD}")"
-rg -Fq "DRY-RUN PUT navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-arm64.apk" "${tmp}/dev-plan" || fail 'wrong dev artifact plan'
-rg -Fq "APK download URL: https://downloads.porthorion.com/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-arm64.apk" "${tmp}/dev-plan" || fail 'wrong download URL'
+for abi in arm64-v8a armeabi-v7a x86_64; do
+  object="releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-android-${abi}.apk"
+  rg -Fq "DRY-RUN PUT navis/${object}" "${tmp}/dev-plan" || fail "no ${abi} in the dev artifact plan"
+  rg -Fq "APK download URL: https://downloads.porthorion.com/navis/${object}" "${tmp}/dev-plan" || fail "wrong ${abi} download URL"
+done
+[[ "$(wc -l < "${FAKE_FLUTTER_LOG}")" -eq 1 ]] || fail 'the three APKs did not come from one Flutter call'
 [[ -d "${HOME}/.cache/navis/dev-releases/v1.5.0-dev.${build}/symbols" ]] || fail 'local symbols directory missing'
 if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail 'dev dry-run mutated S3'; fi
 FAKE_PACKAGE=com.navis.app.navis refused ./tool/dev_release.sh --dry-run
 rg -Fq 'package/version metadata' "${tmp}/refused.log" || fail 'package validation missing'
+# One bad file among the three stops everything before any remote write.
+for broken in 'FAKE_BAD_SIGNER=armeabi-v7a:armeabi-v7a.apk release signer mismatch' \
+  'FAKE_BAD_CODE=armeabi-v7a:armeabi-v7a.apk package/version metadata'; do
+  seed
+  refused env "${broken%%:*}" ./tool/dev_release.sh
+  rg -Fq "${broken#*:}" "${tmp}/refused.log" || fail "wrong refusal for ${broken%%:*}: $(cat "${tmp}/refused.log")"
+  no_writes "${broken%%:*}"
+done
 # Linux leg: dev identity into the container, own bundle dir, one tarball named for linuxBundle.
 rg -Fq "DRY-RUN PUT navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz" "${tmp}/dev-plan" || fail 'Linux tarball not in the publish plan'
 rg -Fq "Linux download URL: https://downloads.porthorion.com/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz" "${tmp}/dev-plan" || fail 'wrong Linux download URL'
@@ -364,13 +497,46 @@ printf 'old linux' > "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.
 ./tool/dev_release.sh > "${tmp}/dev-publish"
 build="$(cat "${FAKE_BUILD}")"
 jq -r .payload "${FAKE_STORE}/navis/channels/dev/manifest.json" | base64 -d > "${tmp}/dev-manifest"
-jq -e --argjson b "${build}" '.build == $b and (.assets | keys == ["androidApk","linuxBundle"])
+jq -e --argjson b "${build}" --arg commit "$(git rev-parse HEAD)" '.build == $b and .commit == $commit
+  and (.assets | keys == ["androidApk-arm64-v8a","androidApk-armeabi-v7a","androidApk-x86_64","linuxBundle"])
+  and ([.assets | to_entries[] | select(.key | startswith("androidApk")) |
+        .value.url == "https://downloads.porthorion.com/navis/releases/v1.5.0-dev.\($b)/Navis-Dev-1.5.0-\($b)-android-\(.key | ltrimstr("androidApk-")).apk"] | all)
   and .assets.linuxBundle.url == "https://downloads.porthorion.com/navis/releases/v1.5.0-dev.\($b)/Navis-Dev-1.5.0-\($b)-linux.tar.gz"' \
   "${tmp}/dev-manifest" >/dev/null || fail 'dev manifest lacks the matching linuxBundle asset'
 tarball="${FAKE_STORE}/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz"
 [[ "$(jq -r .assets.linuxBundle.sha256 "${tmp}/dev-manifest")" == "$(sha256sum "${tarball}" | awk '{print $1}')" ]] || fail 'manifest sha256 differs from the tarball'
 [[ ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/old.apk" && ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.5.0-10501-linux.tar.gz" ]] || fail 'previous tag (APK or Linux tarball) retained'
 rg -Fq "Linux download URL:" "${tmp}/dev-publish" || fail 'published run missed the Linux URL'
+cmp "${channel}" "${releases}/v1.5.0-dev.${build}/manifest.dev.json" || fail 'dev release stored no manifest'
+# Only committed code is built; a public build also has to be on github/dev.
+printf 'stray' > stray
+for mode in '' --unlisted; do
+  seed
+  refused_with 'not clean' ./tool/dev_release.sh ${mode}
+done
+rm stray
+seed
+refused_with '--own-risk only goes with' ./tool/dev_release.sh --own-risk
+commit branch
+refused_with 'is not on github/dev' ./tool/dev_release.sh
+seed
+cp "${channel}" "${tmp}/before"
+./tool/dev_release.sh --unlisted > "${tmp}/dev-unlisted"
+build="$(cat "${FAKE_BUILD}")"
+cmp "${tmp}/before" "${channel}" || fail 'dev_release --unlisted moved the channel'
+if rg -q '^DELETE |^PUT navis/channels/' "${FAKE_LOG}"; then fail 'dev_release --unlisted pruned or wrote a channel'; fi
+[[ -f "${releases}/v1.5.0-dev.${build}/manifest.dev.json" ]] || fail 'dev_release --unlisted stored no manifest'
+rg -Fq 'APK download URL:' "${tmp}/dev-unlisted" || fail 'unlisted run printed no URL'
+printf '  static const currentSchemaVersion = 101;\n' > "${database}"
+commit schema
+seed
+refused_with 'database schema 101 is newer than 100' ./tool/dev_release.sh --unlisted
+./tool/dev_release.sh --unlisted --own-risk > /dev/null
+printf 'no schema here\n' > "${database}"
+commit unreadable
+refused_with 'cannot read currentSchemaVersion' ./tool/dev_release.sh --unlisted
+git update-ref -d refs/remotes/github/dev
+refused_with 'github/dev is unknown' ./tool/dev_release.sh --unlisted
 # Default dev_app APK allocations increase without touching any channel. An
 # exhausted allocator must stop the script before Flutter sees an empty code.
 NAVIS_ALLOW_DEBUG_SIGNED_RELEASE=0 ./tool/dev_app.sh apk --target-platform=android-arm64 --split-debug-info="${tmp}/symbols" >/dev/null
