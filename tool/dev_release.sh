@@ -176,10 +176,8 @@ for APK in "${APKS[@]}"; do
   APK_PACKAGE="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
   APK_CODE="$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
   APK_VERSION="$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
-  # Sidecar builds carry Gradle's "-sidecar" versionNameSuffix; the updater
-  # ignores that label when comparing versions.
   [[ "${APK_PACKAGE}" == com.navis.app.navis.dev && "${APK_CODE}" == "${BUILD}" \
-    && ( "${APK_VERSION}" == "${VERSION}" || "${APK_VERSION}" == "${VERSION}-sidecar" ) ]] || {
+    && "${APK_VERSION}" == "${VERSION}" ]] || {
     echo "Error: ${APK##*/} package/version metadata does not match the release plan." >&2; exit 1;
   }
   ACTUAL_CERT="$("${TOOLS_DIR}/apksigner" verify --print-certs "${APK}" \
