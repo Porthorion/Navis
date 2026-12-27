@@ -291,7 +291,8 @@ world
 publish "${new}" > "${tmp}/publish" 2>&1
 diff "${tmp}/expected" <(deleted) || fail 'pruned the wrong objects'
 for message in "Keeping v1.5.0-dev.10501: not a clock build number" "Keeping ${previous}: it was live before this run" \
-  "Keeping ${staged}: a channel manifest names it" "Keeping ${urlref}: a channel manifest names it"; do
+  "Keeping ${staged}: a channel manifest names it" "Keeping ${urlref}: a channel manifest names it" \
+  "Keeping ${young}: not old enough"; do
   rg -Fq -- "${message}" "${tmp}/publish" || fail "not said: ${message}"
 done
 # The same tag again: what was live before it is no longer known.
