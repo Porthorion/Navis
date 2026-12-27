@@ -201,9 +201,11 @@ void main() {
       ]),
     );
 
-    final pendingCount = await database.libraryDao
-        .countPendingHydrationAlbums();
+    final pendingCount = await database.libraryDao.countPendingHydrationAlbums(
+      serverId: null,
+    );
     final pendingRows = await database.libraryDao.getPendingHydrationAlbums(
+      serverId: null,
       limit: 10,
     );
     final pendingIds = pendingRows.map((row) => row.id).toSet();

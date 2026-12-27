@@ -265,9 +265,9 @@ void main() {
         recordingMbid: 'rec-1',
       );
       final provisionalBefore = await database.songIdentityDao
-          .getProvisionalSongs();
-      final session = await SongIdentityReconciler(database.songIdentityDao)
-          .startSession();
+          .getProvisionalSongs(serverId: serverId);
+      final session = SongIdentityReconciler(database.songIdentityDao)
+          .startSession(provisionalSongs: provisionalBefore);
       await session.reconcile([
         (await database.libraryDao.getSongById('song-new'))!,
       ]);
@@ -325,9 +325,9 @@ void main() {
         recordingMbid: 'rec-b',
       );
       final provisionalBefore = await database.songIdentityDao
-          .getProvisionalSongs();
-      final session = await SongIdentityReconciler(database.songIdentityDao)
-          .startSession();
+          .getProvisionalSongs(serverId: serverId);
+      final session = SongIdentityReconciler(database.songIdentityDao)
+          .startSession(provisionalSongs: provisionalBefore);
       await session.reconcile([
         (await database.libraryDao.getSongById('song-a'))!,
         (await database.libraryDao.getSongById('song-b'))!,
@@ -375,9 +375,9 @@ void main() {
       recordingMbid: 'rec-1',
     );
     final provisionalBefore = await database.songIdentityDao
-        .getProvisionalSongs();
-    final session = await SongIdentityReconciler(database.songIdentityDao)
-        .startSession();
+        .getProvisionalSongs(serverId: serverId);
+    final session = SongIdentityReconciler(database.songIdentityDao)
+        .startSession(provisionalSongs: provisionalBefore);
     await session.reconcile([
       (await database.libraryDao.getSongById('song-new'))!,
     ]);
@@ -485,9 +485,9 @@ void main() {
       recordingMbid: 'rec-1',
     );
     final provisionalBefore = await database.songIdentityDao
-        .getProvisionalSongs();
-    final session = await SongIdentityReconciler(database.songIdentityDao)
-        .startSession();
+        .getProvisionalSongs(serverId: serverId);
+    final session = SongIdentityReconciler(database.songIdentityDao)
+        .startSession(provisionalSongs: provisionalBefore);
     await session.reconcile([
       (await database.libraryDao.getSongById('song-new'))!,
     ]);
@@ -588,9 +588,11 @@ void main() {
       );
       canonical.add((await database.libraryDao.getSongById('$newAlbum-s$i'))!);
     }
-    final provisional = await database.songIdentityDao.getProvisionalSongs();
-    final session = await SongIdentityReconciler(database.songIdentityDao)
-        .startSession();
+    final provisional = await database.songIdentityDao.getProvisionalSongs(
+      serverId: 1,
+    );
+    final session = SongIdentityReconciler(database.songIdentityDao)
+        .startSession(provisionalSongs: provisional);
     await session.reconcile(canonical);
     await session.finalize();
     return (session.summary.aliases, provisional);
@@ -761,9 +763,11 @@ void main() {
       artistId: 'artist-old',
       recordingMbid: 'rec-1',
     );
-    final provisional = await database.songIdentityDao.getProvisionalSongs();
-    final session = await SongIdentityReconciler(database.songIdentityDao)
-        .startSession();
+    final provisional = await database.songIdentityDao.getProvisionalSongs(
+      serverId: serverId,
+    );
+    final session = SongIdentityReconciler(database.songIdentityDao)
+        .startSession(provisionalSongs: provisional);
     await session.reconcile([
       (await database.libraryDao.getSongById('song-new'))!,
     ]);
@@ -802,9 +806,11 @@ void main() {
         recordingMbid: 'rec-b$i',
       );
     }
-    final provisional = await database.songIdentityDao.getProvisionalSongs();
-    final session = await SongIdentityReconciler(database.songIdentityDao)
-        .startSession();
+    final provisional = await database.songIdentityDao.getProvisionalSongs(
+      serverId: serverId,
+    );
+    final session = SongIdentityReconciler(database.songIdentityDao)
+        .startSession(provisionalSongs: provisional);
     await session.reconcile([
       for (var i = 0; i < 2; i++)
         (await database.libraryDao.getSongById('new-b$i'))!,

@@ -1564,7 +1564,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           freshness: _readStoredLibraryFreshness(serverConfig.capabilitiesJson),
           lastSyncedAt: serverConfig.lastSynced,
         ),
-        await _database.libraryDao.getPendingHydrationAlbumIds(),
+        await _database.libraryDao.getPendingHydrationAlbumIds(
+          serverId: metrics.serverId,
+        ),
         metrics,
       );
       final committedCursor = _readNavisDateCapability(
@@ -1741,7 +1743,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     onProgress?.call(state);
 
     final pendingHydrationCount = await _database.libraryDao
-        .countPendingHydrationAlbums();
+        .countPendingHydrationAlbums(serverId: metrics.serverId);
     final pendingArtistVerificationCount = _readPendingVerification(
       serverConfig.capabilitiesJson,
     ).remaining;
@@ -1829,7 +1831,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
       state = await _withPendingAlbumDetails(
         state,
-        await _database.libraryDao.getPendingHydrationAlbumIds(),
+        await _database.libraryDao.getPendingHydrationAlbumIds(
+          serverId: metrics.serverId,
+        ),
         metrics,
       );
       await _updateVerificationCapabilities(const {}, metrics);
@@ -1894,7 +1898,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         final deferred = _terminal(
           state.copyWith(
             pendingHydrationCount: await _database.libraryDao
-                .countPendingHydrationAlbums(),
+                .countPendingHydrationAlbums(serverId: metrics.serverId),
             remainingVerificationCount: pendingVerification.remaining,
           ),
           metrics,
@@ -3087,7 +3091,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   ) async {
     final current = await _withPendingAlbumDetails(
       state,
-      await _database.libraryDao.getPendingHydrationAlbumIds(),
+      await _database.libraryDao.getPendingHydrationAlbumIds(
+        serverId: metrics.serverId,
+      ),
       metrics,
     );
     if (current.hasBlockingPendingAlbums) {
@@ -4345,10 +4351,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // including files that lose an identity remap inside it.
     final deferredCacheFiles = <String>[];
     final provisionalSongs = await _database.songIdentityDao
-        .getProvisionalSongs();
+        .getProvisionalSongs(serverId: serverId);
     final identitySession = provisionalSongs.isEmpty
         ? null
-        : await SongIdentityReconciler(
+        : SongIdentityReconciler(
             _database.songIdentityDao,
             onBeforeRemap: onBeforeSongIdentityRemap,
             readActiveSongId: readActiveSongId,
@@ -4410,6 +4416,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           .getRecentlyAddedRanks(serverId: serverId, generation: generation);
       await _database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
         candidateNewestRanks,
+        serverId: serverId,
       );
       // Read the mutation journals inside the apply transaction so a local
       // write cannot land between the protection snapshot and the upserts.
@@ -4467,7 +4474,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // The upsert below resets songs_hydrated from the candidate; an album
       // still waiting for its drain with remote copies must stay pending (#707).
       final pendingBefore =
-          (await _database.libraryDao.getPendingHydrationAlbumIds()).toSet();
+          (await _database.libraryDao.getPendingHydrationAlbumIds(
+            serverId: serverId,
+          )).toSet();
       // Albums that were not in the catalog before this promotion; only these
       // can be the re-id of an old row (EntityIdentityReconciler foldedName).
       final newAlbumIds = <String>{};
@@ -4717,11 +4726,13 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           for (final song in provisionalSongs) song.id,
         };
         lateProvisionalSongs =
-            (await _database.songIdentityDao.getProvisionalSongs())
+            (await _database.songIdentityDao.getProvisionalSongs(
+                  serverId: serverId,
+                ))
                 .where((song) => !knownProvisionalIds.contains(song.id))
                 .toList(growable: false);
         if (lateProvisionalSongs.isNotEmpty) {
-          lateIdentitySession = await SongIdentityReconciler(
+          lateIdentitySession = SongIdentityReconciler(
             _database.songIdentityDao,
             onBeforeRemap: onBeforeSongIdentityRemap,
             readActiveSongId: readActiveSongId,
@@ -5303,7 +5314,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           current.copyWith(
             metadataReady: true,
             pendingHydrationCount: await _database.libraryDao
-                .countPendingHydrationAlbums(),
+                .countPendingHydrationAlbums(serverId: metrics.serverId),
             hydratedAlbums: 0,
           ),
           metrics,
@@ -5317,7 +5328,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       );
       current = await _withPendingAlbumDetails(
         current,
-        await _database.libraryDao.getPendingHydrationAlbumIds(),
+        await _database.libraryDao.getPendingHydrationAlbumIds(
+          serverId: metrics.serverId,
+        ),
         metrics,
       );
       if (current.hasBlockingPendingAlbums) {
@@ -5671,6 +5684,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     if (_currentSyncPolicy.allowsBackgroundSync) {
       final dueAlbumIds = await _database.libraryDao
           .getAlbumsDueForSongVerification(
+            serverId: metrics.serverId,
             before: now.subtract(const Duration(days: 7)),
             limit: 16,
           );
@@ -5685,7 +5699,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         current.copyWith(
           metadataReady: true,
           pendingHydrationCount: await _database.libraryDao
-              .countPendingHydrationAlbums(),
+              .countPendingHydrationAlbums(serverId: metrics.serverId),
           hydratedAlbums: 0,
         ),
         metrics,
@@ -5806,6 +5820,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     if (candidates.isEmpty) {
       await _database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
         newestRanks,
+        serverId: metrics.serverId,
         complete: false,
       );
       return;
@@ -5860,6 +5875,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       await _database.libraryDao.markAlbumsPendingHydrationByIds(needsTracks);
       await _database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
         newestRanks,
+        serverId: metrics.serverId,
         complete: false,
       );
     });
@@ -6024,7 +6040,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                     serverId: candidateServerId,
                     generation: catalogGeneration,
                   )
-                : await _database.libraryDao.getPendingHydrationAlbumIds())
+                : await _database.libraryDao.getPendingHydrationAlbumIds(
+                    serverId: metrics.serverId,
+                  ))
             .toSet()
           ..removeAll(_normalizeAlbumIds(excludedAlbumIds));
     if (restrictedAlbumIds != null) {
@@ -6389,6 +6407,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     while (pendingAlbumIds.isNotEmpty) {
       _checkCancelled();
       final chunk = await _nextPendingHydrationChunk(
+        serverId: metrics.serverId,
         prioritizedAlbumIds: prioritized,
         limit:
             SyncRequestScope.current?.hydrationBatchLimit(writeChunkSize) ??
@@ -6468,7 +6487,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             serverId: candidateServerId,
             generation: catalogGeneration,
           )
-        : await _database.libraryDao.getPendingHydrationAlbumIds();
+        : await _database.libraryDao.getPendingHydrationAlbumIds(
+            serverId: metrics.serverId,
+          );
     current = await _withPendingAlbumDetails(
       current,
       remainingPendingIds,
@@ -6504,6 +6525,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   Future<List<String>> _nextPendingHydrationChunk({
+    required int? serverId,
     required List<String> prioritizedAlbumIds,
     required int limit,
     int? candidateServerId,
@@ -6543,6 +6565,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       }
     }
     final albums = await _database.libraryDao.getPendingHydrationAlbums(
+      serverId: serverId,
       limit: limit,
     );
     return albums.map((album) => album.id).toList();
@@ -7476,11 +7499,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       return;
     }
     final canonicalSongs = await _database.libraryDao.getSongsByIds(ids);
-    final session = metrics.identitySession ??= await SongIdentityReconciler(
-      _database.songIdentityDao,
-      onBeforeRemap: onBeforeSongIdentityRemap,
-      readActiveSongId: readActiveSongId,
-    ).startSession();
+    final session = metrics.identitySession ??=
+        SongIdentityReconciler(
+          _database.songIdentityDao,
+          onBeforeRemap: onBeforeSongIdentityRemap,
+          readActiveSongId: readActiveSongId,
+        ).startSession(
+          provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
+            serverId: metrics.serverId,
+          ),
+        );
     final before = session.summary;
     await session.reconcile(canonicalSongs);
     // Targeted hydration resolves claims per batch: the album's complete

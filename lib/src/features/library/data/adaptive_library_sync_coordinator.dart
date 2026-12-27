@@ -855,7 +855,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       );
     }
     final localPendingHydration = await _database.libraryDao
-        .countPendingHydrationAlbums();
+        .countPendingHydrationAlbums(serverId: serverId);
     final pendingWork = await _database.librarySyncDao.countPendingWork(
       serverId,
     );

@@ -12,6 +12,7 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import '../../../../helpers/expect_owned.dart';
 import '../../../../helpers/library_sync_fakes.dart';
 import '../../../../helpers/library_sync_plan.dart';
+import '../../../../helpers/second_server.dart';
 import '../../../../helpers/test_database.dart';
 
 /// Characterization golden for catalog promotion and identity repair.
@@ -31,12 +32,13 @@ import '../../../../helpers/test_database.dart';
 void main() {
   const goldenPath = 'test/fixtures/sync_golden/rebuild.json';
 
-  test('an id rebuild keeps every promotion and repair outcome', () async {
+  Future<void> rebuild({required bool besideSecondServer}) async {
     final database = NavisDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final files = await Directory.systemTemp.createTemp('navis_sync_golden_');
     addTearDown(() => files.delete(recursive: true));
     final repository = await seedSyncSession(database);
+    final other = besideSecondServer ? await seedSecondServer(database) : null;
     final api = FakeLibrarySyncApi();
     final engine = serialDriftEngine(
       api: api,
@@ -247,18 +249,33 @@ void main() {
     }
     expect(actual, golden.readAsStringSync().trimRight());
     await expectOwned(database);
-  }, skip: !sqliteAvailable);
+    if (other != null) await expectSecondServerUntouched(database, other);
+  }
+
+  for (final beside in [false, true]) {
+    test(
+      'an id rebuild keeps every promotion and repair outcome'
+      '${beside ? ' beside a second server' : ''}',
+      () => rebuild(besideSecondServer: beside),
+      skip: !sqliteAvailable,
+    );
+  }
 }
 
 /// The outcome of promotion and repair: every identity, flag, alias,
 /// review, cache row, surviving cache file and the saved queue, sorted and
-/// without timestamps.
+/// without timestamps. A second server's rows are left out: they are compared
+/// with their own seed.
 Future<Map<String, Object?>> _snapshot(
   NavisDatabase database,
   Directory files,
 ) async {
   Future<List<Map<String, Object?>>> rows(String sql) async => [
-    for (final row in await database.customSelect(sql).get()) row.data,
+    for (final row in await database.customSelect(sql).get())
+      if (!row.data.values.any(
+        (value) => value is String && value.endsWith('~$secondKey'),
+      ))
+        row.data,
   ];
   return <String, Object?>{
     'artists': await rows(
