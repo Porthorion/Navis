@@ -1281,7 +1281,7 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<File?> castArt(MediaItem item) async {
     final artUri = item.artUri;
-    final id = artUri?.queryParameters['id'];
+    final id = artUri == null ? null : coverArtIdOf(artUri);
     if (artUri == null || artUri.scheme == 'file' || id == null || id.isEmpty) {
       return null;
     }

@@ -1,3 +1,5 @@
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/database/source_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
@@ -26,7 +28,10 @@ void openHomeNewRelease(
   NavService.openAlbumDetail(
     context,
     ref,
-    remoteDeezerAlbumId(release.album.id),
+    joinSourceId(
+      remoteDeezerAlbumId(release.album.id),
+      ref.read(subsonicApiProvider)?.idKey ?? '',
+    ),
     name: release.album.title,
     artistName: release.artistName,
   );

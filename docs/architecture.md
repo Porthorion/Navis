@@ -1015,6 +1015,9 @@ every `id`, `parent`, `albumId`, `artistId` and `coverArt` in an answer
 parameter it sends. A keyed cover address carries the raw id in its query and
 the full one in its fragment (`coverArtIdOf`). With `id_key = ''` nothing is
 changed.
+The fragment stays in the app: cast and system media surfaces get the address
+without it. `ext-deezer-*` ids the app builds itself take the connected
+server's key too.
 
 Schema v144 gives `songs`, `albums`, `artists` and `playlists` their owner,
 `server_id`. The DAOs set it on insert from the row's id (`parseSourceId`,

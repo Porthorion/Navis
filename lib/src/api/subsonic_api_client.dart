@@ -24,10 +24,14 @@ import 'package:navis/src/utils/network_usage_meter.dart';
 import 'package:uuid/uuid.dart';
 
 /// The id an address from [SubsonicApiClient.getCoverArtUrl] is for. A profile
-/// with a key names it in the fragment, which is never sent.
-String? coverArtIdOf(Uri uri) => uri.fragment.isEmpty
-    ? uri.queryParameters['id']
-    : Uri.decodeComponent(uri.fragment);
+/// with a key names it in the fragment, which is never sent. Null for an
+/// address without an `id` parameter: a web picture may have a `#fragment` too.
+String? coverArtIdOf(Uri uri) {
+  final id = uri.queryParameters['id'];
+  return id == null || uri.fragment.isEmpty
+      ? id
+      : Uri.decodeComponent(uri.fragment);
+}
 
 /// Typed Subsonic/OpenSubsonic API wrapper.
 ///

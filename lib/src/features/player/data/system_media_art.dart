@@ -23,7 +23,7 @@ String? systemArtUrl(MediaItem item) {
   if (cached != null) return Uri.file(cached).toString();
   final artUri = item.artUri;
   if (artUri == null || uriCarriesCredentials(artUri)) return null;
-  return artUri.toString();
+  return artUri.removeFragment().toString();
 }
 
 /// [path] when its extension matches its image bytes, otherwise a copy named

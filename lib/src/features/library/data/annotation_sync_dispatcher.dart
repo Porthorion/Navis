@@ -9,7 +9,6 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/star_sync_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/database/source_id.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 
@@ -247,7 +246,7 @@ class AnnotationSyncDispatcher {
     String albumId,
     CancelToken token,
   ) async {
-    if (int.tryParse(albumId) == null) return true;
+    if (int.tryParse(client.rawId(albumId)) == null) return true;
     try {
       final inside = await client.getMusicDirectoryPayload(
         albumId,
@@ -257,7 +256,7 @@ class AnnotationSyncDispatcher {
       return inside.isNotEmpty &&
           inside.every(
             (child) =>
-                '${child['albumId']}' == joinSourceId(albumId, client.idKey),
+                '${child['albumId']}' == client.fullId(client.rawId(albumId)),
           );
     } on SubsonicApiException catch (error) {
       // The server's own "no such folder"; anything else is asked again later.
