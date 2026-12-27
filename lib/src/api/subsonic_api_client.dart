@@ -35,10 +35,18 @@ String? coverArtIdOf(Uri uri) {
       : Uri.decodeComponent(uri.fragment);
 }
 
+/// An id of one server profile was given to another one's client. A bug in the
+/// app, not a failure of the server or the network.
+class ForeignIdError extends Error {
+  @override
+  String toString() => 'ForeignIdError';
+}
+
 /// Typed Subsonic/OpenSubsonic API wrapper.
 ///
 /// Raw ids exist only on the wire: every id in an answer gets [idKey], and
-/// every id parameter loses it.
+/// every id parameter loses it. An id of another profile is never sent: it
+/// throws [ForeignIdError].
 class SubsonicApiClient implements MusicSource {
   new({
     required String baseUrl,
@@ -623,7 +631,7 @@ class SubsonicApiClient implements MusicSource {
     for (final match in _asMapList(root['sonicMatch'])) {
       try {
         final song = Song.fromJson(_asMap(match['entry']));
-        if (song.id != fullId(rawId(seedSongId))) songs.add(song);
+        if (song.id != seedSongId) songs.add(song);
       } on Object catch (error) {
         AppLogger.debug('sonicSimilarity: skipped a malformed match: $error');
       }
@@ -1001,9 +1009,7 @@ class SubsonicApiClient implements MusicSource {
       ..['id'] = id
       ..addAll({if (size != null) 'size': '$size'});
     final uri = _buildMediaUri('/rest/getCoverArt.view', query);
-    return idKey.isEmpty
-        ? uri
-        : uri.replace(fragment: Uri.encodeComponent(fullId(rawId(id))));
+    return idKey.isEmpty ? uri : uri.replace(fragment: Uri.encodeComponent(id));
   }
 
   /// Signs only this server's cover endpoint with the current credentials. A
@@ -1534,18 +1540,27 @@ class SubsonicApiClient implements MusicSource {
   }
 
   /// [query] as this server reads it. A new map for a profile with a key.
-  Map<String, T> _rawIds<T>(Map<String, T> query) => idKey.isEmpty
-      ? query
-      : {
-          for (final MapEntry(:key, :value) in query.entries)
-            key: !_idParameters.contains(key)
-                ? value
-                : switch (value) {
-                    final String id => rawId(id) as T,
-                    final List<String> ids => ids.map(rawId).toList() as T,
-                    _ => value,
-                  },
-        };
+  /// Sent to the wrong server, `12` of another one is this one's song 12.
+  Map<String, T> _rawIds<T>(Map<String, T> query) {
+    final keys = {...knownIdKeys, idKey};
+    String own(String id) {
+      final parsed = parseSourceId(id, keys);
+      if (parsed.idKey != idKey) throw ForeignIdError();
+      return parsed.rawId;
+    }
+
+    final sent = {
+      for (final MapEntry(:key, :value) in query.entries)
+        key: !_idParameters.contains(key)
+            ? value
+            : switch (value) {
+                final String id => own(id) as T,
+                final List<String> ids => ids.map(own).toList() as T,
+                _ => value,
+              },
+    };
+    return idKey.isEmpty ? query : sent;
+  }
 
   void _recordUsageForResponse(String path, int bytes) {
     final reporter = _reportNetworkUsage;

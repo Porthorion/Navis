@@ -1012,7 +1012,10 @@ An id of a keyed profile is `raw~id_key` everywhere in the app; raw ids exist
 only between `SubsonicApiClient` and its server. The client adds its key to
 every `id`, `parent`, `albumId`, `artistId` and `coverArt` in an answer
 (library ids under `musicFolders` excepted) and removes it from every id
-parameter it sends. A keyed cover address carries the raw id in its query and
+parameter it sends. A client is never given another profile's id: any such
+parameter throws `ForeignIdError` (a bug, not a server failure) and nothing is
+sent. Callers find the owner with `sourceForProvider`; queue and Android Auto
+artwork of another profile is left out. A keyed cover address carries the raw id in its query and
 the full one in its fragment (`coverArtIdOf`). With `id_key = ''` nothing is
 changed.
 The fragment stays in the app: cast and system media surfaces get the address

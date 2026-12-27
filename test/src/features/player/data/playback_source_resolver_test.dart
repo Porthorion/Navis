@@ -104,6 +104,22 @@ void main() {
       return file;
     }
 
+    test('a cover of another profile gives no art address', () async {
+      apiClient = SubsonicApiClient(
+        idKey: 'abcd2345',
+        readKnownIdKeys: () => {'abcd2345'},
+        baseUrl: 'https://example.com',
+        authConfig: apiClient.authConfig,
+        enableLogging: false,
+      );
+      final song = await _insertSong(database, id: 's', title: 'S');
+      Uri? art(String cover) =>
+          resolverFor().resolveArtUri(song.copyWith(coverArt: Value(cover)));
+
+      expect(art('c1'), isNull);
+      expect(art('c1~abcd2345'), isNotNull);
+    }, skip: !sqliteAvailable);
+
     test('a remote catalogue song gets a 60 s lock-cache header deadline, a '
         'library song the 15 s default (#653)', () async {
       final external = await _insertSong(
