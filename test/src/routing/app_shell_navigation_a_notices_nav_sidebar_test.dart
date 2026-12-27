@@ -154,6 +154,179 @@ void main() {
     expect(find.byType(DownloadsScreen), findsOneWidget);
   });
 
+  group('download failed notice follows the queue', () {
+    const message = 'The server could not send this song. Try again later.';
+    const complete = '1 Song Downloaded';
+    const failure = DownloadNotice.failed(DownloadFailureReason.serverError);
+
+    DownloadQueueTableData row(int id, DownloadStatus status) =>
+        DownloadQueueTableData(
+          id: id,
+          status: status,
+          progress: 0,
+          addedAt: DateTime(2026),
+          priority: 0,
+          retryCount: 0,
+        );
+    final failed = row(1, DownloadStatus.failed);
+
+    late StreamController<DownloadNotice> notices;
+    late StreamController<List<DownloadQueueTableData>> queue;
+    late StreamController<DownloadFolderProblem> folder;
+
+    Future<void> pumpShell(
+      WidgetTester tester, {
+      Set<AppNoticeCategory> muted = const {},
+    }) async {
+      notices = StreamController.broadcast();
+      queue = StreamController.broadcast();
+      folder = StreamController.broadcast();
+      addTearDown(notices.close);
+      addTearDown(queue.close);
+      addTearDown(folder.close);
+      final container = snCreateContainerWithDatabase(
+        overrides: [
+          ...snAuthenticatedShellOverrides(),
+          downloadNoticeProvider.overrideWith((ref) => notices.stream),
+          downloadQueueProvider.overrideWith((ref) => queue.stream),
+          downloadFolderNoticeProvider.overrideWith((ref) => folder.stream),
+          appSettingsProvider.overrideWith(
+            (ref) => Stream.value(
+              const AppSettingsModel.defaults().copyWith(mutedNotices: muted),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> emit<T>(
+      WidgetTester tester,
+      StreamController<T> stream,
+      T value,
+    ) async {
+      stream.add(value);
+      await tester.pumpAndSettle();
+    }
+
+    /// The row reaches the queue before the service reports the failure.
+    Future<void> fail(WidgetTester tester) async {
+      await emit(tester, queue, [failed]);
+      await emit(tester, notices, failure);
+      expect(find.text(message), findsOneWidget);
+    }
+
+    testWidgets('a retry closes it and the completion notice then shows', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      await fail(tester);
+      await emit(tester, queue, [row(1, DownloadStatus.queued)]);
+      expect(find.text(message), findsNothing);
+      await emit(tester, queue, const <DownloadQueueTableData>[]);
+      await emit(tester, notices, const DownloadNotice.complete(1));
+      expect(find.text(complete), findsOneWidget);
+    });
+
+    testWidgets('a completion reported first never comes back later', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      await fail(tester);
+      await emit(tester, notices, const DownloadNotice.complete(1));
+      expect(find.text(message), findsOneWidget);
+      expect(find.text(complete), findsNothing);
+      await emit(tester, queue, const <DownloadQueueTableData>[]);
+      expect(find.text(message), findsNothing);
+      expect(find.text(complete), findsNothing);
+    });
+
+    testWidgets('removing the failed download closes it', (tester) async {
+      await pumpShell(tester);
+      await fail(tester);
+      await emit(tester, queue, const <DownloadQueueTableData>[]);
+      expect(find.text(message), findsNothing);
+    });
+
+    testWidgets('it stays while another download is still failed', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      final second = row(2, DownloadStatus.failed);
+      await emit(tester, queue, [failed, second]);
+      await emit(tester, notices, failure);
+      await emit(tester, queue, [second]);
+      await emit(tester, notices, const DownloadNotice.complete(1));
+      expect(find.text(message), findsOneWidget);
+    });
+
+    testWidgets('a failure reported before its row is visible stays', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      // The queue has not reported anything yet, then reports no failed row.
+      await emit(tester, notices, failure);
+      await emit(tester, queue, const <DownloadQueueTableData>[]);
+      expect(find.text(message), findsOneWidget);
+      await emit(tester, queue, [failed]);
+      expect(find.text(message), findsOneWidget);
+      await emit(tester, queue, const <DownloadQueueTableData>[]);
+      expect(find.text(message), findsNothing);
+    });
+
+    testWidgets('a different error stays', (tester) async {
+      await pumpShell(tester);
+      await fail(tester);
+      await emit(tester, folder, DownloadFolderProblem.unset);
+      await emit(tester, queue, const <DownloadQueueTableData>[]);
+      expect(find.text('Open Downloads'), findsOneWidget);
+    });
+
+    testWidgets('muted, it still shows nothing', (tester) async {
+      await pumpShell(tester, muted: {AppNoticeCategory.downloadFailed});
+      await emit(tester, queue, [failed]);
+      await emit(tester, notices, failure);
+      expect(find.text(message), findsNothing);
+      await emit(tester, queue, const <DownloadQueueTableData>[]);
+      expect(find.text(message), findsNothing);
+    });
+  });
+
+  testWidgets('retrying a failed row in the database closes its notice', (
+    tester,
+  ) async {
+    final notices = StreamController<DownloadNotice>.broadcast();
+    addTearDown(notices.close);
+    final container = snCreateContainerWithDatabase(
+      overrides: [
+        ...snAuthenticatedShellOverrides(),
+        downloadNoticeProvider.overrideWith((ref) => notices.stream),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    final dao = container.read(navisDatabaseProvider).downloadQueueDao;
+    final id = await dao.enqueue(
+      DownloadQueueTableCompanion.insert(
+        status: DownloadStatus.queued,
+        addedAt: DateTime(2026),
+      ),
+    );
+    await dao.recordFailure(id, DownloadFailureReason.serverError);
+    await tester.pumpAndSettle();
+    notices.add(const DownloadNotice.failed(DownloadFailureReason.serverError));
+    await tester.pumpAndSettle();
+    expect(find.text('View'), findsOneWidget);
+    await dao.retry(id);
+    await tester.pumpAndSettle();
+    expect(find.text('View'), findsNothing);
+  });
+
   group('Same Vibes and Instant Mix notices', () {
     Future<(SnScriptedSameVibes, SnScriptedInstantMix)> pumpShell(
       WidgetTester tester,
