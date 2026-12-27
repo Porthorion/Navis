@@ -464,6 +464,8 @@ for tag in open(sys.argv[3]).read().split('\n'):
         print(f'==> Keeping {tag}: not a clock build number.', file=sys.stderr)
     elif time.time() - (EPOCH + build - OFFSET) > int(sys.argv[2]):
         print(tag)
+    else:
+        print(f'==> Keeping {tag}: not old enough.', file=sys.stderr)
 PYAGE
 }
 
