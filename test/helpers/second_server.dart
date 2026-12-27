@@ -24,13 +24,8 @@ class SecondServer {
 String b(String name) => '$name~$secondKey';
 
 /// Adds server B (user `bob`) after the saved one, so A stays active, with
-/// rows that a sync of A must leave alone. [phase3Rows] adds the rows that
-/// the work lists and identity matching still read for every server (step 3a
-/// phase 3).
-Future<SecondServer> seedSecondServer(
-  NavisDatabase db, {
-  bool phase3Rows = false,
-}) async {
+/// rows that a sync of A must leave alone.
+Future<SecondServer> seedSecondServer(NavisDatabase db) async {
   final server = await db
       .into(db.serverConfigTable)
       .insert(
@@ -68,9 +63,9 @@ Future<SecondServer> seedSecondServer(
           // A sync of B has stamped its albums, all but one from before the
           // stamp.
           syncedAt: Value(synced ? when : null),
-          // Never due, as due work reads every server until step 3a phase 3; a
-          // fixed time also shows a sync of A that re-stamps it.
-          songsVerifiedAt: Value(phase3Rows ? null : DateTime.utc(2030)),
+          // Long due for song verification; a fixed time also shows a sync of A
+          // that re-stamps it.
+          songsVerifiedAt: Value(DateTime.utc(2000)),
           // Newer than anything the first server serves.
           serverCreatedAt: Value(DateTime.utc(2030)),
         ),
@@ -83,6 +78,7 @@ Future<SecondServer> seedSecondServer(
     String? recording,
     DateTime? starred,
     bool gone = false,
+    bool copy = false,
   }) => db
       .into(db.songsTable)
       .insert(
@@ -96,6 +92,8 @@ Future<SecondServer> seedSecondServer(
           duration: const Value(twinDuration),
           recordingMbid: Value(recording),
           starred: Value(starred),
+          isProvisional: Value(copy),
+          isExternal: Value(copy),
           serverDeletedAt: Value(gone ? when : null),
           catalogAvailability: Value(gone ? 'confirmedMissing' : null),
         ),
@@ -110,7 +108,7 @@ Future<SecondServer> seedSecondServer(
           name: 'B Artist',
         ),
       );
-  await album('b-album', rank: phase3Rows ? 0 : null);
+  await album('b-album', rank: 0);
   await album('b-rebuild', availability: 'pendingRebuild', synced: false);
   await song('b-liked', starred: when);
   await song(
@@ -146,27 +144,50 @@ Future<SecondServer> seedSecondServer(
     itemType: 'song',
     action: 'star',
   );
-  await db.cacheDao.upsertCachedTrack(
-    CachedTracksTableCompanion.insert(
-      songId: b('b-liked'),
-      filePath: '/nowhere/b-liked.mp3',
-      fileSize: 3,
-      format: 'mp3',
-      cacheType: CacheType.permanent,
-      downloadStatus: DownloadStatus.complete,
-      lastAccessedAt: when,
-    ),
+  // A remote copy of the same recording, liked and downloaded: identity
+  // matching of A must not take it for its own.
+  await song(
+    'b-copy',
+    title: twinTitle,
+    artistName: twinArtist,
+    recording: twinRecording,
+    starred: when,
+    copy: true,
   );
-  if (phase3Rows) {
-    await album('b-waiting', hydrated: false);
-    await album('b-provisional', provisional: true, starred: when);
-    await db.customStatement(
-      'INSERT INTO parent_moves '
-      '(parent_type, old_id, song_id, target_id, settled) '
-      "VALUES ('album', ?, ?, ?, 0)",
-      [b('b-moved'), b('b-liked'), b('b-album')],
+  for (final name in ['b-liked', 'b-copy']) {
+    await db.cacheDao.upsertCachedTrack(
+      CachedTracksTableCompanion.insert(
+        songId: b(name),
+        filePath: '/nowhere/$name.mp3',
+        fileSize: 3,
+        format: 'mp3',
+        cacheType: CacheType.permanent,
+        downloadStatus: DownloadStatus.complete,
+        lastAccessedAt: when,
+      ),
     );
   }
+  await db
+      .into(db.artistsTable)
+      .insert(
+        ArtistsTableCompanion.insert(
+          serverId: owner,
+          id: b('b-old-artist'),
+          name: 'B Old Artist',
+          isProvisional: const Value(true),
+          starred: Value(when),
+        ),
+      );
+  await album('b-waiting', hydrated: false);
+  await album('b-provisional', provisional: true, starred: when);
+  // A liked album whose song moved on: evidence the global prune keeps.
+  await album('b-moved', starred: when);
+  await db.customStatement(
+    'INSERT INTO parent_moves '
+    '(parent_type, old_id, song_id, target_id, settled) '
+    "VALUES ('album', ?, ?, ?, 0)",
+    [b('b-moved'), b('b-liked'), b('b-album')],
+  );
   return SecondServer._(server, await _rowsOf(db, server));
 }
 

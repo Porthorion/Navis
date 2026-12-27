@@ -1024,7 +1024,22 @@ and candidates, queued downloads and moved parent evidence. Downloads stay.
 The same user signing in again loses unsent work there too: it cannot be told
 apart from another account. Signing in again to a kept row claims and deletes
 nothing.
-No query reads `server_id` yet. The foreign key is `ON DELETE RESTRICT`: the
+A sync of one server leaves every other server's rows alone. A method that
+takes entity ids needs no filter, as an id names its server: the filter
+belongs where the ids are collected. A method that reads a whole set for the
+sync (stale rows, likes, waiting and due albums, ranks, identity candidates,
+server playlists) takes `required int? serverId` and matches it exactly, so
+null means the ownerless rows, never all rows, and a row without an owner is
+never touched while a server row exists. For good, two things stay global: the
+clean-up of provisional rows nothing holds, and the derived indexes. The
+identity matcher never pairs rows of two servers, and a remap across them
+throws. Display, search, genre and count queries, download matching and the
+wipe still read every server until the one-profile limit is lifted;
+`test/src/architecture/library_scope_test.dart` lists each unscoped query, and
+each sync call of a display or step 6 query for every server, with its reason,
+and fails on a new one. It reads source text, so review still covers the cases its header names.
+
+The foreign key is `ON DELETE RESTRICT`: the
 full wipe empties the four tables, and again in the transaction that deletes
 the server row, for rows written in between. If the reset fails, the row stays
 with its library, signed out, so another account is still refused until a

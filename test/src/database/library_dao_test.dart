@@ -816,6 +816,7 @@ void main() {
             'album-middle': 1,
             'album-alpha': 2,
           },
+          serverId: null,
         );
         // Detail hydration has no newest-feed rank of its own and must keep
         // the one supplied by the authoritative newest response.
@@ -854,9 +855,11 @@ void main() {
         ]);
         await database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
           const <String, int>{'ranked': 0, 'unknown': 1},
+          serverId: null,
         );
         await database.libraryDao.replaceRecentlyAddedRanksFromNewestFeed(
           const <String, int>{'unknown': 0},
+          serverId: null,
         );
 
         final albums = await database.libraryDao
@@ -1640,8 +1643,9 @@ void main() {
     test(
       'watchPendingHydrationAlbums tracks the metadata backlog live',
       () async {
-        Future<int> currentCount() =>
-            database.libraryDao.watchPendingHydrationAlbums().first;
+        Future<int> currentCount() => database.libraryDao
+            .watchPendingHydrationAlbums(serverId: null)
+            .first;
 
         expect(await currentCount(), 0);
 

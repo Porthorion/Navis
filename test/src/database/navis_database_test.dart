@@ -201,12 +201,12 @@ void main() {
       ]),
     );
 
-    final pendingCount = await database.libraryDao
-        .countPendingHydrationAlbums();
-    final pendingRows = await database.libraryDao.getPendingHydrationAlbums(
-      limit: 10,
+    final pendingCount = await database.libraryDao.countPendingHydrationAlbums(
+      serverId: null,
     );
-    final pendingIds = pendingRows.map((row) => row.id).toSet();
+    final pendingIds = await database.libraryDao.getPendingHydrationAlbumIds(
+      serverId: null,
+    );
 
     expect(pendingCount, 2);
     expect(pendingIds, containsAll(<String>{'pending-1', 'pending-2'}));

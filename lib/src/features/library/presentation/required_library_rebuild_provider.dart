@@ -372,7 +372,9 @@ class RequiredLibraryRebuildController
       return false;
     }
     return !isUsableIncompleteAlbumSyncRun(result) ||
-        await database.libraryDao.countPendingHydrationAlbums() ==
+        await database.libraryDao.countPendingHydrationAlbums(
+              serverId: serverId,
+            ) ==
             result.pendingHydrationCount;
   }
 

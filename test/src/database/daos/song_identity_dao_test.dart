@@ -272,15 +272,20 @@ void main() {
     var callbackObservedProvisionalRow = false;
     final canonical = await database.libraryDao.getSongById('server-song');
 
-    final session = await SongIdentityReconciler(
-      database.songIdentityDao,
-      onBeforeRemap: (aliases) async {
-        expect(aliases, <String, String>{'remote-song': 'server-song'});
-        callbackObservedProvisionalRow =
-            await database.libraryDao.getSongById('remote-song') != null;
-      },
-      readActiveSongId: () => 'remote-song',
-    ).startSession();
+    final session =
+        SongIdentityReconciler(
+          database.songIdentityDao,
+          onBeforeRemap: (aliases) async {
+            expect(aliases, <String, String>{'remote-song': 'server-song'});
+            callbackObservedProvisionalRow =
+                await database.libraryDao.getSongById('remote-song') != null;
+          },
+          readActiveSongId: () => 'remote-song',
+        ).startSession(
+          provisionalSongs: await database.songIdentityDao.getProvisionalSongs(
+            serverId: null,
+          ),
+        );
     await session.reconcile(<SongsTableData>[canonical!]);
     await session.finalize();
     final summary = session.summary;
@@ -293,11 +298,16 @@ void main() {
   test('aborts identity deletion when playback handoff fails', () async {
     final canonical = await database.libraryDao.getSongById('server-song');
 
-    final session = await SongIdentityReconciler(
-      database.songIdentityDao,
-      onBeforeRemap: (_) =>
-          Future<void>.error(StateError('playback handoff failed')),
-    ).startSession();
+    final session =
+        SongIdentityReconciler(
+          database.songIdentityDao,
+          onBeforeRemap: (_) =>
+              Future<void>.error(StateError('playback handoff failed')),
+        ).startSession(
+          provisionalSongs: await database.songIdentityDao.getProvisionalSongs(
+            serverId: null,
+          ),
+        );
     await session.reconcile(<SongsTableData>[canonical!]);
     await expectLater(session.finalize(), throwsStateError);
 
@@ -314,11 +324,15 @@ void main() {
 
       await expectLater(
         database.transaction(() async {
-          final session = await SongIdentityReconciler(
-            database.songIdentityDao,
-            onBeforeRemap: (aliases) async => playerAliases.addAll(aliases),
-            readActiveSongId: () => 'remote-song',
-          ).startSession();
+          final session =
+              SongIdentityReconciler(
+                database.songIdentityDao,
+                onBeforeRemap: (aliases) async => playerAliases.addAll(aliases),
+                readActiveSongId: () => 'remote-song',
+              ).startSession(
+                provisionalSongs: await database.songIdentityDao
+                    .getProvisionalSongs(serverId: null),
+              );
           await session.reconcile(<SongsTableData>[canonical!]);
           await session.finalize();
           // A later promotion step fails: the whole remap rolls back.
@@ -610,6 +624,14 @@ void main() {
     }, skip: !sqliteAvailable);
 
     test('a relink run is not slowed by 50k sleeping rows', () async {
+      // The owner of the old ids, the only server that may be asked.
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.test',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+        ),
+      );
       await database.customStatement(
         'INSERT INTO albums (id, name, starred) ${numbers(500)}'
         "SELECT 'sleep' || i, 'S', 1 FROM n",

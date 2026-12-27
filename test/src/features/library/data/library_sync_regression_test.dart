@@ -970,7 +970,7 @@ void main() {
       );
       expect(await db.libraryDao.getSongById('new-track'), isNotNull);
       expect(result.planKind, LibrarySyncPlanKind.deltaReconcile);
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 4);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 4);
     },
   );
 
@@ -993,8 +993,11 @@ void main() {
           name: 'Unclassified',
         ),
       ]);
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 0);
-      expect(await db.libraryDao.getPendingHydrationAlbumIds(), isEmpty);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 0);
+      expect(
+        await db.libraryDao.getPendingHydrationAlbumIds(serverId: 1),
+        isEmpty,
+      );
       expect(
         await db.libraryDao.getPendingHydrationAlbumsByIds([
           'external-reference',
@@ -1031,7 +1034,7 @@ void main() {
         );
       }
       expect(api.calls.where((call) => call.startsWith('getAlbum:')), isEmpty);
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 0);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 0);
     },
   );
 
@@ -1049,7 +1052,7 @@ void main() {
       expect(api.calls.where((call) => call.startsWith('getAlbum:')), isEmpty);
       expect((await db.libraryDao.getAlbumById('a'))!.year, 2026);
       expect(await db.libraryDao.watchSongsByAlbum('a').first, hasLength(2));
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 0);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 0);
     },
   );
 
@@ -1102,7 +1105,7 @@ void main() {
         api.calls.where((call) => call.startsWith('getAlbum:')),
         hasLength(32),
       );
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 3);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 3);
       expect(
         (await db.librarySyncDao.getWork(
           serverId: serverId,
@@ -1115,7 +1118,7 @@ void main() {
         const LibrarySyncRequest.automatic(),
       );
       expect(second.status, LibrarySyncStatus.succeeded);
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 0);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 0);
       expect(
         api.calls.where((call) => call.startsWith('getAlbum:')),
         hasLength(3),
@@ -1185,7 +1188,7 @@ void main() {
         api.calls.where((call) => call.startsWith('getAlbum:')),
         hasLength(64),
       );
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 1);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 1);
       expect(
         (await db.librarySyncDao.getWork(
           serverId: serverId,
@@ -1216,7 +1219,7 @@ void main() {
         const LibrarySyncRequest.checkForUpdates(),
       );
       expect(resumed.status, LibrarySyncStatus.succeeded);
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 0);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 0);
       expect(
         api.calls.where((call) => call.startsWith('getAlbum:')),
         hasLength(1),
@@ -1271,14 +1274,14 @@ void main() {
       expect(first.status, LibrarySyncStatus.deferred);
       expect(first.failureCategory, 'entityBudget');
       expect(api.calls.where((call) => call == 'getArtist:ar'), hasLength(1));
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 3);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 3);
       expect(first.remainingVerificationCount, 0);
       api.calls.clear();
       final second = await coordinator.requestSync(
         const LibrarySyncRequest.automatic(),
       );
       expect(second.status, LibrarySyncStatus.succeeded);
-      expect(await db.libraryDao.countPendingHydrationAlbums(), 0);
+      expect(await db.libraryDao.countPendingHydrationAlbums(serverId: 1), 0);
       expect(api.calls.where((call) => call.startsWith('getArtist:')), isEmpty);
       expect(
         api.calls.where((call) => call.startsWith('getAlbum:')),

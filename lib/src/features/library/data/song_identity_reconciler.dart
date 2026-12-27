@@ -139,7 +139,7 @@ class SongIdentityReconciler {
     final candidates = await _identityDao.getLibrarySongsByMatchTitle(
       copies.map((song) => song.title),
     );
-    final session = await startSession(provisionalSongs: copies);
+    final session = startSession(provisionalSongs: copies);
     await session.reconcile(candidates);
     await session.finalize();
     final aliases = <SongIdentityAlias>[...session.summary.aliases];
@@ -160,7 +160,7 @@ class SongIdentityReconciler {
         remaining.map((song) => song.title),
       );
       if (await _identityDao.isLibraryMatchIndexCurrent()) {
-        final single = await startSession(
+        final single = startSession(
           provisionalSongs: remaining,
           allowSingleCopy: true,
         );
@@ -187,21 +187,17 @@ class SongIdentityReconciler {
         (song.duration ?? 0) >= _minSingleCopySeconds;
   }
 
-  Future<SongIdentityReconciliationSession> startSession({
-    List<SongsTableData>? provisionalSongs,
+  SongIdentityReconciliationSession startSession({
+    required List<SongsTableData> provisionalSongs,
     bool allowSingleCopy = false,
-  }) async {
-    final provisional =
-        provisionalSongs ?? await _identityDao.getProvisionalSongs();
-    return SongIdentityReconciliationSession._(
+  }) => SongIdentityReconciliationSession._(
+    this,
+    _ProvisionalIdentityIndex(
       this,
-      _ProvisionalIdentityIndex(
-        this,
-        provisional,
-        allowSingleCopy: allowSingleCopy,
-      ),
-    );
-  }
+      provisionalSongs,
+      allowSingleCopy: allowSingleCopy,
+    ),
+  );
 
   /// Two nonempty but different recording MBIDs are contradictory evidence:
   /// metadata similarity alone must never merge such rows automatically.
@@ -436,7 +432,7 @@ class _ProvisionalIdentityIndex {
     }
     final mbid = normalizeMusicBrainzId(canonicalSong.recordingMbid);
     if (mbid != null) {
-      final matches = _active(_byMbid[mbid]);
+      final matches = _active(_byMbid[mbid], canonicalSong);
       if (matches.length == 1) {
         return SongIdentityMatched(
           provisionalSong: matches.single,
@@ -459,7 +455,7 @@ class _ProvisionalIdentityIndex {
     if (key == null) {
       return _matchSingleCopy(canonicalSong);
     }
-    final matches = _active(_byMetadata[key])
+    final matches = _active(_byMetadata[key], canonicalSong)
         .where(
           (candidate) =>
               !_reconciler._mbidsConflict(
@@ -507,7 +503,7 @@ class _ProvisionalIdentityIndex {
         canonicalSong.duration! < _minSingleCopySeconds) {
       return const SongIdentityUnmatched();
     }
-    final matches = _active(_byTitleArtist[key])
+    final matches = _active(_byTitleArtist[key], canonicalSong)
         .where(
           (candidate) =>
               _reconciler._isSingleCopy(candidate) &&
@@ -531,12 +527,23 @@ class _ProvisionalIdentityIndex {
     _remaining.remove(song.id);
   }
 
-  List<SongsTableData> _active(List<SongsTableData>? candidates) {
+  /// The candidates still unclaimed, never one of another server.
+  List<SongsTableData> _active(
+    List<SongsTableData>? candidates,
+    SongsTableData canonical,
+  ) {
     if (candidates == null || candidates.isEmpty) {
       return const <SongsTableData>[];
     }
+    final owner = canonical.serverId;
     return candidates
-        .where((song) => _remaining.containsKey(song.id))
+        .where(
+          (song) =>
+              _remaining.containsKey(song.id) &&
+              (owner == null ||
+                  song.serverId == null ||
+                  song.serverId == owner),
+        )
         .toList(growable: false);
   }
 
