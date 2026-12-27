@@ -613,7 +613,8 @@ if [[ -n "${current_version}" ]]; then
 fi
 
 # What this run knows about the tag already: the channel's manifest when it names
-# the tag and, on dev, the manifest stored beside its files.
+# the tag and, on dev, the manifest stored beside its files, which wins (it is
+# written first).
 printf '{}\n' > "${WORK_DIR}/known.json"
 if [[ "${CHANNEL}" == dev ]]; then
   read_manifest "releases/${TAG}/manifest.dev.json" dev "${WORK_DIR}/known.json"
@@ -622,7 +623,7 @@ if [[ "${CHANNEL}" == dev ]]; then
   }
 fi
 if [[ "${PREVIOUS_TAG}" == "${TAG}" ]]; then
-  jq -s '.[0] * .[1]' "${WORK_DIR}/known.json" "${WORK_DIR}/current-payload.json" > "${WORK_DIR}/merged.json"
+  jq -s '.[1] * .[0]' "${WORK_DIR}/known.json" "${WORK_DIR}/current-payload.json" > "${WORK_DIR}/merged.json"
   mv "${WORK_DIR}/merged.json" "${WORK_DIR}/known.json"
 fi
 if [[ "${CHANNEL}" == dev ]]; then

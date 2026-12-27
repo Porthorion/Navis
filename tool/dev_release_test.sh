@@ -641,6 +641,11 @@ listed 10502 > /dev/null
 dev_live "(${both}) and .commit == \$commit and .notes == \"kept notes\"" 'republish lost something'
 listed 10502 "--notes-file=${tmp}/given" > /dev/null
 dev_live "(${both}) and .commit == \$commit and .notes == \"new notes\"" 'given notes did not win'
+# The stored manifest is written first, so it wins when the channel lags behind.
+printf 'newer notes' > "${tmp}/newer"
+FAKE_FAIL_PUT=channels/dev/manifest.json refused listed 10502 "--notes-file=${tmp}/newer"
+listed 10502 > /dev/null
+dev_live '.notes == "newer notes"' 'older channel notes beat the stored ones'
 seed
 listed 10502 "--commit=${side}" --unlisted > /dev/null
 refused_with 'is not on github/dev' listed 10502

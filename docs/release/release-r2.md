@@ -368,7 +368,7 @@ The plan can also be checked for an already-built APK, without rebuilding:
 
 ```sh
 ./tool/r2_publish.sh publish --channel=dev --tag=v1.5.0-dev.10500001 \
-  --dry-run build/dev-releases/Navis-Dev-1.5.0-10500001-android-*.apk
+  --commit=<full sha> --dry-run build/dev-releases/Navis-Dev-1.5.0-10500001-android-*.apk
 ```
 
 Run `./tool/dev_release_test.sh` for hermetic tag, counter, signed manifest,
