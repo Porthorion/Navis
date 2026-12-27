@@ -2762,7 +2762,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         !(isExternalCatalogSource(id: songId) ||
             _remoteRows.containsKey(songId)) ||
         item.extras?['sourceKind'] == PlaybackSourceKind.file.name ||
-        _completedCacheSongIds.contains(songId) ||
+        _cacheCompleted(songId) ||
         _lockCacheFileComplete(item)) {
       return null;
     }

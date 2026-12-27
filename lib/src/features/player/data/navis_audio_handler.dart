@@ -278,13 +278,15 @@ class NavisAudioHandler extends BaseAudioHandler
   @visibleForTesting
   // ignore: experimental_member_use, reason: as above.
   LockCachingAudioSource? debugRegisteredLockCacheSource(String songId) =>
-      _lockCacheSourceOfSong(songId);
+      _lockCacheSources.values
+          .where((entry) => entry.songId == songId)
+          .firstOrNull
+          ?.source;
 
   /// Whether [songId]'s download finished (tests distinguish the one case a
   /// source may be held without a registry entry).
   @visibleForTesting
-  bool debugLockCacheCompleted(String songId) =>
-      _completedCacheSongIds.contains(songId);
+  bool debugLockCacheCompleted(String songId) => _cacheCompleted(songId);
 
   /// The player sources a full queue rebuild of [songIds] would hold, without
   /// applying them (tests pin that a held registered source stays the writer).
@@ -637,7 +639,7 @@ class NavisAudioHandler extends BaseAudioHandler
   // current queue occurrence. A native loop or another song drops it.
   ({String songId, Duration position})? _playerRangeStart;
   // Songs whose rolling-cache download finished, until another song plays.
-  final Set<String> _completedCacheSongIds = <String>{};
+  final Set<(String songId, String path)> _completedCacheFiles = {};
   // Songs whose desktop sidecar finished: their queue entry still holds the
   // stream and is swapped for the cached file (#685). Not the set above, which
   // follows the current song and the Android lock cache.
@@ -787,6 +789,9 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// The song whose lock-cache download the Android next-song warm started.
   String? _lockCacheWarmSongId;
+
+  /// The cache file that warm writes (read only while its song or pair is set).
+  String? _lockCacheWarmPath;
   final Map<String, String> _songIdentityAliases = <String, String>{};
   Timer? _remotePlaybackStallTimer;
   // Starvation watchdog: one deadline timer per `generation:songId` key; once
