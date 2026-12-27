@@ -645,8 +645,7 @@ class DownloadService {
   /// picked once.
   bool _awaitsOwner(DownloadQueueTableData item) {
     final songId = item.songId;
-    return !_disposed &&
-        songId != null &&
+    return songId != null &&
         _isConnected() &&
         _sourceFor(songId) == null &&
         (!hasFinishedJournal(item) || _awaitingOwner.contains(item.id));
@@ -656,7 +655,7 @@ class DownloadService {
     final reason = _holdReason;
     if (reason == null) return;
     for (final item in await _downloadQueueDao.getQueuedItems()) {
-      if (_holdReason != reason) return;
+      if (_disposed || _holdReason != reason) return;
       // A finished file that cannot be read keeps saying so.
       // A row that waits for its server is left as it is.
       if (_unreadableFinishes.contains(item.id) ||
@@ -1846,6 +1845,14 @@ class DownloadService {
     _trackBackgroundTask(run);
   }
 
+  /// [id]'s owner. Without one the id is noted, so that the server connecting
+  /// during a pass gets another.
+  Source? _ownerOf(String id) {
+    final source = _sourceFor(id);
+    if (source == null) _skippedUnowned.add(id);
+    return source;
+  }
+
   /// An owner that connected while a pass ran asked for another pass in vain,
   /// and the pass then closed its gate: run it again.
   void _repumpForNewOwners() {
@@ -1869,9 +1876,15 @@ class DownloadService {
       _lyricsBackfillGate.done = false;
       _artworkBackfillGate.done = false;
     }
+    // A server gone during the read must not look like nothing left to do.
+    if (!_backfillReady()) return;
     if (!songs.any(
       (song) =>
-          _shouldBackfillLyrics(song.lyricsCache, force: _forceLyricsBackfill),
+          _shouldBackfillLyrics(
+            song.lyricsCache,
+            force: _forceLyricsBackfill,
+          ) &&
+          _ownerOf(song.songId) != null,
     )) {
       _lyricsBackfillGate.done = true;
       _lyricsResumePending = false;
@@ -1884,13 +1897,16 @@ class DownloadService {
           .whereType<String>()
           .where((id) => id.isNotEmpty)
           .toSet();
-      _artworkBackfillGate.done = true;
+      var complete = true;
       for (final id in covers) {
-        if (!await _artworkStore.verifyPresent(id)) {
-          _artworkBackfillGate.done = false;
+        if (await _artworkStore.verifyPresent(id)) continue;
+        if (!_backfillReady()) return;
+        if (_ownerOf(id) != null) {
+          complete = false;
           break;
         }
       }
+      _artworkBackfillGate.done = complete;
     }
     if (!_backfillReady()) return;
     if (_lyricsBackfillGate.done && _artworkBackfillGate.done) {
@@ -2461,9 +2477,16 @@ class DownloadService {
     final queue = await _downloadQueueDao.getQueuedItems();
     // Teardown during the await: the injected readers belong to a dead owner.
     if (_stopped || _disposed) return;
+    final waiting = {
+      for (final item in queue)
+        if (_awaitsOwner(item)) item.id,
+    };
+    final allAwaitOwner = waiting.length == queue.length; // or nothing queued
     // Rows that wait for the next recovery are nothing left to try.
     if (queue.every(
-          (item) => _unreadableFinishes.contains(item.id) || _awaitsOwner(item),
+          (item) =>
+              _unreadableFinishes.contains(item.id) ||
+              waiting.contains(item.id),
         ) &&
         _workers.isEmpty) {
       // Old refusals say nothing about the next batch.
@@ -2472,18 +2495,22 @@ class DownloadService {
         _setFolderProblem(null);
       }
       if (_folderProblem == null) _endReturnCheck();
+      // A row that lost its server ends the batch without a worker to say so.
+      if (queue.isNotEmpty && allAwaitOwner) {
+        unawaited(_noticeIfDrained().catchError((_) {}));
+      }
     }
     // In-flight workers may still requeue a no-space failure.
-    if (queue.isEmpty &&
+    if (_folderProblem == DownloadFolderProblem.noSpace &&
         _workers.isEmpty &&
-        _folderProblem == DownloadFolderProblem.noSpace) {
+        allAwaitOwner) {
       _setFolderProblem(null);
     }
     if (_folderProblem != null || !_readIsOnline()) {
       if (!_readIsOnline()) _retryTimer?.cancel();
       return;
     }
-    if (queue.isNotEmpty && !await _checkDownloadFolder()) return;
+    if (!allAwaitOwner && !await _checkDownloadFolder()) return;
     if (_stopped || _disposed) return;
     if (_startupRecoveryPending) {
       await _recoverStartup();
@@ -3965,10 +3992,13 @@ class DownloadService {
       }
       // Only songs this pass will work on, so progress is not padded by songs
       // that already have lyrics or a recent miss.
+      final downloads = await _cacheDao.getPermanentDownloadMetadata();
+      if (!_backfillReady()) return false;
       final permanentIds = {
-        for (final song in await _cacheDao.getPermanentDownloadMetadata())
+        for (final song in downloads)
           if (!_visitedLyrics.contains(song.songId) &&
-              _shouldBackfillLyrics(song.lyricsCache, force: force))
+              _shouldBackfillLyrics(song.lyricsCache, force: force) &&
+              _ownerOf(song.songId) != null)
             song.songId,
       };
       final songs = await _libraryDao.getSongsByIds(permanentIds);
@@ -3986,11 +4016,8 @@ class DownloadService {
           final existing = await _libraryDao.getExternalLyricsCache(song.id);
           if (!_shouldBackfillLyrics(existing, force: force)) continue;
           if (!_backfillReady()) return false;
-          final source = _sourceFor(song.id);
-          if (source == null) {
-            _skippedUnowned.add(song.id);
-            continue;
-          }
+          final source = _ownerOf(song.id);
+          if (source == null) continue;
           if (_pauseLyricsForCooldown()) return false;
           final resolved = await _prefetchLyrics(
             song.id,
@@ -4036,8 +4063,11 @@ class DownloadService {
       if (referenced != null) await _pruneArtwork(referenced);
       final permanentIds = await _cacheDao.getPermanentlyCachedSongIds();
       final covers = <String, SongsTableData>{};
-      for (final song in await _libraryDao.getSongsByIds(permanentIds)) {
-        if (song.coverArt?.trim() case final id? when id.isNotEmpty) {
+      final songs = await _libraryDao.getSongsByIds(permanentIds);
+      if (!_backfillReady()) return false;
+      for (final song in songs) {
+        if (song.coverArt?.trim() case final id?
+            when id.isNotEmpty && _ownerOf(id) != null) {
           covers.putIfAbsent(id, () => song);
         }
         // ponytail: servers without cover IDs need a synthetic key and display lookup before fallback can help them.
@@ -4053,11 +4083,8 @@ class DownloadService {
             continue;
           }
           if (!_backfillReady()) return false;
-          final source = _sourceFor(id);
-          if (source == null) {
-            _skippedUnowned.add(id);
-            continue;
-          }
+          final source = _ownerOf(id);
+          if (source == null) continue;
           final result = await _artworkStore.ensureWithResult(id, source);
           final stored =
               result == ArtworkEnsureResult.stored ||

@@ -6025,6 +6025,196 @@ void main() {
       expect(asked, isEmpty);
       expect(artwork.apis, isEmpty);
     }, skip: !sqliteAvailable);
+
+    test('a waiting row keeps no full-disk hold alive', () async {
+      foreign.add('song-0');
+      server.releaseAll();
+      var free = 0;
+      await addSongs(3);
+      await enqueueRow('song-0');
+      final mine = await enqueueRow('song-1');
+      final service = buildService(
+        sourceFor: owned,
+        readFreeBytes: (_) async => free,
+      );
+      await service.processQueuedDownloads();
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+
+      await service.cancelQueueItem(mine);
+      await service.processQueuedDownloads();
+      await settle();
+      expect(service.folderProblem, isNull);
+
+      free = 1 << 30;
+      await enqueueRow('song-2');
+      await service.processQueuedDownloads();
+      expect(server.requests.map(server.songOf), ['song-2']);
+    }, skip: !sqliteAvailable);
+
+    test('a waiting row does not have a full folder checked', () async {
+      foreign.add('song-0');
+      await addSongs(1);
+      await enqueueRow('song-0');
+      final custom = await Directory(p.join(supportDir.path, 'custom'))
+          .create();
+      var checks = 0;
+      final service = buildService(
+        sourceFor: owned,
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async {
+          checks++;
+          throw const FileSystemException('full', '', OSError('full', 28));
+        },
+        folderRecheckInterval: const Duration(milliseconds: 20),
+      );
+      await service.processQueuedDownloads();
+      await settle();
+      final asked = checks;
+      await settle();
+
+      // The hold ends, and its recheck with it.
+      expect(checks, asked);
+      expect(service.folderProblem, isNull);
+    }, skip: !sqliteAvailable);
+
+    test('the batch is said when its last song loses its server', () async {
+      server.statusFor = (song) => song == 'song-1' ? 500 : null;
+      server.releaseAll();
+      await addSongs(2);
+      await enqueueRow('song-0');
+      await enqueueRow('song-1');
+      final service = buildService(sourceFor: owned);
+      final notices = <DownloadNotice>[];
+      final subscription = service.downloadNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await service.processQueuedDownloads();
+      await settle();
+      expect((await queue()).single.retryCount, 1);
+      expect(notices, isEmpty);
+
+      foreign.add('song-1');
+      await service.processQueuedDownloads();
+      await service.processQueuedDownloads();
+      await settle();
+      expect(notices.map((notice) => notice.completed), [1]);
+    }, skip: !sqliteAvailable);
+
+    test('no row is asked about once the service is gone', () async {
+      late DownloadService service;
+      var gone = false;
+      var later = 0;
+      await addSongs(3);
+      for (var i = 0; i < 3; i++) {
+        await enqueueRow('song-$i');
+      }
+      final disposed = Completer<void>();
+      service = buildService(
+        readFreeBytes: (_) async => 0,
+        sourceFor: (id) {
+          if (gone) {
+            later++;
+          } else if (service.folderProblem == DownloadFolderProblem.noSpace) {
+            gone = true;
+            disposed.complete(service.dispose());
+          }
+          return (api: api, rawId: id);
+        },
+      );
+      await service.processQueuedDownloads();
+      await disposed.future;
+      await settle();
+
+      expect(later, 0);
+    }, skip: !sqliteAvailable);
+
+    test('a promotion that outlives the service asks no owner', () async {
+      final measuring = Completer<void>();
+      final measured = Completer<void>();
+      final asked = <String>[];
+      await addSongs(1);
+      final file = File(p.join(supportDir.path, 'rolling.mp3'))
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-0',
+          filePath: file.path,
+          fileSize: 4,
+          format: 'mp3',
+          cacheType: CacheType.rolling,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      final service = buildService(
+        readFreeBytes: (_) async {
+          measuring.complete();
+          await measured.future;
+          return null;
+        },
+        sourceFor: (id) {
+          asked.add(id);
+          return (api: api, rawId: id);
+        },
+      );
+      final promotion = service.promoteToPermanent('song-0');
+      await measuring.future;
+      final disposing = service.dispose();
+      measured.complete();
+      expect(await promotion, isTrue);
+      await disposing;
+
+      expect(asked, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a row that found its owner again is not held back later', () async {
+      var gone = false;
+      var asked = 0;
+      var leaveAfter = 2;
+      var free = 0;
+      await addSongs(1);
+      final row = await enqueueRow('song-0');
+      final service = buildService(
+        readFreeBytes: (_) async => free,
+        sourceFor: (id) =>
+            gone || ++asked > leaveAfter ? null : (api: api, rawId: id),
+      );
+      // Gone after the pick.
+      await service.processQueuedDownloads();
+      await settle();
+      expect(asked, greaterThan(leaveAfter));
+      expect((await queue()).single.failureReason, isNull);
+
+      // Back, with a full disk.
+      leaveAfter = 1 << 30;
+      await service.processQueuedDownloads();
+      await settle();
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+
+      final file = File(p.join(supportDir.path, 'kept.mp3'))
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-0',
+          filePath: file.path,
+          fileSize: 4,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      await database.downloadQueueDao.writeFinishJournal(
+        row,
+        jsonEncode({'phase': 'conflict'}),
+      );
+      free = 1 << 30;
+      gone = true;
+      await service.processQueuedDownloads();
+      await settle();
+
+      expect(await queue(), isEmpty);
+    }, skip: !sqliteAvailable);
   });
 }
 

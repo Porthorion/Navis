@@ -36,13 +36,19 @@ void main() {
   });
   tearDown(() => database.close());
 
-  // [sourceFor] stands in for the real one; the client is connected either way.
-  ProviderContainer container(SourceFor sourceFor) {
+  // [sourceFor] stands in for the real one, with the client connected. Without
+  // it the real one follows what [client] returns.
+  ProviderContainer container(
+    SourceFor? sourceFor, {
+    SubsonicApiClient? Function()? client,
+  }) {
     final container = ProviderContainer(
       overrides: [
         navisDatabaseProvider.overrideWithValue(database),
-        subsonicApiProvider.overrideWithValue(api),
-        sourceForProvider.overrideWithValue(sourceFor),
+        subsonicApiProvider.overrideWith(
+          (ref) => client == null ? api : client(),
+        ),
+        if (sourceFor != null) sourceForProvider.overrideWithValue(sourceFor),
         serverConfigStateProvider.overrideWithValue(
           AsyncData(
             ServerConfigModel(
@@ -104,6 +110,26 @@ void main() {
     );
     expect(lyrics.confirmedMiss, isFalse);
     verifyZeroInteractions(api);
+  });
+
+  test('details and lyrics rebuild when the client changes', () async {
+    SubsonicApiClient? current;
+    final c = container(null, client: () => current);
+    final album = albumInfoProvider('12');
+    final artist = artistInfoProvider('12');
+    final lyrics = lyricsProvider('12');
+
+    expect(await read<AlbumInfo?>(c, album, album.future), isNull);
+    expect(await read(c, artist, artist.future), isNull);
+    expect((await read(c, lyrics, lyrics.future)).lyrics.value, isNot('words'));
+
+    current = api;
+    c.invalidate(subsonicApiProvider);
+    await Future<void>.delayed(Duration.zero);
+
+    expect((await c.read(album.future))?.notes, 'album');
+    expect((await c.read(artist.future))?.biography, 'artist');
+    expect((await c.read(lyrics.future)).lyrics.value, 'words');
   });
 
   test('a suffixed id is asked raw and stored in full', () async {

@@ -3174,7 +3174,7 @@ final downloadFreeBytesProvider = FutureProvider.autoDispose<int?>((ref) async {
 final downloadServiceProvider = Provider<DownloadService>((ref) {
   final service = buildDownloadService(
     ref,
-    // Read on each call: the current client's function.
+    // Await once before asking: lags a client listener by a microtask.
     sourceFor: (id) => ref.read(sourceForProvider)(id),
     isConnected: () => ref.read(subsonicApiProvider) != null,
     readIsOnline: () => networkSettled(ref),
