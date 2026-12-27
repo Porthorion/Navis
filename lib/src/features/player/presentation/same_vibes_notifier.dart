@@ -490,7 +490,12 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     );
 
     try {
-      final api = ref.read(subsonicApiProvider);
+      // A current song without an owner still leaves the mix its first seed.
+      final sourceFor = ref.read(sourceForProvider);
+      final api =
+          (sourceFor(normalizedSeedSongId) ??
+                  (anchorId == null ? null : sourceFor(anchorId)))
+              ?.api;
       if (api == null) {
         AppLogger.debug(
           'SameVibes diagnostics: refill aborted (subsonic api unavailable)',
@@ -517,10 +522,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         ...await _readQueueCanonicalSongKeys(queueSongIds),
       };
 
-      final seed = await _resolveSeedMetadata(
-        api: api,
-        seedSongId: normalizedSeedSongId,
-      );
+      final seed = await _resolveSeedMetadata(seedSongId: normalizedSeedSongId);
       if (!ref.read(recommendationSessionProvider.notifier).owns(session)) {
         return;
       }
@@ -530,7 +532,7 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
       if (anchorMeta == null && anchorId != null) {
         anchorMeta = normalizedSeedSongId == anchorId
             ? seed
-            : await _resolveSeedMetadata(api: api, seedSongId: anchorId);
+            : await _resolveSeedMetadata(seedSongId: anchorId);
         if (!_isCurrent(session)) return;
       }
       if (anchorMeta != null && _anchorSeed == null && _isCurrent(session)) {
@@ -821,15 +823,23 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
 
       /// Asks the server for [serverSeedId]'s similar songs; true when it
       /// added songs. A failure only sets the reason; never throws.
-      Future<bool> fillFrom(String serverSeedId, String? seedTitle) async {
+      /// [ownerId] is the queued song [serverSeedId] stands for.
+      Future<bool> fillFrom(
+        String ownerId,
+        String serverSeedId,
+        String? seedTitle,
+      ) async {
         AppLogger.debug(
           'SameVibes diagnostics: fallback engaged '
           'reason="$fallbackReason" '
           'mapped=$mappedSongCount seed=$serverSeedId',
         );
         try {
-          final fallback = await api.getSimilarSongs(
-            serverSeedId,
+          final source = ref.read(sourceForProvider)(ownerId);
+          if (source == null) return false;
+          final fallback = await source.api.getSimilarSongs(
+            // A library copy id is already the owner's own.
+            serverSeedId == ownerId ? source.rawId : serverSeedId,
             count: _kServerFillLimit,
           );
           AppLogger.debug(
@@ -908,13 +918,17 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         if (shouldAttemptFallback && fallbackSeedEligible) {
           var filled =
               anchorFillId != null &&
-              await fillFrom(anchorFillId, anchorMeta?.title);
+              await fillFrom(anchorId!, anchorFillId, anchorMeta?.title);
           if (!filled &&
               !fillUnsupported &&
               triggerFillId != null &&
               triggerFillId != anchorFillId) {
             if (!_isCurrent(session)) return;
-            filled = await fillFrom(triggerFillId, seed?.title);
+            filled = await fillFrom(
+              normalizedSeedSongId,
+              triggerFillId,
+              seed?.title,
+            );
           }
           if (fillUnsupported) {
             if (!_isCurrent(session)) return;
@@ -1201,7 +1215,6 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
   }
 
   Future<_SeedMetadata?> _resolveSeedMetadata({
-    required SubsonicApiClient api,
     required String seedSongId,
     bool rethrowNotFound = false,
   }) async {
@@ -1227,12 +1240,14 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     }
 
     try {
-      final song = await api.getSong(seedSongId);
+      final source = ref.read(sourceForProvider)(seedSongId);
+      if (source == null) return fromMediaItem;
+      final song = await source.api.getSong(source.rawId);
       final title = song.title.trim();
       final artist = (song.artist ?? '').trim();
       final copyId = song.id.trim();
       final libraryCopyId =
-          copyId != seedSongId && _isServerAddressableSeedId(copyId)
+          copyId != source.rawId && _isServerAddressableSeedId(copyId)
           ? copyId
           : null;
       if (fromMediaItem != null) {

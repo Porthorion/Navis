@@ -12235,6 +12235,14 @@ server for the pass, and so does a dead ping after a refused play. Diagnostics
 builds disable transmission of copied annotations. ID3 album and artist favorite
 writes use `albumId` and `artistId`; songs use `id`.
 
+Playlist edits, the playlist page and the mixes follow the same owner rule. A
+change to an existing playlist, or a mix seed's request, goes to its owner or
+nowhere; a playlist without one is never reported gone. A new playlist and a
+save on the server use the connected profile, leave out other servers' songs
+and count them as not saved. A device playlist with songs left out stays on the
+device, and saving it again after a complete save creates a new server playlist
+instead of replacing the first.
+
 #### Sync execution ceilings and track-verification age
 
 Coordinated runs own an async request scope shared with the Subsonic transport.

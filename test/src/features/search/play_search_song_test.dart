@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/models/song.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/player/domain/instant_mix_state.dart';
@@ -124,9 +125,11 @@ void main() {
     bool noApi = false,
     bool offline = false,
     bool serverSeed = true,
+    SourceFor? sourceFor,
   }) {
     final container = ProviderContainer(
       overrides: [
+        if (sourceFor != null) sourceForProvider.overrideWithValue(sourceFor),
         queueProvider.overrideWith(() => queue),
         sameVibesProvider.overrideWith(() => _SameVibes(log)),
         instantMixProvider.overrideWith(() => _InstantMix(log)),
@@ -181,6 +184,19 @@ void main() {
       expect(log, ['replace:a']);
     });
   }
+
+  test('a seed without an owner only plays; an owned one mixes', () async {
+    final api = _MockApi();
+    final c = container(
+      api: api,
+      sourceFor: (id) => id == 'b' ? sourceOf(id, api: api) : null,
+    );
+
+    await playSearchSong(c, _a);
+    await playSearchSong(c, _b);
+
+    expect(log, ['replace:a', 'replace:b', 'sameVibes:b:true']);
+  });
 
   test('a tap during the replace leaves only the later song its mix', () async {
     final c = container();

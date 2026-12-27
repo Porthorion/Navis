@@ -14,12 +14,12 @@ final serverMixSeedAvailableProvider = FutureProvider.autoDispose
       if (isServerAddressableSongId(seedSongId)) {
         return true;
       }
-      final api = ref.watch(subsonicApiProvider);
-      if (api == null) {
+      final source = ref.watch(sourceForProvider)(seedSongId);
+      if (source == null) {
         return false;
       }
       final service = ref.read(recommendationServiceProvider);
-      return await service.libraryCopyId(api, seedSongId) != null;
+      return await service.libraryCopyId(source.api, source.rawId) != null;
     });
 
 /// The synchronous form widgets gate the control on.
