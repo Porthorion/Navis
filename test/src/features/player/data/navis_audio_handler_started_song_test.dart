@@ -330,6 +330,7 @@ void main() {
         int above,
         _Edit edit, {
         required bool last,
+        required Duration editAt,
       }) async {
         final directory = await Directory.systemTemp.createTemp('missing-');
         final player = AudioPlayer(activateAudioSession: (_) async => true);
@@ -364,7 +365,7 @@ void main() {
           ], initialIndex: above);
           unawaited(player.play());
           await until(
-            () => player.position > const Duration(milliseconds: 800),
+            () => player.position > editAt,
             cap: const Duration(seconds: 20),
             reason: 'the song is near its end',
           );
@@ -435,10 +436,16 @@ void main() {
           ('$name, nothing after it', above, edit, true),
       ]) {
         test(name, () async {
-          // On a busy machine the song can end before or after the edit.
+          // How long an edit takes depends on the machine, so the song can end
+          // before or after it: each try starts the edit at another moment.
           List<String>? reported;
-          for (var tries = 0; reported == null && tries < 5; tries++) {
-            reported = await reports(above, edit, last: last);
+          for (var tries = 0; reported == null && tries < 15; tries++) {
+            reported = await reports(
+              above,
+              edit,
+              last: last,
+              editAt: Duration(milliseconds: 700 + (tries + 1) % 5 * 100),
+            );
           }
           // A short edit can end while mpv is between the two files.
           expect(
