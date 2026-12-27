@@ -192,6 +192,8 @@ extension _NavisNavigation on NavisAudioHandler {
       var selectionConfirmed = false;
       var rebuiltPendingQueue = false;
       int? preparedTargetIndex;
+      // Keeps the queue listed if a rebuild's target fails to load.
+      bool Function()? keepQueue;
       // Set for a far jump, so a target that cannot load leaves the old
       // queue playing.
       _QueueRestorePoint? farJumpRestore;
@@ -220,7 +222,11 @@ extension _NavisNavigation on NavisAudioHandler {
           _dropFailedLoadPlay();
         }
         final restore = farJumpRestore;
-        if (restore != null) await _restoreQueueAfterFailedJump(restore);
+        if (restore != null) {
+          await _restoreQueueAfterFailedJump(restore);
+        } else {
+          keepQueue?.call();
+        }
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
         _emitLoadFailure(
@@ -342,6 +348,10 @@ extension _NavisNavigation on NavisAudioHandler {
           final rebuildIds = songs
               .map((song) => song.id)
               .toList(growable: false);
+          final heldBefore = _queueItems.firstOrNull;
+          final target = index;
+          keepQueue = () =>
+              _keepQueueOfFailedStart(generation, songs, target, heldBefore);
           final startItem = await _replaceQueuePhase1(
             songs: songs,
             startIndex: index,
@@ -351,6 +361,7 @@ extension _NavisNavigation on NavisAudioHandler {
             generation: generation,
             token: token,
           );
+          keepQueue = null;
           _checkQueueWorkCurrent(token, generation);
           if (shouldPlay && _isCurrentTransportIntent(transportGeneration)) {
             unawaited(_playWithFocusRecovery());
@@ -574,6 +585,13 @@ extension _NavisNavigation on NavisAudioHandler {
         unawaited(
           recovery.catchError((Object error, StackTrace stack) {
             AppLogger.warning('Navigation fallback failed: $error');
+            // A newer command is already loading: its outcome counts.
+            if (_isLoading) return;
+            _emitLoadFailure(
+              operation: context,
+              message: 'Could not change to the selected track.',
+              songId: targetId,
+            );
           }),
         );
       } on Object catch (error, stackTrace) {
