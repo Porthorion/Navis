@@ -6100,6 +6100,28 @@ void main() {
       expect(notices.map((notice) => notice.completed), [1]);
     }, skip: !sqliteAvailable);
 
+    test('cancelling the last song in backoff says no batch', () async {
+      server.statusFor = (song) => song == 'song-1' ? 500 : null;
+      server.releaseAll();
+      await addSongs(2);
+      await enqueueRow('song-0');
+      await enqueueRow('song-1');
+      final service = buildService(sourceFor: owned);
+      final notices = <DownloadNotice>[];
+      final subscription = service.downloadNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await service.processQueuedDownloads();
+      await settle();
+      expect((await queue()).single.retryCount, 1);
+      expect(notices, isEmpty);
+
+      await service.cancelQueueItem((await queue()).single.id);
+      await service.processQueuedDownloads();
+      await settle();
+      expect(await queue(), isEmpty);
+      expect(notices, isEmpty);
+    }, skip: !sqliteAvailable);
+
     test('no row is asked about once the service is gone', () async {
       late DownloadService service;
       var gone = false;
