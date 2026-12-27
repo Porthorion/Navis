@@ -114,6 +114,9 @@ printf '%s\n' "${secret}" > "${key_file}"
 (cd "${repo}" && ./tool/release.sh v1.5.0-dev.1 --skip-checks --targets=ios --channel=dev > "${tmp}/out" 2>&1) && fail "ios-only dev publish accepted"
 expect_in 'not published' "$(cat "${tmp}/out")"
 [[ ! -s "${LOG}" ]] || fail "ios-only dev publish built something"
+# Dev builds are published by dev_release.sh alone.
+(cd "${repo}" && ./tool/release.sh v1.5.0-dev.1 --skip-checks --targets=linux --channel=dev > "${tmp}/out" 2>&1) && fail "dev publish accepted"
+expect_in 'dev_release.sh publishes' "$(cat "${tmp}/out")"
 # An iOS-only upload builds no release asset, so it cannot be published either.
 (cd "${repo}" && ./tool/release.sh v1.5.0 --skip-checks --targets=ios --ios-upload > "${tmp}/out" 2>&1) && fail "ios-only upload publish accepted"
 expect_in 'not published' "$(cat "${tmp}/out")"

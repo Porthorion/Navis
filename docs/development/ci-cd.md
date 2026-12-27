@@ -605,7 +605,7 @@ Builds selected release artifacts, tags the commit, and publishes the assets plu
 
 ```bash
 ./tool/release.sh v0.2.0
-./tool/release.sh v0.2.0 --channel=dev
+./tool/release.sh v0.2.0 --channel=dev --build-only
 ./tool/release.sh v0.2.0 --targets=android,macos
 ./tool/release.sh v0.2.0 --all-platforms
 ./tool/release.sh v0.2.0 --targets=linux --linux-package=deb
@@ -729,10 +729,12 @@ built files stay on disk until every publish step succeeds, so a failed upload i
 retried with `./tool/r2_publish.sh publish --tag=<tag> --channel=<channel> --notes-file=<md> <files…>`.
 Stable release tags must be plain `vX.Y.Z`; dev/staging also accept
 `vX.Y.Z-<channel>.<build>`. Other suffixes such as `-beta.1` remain rejected.
-`tool/dev_release.sh [--dry-run]` builds a release-signed arm64
-Navis Dev sidecar and the Linux x64 Navis Dev bundle (container build, own bundle
-dir), publishes both in one unique build and cleans the previous unique dev
-tag after verification. It reuses `dev_app.sh` and `r2_publish.sh`; symbols stay
+`tool/dev_release.sh [--dry-run] [--unlisted [--own-risk]]` builds release-signed
+Navis Dev sidecar APKs (one per ABI) and the Linux x64 Navis Dev bundle (container build, own bundle
+dir), publishes both in one unique build with notes from the commit subjects, and
+after verification deletes dev builds older than three days. It needs a clean tree and, unless `--unlisted`, a commit
+on `github/dev`; `--unlisted` leaves the dev channel alone, and
+`r2_publish.sh point` can make that build current later. It reuses `dev_app.sh` and `r2_publish.sh`; symbols stay
 in `~/.cache/navis/dev-releases/`. Build numbering and deletion guards are in
 [release-r2.md](../release/release-r2.md). `tool/check.sh` runs `tool/dev_release_test.sh`
 using fake build tools, a fake container build and S3, without a build, launch or remote operation.

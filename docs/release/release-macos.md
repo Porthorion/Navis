@@ -239,7 +239,7 @@ Only for testing internally. Will trigger Gatekeeper warnings for any external u
 ### Dev channel
 
 ```bash
-./tool/release.sh v0.x.y --channel=dev --targets=macos
+./tool/release.sh v0.x.y --channel=dev --targets=macos --build-only
 ```
 
 Asset naming: `navis-dev-v0.x.y-macos.zip`

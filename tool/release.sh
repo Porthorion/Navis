@@ -41,7 +41,7 @@
 #
 # Examples:
 #   ./tool/release.sh v0.3.0
-#   ./tool/release.sh v0.3.0 --channel=dev
+#   ./tool/release.sh v0.3.0 --channel=dev --build-only
 #   ./tool/release.sh v0.3.0 --targets=android,macos --channel=stable
 #   ./tool/release.sh v0.3.0 --ipa
 #   ./tool/release.sh v0.3.0 --targets=ios --build-only --ios-upload
@@ -181,7 +181,7 @@ validate_github_channel() {
     echo 'Error: GitHub publication is stable-only; use R2 for dev releases.' >&2; exit 1
   fi
   if [[ "${UPDATE_CHANNEL}" == stable && "${FORCE_PRERELEASE}" == true && "${NO_GITHUB}" == false ]]; then
-    echo 'Error: --prerelease on stable requires explicit --no-github; use dev for prereleases.' >&2; exit 1
+    echo 'Error: --prerelease on stable requires explicit --no-github.' >&2; exit 1
   fi
 }
 validate_github_channel
@@ -247,6 +247,10 @@ fi
 # build can run either.
 if [[ "${BUILD_IOS}" == "true" && ( "${UPDATE_CHANNEL}" != "stable" || "${IOS_UPLOAD}" == "true" ) && "${BUILD_ANDROID}" == "false" && "${BUILD_MACOS}" == "false" && "${BUILD_LINUX}" == "false" && "${BUILD_WINDOWS}" == "false" && "${BUILD_ONLY}" == "false" && "${PUBLISH_FROM_SET}" == "false" ]]; then
   echo "Error: this iOS-only run has nothing to publish (dev builds and --ios-upload runs are not published); use --build-only or add another target." >&2
+  exit 1
+fi
+if [[ "${UPDATE_CHANNEL}" == dev && "${BUILD_ONLY}" == false ]]; then
+  echo "Error: --channel=dev only builds (--build-only); tool/dev_release.sh publishes Navis Dev." >&2
   exit 1
 fi
 

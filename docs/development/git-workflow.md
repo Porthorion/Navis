@@ -62,6 +62,8 @@ Keep the separate `github` remote: `tool/release.sh --github` pushes to it.
 - Conventional Commits: `type(scope)?: summary`. Imperative summary, at most
   72 characters. The body explains why, not what.
 - One logical change per commit.
+- `feat` and `fix` mean users notice the change; title other work `refactor`, so
+  it stays out of the Navis Dev release notes.
 - Generated files (`make gen`) go in the commit that needs them.
 - Never commit secrets.
 - Agents add a `Co-Authored-By: <Agent/Model> <noreply@...>` trailer
@@ -116,8 +118,8 @@ Keep the separate `github` remote: `tool/release.sh --github` pushes to it.
 The version in `pubspec.yaml` follows
 [the versioning rules](agentic-engineering.md#versioning): `dev` starts the
 next version before new work, and `release/X.Y` carries the patch versions of
-that line. Dev builds come from `tool/dev_release.sh`, run from `dev` or
-`release/X.Y`.
+that line. Dev builds come from `tool/dev_release.sh`: listed ones from a commit
+on `github/dev`, other commits only with `--unlisted`.
 
 Stable release, at the git level:
 
