@@ -245,7 +245,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Sign Out and Clear Local Data now also removes the search index of your old library, and the confirmation says that downloads in a folder you chose yourself stay there.',
+        'Sign Out and Clear Local Data now also removes the search index of your old library, and its confirmation, like the one for replacing another server\'s data, says that downloads in a folder you chose yourself stay there.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

@@ -445,7 +445,7 @@ abstract class AppLocalizations {
   /// No description provided for @loginReplaceServerMessage.
   ///
   /// In en, this message translates to:
-  /// **'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account.'**
+  /// **'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account. Downloads in a folder you chose yourself stay there.'**
   String get loginReplaceServerMessage;
 
   /// No description provided for @loginReplaceServerAction.

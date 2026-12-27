@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
-import 'package:drift/drift.dart' show InsertMode, Value, driftRuntimeOptions;
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -503,6 +503,63 @@ void main() {
       await ServerDataResetService(database: database).reset();
 
       expect(await tablesWithText(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    // Seeds every table of the schema, so a new one that keeps library text
+    // fails here until the reset empties it.
+    test('server data reset empties every table of library text', () async {
+      await database.customStatement('PRAGMA foreign_keys = OFF');
+      await database.customStatement('PRAGMA ignore_check_constraints = ON');
+      // Enum columns must hold a name the reset can read back.
+      String sample(GeneratedColumn column) => switch (column) {
+        GeneratedColumnWithTypeConverter(
+          converter: EnumNameConverter(:final values),
+        ) =>
+          "'${values.first.name}'",
+        _ => column.type == DriftSqlType.string ? "'Zebra'" : '1',
+      };
+      for (final table in database.allTables) {
+        final columns = table.$columns;
+        await database.customStatement(
+          'INSERT OR REPLACE INTO "${table.actualTableName}" '
+          '(${columns.map((c) => '"${c.name}"').join(', ')}) '
+          'VALUES (${columns.map(sample).join(', ')})',
+        );
+      }
+
+      // As in the app, so a delete takes its cascading rows along.
+      await database.customStatement('PRAGMA foreign_keys = ON');
+
+      await ServerDataResetService(database: database).reset();
+
+      final kept = <String>[
+        for (final table in database.allTables)
+          if ((await database
+                  .customSelect('SELECT * FROM "${table.actualTableName}"')
+                  .get())
+              .any((row) => '${row.data.values}'.contains('Zebra')))
+            table.actualTableName,
+      ];
+      // Kept on purpose, none of it library titles: the account and the
+      // person's own settings, and sync bookkeeping by id that goes with the
+      // server row. A table that is not listed here must be emptied.
+      expect(
+        kept,
+        unorderedEquals(<String>[
+          'server_config',
+          'app_settings',
+          'eq_presets',
+          'eq_state',
+          'cast_devices',
+          'annotation_dispatch_lease',
+          'starred_absence_candidates',
+          'library_sync_operation_ledger',
+          'library_sync_execution_lease',
+          'library_sync_run_request',
+          'library_sync_run_attempt',
+          'library_scan_observation',
+        ]),
+      );
     }, skip: !sqliteAvailable);
 
     test('server data reset empties the genre index', () async {
