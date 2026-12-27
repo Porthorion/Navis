@@ -1180,6 +1180,49 @@ void main() {
       expect(server.playlists['p']!.songs, _songs);
     });
 
+    test("a try that was refused does not excuse another client's copy after "
+        'an unclear one', () async {
+      seed();
+      server
+        // Not seen yet by the read before the second try.
+        ..lateAfter = 2
+        ..onWrite = (_) {
+          if (server.writes.length == 6) {
+            server.playlists['p']!.songs.add(_songs[291]);
+          }
+          return switch (server.writes.length) {
+            3 => _Fault.late504,
+            4 => _Fault.tooMany,
+            _ => _Fault.none,
+          };
+        };
+      expect(
+        await attempt(actions.reorder(_mix, _songs, 299, 290)),
+        isA<PlaylistChangedException>(),
+      );
+      expect(
+        server.playlists['p']!.songs.where((id) => id == _songs[291]),
+        hasLength(2),
+      );
+    });
+
+    test("a failed save does not delete another client's song with the new "
+        'playlist', () async {
+      server.onWrite = (write) {
+        if (server.writes.length == 100) {
+          server.playlists.values.single.songs
+            ..removeAt(0)
+            ..add('theirs');
+        }
+        return _Fault.none;
+      };
+      expect(
+        await attempt(actions.create('Queue', _songs, onServer: true)),
+        isA<PlaylistPartlySavedException>(),
+      );
+      expect(server.playlists.values.single.songs, contains('theirs'));
+    });
+
     for (final fault in [_Fault.notFound, _Fault.notAllowed, _Fault.tooMany]) {
       test('a removal answered ${fault.name} is sent again', () async {
         seed();

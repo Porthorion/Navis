@@ -188,7 +188,11 @@ class PlaylistActions {
             ? error
             : PlaylistPartlySavedException(_firstSongs, songIds.length);
         if (existing.contains(id)) throw partial;
+        final ours = songIds.toSet();
         try {
+          final now = await _patiently((_) => _entryIds(api, id));
+          // Someone else's song is in it by now: not ours to delete.
+          if (now.any((song) => !ours.contains(song))) throw partial;
           await api().deletePlaylist(id);
         } on Object {
           throw partial;
@@ -728,19 +732,23 @@ class PlaylistActions {
     try {
       for (final (i, song) in added.indexed) {
         var gone = false;
-        var unclear = false;
+        var mayHaveLanded = false;
+        void took() {
+          if (mayHaveLanded) resent.add(song);
+          mayHaveLanded = true;
+        }
+
         await _sendUntilLanded(api, id, () async {
-          if (unclear) resent.add(song);
-          unclear = false;
           try {
             await api().updatePlaylist(id: id, songIdsToAdd: [song]);
+            took();
           } on SubsonicEndpointNotFoundException {
             rethrow;
           } on SubsonicNotFoundException {
             // A song the server no longer has: the read-back below decides.
             gone = true;
           } on Object catch (error) {
-            unclear = !_refused(error);
+            if (!_refused(error)) took();
             rethrow;
           }
         }, (now) => _missing([song], [...old, ...added.take(i)], now).isEmpty);
