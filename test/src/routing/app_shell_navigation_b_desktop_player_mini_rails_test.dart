@@ -1,6 +1,9 @@
 // App shell navigation tests, part: desktop player bar, Mini Player, touch and tablet rails, phone dock and mini player. Split from one file (#1365).
 // Shared harness: app_shell_navigation_harness.dart.
 import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
+
 import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
@@ -65,6 +68,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 
+import '../../helpers/recording_cover_cache.dart';
 import 'app_shell_navigation_harness.dart';
 
 void main() {
@@ -7160,4 +7164,63 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final owned in <bool>[true, false]) {
+    testWidgets('the queue cover prefetch asks '
+        '${owned ? 'the owner' : 'no other server'}', (tester) async {
+      final cache = RecordingCoverCache();
+      final playing = ValueNotifier<PlaybackSnapshot>(snActivePlayback);
+      addTearDown(playing.dispose);
+      final container = snCreateContainerWithDatabase(
+        overrides: <Override>[
+          ...snAuthenticatedShellOverrides(playing: playing),
+          ...connectedCoverServer(cache, idKey: owned ? 'key' : ''),
+        ],
+      );
+      await tester.runAsync(
+        () => container.read(navisDatabaseProvider).libraryDao.upsertAlbums(
+          <AlbumsTableCompanion>[
+            AlbumsTableCompanion.insert(id: 'album', name: 'Album'),
+          ],
+        ),
+      );
+      await tester.runAsync(
+        () => container.read(navisDatabaseProvider).libraryDao.upsertSongs(
+          <SongsTableCompanion>[
+            SongsTableCompanion.insert(
+              id: 'song-2',
+              title: 'Two',
+              albumId: const Value('album'),
+              artistName: const Value('Artist'),
+              albumName: const Value('Album'),
+              duration: const Value(180),
+              coverArt: const Value('12~key'),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pump();
+      // The shell prefetches when the queue position changes.
+      playing.value = snActivePlayback.copyWith(currentIndex: 1);
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      if (!owned) {
+        expect(cache.downloads, isEmpty);
+      } else {
+        final request = cache.downloads.single;
+        expect(Uri.parse(request.url).queryParameters['id'], '12');
+        expect(request.key, startsWith('12~key:'));
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
 }

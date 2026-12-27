@@ -1,5 +1,11 @@
 import 'dart:async';
 
+import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/utils/connectivity.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+
+import '../../../../helpers/recording_cover_cache.dart';
+
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -325,4 +331,79 @@ void main() {
       },
     );
   });
+
+  for (final owned in <bool>[true, false]) {
+    testWidgets('warm-up asks ${owned ? 'the owner of' : 'no server for'} '
+        'the cover', (tester) async {
+      debugDesktopRuntimeOverride = false;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      final cache = RecordingCoverCache();
+      HomeOnboardingWarmupSession? session;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: <Override>[
+            ...connectedCoverServer(cache, idKey: owned ? 'key' : ''),
+            externalScrobbleCredentialStoreProvider.overrideWithValue(
+              CloneDiagnosticsExternalScrobbleCredentialStore(),
+            ),
+            networkTypeProvider.overrideWithValue(NetworkType.wifi),
+            homeSectionOrderProvider.overrideWithValue(const <String>[
+              HomeSectionIds.randomAlbums,
+            ]),
+            homeSectionsHiddenProvider.overrideWithValue(<String>[
+              for (final id in HomeSectionIds.defaultOrder)
+                if (id != HomeSectionIds.randomAlbums) id,
+            ]),
+            homeLikedOnlyFilterProvider.overrideWith(
+              _LikedOnlyHomeFilterController.new,
+            ),
+            homeRandomAlbumsProvider.overrideWithValue(
+              AsyncData(<Album>[
+                Album(
+                  id: 'liked',
+                  name: 'Liked',
+                  coverArt: '12~key',
+                  starred: DateTime.utc(2026, 8, 26),
+                ),
+              ]),
+            ),
+          ],
+          child: MaterialApp(
+            home: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () =>
+                    session = startHomeOnboardingWarmup(ref, context),
+                child: const Text('Warm'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Warm'));
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      session!.stop();
+
+      final requests = <({String url, String? key})>[
+        ...cache.downloads,
+        ...cache.loads,
+      ];
+      if (!owned) {
+        expect(requests, isEmpty);
+        return;
+      }
+      expect(cache.downloads, hasLength(1));
+      expect(cache.loads, hasLength(1));
+      for (final request in requests) {
+        expect(Uri.parse(request.url).queryParameters['id'], '12');
+        expect(request.key, startsWith('12~key:'));
+      }
+    });
+  }
 }
