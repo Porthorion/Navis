@@ -349,8 +349,12 @@ void main() {
     answer = const LibrarySyncState.idle().copyWith(
       status: LibrarySyncStatus.failed,
     );
-    when(() => api.getPlaylist(any()))
-        .thenAnswer((_) async => const Playlist(id: '12', name: 'M'));
+    when(
+      () => api.getPlaylist(
+        any(),
+        maxResponseBytes: any(named: 'maxResponseBytes'),
+      ),
+    ).thenAnswer((_) async => const Playlist(id: '12', name: 'M'));
     container.listen(
       playlistDetailSyncProvider('12~key'),
       (_, _) {},
@@ -361,7 +365,12 @@ void main() {
       container.read(playlistDetailSyncProvider('12~key').future),
       throwsStateError,
     );
-    verify(() => api.getPlaylist('12')).called(1);
+    verify(
+      () => api.getPlaylist(
+        '12',
+        maxResponseBytes: any(named: 'maxResponseBytes'),
+      ),
+    ).called(1);
   });
 
   test('saving a mixed device playlist again leaves the first copy', () async {
