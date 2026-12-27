@@ -373,7 +373,14 @@ class ServerConfigRepository {
     final migratedRow = await _migrateUrl(row);
     final password = await _credentials.readPassword();
     if (password == null || password.isEmpty) {
-      await _serverDao.markSignedOut(row.id);
+      // A write outside a transaction waits for every open one, so a sign-in
+      // could commit first and be signed out by it. Ask again under the lock.
+      await _database.transaction(() async {
+        final current = await _credentials.readPassword();
+        if (current == null || current.isEmpty) {
+          await _serverDao.markSignedOut(row.id);
+        }
+      });
       return null;
     }
 

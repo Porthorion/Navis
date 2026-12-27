@@ -136,12 +136,18 @@ class _SlowServerRepository extends ServerConfigRepository {
 
 class _Reconciler extends Fake implements AndroidBackgroundSyncReconciler {
   var cancels = 0;
+  Future<void>? hold;
+  bool Function()? abandoned;
 
   @override
   Future<void> cancelFor(
     ServerConfigModel config, {
     bool Function()? abandoned,
-  }) async => cancels++;
+  }) async {
+    cancels++;
+    this.abandoned = abandoned;
+    await hold;
+  }
 }
 
 class _CastKeys extends Fake implements CastApiKeyController {
@@ -483,6 +489,29 @@ void main() {
         hasLength(1),
       );
       expect(cacheFile.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('a file cached just before the wipe deletes is deleted too', () async {
+      final cacheFile = File('${tmpDir.path}/track.mp3')
+        ..writeAsStringSync('audio');
+      await _seedAuthenticatedData(database, repository, cacheFile.path);
+      final lateFile = File('${tmpDir.path}/late.mp3')
+        ..writeAsStringSync('late');
+
+      await ServerDataResetService(database: database).reset(
+        // Asked first in the wipe transaction: a download that finishes now.
+        abandoned: () {
+          unawaited(
+            database
+                .into(database.cachedTracksTable)
+                .insert(_cachedTrack('late', lateFile.path)),
+          );
+          return false;
+        },
+      );
+
+      expect(await database.select(database.cachedTracksTable).get(), isEmpty);
+      expect(lateFile.existsSync(), isFalse);
     }, skip: !sqliteAvailable);
 
     test(
@@ -1714,6 +1743,33 @@ void main() {
             });
           }, skip: !sqliteAvailable);
         }
+
+        test('a late Android cancel is told that its time ran out', () {
+          TestWidgetsFlutterBinding.ensureInitialized();
+          fakeAsync((async) {
+            final gate = Completer<void>();
+            final reconciler = _Reconciler()..hold = gate.future;
+            signOutHeld(async, [
+              serverConfigRepositoryProvider.overrideWithValue(
+                _SlowServerRepository(
+                  database,
+                  credentials: credentials,
+                  answer: Future.value(),
+                ),
+              ),
+              androidBackgroundSyncReconcilerProvider.overrideWithValue(
+                reconciler,
+              ),
+              castApiKeyControllerProvider.overrideWithValue(
+                _CastKeys(Future.value()),
+              ),
+            ]);
+
+            expect(reconciler.abandoned?.call(), isTrue);
+            gate.complete();
+            async.elapse(const Duration(minutes: 1));
+          });
+        }, skip: !sqliteAvailable);
 
         for (final late in ['reset', 'integration cache']) {
           test('a late wipe stops clearing caches after the $late', () {
