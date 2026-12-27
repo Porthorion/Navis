@@ -1851,13 +1851,14 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
     await dropRecoveredSongEntries(serverId);
     if (!published) return;
     final unlisted = await customSelect(
-      'SELECT id FROM songs WHERE server_deleted_at IS NOT NULL '
+      'SELECT id FROM songs WHERE server_id = ? '
+      'AND server_deleted_at IS NOT NULL '
       "AND catalog_availability = 'confirmedMissing' "
       'AND id NOT IN (SELECT song_id FROM cached_tracks '
       "WHERE cache_type = 'permanent' AND download_status = 'complete') "
       'AND id NOT IN (SELECT old_id FROM library_recovery_review '
       "WHERE server_id = ? AND entity_type = 'song')",
-      variables: [Variable<int>(serverId)],
+      variables: [Variable<int>(serverId), Variable<int>(serverId)],
     ).map((row) => row.read<String>('id')).get();
     final chosen = await userChosenSongIds(
       unlisted.where((id) => !listedByServer.contains(id)),
