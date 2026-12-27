@@ -676,7 +676,7 @@ extension _NavisRecovery on NavisAudioHandler {
           await _rollingCacheManager.evictRollingTrack(
             _canonicalSongId(item.id),
           );
-          _completedCacheSongIds.remove(item.id);
+          _completedCacheFiles.removeWhere((done) => done.$1 == item.id);
         } catch (error) {
           AppLogger.warning('Evicting the cut rolling cache failed: $error');
         }

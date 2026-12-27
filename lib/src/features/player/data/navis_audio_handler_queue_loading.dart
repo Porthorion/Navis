@@ -716,7 +716,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       await _cacheProgressSubscriptions.remove(entry.key)?.cancel();
       _completeRollingCacheActivity(entry.key);
     }
-    _lockCacheWarmSongId = null;
+    _lockCacheWarm = null;
     _sidecarChainKey = null;
     _fileSwapPending.clear();
     _silenceAbandonedPlayer(_player);
@@ -1670,6 +1670,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // An offset source downloads the full, non-offset stream.
       _rememberSidecarSong(
         song,
+        source.sidecarCacheFilePath!,
         source.sidecarStreamUri ?? source.uri ?? source.lockCachingStreamUri,
       );
     }
@@ -2632,7 +2633,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   (SongsTableData, Uri, String)? _sidecarWaitFor(MediaItem? item) {
     final path = item?.extras?['sidecarCacheFilePath'] as String?;
     final song = item == null ? null : _sidecarSongsById[item.id];
-    final uri = item == null ? null : _sidecarStreamUris[item.id];
+    final uri = _sidecarStreamUris[path];
     return !_isDesktopRuntime ||
             _remoteDeck ||
             item == null ||
@@ -2666,7 +2667,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }) async {
     final (song, streamUri, path) = wait;
     final sidecar = _sidecarDownloader;
-    final joined = sidecar.activeSongId == songId;
+    final joined = sidecar.activeCacheFilePath == path;
     _transportTrace.record(
       'remoteWarm',
       () => <String, Object?>{
@@ -2699,7 +2700,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     var swapTried = false;
     while (true) {
       if (!stillWanted()) return end('superseded');
-      final active = sidecar.activeSongId == songId;
+      final active = sidecar.activeCacheFilePath == path;
       final onDisk = _sidecarFileComplete(path);
       if (onDisk && !swapTried && _fileSwapPending.contains(songId)) {
         swapTried = true;
@@ -2762,7 +2763,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         !(isExternalCatalogSource(id: songId) ||
             _remoteRows.containsKey(songId)) ||
         item.extras?['sourceKind'] == PlaybackSourceKind.file.name ||
-        _completedCacheSongIds.contains(songId) ||
+        _cacheCompleted(songId) ||
         _lockCacheFileComplete(item)) {
       return null;
     }

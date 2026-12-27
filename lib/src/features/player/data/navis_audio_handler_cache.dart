@@ -83,7 +83,8 @@ extension _NavisCache on NavisAudioHandler {
     // Android: the next song's own lock-cache fetch is the prefetch (started
     // by `_startLockCacheWarm`, joined by the player's load and by navigation),
     // so the server is asked once. A separate request would be a second fetch.
-    if (_lockCacheSourceOfSong(target) != null) return;
+    final file = _nextQueuedItem(target)?.extras?['cachedFilePath'];
+    if (_lockCacheSources[file] != null) return;
     final uri = _coldRemoteUriAt(
       _queueItems.indexWhere((item) => item.id == target),
       target,
@@ -180,13 +181,9 @@ extension _NavisCache on NavisAudioHandler {
     }
   }
 
-  void _rememberSidecarSong(SongsTableData song, Uri? streamUri) {
+  void _rememberSidecarSong(SongsTableData song, String path, Uri? streamUri) {
     _sidecarSongsById[song.id] = song;
-    if (streamUri == null) {
-      _sidecarStreamUris.remove(song.id);
-    } else {
-      _sidecarStreamUris[song.id] = streamUri;
-    }
+    if (streamUri != null) _sidecarStreamUris[path] = streamUri;
   }
 
   void _resumeLockCacheDownloads() {
@@ -207,13 +204,35 @@ extension _NavisCache on NavisAudioHandler {
     return _lockCacheSourceOf(source);
   }
 
-  /// The registered lock-cache source of [songId], if any.
-  // ignore: experimental_member_use, reason: as above.
-  LockCachingAudioSource? _lockCacheSourceOfSong(String songId) =>
-      _lockCacheSources.values
-          .where((entry) => entry.songId == songId)
-          .firstOrNull
-          ?.source;
+  /// The queued item that plays next, if it is [nextId] and is listed. Its
+  /// download is found by its cache file, never by the song id: the id also
+  /// matches another quality (an earlier queue, a second occurrence).
+  MediaItem? _nextQueuedItem(String nextId) {
+    final index = _logicalCurrentIndex;
+    if (index == null) return null;
+    final at =
+        (index + 1 < _logicalQueueIds.length ? index + 1 : 0) -
+        _deferredHead.length;
+    final item = at < 0 ? null : _queueItems.elementAtOrNull(at);
+    return item?.id == nextId ? item : null;
+  }
+
+  /// The cache file of [item] that this platform's downloader writes.
+  String? _downloadPathOf(MediaItem? item) =>
+      item?.extras?[_isDesktopRuntime
+              ? 'sidecarCacheFilePath'
+              : 'cachedFilePath']
+          as String?;
+
+  /// Whether the file queued for [songId] is complete. A song that is not the
+  /// current one, or has no file yet, counts with any finished file.
+  bool _cacheCompleted(String songId) {
+    final item = _currentMediaItem;
+    final path = item?.id == songId ? (item?.extras?['cachedFilePath']) : null;
+    return _completedCacheFiles.any(
+      (done) => done.$1 == songId && (path == null || done.$2 == path),
+    );
+  }
 
   void _syncLockCacheDownloadPriority() {
     final current = _currentMediaItem;
@@ -279,7 +298,7 @@ extension _NavisCache on NavisAudioHandler {
       return;
     }
     final song = _sidecarSongsById[item.id];
-    final streamUri = _sidecarStreamUris[item.id];
+    final streamUri = _sidecarStreamUris[sidecarPath];
     // A re-published current song (queue edit, like) whose file is complete
     // must leave the next song's running warm alone.
     final active = _sidecarDownloader.activeSongId;
@@ -306,14 +325,14 @@ extension _NavisCache on NavisAudioHandler {
     // reload from that file keeps the sidecar path): it never refills, so the
     // next song's warm and the chain pair stay.
     if (_sidecarFileComplete(sidecarPath)) {
-      _completedCacheSongIds.add(item.id);
+      _completedCacheFiles.add((item.id, sidecarPath));
       // A same-song download at another path (quality switch) is stale.
       if (_sidecarDownloader.activeSongId == item.id &&
           _sidecarDownloader.activeCacheFilePath != sidecarPath) {
         unawaited(_sidecarDownloader.cancel());
       }
     } else {
-      _completedCacheSongIds.remove(item.id);
+      _completedCacheFiles.removeWhere((done) => done.$1 == item.id);
       if (!waitedOn) {
         // Refilling the current song cancels its warm without a failure
         // backoff.
@@ -349,7 +368,7 @@ extension _NavisCache on NavisAudioHandler {
           );
         },
         onComplete: (cacheFile) async {
-          _completedCacheSongIds.add(song.id);
+          _completedCacheFiles.add((song.id, sidecarPath));
           await _registerRollingCacheTrack(
             song: song,
             resolvedSource: ResolvedPlaybackSource.directStream(
@@ -375,12 +394,12 @@ extension _NavisCache on NavisAudioHandler {
           // A warm that ended without a file is retried, but not at once.
           final key = _sidecarChainKey;
           if (key != null &&
-              key.endsWith('>${song.id}') &&
+              key.endsWith('>$sidecarPath') &&
               !_sidecarFileComplete(sidecarPath)) {
             _sidecarChainKey = null;
             if (key.startsWith('${_currentMediaItem?.id}>')) {
               _sidecarChainRetry = (
-                key,
+                sidecarPath,
                 DateTime.now().add(sidecarChainRetryDelay),
               );
             }
@@ -424,16 +443,31 @@ extension _NavisCache on NavisAudioHandler {
     final nextId = _rollingCacheNextSongId(current?.id);
     if (current != null) _maybeStartRemotePrefetch(current);
     if (!desktop) _pruneEndedLockCacheWarm();
+    final next = nextId == null ? null : _nextQueuedItem(nextId);
+    final nextPath = _downloadPathOf(next);
     final active = desktop
         ? _sidecarDownloader.activeSongId
-        : _lockCacheWarmSongId;
+        : _lockCacheWarm?.songId;
+    final activePath = desktop
+        ? _sidecarDownloader.activeCacheFilePath
+        : _lockCacheWarm?.path;
+    // The current song keeps a download while its entry names no file (an
+    // offset stream, a reload). A next song keeps one only until its entry is
+    // listed with a source.
+    final currentPath = _downloadPathOf(current);
+    final isCurrents =
+        active == current?.id &&
+        (currentPath == null || currentPath == activePath);
+    final isNexts =
+        active == nextId &&
+        (next?.extras?['sourceKind'] == null || nextPath == activePath);
     // A next-song warm is running (the current song's own download is not
-    // ours to stop). It ends when its song stopped being next or the gate
+    // ours to stop). It ends when its file stopped being next or the gate
     // closed (setting turned off, or the link became cellular or metered).
     if (active != null &&
-        active != current?.id &&
+        !isCurrents &&
         !(desktop && active == _loadingSongId) &&
-        (active != nextId || !_readRuntimeSettings().nextSongPrefetchAllowed)) {
+        (!isNexts || !_readRuntimeSettings().nextSongPrefetchAllowed)) {
       if (desktop) {
         _sidecarChainKey = null;
         unawaited(_sidecarDownloader.cancel());
@@ -443,44 +477,39 @@ extension _NavisCache on NavisAudioHandler {
     }
     if (current == null ||
         nextId == null ||
+        nextPath == null ||
         nextId == current.id ||
-        (desktop ? _sidecarDownloader.activeSongId : _lockCacheWarmSongId) ==
+        (desktop ? _sidecarDownloader.activeSongId : _lockCacheWarm?.songId) ==
             nextId) {
       return;
     }
-    final key = '${current.id}>$nextId';
+    final key = '${current.id}>$nextPath';
     if (_sidecarChainKey == key) return;
     final retry = _sidecarChainRetry;
-    if (retry != null && retry.$1 == key && DateTime.now().isBefore(retry.$2)) {
+    if (retry != null &&
+        retry.$1 == nextPath &&
+        DateTime.now().isBefore(retry.$2)) {
       return;
     }
     final warm =
         current.extras?['sourceKind'] == PlaybackSourceKind.file.name ||
-        _completedCacheSongIds.contains(current.id) ||
+        _cacheCompleted(current.id) ||
         _lockCacheFileComplete(current);
     if (!warm || !_readRuntimeSettings().nextSongPrefetchAllowed) return;
     // The server must hold the song before the full download asks for it.
     if (_remoteFullDownloadHeld(nextId)) return;
     if (!desktop) {
-      _startLockCacheWarm(nextId, key);
+      _startLockCacheWarm(nextId, nextPath, key);
       return;
     }
-    final next = _queueItems.where((item) => item.id == nextId).firstOrNull;
-    final path = next?.extras?['sidecarCacheFilePath'] as String?;
     final song = _sidecarSongsById[nextId];
-    final uri = _sidecarStreamUris[nextId];
-    if (next == null ||
-        path == null ||
-        path.isEmpty ||
-        song == null ||
-        uri == null) {
-      return;
-    }
-    _startSidecarDownload(next, song, uri, path);
-    // Remember the pair only once the download claimed the song (or its file
-    // is already there); otherwise the next tick tries again.
-    if (_sidecarDownloader.activeSongId == nextId ||
-        _sidecarFileComplete(path)) {
+    final uri = _sidecarStreamUris[nextPath];
+    if (next == null || song == null || uri == null) return;
+    _startSidecarDownload(next, song, uri, nextPath);
+    // Remember the pair only once the download claimed the file (or it is
+    // already there); otherwise the next tick tries again.
+    if (_sidecarDownloader.activeCacheFilePath == nextPath ||
+        _sidecarFileComplete(nextPath)) {
       _sidecarChainKey = key;
     }
   }
@@ -504,33 +533,34 @@ extension _NavisCache on NavisAudioHandler {
 
   /// Android: stops the next-song warm, if any, and forgets its pair.
   void _cancelLockCacheWarm() {
-    final id = _lockCacheWarmSongId;
-    if (id == null) return;
-    _lockCacheWarmSongId = null;
+    final warm = _lockCacheWarm;
+    if (warm == null) return;
+    _lockCacheWarm = null;
     _sidecarChainKey = null;
-    for (final entry in _lockCacheSources.entries) {
-      if (entry.value.songId != id) continue;
-      unawaited(entry.value.source.cancelDownload());
-      _completeRollingCacheActivity(entry.key);
-    }
+    final source = _lockCacheSources[warm.path]?.source;
+    if (source == null) return;
+    unawaited(source.cancelDownload());
+    _completeRollingCacheActivity(warm.path);
   }
 
   /// A warm whose download ended without finishing (its source is still
-  /// registered) failed: free the slot and retry the pair after the delay.
+  /// registered) failed: free the slot and retry the file after the delay.
   void _pruneEndedLockCacheWarm() {
-    final id = _lockCacheWarmSongId;
-    if (id == null) return;
-    final source = _lockCacheSourceOfSong(id);
+    final warm = _lockCacheWarm;
+    // `isDownloading` is still false while `prefetch()` starts.
+    if (warm == null || _lockCacheWarmStart != null) return;
+    final source = _lockCacheSources[warm.path]?.source;
     if (source != null && source.isDownloading) return;
-    _lockCacheWarmSongId = null;
+    _lockCacheWarm = null;
     final key = _sidecarChainKey;
-    if (source != null && key != null && key.endsWith('>$id')) {
-      for (final entry in _lockCacheSources.entries) {
-        if (entry.value.songId == id) _completeRollingCacheActivity(entry.key);
-      }
+    if (source != null && key != null && key.endsWith('>${warm.path}')) {
+      _completeRollingCacheActivity(warm.path);
       _sidecarChainKey = null;
       if (key.startsWith('${_currentMediaItem?.id}>')) {
-        _sidecarChainRetry = (key, DateTime.now().add(sidecarChainRetryDelay));
+        _sidecarChainRetry = (
+          warm.path,
+          DateTime.now().add(sidecarChainRetryDelay),
+        );
       }
     }
   }
@@ -540,18 +570,24 @@ extension _NavisCache on NavisAudioHandler {
   /// request for that song joins the running download. Never a second source
   /// on the same partial file; no source (downloaded, cached, deferred tail)
   /// is no warm.
-  void _startLockCacheWarm(String nextId, String key) {
-    final source = _lockCacheSourceOfSong(nextId);
+  void _startLockCacheWarm(String nextId, String path, String key) {
+    final source = _lockCacheSources[path]?.source;
     if (source == null) return;
     _sidecarChainKey = key;
-    _lockCacheWarmSongId = nextId;
+    _lockCacheWarm = (songId: nextId, path: path);
+    // A cancelled warm can settle after the next one started.
+    final start = _lockCacheWarmStart = Object();
     unawaited(
-      source.prefetch().catchError((Object error) {
-        // Our own cancel is not a failure; the chain already forgot the pair.
-        if (_lockCacheWarmSongId != nextId) return;
-        AppLogger.debug('Next-song warm of $nextId failed: $error');
-        _pruneEndedLockCacheWarm();
-      }),
+      source
+          .prefetch()
+          .catchError((Object error) {
+            AppLogger.debug('Next-song warm of $nextId ended: $error');
+          })
+          .whenComplete(() {
+            if (!identical(_lockCacheWarmStart, start)) return;
+            _lockCacheWarmStart = null;
+            _pruneEndedLockCacheWarm();
+          }),
     );
   }
 
@@ -616,7 +652,9 @@ extension _NavisCache on NavisAudioHandler {
         // The stream replays its last value on listen: a finished download
         // whose file was evicted still says 1.0, which is not a completion.
         if (progress >= 0.999 && !File(cacheFilePath).existsSync()) return;
-        if (progress >= 0.999) _completedCacheSongIds.add(song.id);
+        if (progress >= 0.999) {
+          _completedCacheFiles.add((song.id, cacheFilePath));
+        }
         _updateRollingCacheActivity(
           cacheFilePath,
           RollingCacheActivity(
@@ -701,7 +739,7 @@ extension _NavisCache on NavisAudioHandler {
       return (position: null, source: 'none');
     }
     if (item.extras?['sourceKind'] == PlaybackSourceKind.file.name ||
-        _completedCacheSongIds.contains(songId)) {
+        _cacheCompleted(songId)) {
       return (position: duration, source: 'full');
     }
     final probe = _cachedExtent;
@@ -711,10 +749,7 @@ extension _NavisCache on NavisAudioHandler {
             probe.path == _partFilePathForSong(songId)
         ? probe.extent
         : null;
-    final progress = _rollingCacheActivities.values
-        .where((activity) => activity.songId == songId)
-        .firstOrNull
-        ?.progress;
+    final progress = _activityOfSong(songId)?.value.progress;
     final bitRate = item.extras?['resolvedBitRate'] as int?;
     final bytes = _receivedCacheBytesForSong(songId);
     final Duration cached;
@@ -744,10 +779,22 @@ extension _NavisCache on NavisAudioHandler {
           ? _sidecarDownloader.activePartFilePath
           : null;
     }
-    for (final entry in _rollingCacheActivities.entries) {
-      if (entry.value.songId == songId) return '${entry.key}.part';
-    }
-    return null;
+    final entry = _activityOfSong(songId);
+    return entry == null ? null : '${entry.key}.part';
+  }
+
+  /// The lock-cache activity of [songId]: for the current song only that of
+  /// the file it plays, so another quality's download is never shown.
+  MapEntry<String, RollingCacheActivity>? _activityOfSong(String songId) {
+    final item = _currentMediaItem;
+    final path = item?.id == songId ? _downloadPathOf(item) : null;
+    return _rollingCacheActivities.entries
+        .where(
+          (entry) =>
+              entry.value.songId == songId &&
+              (path == null || entry.key == path),
+        )
+        .firstOrNull;
   }
 
   /// Starts the throttled read of the exact cached time: one small file read
@@ -759,7 +806,7 @@ extension _NavisCache on NavisAudioHandler {
     final path = item?.id == songId ? _partFilePathForSong(songId) : null;
     if (item == null ||
         item.extras?['sourceKind'] == PlaybackSourceKind.file.name ||
-        _completedCacheSongIds.contains(songId) ||
+        _cacheCompleted(songId) ||
         path == null) {
       _cancelCachedExtentTimer();
       return;
@@ -824,7 +871,7 @@ extension _NavisCache on NavisAudioHandler {
         _currentMediaItem?.id != probe.songId ||
         _currentMediaItem?.extras?['sourceKind'] ==
             PlaybackSourceKind.file.name ||
-        _completedCacheSongIds.contains(probe.songId) ||
+        _cacheCompleted(probe.songId) ||
         _partFilePathForSong(probe.songId) != probe.path) {
       return;
     }
@@ -846,15 +893,12 @@ extension _NavisCache on NavisAudioHandler {
           ? _sidecarDownloader.activeReceivedBytes
           : null;
     }
-    for (final entry in _rollingCacheActivities.entries) {
-      if (entry.value.songId == songId) {
-        final bytes = _cacheReceivedBytes[entry.key];
-        if (!includeRanges) return bytes;
-        final source = _lockCacheSources[entry.key]?.source;
-        return (bytes ?? 0) + (source?.rangeFetchBytes ?? 0);
-      }
-    }
-    return null;
+    final key = _activityOfSong(songId)?.key;
+    if (key == null) return null;
+    final bytes = _cacheReceivedBytes[key];
+    if (!includeRanges) return bytes;
+    final source = _lockCacheSources[key]?.source;
+    return (bytes ?? 0) + (source?.rangeFetchBytes ?? 0);
   }
 
   /// Whether the current song plays from the network while its completed

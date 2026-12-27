@@ -8470,7 +8470,7 @@ download completed, or it plays from a permanent or rolling file),
 `_syncSidecarChain` starts the song that plays next: on desktop with the single
 sidecar downloader, on Android with `prefetch()` on the next song's existing
 `LockCachingAudioSource` (no response, so no replay buffer; ExoPlayer's later
-request joins the running download, `_lockCacheWarmSongId`; one source per cache
+request joins the running download, `_lockCacheWarm`; one source per cache
 file: a rebuilt queue reuses the registered source (`_runningLockCacheSource`), a
 first entry per file keeps it and a repeat of the song, in the batch or already in the
 player, gets its own `LockCacheFollowerSource` (`_shareLockCacheSources`; a
@@ -8508,11 +8508,20 @@ cross-fade deck mirror (`_releaseTail`, `_applyMaterialisedInsert`, `_fillQueueB
 repeat is inserted, the repeat downloads through an unobserved writer (needs a batch
 failure plus a duplicate in the same batch); the warm pauses while the current song's Fast Seeking
 range fetch is live; no source, such as a downloaded, fully cached or
-deferred-tail song, is no warm). Its
+deferred-tail song, is no warm). On both
+platforms the next-song download is identified by its cache file, which names the quality,
+never by song id: it is found through the queued entry that plays next
+(`_nextQueuedItem`: `cachedFilePath` on Android, `sidecarCacheFilePath` on desktop, whose
+stream URL is remembered per file, so a URL and a file never come from different entries;
+no known URL is no warm), a running one into any other file is cancelled, also when its
+song becomes current, the retry delay after a failure belongs to the file, a navigation
+joins only the download of the target's own file, and the current song shows only its own
+file's lock-cache progress. An entry not yet listed or still being reloaded keeps the
+running download of its song. Its
 completed file is available to normal cache-first resolution and seek recovery.
 On desktop the end of a sidecar download adds its song to `_fileSwapPending`
-(never the Android lock-cache progress, and not `_completedCacheSongIds`, which
-follows the current song) and calls `_repairDepartedOffsetEntries`: as an
+(never the Android lock-cache progress, and not `_completedCacheFiles`, which
+follows the current song and its cache file) and calls `_repairDepartedOffsetEntries`: as an
 ordinary queue edit, `_repairOffsetEntry` replaces each non-current
 direct-stream entry of such a song with the cached file, mirrored on the
 crossfade deck, so Next plays the file instead of reopening the stream (#685).

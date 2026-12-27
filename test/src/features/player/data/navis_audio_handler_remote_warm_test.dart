@@ -1167,6 +1167,28 @@ void main() {
       expect(start['startedBy'], 'lockCache');
     });
 
+    test('Android: an edit while Next waits on its target keeps that fetch '
+        '(#1702)', () async {
+      await setUpAndroid();
+      await until(() => fetched('song-1') == 1, reason: 'lock-cache fetch');
+      final writer = handler.debugRegisteredLockCacheSource('song-1')!;
+      final navigation = handler.playFromIndex(1);
+      await until(() => handler.snapshot.isLoading, reason: 'waiting');
+      final edit = handler.playNext(['song-3']);
+      await quiet();
+      // The edit landed while the target is still opening.
+      expect(handler.queue.value.map((item) => item.id), contains('song-3'));
+      expect(handler.snapshot.isLoading, isTrue);
+      expect(writer.isDownloading, isTrue);
+      expect(closed, isNot(contains('song-1')));
+      gates['song-1']!.complete();
+      await navigation;
+      await edit;
+      await settleQueue(handler);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(fetched('song-1'), 1);
+    });
+
     test('Android: a navigation superseded while waiting leaves the source '
         'fetch running (#653)', () async {
       await setUpAndroid(prefetch: false);
@@ -1201,6 +1223,24 @@ void main() {
       expect(handler.snapshot.currentSongId, 'song-1');
       expect(closed, isNot(contains('song-3')));
       expect(fetched('song-3'), 1);
+    });
+
+    test('Android: a writer left over from lock caching does not stand for a '
+        'next song that streams directly now (#1702)', () async {
+      late DirectOnlyResolver resolver;
+      await setUpAndroid(
+        wrapResolver: (base) => resolver = DirectOnlyResolver(base),
+      );
+      await until(() => fetched('song-1') == 1, reason: 'lock-cache fetch');
+      final old = handler.debugRegisteredLockCacheSource('song-1')!;
+      resolver.forceDirect = true;
+      requests.clear();
+      await handler.replaceQueueWithData(queueRows, startIndex: 0);
+      await settleQueue(handler);
+      await handler.play();
+      await until(() => count('song-1') == 1, reason: 'the warm request');
+      // The entry names no cache file, so the old warm is not its download.
+      expect(old.isDownloading, isFalse);
     });
 
     /// The player's own preload of [id]: its lock-cache source fetches the
@@ -3218,6 +3258,20 @@ void main() {
             .any((e) => e['phase'] == 'join' && e['startedBy'] == 'sidecar'),
         isTrue,
       );
+    });
+
+    test('Next does not join a download of the target into another file '
+        '(#1702)', () async {
+      await setUpCold();
+      final target = handler.queue.value[1].extras!['sidecarCacheFilePath'];
+      // As left over by another streaming quality.
+      sidecar
+        ..song = 'song-1'
+        ..path = '$target.other';
+      final navigation = handler.skipToNext();
+      await landed(navigation);
+      expect(sidecar.path, target);
+      expect(records('remoteWarm').where((e) => e['phase'] == 'join'), isEmpty);
     });
 
     for (final transcoded in [false, true]) {

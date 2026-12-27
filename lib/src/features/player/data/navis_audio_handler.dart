@@ -278,13 +278,15 @@ class NavisAudioHandler extends BaseAudioHandler
   @visibleForTesting
   // ignore: experimental_member_use, reason: as above.
   LockCachingAudioSource? debugRegisteredLockCacheSource(String songId) =>
-      _lockCacheSourceOfSong(songId);
+      _lockCacheSources.values
+          .where((entry) => entry.songId == songId)
+          .firstOrNull
+          ?.source;
 
   /// Whether [songId]'s download finished (tests distinguish the one case a
   /// source may be held without a registry entry).
   @visibleForTesting
-  bool debugLockCacheCompleted(String songId) =>
-      _completedCacheSongIds.contains(songId);
+  bool debugLockCacheCompleted(String songId) => _cacheCompleted(songId);
 
   /// The player sources a full queue rebuild of [songIds] would hold, without
   /// applying them (tests pin that a held registered source stays the writer).
@@ -637,7 +639,7 @@ class NavisAudioHandler extends BaseAudioHandler
   // current queue occurrence. A native loop or another song drops it.
   ({String songId, Duration position})? _playerRangeStart;
   // Songs whose rolling-cache download finished, until another song plays.
-  final Set<String> _completedCacheSongIds = <String>{};
+  final Set<(String songId, String path)> _completedCacheFiles = {};
   // Songs whose desktop sidecar finished: their queue entry still holds the
   // stream and is swapped for the cached file (#685). Not the set above, which
   // follows the current song and the Android lock cache.
@@ -774,7 +776,8 @@ class NavisAudioHandler extends BaseAudioHandler
   final Map<String, SongsTableData> _sidecarSongsById =
       <String, SongsTableData>{};
 
-  /// The credential-bearing stream URL of each song in [_sidecarSongsById].
+  /// The credential-bearing stream URL of each sidecar cache file: by file, so
+  /// a URL of one quality is never written into the file of another.
   /// Kept here, not in [MediaItem.extras], which audio_service publishes to
   /// the platform media session.
   final Map<String, Uri> _sidecarStreamUris = <String, Uri>{};
@@ -785,8 +788,11 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Only the failed pair waits before retrying; a skip can warm a new pair.
   (String, DateTime)? _sidecarChainRetry;
 
-  /// The song whose lock-cache download the Android next-song warm started.
-  String? _lockCacheWarmSongId;
+  /// The lock-cache download the Android next-song warm started.
+  ({String songId, String path})? _lockCacheWarm;
+
+  /// Identifies that warm's `prefetch()` while it is still starting.
+  Object? _lockCacheWarmStart;
   final Map<String, String> _songIdentityAliases = <String, String>{};
   Timer? _remotePlaybackStallTimer;
   // Starvation watchdog: one deadline timer per `generation:songId` key; once
@@ -4432,7 +4438,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Test hook: the song whose Android lock-cache next-song warm runs.
   @visibleForTesting
-  String? get debugLockCacheWarmSongId => _lockCacheWarmSongId;
+  String? get debugLockCacheWarmSongId => _lockCacheWarm?.songId;
 
   /// Test hook: number of songs inside their post-answer settle delay.
   @visibleForTesting
