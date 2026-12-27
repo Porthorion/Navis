@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 
 /// Clears the recoverable, server-derived local library state while retaining
@@ -38,8 +39,11 @@ class LibraryCacheResetService {
         rollingTracks.map((track) => track.songId),
       );
     }
-    await _clearCoverArt?.call();
+    // Only the database erase belongs to a sync lease the caller may hold.
+    await SyncWriteFence.outside(() async => await _clearCoverArt?.call());
     await _database.libraryDao.clearLibraryData();
-    await _clearIntegrationMatches?.call();
+    await SyncWriteFence.outside(
+      () async => await _clearIntegrationMatches?.call(),
+    );
   }
 }

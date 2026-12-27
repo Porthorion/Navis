@@ -33,6 +33,7 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
 
   /// Row present from the moment a cache renewal erases the old library until
   /// the next [singletonId] stamp, so a restart knows only a rebuild helps.
+  /// 1 while erasing, then the epoch the library was erased for.
   static const int renewalStartedId = 7;
 
   /// Whether a cache renewal erased the library and no rebuild finished since.

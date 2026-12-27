@@ -332,7 +332,7 @@ void main() {
       hasCommittedCatalog: () async => true,
       triggerFullLibraryScan: () async => true,
     );
-    await expectLater(service.resetRecoverableCache(), throwsStateError);
+    await expectLater(service.resetRecoverableCache(1004), throwsStateError);
     expect(
       await database.cacheSystemStateDao.watchRenewalUnfinished().first,
       isTrue,

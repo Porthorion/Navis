@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/sync_write_fence.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -188,14 +190,32 @@ class RequiredLibraryRebuildController
           );
           return;
         }
-        state = const RequiredLibraryRebuildState(
-          status: RequiredLibraryRebuildStatus.clearingCache,
-        );
-        await (renewsCache
-            ? ref
-                  .read(cacheSystemUpgradeServiceProvider)
-                  .resetRecoverableCache()
-            : ref.read(libraryCacheResetServiceProvider).reset());
+        if (_reason == RequiredLibraryRebuildReason.cacheUpgrade) {
+          if (!await _eraseForUpgrade(
+            runEpoch,
+            allowMetered: allowMeteredBroadOverride,
+          )) {
+            return;
+          }
+        } else {
+          // A reset the person asked for erases at once.
+          state = const RequiredLibraryRebuildState(
+            status: RequiredLibraryRebuildStatus.clearingCache,
+          );
+          if (renewsCache) {
+            final service = ref.read(cacheSystemUpgradeServiceProvider);
+            final epoch = await service.currentEpoch();
+            // Signing out stays possible while this waits: erase nothing then.
+            if (!_isCurrent(runEpoch) ||
+                _waitsForNetwork(allowMetered: allowMeteredBroadOverride)) {
+              return;
+            }
+            if (epoch == null) throw StateError('No cache epoch.');
+            await service.resetRecoverableCache(epoch);
+          } else {
+            await ref.read(libraryCacheResetServiceProvider).reset();
+          }
+        }
       } on Object catch (error) {
         AppLogger.warning('Library cache reset failed: ${error.runtimeType}.');
         // A reset that hits a damaged file can never succeed: the repair page
@@ -308,6 +328,71 @@ class RequiredLibraryRebuildController
         );
       }
     }
+  }
+
+  /// The erase of a due cache upgrade, once per epoch. The first one needs a
+  /// server that runs no library scan, and the sync lease. Without them the
+  /// whole old library stays in use and the gate brings the renewal up later.
+  /// Whether the rebuild goes on.
+  Future<bool> _eraseForUpgrade(
+    int runEpoch, {
+    required bool allowMetered,
+  }) async {
+    bool superseded() =>
+        !_isCurrent(runEpoch) || _waitsForNetwork(allowMetered: allowMetered);
+    final service = ref.read(cacheSystemUpgradeServiceProvider);
+    final versions = ref.read(navisDatabaseProvider).cacheSystemStateDao;
+    Future<int?> erasedFor() =>
+        versions.getVersion(id: CacheSystemStateDao.renewalStartedId);
+
+    // Read before the lease: it waits for a running sync, which may want it.
+    final epoch = await service.currentEpoch();
+    if (!_isCurrent(runEpoch)) return false;
+    var goOn = false;
+    final marker = await erasedFor();
+    if (epoch != null && marker == epoch) return true;
+    final engine = ref.read(librarySyncEngineProvider);
+    // A half-erased library has nothing left that is worth a scan's end.
+    if (epoch != null &&
+        engine != null &&
+        (marker != null || !await engine.isServerScanning())) {
+      if (superseded()) return false;
+      await engine.withSyncLease(() async {
+        // Another window may have finished this renewal: keep its library.
+        if (await versions.getVersion() != epoch) {
+          // The route may be gone (this run outlives it), or the gate may
+          // have opened the app meanwhile. Unfenced: what a read or a state
+          // change builds must outlive the lease.
+          final erase = SyncWriteFence.outside(() {
+            if (superseded() || ref.read(cacheUpgradeGateProvider) != true) {
+              return false;
+            }
+            state = const RequiredLibraryRebuildState(
+              status: RequiredLibraryRebuildStatus.clearingCache,
+            );
+            return true;
+          });
+          if (!erase) return;
+          await service.resetRecoverableCache(epoch);
+        }
+        goOn = true;
+      });
+    }
+    if (goOn) return true;
+    if (superseded()) return false;
+    // Read again: another window's erase does not reach the gate's stream.
+    final nothingErased = await erasedFor() == null;
+    if (!_isCurrent(runEpoch)) return false;
+    if (nothingErased) {
+      ref.read(cacheUpgradeGateProvider.notifier).openOldLibraryForNow();
+      state = const RequiredLibraryRebuildState();
+    } else {
+      state = const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.failed,
+        failure: RequiredLibraryRebuildFailure.incomplete,
+      );
+    }
+    return false;
   }
 
   /// Publishes what the rebuild waits for, if anything; the listeners in

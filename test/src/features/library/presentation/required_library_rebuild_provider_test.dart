@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 import 'package:navis/src/api/models/models.dart';
@@ -277,8 +278,14 @@ ProviderContainer _setupContainer({
   LibraryCacheResetService? cacheReset,
   Override? session,
   Override? reachability,
+  StubLibrarySyncEngine? engine,
+  bool realGate = false,
+  Future<int?> Function()? upgradeEpoch,
 }) => ProviderContainer(
   overrides: [
+    // The router only shows the renewal screen while the gate holds it.
+    if (!realGate) cacheUpgradeGateProvider.overrideWith(_HeldGate.new),
+    librarySyncEngineProvider.overrideWithValue(engine ?? _freeEngine()),
     libraryCacheEpochProvider.overrideWith((ref) async => 1004),
     ...extra,
     navisDatabaseProvider.overrideWithValue(database),
@@ -306,12 +313,23 @@ ProviderContainer _setupContainer({
               clearCoverArt: () async {},
             ),
         triggerFullLibraryScan: () async => false,
-        currentEpoch: () async => 1004,
+        currentEpoch: upgradeEpoch ?? () async => 1004,
         hasCommittedCatalog: () async => true,
       ),
     ),
   ],
 );
+
+class _HeldGate extends CacheUpgradeGate {
+  @override
+  bool? build() => true;
+
+  void open() => state = false;
+}
+
+/// Nothing scans and the sync lease is free.
+StubLibrarySyncEngine _freeEngine() =>
+    StubLibrarySyncEngine.returning(const LibrarySyncState.idle());
 
 /// Holds the route-scoped controller as the mounted screen does.
 ProviderSubscription<RequiredLibraryRebuildState> _mount(
@@ -1443,14 +1461,18 @@ void main() {
       expect(container.read(provider.exists), isFalse);
 
       _mount(container, reason);
-      await drainMicrotasks(turns: 8);
+      await drainMicrotasks(turns: 30);
       expect(sync.calls, 2);
       expect(
         container.read(provider).status,
         RequiredLibraryRebuildStatus.complete,
       );
-      final clearsCache = reason != RequiredLibraryRebuildReason.initialLogin;
-      expect(cacheReset.resets, clearsCache ? 2 : 0);
+      // The first visit finished the upgrade: nothing is left to erase.
+      expect(cacheReset.resets, switch (reason) {
+        RequiredLibraryRebuildReason.initialLogin => 0,
+        RequiredLibraryRebuildReason.cacheUpgrade => 1,
+        _ => 2,
+      });
     }, skip: !sqliteAvailable);
   }
 
@@ -2188,4 +2210,231 @@ void main() {
     signOut.gate.complete();
     await leaving;
   }, skip: !sqliteAvailable);
+
+  group('cache upgrade erase', () {
+    const upgrade = RequiredLibraryRebuildReason.cacheUpgrade;
+    late NavisDatabase database;
+    late ServerConfigModel server;
+    late _CountingCacheReset cacheReset;
+    late StubLibrarySyncEngine engine;
+    // One controller per start; a notifier cannot serve two containers.
+    late List<_ControlledSync> syncs;
+    int syncCalls() => syncs.fold(0, (sum, sync) => sum + sync.calls);
+    _ControlledSync newSync() {
+      final sync = _ControlledSync(
+        const LibrarySyncState(
+          status: LibrarySyncStatus.deferred,
+          stage: LibrarySyncStage.completed,
+          planReason: 'leaseHeld',
+        ),
+      );
+      syncs.add(sync);
+      return sync;
+    }
+
+    setUp(() async {
+      if (!sqliteAvailable) return;
+      (database, server) = await _committedCatalog();
+      cacheReset = _CountingCacheReset(database);
+      engine = _freeEngine();
+      syncs = [];
+    });
+
+    Future<void> marker(int version, {int? id}) => database.cacheSystemStateDao
+        .markVersion(version, id: id ?? CacheSystemStateDao.renewalStartedId);
+    Future<int?> erased() => database.cacheSystemStateDao.getVersion(
+      id: CacheSystemStateDao.renewalStartedId,
+    );
+
+    Future<ProviderContainer> visit([
+      RequiredLibraryRebuildReason reason = upgrade,
+      Override? session,
+    ]) async {
+      final container = _setupContainer(
+        database: database,
+        server: server,
+        cacheReset: cacheReset,
+        engine: engine,
+        sync: newSync(),
+        session: session,
+        realGate: true,
+      );
+      addTearDown(container.dispose);
+      // As in the app: the gate holds the route before the screen shows.
+      container.listen(cacheUpgradeGateProvider, (_, _) {});
+      await drainMicrotasks(turns: 60);
+      _mount(container, reason);
+      await drainMicrotasks(turns: 60);
+      return container;
+    }
+
+    RequiredLibraryRebuildStatus status(ProviderContainer container) =>
+        container
+            .read(requiredLibraryRebuildControllerProvider(upgrade))
+            .status;
+
+    test('a failed renewal is not erased again at the next start', () async {
+      for (var start = 0; start < 3; start++) {
+        final container = await visit();
+        expect(status(container), RequiredLibraryRebuildStatus.failed);
+        container.dispose();
+      }
+      expect(cacheReset.resets, 1);
+      expect(syncCalls(), 3);
+    }, skip: !sqliteAvailable);
+
+    for (final (name, block) in [
+      (
+        'a running library scan',
+        (StubLibrarySyncEngine e) => e.scanning = true,
+      ),
+      ('a held sync lease', (StubLibrarySyncEngine e) => e.leaseFree = false),
+    ]) {
+      test('$name erases nothing and opens the old library', () async {
+        block(engine);
+        final container = await visit();
+        expect(cacheReset.resets, 0);
+        expect(syncCalls(), 0);
+        expect(await erased(), isNull);
+        expect(container.read(cacheUpgradeGateProvider), isFalse);
+        expect(status(container), RequiredLibraryRebuildStatus.idle);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('an erased library syncs despite a scan and a held lease', () async {
+      await marker(1004);
+      engine
+        ..scanning = true
+        ..leaseFree = false;
+      await visit();
+      expect(cacheReset.resets, 0);
+      expect(syncCalls(), 1);
+    }, skip: !sqliteAvailable);
+
+    test('a half-erased library is erased again, scan or not', () async {
+      await marker(1);
+      engine.scanning = true;
+      await visit();
+      expect(cacheReset.resets, 1);
+      expect(await erased(), 1004);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a half-erased library stays on the screen without the lease',
+      () async {
+        await marker(1);
+        engine.leaseFree = false;
+        final container = await visit();
+        expect(cacheReset.resets, 0);
+        expect(container.read(cacheUpgradeGateProvider), isTrue);
+        expect(status(container), RequiredLibraryRebuildStatus.failed);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'another window erasing keeps the screen on a refused lease',
+      () async {
+        engine
+          ..leaseFree = false
+          ..beforeLease = () => marker(1004);
+        final container = await visit();
+        expect(container.read(cacheUpgradeGateProvider), isTrue);
+        expect(status(container), RequiredLibraryRebuildStatus.failed);
+        expect(syncCalls(), 0);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a renewal another window finished is not erased', () async {
+      engine.beforeLease = () =>
+          marker(1004, id: CacheSystemStateDao.singletonId);
+      await visit();
+      expect(cacheReset.resets, 0);
+      expect(await erased(), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('signing out while the lease is taken erases nothing', () async {
+      late ProviderContainer container;
+      engine.beforeLease = () async {
+        container.read(_sessionProvider.notifier).set(null);
+        await drainMicrotasks();
+      };
+      container = _setupContainer(
+        database: database,
+        server: server,
+        cacheReset: cacheReset,
+        engine: engine,
+        sync: newSync(),
+        session: serverConfigStateProvider.overrideWith(
+          (ref) => ref.watch(_sessionProvider),
+        ),
+        extra: [_sessionProvider.overrideWith(() => _Session(server))],
+      );
+      addTearDown(container.dispose);
+      _mount(container, upgrade);
+      await drainMicrotasks(turns: 60);
+      expect(cacheReset.resets, 0);
+      expect(await erased(), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a gate that opens while the lease is taken erases nothing', () async {
+      late ProviderContainer container;
+      engine.beforeLease = () async =>
+          (container.read(cacheUpgradeGateProvider.notifier) as _HeldGate)
+              .open();
+      container = _setupContainer(
+        database: database,
+        server: server,
+        cacheReset: cacheReset,
+        engine: engine,
+        sync: newSync(),
+      );
+      addTearDown(container.dispose);
+      _mount(container, upgrade);
+      await drainMicrotasks(turns: 60);
+      expect(cacheReset.resets, 0);
+      expect(await erased(), isNull);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'signing out while a manual reset reads the epoch erases nothing',
+      () async {
+        final epoch = Completer<int?>();
+        final container = _setupContainer(
+          database: database,
+          server: server,
+          cacheReset: cacheReset,
+          engine: engine,
+          sync: newSync(),
+          session: serverConfigStateProvider.overrideWith(
+            (ref) => ref.watch(_sessionProvider),
+          ),
+          extra: [
+            _sessionProvider.overrideWith(() => _Session(server)),
+            cacheSystemUpgradeRequiredProvider.overrideWithValue(true),
+          ],
+          upgradeEpoch: () => epoch.future,
+        );
+        addTearDown(container.dispose);
+        _mount(container, RequiredLibraryRebuildReason.manualCacheReset);
+        await drainMicrotasks(turns: 60);
+        container.read(_sessionProvider.notifier).set(null);
+        await drainMicrotasks();
+        epoch.complete(1004);
+        await drainMicrotasks(turns: 60);
+        expect(cacheReset.resets, 0);
+        expect(await erased(), isNull);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a manual reset erases despite a scan and a held lease', () async {
+      engine
+        ..scanning = true
+        ..leaseFree = false;
+      await visit(RequiredLibraryRebuildReason.manualCacheReset);
+      expect(cacheReset.resets, 1);
+    }, skip: !sqliteAvailable);
+  });
 }

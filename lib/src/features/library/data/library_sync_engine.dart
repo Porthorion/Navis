@@ -123,6 +123,17 @@ abstract class LibrarySyncEngine {
     Iterable<String> priorityAlbumIds = const <String>[],
     LibrarySyncProgressCallback? onProgress,
   });
+
+  /// Whether the server says a library scan is running now. One that cannot
+  /// say (no scan status, refused, no answer) counts as not scanning.
+  Future<bool> isServerScanning();
+
+  /// Runs [action] holding the active server's sync lease, its database writes
+  /// fenced by it. False when the lease is not free: [action] did not run.
+  Future<bool> withSyncLease(
+    Future<void> Function() action, {
+    bool preemptWorker = true,
+  });
 }
 
 /// What one scan-status read says about a server that names no completed scan.
@@ -4016,6 +4027,18 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       supported: false,
     );
     return (token: null, read: _ScanRead.unsupported, count: null);
+  }
+
+  /// One scan-status read; see [LibrarySyncEngine.isServerScanning].
+  Future<bool> isServerScanning() async {
+    // As in [observeServerScan]: a cancelled run must not refuse the read.
+    if (_activeRuns == 0) _api.beginRun();
+    try {
+      return (await _api.getScanStatusOrNull())?.scanning ?? false;
+    } on Object catch (error) {
+      AppLogger.warning('Scan status unavailable: ${error.runtimeType}.');
+      return false;
+    }
   }
 
   @override

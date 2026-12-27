@@ -1153,20 +1153,34 @@ an online server again until a request fails: the rebuild controller sends a
 new check right before the erase (skipped while the server is known to be
 offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
 upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
-erasing; the next epoch stamp removes it. A manual reset or playback recovery
-while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
-and keeps its own route.
+erasing (value 1), then the epoch it erased for; the next epoch stamp removes it.
+A cache upgrade erases once per epoch: a start that finds the marker at the
+current epoch only rebuilds, so a rebuild that fails never empties the library
+again, and a marker still at 1 (killed while erasing) erases again. A manual
+reset or playback recovery while an upgrade is due is that upgrade: it writes the
+marker, stamps the epoch and keeps its own route.
+
+The cache upgrade's own erase also needs the sync lease and, while the old
+library is still whole, a server that reports no running library scan (no scan
+status, a refused or an unanswered read count as none). It runs holding the
+lease, with the database erase write-fenced, and only if the gate still holds the
+route. Without both, nothing is erased and
+`CacheUpgradeGate.openOldLibraryForNow` opens the app with the old library. A
+library that is already partly or fully erased stays on the rebuild screen when
+the lease is refused. A reset the person asked for has neither condition.
 
 The router follows `cacheUpgradeGateProvider`, not
 `cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
-finished). A required cache upgrade holds the rebuild route unless no server
-answers and the old library is still whole: device offline, confirmed
-`offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
+finished). A required cache upgrade holds the rebuild route unless the old
+library is still whole and the renewal cannot start: a running library scan or a
+held lease (above), or no server answers (device offline, confirmed
+`offline`, or no first answer within `cacheUpgradeServerWaitProvider`, 5 s).
 Then the app opens with the old library, so downloads and cached songs play.
 Once opened, the rebuild route returns when the server is online, nothing has
 played for `cacheUpgradeIdleWaitProvider` (5 minutes), the connection is not
-metered and the server then answers `networkReconciliationProvider`. Without
-that answer, or on a metered connection, it waits the same time again; music
+metered, the server then answers `networkReconciliationProvider`, no library
+scan runs and the sync lease is free. Without all of that it waits the same time
+again; music
 restarts the wait and drops a running check. The next launch asks anew. After
 the erase the route stays, also across restarts, until a rebuild succeeds.
 While a cache upgrade is required or undecided, the app's own startup, sign-in

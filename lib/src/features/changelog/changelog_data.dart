@@ -241,7 +241,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs later, when the server is back, nothing is playing and you are not on mobile data.',
+        'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached or is scanning its library. The rebuild runs later, when the server is ready, nothing is playing and you are not on mobile data.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

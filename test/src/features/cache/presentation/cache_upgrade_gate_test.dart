@@ -77,6 +77,10 @@ class _Harness {
             (ref) => ref.watch(required),
           ),
           serverReachabilityControllerProvider.overrideWith(() => reachability),
+          // Nothing scans and the sync lease is free.
+          librarySyncEngineProvider.overrideWithValue(
+            StubLibrarySyncEngine.returning(const LibrarySyncState.idle()),
+          ),
           syncNetworkPolicyProvider.overrideWith(
             (ref) => _policy(ref.watch(this.network)),
           ),
@@ -137,6 +141,7 @@ class _RealApp {
   static Future<_RealApp> start(
     NavisDatabase database, {
     Duration idle = Duration.zero,
+    void Function(StubLibrarySyncEngine engine)? server,
     List<ConnectivityResult> connection = const [ConnectivityResult.wifi],
   }) async {
     final repository = await seedSyncSession(
@@ -149,7 +154,7 @@ class _RealApp {
     );
     final app = _RealApp(database, repository);
     await app.insertAlbum();
-    app._launch(idle, connection);
+    app._launch(idle, connection, server);
     await app.settle();
     return app;
   }
@@ -160,6 +165,7 @@ class _RealApp {
   late ProviderContainer container;
   int pings = 0;
   int syncs = 0;
+  late final StubLibrarySyncEngine engine;
 
   /// What the server does with a ping and with a library sync.
   Future<String> Function() answer = down;
@@ -168,9 +174,13 @@ class _RealApp {
   static Future<String> down() async => throw Exception('unreachable');
   static Future<String> up() async => 'ready';
 
-  void _launch(Duration idle, List<ConnectivityResult> connection) {
+  void _launch(
+    Duration idle,
+    List<ConnectivityResult> connection,
+    void Function(StubLibrarySyncEngine engine)? server,
+  ) {
     const quick = Duration(milliseconds: 5);
-    final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+    engine = StubLibrarySyncEngine((request, {onProgress}) async {
       syncs++;
       await syncing();
       await insertAlbum();
@@ -223,6 +233,7 @@ class _RealApp {
         ],
       ),
     );
+    server?.call(engine);
     addTearDown(container.dispose);
     ProviderSubscription<Object?>? route;
     container.listen(cacheUpgradeGateProvider, (_, held) {
@@ -601,6 +612,46 @@ void main() {
       expect(await app.epoch, 1006);
       expect(app.gate, isFalse);
     }, skip: !sqliteAvailable);
+
+    for (final (name, block, unblock) in [
+      (
+        'a running library scan',
+        (StubLibrarySyncEngine e) => e.scanning = true,
+        (StubLibrarySyncEngine e) => e.scanning = false,
+      ),
+      (
+        'a held sync lease',
+        (StubLibrarySyncEngine e) => e.leaseFree = false,
+        (StubLibrarySyncEngine e) => e.leaseFree = true,
+      ),
+    ]) {
+      test('$name keeps the old library, then rebuilds by itself', () async {
+        final app = await _RealApp.start(
+          database,
+          idle: const Duration(milliseconds: 20),
+          server: block,
+        );
+        app.answer = _RealApp.up;
+        final seen = <bool?>[];
+        app.container.listen(
+          cacheUpgradeGateProvider,
+          (_, next) => seen.add(next),
+        );
+        await app.settle(600);
+        expect(await app.hasLibrary, isTrue);
+        expect(await app.erased, isFalse);
+        expect(app.gate, isFalse);
+        expect(app.syncs, 0);
+        seen.clear();
+        await app.settle(300);
+        expect(seen, isEmpty, reason: 'no full screen while it cannot start');
+        unblock(app.engine);
+        await app.settle(600);
+        expect(app.syncs, 1);
+        expect(await app.epoch, 1006);
+        expect(app.gate, isFalse);
+      }, skip: !sqliteAvailable);
+    }
 
     test('a wiping sign-out leaves no renewal to the next account', () async {
       final app = await _RealApp.start(database);

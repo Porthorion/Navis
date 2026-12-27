@@ -1826,6 +1826,29 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     }
   }
 
+  @override
+  Future<bool> isServerScanning() async =>
+      await driftExecutor?.isServerScanning() ?? false;
+
+  @override
+  Future<bool> withSyncLease(
+    Future<void> Function() action, {
+    bool preemptWorker = true,
+  }) async {
+    final serverId = (await _serverConfigRepository.getActiveServer())?.id;
+    if (serverId == null) return false;
+    return await _withLease<bool>(
+      serverId: serverId,
+      heartbeat: true,
+      preemptWorker: preemptWorker,
+      unavailable: ({required busy}) async => false,
+      action: () async {
+        await action();
+        return true;
+      },
+    );
+  }
+
   Future<T> _withLease<T>({
     required int serverId,
     required Future<T> Function() action,

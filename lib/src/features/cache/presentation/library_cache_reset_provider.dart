@@ -148,18 +148,26 @@ final _cacheRenewalUnfinishedProvider = StreamProvider<bool>(
 );
 
 /// Whether the router must hold the full-screen cache renewal: a required one
-/// ([cacheSystemUpgradeRequiredProvider]), unless no server answers and the old
-/// library is still there to use. Null while undecided.
+/// ([cacheSystemUpgradeRequiredProvider]), unless the old library is still
+/// there to use and the renewal cannot start: no server answers, or
+/// [CacheUpgradeGate.openOldLibraryForNow]. Null while undecided.
 final cacheUpgradeGateProvider = NotifierProvider<CacheUpgradeGate, bool?>(
   CacheUpgradeGate.new,
 );
 
 class CacheUpgradeGate extends Notifier<bool?> {
-  /// The app was opened with the old library because no server answered. It is
-  /// then left alone until the renewal can run at once: server answering, no
-  /// mobile-data question, nothing playing for a while. The next launch asks
-  /// anew.
+  /// The app was opened with the old library. It is then left alone until the
+  /// renewal can run at once: server answering and not scanning, sync lease
+  /// free, no mobile-data question, nothing playing for a while. The next
+  /// launch asks anew.
   bool _opened = false;
+
+  /// The renewal cannot start yet and the old library is whole: the app opens
+  /// with it, and [_waitForQuiet] brings the renewal up later.
+  void openOldLibraryForNow() {
+    _opened = true;
+    ref.invalidateSelf();
+  }
 
   @override
   bool? build() {
@@ -204,8 +212,9 @@ class CacheUpgradeGate extends Notifier<bool?> {
   }
 
   /// Brings the renewal up after [wait] without music or a server change, once
-  /// the server answers again: nothing asks an online server in between, so it
-  /// may be long gone. Otherwise waits another round. Metering is read rather
+  /// the server answers again (nothing asks an online server in between, so it
+  /// may be long gone) and the erase could start. Otherwise waits another
+  /// round. Metering is read rather
   /// than watched: the check itself re-reads it, which can briefly count as
   /// metered and would restart the wait each time.
   void _waitForQuiet(Duration wait) {
@@ -221,6 +230,8 @@ class CacheUpgradeGate extends Notifier<bool?> {
           !metered() &&
           (await ref.read(networkReconciliationProvider)()).serverReachable &&
           !disposed &&
+          await _eraseCouldStart() &&
+          !disposed &&
           !metered();
       if (disposed) return;
       if (!ready) return arm();
@@ -228,5 +239,20 @@ class CacheUpgradeGate extends Notifier<bool?> {
       state = true;
     });
     arm();
+  }
+
+  /// No library scan runs and the sync lease is free. Without this check the
+  /// full screen would come up after every wait, only to open the app again.
+  Future<bool> _eraseCouldStart() async {
+    // As on the rebuild screen, no engine (no client) means no erase.
+    final engine = ref.read(librarySyncEngineProvider);
+    if (engine == null) return false;
+    try {
+      return !await engine.isServerScanning() &&
+          await engine.withSyncLease(() async {}, preemptWorker: false);
+    } on Object catch (error) {
+      AppLogger.warning('Cache renewal check failed: ${error.runtimeType}.');
+      return false;
+    }
   }
 }

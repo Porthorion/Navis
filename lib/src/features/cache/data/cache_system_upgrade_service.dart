@@ -107,14 +107,21 @@ class CacheSystemUpgradeService {
         await state.markVersion(1006, id: id);
       });
 
-  /// Records the renewal before anything is erased: from then on only a
-  /// finished rebuild gives a usable library, also after a restart.
-  Future<void> resetRecoverableCache() async {
-    await database.cacheSystemStateDao.markVersion(
-      1,
-      id: CacheSystemStateDao.renewalStartedId,
-    );
+  /// Erases for the renewal to [epoch], once: a start that finds it already
+  /// done only rebuilds, so a rebuild that fails erases nothing again.
+  ///
+  /// The marker is written before anything is erased (from then on only a
+  /// finished rebuild gives a usable library, also after a restart) and names
+  /// [epoch] once the erase finished. One killed halfway erases again.
+  /// [epoch] comes from [currentEpoch], which waits for a running sync: read
+  /// it before taking the sync lease.
+  Future<void> resetRecoverableCache(int epoch) async {
+    final state = database.cacheSystemStateDao;
+    const id = CacheSystemStateDao.renewalStartedId;
+    if (await state.getVersion(id: id) == epoch) return;
+    await state.markVersion(1, id: id);
     await cacheResetService.reset();
+    await state.markVersion(epoch, id: id);
   }
 
   Future<void> markCurrentVersionAfterSuccessfulScan() async {
@@ -127,7 +134,9 @@ class CacheSystemUpgradeService {
   /// one-time upgrade. A failed scan intentionally leaves the upgrade pending
   /// so a profile is never left with an empty library without a retry path.
   Future<void> resetAndMarkCurrent() async {
-    await resetRecoverableCache();
+    final epoch = await currentEpoch();
+    if (epoch == null) throw StateError('The app version is unreadable.');
+    await resetRecoverableCache(epoch);
     if (!await triggerFullLibraryScan()) {
       throw StateError('The library scan did not complete after cache reset.');
     }
