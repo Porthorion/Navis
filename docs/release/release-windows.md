@@ -425,7 +425,7 @@ uploads over SCP, builds remotely, packages, and copies the artifact back.
 ## Dev Channel
 
 ```bash
-./tool/release.sh v0.x.y --channel=dev --targets=windows --windows-package=exe
+./tool/release.sh v0.x.y --channel=dev --targets=windows --windows-package=exe --build-only
 ```
 
 Assets: `navis-dev-v0.x.y-windows-installer.exe` / `navis-dev-v0.x.y-windows.zip`

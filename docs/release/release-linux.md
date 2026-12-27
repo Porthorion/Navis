@@ -464,7 +464,7 @@ See [release-from-linux.md](release-from-linux.md) for full remote builder setup
 ## Dev Channel
 
 ```bash
-./tool/release.sh v0.x.y --channel=dev --targets=linux --linux-package=deb
+./tool/release.sh v0.x.y --channel=dev --targets=linux --linux-package=deb --build-only
 ```
 
 Assets: `navis-dev-v0.x.y-linux-amd64.deb` / `navis-dev-v0.x.y-linux.tar.gz`
