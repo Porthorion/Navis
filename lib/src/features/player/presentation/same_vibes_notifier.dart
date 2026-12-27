@@ -490,7 +490,12 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     );
 
     try {
-      final api = ref.read(sourceForProvider)(normalizedSeedSongId)?.api;
+      // A current song without an owner still leaves the mix its first seed.
+      final sourceFor = ref.read(sourceForProvider);
+      final api =
+          (sourceFor(normalizedSeedSongId) ??
+                  (anchorId == null ? null : sourceFor(anchorId)))
+              ?.api;
       if (api == null) {
         AppLogger.debug(
           'SameVibes diagnostics: refill aborted (subsonic api unavailable)',

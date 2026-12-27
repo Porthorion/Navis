@@ -117,6 +117,9 @@ class PlaylistActions {
   /// there is no owner.
   String _rawId(String id) => _ref.read(sourceForProvider)(id)!.rawId;
 
+  /// A listed song's id as the server's answers name it.
+  String _asListed(String id) => _ref.read(sourceForProvider)(id)?.rawId ?? id;
+
   /// [songIds] as [api]'s server knows them, without other servers' songs.
   /// Throws when that leaves none: nothing may be saved as an empty playlist.
   List<String> _own(SubsonicApiClient api, List<String> songIds) {
@@ -487,7 +490,9 @@ class PlaylistActions {
       ],
       serverSongIds: actual.entries.map((song) => song.id).toList(),
     );
-    if (keptDevice) {
+    // With songs left out, the copy just saved is not written again: the next
+    // save would replace it and drop what was added to it on the server.
+    if (keptDevice && device.songIds.length == snapshot.songIds.length) {
       _keptUploads.add(localId);
     } else {
       _keptUploads.remove(localId);
@@ -955,9 +960,10 @@ class PlaylistActions {
     }
     final api = _serverApi(playlist.id);
     final id = _rawId(playlist.id);
+    final song = _asListed(songId);
     await _serverEdit(playlist.id, () async {
       final ids = await _entryIds(api, id);
-      final at = _occurrenceIndex(ids, songId, occurrence, copies);
+      final at = _occurrenceIndex(ids, song, occurrence, copies);
       if (at < 0) return (result: null, ids: ids);
       var hidden = 0;
       if (!dropUnavailable) {
@@ -992,7 +998,7 @@ class PlaylistActions {
       for (var calls = 1; calls <= 10; calls++) {
         await api().updatePlaylist(id: id, songIndexesToRemove: [at]);
         final now = await _entryIds(api, id);
-        if (_removedOnly(now, expected, songId, copies - 1)) {
+        if (_removedOnly(now, expected, song, copies - 1)) {
           return (result: null, ids: now);
         }
         if (listEquals(now, ids)) continue;
@@ -1102,12 +1108,15 @@ class PlaylistActions {
     final id = _rawId(playlist.id);
     await _serverEdit(playlist.id, () async {
       final ids = await _entryIds(api, id);
-      if (!listEquals(ids, currentIds)) throw const PlaylistChangedException();
+      if (!listEquals(ids, currentIds.map(_asListed).toList())) {
+        throw const PlaylistChangedException();
+      }
       if (!dropUnavailable) {
         final hidden = await _unavailableCount(api, id, ids.length);
         if (hidden > 0) throw PlaylistUnavailableSongsException(hidden);
       }
-      return (result: null, ids: await _replaceSongs(api, id, reordered));
+      final sent = reordered.map(_asListed).toList();
+      return (result: null, ids: await _replaceSongs(api, id, sent));
     });
   }
 }

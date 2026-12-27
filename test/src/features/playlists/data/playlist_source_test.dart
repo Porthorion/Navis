@@ -5,6 +5,7 @@ import 'package:navis/src/api/models/playlist.dart';
 import 'package:navis/src/api/models/song.dart';
 import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -252,5 +253,217 @@ void main() {
       throwsStateError,
     );
     verifyZeroInteractions(api);
+  });
+
+  /// The connected profile is keyed `key`, so a full id differs from the raw.
+  Source? keyed(String id) =>
+      sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key', 'other'});
+
+  test('a keyed profile is sent raw ids by every write', () async {
+    sourceFor = keyed;
+    const theirs = PlaylistsTableData(isLocal: false, id: '12~key', name: 'M');
+    var entries = ['1'];
+    Playlist stored(String id) => Playlist(
+      id: id,
+      name: 'M',
+      entries: [for (final song in entries) Song(id: song, title: song)],
+    );
+    when(() => api.connectionIdentity).thenReturn('me');
+    when(() => api.getPlaylists()).thenAnswer((_) async => []);
+    // Every id is accepted, so a full one fails the checks below.
+    when(() => api.getPlaylist(any())).thenAnswer(
+      (call) async => stored(call.positionalArguments.first as String),
+    );
+    when(() => api.createPlaylist(any(), songIds: any(named: 'songIds')))
+        .thenAnswer((_) async => stored('n'));
+    when(
+      () => api.updatePlaylist(
+        id: any(named: 'id'),
+        name: any(named: 'name'),
+        songIdsToAdd: any(named: 'songIdsToAdd'),
+        songIndexesToRemove: any(named: 'songIndexesToRemove'),
+      ),
+    ).thenAnswer((call) async {
+      entries = [
+        ...entries,
+        ...call.namedArguments[#songIdsToAdd] as List<String>,
+      ];
+      if ((call.namedArguments[#songIndexesToRemove] as List).isNotEmpty) {
+        entries = entries.sublist(1);
+      }
+      return stored('12');
+    });
+    when(
+      () => api.replacePlaylistSongs(
+        playlistId: any(named: 'playlistId'),
+        songIds: any(named: 'songIds'),
+      ),
+    ).thenAnswer((call) async {
+      entries = [...call.namedArguments[#songIds] as List<String>];
+    });
+    when(() => api.deletePlaylist(any())).thenAnswer((_) async {});
+
+    await actions().create('M', ['1~key', '2~key'], onServer: true);
+    await actions().addSongs(theirs, ['2~key']);
+    await actions().reorder(theirs, ['1~key', '2~key'], 0, 1);
+    await actions().removeAt(theirs, songId: '2~key', occurrence: 0, copies: 1);
+    await actions().rename(theirs, 'New');
+    await actions().delete(theirs);
+
+    verify(() => api.createPlaylist('M', songIds: ['1', '2'])).called(1);
+    verify(() => api.updatePlaylist(id: '12', songIdsToAdd: ['2'])).called(1);
+    verify(
+      () => api.replacePlaylistSongs(playlistId: '12', songIds: ['2', '1']),
+    ).called(1);
+    verify(() => api.updatePlaylist(id: '12', songIndexesToRemove: [0]))
+        .called(1);
+    verify(() => api.updatePlaylist(id: '12', name: 'New')).called(1);
+    verify(() => api.deletePlaylist('12')).called(1);
+  });
+
+  test('a keyed profile uploads raw song ids', () async {
+    sourceFor = keyed;
+    await db.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(id: '1~key', title: '1'),
+    ]);
+    final localId = await actions().create('M', ['1~key'], onServer: false);
+    when(() => api.connectionIdentity).thenReturn('me');
+    when(() => api.getPlaylists()).thenAnswer((_) async => []);
+    when(() => api.createPlaylist(any(), songIds: any(named: 'songIds')))
+        .thenAnswer((_) async => const Playlist(id: 'n', name: 'M'));
+    when(() => api.getPlaylist('n')).thenAnswer(
+      (_) async => const Playlist(
+        id: 'n',
+        name: 'M',
+        entries: [Song(id: '1', title: '1')],
+      ),
+    );
+
+    await actions().uploadToServer(localId);
+
+    verify(() => api.createPlaylist('M', songIds: ['1'])).called(1);
+  });
+
+  test("a keyed playlist's page asks for the raw id", () async {
+    sourceFor = keyed;
+    answer = const LibrarySyncState.idle().copyWith(
+      status: LibrarySyncStatus.failed,
+    );
+    when(() => api.getPlaylist(any()))
+        .thenAnswer((_) async => const Playlist(id: '12', name: 'M'));
+    container.listen(
+      playlistDetailSyncProvider('12~key'),
+      (_, _) {},
+      onError: (_, _) {},
+    );
+
+    await expectLater(
+      container.read(playlistDetailSyncProvider('12~key').future),
+      throwsStateError,
+    );
+    verify(() => api.getPlaylist('12')).called(1);
+  });
+
+  test('saving a mixed device playlist again leaves the first copy', () async {
+    await db.libraryDao.upsertSongs([
+      for (final id in ['a', 'c~other'])
+        SongsTableCompanion.insert(id: id, title: id),
+    ]);
+    final localId = await actions().create('Mix', [
+      'a',
+      'c~other',
+    ], onServer: false);
+    final server = <String, List<String>>{};
+    Playlist stored(String id) => Playlist(
+      id: id,
+      name: 'Mix',
+      entries: [for (final song in server[id]!) Song(id: song, title: song)],
+    );
+    when(() => api.connectionIdentity).thenReturn('me');
+    when(() => api.getPlaylists())
+        .thenAnswer((_) async => [for (final id in server.keys) stored(id)]);
+    when(() => api.createPlaylist('Mix', songIds: ['a'])).thenAnswer((_) async {
+      final id = 'n${server.length}';
+      server[id] = ['a'];
+      return stored(id);
+    });
+    when(() => api.getPlaylist(any())).thenAnswer(
+      (call) async => stored(call.positionalArguments.first as String),
+    );
+    when(
+      () => api.replacePlaylistSongs(
+        playlistId: any(named: 'playlistId'),
+        songIds: any(named: 'songIds'),
+      ),
+    ).thenAnswer((call) async {
+      server[call.namedArguments[#playlistId] as String] = ['a'];
+    });
+
+    await actions().uploadToServer(localId);
+    server['n0']!.add('x');
+    final second = await actions().uploadToServer(localId);
+
+    verifyNever(
+      () => api.replacePlaylistSongs(
+        playlistId: any(named: 'playlistId'),
+        songIds: any(named: 'songIds'),
+      ),
+    );
+    expect(server['n0'], ['a', 'x']);
+    expect((second.serverId, second.deviceCopyKept), ('n1', true));
+  });
+
+  test('a partial save of a long list counts the foreign songs', () async {
+    final own = [for (var i = 0; i < 30; i++) 's$i'];
+    final all = [...own, 'c~other'];
+    await db.libraryDao.upsertSongs([
+      for (final id in all) SongsTableCompanion.insert(id: id, title: id),
+    ]);
+    final localId = await actions().create('Mix', all, onServer: false);
+    final entries = own.take(20).toList();
+    when(() => api.connectionIdentity).thenReturn('me');
+    var created = false;
+    when(() => api.getPlaylists()).thenAnswer((_) async => []);
+    when(() => api.createPlaylist('Mix', songIds: own))
+        .thenThrow(const SubsonicRequestTooLongException());
+    when(() => api.createPlaylist('Mix', songIds: entries))
+        .thenAnswer((_) async {
+          created = true;
+          return const Playlist(id: 'n', name: 'Mix');
+        });
+    when(() => api.getPlaylist('n')).thenAnswer(
+      (_) async => Playlist(
+        id: 'n',
+        name: 'Mix',
+        entries: [for (final id in entries) Song(id: id, title: id)],
+      ),
+    );
+    when(() => api.replacePlaylistSongs(playlistId: 'n', songIds: own))
+        .thenThrow(const SubsonicRequestTooLongException());
+    // Every further add is refused, and so is taking the playlist away.
+    when(
+      () => api.updatePlaylist(
+        id: 'n',
+        songIdsToAdd: any(named: 'songIdsToAdd'),
+      ),
+    ).thenThrow(const SubsonicConnectionException('refused'));
+    when(() => api.deletePlaylist('n'))
+        .thenThrow(const SubsonicConnectionException('refused'));
+
+    for (final save in <Future<Object?> Function()>[
+      () => actions().create('Mix', all, onServer: true),
+      () => actions().uploadToServer(localId),
+    ]) {
+      created = false;
+      await expectLater(
+        save(),
+        throwsA(
+          isA<PlaylistPartlySavedException>()
+              .having((e) => e.kept, 'kept', 20)
+              .having((e) => e.total, 'total', 31),
+        ),
+      );
+      expect(created, isTrue);
+    }
   });
 }

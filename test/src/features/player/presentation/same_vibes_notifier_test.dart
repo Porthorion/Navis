@@ -9,6 +9,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/api/lastfm_api_client.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
@@ -164,6 +165,7 @@ class _LiveRig {
     List<bool> appendInserts = const <bool>[],
     Map<int, Completer<void>> appendGates = const <int, Completer<void>>{},
     this.initialQueue = const <String>['seed'],
+    String? idKey,
   }) : answers = answers ?? [_liveTracks('ABCDEFGHIJ')] {
     final first = this.answers.first;
     final gated = {
@@ -249,6 +251,10 @@ class _LiveRig {
         ),
         audioHandlerProvider.overrideWithValue(null),
         subsonicApiProvider.overrideWithValue(api),
+        if (idKey != null)
+          sourceForProvider.overrideWithValue(
+            (id) => sourceOf(id, api: api, idKey: idKey, knownIdKeys: {idKey}),
+          ),
         lastFmApiClientProvider.overrideWithValue(lastFm),
         integrationPolicyProvider.overrideWithValue(
           const IntegrationPolicy(lastFmVerified: true),
@@ -377,6 +383,55 @@ void main() {
       ),
     );
   });
+
+  test('the server fill asks a keyed profile for the raw id', () async {
+    final rig = _LiveRig(answers: [[]], idKey: 'key');
+
+    await rig.start('12~key');
+
+    verify(
+      () => rig.api.getSimilarSongs(
+        '12',
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).called(1);
+  });
+
+  test(
+    'a song without an owner leaves the mix growing from its seed',
+    () async {
+      var fills = 0;
+      final rig = _LiveRig(
+        answers: [[]],
+        fill: () async {
+          fills += 1;
+          return [Song(id: 'fill-$fills', title: 'Fill $fills')];
+        },
+      );
+      await rig.start();
+      rig.now = rig.now.add(const Duration(minutes: 1));
+
+      rig.emit(['seed', 'fill-1', 'local:now'], 'local:now');
+      await pumpEventQueue(times: 200);
+
+      expect(fills, 2);
+      expect(rig.ids(1), ['fill-2']);
+      verify(
+        () => rig.api.getSimilarSongs(
+          'seed',
+          count: any(named: 'count'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).called(2);
+      verifyNever(
+        () => rig.api.getSong(
+          'local:now',
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      );
+    },
+  );
 
   group('integration policy gate', () {
     for (final entry in <String, IntegrationPolicy>{

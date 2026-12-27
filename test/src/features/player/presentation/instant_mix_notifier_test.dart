@@ -148,6 +148,44 @@ void main() {
     );
   });
 
+  test('a keyed profile is asked for the raw seed id', () async {
+    final api = _MockSubsonicApiClient();
+    when(
+      () => api.getSimilarSongs2(
+        any(),
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer((_) async => songs(5));
+    when(() => api.getSong(any(), cancelToken: any(named: 'cancelToken')))
+        .thenAnswer((_) async => const Song(id: '12', title: 'Seed'));
+    final container = createRecommendationContainer(
+      overrides: [
+        queueProvider.overrideWith(RecordingRecommendationQueue.new),
+        audioHandlerProvider.overrideWithValue(null),
+        subsonicApiProvider.overrideWithValue(api),
+        sourceForProvider.overrideWithValue(
+          (id) => sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key'}),
+        ),
+        queueSeedStoredLookupProvider.overrideWithValue((_) async => false),
+      ],
+      seedsStored: false,
+    );
+    container.listen(instantMixProvider, (_, _) {});
+
+    await container.read(instantMixProvider.notifier).activate('12~key');
+
+    verify(
+      () => api.getSimilarSongs2(
+        '12',
+        count: any(named: 'count'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).called(1);
+    verify(() => api.getSong('12', cancelToken: any(named: 'cancelToken')))
+        .called(1);
+  });
+
   group('refill cancellation tokens', () {
     late ProviderContainer container;
     late List<CancelToken> tokens;
