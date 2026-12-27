@@ -6177,12 +6177,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               serverId: (await _serverConfigRepository.getActiveServer())?.id,
             );
         await _database.libraryDao.cleanupRemovedCacheFiles(removedCacheFiles);
-        await _reconcileHydratedSongIds(
-          canonicalSongIds: canonicalSongIds,
-          sameIdProvisionalSongs: sameIdProvisionalSongs,
-          metrics: metrics,
-        );
-        await _deleteIdentityLosers(metrics);
+        try {
+          await _reconcileHydratedSongIds(
+            canonicalSongIds: canonicalSongIds,
+            sameIdProvisionalSongs: sameIdProvisionalSongs,
+            metrics: metrics,
+          );
+        } finally {
+          // Songs merged before an error have no rows left to name their files.
+          await _deleteIdentityLosers(metrics);
+        }
       }
       metrics.addDbWriteBatch();
       await publishProgress(hydratedAlbumIds);

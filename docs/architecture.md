@@ -437,9 +437,11 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   delete goes through `LibraryDao.cleanupRemovedCacheFiles`, which looks at
   the database as it is then: a file that another cache row or a download's
   finish journal names stays, compared as files (links, letter case), not as
-  text. It also stays when one of those files cannot be looked at, and a
-  missing file is left alone. While a database repair waits to re-adopt
-  downloads, only the rolling cache is cleared. A merge deletes a losing
+  text. A file that by real path lies in the rolling cache stays for nothing
+  else. Any other file also stays when a row or journal cannot be looked at, or
+  while a database repair waits to re-adopt downloads. Each look at a file has a
+  five second limit, and after the first one that runs out only the rolling
+  cache is still looked at. A missing file is left alone. A merge deletes a losing
   permanent file only in app storage (`mayForgetMissingDownload`), and never on
   iOS, where Files shows that folder. In a custom folder Navis cannot tell its
   own download from music the user added, so only the row goes and the file

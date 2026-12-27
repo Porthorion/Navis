@@ -6623,6 +6623,155 @@ void main() {
       expect(cached.existsSync(), isFalse);
     }, skip: !sqliteAvailable);
 
+    Directory rollingFolder() =>
+        Directory(p.join(supportDir.path, 'audio', 'rolling'))
+          ..createSync(recursive: true);
+
+    /// A listed permanent file and a rolling one, both losing in a merge.
+    Future<(File, File, List<String>)> losingPair() async {
+      final duplicate = await losingCopy();
+      final cached = copy(rollingFolder(), 'mp3');
+      await addCopies({'r': 'mp3'});
+      await putPermanent('r', cached.path, type: CacheType.rolling);
+      return (
+        duplicate,
+        cached,
+        [...await mergeDeferred('b', 'a'), ...await mergeDeferred('r', 'a')],
+      );
+    }
+
+    Future<void> unreadableRow() async {
+      final loop = Link(p.join(supportDir.path, 'loop'));
+      loop.createSync(loop.path);
+      await putPermanent('c', p.join(loop.path, 'Song.mp3'));
+    }
+
+    final doubts = <String, Future<void> Function()>{
+      'a row that cannot be looked at': unreadableRow,
+      'a broken finish journal': () async {
+        final id = await database
+            .into(database.downloadQueueTable)
+            .insert(
+              DownloadQueueTableCompanion.insert(
+                songId: const Value('c'),
+                status: DownloadStatus.downloading,
+                addedAt: DateTime.now(),
+              ),
+            );
+        await database.downloadQueueDao.writeFinishJournal(id, '{broken');
+      },
+    };
+    for (final MapEntry(key: name, value: add) in doubts.entries) {
+      test('$name keeps a download, not a rolling file', () async {
+        final (duplicate, cached, deferred) = await losingPair();
+        await add();
+
+        await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+        expect(duplicate.existsSync(), isTrue);
+        expect(cached.existsSync(), isFalse);
+      }, skip: !sqliteAvailable || Platform.isWindows);
+    }
+
+    test('a journal after a broken one still names its rolling file', () async {
+      final (_, cached, deferred) = await losingPair();
+      await doubts['a broken finish journal']!();
+      await queueJournal({'phase': 'verified', 'path': cached.path});
+
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+      expect(cached.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('keeps a rolling file another row links to, despite doubt', () async {
+      final (_, cached, deferred) = await losingPair();
+      final link = Link(p.join(custom().path, 'linked.mp3'))
+        ..createSync(cached.path);
+      await putPermanent('a', link.path);
+      await unreadableRow();
+
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+      expect(cached.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('a link in the rolling folder to a download is no rolling '
+        'file', () async {
+      final duplicate = copy(custom(), 'mp3');
+      await addCopies({'c': 'mp3'});
+      final link = Link(p.join(rollingFolder().path, 'linked.mp3'))
+        ..createSync(duplicate.path);
+      await unreadableRow();
+
+      await database.libraryDao.cleanupRemovedCacheFiles([link.path]);
+
+      expect(link.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('stops looking after one look that hangs', () async {
+      final (duplicate, cached, deferred) = await losingPair();
+      final share = p.join(supportDir.path, 'share');
+      await putPermanent('c', p.join(share, '1.mp3'));
+      await addCopies({'d': 'mp3', 'e': 'mp3'});
+      await putPermanent('d', p.join(share, '2.mp3'));
+      final named = copy(rollingFolder(), 'flac');
+      await putPermanent('e', named.path);
+      var hung = 0;
+      database.libraryDao
+        ..fileLookLimit = const Duration(milliseconds: 200)
+        ..debugBeforeFileLook = (path) async {
+          if (p.isWithin(share, path)) {
+            hung++;
+            await Completer<void>().future;
+          }
+        };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        ...deferred,
+        named.path,
+      ]);
+
+      expect(hung, 1);
+      expect(duplicate.existsSync(), isTrue);
+      expect(cached.existsSync(), isFalse);
+      expect(named.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('looks at only one listed file on a share that hangs', () async {
+      final share = p.join(supportDir.path, 'share');
+      final cached = copy(rollingFolder(), 'mp3');
+      var hung = 0;
+      database.libraryDao
+        ..fileLookLimit = const Duration(milliseconds: 200)
+        ..debugBeforeFileLook = (path) async {
+          if (p.isWithin(share, path)) {
+            hung++;
+            await Completer<void>().future;
+          }
+        };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        p.join(share, '1.mp3'),
+        p.join(share, '2.mp3'),
+        cached.path,
+      ]);
+
+      expect(hung, 1);
+      expect(cached.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('a server removal does not list a missing download', () async {
+      final duplicate = await losingCopy();
+      duplicate.deleteSync();
+
+      final removal = await database.libraryDao.retainOrRemoveServerSongs([
+        (await database.libraryDao.getSongById('b'))!,
+      ]);
+
+      expect(await database.libraryDao.getSongById('b'), isNull);
+      expect(removal.deferredCacheFiles, isEmpty);
+    }, skip: !sqliteAvailable);
+
     test('never deletes a download in a merge on iOS', () async {
       database.songIdentityDao.isIOS = true;
       final duplicate = await losingCopy();

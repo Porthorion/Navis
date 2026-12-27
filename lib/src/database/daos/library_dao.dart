@@ -3905,6 +3905,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       deferredCacheFiles.addAll(
         caches
             .where((cache) => removableSet.contains(cache.songId))
+            // A finished download that was not preserved has no audio left.
+            .where(
+              (cache) =>
+                  cache.cacheType != CacheType.permanent ||
+                  cache.downloadStatus != DownloadStatus.complete,
+            )
             .map((cache) => cache.filePath),
       );
       await (delete(
@@ -3996,25 +4002,88 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   @visibleForTesting
   Future<void> Function(String path)? debugBeforeCacheFileDelete;
 
-  /// Deletes the files of cache rows that are gone. Every removal of rows ends
-  /// here, after its commit, so this is where a file stays on any doubt:
-  /// another row or a download's finish step names it (the same file, however
-  /// spelled), one of those cannot be looked at, or a database repair has not
-  /// re-adopted the downloads yet (then only the rolling cache is cleared).
+  /// Runs inside every look at a file.
+  @visibleForTesting
+  Future<void> Function(String path)? debugBeforeFileLook;
+
+  /// A look at a file on a share that stopped answering never returns.
+  @visibleForTesting
+  Duration fileLookLimit = const Duration(seconds: 5);
+
+  /// Deletes the files of cache rows that are gone. Every removal of rows by a
+  /// sync or a merge ends here, after its commit. A file stays when another row
+  /// or a download's finish step names it (the same text, or the same file).
+  ///
+  /// A file that by real path lies in the rolling cache stays for nothing else.
+  /// Any other file also stays on any doubt: a row or journal cannot be looked
+  /// at, or a database repair has not re-adopted the downloads yet. The first
+  /// look that exceeds [fileLookLimit] ends the looking outside that folder.
   /// A listed file that is missing is left alone: a download may be taking
   /// its name.
   Future<void> cleanupRemovedCacheFiles(Iterable<String> paths) async {
+    final kept = <String, int>{};
+    void keep(Object why) {
+      final type = why is String ? why : '${why.runtimeType}';
+      kept[type] = (kept[type] ?? 0) + 1;
+    }
+
     try {
-      final targets = <String, (String, int)>{};
-      for (final path in paths.toSet()) {
-        if (path.trim().isEmpty) continue;
+      final listed = paths.where((path) => path.trim().isNotEmpty).toSet();
+      // Most syncs remove nothing: then no look at the disk at all.
+      if (listed.isEmpty) return;
+      var timedOut = false;
+      // The first reason a row or journal could not be looked at.
+      Object? doubt;
+      Future<T> timed<T>(Future<T> look) async {
         try {
-          targets[path] = await _realFile(path);
-        } on FileSystemException {
-          // Missing or unreadable: it stays as it is.
+          return await look.timeout(fileLookLimit);
+        } on TimeoutException catch (error) {
+          timedOut = true;
+          doubt ??= error;
+          rethrow;
+        }
+      }
+
+      String? rollingText;
+      try {
+        rollingText = p.join(
+          (await getTemporaryDirectory()).path,
+          'audio',
+          'rolling',
+        );
+      } on Object {
+        // No plugin: then no file counts as rolling.
+      }
+      // Still looked at after a timeout: the rolling cache is local.
+      bool local(String path) =>
+          rollingText != null && p.isWithin(rollingText, path);
+
+      final targets = <String, (String, int)>{};
+      for (final path in listed) {
+        if (timedOut && !local(path)) {
+          keep(doubt!);
+          continue;
+        }
+        try {
+          targets[path] = await timed(_realFile(path));
+        } on PathNotFoundException {
+          // Missing: it stays as it is.
+        } on Object catch (error) {
+          keep(error);
         }
       }
       if (targets.isEmpty) return;
+      // Unknown (no such folder): then no file counts as rolling.
+      String? rollingReal;
+      try {
+        if (rollingText != null) {
+          rollingReal = await timed(
+            Directory(rollingText).resolveSymbolicLinks(),
+          );
+        }
+      } on Object {
+        rollingReal = null;
+      }
 
       // Named files by size on disk (a stored size is stale after retagging).
       // Each path is looked at once; later rounds only see new database text.
@@ -4030,18 +4099,26 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         final files = row.read<String>('files');
         final journals = row.read<String>('journals');
         if (snapshot == '$files$journals') return;
-        final names = <String>[
-          ...(jsonDecode(files) as List).cast<String>(),
-          for (final text in (jsonDecode(journals) as List).cast<String>())
-            ..._journalFiles(jsonDecode(text) as Map<String, dynamic>),
-        ];
-        for (final name in names) {
-          if (!seen.add(name)) continue;
+        final names = <String>[...(jsonDecode(files) as List).cast<String>()];
+        for (final text in (jsonDecode(journals) as List).cast<String>()) {
           try {
-            final (real, size) = await _realFile(name);
+            names.addAll(
+              _journalFiles(jsonDecode(text) as Map<String, dynamic>),
+            );
+          } on Object catch (error) {
+            doubt ??= error;
+          }
+        }
+        // Every text counts, whether or not its file is still looked at.
+        for (final name in names.where(seen.add).toList()) {
+          if (timedOut) break;
+          try {
+            final (real, size) = await timed(_realFile(name));
             (named[size] ??= <String>[]).add(real);
           } on PathNotFoundException {
             // No such file, so not one of ours to keep.
+          } on Object catch (error) {
+            doubt ??= error;
           }
         }
         snapshot = '$files$journals';
@@ -4049,13 +4126,17 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
       Future<bool> isNamed(String real, int size) async {
         for (final other in named[size] ?? const <String>[]) {
+          if (other == real) return true;
+          if (timedOut && !local(other)) continue;
           try {
             // Keep storage latency off the UI isolate.
-            if (await FileSystemEntity.identical(real, other)) return true;
+            if (await timed(FileSystemEntity.identical(real, other))) {
+              return true;
+            }
           } on PathNotFoundException {
             // Gone since it was indexed: not this file.
-          } on FileSystemException {
-            return true;
+          } on Object catch (error) {
+            doubt ??= error;
           }
         }
         return false;
@@ -4063,16 +4144,29 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
       for (final MapEntry(key: path, value: (real, size)) in targets.entries) {
         await debugBeforeCacheFileDelete?.call(path);
-        if (await _readoptPending() && !await _isRollingCacheFile(path)) {
+        final rolling = rollingReal != null && p.isWithin(rollingReal, real);
+        if (!rolling && await _readoptPending()) {
+          keep('repair pending');
           continue;
         }
         await refresh();
         // The same text counts even if its file was away when first seen.
-        if (seen.contains(path) || await isNamed(real, size)) continue;
+        if (seen.contains(path) || await isNamed(real, size)) {
+          keep('named');
+          continue;
+        }
+        if (!rolling && doubt != null) {
+          keep(doubt!);
+          continue;
+        }
         try {
           // Replaced or retagged since the look above: not the same doubt.
-          if (await _realFile(path) != (real, size)) continue;
-        } on FileSystemException {
+          if (await timed(_realFile(path)) != (real, size)) {
+            keep('changed');
+            continue;
+          }
+        } on Object catch (error) {
+          keep(error);
           continue;
         }
         await deleteFileWithSuffixes(path);
@@ -4083,11 +4177,15 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         'LibraryDao: Kept removed cache files: ${error.runtimeType}',
       );
     }
+    if (kept.isNotEmpty) {
+      AppLogger.warning('LibraryDao: Kept removed cache files: $kept');
+    }
   }
 
   /// [path] with links followed, and its size. Throws for a file that is
   /// missing or cannot be looked at ([FileStat] would call both missing).
   Future<(String, int)> _realFile(String path) async {
+    await debugBeforeFileLook?.call(path);
     final real = await File(path).resolveSymbolicLinks();
     return (real, await File(real).length());
   }
@@ -4101,11 +4199,6 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         partPath.substring(0, partPath.length - downloadPartSuffix.length),
     ];
   }
-
-  Future<bool> _isRollingCacheFile(String path) async => p.isWithin(
-    p.join((await getTemporaryDirectory()).path, 'audio', 'rolling'),
-    path,
-  );
 
   Future<bool> _readoptPending() async {
     try {
