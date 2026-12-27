@@ -9425,7 +9425,9 @@ A saved queue of any length is loaded the same way: the
 current song is prepared at its saved position first, and the rest is filled
 in the queue lane, so media-session Play does not wait for every source. When
 the current song has no playable source, the next one that has (wrapping at the
-end) starts from its beginning. A song that only cannot play for now (offline,
+end) starts from its beginning. A prepare without Play does not move on from a
+song that only cannot play for now: the saved row and position stay, and Play
+goes on from there once the song can play. A song that only cannot play for now (offline,
 no session) is never dropped by loading a queue again (restore, far jump, seek
 recovery, output switch, player timeout): the load stops there on that side, and the song waits in the deferred
 head or tail with every song beyond it, as in a release. The end of a song, Next

@@ -1975,6 +1975,11 @@ class NavisAudioHandler extends BaseAudioHandler
           break;
         } on PlaybackSourceUnavailableException catch (error) {
           unavailable ??= error;
+          // Only Play moves on from a song that cannot play for now.
+          if (error is PlaybackSourceTemporarilyUnavailableException &&
+              !_requestedPlaying) {
+            break;
+          }
         }
         next = await _firstPlayable(
           queuedSongs,

@@ -412,6 +412,37 @@ void main() {
     }, skip: !sqliteAvailable);
   }
 
+  for (final resume in [false, true]) {
+    final name = resume ? 'Resume Queue prepared' : 'prepare';
+    test('$name keeps the place of a song that cannot play for now', () async {
+      final dir = await drive();
+      final file = File('${dir.path}/lost.mp3');
+      final (handler, player, db) = await custom(
+        4,
+        seed: (db) async {
+          await queueOf(four, index: 1)(db);
+          await lostDownload(db, 'song-1', file.path);
+        },
+      );
+      await pumpEventQueue(times: 200);
+      await attempt(
+        () => resume
+            ? handler.prepareFromMediaId(AutoMediaRoot.resumeQueue)
+            : handler.prepare(),
+      );
+      await handler.debugFlushQueuePersistence();
+      expect(await saved(db), [four, 1, 5000]);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(player.isPlaying, isFalse);
+
+      await file.writeAsBytes([1, 2, 3]);
+      await handler.play();
+      await until(() => player.isPlaying, reason: 'plays');
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(player.position, const Duration(seconds: 5));
+    }, skip: !sqliteAvailable);
+  }
+
   for (final path in ['Android Auto playlist', 'add to an empty queue']) {
     test('a vanished download does not stop the list: $path', () async {
       final support = await drive();
