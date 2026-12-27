@@ -2505,6 +2505,7 @@ final homeSmartYouMightLikeAlbumsProvider =
             userName: userName,
             key: key,
             result: current,
+            idKey: ref.read(subsonicApiProvider)?.idKey ?? '',
             cancelToken: cancelToken,
           ).then(
             (changed) {
@@ -2579,6 +2580,7 @@ Future<bool> _resolveSmartYmlRemote({
   required String key,
   required SmartYmlResult result,
   required CancelToken cancelToken,
+  required String idKey,
 }) async {
   final remote = {...result.remote};
   try {
@@ -2597,6 +2599,7 @@ Future<bool> _resolveSmartYmlRemote({
                 background: true,
                 retryQuota: false,
               ),
+              idKey: idKey,
             );
     }
   } on Object catch (error) {

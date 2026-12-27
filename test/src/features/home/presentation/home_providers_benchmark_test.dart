@@ -110,6 +110,7 @@ void main() {
         playlist: playlist,
       );
       final fakeSubsonic = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

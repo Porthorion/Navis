@@ -30,6 +30,7 @@ import '../../../helpers/reachability_fakes.dart';
 class _FakeSearchApiClient extends SubsonicApiClient {
   new(this._handler)
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

@@ -135,6 +135,8 @@ class SubsonicServerConnectionService extends ServerConnectionService {
     required SubsonicAuthType authType,
   }) async {
     final client = SubsonicApiClient(
+      // Signing in: no profile yet, and no id from here is stored.
+      idKey: '',
       baseUrl: url,
       dio: _createDio?.call(url),
       authConfig: SubsonicAuthConfig(
@@ -148,6 +150,7 @@ class SubsonicServerConnectionService extends ServerConnectionService {
     final apiVersion = await client.ping();
     final useLegacyAuth = authType == SubsonicAuthType.legacyPassword;
     final capabilitiesClient = SubsonicApiClient(
+      idKey: '',
       baseUrl: url,
       dio: _createDio?.call(url),
       authConfig: SubsonicAuthConfig(

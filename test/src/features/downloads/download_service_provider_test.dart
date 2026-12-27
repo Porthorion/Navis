@@ -408,6 +408,7 @@ void main() {
         final previousPaths = PathProviderPlatform.instance;
         PathProviderPlatform.instance = _Folders(dir);
         final api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${server.port}',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',

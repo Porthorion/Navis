@@ -1586,6 +1586,7 @@ void main() {
       ]);
       final dio = Dio();
       final client = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',

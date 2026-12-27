@@ -111,6 +111,7 @@ class _Env {
           // Like production, the client follows the network type.
           if (derivedNetworkType) ref.watch(networkTypeProvider);
           final client = SubsonicApiClient(
+            idKey: '',
             baseUrl: urlFor(config, ref.watch(activeServerAddressProvider)),
             identityUrl: config.url,
             authConfig: SubsonicAuthConfig(

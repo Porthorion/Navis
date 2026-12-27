@@ -112,6 +112,7 @@ void main() {
       replayGainInPipeline: replayGainMode == 'off' ? null : true,
       // A timed-out cached file is dropped, so the retry streams.
       readApiClient: () => SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

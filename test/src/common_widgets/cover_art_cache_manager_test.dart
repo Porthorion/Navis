@@ -480,6 +480,7 @@ void main() {
         });
         addTearDown(() => server.close(force: true));
         SubsonicApiClient api(String username) => SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${server.port}',
           authConfig: SubsonicAuthConfig(
             username: username,
@@ -548,6 +549,7 @@ void main() {
           });
           addTearDown(() => server.close(force: true));
           final api = SubsonicApiClient(
+            idKey: '',
             baseUrl: 'http://127.0.0.1:${server.port}',
             authConfig: SubsonicAuthConfig(
               apiVersion: '1.16.1',

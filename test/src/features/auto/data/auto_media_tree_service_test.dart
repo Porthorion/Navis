@@ -20,6 +20,7 @@ import '../../../../helpers/test_database.dart';
 class _FakeSearchApiClient extends SubsonicApiClient {
   new(this.onSearch)
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'test',

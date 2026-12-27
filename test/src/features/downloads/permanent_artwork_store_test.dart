@@ -18,6 +18,7 @@ void main() {
   late _MockDio dio;
   late List<int> body;
   final api = SubsonicApiClient(
+    idKey: '',
     baseUrl: 'http://127.0.0.1:9',
     authConfig: const SubsonicAuthConfig(
       username: 'alice',
@@ -370,6 +371,7 @@ void main() {
         await server.close(force: true);
       });
       final stalledApi = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

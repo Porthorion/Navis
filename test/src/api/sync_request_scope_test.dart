@@ -25,6 +25,7 @@ void main() {
     canRequest: allowed ?? () => true,
   );
   SubsonicApiClient client(Dio dio) => SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.test',
     authConfig: const SubsonicAuthConfig(
       username: 'fixture',

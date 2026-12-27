@@ -454,7 +454,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
-  for (final (category, silent) in [('databaseBusy', true), ('sync', false)]) {
+  for (final (category, silent) in [
+    ('databaseBusy', true),
+    ('staleClient', true),
+    ('sync', false),
+  ]) {
     testWidgets(
       'a $category failure ${silent ? 'reads as waiting' : 'reads as failed'}',
       (tester) async {

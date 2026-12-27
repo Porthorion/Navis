@@ -102,6 +102,7 @@ SubsonicApiClient _rejectingApiClient() {
     ),
   );
   return SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.com',
     authConfig: const SubsonicAuthConfig(
       username: 'alice',
@@ -698,6 +699,7 @@ void main() {
           ),
         );
         final apiClient = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',
@@ -822,6 +824,7 @@ void main() {
         ),
       );
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://server.example',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',
@@ -903,6 +906,7 @@ void main() {
         ),
       );
       final apiClient = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -1853,6 +1857,7 @@ void main() {
             ),
           );
       final apiClient = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -2025,6 +2030,7 @@ void main() {
             );
           });
           final apiClient = SubsonicApiClient(
+            idKey: '',
             baseUrl: 'https://example.com',
             authConfig: const SubsonicAuthConfig(
               username: 'alice',
@@ -2114,6 +2120,7 @@ void main() {
         );
       });
       final apiClient = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -2235,6 +2242,7 @@ void main() {
           );
         });
         final apiClient = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',
@@ -2350,6 +2358,7 @@ void main() {
       'stale queued song missing from library is removed instead of retried',
       () async {
         final apiClient = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',
@@ -3301,6 +3310,7 @@ void main() {
           libraryDao: database.libraryDao,
           sourceFor: onlySource(
             () => SubsonicApiClient(
+              idKey: '',
               baseUrl: 'https://example.com',
               authConfig: const SubsonicAuthConfig(
                 username: 'alice',

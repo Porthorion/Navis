@@ -14,8 +14,15 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
   void Function(RequestOptions request)? onRequest,
   SourceFeatures Function()? readFeatures,
   void Function(SourceCall call)? onUnsupported,
+  String idKey = '',
+  Set<String> knownIdKeys = const {},
+  bool formPost = false,
+  Interceptor? interceptor,
 }) {
   final adapter = _Answers(answers, contentType, ping, onRequest);
+  final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+    ..httpClientAdapter = adapter;
+  if (interceptor != null) dio.interceptors.add(interceptor);
   final client = SubsonicApiClient(
     baseUrl: 'https://example.com',
     authConfig: const SubsonicAuthConfig(
@@ -23,8 +30,11 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
       password: 'secret',
       apiVersion: '1.16.1',
     ),
-    dio: Dio(BaseOptions(baseUrl: 'https://example.com'))
-      ..httpClientAdapter = adapter,
+    dio: dio,
+    idKey: idKey,
+    readKnownIdKeys: () => knownIdKeys,
+    readSupportsFormPost: () => formPost,
+    readSupportsSonicSimilarity: () => false,
     enableLogging: false,
     readFeatures: readFeatures,
     onUnsupported: onUnsupported,

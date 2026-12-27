@@ -55,6 +55,7 @@ class _FakeLrclibClient extends LrclibClient {
 class _FakeServer extends SubsonicApiClient {
   new(this.lyrics, {this.fail = false})
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',

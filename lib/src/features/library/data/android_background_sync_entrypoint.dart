@@ -126,9 +126,8 @@ String backgroundSyncCategoryFor(
   if (state.planReason == 'leaseHeld') {
     return 'leaseHeld';
   }
-  // WorkManager's retry covers a lock timeout the coordinator will retry
-  // soon (a silent failure stops being silent once the quick retries run
-  // out, so this is bounded).
+  // WorkManager's retry covers a silent failure, which the coordinator will
+  // retry soon. The worker stops after a few attempts, so this is bounded.
   if (state.isSilentFailure) return 'transientFailure';
   return switch (state.status) {
     LibrarySyncStatus.succeeded ||
@@ -238,8 +237,8 @@ Future<void> runBackgroundPostSyncWork({
       for (final row in await scrobbles.dueEntries(submissionsOnly: true))
         row.id,
     };
-    // flushDue handles at most 50 rows per provider and server in a pass. Rows a rate limit skips stay
-    // due, so a pass that changes nothing ends the loop.
+    // flushDue handles at most 50 rows per provider and server in a pass. Rows
+    // a rate limit skips stay due, so a pass that changes nothing ends the loop.
     while (!shouldStop()) {
       final before = await due();
       if (before.isEmpty) break;

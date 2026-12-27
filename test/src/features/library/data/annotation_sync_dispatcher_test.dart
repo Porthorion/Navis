@@ -38,6 +38,7 @@ Future<int> _dispatchFromSeparateConnection(String path) async {
     ),
   );
   final client = SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.test',
     authConfig: const SubsonicAuthConfig(
       username: 'fixture',
@@ -141,6 +142,7 @@ void main() {
       ),
     );
     client = SubsonicApiClient(
+      idKey: '',
       baseUrl: 'https://example.test',
       authConfig: const SubsonicAuthConfig(
         username: 'fixture',
@@ -640,6 +642,18 @@ void main() {
 
       expect(b.sent, ['getMusicDirectory 12', 'setRating 12']);
       expect(a.sent, isEmpty);
+      expect(await pending(), isEmpty);
+    });
+
+    test('an album rating passed with its full id asks the same', () async {
+      await rate('12~$key', itemType: 'album');
+      b.directory = [
+        {'id': '1', 'albumId': '12'},
+      ];
+
+      await writer(sourceFor: (id) => (api: b.client, rawId: id)).flush();
+
+      expect(b.sent, ['getMusicDirectory 12', 'setRating 12']);
       expect(await pending(), isEmpty);
     });
 

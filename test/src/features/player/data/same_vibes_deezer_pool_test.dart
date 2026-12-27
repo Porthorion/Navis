@@ -454,6 +454,14 @@ void main() {
     expect(rig.client.calls, containsAllInOrder(['track:777', 'track:5000']));
   });
 
+  test('a keyed ext-deezer-song seed uses its id too', () async {
+    final rig = _Rig(songId: 'ext-deezer-song-777~bbbbbbbb');
+    await rig.pool.firstBatch(rig.seed);
+    await rig.pool.topUp([5000]);
+    expect(rig.client.calls.where((c) => c.startsWith('search:')), isEmpty);
+    expect(rig.client.calls, containsAllInOrder(['track:777', 'track:5000']));
+  });
+
   test(
     'refillLists asks the seed radio and at most two liked radios',
     () async {

@@ -1,3 +1,5 @@
+import 'package:navis/src/database/source_id.dart';
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -118,7 +120,10 @@ class _SimilarArtistCard extends ConsumerWidget {
           NavService.openArtistDetail(
             context,
             ref,
-            remoteDeezerArtistId(deezerArtistId),
+            joinSourceId(
+              remoteDeezerArtistId(deezerArtistId),
+              ref.read(subsonicApiProvider)?.idKey ?? '',
+            ),
             name: artist.name,
           );
         } else {

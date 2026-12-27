@@ -246,7 +246,7 @@ class AnnotationSyncDispatcher {
     String albumId,
     CancelToken token,
   ) async {
-    if (int.tryParse(albumId) == null) return true;
+    if (int.tryParse(client.rawId(albumId)) == null) return true;
     try {
       final inside = await client.getMusicDirectoryPayload(
         albumId,
@@ -254,7 +254,10 @@ class AnnotationSyncDispatcher {
       );
       // A subfolder means an artist's folder, even beside a loose song.
       return inside.isNotEmpty &&
-          inside.every((child) => '${child['albumId']}' == albumId);
+          inside.every(
+            (child) =>
+                '${child['albumId']}' == client.fullId(client.rawId(albumId)),
+          );
     } on SubsonicApiException catch (error) {
       // The server's own "no such folder"; anything else is asked again later.
       if (const {0, 50, 70}.contains(error.code)) return false;

@@ -83,6 +83,7 @@ Future<(ProviderContainer, NavisDatabase)> _open(
   });
   final url = 'http://127.0.0.1:${server.port}';
   final api = SubsonicApiClient(
+    idKey: '',
     baseUrl: url,
     authConfig: const SubsonicAuthConfig(
       username: 'fixture',

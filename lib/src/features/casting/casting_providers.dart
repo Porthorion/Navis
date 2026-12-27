@@ -1,3 +1,6 @@
+import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:flutter/foundation.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -34,6 +37,18 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+/// The cover address a cast device gets for [item]. The fragment names a
+/// library id and stays in the app.
+@visibleForTesting
+Uri? castCoverUrl(MediaItem item, SubsonicApiClient? api, {String? apiKey}) {
+  final art = item.artUri;
+  final id = art == null || art.scheme == 'file' ? null : coverArtIdOf(art);
+  if (id == null || id.isEmpty) return null;
+  return api
+      ?.getCoverArtUrl(id: id, size: 1200, apiKey: apiKey)
+      .removeFragment();
+}
 
 /// All cast UI is hidden unless the build sets `--dart-define=NAVIS_CASTING=true`.
 final castingEnabledProvider = Provider<bool>(
@@ -239,16 +254,8 @@ final castControllerProvider = Provider<CastController>((ref) {
       },
       claimCastKeyNote: () =>
           ref.read(navisDatabaseProvider).appSettingsDao.claimCastKeyNote(),
-      coverArtUrl: (item, {apiKey}) {
-        final art = item.artUri;
-        final id = art == null || art.scheme == 'file'
-            ? null
-            : art.queryParameters['id'];
-        if (id == null || id.isEmpty) return null;
-        return ref
-            .read(subsonicApiProvider)
-            ?.getCoverArtUrl(id: id, size: 1200, apiKey: apiKey);
-      },
+      coverArtUrl: (item, {apiKey}) =>
+          castCoverUrl(item, ref.read(subsonicApiProvider), apiKey: apiKey),
     ),
     artFile: (item) async {
       final handler = currentHandler;

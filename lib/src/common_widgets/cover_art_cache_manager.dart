@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:file/file.dart' as files;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_repository.dart';
 import 'package:navis/src/common_widgets/cover_art_recovery.dart';
@@ -606,7 +607,7 @@ class CoverArtHttpFileService implements FileService {
 
     checkAllowed();
     var diagnosticUri = _diagnosticUri(uri);
-    final loadKey = _loadKey(uri);
+    final loadKey = CoverArtHttpFileService.loadKey(uri);
     final lease = await _loadCoordinator.acquire(loadKey);
     AppLogger.debug('Cover art request start: $diagnosticUri');
     var started = Stopwatch();
@@ -699,7 +700,7 @@ class CoverArtHttpFileService implements FileService {
           '(status ${response.statusCode})',
         );
         if (missingCover) {
-          final coverId = uri.queryParameters['id'];
+          final coverId = coverArtIdOf(uri);
           if (coverId != null && coverId.isNotEmpty) {
             missingCoverHook?.call(coverId);
           }
@@ -734,7 +735,7 @@ class CoverArtHttpFileService implements FileService {
           onTooLarge: _resetClientAfterAbortedResponse,
         );
         if (looksLikeSubsonicErrorDocument(sample)) {
-          final coverId = uri.queryParameters['id'];
+          final coverId = coverArtIdOf(uri);
           if (coverId != null && coverId.isNotEmpty) {
             missingCoverHook?.call(coverId);
           }
@@ -754,7 +755,7 @@ class CoverArtHttpFileService implements FileService {
         response,
         bodyReadTimeout: _bodyReadTimeout,
         diagnosticUri: diagnosticUri,
-        coverArtId: uri.queryParameters['id'],
+        coverArtId: coverArtIdOf(uri),
         onMissingCover: missingCoverHook,
         onAbort: _resetClientAfterAbortedResponse,
         onDone: lease.release,
@@ -866,8 +867,9 @@ class CoverArtHttpFileService implements FileService {
   static Uri _diagnosticUri(Uri uri) =>
       uri.replace(userInfo: '', query: '', fragment: '');
 
-  static String _loadKey(Uri uri) {
-    final id = uri.queryParameters['id']?.trim();
+  @visibleForTesting
+  static String loadKey(Uri uri) {
+    final id = coverArtIdOf(uri)?.trim();
     if (id != null && id.isNotEmpty) {
       final size = int.tryParse(uri.queryParameters['size'] ?? '');
       return coverArtImageCacheKey(id, size);

@@ -46,6 +46,7 @@ void main() {
   }) async {
     final directory = await Directory.systemTemp.createTemp('started-song-');
     final api = SubsonicApiClient(
+      idKey: '',
       baseUrl: server,
       authConfig: const SubsonicAuthConfig(
         username: 'alice',

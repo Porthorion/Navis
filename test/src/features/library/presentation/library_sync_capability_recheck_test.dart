@@ -23,6 +23,7 @@ import '../../../../helpers/test_database.dart';
 class _ProbeClient extends SubsonicApiClient {
   new(this.answer)
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

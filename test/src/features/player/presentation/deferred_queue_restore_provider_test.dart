@@ -26,6 +26,7 @@ final _apiValue =
     );
 
 SubsonicApiClient _client() => SubsonicApiClient(
+  idKey: '',
   baseUrl: 'https://example.com',
   authConfig: const SubsonicAuthConfig(
     username: 'alice',

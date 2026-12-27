@@ -29,6 +29,7 @@ void main() {
     setUp(() {
       database = createTestDatabase();
       apiClient = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

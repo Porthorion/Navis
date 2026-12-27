@@ -82,6 +82,7 @@ class _FakeDiscoveryApiClient extends SubsonicApiClient {
     this.searchGate,
     this.similarGate,
   }) : super(
+         idKey: '',
          baseUrl: 'https://example.com',
          authConfig: const SubsonicAuthConfig(
            username: 'alice',
