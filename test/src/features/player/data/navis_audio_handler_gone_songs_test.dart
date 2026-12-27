@@ -369,6 +369,7 @@ void main() {
 
       await expectKept();
       await attempt(handler.pause);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
       await handler.debugFlushQueuePersistence();
       await expectKept();
 
@@ -418,15 +419,15 @@ void main() {
     }, skip: !sqliteAvailable);
 
     test('a newer queue wins over a slow lookup: $path', () async {
-      final dir = await drive();
       late _GatedCache cache;
       final (handler, _, db) = await custom(
         4,
         cache: (dao) => cache = _GatedCache(dao),
         seed: (db) async {
           await mix(db, 3);
-          // Away, so nothing is left out: the lookups are still awaited.
-          await lostDownload(db, 'song-0', '${dir.path}/0.mp3');
+          // Downloaded, so nothing is left out and the older list could load:
+          // the lookups are still awaited.
+          await hide(db, 'song-0', download: true);
         },
       );
       await pumpEventQueue(times: 200);
@@ -446,6 +447,28 @@ void main() {
       expect(await db.playQueueDao.getQueueSongIds(), ['song-3', 'song-2']);
     }, skip: !sqliteAvailable);
   }
+
+  test('a tap during the startup restore plays the playlist', () async {
+    late _GatedCache cache;
+    final (handler, _, db) = await custom(
+      4,
+      waitForReady: false,
+      cache: (dao) => cache = _GatedCache(dao),
+      seed: (db) async {
+        await queueOf(['song-3', 'song-2'], index: 1)(db);
+        await mix(db, 3);
+        await hide(db, 'song-0', download: true);
+        await hide(db, 'song-3', download: true);
+      },
+    );
+    await cache.entered.future;
+    final tap = handler.playFromMediaId(AutoMediaId.playlist('p'));
+    await pumpEventQueue(times: 200);
+    cache.release.complete();
+    await tap;
+    await pumpEventQueue(times: 200);
+    expect(handler.snapshot.queueSongIds, ['song-0', 'song-1', 'song-2']);
+  }, skip: !sqliteAvailable);
 
   for (final (tapped, next) in [('song-0', 'song-2'), ('song-2', 'song-3')]) {
     test('Android Auto plays on from $tapped in a playlist with a lost '
