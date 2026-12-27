@@ -1008,6 +1008,14 @@ hash of its own, or none, so the index can never stop the database from
 opening. It is not the importer's manifest hash and not the capabilities JSON's
 `serverFingerprint`.
 
+An id of a keyed profile is `raw~id_key` everywhere in the app; raw ids exist
+only between `SubsonicApiClient` and its server. The client adds its key to
+every `id`, `parent`, `albumId`, `artistId` and `coverArt` in an answer
+(library ids under `musicFolders` excepted) and removes it from every id
+parameter it sends. A keyed cover address carries the raw id in its query and
+the full one in its fragment (`coverArtIdOf`). With `id_key = ''` nothing is
+changed.
+
 Schema v144 gives `songs`, `albums`, `artists` and `playlists` their owner,
 `server_id`. The DAOs set it on insert from the row's id (`parseSourceId`,
 through `SnapshotWriteGuard`), so callers pass none; an update never clears it.

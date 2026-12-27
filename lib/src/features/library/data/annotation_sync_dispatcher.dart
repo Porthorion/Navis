@@ -9,6 +9,7 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/star_sync_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/source_id.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 
@@ -254,7 +255,10 @@ class AnnotationSyncDispatcher {
       );
       // A subfolder means an artist's folder, even beside a loose song.
       return inside.isNotEmpty &&
-          inside.every((child) => '${child['albumId']}' == albumId);
+          inside.every(
+            (child) =>
+                '${child['albumId']}' == joinSourceId(albumId, client.idKey),
+          );
     } on SubsonicApiException catch (error) {
       // The server's own "no such folder"; anything else is asked again later.
       if (const {0, 50, 70}.contains(error.code)) return false;
