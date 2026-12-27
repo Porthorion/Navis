@@ -437,6 +437,25 @@ for tag in v1.5.0 v1.5.0-dev.10501; do
   [[ "${tag}" == v1.5.0 ]] || refused_with 'cannot be deleted' point_to "${good}" --back "--delete=${tag}"
 done
 
+# The tag says what goes: not whatever happens to be live by now.
+point_world
+point_to "${new}" > /dev/null
+stored "${good}" "$(build_at $((5 * day)))"
+refused_with 'is not the live build' point_to "${good}" --back "--delete=${old2}"
+refused_with 'Unknown option' point_to "${good}" --back --delete
+refused_with 'needs a unique dev build tag' point_to "${good}" --back --delete=
+# Interrupted after the channel moved: the same command finishes the delete.
+FAKE_FAIL_DELETE="${new}/manifest.dev.json" refused point_to "${good}" --back "--delete=${new}"
+rg -Fq 'run the same command again' "${tmp}/refused.log" || fail "interrupted withdraw: $(cat "${tmp}/refused.log")"
+[[ "$(live_tag)" == "${good}" && ! -e "${releases}/${new}/app.apk" ]] || fail 'interruption left the wrong state'
+refused_with 'needs a higher build' point_to "${good}" --back "--delete=${old2}"
+refused_with 'needs a higher build' point_to "${good}" --back "--delete=${good}"
+refused_with 'lower than the live' point_to "${good}" --back
+: > "${FAKE_LOG}"
+point_to "${good}" --back "--delete=${new}" > /dev/null
+[[ "$(deleted)" == "navis/releases/${new}/manifest.dev.json" ]] || fail "rerun deleted: $(deleted)"
+if rg -q '^PUT ' "${FAKE_LOG}"; then fail 'rerun moved the channel'; fi
+
 seed
 jq '.signature = "invalid"' "${FAKE_STORE}/navis/channels/dev/manifest.json" > "${tmp}/forged"
 cp "${tmp}/forged" "${FAKE_STORE}/navis/channels/dev/manifest.json"
@@ -648,6 +667,7 @@ done
 # A dev publish or point by hand waits for the release lock, and not for ever.
 seed
 listed 10502 "${c}" --unlisted > /dev/null
+mkdir -p "${HOME}/.cache/navis/dev-releases"
 exec 8>"${HOME}/.cache/navis/dev-releases/release.lock"
 flock 8
 for run in "${r2} publish --channel=dev --tag=v1.5.0-dev.10503 ${c} ${a}" "${r2} point --channel=dev --tag=v1.5.0-dev.10502"; do
@@ -750,7 +770,8 @@ export FAKE_LINUX_LOG="${tmp}/linux-args" FAKE_FLUTTER_LOG="${tmp}/flutter-args"
 # The publisher only builds commits: make the fake tree one that is on github/dev.
 commit base
 git update-ref refs/remotes/github/dev HEAD
-./tool/dev_release.sh --dry-run > "${tmp}/dev-plan"
+# A child that cannot use the inherited release lock would wait for hours.
+timeout 120 ./tool/dev_release.sh --dry-run > "${tmp}/dev-plan" || fail "dev dry run: $?"
 build="$(cat "${FAKE_BUILD}")"
 for abi in arm64-v8a armeabi-v7a x86_64; do
   object="releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-android-${abi}.apk"
