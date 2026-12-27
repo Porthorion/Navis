@@ -1062,8 +1062,8 @@ sent; HTML, a foreign envelope, an auth error or any transport error mean "not
 this address". The headless Android worker resolves its base URL with
 `resolveReachableServerUrl` (internal 2 s/3 s, outside 5 s/8 s windows; no
 mid-run failover). Only keep-data
-logout, wipe logout and `clear()` delete the stored password (a failed sign-in
-deletes the entries of the profile it was signing in). Reading the
+logout, wipe logout and `clear()` delete the stored password (a sign-in
+that fails after its password was stored deletes the entries of that profile). Reading the
 active server while no row is authenticated returns nothing and leaves the
 password alone, because sign-in stores the password before it marks the row
 authenticated. An earlier read path deleted it in that gap, so a sign-in after
