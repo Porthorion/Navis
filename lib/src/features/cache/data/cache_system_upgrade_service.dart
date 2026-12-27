@@ -124,6 +124,13 @@ class CacheSystemUpgradeService {
     await state.markVersion(epoch, id: id);
   }
 
+  /// The next [resetRecoverableCache] erases again, and until a rebuild
+  /// finishes the old library counts as gone.
+  Future<void> markEraseDue() => database.cacheSystemStateDao.markVersion(
+    1,
+    id: CacheSystemStateDao.renewalStartedId,
+  );
+
   Future<void> markCurrentVersionAfterSuccessfulScan() async {
     final epoch = await currentEpoch();
     if (epoch != null) await database.cacheSystemStateDao.markVersion(epoch);
@@ -136,6 +143,7 @@ class CacheSystemUpgradeService {
   Future<void> resetAndMarkCurrent() async {
     final epoch = await currentEpoch();
     if (epoch == null) throw StateError('The app version is unreadable.');
+    await markEraseDue();
     await resetRecoverableCache(epoch);
     if (!await triggerFullLibraryScan()) {
       throw StateError('The library scan did not complete after cache reset.');

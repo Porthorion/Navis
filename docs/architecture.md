@@ -1169,6 +1169,20 @@ route. Without both, nothing is erased and
 library that is already partly or fully erased stays on the rebuild screen when
 the lease is refused. A reset the person asked for has neither condition.
 
+Once the library is erased, a rebuild screen that cannot finish heals itself
+and stays busy: a refused lease, a deferred run or a locked database start again
+after 1 minute, doubling to 15; a snapshot that waits on a quiet server (no scan
+status) starts again after 5 and 10 seconds first. A first setup, a damaged
+database, an answer over the size limit and every failed run keep Failed and
+Retry. A run that fails while the server no longer answers waits for the
+network instead. A held large deletion on a cache upgrade has no Apply button
+here, so the screen marks the erase due (`renewalStartedId` = 1), erases and
+syncs once more in that visit, then fails. Retry timers end with the visit
+(route closed, sign-out, server change); the mobile-data consent lasts exactly
+as long. The same erase takes the other stored servers' libraries, so it also
+drops their readiness, and each sets up again at its next sign-in. The
+diagnostics reset marks the erase due first and therefore always erases.
+
 The router follows `cacheUpgradeGateProvider`, not
 `cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
 finished). A required cache upgrade holds the rebuild route unless the old

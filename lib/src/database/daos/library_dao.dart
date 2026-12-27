@@ -3636,7 +3636,28 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       // comparison begun before it was made against rows that are gone (#1503).
       await attachedDatabase.librarySyncDao.clearHeldDeletionIds();
       await attachedDatabase.librarySyncDao.dropCandidates();
+      await _forgetOtherServersCatalogs();
     });
+  }
+
+  /// The erase takes every server's library, and only the active one rebuilds
+  /// it: the others set up again at their next sign-in instead of opening to
+  /// an empty Home.
+  Future<void> _forgetOtherServersCatalogs() async {
+    final active = await attachedDatabase.serverDao.getActiveServer();
+    if (active == null) return;
+    final db = attachedDatabase;
+    await (update(db.serverConfigTable)
+          ..where((row) => row.id.equals(active.id).not()))
+        .write(const ServerConfigTableCompanion(lastSynced: Value(null)));
+    await (update(
+      db.librarySyncStateTable,
+    )..where((row) => row.serverId.equals(active.id).not())).write(
+      const LibrarySyncStateTableCompanion(
+        lastCatalogSyncedAt: Value(null),
+        initialCatalogUsableAt: Value(null),
+      ),
+    );
   }
 
   Future<PreservedProvisionalTree> preserveCachedLegacyRowsAsProvisional({

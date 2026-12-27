@@ -7,6 +7,8 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/cache/data/cache_system_upgrade_service.dart';
 import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
@@ -71,6 +73,62 @@ void main() {
     expect(await hasAlbum(), isTrue, reason: 'already erased for this epoch');
     await service.resetRecoverableCache(1007);
     expect(await hasAlbum(), isFalse, reason: 'a later epoch erases again');
+  }, skip: !sqliteAvailable);
+
+  test('the diagnostics reset always erases', () async {
+    final service = upgrade();
+    await service.resetRecoverableCache(1006);
+    await album();
+    await service.resetAndMarkCurrent();
+    expect(await hasAlbum(), isFalse);
+  }, skip: !sqliteAvailable);
+
+  test('a second server sets up again after the first was renewed', () async {
+    final second = await database
+        .into(database.serverConfigTable)
+        .insert(
+          ServerConfigTableCompanion.insert(
+            url: 'https://two.example.test',
+            username: 'second',
+            apiVersion: '1.16.1',
+            idKey: const Value('bbbbbbbb'),
+            isAuthenticated: const Value(false),
+          ),
+        );
+    Future<bool> setupPending(int id) async {
+      final row = await (database.select(
+        database.serverConfigTable,
+      )..where((server) => server.id.equals(id))).getSingle();
+      return isInitialCatalogSetupPending(
+        database,
+        ServerConfigModel(
+          id: id,
+          url: row.url,
+          username: row.username,
+          password: 'fixture',
+          apiVersion: row.apiVersion,
+          lastSynced: row.lastSynced,
+        ),
+      );
+    }
+
+    final synced = DateTime.utc(2026, 12);
+    for (final id in [serverId, second]) {
+      await database.serverDao.updateLastSynced(id, synced);
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(id),
+          currentGeneration: const Value(2),
+          lastCatalogSyncedAt: Value(synced),
+          initialCatalogUsableAt: Value(synced),
+        ),
+      );
+    }
+
+    await upgrade().resetRecoverableCache(1006);
+
+    expect(await setupPending(second), isTrue);
+    expect(await setupPending(serverId), isFalse, reason: 'it rebuilds itself');
   }, skip: !sqliteAvailable);
 
   test('a renewal killed while erasing erases again', () async {

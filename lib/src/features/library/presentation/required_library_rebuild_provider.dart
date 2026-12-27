@@ -14,6 +14,7 @@ import 'package:navis/src/features/auth/presentation/server_reachability_provide
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/library/domain/sync_run_contract.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -56,6 +57,14 @@ class RequiredLibraryRebuildState {
   final String? errorMessage;
 }
 
+/// Retries of a rebuild that cannot finish yet double from
+/// [databaseBusyRetryDelay] up to this.
+const _maxRetryDelay = Duration(minutes: 15);
+
+/// First wait for a snapshot that only needs another try: without a scan
+/// status the engine accepts it on attempt [librarySyncScanDeferralCap].
+const _quickRetryDelay = Duration(seconds: 5);
+
 /// Scoped to one visit of a full-screen rebuild route. Every visit starts from
 /// idle and runs its own rebuild, so a finished, failed or cancelled visit can
 /// never be shown to a later session or rebuild request. A run or cancellation
@@ -77,6 +86,14 @@ class RequiredLibraryRebuildController
   int _epoch = 0;
   bool _resetPrepared = false;
 
+  /// What lasts for one visit: the mobile-data consent, the retry ladder and
+  /// the second erase a held deletion gets.
+  bool _allowMetered = false;
+  Timer? _retryTimer;
+  int _retries = 0;
+  int _quickRetries = 0;
+  bool _erasedForHold = false;
+
   @override
   RequiredLibraryRebuildState build() {
     // A visit also belongs to one signed-in session. A quick sign-out and
@@ -91,6 +108,11 @@ class RequiredLibraryRebuildController
     );
     _epoch += 1;
     _resetPrepared = false;
+    _allowMetered = false;
+    _retries = 0;
+    _quickRetries = 0;
+    _erasedForHold = false;
+    ref.onDispose(_cancelRetry);
     ref.listen<ServerReachabilityState>(serverReachabilityControllerProvider, (
       _,
       next,
@@ -118,30 +140,32 @@ class RequiredLibraryRebuildController
     return const RequiredLibraryRebuildState();
   }
 
-  Future<void> start() => _start(allowMeteredBroadOverride: false);
+  Future<void> retry() => start();
 
-  Future<void> retry() => _start(allowMeteredBroadOverride: false);
+  Future<void> startUsingMobileData() {
+    _allowMetered = true;
+    return start();
+  }
 
-  Future<void> startUsingMobileData() =>
-      _start(allowMeteredBroadOverride: true);
+  void _cancelRetry() => _retryTimer?.cancel();
 
-  Future<void> _start({required bool allowMeteredBroadOverride}) {
+  Future<void> start() {
     // The build microtask and network listeners can fire after the route
     // closed and the controller was disposed, or while signed out.
     if (!ref.mounted ||
         ref.read(serverConfigStateProvider).asData?.value == null) {
       return Future<void>.value();
     }
+    _cancelRetry();
     final inFlight = _inFlight;
     if (inFlight != null && _inFlightEpoch == _epoch) return inFlight;
     final link = ref.keepAlive();
     _inFlightEpoch = _epoch;
     late final Future<void> run;
-    run = _run(allowMeteredBroadOverride: allowMeteredBroadOverride)
-        .whenComplete(() {
-          if (identical(_inFlight, run)) _inFlight = null;
-          link.close();
-        });
+    run = _run().whenComplete(() {
+      if (identical(_inFlight, run)) _inFlight = null;
+      link.close();
+    });
     return _inFlight = run;
   }
 
@@ -149,8 +173,9 @@ class RequiredLibraryRebuildController
   /// cancellation or session change superseded the run.
   bool _isCurrent(int runEpoch) => ref.mounted && runEpoch == _epoch;
 
-  Future<void> _run({required bool allowMeteredBroadOverride}) async {
+  Future<void> _run() async {
     final runEpoch = _epoch;
+    final allowMeteredBroadOverride = _allowMetered;
     // Nothing is erased before the server has answered and may be used.
     if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) return;
     final renewsCache =
@@ -211,6 +236,8 @@ class RequiredLibraryRebuildController
               return;
             }
             if (epoch == null) throw StateError('No cache epoch.');
+            // Asked for, so erased even if this renewal already erased once.
+            await service.markEraseDue();
             await service.resetRecoverableCache(epoch);
           } else {
             await ref.read(libraryCacheResetServiceProvider).reset();
@@ -312,22 +339,106 @@ class RequiredLibraryRebuildController
         );
         return;
       }
-      if (!_isCurrent(runEpoch)) return;
-      state = RequiredLibraryRebuildState(
-        status: RequiredLibraryRebuildStatus.failed,
-        failure: RequiredLibraryRebuildFailure.incomplete,
-        errorMessage: result.isSilentFailure ? null : result.errorMessage,
-      );
+      await _endUnfinished(runEpoch, result);
     } on Object catch (error) {
       AppLogger.warning('Library rebuild failed: ${error.runtimeType}.');
-      if (_isCurrent(runEpoch) &&
-          state.status != RequiredLibraryRebuildStatus.cancelling) {
-        state = const RequiredLibraryRebuildState(
-          status: RequiredLibraryRebuildStatus.failed,
-          failure: RequiredLibraryRebuildFailure.incomplete,
-        );
+      await _fail(runEpoch, null);
+    }
+  }
+
+  /// A run that committed no catalog. What time or one more erase can fix
+  /// keeps the screen busy; a real error offers Retry.
+  Future<void> _endUnfinished(int runEpoch, LibrarySyncState result) async {
+    bool superseded() =>
+        !_isCurrent(runEpoch) ||
+        state.status == RequiredLibraryRebuildStatus.cancelling;
+    final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
+    if (superseded() || serverId == null) return;
+    // The repair page owns a damaged database. First setup erased nothing and
+    // keeps its Retry.
+    if (result.planReason != databaseDamageDeferral.planReason &&
+        _reason != RequiredLibraryRebuildReason.initialLogin) {
+      if (_waitsForNetwork(allowMetered: _allowMetered)) return;
+      if (result.planReason == 'leaseHeld' || result.needsBusyRetry) {
+        return _retryLater(runEpoch);
+      }
+      final candidate =
+          (await ref
+                  .read(navisDatabaseProvider)
+                  .librarySyncDao
+                  .getOrCreateState(serverId))
+              .candidateStatus;
+      if (superseded()) return;
+      final finished =
+          result.status != LibrarySyncStatus.failed &&
+          result.status != LibrarySyncStatus.cancelled;
+      // This screen cannot apply a held deletion; on a freshly erased library
+      // there is nothing to hold. Marked, not deleted: a kill in between
+      // still erases before anything opens.
+      if (finished &&
+          candidate == 'awaitingDeletionConfirmation' &&
+          _reason == RequiredLibraryRebuildReason.cacheUpgrade) {
+        if (!_erasedForHold) {
+          _erasedForHold = true;
+          await ref.read(cacheSystemUpgradeServiceProvider).markEraseDue();
+          if (superseded()) return;
+          _resetPrepared = false;
+          return await _run();
+        }
+      } else if (result.status == LibrarySyncStatus.deferred &&
+          // The same answer would be too large again.
+          result.failureCategory != 'responseBudget') {
+        return _retryLater(runEpoch);
+      } else if (result.status == LibrarySyncStatus.succeeded &&
+          candidate == 'collecting') {
+        // A running scan takes its time; a quiet server without scan status
+        // only needs to be asked again.
+        final scanning =
+            await ref.read(librarySyncEngineProvider)?.isServerScanning() ??
+            false;
+        if (superseded()) return;
+        return _retryLater(runEpoch, quickly: !scanning);
       }
     }
+    await _fail(runEpoch, result.isSilentFailure ? null : result.errorMessage);
+  }
+
+  /// A failure without a server is not the rebuild's: its return starts again.
+  Future<void> _fail(int runEpoch, String? errorMessage) async {
+    bool superseded() =>
+        !_isCurrent(runEpoch) ||
+        state.status == RequiredLibraryRebuildStatus.cancelling;
+    if (superseded() || _waitsForNetwork(allowMetered: _allowMetered)) return;
+    // A server with one address stays `online` until something asks it.
+    final answered = await _serverAnswers();
+    if (superseded()) return;
+    state = answered
+        ? RequiredLibraryRebuildState(
+            status: RequiredLibraryRebuildStatus.failed,
+            failure: RequiredLibraryRebuildFailure.incomplete,
+            errorMessage: errorMessage,
+          )
+        : const RequiredLibraryRebuildState(
+            status: RequiredLibraryRebuildStatus.waitingForNetwork,
+          );
+  }
+
+  /// Keeps the screen busy and starts again by itself.
+  void _retryLater(int runEpoch, {bool quickly = false}) {
+    if (!_isCurrent(runEpoch)) return;
+    final Duration wait;
+    if (quickly && _quickRetries < librarySyncScanDeferralCap - 1) {
+      wait = _quickRetryDelay * (1 << _quickRetries++);
+    } else {
+      final doubled = databaseBusyRetryDelay * (1 << _retries);
+      if (doubled < _maxRetryDelay) _retries++;
+      wait = doubled < _maxRetryDelay ? doubled : _maxRetryDelay;
+    }
+    state = const RequiredLibraryRebuildState(
+      status: RequiredLibraryRebuildStatus.syncing,
+    );
+    _cancelRetry();
+    _retryTimer = Timer(wait, () => unawaited(start()));
   }
 
   /// The erase of a due cache upgrade, once per epoch. The first one needs a
@@ -351,13 +462,14 @@ class RequiredLibraryRebuildController
     var goOn = false;
     final marker = await erasedFor();
     if (epoch != null && marker == epoch) return true;
+    var refused = false;
     final engine = ref.read(librarySyncEngineProvider);
     // A half-erased library has nothing left that is worth a scan's end.
     if (epoch != null &&
         engine != null &&
         (marker != null || !await engine.isServerScanning())) {
       if (superseded()) return false;
-      await engine.withSyncLease(() async {
+      refused = !await engine.withSyncLease(() async {
         // Another window may have finished this renewal: keep its library.
         if (await versions.getVersion() != epoch) {
           // The route may be gone (this run outlives it), or the gate may
@@ -386,6 +498,9 @@ class RequiredLibraryRebuildController
     if (nothingErased) {
       ref.read(cacheUpgradeGateProvider.notifier).openOldLibraryForNow();
       state = const RequiredLibraryRebuildState();
+    } else if (refused) {
+      // The library is already erased: only the rebuild brings one back.
+      _retryLater(runEpoch);
     } else {
       state = const RequiredLibraryRebuildState(
         status: RequiredLibraryRebuildStatus.failed,
@@ -472,6 +587,7 @@ class RequiredLibraryRebuildController
         status: RequiredLibraryRebuildStatus.cancelling,
       );
       _epoch += 1;
+      _cancelRetry();
       await ref.read(signOutServiceProvider).signOut(wipeLocalData: false);
       if (!ref.mounted) return;
       await ref.read(serverConfigProvider.notifier).refresh();
