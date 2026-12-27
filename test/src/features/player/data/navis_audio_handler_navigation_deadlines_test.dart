@@ -4075,6 +4075,7 @@ void main() {
         }());
       });
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',

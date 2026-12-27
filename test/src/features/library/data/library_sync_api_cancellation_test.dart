@@ -56,6 +56,7 @@ class _Adapter implements HttpClientAdapter {
 
 SubsonicApiClient _client(_Adapter adapter) {
   final client = SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.com',
     authConfig: const SubsonicAuthConfig(
       username: 'fixture',
@@ -81,6 +82,7 @@ void main() {
     errors = [];
     final dio = Dio()..httpClientAdapter = adapter;
     final client = SubsonicApiClient(
+      idKey: '',
       baseUrl: 'https://example.com',
       authConfig: const SubsonicAuthConfig(
         username: 'fixture',

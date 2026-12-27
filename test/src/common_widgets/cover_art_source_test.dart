@@ -70,6 +70,7 @@ Future<ImageProvider<Object>?> _image(ProviderContainer container, String id) {
 
 void main() {
   final api = SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.test',
     authConfig: const SubsonicAuthConfig(
       username: 'test',

@@ -1934,6 +1934,7 @@ class _Box<T> extends Notifier<T> {
 class _FakeApi extends SubsonicApiClient {
   new(this.rig, this.user)
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'test',

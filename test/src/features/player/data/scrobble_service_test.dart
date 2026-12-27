@@ -21,7 +21,7 @@ import '../../../../helpers/only_source.dart';
 import '../../../../helpers/test_database.dart';
 
 class _FakeSubsonicApiClient extends SubsonicApiClient {
-  new({super.idKey})
+  new({super.idKey = ''})
     : super(
         readKnownIdKeys: () => {'bbbbbbbb'},
         baseUrl: 'https://example.com',

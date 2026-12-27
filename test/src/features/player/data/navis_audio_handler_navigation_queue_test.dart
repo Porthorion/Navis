@@ -559,6 +559,7 @@ void main() {
       () async {
         final directory = await Directory.systemTemp.createTemp('navis-gate-');
         final api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',
@@ -2485,6 +2486,7 @@ void main() {
       'navis-lazy-restore-',
     );
     final api = SubsonicApiClient(
+      idKey: '',
       baseUrl: 'https://example.com',
       authConfig: const SubsonicAuthConfig(
         username: 'fixture',
@@ -6408,6 +6410,7 @@ void main() {
 
   group('deferred startup queue restore', () {
     SubsonicApiClient createApiClient() => SubsonicApiClient(
+      idKey: '',
       baseUrl: 'https://example.com',
       authConfig: const SubsonicAuthConfig(
         username: 'alice',
@@ -6650,6 +6653,7 @@ void main() {
         }
       });
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',

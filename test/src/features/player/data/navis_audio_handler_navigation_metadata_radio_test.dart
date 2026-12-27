@@ -816,6 +816,7 @@ void main() {
                 }
               });
               final api = SubsonicApiClient(
+                idKey: '',
                 baseUrl: 'http://127.0.0.1:${server.port}',
                 authConfig: const SubsonicAuthConfig(
                   username: 'fixture',
@@ -921,6 +922,7 @@ void main() {
       }
     }
     final api = SubsonicApiClient(
+      idKey: '',
       baseUrl: 'http://127.0.0.1:1',
       authConfig: const SubsonicAuthConfig(
         username: 'fixture',
@@ -1971,6 +1973,7 @@ void main() {
       await PlaybackArtCache.initializeKey(supportDirectory: directory);
       final art = _RecordingArtworkService();
       final client = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://192.168.1.20:4533',
         identityUrl: 'https://music.example.com',
         serverUrls: const [
@@ -2150,6 +2153,7 @@ void main() {
       );
       const urls = ['https://music.example.com', 'http://192.168.1.20:4533'];
       SubsonicApiClient clientOn(String baseUrl) => SubsonicApiClient(
+        idKey: '',
         baseUrl: baseUrl,
         identityUrl: urls.first,
         serverUrls: urls,
@@ -2369,6 +2373,7 @@ void main() {
         }
       });
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',
@@ -2463,6 +2468,7 @@ void main() {
         }
       });
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',
@@ -2907,6 +2913,7 @@ void main() {
         }
       });
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',
@@ -4212,6 +4219,7 @@ void main() {
           }
         });
         final api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${server.port}',
           authConfig: const SubsonicAuthConfig(
             username: 'fixture',
@@ -4327,6 +4335,7 @@ void main() {
           }
         });
         final api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${server.port}',
           authConfig: const SubsonicAuthConfig(
             username: 'fixture',
@@ -4443,6 +4452,7 @@ void main() {
       }
     });
     final api = SubsonicApiClient(
+      idKey: '',
       baseUrl: 'http://127.0.0.1:${server.port}',
       authConfig: const SubsonicAuthConfig(
         username: 'fixture',

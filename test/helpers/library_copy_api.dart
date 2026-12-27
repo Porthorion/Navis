@@ -9,6 +9,7 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 class LibraryCopyApiClient extends SubsonicApiClient {
   new(this.copies)
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'test',

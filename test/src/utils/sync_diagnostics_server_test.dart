@@ -5503,6 +5503,7 @@ class _DiagnosticsRebuildController extends RequiredLibraryRebuildController {
 class _SourceAuditApiClient extends SubsonicApiClient {
   new()
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'test',
@@ -5547,6 +5548,7 @@ class _SourceAuditApiClient extends SubsonicApiClient {
 class _RemoteSongApiClient extends SubsonicApiClient {
   new(this.songs)
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'test',

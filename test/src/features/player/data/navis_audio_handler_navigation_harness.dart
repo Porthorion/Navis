@@ -2026,6 +2026,7 @@ createHandler(
   final database = sharedDatabase ?? createTestDatabase();
   final apiClient = sidecarStreams
       ? SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',

@@ -58,7 +58,7 @@ class SubsonicApiClient implements MusicSource {
     // the client is built.
     this.readSupportsSonicSimilarity,
     this.readSupportsFormPost,
-    this.idKey = '',
+    required this.idKey,
     this._readKnownIdKeys,
     this.readFeatures,
     // Told when a call turns out not to exist on this server; two calls at

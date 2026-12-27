@@ -56,6 +56,7 @@ class _FakeDeezer extends DeezerApiClient {
 class _FakeSubsonic extends SubsonicApiClient {
   new({this.results = const <String, List<Song>>{}})
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'user',

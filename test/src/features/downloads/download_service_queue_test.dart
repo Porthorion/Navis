@@ -1055,6 +1055,7 @@ void main() {
           await http.close(force: true);
         });
         api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${http.port}',
           authConfig: const SubsonicAuthConfig(
             username: 'fixture',
@@ -1174,6 +1175,7 @@ void main() {
         await http.close(force: true);
       });
       api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${http.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

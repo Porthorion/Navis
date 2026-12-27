@@ -58,6 +58,7 @@ class _SearchRadioHandler implements NavisPlaybackHandler {
 class _FakeSearchApiClient extends SubsonicApiClient {
   new(this._handler)
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

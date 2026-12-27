@@ -66,6 +66,7 @@ class _TempPathProvider extends PathProviderPlatform {
 class _CountingApi extends SubsonicApiClient {
   new()
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'a',

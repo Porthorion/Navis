@@ -5,6 +5,7 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 SubsonicApiClient _client({Set<String>? keys}) => SubsonicApiClient(
+  idKey: '',
   baseUrl: 'https://example.test',
   authConfig: const SubsonicAuthConfig(
     username: 'fixture',

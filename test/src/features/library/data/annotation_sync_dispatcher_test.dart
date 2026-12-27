@@ -38,6 +38,7 @@ Future<int> _dispatchFromSeparateConnection(String path) async {
     ),
   );
   final client = SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.test',
     authConfig: const SubsonicAuthConfig(
       username: 'fixture',
@@ -141,6 +142,7 @@ void main() {
       ),
     );
     client = SubsonicApiClient(
+      idKey: '',
       baseUrl: 'https://example.test',
       authConfig: const SubsonicAuthConfig(
         username: 'fixture',
