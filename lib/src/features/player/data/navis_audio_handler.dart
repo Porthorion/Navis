@@ -1521,6 +1521,8 @@ class NavisAudioHandler extends BaseAudioHandler
     int? ownershipGeneration,
     bool prepareSources = true,
   }) async {
+    // Taken before the reads: a queue command issued during them is newer.
+    final owner = ownershipGeneration ?? _activeLoadGeneration;
     final queueState = await _playQueueDao.getQueueState();
     final entries = await _playQueueDao.getQueueEntries();
     var queuedSongs = <SongsTableData>[for (final entry in entries) entry.song];
@@ -1535,31 +1537,81 @@ class NavisAudioHandler extends BaseAudioHandler
       return;
     }
 
-    final startIndex = (queueState?.currentIndex ?? 0)
+    var startIndex = (queueState?.currentIndex ?? 0)
         .clamp(0, math.max(0, queuedSongs.length - 1))
         .toInt();
-    _shuffleEnabled = queueState?.shuffleMode == schema.ShuffleMode.all;
-    _originalOrder = null;
-    if (_shuffleEnabled) {
+    final shuffled = queueState?.shuffleMode == schema.ShuffleMode.all;
+    List<String>? originalOrder;
+    if (shuffled) {
       final ranks = <int?>[for (final entry in entries) entry.originalOrder];
       if (ranks.every((rank) => rank != null)) {
         // Saved in play order with each song's unshuffled position.
-        _originalOrder = <String>[
+        originalOrder = <String>[
           for (final i in unshuffledIndices(ranks.cast<int>()))
             queuedSongs[i].id,
         ];
       } else {
         // Saved before Navis owned shuffle: the list is the unshuffled
         // order and the player shuffled natively. Shuffle what is left.
-        _originalOrder = queuedSongs
+        originalOrder = queuedSongs
             .map((song) => song.id)
             .toList(growable: false);
         queuedSongs = shuffledAfter(queuedSongs, startIndex, _shuffleRandom);
       }
     }
-    final restorePosition = Duration(
+    var restorePosition = Duration(
       milliseconds: math.max(0, queueState?.positionMs ?? 0),
     );
+    // One song that can never play again must not cost the rest of the queue.
+    if (queuedSongs.any((song) => song.serverDeletedAt != null)) {
+      bool isOwned() =>
+          !(token?.isCancelled ?? false) && _isActiveLoadGeneration(owner);
+      final gone = await _goneSongIds(queuedSongs, repair: prepareSources);
+      final (left, start) = _withoutSongs(queuedSongs, gone, startIndex);
+      if (left.length < queuedSongs.length && isOwned()) {
+        final position = left[start].id == queuedSongs[startIndex].id
+            ? restorePosition
+            : Duration.zero;
+        final ids = [for (final song in left) song.id];
+        final ranks = originalOrder == null
+            ? null
+            : reconcileOriginalRanks(ids, originalOrder);
+        // Written now: a later position save carries an index into the list
+        // shown, which would name another song in the longer one.
+        var written = false;
+        await _persistSafely(() async {
+          if (!isOwned()) return;
+          await _playQueueDao.saveQueue(
+            songIds: ids,
+            currentIndex: start,
+            positionMs: position.inMilliseconds,
+            shuffleMode: queueState?.shuffleMode ?? schema.ShuffleMode.off,
+            repeatMode: queueState?.repeatMode ?? schema.RepeatMode.off,
+            originalOrder: ranks,
+          );
+          written = true;
+        }, context: 'queue restore without lost songs');
+        if (written) {
+          AppLogger.warning(
+            'Queue restore skips ${queuedSongs.length - left.length} songs '
+            'that left the server.',
+          );
+          (queuedSongs, startIndex) = (left, start);
+          restorePosition = position;
+          if (ranks != null) {
+            originalOrder = [for (final i in unshuffledIndices(ranks)) ids[i]];
+          }
+        }
+      }
+      if (!isOwned()) {
+        if (_queueRestoreOutcome != 'timeout') {
+          _queueRestoreOutcome = 'superseded';
+        }
+        return;
+      }
+    }
+    _shuffleEnabled = shuffled;
+    _originalOrder = originalOrder;
     _restoredListen = (
       songId: queuedSongs[startIndex].id,
       position: restorePosition,
@@ -1711,6 +1763,46 @@ class NavisAudioHandler extends BaseAudioHandler
         }
       }),
     );
+  }
+
+  /// The ids of [songs] the server no longer has and no download can play.
+  /// [repair] also opens the downloads and drops the ones whose file is gone,
+  /// as playing them would; startup only lists, and must not judge files on a
+  /// drive that is not mounted yet. Everything is kept when the lookup fails.
+  Future<Set<String>> _goneSongIds(
+    List<SongsTableData> songs, {
+    required bool repair,
+  }) async {
+    final hidden = {
+      for (final song in songs)
+        if (song.serverDeletedAt != null) song.id: song,
+    };
+    if (hidden.isEmpty) return const {};
+    try {
+      final database = _playQueueDao.attachedDatabase;
+      // Paths an iOS launch could not move look missing: those files are there.
+      final judgeFiles =
+          repair && !await database.hasUnverifiedContainerPaths();
+      final downloaded = await _rollingCacheManager
+          .getPermanentlyCachedSongIds();
+      final gone = <String>{};
+      for (final MapEntry(key: id, value: song) in hidden.entries) {
+        if (downloaded.contains(id)) {
+          if (!judgeFiles) continue;
+          try {
+            await _sourceResolver.resolveForSong(song);
+            continue;
+          } on PlaybackSourceUnavailableException {
+            // Its file is gone too.
+          }
+        }
+        gone.add(id);
+      }
+      return gone;
+    } on Object catch (error) {
+      AppLogger.warning('Could not check for songs the server lost: $error');
+      return const {};
+    }
   }
 
   /// Saved queues up to this size are restored in one step; larger ones
