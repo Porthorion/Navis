@@ -5823,6 +5823,8 @@ void main() {
 
           screen.close();
           await drainMicrotasks(turns: 20);
+          // Closing the screen syncs nothing with automatic sync off.
+          expect(runs, 1);
           retries.removeLast()();
           await _until(() => runs > 1);
           expect(runs, 2);

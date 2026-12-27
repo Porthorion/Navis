@@ -378,7 +378,12 @@ class RequiredLibraryRebuildController
           return;
         }
         if (_passes(error) && _isCurrent(runEpoch)) {
-          _waitFor(_backOff().wait);
+          final next = _backOff();
+          // The network may have dropped during the erase: no listener then
+          // says so again.
+          if (!_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) {
+            _waitFor(next.wait);
+          }
         } else if (_isCurrent(runEpoch)) {
           state = const RequiredLibraryRebuildState(
             status: RequiredLibraryRebuildStatus.failed,

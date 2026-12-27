@@ -2794,6 +2794,31 @@ void main() {
         skip: !sqliteAvailable,
       );
 
+      test(
+        'a server lost during an erase that fails is waited for, not retried',
+        () => timers.run(() async {
+          var fail = true;
+          cacheReset = _AfterErase(database, () async {
+            if (!fail) return;
+            fail = false;
+            reachability.set(ServerReachabilityStatus.offline);
+            throw SqliteException(extendedResultCode: 5, message: 'locked');
+          });
+          final container = await open();
+          expect(
+            screen(container).status,
+            RequiredLibraryRebuildStatus.waitingForNetwork,
+          );
+          expect(timers.waiting, isEmpty);
+
+          reachability.set(ServerReachabilityStatus.online);
+          await drainMicrotasks(turns: 60);
+          expect(screen(container).retryPending, isTrue);
+          expect(timers.waiting.single, lessThan(minute));
+        }),
+        skip: !sqliteAvailable,
+      );
+
       for (final leaseFree in [true, false]) {
         test(
           'a server lost while the lease is awaited erases nothing, and its '
