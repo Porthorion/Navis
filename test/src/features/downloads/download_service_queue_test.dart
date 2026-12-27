@@ -1589,6 +1589,69 @@ void main() {
     await retry;
   }, skip: !sqliteAvailable);
 
+  test('a full provider found while a try again waits still holds', () async {
+    const channel = MethodChannel('com.navis.app/permanent_download_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var checks = 0;
+    var writes = 0;
+    final write = Completer<void>();
+    Completer<void>? answer;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'validateWritableTree':
+          checks++;
+          await answer?.future;
+          return {
+            'uri': 'content://fixture/tree/root',
+            'canRead': true,
+            'canWrite': true,
+            'canReplace': true,
+          };
+        case 'writeFromFile':
+          if ((call.arguments as Map)['relativePath'] ==
+              '.navis-downloads.sqlite') {
+            return 'content://fixture/document/index';
+          }
+          writes++;
+          await write.future;
+          throw PlatformException(code: 'NO_SPACE');
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    server.releaseAll();
+    final service = buildService(
+      isAndroid: true,
+      customEnabled: () => true,
+      customPath: () => 'content://fixture/tree/root',
+      readFreeBytes: (_) async => 1024 * 1024 * 1024,
+      folderRecheckInterval: const Duration(minutes: 1),
+    );
+    await service.start();
+    await addSongs(1);
+    await service.enqueueSong('song-0');
+    await waitUntil(() => writes == 1);
+    final late = answer = Completer<void>();
+    final before = checks;
+    final retry = service.refreshDownloadFolder();
+    await waitUntil(() => checks == before + 1);
+    answer = null;
+    write.complete();
+    await waitUntil(
+      () => service.folderProblem == DownloadFolderProblem.noSpace,
+    );
+    // A later check must not take over the outdated try again.
+    await service.processQueuedDownloads();
+    expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    expect(writes, 1);
+    late.complete();
+    await retry;
+    expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    expect(writes, 1);
+  }, skip: !sqliteAvailable);
+
   test('a folder chosen during a try again drops the old answer', () async {
     final held = await heldByFullProvider();
     final old = Completer<void>();
@@ -2769,8 +2832,15 @@ void main() {
         await waitUntil(() => checks == before + 1);
         transfers.first.complete(code);
         await waitUntil(() => service.folderProblem == problem);
-        answer.complete();
+        final late = answer;
         answer = null;
+        // Staging space may rightly be rechecked; a refusal waits for the user.
+        if (code == 13) {
+          await service.processQueuedDownloads();
+          expect(service.folderProblem, problem);
+          expect(transfers, hasLength(1));
+        }
+        late!.complete();
         await retry;
         await Future<void>.delayed(const Duration(milliseconds: 100));
 
@@ -2778,6 +2848,27 @@ void main() {
         expect(transfers, hasLength(1));
       }, skip: !sqliteAvailable);
     }
+
+    test('an app storage reading error is not a folder problem', () async {
+      var broken = false;
+      final service = buildService(
+        readFreeBytes: (_) async =>
+            broken ? throw const FileSystemException('no reading') : 0,
+      );
+      await service.start();
+      await addSongs(1);
+      await service.enqueueSong('song-0');
+      await waitUntil(
+        () => service.folderProblem == DownloadFolderProblem.noSpace,
+      );
+      broken = true;
+
+      await expectLater(
+        service.refreshDownloadFolder(),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+    }, skip: !sqliteAvailable);
 
     test('a full disk in another download, until the user resumes', () async {
       failTransfers();

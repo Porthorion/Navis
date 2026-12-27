@@ -459,11 +459,16 @@ class DownloadService {
     final takenOver = repair && !explicitRepair;
     final generation = ++_folderCheckGeneration;
     if (repair) _repairGeneration = generation;
+    // Not part of the try below: an error here says nothing about a folder.
+    if (!_readCustomDownloadFolderEnabled()) {
+      try {
+        return await _recheckSpaceHold(repair: repair, takenOver: takenOver);
+      } finally {
+        if (_repairGeneration == generation) _repairGeneration = null;
+      }
+    }
     final path = _readCustomDownloadFolderPath()?.trim();
     try {
-      if (!_readCustomDownloadFolderEnabled()) {
-        return await _recheckSpaceHold(repair: repair, takenOver: takenOver);
-      }
       if (path == null || path.isEmpty) {
         throw const DownloadFolderUnavailableException(
           DownloadFolderProblem.unset,
