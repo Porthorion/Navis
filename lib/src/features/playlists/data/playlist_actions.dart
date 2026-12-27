@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart' show listEquals;
@@ -179,12 +180,20 @@ class PlaylistActions {
       final List<String> ids;
       try {
         ids = await _edit(id, () => _rewriteInSteps(api, id, songIds));
+      } on PlaylistChangedException {
+        // Someone else's songs are in it: not ours to delete.
+        rethrow;
       } on Object catch (error) {
         final partial = error is PlaylistPartlySavedException
             ? error
             : PlaylistPartlySavedException(_firstSongs, songIds.length);
         if (existing.contains(id)) throw partial;
+        final ours = songIds.toSet();
         try {
+          // Not _entryIds: a count that is off must not keep a short playlist.
+          final now = await _patiently((_) => api().getPlaylist(id));
+          // Someone else's song is in it by now: not ours to delete.
+          if (now.entries.any((song) => !ours.contains(song.id))) throw partial;
           await api().deletePlaylist(id);
         } on Object {
           throw partial;
@@ -385,13 +394,14 @@ class PlaylistActions {
         uploadedSnapshot = snapshot;
       }
     } on Object catch (error) {
-      if (_ref.mounted) _ref.invalidate(playlistSyncProvider);
+      _refreshServerList();
       final deleted =
           error is SubsonicNotFoundException &&
           error is! SubsonicEndpointNotFoundException;
       final asks = error is PlaylistUnavailableSongsException && !shortCreate;
       final kept = onServer ?? snapshot.songIds.length;
       if (error is PlaylistPartlySavedException ||
+          error is PlaylistChangedException ||
           deleted ||
           asks ||
           kept >= snapshot.songIds.length) {
@@ -400,6 +410,18 @@ class PlaylistActions {
       throw PlaylistPartlySavedException(kept, snapshot.songIds.length);
     }
     final actual = await readBack();
+    final held = [for (final song in actual.entries) song.id];
+    final total = uploadedSnapshot.songIds.length;
+    // The server may apply a write after the rewrite has read the list.
+    if (_keptUploads.contains(localId) &&
+        !_inOrder(held, uploadedSnapshot.songIds)) {
+      _refreshServerList();
+      // Never "300 of 300": a song is there twice, or another is missing.
+      throw PlaylistPartlySavedException(
+        max(0, min(held.length, total - 1)),
+        total,
+      );
+    }
     final keptDevice = await dao.replaceLocalWithServer(
       localId,
       PlaylistsTableCompanion.insert(
@@ -424,7 +446,7 @@ class PlaylistActions {
             coverArt: Value.absentIfNull(song.coverArt),
           ),
       ],
-      serverSongIds: actual.entries.map((song) => song.id).toList(),
+      serverSongIds: held,
     );
     if (keptDevice) {
       _keptUploads.add(localId);
@@ -614,6 +636,58 @@ class PlaylistActions {
     }
   }
 
+  /// [_rewriteOnce], checked against the list it left. A server may apply a
+  /// write it gave no answer for after the list was read, so a song sent again
+  /// can be there twice: one more pass takes such rows out. Rows this edit
+  /// cannot have added are another client's, and nothing more is written.
+  Future<List<String>> _rewriteInSteps(
+    _Api api,
+    String id,
+    List<String> songIds,
+  ) async {
+    final resent = <String>[];
+    final (:rows, :appendOnly) = await _rewriteOnce(api, id, songIds, resent);
+    // Songs the server left out are counted by the caller.
+    if (_inOrder(rows, songIds)) return rows;
+    final extra = _missing(rows, const [], songIds);
+    if (resent.isEmpty || _missing(extra, const [], resent).isNotEmpty) {
+      throw const PlaylistChangedException();
+    }
+    try {
+      final target = songIds.toList();
+      for (final song in _missing(songIds, const [], rows)) {
+        target.removeAt(target.lastIndexOf(song));
+      }
+      final second = await _rewriteOnce(api, id, target, resent, after: rows);
+      if (!_inOrder(second.rows, target)) {
+        throw StateError('The server holds songs twice');
+      }
+      return second.rows;
+    } on PlaylistChangedException {
+      rethrow;
+    } on Object {
+      if (!appendOnly) rethrow;
+      throw await _partlySaved(api, id, rows.length, songIds.length);
+    }
+  }
+
+  /// How far an append got: what the server lists, else [known], always less
+  /// than the [total] that was asked for.
+  Future<PlaylistPartlySavedException> _partlySaved(
+    _Api api,
+    String id,
+    int known,
+    int total,
+  ) async {
+    var kept = known;
+    try {
+      kept = (await _entryIds(api, id)).length;
+    } on Object {
+      // As far as the answers tell.
+    }
+    return PlaylistPartlySavedException(min(kept, total - 1), total);
+  }
+
   /// Turns the playlist into [songIds] with short requests: everything from
   /// the first difference on is added at the end, and only once that is read
   /// back are the old rows taken out. A failure at any point therefore leaves
@@ -623,12 +697,25 @@ class PlaylistActions {
   // ponytail: one request per moved row and song (a multi-id add or removal
   // does nothing on Navidrome 0.64), so a move to the top of a long list takes
   // two per song. Only servers without `formPost` behind such a proxy get here.
-  Future<List<String>> _rewriteInSteps(
+  Future<({List<String> rows, bool appendOnly})> _rewriteOnce(
     _Api api,
     String id,
     List<String> songIds,
-  ) async {
+    List<String> resent, {
+    List<String>? after,
+  }) async {
     final old = await _patiently((_) => _entryIds(api, id));
+    // A second pass goes on from the list the first one left ([after]). Only
+    // a song sent twice may have landed behind it since.
+    if (after != null &&
+        (!_startsWith(old, after) ||
+            _missing(
+              _missing(old, const [], songIds),
+              const [],
+              resent,
+            ).isNotEmpty)) {
+      throw const PlaylistChangedException();
+    }
     var same = 0;
     while (same < old.length &&
         same < songIds.length &&
@@ -646,14 +733,24 @@ class PlaylistActions {
     try {
       for (final (i, song) in added.indexed) {
         var gone = false;
+        var mayHaveLanded = false;
+        void took() {
+          if (mayHaveLanded) resent.add(song);
+          mayHaveLanded = true;
+        }
+
         await _sendUntilLanded(api, id, () async {
           try {
             await api().updatePlaylist(id: id, songIdsToAdd: [song]);
+            took();
           } on SubsonicEndpointNotFoundException {
             rethrow;
           } on SubsonicNotFoundException {
             // A song the server no longer has: the read-back below decides.
             gone = true;
+          } on Object catch (error) {
+            if (!_refused(error)) took();
+            rethrow;
           }
         }, (now) => _missing([song], [...old, ...added.take(i)], now).isEmpty);
         if (!gone) sent++;
@@ -674,13 +771,7 @@ class PlaylistActions {
       }
     } on Object {
       if (appendOnly) {
-        var kept = old.length + sent;
-        try {
-          kept = (await _entryIds(api, id)).length;
-        } on Object {
-          // As far as the answers tell.
-        }
-        throw PlaylistPartlySavedException(kept, songIds.length);
+        throw await _partlySaved(api, id, old.length + sent, songIds.length);
       }
       await _takeOutAdded(api, id, old, added);
       rethrow;
@@ -699,10 +790,10 @@ class PlaylistActions {
       }
       rows = now.toList();
     }
-    return rows;
+    return (rows: rows, appendOnly: appendOnly);
   }
 
-  /// Best effort: takes the rows [_rewriteInSteps] added behind [old] out again,
+  /// Best effort: takes the rows [_rewriteOnce] added behind [old] out again,
   /// unless another client changed the list meanwhile.
   Future<void> _takeOutAdded(
     _Api api,
@@ -724,7 +815,10 @@ class PlaylistActions {
     }
   }
 
-  /// Removes row [at] of [rows], the list the server holds, from both.
+  /// Removes row [at] of [rows], the list the server holds, from both. An index
+  /// removal applied twice takes the row that moved up, so it goes out again
+  /// only when the answer proves it was not applied. After any other failure
+  /// the server may still apply it: the list is only read again.
   Future<void> _removeRow(
     _Api api,
     String id,
@@ -732,18 +826,40 @@ class PlaylistActions {
     int at,
   ) async {
     final left = rows.toList()..removeAt(at);
-    await _sendUntilLanded(
-      api,
-      id,
-      () => api().updatePlaylist(id: id, songIndexesToRemove: [at]),
-      (now) {
-        if (listEquals(now, left)) return true;
-        if (listEquals(now, rows)) return false;
-        throw const PlaylistChangedException();
-      },
-    );
+    bool landed(List<String> now) {
+      // "Still there" first: with repeats or a late add behind, both match.
+      if (_startsWith(now, rows)) return false;
+      if (_startsWith(now, left)) return true;
+      throw const PlaylistChangedException();
+    }
+
+    (Object, StackTrace)? unclear;
+    await _sendUntilLanded(api, id, () async {
+      try {
+        await api().updatePlaylist(id: id, songIndexesToRemove: [at]);
+      } on Object catch (error, stack) {
+        if (error is _AccountChangedException || _refused(error)) rethrow;
+        unclear = (error, stack);
+      }
+    }, landed);
+    if (unclear case (final error, final stack)) {
+      await _patiently((_) async {
+        if (!landed(await _entryIds(api, id))) {
+          Error.throwWithStackTrace(error, stack);
+        }
+      });
+    }
     rows.removeAt(at);
   }
+
+  /// Whether [error] says the server did not apply the write: a Subsonic error
+  /// answer, a bare 404 or 405, or 429.
+  bool _refused(Object error) =>
+      error is SubsonicApiException &&
+      switch (error.code) {
+        final code? => code < 100 || code == 405 || code == 429,
+        null => false,
+      };
 
   /// Sends one write. A failed one may still have landed, so the list is read
   /// before it goes out again.
@@ -946,12 +1062,17 @@ class PlaylistActions {
     String songId,
     int left,
   ) {
-    var next = 0;
-    for (final id in now) {
-      if (next < expected.length && id == expected[next]) next++;
-    }
-    return next == expected.length &&
+    return _inOrder(expected, now) &&
         now.where((id) => id == songId).length == left;
+  }
+
+  /// Whether [whole] holds all of [part], in that order.
+  bool _inOrder(List<String> part, List<String> whole) {
+    var next = 0;
+    for (final id in whole) {
+      if (next < part.length && id == part[next]) next++;
+    }
+    return next == part.length;
   }
 
   /// Index of the [occurrence]-th [songId] in [ids], or -1 when none is left.
