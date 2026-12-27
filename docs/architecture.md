@@ -432,14 +432,19 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   until after commit, including files that lose a song identity remap inside
   the transaction (`SongIdentityReconciler.deferredFileDeletions`), so a
   rolled-back promotion never leaves restored rows pointing at deleted files.
-  Explicit relinks from recovery review delete after their own commit, the
-  other relinks right after the remap's. A merge deletes a losing permanent
-  file only in app storage (`mayForgetMissingDownload`), and no merge deletes a
-  file another cache row names too, compared as files (links, letter case), not
-  as text; a comparison that fails keeps the file. In a custom folder
-  Navis cannot tell its own download from music the user added, so only the
-  row goes and the file stays, unlisted and not counted. Unchanged catalogs therefore avoid metadata rewrites and
-  large in-memory ID collections.
+  Explicit relinks from recovery review and targeted hydration delete after
+  their own commit, a queue or menu relink right after the remap's. Every such
+  delete goes through `LibraryDao.cleanupRemovedCacheFiles`, which looks at
+  the database as it is then: a file that another cache row or a download's
+  finish journal names stays, compared as files (links, letter case), not as
+  text. It also stays when one of those files cannot be looked at, and a
+  missing file is left alone. While a database repair waits to re-adopt
+  downloads, only the rolling cache is cleared. A merge deletes a losing
+  permanent file only in app storage (`mayForgetMissingDownload`), and never on
+  iOS, where Files shows that folder. In a custom folder Navis cannot tell its
+  own download from music the user added, so only the row goes and the file
+  stays, unlisted and not counted. Unchanged catalogs therefore avoid metadata
+  rewrites and large in-memory ID collections.
   An answer that leaves a like or a rating out says nothing about it, because
   Subsonic omits both `starred` and `userRating` in more than one case.
   `SnapshotWriteGuard` keeps the stored value, after the local journal and any

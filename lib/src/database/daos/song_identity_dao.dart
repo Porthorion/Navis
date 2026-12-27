@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
@@ -41,14 +42,9 @@ class SongIdentityAlias {
 }
 
 class SongIdentityRemapResult {
-  const new({
-    required this.alias,
-    this.deletedFilePaths = const <String>[],
-    this.restoredLike = false,
-  });
+  const new({required this.alias, this.restoredLike = false});
 
   final SongIdentityAlias alias;
-  final List<String> deletedFilePaths;
 
   /// True when the replacement row lacked the old row's like and the like was
   /// carried forward with its original local timestamp plus a server star
@@ -118,6 +114,9 @@ class MovedParent {
 class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$SongIdentityDaoMixin {
   new(super.attachedDatabase);
+
+  @visibleForTesting
+  bool isIOS = Platform.isIOS;
 
   /// Keeps the old-to-new parent link of [incoming] server songs before their
   /// rows are rewritten; call it in the same transaction as that write. Only
@@ -477,9 +476,10 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   /// Moves [oldSongId]'s references, user state and cache onto
   /// [canonicalSongId] and records the alias.
   ///
-  /// The losing cache file is deleted once the remap commits, except a
-  /// permanent one outside app storage ([mayForgetMissingDownload]), or a file
-  /// another row names too. When the remap
+  /// The losing cache file is deleted once the remap commits, through
+  /// `LibraryDao.cleanupRemovedCacheFiles`, which keeps what another row
+  /// names. A losing permanent file is never deleted outside app storage
+  /// ([mayForgetMissingDownload]) or on iOS. When the remap
   /// runs inside a caller's transaction (catalog promotion), pass
   /// [deferredFileDeletions]: the paths are added to it instead, for the
   /// caller to delete after its own commit, so a rollback never leaves the
@@ -542,7 +542,6 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       },
     );
 
-    final deletedPaths = <String>[];
     final retainedPath = retainOldCacheFile ? oldCache?.filePath : null;
     final losingPaths = <String>[
       for (final path in cacheChoice.losingFilePaths)
@@ -550,37 +549,10 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
     ];
     if (deferredFileDeletions != null) {
       deferredFileDeletions.addAll(losingPaths);
-      return SongIdentityRemapResult(
-        alias: alias,
-        deletedFilePaths: const <String>[],
-        restoredLike: restoredLike,
-      );
+    } else {
+      await attachedDatabase.libraryDao.cleanupRemovedCacheFiles(losingPaths);
     }
-    for (final path in losingPaths) {
-      final file = File(path);
-      try {
-        // Keep metadata access asynchronous so storage latency cannot stall UI.
-        // ignore: avoid_slow_async_io
-        if (await file.exists()) {
-          await file.delete();
-          deletedPaths.add(path);
-        }
-        final sidecar = File('$path.mime');
-        // Keep metadata access asynchronous so storage latency cannot stall UI.
-        // ignore: avoid_slow_async_io
-        if (await sidecar.exists()) {
-          await sidecar.delete();
-        }
-      } on FileSystemException {
-        // The database ownership is already canonical. Orphan cleanup retries
-        // file removal later without risking rollback of the identity change.
-      }
-    }
-    return SongIdentityRemapResult(
-      alias: alias,
-      deletedFilePaths: deletedPaths,
-      restoredLike: restoredLike,
-    );
+    return SongIdentityRemapResult(alias: alias, restoredLike: restoredLike);
   }
 
   /// Moves an old album identity onto its canonical replacement.
@@ -1181,41 +1153,20 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
             row != winner &&
             // A download in a folder of the user's may be their own file
             // (adopted music has the same kind of row): only its row goes.
+            // Files shows the iOS app folder, so there nobody can tell.
             (row.cacheType != CacheType.permanent ||
-                await mayForgetMissingDownload(row.filePath)) &&
-            !await _anotherRowNamesFile(row))
+                (!isIOS && await mayForgetMissingDownload(row.filePath))) &&
+            // A missing file leaves its name free for the next download.
+            // Keep metadata access asynchronous so storage latency cannot
+            // stall UI.
+            // ignore: avoid_slow_async_io
+            await File(row.filePath).exists())
           row.filePath,
     };
     return _CacheChoice(
       winner: winner,
       losingFilePaths: losingPaths.toList(growable: false),
     );
-  }
-
-  /// Whether a row other than [row] names its file, in any spelling: the same
-  /// text, a link, or another letter case. A comparison that fails counts as
-  /// yes, so the file stays.
-  // ponytail: compares with every cache row, only for a file about to be
-  // deleted; key the rows once per sync if merges with losers ever get common.
-  Future<bool> _anotherRowNamesFile(CachedTracksTableData row) async {
-    final others = await (select(
-      cachedTracksTable,
-    )..where((table) => table.songId.equals(row.songId).not())).get();
-    for (final other in others) {
-      if (other.filePath == row.filePath) return true;
-      try {
-        // Keep storage latency off the UI isolate.
-        // ignore: avoid_slow_async_io
-        if (await FileSystemEntity.identical(row.filePath, other.filePath)) {
-          return true;
-        }
-      } on PathNotFoundException {
-        // No such file, so not this one.
-      } on FileSystemException {
-        return true;
-      }
-    }
-    return false;
   }
 
   Future<bool> _isValidCache(CachedTracksTableData? row) async {

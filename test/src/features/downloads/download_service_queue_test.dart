@@ -6400,5 +6400,242 @@ void main() {
 
       expect(duplicate.existsSync(), isTrue);
     }, skip: !sqliteAvailable || Platform.isWindows);
+
+    Directory appFolder() =>
+        Directory(p.join(supportDir.path, 'audio', 'permanent'));
+
+    Future<List<String>> mergeDeferred(String gone, String into) async {
+      final deferred = <String>[];
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: gone,
+        canonicalSongId: into,
+        matchReason: 'recordingMbid',
+        deferredFileDeletions: deferred,
+      );
+      return deferred;
+    }
+
+    /// Rows a (flac, kept) and b (mp3, losing), both in app storage.
+    Future<File> losingCopy() async {
+      await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+      final duplicate = copy(appFolder(), 'mp3');
+      await putPermanent('a', copy(appFolder(), 'flac').path);
+      await putPermanent('b', duplicate.path);
+      return duplicate;
+    }
+
+    Future<void> queueJournal(Map<String, String> journal) async {
+      final id = await database
+          .into(database.downloadQueueTable)
+          .insert(
+            DownloadQueueTableCompanion.insert(
+              songId: const Value('c'),
+              status: DownloadStatus.downloading,
+              addedAt: DateTime.now(),
+            ),
+          );
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        jsonEncode(journal),
+      );
+    }
+
+    test('keeps a file another row links to under its own name', () async {
+      final duplicate = await losingCopy();
+      final link = Link(p.join(custom().path, 'mine.mp3'))
+        ..createSync(duplicate.path);
+      await putPermanent('c', link.path);
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        await mergeDeferred('b', 'a'),
+      );
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('keeps a file that another row names by the same text', () async {
+      final duplicate = await losingCopy();
+      await putPermanent('c', duplicate.path);
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        await mergeDeferred('b', 'a'),
+      );
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    final appearing = <String, Future<void> Function(File)>{
+      'a row': (file) => putPermanent('c', file.path),
+      'a finish journal': (file) =>
+          queueJournal({'phase': 'verified', 'path': file.path}),
+      'a part file journal': (file) => queueJournal({
+        'phase': 'transferring',
+        'partPath': '${file.path}.navis-part',
+      }),
+    };
+    for (final MapEntry(key: name, value: appear) in appearing.entries) {
+      test('keeps a file $name takes before the delete', () async {
+        final duplicate = await losingCopy();
+        final deferred = await mergeDeferred('b', 'a');
+        await appear(duplicate);
+
+        await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+        expect(duplicate.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+
+      test('keeps a file $name takes during the cleanup', () async {
+        final duplicate = await losingCopy();
+        final deferred = await mergeDeferred('b', 'a');
+        // Only after an earlier file of the list went through.
+        final earlier = File(p.join(supportDir.path, 'earlier.mp3'))
+          ..writeAsStringSync('x');
+        database.libraryDao.debugBeforeCacheFileDelete = (path) async {
+          if (path == duplicate.path) await appear(duplicate);
+        };
+
+        await database.libraryDao.cleanupRemovedCacheFiles([
+          earlier.path,
+          ...deferred,
+        ]);
+
+        expect(earlier.existsSync(), isFalse);
+        expect(duplicate.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('keeps a file that was replaced since the cleanup began', () async {
+      final duplicate = await losingCopy();
+      final deferred = await mergeDeferred('b', 'a');
+      database.libraryDao.debugBeforeCacheFileDelete = (_) async =>
+          duplicate.writeAsStringSync('another recording');
+
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('keeps a file a row named while it was briefly away', () async {
+      final duplicate = await losingCopy();
+      final deferred = await mergeDeferred('b', 'a');
+      final earlier = File(p.join(supportDir.path, 'earlier.mp3'))
+        ..writeAsStringSync('x');
+      database.libraryDao.debugBeforeCacheFileDelete = (path) async {
+        if (path == earlier.path) {
+          duplicate.deleteSync();
+          await putPermanent('c', duplicate.path);
+        } else {
+          duplicate.writeAsStringSync('mp3');
+        }
+      };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        earlier.path,
+        ...deferred,
+      ]);
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('a named file that went away does not block a delete', () async {
+      final duplicate = await losingCopy();
+      final other = copy(custom(), 'mp3');
+      await putPermanent('c', other.path);
+      final deferred = await mergeDeferred('b', 'a');
+      final earlier = File(p.join(supportDir.path, 'earlier.mp3'))
+        ..writeAsStringSync('x');
+      database.libraryDao.debugBeforeCacheFileDelete = (path) async {
+        if (path == duplicate.path) other.deleteSync();
+      };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        earlier.path,
+        ...deferred,
+      ]);
+
+      expect(duplicate.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('does not list a missing file, whose name is then free', () async {
+      final duplicate = await losingCopy();
+      duplicate.deleteSync();
+
+      final deferred = await mergeDeferred('b', 'a');
+
+      expect(deferred, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('leaves a missing file and its part file alone', () async {
+      final part = File(p.join(supportDir.path, 'gone.mp3.part'))
+        ..writeAsStringSync('x');
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        p.join(supportDir.path, 'gone.mp3'),
+      ]);
+
+      expect(part.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('a row whose file is missing does not block a delete', () async {
+      final duplicate = await losingCopy();
+      await putPermanent('c', p.join(supportDir.path, 'gone', 'Song.mp3'));
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        await mergeDeferred('b', 'a'),
+      );
+
+      expect(duplicate.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('removes a long list of rolling files', () async {
+      await addCopies({'a': 'flac'});
+      await putPermanent('a', copy(appFolder(), 'flac').path);
+      final rolling = Directory(p.join(supportDir.path, 'audio', 'rolling'))
+        ..createSync(recursive: true);
+      final files = [
+        for (var i = 0; i < 300; i++)
+          File(p.join(rolling.path, '$i.mp3'))..writeAsStringSync('flac'),
+      ];
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        files.map((file) => file.path),
+      );
+
+      expect(files.where((file) => file.existsSync()), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('deletes no permanent file while a repair is re-adopting', () async {
+      await database.close();
+      final file = File(p.join(supportDir.path, 'navis.sqlite'));
+      database = NavisDatabase.atPath(file.path);
+      final duplicate = await losingCopy();
+      final cached = File(p.join(supportDir.path, 'audio', 'rolling', 'c.mp3'))
+        ..createSync(recursive: true);
+      await putPermanent('c', cached.path, type: CacheType.rolling);
+      File('${file.path}.readopt').writeAsStringSync('');
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        ...await mergeDeferred('b', 'a'),
+        ...await mergeDeferred('c', 'a'),
+      ]);
+
+      expect(duplicate.existsSync(), isTrue);
+      expect(cached.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('never deletes a download in a merge on iOS', () async {
+      database.songIdentityDao.isIOS = true;
+      final duplicate = await losingCopy();
+      final cached = copy(custom(), 'mp3');
+      await putPermanent('c', cached.path, type: CacheType.rolling);
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        ...await mergeDeferred('b', 'a'),
+        ...await mergeDeferred('c', 'a'),
+      ]);
+
+      expect(duplicate.existsSync(), isTrue);
+      expect(cached.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
   });
 }

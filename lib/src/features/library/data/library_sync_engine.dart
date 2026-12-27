@@ -1075,6 +1075,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           await _database.libraryDao.cleanupRemovedCacheFiles(
             deferredCacheFiles,
           );
+          await _deleteIdentityLosers(metrics);
           metrics.addDbWriteBatch();
           return state.copyWith(processed: 1, pendingHydrationCount: 0);
         } on SubsonicIncompleteResponseException catch (error) {
@@ -1291,6 +1292,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           );
           await _recordLoadedSongCount(normalizedId);
         });
+        await _deleteIdentityLosers(metrics);
         return state.copyWith(processed: 1);
       },
     );
@@ -6180,6 +6182,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           sameIdProvisionalSongs: sameIdProvisionalSongs,
           metrics: metrics,
         );
+        await _deleteIdentityLosers(metrics);
       }
       metrics.addDbWriteBatch();
       await publishProgress(hydratedAlbumIds);
@@ -7407,6 +7410,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
   }
 
+  /// Deletes what targeted hydration's relinks left behind. Call it after the
+  /// transaction around [_reconcileHydratedSongIds] has committed.
+  Future<void> _deleteIdentityLosers(_SyncRunMetrics metrics) async {
+    final paths = metrics.identityDeletions.toList();
+    metrics.identityDeletions.clear();
+    await _database.libraryDao.cleanupRemovedCacheFiles(paths);
+  }
+
   Future<void> _reconcileHydratedSongIds({
     required Iterable<String> canonicalSongIds,
     required Set<String> sameIdProvisionalSongs,
@@ -7421,6 +7432,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       _database.songIdentityDao,
       onBeforeRemap: onBeforeSongIdentityRemap,
       readActiveSongId: readActiveSongId,
+      deferredFileDeletions: metrics.identityDeletions,
     ).startSession();
     final before = session.summary;
     await session.reconcile(canonicalSongs);
@@ -7822,6 +7834,7 @@ class _SyncRunMetrics {
   /// Every song id any search3 page or `getAlbum` answer of this run listed.
   final listedSongIds = <String>{};
   SongIdentityReconciliationSession? identitySession;
+  final identityDeletions = <String>[];
   static const _maxFailureDiagnostics = 12;
 
   int apiRequests = 0;
