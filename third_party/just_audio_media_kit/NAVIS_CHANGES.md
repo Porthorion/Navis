@@ -85,3 +85,30 @@ which keeps the last song's.
 `_currentMedia` accepts an index past the end of the list, which media_kit
 shows for a moment during a bulk removal, and -1.
 Property reads return null while the player has no mpv handle yet.
+
+Playlist edits (insert, remove range, move) run in `_editPlaylist`: no playback
+event while the edit runs, one at its end. just_audio already holds the edited
+list, so the rows mpv passes through name other songs there and read as
+automatic advances. The row of that last event is mpv's own
+`playlist-playing-pos` (`nativePlayingRow`, injectable as `playingRowReader`):
+media_kit's is one short after an insert in front, until a later property event.
+A song that ends during the edit is reported with it, row and position together.
+mpv names no row once its last song has ended; the playing entry then keeps its
+own row, moved by the edit, and the queue is reported completed. Before, the end
+was lost and media_kit's row named another song.
+A removal looks the playing row up in the adapter's own index for the same
+reason; a jump leaves media_kit's row, because a song that failed keeps the
+adapter's index on itself and may be the one jumped to.
+
+A source that fails to open is named by its entry, not by a row: neither
+media_kit's row nor mpv's is reliable when the error line arrives (mpv is often
+on the next song, and "Failed to recognize file format." names no file). The
+`on_load` hook notes the first entry mpv opened since a song last played
+(`_opening`, until it leaves the list); `_sourceFailed` looks its row up by
+identity and reports it, or nothing when an edit removed it. A failure during an
+edit (`_editError`, the first one) waits for the edit's end and replaces that
+event: one event, idle, with the failed row in the edited list. It is dropped
+when the entry plays after all, when mpv went on to another song by itself (that
+song plays on; a recovery would reload the queue while the app edits it), or on a
+jump or a new load. A line that comes
+during an edit while the current song plays is only logged.

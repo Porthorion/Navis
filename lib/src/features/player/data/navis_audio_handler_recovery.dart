@@ -517,6 +517,16 @@ extension _NavisRecovery on NavisAudioHandler {
       return;
     }
     final source = _player.sequence.elementAtOrNull(index);
+    // A queue edit publishes the new list before the player's new index: the
+    // old index then still means the song that plays.
+    final known = _transcodeEndOccurrence;
+    if (!matchingQueue &&
+        known != null &&
+        known.index == index &&
+        !identical(known.source, source) &&
+        _player.sequence.contains(known.source)) {
+      return;
+    }
     // Native indices can lead the Dart mirror during background queue work.
     final nativeTag = source?.tag;
     final item = matchingQueue
