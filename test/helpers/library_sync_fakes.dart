@@ -116,6 +116,9 @@ DriftLibrarySyncEngine meteredDriftEngine({
 
 class FakeLibrarySyncApi implements LibrarySyncApi {
   static final DateTime defaultIndexesCursor = DateTime.utc(2026, 1, 1);
+
+  @override
+  String? idKey = '';
   final List<String> calls = <String>[];
   final List<DateTime?> requestedIndexesCursors = <DateTime?>[];
   final List<Artist> artists = <Artist>[];

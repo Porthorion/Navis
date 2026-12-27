@@ -1018,6 +1018,9 @@ changed.
 The fragment stays in the app: cast and system media surfaces get the address
 without it. `ext-deezer-*` ids the app builds itself take the connected
 server's key too.
+A sync writes only when the client's key is the `id_key` of the synced
+profile's row (`_serverToWriteFor`); else the run ends as a silent failure
+(`staleClient`) and the next one runs as usual.
 
 Schema v144 gives `songs`, `albums`, `artists` and `playlists` their owner,
 `server_id`. The DAOs set it on insert from the row's id (`parseSourceId`,

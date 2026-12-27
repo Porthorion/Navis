@@ -223,9 +223,11 @@ class LibrarySyncState {
 
   bool get isRunning => status == LibrarySyncStatus.running;
 
-  /// A lock timeout the scheduler retries on its own; never shown as an error.
+  /// A lock timeout, or a client that was out of date: the next run heals it,
+  /// so it is never shown as an error.
   bool get isSilentFailure =>
-      status == LibrarySyncStatus.failed && failureCategory == 'databaseBusy';
+      status == LibrarySyncStatus.failed &&
+      (failureCategory == 'databaseBusy' || failureCategory == 'staleClient');
 
   /// A lock timeout the scheduler retries in a minute: [isSilentFailure], or
   /// a run deferred before it started because the writer lock was held.

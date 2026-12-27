@@ -40,6 +40,15 @@ class SyncCancelledException implements Exception {
   String toString() => 'SyncCancelledException: sync was cancelled.';
 }
 
+/// The client reads under another key than the profile being synced. A kind of
+/// cancellation, so no per-entity error handling carries on past it, but the
+/// run ends as a silent failure and is tried again.
+class SyncStaleClientException extends SyncCancelledException {
+  const new();
+  @override
+  String toString() => 'SyncStaleClientException: the client is out of date.';
+}
+
 /// Thrown when live network policy requires pausing background sync work.
 class SyncNetworkDeferredException implements Exception {
   const new([this.message = 'Sync deferred by network policy.']);
@@ -138,6 +147,10 @@ abstract interface class SyncPlanExecutor {
 abstract class LibrarySyncApi {
   void beginRun();
   void cancelActiveRequests();
+
+  /// The key the client now in use adds to ids. Null without a client.
+  String? get idKey;
+
   Future<List<Artist>> getArtists();
   Future<Artist> getArtist(String id, {int? maxResponseBytes});
   Future<Album> getAlbum(String id, {int? maxResponseBytes});
@@ -188,6 +201,10 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
   new(this._readClient);
 
   final SubsonicApiClient? Function() _readClient;
+
+  @override
+  String? get idKey => _readClient()?.idKey;
+
   final Set<CancelToken> _activeCancelTokens = {};
   bool _cancelled = false;
 
@@ -849,6 +866,36 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     };
   }
 
+  /// The active server, for a run about to write its rows. Ends the run when
+  /// that server is not the run's own any more, or when the client reads under
+  /// another key than the stored profile's: its ids would name another owner.
+  Future<ServerConfigModel?> _serverToWriteFor([
+    _SyncRunMetrics? metrics,
+  ]) async {
+    final server = await _serverConfigRepository.getActiveServer();
+    final id = server?.id;
+    if (id == null) return server;
+    if (metrics?.serverId case final own? when own != id) {
+      throw const SyncCancelledException();
+    }
+    final row = await (_database.select(
+      _database.serverConfigTable,
+    )..where((table) => table.id.equals(id))).getSingleOrNull();
+    final clientKey = _api.idKey;
+    if (row != null && clientKey != null) {
+      _checkClientKey(row.idKey);
+      metrics?.idKey = row.idKey;
+    }
+    return server;
+  }
+
+  void _checkClientKey(String idKey) {
+    if (_api.idKey case final current? when current != idKey) {
+      AppLogger.warning('Library sync stopped: the client is out of date.');
+      throw const SyncStaleClientException();
+    }
+  }
+
   Future<LibrarySyncState> hydrateAlbum(
     String albumId, {
     LibrarySyncProgressCallback? onProgress,
@@ -898,7 +945,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       },
       operation: (state, metrics) async {
         final evidence = await _pendingAlbumEvidence([normalizedId]);
-        final config = await _serverConfigRepository.getActiveServer();
+        final config = await _serverToWriteFor(metrics);
         final classified = _readAlbumEvidence(config?.capabilitiesJson)
           ..remove(normalizedId);
         await _writeIncompleteAlbumEvidence(classified, metrics);
@@ -1060,7 +1107,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 albumMetadata: albumMetadata,
                 snapshotStartedAt: startedAt,
                 deferredCacheFiles: deferredCacheFiles,
-                serverId: (await _serverConfigRepository.getActiveServer())?.id,
+                serverId: (await _serverToWriteFor(metrics))?.id,
               );
               failureEndpoint = 'reconcileSongIdentity';
               await _reconcileHydratedSongIds(
@@ -1357,13 +1404,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // Read before any wait: the target belongs to the server it was asked on.
     // Ignored here only so that a failed read waits for the await below.
     final owner = _serverConfigRepository.getActiveServer()..ignore();
-    var waited = false;
     if (beginRun) {
       // A target started while a cancelled plan unwinds must not inherit the
       // cancel: wait for the plan, then start as a fresh run.
       final running = _inFlight;
       if (_cancelled && running != null) {
-        waited = true;
         try {
           await running;
         } on Object {
@@ -1379,9 +1424,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       Object? failure;
       try {
         metrics.serverId = (await owner)?.id;
-        if (waited &&
-            (await _serverConfigRepository.getActiveServer())?.id !=
-                metrics.serverId) {
+        if ((await _serverToWriteFor(metrics))?.id != metrics.serverId) {
           throw const SyncCancelledException();
         }
         state = await operation(state, metrics);
@@ -1435,6 +1478,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             state.status == LibrarySyncStatus.running
                 ? LibrarySyncStatus.succeeded
                 : state.status,
+          SyncStaleClientException() => LibrarySyncStatus.failed,
           SyncCancelledException() => LibrarySyncStatus.cancelled,
           SyncNetworkDeferredException() ||
           SubsonicResponseBudgetExceededException() ||
@@ -1453,9 +1497,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         terminalStatus == LibrarySyncStatus.failed &&
         error != null &&
         isDatabaseLockTimeout(error);
-    final base = busy
+    final stale = error is SyncStaleClientException;
+    final base = busy || stale
         ? state.copyWith(
-            failureCategory: 'databaseBusy',
+            failureCategory: busy ? 'databaseBusy' : 'staleClient',
             nextRetryAt: DateTime.now().add(databaseBusyRetryDelay),
           )
         : state;
@@ -1465,7 +1510,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         stage: LibrarySyncStage.completed,
         completedAt: DateTime.now(),
         isHydrating: false,
-        errorMessage: busy
+        errorMessage: busy || stale
             ? ''
             : errorMessage ??
                   (terminalStatus == LibrarySyncStatus.cancelled
@@ -1551,7 +1596,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     deferrable: false,
     onProgress: onProgress,
     operation: (state, metrics) async {
-      final serverConfig = await _serverConfigRepository.getActiveServer();
+      final serverConfig = await _serverToWriteFor(metrics);
       if (serverConfig == null) {
         return state.copyWith(
           status: LibrarySyncStatus.failed,
@@ -1705,7 +1750,22 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         plan.kind == LibrarySyncPlanKind.targetedHydration;
     final metrics = _SyncRunMetrics();
     final startedAt = DateTime.now();
-    final serverConfig = await _serverConfigRepository.getActiveServer();
+    final ServerConfigModel? serverConfig;
+    try {
+      serverConfig = await _serverToWriteFor(metrics);
+    } on SyncStaleClientException catch (error) {
+      final failed = _terminal(
+        LibrarySyncState(
+          status: LibrarySyncStatus.running,
+          stage: LibrarySyncStage.preparing,
+          startedAt: startedAt,
+        ),
+        metrics,
+        error,
+      );
+      onProgress?.call(failed);
+      return failed;
+    }
     if (serverConfig == null) {
       final failed = _withMetrics(
         LibrarySyncState(
@@ -1888,6 +1948,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       _logSyncSummary(state: succeeded, metrics: metrics);
       return succeeded;
     } on Object catch (error, stackTrace) {
+      // Nothing more to write or log: the next run has the client rebuilt.
+      if (error is SyncStaleClientException) {
+        final failed = _terminal(state, metrics, error);
+        onProgress?.call(failed);
+        return failed;
+      }
       if (error is SyncNetworkDeferredException ||
           error is SubsonicSyncLimitException ||
           error is SubsonicResponseBudgetExceededException) {
@@ -2383,7 +2449,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final song in starred.songs)
         song.id: song.starred ?? snapshotStartedAt,
     };
-    final serverConfig = await _serverConfigRepository.getActiveServer();
+    final serverConfig = await _serverToWriteFor(metrics);
     final serverId = serverConfig?.id;
 
     await _moveRemoteLikesToLibrary(serverId);
@@ -2687,7 +2753,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     Map<String, Object?> changes,
     _SyncRunMetrics metrics,
   ) async {
-    final serverConfig = await _serverConfigRepository.getActiveServer();
+    final serverConfig = await _serverToWriteFor();
     if (serverConfig == null || serverConfig.id != metrics.serverId) {
       return;
     }
@@ -2992,7 +3058,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     Iterable<String> albumIds,
     _SyncRunMetrics metrics,
   ) async {
-    final config = await _serverConfigRepository.getActiveServer();
+    final config = await _serverToWriteFor(metrics);
     final answers = _readAlbumEvidence(
       config?.capabilitiesJson,
       _libraryShortAlbumAnswersKey,
@@ -3066,7 +3132,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     int? candidateServerId,
     int? catalogGeneration,
   }) async {
-    final config = await _serverConfigRepository.getActiveServer();
+    final config = await _serverToWriteFor(metrics);
     final evidence = _readAlbumEvidence(config?.capabilitiesJson);
     final currentEvidence = await _pendingAlbumEvidence(
       pendingAlbumIds,
@@ -3106,7 +3172,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       );
     }
 
-    final config = await _serverConfigRepository.getActiveServer();
+    final config = await _serverToWriteFor(metrics);
     final pendingVerification = _readPendingVerification(
       config?.capabilitiesJson,
     );
@@ -4148,8 +4214,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   /// Paces the retries of a snapshot that waits for an idle status (to one a
   /// day). Its own streak: waiting is not scan churn and releases nothing.
   Future<void> _countScanNotIdle(_SyncRunMetrics metrics) async {
-    final capabilities =
-        (await _serverConfigRepository.getActiveServer())?.capabilitiesJson;
+    final capabilities = (await _serverToWriteFor(metrics))?.capabilitiesJson;
     await _updateVerificationCapabilities(<String, Object?>{
       _libraryScanNotIdleStreakCapabilityKey:
           _readNavisIntCapability(
@@ -4244,7 +4309,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // Unreadable status never writes `scanSupported=false` and never counts
       // toward the scan-churn streak. A bounded streak of them, then one
       // final read, keeps a permanently broken endpoint from blocking forever.
-      final serverConfig = await _serverConfigRepository.getActiveServer();
+      final serverConfig = await _serverToWriteFor(metrics);
       final unreadableStreak =
           _readNavisIntCapability(
             serverConfig?.capabilitiesJson,
@@ -4300,7 +4365,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // bounded streak the promotion is released once the server settles, but
       // only when this run's collection started on a quiet server: pages
       // collected mid-scan are never trusted.
-      final serverConfig = await _serverConfigRepository.getActiveServer();
+      final serverConfig = await _serverToWriteFor(metrics);
       final deferralStreak =
           _readNavisIntCapability(
             serverConfig?.capabilitiesJson,
@@ -4936,7 +5001,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       _libraryCandidateScanTokenCapabilityKey: null,
     }, metrics);
     // A promotion supersedes any recorded scan deferral streaks.
-    final promotedServer = await _serverConfigRepository.getActiveServer();
+    final promotedServer = await _serverToWriteFor(metrics);
     final staleStreaks = <String, Object?>{
       for (final key in const [
         _libraryScanDeferralStreakCapabilityKey,
@@ -5791,7 +5856,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       artistIds: artistIds,
       albumIds: albumIds,
       songIds: songIds,
-      serverId: (await _serverConfigRepository.getActiveServer())?.id,
+      serverId: (await _serverToWriteFor())?.id,
     );
   }
 
@@ -5891,7 +5956,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       metrics: metrics,
       endpoint: 'getPlaylists',
     );
-    final serverConfig = await _serverConfigRepository.getActiveServer();
+    final serverConfig = await _serverToWriteFor(metrics);
     final serverId = serverConfig?.id;
     final evidenceById = <String, String>{};
     final workById = <String, LibrarySyncWorkTableData?>{};
@@ -6243,7 +6308,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               songsByAlbum,
               markAlbumsHydrated: true,
               snapshotStartedAt: state.startedAt,
-              serverId: (await _serverConfigRepository.getActiveServer())?.id,
+              serverId: (await _serverToWriteFor(metrics))?.id,
             );
         await _database.libraryDao.cleanupRemovedCacheFiles(removedCacheFiles);
         await _reconcileHydratedSongIds(
@@ -6327,7 +6392,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final entry in listedByIndex.entries)
         entry.key: entry.value.keys.toSet(),
     };
-    final config = await _serverConfigRepository.getActiveServer();
+    final config = await _serverToWriteFor(metrics);
     final previousAnswers = _readAlbumEvidence(
       config?.capabilitiesJson,
       _libraryShortAlbumAnswersKey,
@@ -7149,6 +7214,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       metrics.recordApiFailure();
       rethrow;
     }
+    // The client may have been replaced since the server was taken.
+    if (metrics.idKey case final idKey?) _checkClientKey(idKey);
     // Evidence belongs to one kind of answer, so an unnamed one has none.
     if (endpoint == null) return result;
     final rated = await (metrics.ratedAnswers ??= _readRatedAnswers());
@@ -7368,7 +7435,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         candidateServerId: candidateServerId,
         catalogGeneration: catalogGeneration,
       );
-      final config = await _serverConfigRepository.getActiveServer();
+      final config = await _serverToWriteFor(metrics);
       final classified = _readAlbumEvidence(config?.capabilitiesJson)
         ..removeWhere((id, _) => batch.contains(id));
       // Revoke before requests: cancellation or a fatal outcome must not leave
@@ -7865,6 +7932,9 @@ class _SyncRunMetrics {
   /// The server this run works for. A run that outlived its server row must
   /// not write its capabilities to the row that replaced it.
   int? serverId;
+
+  /// The stored `id_key` of that server.
+  String? idKey;
 
   /// What [_libraryShortAlbumAnswersKey] will hold after this run, by album
   /// id. Null for an answer that is no evidence for the next run (longer than
