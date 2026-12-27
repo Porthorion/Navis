@@ -115,6 +115,15 @@ jobs:
       - run: for script in tool/*.sh tool/lib/*.sh; do bash -n "$script"; done
       - run: ./tool/test_shards_test.sh
       - run: ./tool/test_shards.sh --check 5
+      # Every self-test in tool/check.sh runs in some job here, so green means the
+      # same as a green local check.
+      - name: No self-test of tool/check.sh is missing here
+        run: |
+          missing=0
+          for t in $(grep -E '^ *run_step ' tool/check.sh | grep -oE '[a-z0-9_]+_test\b' | sort -u); do
+            grep -vE '^ *#' .github/workflows/ci.yml | grep -qw "$t" || { echo "::error::$t runs in tool/check.sh but not in ci.yml"; missing=1; }
+          done
+          exit "$missing"
       - run: node --test receiver/receiver_test.mjs # Cast receiver logic; runner Node, no npm deps
 
   # Format, committed generated code, analyze and dead-code gate.
@@ -142,7 +151,6 @@ jobs:
           restore-keys: |
             sqlite3-hook-${{ runner.os }}-${{ github.job }}-
 
-      # Local release/packaging and Python tooling stays in tool/check.sh.
       # Native JVM checks have their own Android SDK job below.
       - run: ./tool/bootstrap.sh
       - run: ./tool/dart_format.sh --check
@@ -180,6 +188,30 @@ jobs:
         run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/libmpv_download_test.cmake"
       - name: libmpv Linux bundle self-test
         run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/libmpv_bundle_test.cmake"
+      - name: Linux app identity self-test
+        run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/linux_identity_test.cmake"
+      - name: Release and packaging self-tests
+        run: |
+          ./tool/check_test_log_test.sh
+          ./tool/linux_desktop_entry_test.sh
+          ./tool/release_tag_guard_test.sh
+          ./tool/dev_release_test.sh
+          ./tool/dev_install_linux_test.sh
+          ./tool/macos_dmg_test.sh
+          ./tool/macos_notarize_test.sh
+          ./tool/release_notes_test.sh
+      - name: Linux runner sidecar dirs self-test
+        run: | # exits 0 without g++ or the glib headers; here that is a failure
+          out="$(./tool/linux_runner_dirs_test.sh)"
+          echo "$out"
+          ! grep -q skipped <<< "$out"
+      - name: Python tooling self-tests
+        run: |
+          python3 tool/sqlite3_windows_asset_test.py
+          python3 tool/diagnostics_profile_test.py
+          python3 -m unittest tool.auth_lifecycle_fixture_server_test
+          python3 tool/live_seek_stress_test.py
+          python3 tool/replaygain_boost_analyze_test.py
 
   # Generated code is committed, so shards skip build_runner. Shards deal whole
   # files (tool/test_shards.sh): package:test's --shard-index splits test cases,
