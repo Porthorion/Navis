@@ -572,8 +572,9 @@ class RequiredLibraryRebuildController
     bool superseded() =>
         !_isCurrent(runEpoch) ||
         state.status == RequiredLibraryRebuildStatus.cancelling;
-    final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
+    // Before anything reads: a run that threw may outlive its screen.
     if (superseded()) return;
+    final serverId = ref.read(serverConfigStateProvider).asData?.value?.id;
     // First setup erased nothing and keeps its Retry.
     final firstSetup = _reason == RequiredLibraryRebuildReason.initialLogin;
     var passing = false;

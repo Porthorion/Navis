@@ -141,6 +141,18 @@ void main() {
     await tester.pumpWidget(_testApp(setup: setup));
     await tester.pump();
 
+    const waiting =
+        'Waiting to try again. Your library will finish loading by itself.';
+    expect(find.text(waiting), findsOneWidget);
+    // Nothing of the ended run is left to look like work going on.
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    final region = tester.widget<Semantics>(
+      find.byKey(const ValueKey('requiredSyncProgressSemantics')),
+    );
+    expect(region.properties.liveRegion, isTrue);
+    expect(region.properties.label, waiting);
+    expect(region.properties.value, isNull);
+
     await tester.tap(find.byKey(const ValueKey('requiredSyncRetry')));
     await tester.pump();
     expect(setup.retryCalls, 1);

@@ -83,6 +83,7 @@
   "requiredSyncFailureCacheReset": "The library cache could not be cleared.",
   "requiredSyncFailureCacheRenewal": "The library cache still needs to be renewed.",
   "requiredSyncFailureSignOut": "Signing out did not finish. Try again.",
+  "requiredSyncWaitingToRetry": "Waiting to try again. Your library will finish loading by itself.",
   "requiredSyncSignOut": "Sign Out",
   "requiredSyncCancelAndSignOut": "Cancel and Sign Out",
   "requiredSyncStagePreparing": "Preparing library",

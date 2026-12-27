@@ -760,8 +760,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   ///
   /// [confirmation] is the explicit, one-shot confirmation of a held large
   /// deletion, built by the Apply library repair dialog from what it showed.
-  /// No other caller sets it (Force rescan and the cache reset never do), so
-  /// nothing else can apply a held deletion.
+  /// The one other caller is the rebuild screen, for a deletion of rows the
+  /// erase kept (Force rescan and the cache reset never set it).
   Future<LibrarySyncState> repairLibrary({
     bool allowMeteredBroadOverride = false,
     HeldDeletionConfirmation? confirmation,

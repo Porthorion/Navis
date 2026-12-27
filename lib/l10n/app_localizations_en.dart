@@ -270,6 +270,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Signing out did not finish. Try again.';
 
   @override
+  String get requiredSyncWaitingToRetry =>
+      'Waiting to try again. Your library will finish loading by itself.';
+
+  @override
   String get requiredSyncSignOut => 'Sign Out';
 
   @override

@@ -1627,7 +1627,7 @@ void main() {
           interval: _hourlyInterval,
         );
         addTearDown(container.dispose);
-        // The screen only has to be there; the test does not start its rebuild.
+        // The screen's own rebuild ends first; it stays open afterwards.
         final screen = container.listen(
           requiredLibraryRebuildControllerProvider(
             RequiredLibraryRebuildReason.manualCacheReset,
@@ -1638,10 +1638,27 @@ void main() {
           librarySyncControllerProvider.notifier,
         );
         addTearDown(controller.cancelAndWait);
+        await drainMicrotasks(turns: 60);
+        engine.requests.clear();
+        Future<void> due() => database.librarySyncDao.setNextAutomaticCheckAt(
+          serverId: config.id!,
+          nextAutomaticCheckAt: DateTime.now().subtract(
+            const Duration(minutes: 1),
+          ),
+        );
+
+        await due();
         await controller.syncIfStale();
-        await drainMicrotasks(turns: 12);
-        expect(engine.requests.where((r) => r.isAutomatic), isEmpty);
+        await drainMicrotasks(turns: 20);
+        expect(engine.requests, isEmpty);
+
+        // The control: without the screen the same call syncs.
         screen.close();
+        await drainMicrotasks(turns: 20);
+        await due();
+        await controller.syncIfStale();
+        await drainMicrotasks(turns: 20);
+        expect(engine.requests, isNotEmpty);
       },
     );
 

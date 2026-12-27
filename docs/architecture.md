@@ -1153,13 +1153,14 @@ an online server again until a request fails: the rebuild controller sends a
 new check right before the erase (skipped while the server is known to be
 offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
 upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
-erasing (value 1), then the epoch it erased for; the next epoch stamp removes it.
-A cache upgrade erases once per epoch: a start that finds the marker at the
-current epoch only rebuilds, so a rebuild that fails never empties the library
-again, and a marker still at 1 (killed while erasing) erases again. A manual
-reset or playback recovery while an upgrade is due is that upgrade: it writes the
-marker, stamps the epoch and keeps its own route. It erases only if that upgrade
-has not already erased.
+erasing (value 1), then, in the erase's own transaction, the epoch it erased
+for; the next epoch stamp removes it. A cache upgrade erases once per epoch: a
+start that finds the marker at the current epoch only rebuilds, and a marker
+still at 1 (killed before the erase committed) erases again. Nothing after that
+commit can lead to another erase: a cover-art or integration-match clear that
+fails is logged, not retried by erasing. A manual reset or playback recovery
+while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
+and keeps its own route. It erases only if that upgrade has not already erased.
 
 The cache upgrade's own erase also needs the sync lease and, while the old
 library is still whole, a server that reports no running library scan (no scan
@@ -1170,32 +1171,48 @@ route. Without both, nothing is erased and
 library that is already partly or fully erased stays on the rebuild screen when
 the lease is refused. A reset the person asked for has neither condition.
 
+The erase records the catalog generation it starts from
+(`CacheSystemStateDao.erasedGenerationId`, written in its own transaction); a
+rebuild that completes clears it. Once this rebuild erased the library (an
+upgrade: the marker names an epoch; a manual reset or playback recovery: this
+visit erased) and a higher generation was committed, the rebuild is done when a
+run ends `partial` or with a passing failure, or when it cannot start for want
+of a server or of mobile-data consent: it stamps and opens the app, and the
+ordinary sync fetches what is missing. A sign-in or other lasting error still
+offers Retry. Until that commit nothing else may make rows live: the app holds
+automatic syncs while a required renewal is pending or a reset screen is open,
+and the Android worker does nothing while the generation equals the recorded
+one. A plain reset killed after its erase has no marker: the app opens, and the
+ordinary foreground sync refills the library.
+
 Once the library is erased, a rebuild screen that cannot finish heals itself and
-stays busy, and no screen erases a second time. It starts again after 1 minute,
-doubling to 15, after a refused or lost lease, a deferred run, a locked database
-(also during the erase), a cancel nobody asked for there, and a transport
-failure (timeout, lost connection, 429, 5xx) when the server answers again; a
-longer `Retry-After` of the server is waited out. A `collecting` snapshot (also
-of a partial run) retries, after 5 and 10 seconds first when no scan runs. Retry
-starts a waiting rebuild at once, and so does each return to the foreground. A
-run that fails while the server no longer answers waits for the network. A first
-setup, a sign-in or other server error, an answer over the size limit and a
-damaged database do not heal: they keep Failed and Retry (or the repair page).
-Retry timers end with the visit (route closed, sign-out, server change); the
-mobile-data consent lasts exactly as long.
+no screen erases a second time. It says that it is waiting and starts again after
+1 minute, doubling to 15, after a refused or lost lease, a deferred run, a locked
+database (also during the erase, and however often it came before,
+`LibrarySyncState.databaseLocked`), a cancel nobody asked for there, and a
+transport failure (timeout, lost connection, 429, 5xx) when the server answers
+again. A `collecting` snapshot (also of a partial run) retries, after 5 and 10
+seconds first when no scan runs. Only a timer run lengthens the wait. The time
+of the next start survives waiting for the network: a returning network starts a
+run only once it has passed. Retry starts at once. A return to the foreground or
+to the desktop window also does, unless the server's `Retry-After` is still
+running. A run that fails while the server no longer answers waits for the
+network. A first setup, a sign-in or other server error, an answer over the size
+limit and a damaged database do not heal: they keep Failed and Retry (or the
+repair page), and returning to a Failed screen starts nothing. Retry timers end
+with the visit (route closed, sign-out, server change); the mobile-data consent
+lasts exactly as long.
 
 A large deletion held on a rebuild screen after its erase has no Apply button
-there. The erase records the catalog generation it starts from
-(`CacheSystemStateDao.erasedGenerationId`, written in its own transaction).
-While that generation is unchanged only the rows the erase kept are live, so the
-screen approves exactly the held set with the one-time confirmation of Apply
-Library Repair; liked, rated, queued and downloaded items stay, live or in
-Unavailable Items. A set that grew, or a running scan, is approved by the next
-timed try. Once a catalog was committed since the erase (a higher generation,
-or for an upgrade the current epoch stamp) the hold is not approved: the rebuild
-counts as finished, the app opens and Settings > Sync shows the hold. Without a
-recorded generation it is approved only while the renewal marker is set and no
-album is confirmed. A first setup never approves anything.
+there. While the recorded generation is unchanged only the rows the erase kept
+are live, so the screen approves exactly the held set with the one-time
+confirmation of Apply Library Repair; liked, rated, queued and downloaded items
+stay, live or in Unavailable Items. A set that grew, or a running scan, is
+approved by the next timed try. Once a catalog was committed since the erase (a
+higher generation, or for an upgrade the current epoch stamp) the hold is not
+approved: the app opens and Settings > Sync shows it. Without a recorded
+generation it is approved only while the renewal marker is set and no album is
+confirmed. A first setup never approves anything.
 
 The erase also takes the other stored servers' libraries, so it drops their
 readiness, and each sets up again at its next sign-in. The diagnostics reset

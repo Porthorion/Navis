@@ -3445,6 +3445,8 @@ void main() {
             RequiredLibraryRebuildStatus.complete,
           );
           expect(cacheReset.resets, 1);
+          // Another server's generation could equal it and stop the worker.
+          expect(await row(8), isNull);
         }),
         skip: !sqliteAvailable,
       );

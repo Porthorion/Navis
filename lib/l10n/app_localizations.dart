@@ -556,6 +556,12 @@ abstract class AppLocalizations {
   /// **'Signing out did not finish. Try again.'**
   String get requiredSyncFailureSignOut;
 
+  /// No description provided for @requiredSyncWaitingToRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting to try again. Your library will finish loading by itself.'**
+  String get requiredSyncWaitingToRetry;
+
   /// No description provided for @requiredSyncSignOut.
   ///
   /// In en, this message translates to:
