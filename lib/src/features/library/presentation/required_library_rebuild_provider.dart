@@ -152,6 +152,8 @@ class RequiredLibraryRebuildController
     void personReturned() {
       if (state.retryPending &&
           !(_serverRetryAt?.isAfter(DateTime.now()) ?? false)) {
+        // Or a ping of this very run would arm a timer beside it.
+        _retryAt = null;
         unawaited(start());
       }
     }
@@ -173,7 +175,7 @@ class RequiredLibraryRebuildController
 
   Future<void> startUsingMobileData() {
     _allowMetered = true;
-    return start();
+    return retry();
   }
 
   void _cancelRetry() => _retryTimer?.cancel();
@@ -239,11 +241,25 @@ class RequiredLibraryRebuildController
     final link = ref.keepAlive();
     _inFlightEpoch = _epoch;
     late final Future<void> run;
-    run = _run().whenComplete(() {
-      if (identical(_inFlight, run)) _inFlight = null;
-      link.close();
-    });
+    final runEpoch = _epoch;
+    run = _run()
+        .onError<Object>((error, _) => _threw(runEpoch, error))
+        .whenComplete(() {
+          if (identical(_inFlight, run)) _inFlight = null;
+          link.close();
+        });
     return _inFlight = run;
+  }
+
+  /// A run that threw outside its own handling, mostly while stamping.
+  void _threw(int runEpoch, Object error) {
+    AppLogger.warning('Library rebuild failed: ${error.runtimeType}.');
+    if (!_isCurrent(runEpoch)) return;
+    if (_passes(error)) return _waitFor(_backOff().wait);
+    state = const RequiredLibraryRebuildState(
+      status: RequiredLibraryRebuildStatus.failed,
+      failure: RequiredLibraryRebuildFailure.incomplete,
+    );
   }
 
   /// Whether a run may still publish state: the controller is mounted and no
@@ -260,10 +276,12 @@ class RequiredLibraryRebuildController
     // Nothing is erased before the server has answered and may be used.
     if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) {
       // A rebuild that committed already is done, with or without a server.
-      if (await _committedSinceErase() && _isCurrent(runEpoch)) {
-        await _complete(runEpoch, renewsCache: renewsCache);
-      }
-      return;
+      final committed = await _committedSinceErase();
+      if (!_isCurrent(runEpoch)) return;
+      if (committed) return await _complete(runEpoch, renewsCache: renewsCache);
+      // The answer may have come during that read, when this run could not
+      // be started again.
+      if (_waitsForNetwork(allowMetered: allowMeteredBroadOverride)) return;
     }
     if (_reason != RequiredLibraryRebuildReason.initialLogin &&
         !_resetPrepared) {
@@ -544,7 +562,12 @@ class RequiredLibraryRebuildController
         final marker = await versions.getVersion(
           id: CacheSystemStateDao.renewalStartedId,
         );
-        if (marker == null || marker == 1) return false;
+        // Erased for an older version: the erase of this one is still due.
+        if (marker == null || marker == 1 || !ref.mounted) return false;
+        // Not the service's epoch: that one waits for a running sync.
+        if (marker != await ref.read(libraryCacheEpochProvider.future)) {
+          return false;
+        }
       // The person asked for this erase: only one of this visit counts.
       case RequiredLibraryRebuildReason.manualCacheReset ||
           RequiredLibraryRebuildReason.playbackRecovery:

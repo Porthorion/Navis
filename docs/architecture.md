@@ -1174,7 +1174,7 @@ the lease is refused. A reset the person asked for has neither condition.
 The erase records the catalog generation it starts from
 (`CacheSystemStateDao.erasedGenerationId`, written in its own transaction); a
 rebuild that completes clears it. Once this rebuild erased the library (an
-upgrade: the marker names an epoch; a manual reset or playback recovery: this
+upgrade: the marker names the current epoch; a manual reset or playback recovery: this
 visit erased) and a higher generation was committed, the rebuild is done when a
 run ends `partial` or with a passing failure, or when it cannot start for want
 of a server or of mobile-data consent: it stamps and opens the app, and the
@@ -1183,7 +1183,8 @@ offers Retry. Until that commit nothing else may make rows live: the app holds
 automatic syncs while a required renewal is pending or a reset screen is open,
 and the Android worker does nothing while the generation equals the recorded
 one. A plain reset killed after its erase has no marker: the app opens, and the
-ordinary foreground sync refills the library.
+ordinary foreground sync refills the library without raising the generation, so
+the worker stands down until the catalog next changes.
 
 Once the library is erased, a rebuild screen that cannot finish heals itself and
 no screen erases a second time. It says that it is waiting and starts again after
