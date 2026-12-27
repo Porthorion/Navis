@@ -411,7 +411,11 @@ class PlaylistActions {
     if (_keptUploads.contains(localId) &&
         !_inOrder(held, uploadedSnapshot.songIds)) {
       _refreshServerList();
-      throw PlaylistPartlySavedException(min(held.length, total), total);
+      // Never "300 of 300": a song is there twice, or another is missing.
+      throw PlaylistPartlySavedException(
+        max(0, min(held.length, total - 1)),
+        total,
+      );
     }
     final keptDevice = await dao.replaceLocalWithServer(
       localId,
@@ -649,7 +653,7 @@ class PlaylistActions {
       for (final song in _missing(songIds, const [], rows)) {
         target.removeAt(target.lastIndexOf(song));
       }
-      final second = await _rewriteOnce(api, id, target, []);
+      final second = await _rewriteOnce(api, id, target, resent, after: rows);
       if (!_inOrder(second.rows, target)) {
         throw StateError('The server holds songs twice');
       }
@@ -662,7 +666,7 @@ class PlaylistActions {
     }
   }
 
-  /// How far an append got: what the server lists, else [known], never more
+  /// How far an append got: what the server lists, else [known], always less
   /// than the [total] that was asked for.
   Future<PlaylistPartlySavedException> _partlySaved(
     _Api api,
@@ -676,7 +680,7 @@ class PlaylistActions {
     } on Object {
       // As far as the answers tell.
     }
-    return PlaylistPartlySavedException(min(kept, total), total);
+    return PlaylistPartlySavedException(min(kept, total - 1), total);
   }
 
   /// Turns the playlist into [songIds] with short requests: everything from
@@ -692,9 +696,21 @@ class PlaylistActions {
     _Api api,
     String id,
     List<String> songIds,
-    List<String> resent,
-  ) async {
+    List<String> resent, {
+    List<String>? after,
+  }) async {
     final old = await _patiently((_) => _entryIds(api, id));
+    // A second pass goes on from the list the first one left ([after]). Only
+    // a song sent twice may have landed behind it since.
+    if (after != null &&
+        (!_startsWith(old, after) ||
+            _missing(
+              _missing(old, const [], songIds),
+              const [],
+              resent,
+            ).isNotEmpty)) {
+      throw const PlaylistChangedException();
+    }
     var same = 0;
     while (same < old.length &&
         same < songIds.length &&
@@ -712,9 +728,10 @@ class PlaylistActions {
     try {
       for (final (i, song) in added.indexed) {
         var gone = false;
-        var tries = 0;
+        var unclear = false;
         await _sendUntilLanded(api, id, () async {
-          if (tries++ > 0) resent.add(song);
+          if (unclear) resent.add(song);
+          unclear = false;
           try {
             await api().updatePlaylist(id: id, songIdsToAdd: [song]);
           } on SubsonicEndpointNotFoundException {
@@ -722,6 +739,9 @@ class PlaylistActions {
           } on SubsonicNotFoundException {
             // A song the server no longer has: the read-back below decides.
             gone = true;
+          } on Object catch (error) {
+            unclear = !_refused(error);
+            rethrow;
           }
         }, (now) => _missing([song], [...old, ...added.take(i)], now).isEmpty);
         if (!gone) sent++;

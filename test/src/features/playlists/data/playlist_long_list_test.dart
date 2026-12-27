@@ -22,6 +22,7 @@ enum _Fault {
   refuse,
   notFound,
   tooMany,
+  notAllowed,
   dropAnswer,
   page,
 
@@ -148,6 +149,9 @@ class _Server {
         return await status(HttpStatus.tooManyRequests);
       }
       if (fault == _Fault.notFound) return await status(HttpStatus.notFound);
+      if (fault == _Fault.notAllowed) {
+        return await status(HttpStatus.methodNotAllowed);
+      }
       if (fault == _Fault.late504 || fault == _Fault.lateDropped) {
         _late.add((left: lateAfter, write: write));
         if (fault == _Fault.late504) {
@@ -981,7 +985,7 @@ void main() {
           isA<PlaylistPartlySavedException>().having(
             (e) => e.kept,
             'kept',
-            300,
+            299,
           ),
         );
         expect(server.playlists.values.single.songs, hasLength(301));
@@ -1006,7 +1010,7 @@ void main() {
       final local = await actions.create('Dev', _songs, onServer: false);
       expect(
         await attempt(actions.uploadToServer(local)),
-        isA<PlaylistPartlySavedException>().having((e) => e.kept, 'kept', 300),
+        isA<PlaylistPartlySavedException>().having((e) => e.kept, 'kept', 299),
       );
       expect(await deviceCopyKept(local), isTrue);
     });
@@ -1061,7 +1065,122 @@ void main() {
       }
     }
 
-    for (final fault in [_Fault.notFound, _Fault.tooMany]) {
+    /// Runs [change] as the second pass first reads the list, after the first
+    /// pass's [writes] writes.
+    void betweenPasses(int writes, void Function(List<String> songs) change) {
+      var reads = 0;
+      server.beforeRead = () {
+        if (server.writes.length == writes && ++reads == 2) {
+          change(server.playlists['p']!.songs);
+        }
+      };
+    }
+
+    // The third song a move of 299 to 290 adds is _songs[291]. Sent twice, it
+    // is there twice after the first pass, which takes 21 writes.
+    for (final (name, change) in <(String, void Function(List<String>))>[
+      ('adds a song', (songs) => songs.add('theirs')),
+      ('adds another copy of a resent song', (songs) => songs.add(_songs[291])),
+      ('removes a song', (songs) => songs.removeAt(0)),
+    ]) {
+      test('nothing more is written when another client $name between the '
+          'passes', () async {
+        seed();
+        lateWrite(3, _Fault.late504);
+        var theirs = <String>[];
+        betweenPasses(21, (songs) {
+          change(songs);
+          theirs = songs.toList();
+        });
+        expect(
+          await attempt(actions.reorder(_mix, _songs, 299, 290)),
+          isA<PlaylistChangedException>(),
+        );
+        expect(server.writes, hasLength(21));
+        expect(server.playlists['p']!.songs, theirs);
+      });
+    }
+
+    test(
+      'a resent song that lands between the passes is taken out too',
+      () async {
+        seed();
+        server.onWrite = (_) {
+          // The add at write 6 gets no answer and is held back.
+          server.lateAfter = server.writes.length == 6 ? null : 1;
+          return server.writes.length == 3 || server.writes.length == 6
+              ? _Fault.late504
+              : _Fault.none;
+        };
+        betweenPasses(22, (_) => server.landAll());
+        await actions.reorder(_mix, _songs, 299, 290);
+        expect(server.playlists['p']!.songs, moved(299, 290));
+      },
+    );
+
+    test("a song resent after a refusal does not excuse another client's "
+        'copy', () async {
+      seed();
+      server.onWrite = (_) {
+        if (server.writes.length == 6) {
+          server.playlists['p']!.songs.add(_songs[291]);
+        }
+        return server.writes.length == 3 ? _Fault.tooMany : _Fault.none;
+      };
+      expect(
+        await attempt(actions.reorder(_mix, _songs, 299, 290)),
+        isA<PlaylistChangedException>(),
+      );
+      expect(
+        server.playlists['p']!.songs.where((id) => id == _songs[291]),
+        hasLength(2),
+      );
+    });
+
+    // The held add lands during the second pass, after its first read.
+    for (final after in [24, 30, 36]) {
+      test('a song that lands during the second pass fails the move ($after '
+          'requests late)', () async {
+        seed();
+        server.onWrite = (_) {
+          server.lateAfter = server.writes.length == 6 ? after : 1;
+          return server.writes.length == 3 || server.writes.length == 6
+              ? _Fault.late504
+              : _Fault.none;
+        };
+        expect(
+          await attempt(actions.reorder(_mix, _songs, 299, 290)),
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('holds songs twice'),
+          ),
+        );
+        expect(server.playlists['p']!.songs, hasLength(301));
+      });
+    }
+
+    test('a take-out answered with a bare 404 is sent again', () async {
+      seed();
+      var refused = false;
+      server.onWrite = (write) {
+        if (write.params['songIdToAdd']?.single == _songs[285]) {
+          return _Fault.refuse;
+        }
+        if (write.params.containsKey('songIndexToRemove') && !refused) {
+          refused = true;
+          return _Fault.notFound;
+        }
+        return _Fault.none;
+      };
+      await expectLater(
+        actions.reorder(_mix, _songs, 290, 280),
+        throwsA(isA<SubsonicException>()),
+      );
+      expect(server.playlists['p']!.songs, _songs);
+    });
+
+    for (final fault in [_Fault.notFound, _Fault.notAllowed, _Fault.tooMany]) {
       test('a removal answered ${fault.name} is sent again', () async {
         seed();
         lateWrite(15, fault);

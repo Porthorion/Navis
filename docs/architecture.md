@@ -4675,8 +4675,10 @@ works like the weekly playlists. `homeTrendingProvider`
   last first. A proxy that answers a 5xx or nothing may leave the server to apply
   the write later. A failed add is therefore read back before it is sent again
   (three tries, no sooner than a Retry-After asks), and the final list is read and
-  compared: rows of a song sent twice are taken out in one more pass, and rows
-  this edit cannot have added end it with `PlaylistChangedException`. An index
+  compared: rows of a song sent again after an unanswered try are taken out in
+  one more pass, and rows this edit cannot have added end it with
+  `PlaylistChangedException`. That pass writes only if the list is still the one
+  the first pass left, or has gained just such songs at the end. An index
   removal applied twice would take the next song, so it is sent again only after
   a Subsonic error answer, a bare 404 or 405, or 429; otherwise the list is only
   read again, up to three times, and the edit fails if the row stays. An upload
@@ -4699,8 +4701,9 @@ works like the weekly playlists. `homeTrendingProvider`
   restart it creates a new playlist). A lost answer to the first 20 songs, also a
   proxy's 5xx, is resolved by looking for the new playlist. Whenever a playlist
   stays short, or that search fails, `PlaylistPartlySavedException` makes the notice
-  "Saved on server: N of M songs"; playlist notices show also when the page the
-  change was started from is gone.
+  "Saved on server: N of M songs", with N below M even when the server holds a
+  song twice; playlist notices show also when the page the change was started
+  from is gone.
 - The phone song-actions sheet on the playlist detail screen
   (`_showSongActions`) is scrollable like `showSongContextMenu`:
   `isScrollControlled`, `useSafeArea`, a 0.85 x screen-height cap and a
