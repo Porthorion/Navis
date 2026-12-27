@@ -5080,7 +5080,7 @@ unsigned derived fields.
   - **Linux portable / Windows portable:** extracts the archive to a staging
     subdirectory of the downloaded artifact's private work directory, writes a
     self-deleting shell/batch script inside that same work directory, launches it
-    detached, and exits. On Windows the script replaces the whole folder. On Linux it replaces only
+    detached, and exits. On Windows the script replaces the whole folder, so the Windows ZIP is not released. On Linux it replaces only
     the program's own files, by name, because the folder can hold the listener's files and
     even the library; any failure restores and reopens the old app. Rules:
     [release-linux.md](release/release-linux.md#updating-without-touching-the-users-files).
