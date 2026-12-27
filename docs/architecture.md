@@ -12392,8 +12392,12 @@ songs, retaining their parent metadata. Confirmed server absence and provisional
 metadata garbage collection already treat all playlist entries as owned
 references; song identity remapping updates every ordered occurrence.
 `ServerDataResetService` deletes all playlist entries, playlist headers and
-device stations together. Both settings sign-out and playback-recovery clear-data
-confirmations explicitly include device playlists and stations.
+device stations together, and the derived indexes that hold library text
+(`song_search_text`, `album_artist_index`, `song_genre_index`) and the
+Unavailable Items entries, which save titles. Both settings
+sign-out and playback-recovery clear-data confirmations explicitly include
+device playlists and stations, and say that downloads in a folder the user chose
+stay there.
 
 The radio backend exposes device stations through `LocalRadioStationDao` and
 `localRadioStationsProvider`, mapping the rows to the existing

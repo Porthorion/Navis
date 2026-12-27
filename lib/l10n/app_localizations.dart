@@ -5568,7 +5568,7 @@ abstract class AppLocalizations {
   /// No description provided for @playbackRecoveryWipeConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device.'**
+  /// **'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.'**
   String get playbackRecoveryWipeConfirmBody;
 
   /// No description provided for @playbackRecoveryWipeConfirmAction.
@@ -10548,7 +10548,7 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsSignOutConfirmMessage.
   ///
   /// In en, this message translates to:
-  /// **'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device.'**
+  /// **'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.'**
   String get serverSettingsSignOutConfirmMessage;
 
   /// No description provided for @songStatusQueued.

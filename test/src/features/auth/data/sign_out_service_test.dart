@@ -437,6 +437,74 @@ void main() {
       expect(await database.select(database.parentMoveTable).get(), isEmpty);
     }, skip: !sqliteAvailable);
 
+    test('server data reset leaves no table with library text', () async {
+      const text = 'Zebra';
+      await database.libraryDao.upsertArtists([
+        ArtistsTableCompanion.insert(id: 'ar', name: '$text artist'),
+      ]);
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'al',
+          name: '$text album',
+          artistName: const Value('$text artist'),
+        ),
+      ]);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-1',
+          title: '$text song',
+          albumId: const Value('al'),
+          artistName: const Value('$text artist'),
+        ),
+      ]);
+      await database.libraryDao.refreshSongSearchIndex();
+      await database.libraryDao.refreshAlbumArtistIndex();
+      final server = await database
+          .into(database.serverConfigTable)
+          .insert(
+            ServerConfigTableCompanion.insert(
+              url: 'https://example.test',
+              username: 'fixture',
+              apiVersion: '1.16.1',
+            ),
+          );
+      await database.librarySyncDao.recordRecoveryReview(
+        serverId: server,
+        entityType: 'song',
+        oldId: 'gone',
+        savedTitle: '$text gone',
+        savedSubtitle: '$text artist',
+        reason: 'ambiguousMatch',
+        evidenceGeneration: 1,
+        candidateJson: '{"candidateIds":["song-1"]}',
+      );
+
+      Future<List<String>> tablesWithText() async => [
+        for (final table in database.allTables)
+          if ((await database
+                  .customSelect('SELECT * FROM "${table.actualTableName}"')
+                  .get())
+              .any(
+                (row) => '${row.data.values}'.toLowerCase().contains(
+                  text.toLowerCase(),
+                ),
+              ))
+            table.actualTableName,
+      ];
+      expect(
+        await tablesWithText(),
+        containsAll([
+          'song_search_text',
+          'album_artist_index',
+          'library_recovery_review',
+        ]),
+      );
+
+      await ServerDataResetService(database: database).reset();
+
+      expect(await tablesWithText(), isEmpty);
+    }, skip: !sqliteAvailable);
+
     test('server data reset empties the genre index', () async {
       await database.libraryDao.upsertSongs([
         SongsTableCompanion.insert(

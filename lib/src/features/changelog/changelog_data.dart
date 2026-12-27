@@ -245,6 +245,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Sign Out and Clear Local Data now also removes the search index of your old library, and the confirmation says that downloads in a folder you chose yourself stay there.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'If Android refuses the playback notification when music starts from a headset or car, Navis now tries again while it plays, so the notification comes back once Android allows it, for example after you open the app.',
         type: ChangelogEntryType.fix,
         platforms: <ChangelogPlatform>{ChangelogPlatform.android},

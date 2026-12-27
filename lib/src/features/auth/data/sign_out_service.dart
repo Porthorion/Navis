@@ -632,6 +632,9 @@ class ServerDataResetService {
       await _database.delete(_database.parentMoveTable).go();
       await _database.delete(_database.cachedTracksTable).go();
       await _database.delete(_database.songGenreIndexTable).go();
+      await _database.delete(_database.songSearchTextTable).go();
+      await _database.delete(_database.albumArtistIndexTable).go();
+      await _database.delete(_database.libraryRecoveryReviewTable).go();
       await _database.delete(_database.songsTable).go();
       await _database.delete(_database.albumsTable).go();
       await _database.delete(_database.artistsTable).go();
