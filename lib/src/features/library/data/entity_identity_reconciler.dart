@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:navis/src/database/daos/song_identity_dao.dart';
 import 'package:navis/src/database/database_utils.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/snapshot_write_guard.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -97,7 +98,7 @@ class EntityIdentityReconciler {
 
     // --- Albums -----------------------------------------------------------
     final provisionalAlbums = await _database.songIdentityDao
-        .getProvisionalAlbums();
+        .getProvisionalAlbums(serverId: serverId);
     // Nothing provisional means nothing to reconcile, so skip reading every
     // candidate row.
     final candidateAlbums = provisionalAlbums.isEmpty
@@ -170,7 +171,7 @@ class EntityIdentityReconciler {
 
     // --- Artists ----------------------------------------------------------
     final provisionalArtists = await _database.songIdentityDao
-        .getProvisionalArtists();
+        .getProvisionalArtists(serverId: serverId);
     if (provisionalArtists.isEmpty) return summary;
     final candidateArtists = await _database.librarySyncCandidateDao.getArtists(
       serverId: serverId,
@@ -239,10 +240,15 @@ class EntityIdentityReconciler {
   }) async {
     final identity = _database.songIdentityDao;
     await identity.pruneParentMoves();
+    // Only this server can say what became of its own parents. The evidence
+    // has no owner column; the old id names it.
+    final owners = await SnapshotWriteGuard.read(_database, null);
     // Shuffled so one parent that keeps failing cannot use up a small budget
     // on every run.
-    final parents = await identity.getMovedParents()
-      ..shuffle();
+    final parents = [
+      for (final parent in await identity.getMovedParents())
+        if (owners.serverIdOf(parent.oldId).value == serverId) parent,
+    ]..shuffle();
     for (final parent in parents) {
       if (!canStart(parent.type)) continue;
       final confirmId = _confirmId(parent);

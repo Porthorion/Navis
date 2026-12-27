@@ -188,7 +188,8 @@ class _ScriptedLibraryDao extends LibraryDao {
   final hydration = StreamController<int>.broadcast();
 
   @override
-  Stream<int> watchPendingHydrationAlbums() => hydration.stream;
+  Stream<int> watchPendingHydrationAlbums({required int? serverId}) =>
+      hydration.stream;
 }
 
 ProviderContainer _containerFor(

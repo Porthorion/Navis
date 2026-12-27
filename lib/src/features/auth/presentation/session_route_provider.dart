@@ -97,7 +97,9 @@ Future<bool> recordInitialCatalogReadiness({
       }
     }
     if (isUsableIncompleteAlbumSyncRun(result)) {
-      if (await database.libraryDao.countPendingHydrationAlbums() !=
+      if (await database.libraryDao.countPendingHydrationAlbums(
+            serverId: serverId,
+          ) !=
           result.pendingHydrationCount) {
         return false;
       }

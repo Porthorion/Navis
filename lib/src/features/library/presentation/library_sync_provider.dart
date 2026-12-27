@@ -1270,7 +1270,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           state = state.copyWith(pendingWorkCount: count);
         }, onError: _onBacklogError);
     _pendingHydrationCountSub = database.libraryDao
-        .watchPendingHydrationAlbums()
+        .watchPendingHydrationAlbums(serverId: serverId)
         .listen((count) {
           if (!ref.mounted ||
               state.isRunning ||

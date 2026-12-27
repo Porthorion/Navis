@@ -2022,6 +2022,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// date, never by the local synchronization time.
   Future<void> replaceRecentlyAddedRanksFromNewestFeed(
     Map<String, int> ranks, {
+    required int? serverId,
     bool complete = true,
   }) async {
     final normalizedRanks = <String, int>{
@@ -2036,7 +2037,8 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       final query = selectOnly(albumsTable)
         ..addColumns([albumsTable.id, albumsTable.recentlyAddedRank])
         ..where(
-          albumsTable.isExternal.equals(false) &
+          albumsTable.serverId.equalsNullable(serverId) &
+              albumsTable.isExternal.equals(false) &
               albumsTable.isProvisional.equals(false),
         );
       final rows = (await query.get())
@@ -2178,6 +2180,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   /// Oldest complete snapshots first; null is legacy/unverified evidence.
   Future<List<String>> getAlbumsDueForSongVerification({
+    required int? serverId,
     required DateTime before,
     required int limit,
   }) async {
@@ -2185,6 +2188,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         await (select(albumsTable)
               ..where(
                 (table) =>
+                    table.serverId.equalsNullable(serverId) &
                     table.isProvisional.equals(false) &
                     table.isExternal.equals(false) &
                     table.songsHydrated.equals(true) &
@@ -4917,28 +4921,20 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
         .replaceAll(RegExp(r'\s+'), ' ');
   }
 
-  Future<List<AlbumsTableData>> getPendingHydrationAlbums({
-    required int limit,
-  }) {
-    final query = _orderedAlbumsQuery(AlbumSortOrder.newest)
-      ..where(
-        (table) =>
-            table.songsHydrated.equals(false) &
-            table.isProvisional.equals(false) &
-            table.isExternal.equals(false),
-      )
-      ..limit(limit < 1 ? 1 : limit);
-    return query.get();
-  }
+  /// The albums of one server still waiting for their songs. The list, the
+  /// count and the watch share it: the setup gate compares them.
+  Expression<bool> _awaitingSongs($AlbumsTableTable table, int? serverId) =>
+      table.serverId.equalsNullable(serverId) &
+      table.songsHydrated.equals(false) &
+      table.isProvisional.equals(false) &
+      table.isExternal.equals(false);
 
-  Future<List<String>> getPendingHydrationAlbumIds() async {
+  Future<List<String>> getPendingHydrationAlbumIds({
+    required int? serverId,
+  }) async {
     final query = selectOnly(albumsTable)
       ..addColumns([albumsTable.id])
-      ..where(
-        albumsTable.songsHydrated.equals(false) &
-            albumsTable.isProvisional.equals(false) &
-            albumsTable.isExternal.equals(false),
-      );
+      ..where(_awaitingSongs(albumsTable, serverId));
     final rows = await query.get();
     return rows
         .map((row) => row.read(albumsTable.id))
@@ -4981,15 +4977,11 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
     return ordered;
   }
 
-  Future<int> countPendingHydrationAlbums() async {
+  Future<int> countPendingHydrationAlbums({required int? serverId}) async {
     final countExpression = albumsTable.id.count();
     final query = selectOnly(albumsTable)
       ..addColumns([countExpression])
-      ..where(
-        albumsTable.songsHydrated.equals(false) &
-            albumsTable.isProvisional.equals(false) &
-            albumsTable.isExternal.equals(false),
-      );
+      ..where(_awaitingSongs(albumsTable, serverId));
     final row = await query.getSingle();
     final resolvedCount = row.read(countExpression) ?? 0;
     return resolvedCount;
@@ -4997,15 +4989,11 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
 
   /// Live variant of [countPendingHydrationAlbums] so the UI can surface the
   /// metadata backlog between sync runs.
-  Stream<int> watchPendingHydrationAlbums() {
+  Stream<int> watchPendingHydrationAlbums({required int? serverId}) {
     final countExpression = albumsTable.id.count();
     final query = selectOnly(albumsTable)
       ..addColumns([countExpression])
-      ..where(
-        albumsTable.songsHydrated.equals(false) &
-            albumsTable.isProvisional.equals(false) &
-            albumsTable.isExternal.equals(false),
-      );
+      ..where(_awaitingSongs(albumsTable, serverId));
     return query.watchSingle().map((row) => row.read(countExpression) ?? 0);
   }
 

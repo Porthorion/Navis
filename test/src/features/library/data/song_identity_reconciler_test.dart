@@ -186,7 +186,7 @@ void main() {
 
   test('session captures ambiguity with involved IDs for review', () async {
     final canonical = _song(id: 'canonical', provisional: false, title: 'Twin');
-    final session = await reconciler.startSession(
+    final session = reconciler.startSession(
       provisionalSongs: <SongsTableData>[
         _song(id: 'remote-a', provisional: true, title: 'Twin'),
         _song(id: 'remote-b', provisional: true, title: 'Twin'),
@@ -224,7 +224,7 @@ void main() {
     Future<SongIdentityReconciliationSummary> run(
       List<SongsTableData> canonicals,
     ) async {
-      final session = await reconciler.startSession(
+      final session = reconciler.startSession(
         provisionalSongs: <SongsTableData>[
           _song(id: 'remote', provisional: true, recordingMbid: 'shared-mbid'),
         ],
@@ -267,7 +267,7 @@ void main() {
     Future<SongIdentityReconciliationSummary> run(
       List<SongsTableData> canonicals,
     ) async {
-      final session = await reconciler.startSession(
+      final session = reconciler.startSession(
         provisionalSongs: <SongsTableData>[
           _song(id: 'remote', provisional: true),
         ],
@@ -307,7 +307,7 @@ void main() {
         recordingMbid: 'm-x',
       );
       await database.into(database.songsTable).insert(provisional);
-      final session = await reconciler.startSession(
+      final session = reconciler.startSession(
         provisionalSongs: <SongsTableData>[provisional],
       );
       // The weaker recording-MBID claim arrives before the same-identity
@@ -339,7 +339,7 @@ void main() {
         .insert(
           _song(id: 'canonical-a', provisional: false, recordingMbid: 'm-a'),
         );
-    final session = await reconciler.startSession(
+    final session = reconciler.startSession(
       provisionalSongs: <SongsTableData>[
         _song(id: 'remote-a', provisional: true, recordingMbid: 'm-a'),
       ],
@@ -728,7 +728,7 @@ void main() {
     test('hydration batches never merge a single copy (P, A, B)', () async {
       // A hydration session (default startSession) sees one album at a time,
       // so whichever album hydrated first would take the copy.
-      final session = await reconciler.startSession(
+      final session = reconciler.startSession(
         provisionalSongs: <SongsTableData>[single()],
       );
       await session.reconcile(<SongsTableData>[library()]);
@@ -744,7 +744,7 @@ void main() {
     }, skip: !sqliteAvailable);
 
     test('a weak claim contested across pages is dropped silently', () async {
-      final session = await reconciler.startSession(
+      final session = reconciler.startSession(
         provisionalSongs: <SongsTableData>[single()],
       );
       await session.reconcile(<SongsTableData>[library()]);
@@ -806,8 +806,19 @@ void main() {
   });
 
   group('relinkExternalCopies', () {
-    Future<void> insert(SongsTableData song) =>
-        database.into(database.songsTable).insert(song);
+    setUp(
+      () => database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.test',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+        ),
+      ),
+    );
+
+    Future<void> insert(SongsTableData song) => database
+        .into(database.songsTable)
+        .insert(song.copyWith(serverId: const Value(1)));
 
     // Candidates come from the search index, so bring it up to date first.
     Future<Map<String, String>> refreshAndRelink(List<String> ids) async {

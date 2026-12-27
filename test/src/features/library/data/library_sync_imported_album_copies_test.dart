@@ -233,7 +233,7 @@ void main() {
     expect(ids.where((id) => id.startsWith('ext-')).length, 2);
     expect(await database.libraryDao.getAlbumById(remoteAlbumId), isNull);
     expect(
-      await database.libraryDao.getPendingHydrationAlbumIds(),
+      await database.libraryDao.getPendingHydrationAlbumIds(serverId: 1),
       contains('lib-album'),
     );
   }, skip: !sqliteAvailable);
@@ -353,7 +353,10 @@ void main() {
       await database.songIdentityDao.markAlbumPendingIfRemoteCopies(
         remoteAlbumId,
       );
-      expect(await database.libraryDao.getPendingHydrationAlbumIds(), isEmpty);
+      expect(
+        await database.libraryDao.getPendingHydrationAlbumIds(serverId: 1),
+        isEmpty,
+      );
     },
     skip: !sqliteAvailable,
   );

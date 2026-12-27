@@ -12818,7 +12818,9 @@ void main() {
           intent: SyncRunIntent.automaticCatalogCheck,
         ),
       );
-      final pending = await database.libraryDao.countPendingHydrationAlbums();
+      final pending = await database.libraryDao.countPendingHydrationAlbums(
+        serverId: 1,
+      );
       final songs = await database.select(database.songsTable).get();
 
       expect(state.status, LibrarySyncStatus.succeeded);
@@ -13212,7 +13214,7 @@ void main() {
         );
         final songs = await database.select(database.songsTable).get();
         final pendingAlbums = await database.libraryDao
-            .getPendingHydrationAlbumIds();
+            .getPendingHydrationAlbumIds(serverId: 1);
 
         expect(state.status, LibrarySyncStatus.succeeded);
         expect(state.freshness, LibrarySyncFreshness.verificationPending);
@@ -13264,7 +13266,7 @@ void main() {
         syncPlanForTest(LibrarySyncPlanKind.targetedHydration),
       );
       final pendingAlbums = await database.libraryDao
-          .getPendingHydrationAlbumIds();
+          .getPendingHydrationAlbumIds(serverId: 1);
 
       expect(state.status, LibrarySyncStatus.failed);
       expect(
@@ -13339,7 +13341,9 @@ void main() {
         final state = await engine.executeSyncPlan(
           syncPlanForTest(LibrarySyncPlanKind.targetedHydration),
         );
-        final pending = await database.libraryDao.countPendingHydrationAlbums();
+        final pending = await database.libraryDao.countPendingHydrationAlbums(
+          serverId: 1,
+        );
         final songs = await database.select(database.songsTable).get();
 
         expect(state.status, LibrarySyncStatus.succeeded);

@@ -336,13 +336,14 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   /// (`serverDeletedAt` set, typically because a permanent download or local
   /// references survived) so a later server scan that re-issues their content
   /// under a new ID can still relink them.
-  Future<List<SongsTableData>> getProvisionalSongs() {
+  Future<List<SongsTableData>> getProvisionalSongs({required int? serverId}) {
     final query = select(songsTable)
       ..where(
         (table) =>
-            (table.isProvisional.equals(true) &
-                table.serverDeletedAt.isNull()) |
-            table.serverDeletedAt.isNotNull(),
+            table.serverId.equalsNullable(serverId) &
+            ((table.isProvisional.equals(true) &
+                    table.serverDeletedAt.isNull()) |
+                table.serverDeletedAt.isNotNull()),
       );
     return query.get();
   }
@@ -440,17 +441,25 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
   ///
   /// Includes rows retained after disappearing from the server snapshot so a
   /// later promotion that re-issues the album under a new ID can relink it.
-  Future<List<AlbumsTableData>> getProvisionalAlbums() {
-    return (select(
-      albumsTable,
-    )..where((table) => table.isProvisional.equals(true))).get();
+  Future<List<AlbumsTableData>> getProvisionalAlbums({required int? serverId}) {
+    return (select(albumsTable)..where(
+          (table) =>
+              table.serverId.equalsNullable(serverId) &
+              table.isProvisional.equals(true),
+        ))
+        .get();
   }
 
   /// Provisional artist rows awaiting identity reconciliation.
-  Future<List<ArtistsTableData>> getProvisionalArtists() {
-    return (select(
-      artistsTable,
-    )..where((table) => table.isProvisional.equals(true))).get();
+  Future<List<ArtistsTableData>> getProvisionalArtists({
+    required int? serverId,
+  }) {
+    return (select(artistsTable)..where(
+          (table) =>
+              table.serverId.equalsNullable(serverId) &
+              table.isProvisional.equals(true),
+        ))
+        .get();
   }
 
   Future<List<SongIdentityAlias>> getAliasesMatchedSince(
@@ -779,6 +788,13 @@ class SongIdentityDao extends DatabaseAccessor<NavisDatabase>
       }
       final old = await read(oldId);
       if (old == null && kind.requireOld) return false;
+      // Two servers' rows are never one identity. Throws, not false: false
+      // means "no like restored", and the caller would report the alias done.
+      final owner = canonical.data['server_id'];
+      final oldOwner = old?.data['server_id'];
+      if (owner != null && oldOwner != null && owner != oldOwner) {
+        throw StateError('${kind.name} $oldId belongs to another server.');
+      }
 
       await beforeReferences?.call();
       for (final (reference, column) in _plainReferences(kind)) {
