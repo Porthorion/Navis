@@ -82,6 +82,7 @@ void main() {
     );
     registerFallbackValue(playlist);
     registerFallbackValue(Duration.zero);
+    registerFallbackValue(playlist.medias.first);
     when(() => player.stream).thenReturn(streams);
     when(() => player.state).thenAnswer((_) => state);
     when(() => streams.audioParams).thenAnswer((_) => const Stream.empty());
