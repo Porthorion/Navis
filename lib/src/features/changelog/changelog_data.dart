@@ -228,6 +228,10 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'A sign-out that took very long can no longer empty the library of the next sign-in.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Closing the Equalizer preset list with Escape or Enter now puts keyboard focus on the Preset field, also when you opened it with the mouse.',
         type: ChangelogEntryType.fix,
       ),

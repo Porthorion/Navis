@@ -679,6 +679,7 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
        AND c.generation = ?2
        AND c.id = s.id
       WHERE c.id IS NULL
+        AND s.server_id = ?1
         AND s.id > ?3
         AND s.server_deleted_at IS NULL
         AND (

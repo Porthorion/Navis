@@ -500,21 +500,25 @@ db.execute(
 )
 db.execute('DELETE FROM albums WHERE id = ?', (remote_album_id,))
 db.execute('DELETE FROM artists WHERE id = ?', (remote_artist_id,))
+# A sync touches only rows of its own server, so the probe rows need the owner.
+server_id = db.execute(
+    'SELECT id FROM server_config WHERE removed_at IS NULL ORDER BY id LIMIT 1'
+).fetchone()[0]
 db.execute('''
-  INSERT INTO artists (id, name, is_provisional, is_external)
-  VALUES (?, ?, 1, 1)
-''', (remote_artist_id, artist_name))
+  INSERT INTO artists (server_id, id, name, is_provisional, is_external)
+  VALUES (?, ?, ?, 1, 1)
+''', (server_id, remote_artist_id, artist_name))
 db.execute('''
   INSERT INTO albums (
-    id, name, artist_id, artist_name, is_provisional, is_external
-  ) VALUES (?, ?, ?, ?, 1, 1)
-''', (remote_album_id, album_name, remote_artist_id, artist_name))
+    server_id, id, name, artist_id, artist_name, is_provisional, is_external
+  ) VALUES (?, ?, ?, ?, ?, 1, 1)
+''', (server_id, remote_album_id, album_name, remote_artist_id, artist_name))
 db.execute('''
   INSERT INTO songs (
-    id, title, album_id, artist_id, artist_name, album_name, track,
+    server_id, id, title, album_id, artist_id, artist_name, album_name, track,
     disc_number, duration, recording_mbid, is_provisional, is_external
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)
-''', (remote_id, title, remote_album_id, remote_artist_id, artist_name, album_name,
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)
+''', (server_id, remote_id, title, remote_album_id, remote_artist_id, artist_name, album_name,
       track, disc, duration, mbid))
 db.execute('''
   INSERT INTO cached_tracks (

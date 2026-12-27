@@ -29,7 +29,7 @@ void main() {
       final ids = [for (var i = 0; i < 40000; i++) 'missing-$i'];
       expect(await database.libraryDao.getAlbumsByIds(ids), isEmpty);
       expect(await database.libraryDao.getArtistsByIds(ids), isEmpty);
-      await database.libraryDao.deleteAlbumsByIds(ids);
+      await database.libraryDao.deleteAlbumsByIds(ids, serverId: 1);
     }, skip: !sqliteAvailable);
 
     test(
@@ -211,6 +211,11 @@ void main() {
     test(
       'only albums and artists held for review are no star-absence candidates',
       () async {
+        // Before the upserts, so they give the rows their owner.
+        await database.customStatement(
+          'INSERT INTO server_config (id, url, username, api_version) '
+          "VALUES (1, 'https://example.com', 'alice', '1.16.1')",
+        );
         final at = Value(DateTime.utc(2026, 9, 5));
         await database.libraryDao.upsertAlbums([
           AlbumsTableCompanion.insert(
@@ -285,6 +290,7 @@ void main() {
           await database.libraryDao.getStarredIds(
             'album',
             excludeUnavailable: true,
+            serverId: 1,
           ),
           {
             'album-live',
@@ -298,10 +304,14 @@ void main() {
           await database.libraryDao.getStarredIds(
             'artist',
             excludeUnavailable: true,
+            serverId: 1,
           ),
           {'artist-live', 'artist-placeholder'},
         );
-        expect(await database.libraryDao.getStarredIds('album'), hasLength(7));
+        expect(
+          await database.libraryDao.getStarredIds('album', serverId: 1),
+          hasLength(7),
+        );
       },
       skip: !sqliteAvailable,
     );
@@ -658,6 +668,10 @@ void main() {
     });
 
     test('deleteArtistsByIds removes a large stale artist batch', () async {
+      await database.customStatement(
+        'INSERT INTO server_config (id, url, username, api_version) '
+        "VALUES (1, 'https://example.com', 'alice', '1.16.1')",
+      );
       await database.libraryDao.upsertArtists(
         List<ArtistsTableCompanion>.generate(
           501,
@@ -671,6 +685,7 @@ void main() {
 
       await database.libraryDao.deleteArtistsByIds(
         List<String>.generate(501, (index) => 'stale-artist-$index'),
+        serverId: 1,
       );
 
       expect(await database.libraryDao.countArtists(), 0);

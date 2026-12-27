@@ -98,6 +98,7 @@ void main() {
   Future<void> seed() async {
     await db.libraryDao.upsertArtists([
       ArtistsTableCompanion.insert(
+        serverId: const Value(1),
         id: 'ar',
         name: 'Artist',
         albumCount: const Value(1),
@@ -105,6 +106,7 @@ void main() {
     ]);
     await db.libraryDao.upsertAlbums([
       AlbumsTableCompanion.insert(
+        serverId: const Value(1),
         id: 'a',
         name: 'Album',
         artistId: const Value('ar'),
@@ -117,12 +119,14 @@ void main() {
     ]);
     await db.libraryDao.upsertSongs([
       SongsTableCompanion.insert(
+        serverId: const Value(1),
         id: 's1',
         title: 'One',
         albumId: const Value('a'),
         artistId: const Value('ar'),
       ),
       SongsTableCompanion.insert(
+        serverId: const Value(1),
         id: 's2',
         title: 'Two',
         albumId: const Value('a'),
@@ -356,6 +360,7 @@ void main() {
       await seed();
       await db.libraryDao.upsertAlbums([
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'b',
           name: 'Other',
           artistId: const Value('ar'),
@@ -778,7 +783,10 @@ void main() {
         (await db.libraryDao.getSongById('remote-favorite'))?.starred,
         isNotNull,
       );
-      expect((await db.playlistDao.getServerPlaylists()).single.id, 'p');
+      expect(
+        (await db.playlistDao.getServerPlaylists(serverId: 1)).single.id,
+        'p',
+      );
       expect(
         (await db.librarySyncDao.getWork(
           serverId: id,
@@ -899,7 +907,7 @@ void main() {
         isNotNull,
       );
       expect(
-        (await db.playlistDao.getServerPlaylists()).single.id,
+        (await db.playlistDao.getServerPlaylists(serverId: 1)).single.id,
         'scheduled-playlist',
       );
       expect(
@@ -918,6 +926,7 @@ void main() {
         final albumId = 'older-$i';
         await db.libraryDao.upsertAlbums([
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: albumId,
             name: albumId,
             songCount: const Value(1),
@@ -972,12 +981,14 @@ void main() {
       await seed();
       await db.libraryDao.upsertProvisionalAlbums([
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'external-reference',
           name: 'Remote',
           starred: Value(DateTime.now()),
           isExternal: const Value(true),
         ),
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'unknown-reference',
           name: 'Unclassified',
         ),
@@ -1059,6 +1070,7 @@ void main() {
         final id = 'pending-$index';
         await db.libraryDao.upsertAlbums([
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: id,
             name: id,
             songCount: const Value(1),
@@ -1139,6 +1151,7 @@ void main() {
         final id = 'manual-pending-$index';
         await db.libraryDao.upsertAlbums([
           AlbumsTableCompanion.insert(
+            serverId: const Value(1),
             id: id,
             name: id,
             songCount: const Value(1),
@@ -1296,7 +1309,11 @@ void main() {
         ['replacement-owner', serverId],
       );
       await db.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(id: 's1', title: 'Newer owner edit'),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 's1',
+          title: 'Newer owner edit',
+        ),
       ]);
       api.albumCompleter!.complete(album.copyWith(songs: [song1, song2]));
       final result = await pending;
@@ -1387,7 +1404,10 @@ void main() {
       'remote-favorite',
     );
     expect(await db.libraryDao.getAllSongs(), isEmpty);
-    expect((await db.playlistDao.getServerPlaylists()).single.id, 'p');
+    expect(
+      (await db.playlistDao.getServerPlaylists(serverId: 1)).single.id,
+      'p',
+    );
     final state = await db.librarySyncDao.getOrCreateState(serverId);
     expect(state.lastAuxiliarySyncedAt, isNotNull);
     api.calls.clear();
@@ -1473,6 +1493,7 @@ void main() {
     await seed();
     await db.libraryDao.upsertAlbums([
       AlbumsTableCompanion.insert(
+        serverId: const Value(1),
         id: 'tail',
         name: 'Tail',
         songsHydrated: const Value(true),
@@ -1554,7 +1575,11 @@ void main() {
     () async {
       await session();
       await db.playlistDao.upsertPlaylists([
-        PlaylistsTableCompanion.insert(id: 'p', name: 'Kept'),
+        PlaylistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'p',
+          name: 'Kept',
+        ),
       ]);
       final dio = Dio();
       final client = SubsonicApiClient(
@@ -1586,7 +1611,10 @@ void main() {
         serverConfigRepository: repo,
       );
       expect((await e.syncPlaylistHeaders()).status, LibrarySyncStatus.failed);
-      expect(await db.playlistDao.getServerPlaylists(), hasLength(1));
+      expect(
+        await db.playlistDao.getServerPlaylists(serverId: 1),
+        hasLength(1),
+      );
       client.close();
     },
   );
@@ -2401,6 +2429,7 @@ void main() {
         }
         await db.libraryDao.upsertProvisionalSongs([
           SongsTableCompanion.insert(
+            serverId: const Value(1),
             id: 'cached-remote-song',
             title: 'Song f',
             albumId: const Value('a'),
@@ -2845,6 +2874,7 @@ void main() {
       }
       await db.libraryDao.upsertProvisionalSongs([
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'cached-remote-song',
           title: 'Song f',
           albumId: const Value('a'),
@@ -3203,8 +3233,8 @@ void main() {
         all.map((album) => album.id).toSet(),
       );
       expect(await db.libraryDao.getAllSongs(), hasLength(21));
-      expect(await db.libraryDao.getStarredIds('song'), {'so20'});
-      expect(await db.libraryDao.getStarredIds('album'), {'al20'});
+      expect(await db.libraryDao.getStarredIds('song', serverId: 1), {'so20'});
+      expect(await db.libraryDao.getStarredIds('album', serverId: 1), {'al20'});
       expect(
         (await db.select(db.playlistSongsTable).get()).map((row) => row.songId),
         ['so20'],
@@ -3217,7 +3247,11 @@ void main() {
       final first = await repair();
       expect(first.errorMessage, isNull);
       await db.playlistDao.upsertPlaylists([
-        PlaylistsTableCompanion.insert(id: 'p', name: 'Kept'),
+        PlaylistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'p',
+          name: 'Kept',
+        ),
       ]);
       await db
           .into(db.playlistSongsTable)
@@ -3334,7 +3368,7 @@ void main() {
       api.starredContent = StarredContent(songs: [liked]);
       api.playlists = const [];
       expect((await repair()).errorMessage, isNull);
-      expect(await db.libraryDao.getStarredIds('song'), {'so5'});
+      expect(await db.libraryDao.getStarredIds('song', serverId: 1), {'so5'});
 
       await db.libraryDao.clearLibraryData();
       api.starredContent = const StarredContent();

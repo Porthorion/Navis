@@ -121,7 +121,8 @@ class _Fixture {
   }
 
   Future<Set<String>> storedNames() async => {
-    for (final row in await db.playlistDao.getServerPlaylists()) row.name,
+    for (final row in await db.playlistDao.getServerPlaylists(serverId: 1))
+      row.name,
   };
 
   /// What opening Library > Playlists does.
@@ -317,7 +318,10 @@ void main() {
 
       await f.container
           .read(playlistActionsProvider)
-          .rename((await f.db.playlistDao.getServerPlaylists()).single, 'New');
+          .rename(
+            (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single,
+            'New',
+          );
       await f.container.read(playlistSyncProvider.future);
 
       expect(f.playlists, {'old': 'New'}, reason: 'the server took it');
@@ -866,7 +870,7 @@ void main() {
 
         await edit(
           f.container.read(playlistActionsProvider),
-          (await f.db.playlistDao.getServerPlaylists()).single,
+          (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single,
         );
         await f.until(() => f.requests.contains('getPlaylists'));
         await f.quiet();
@@ -889,7 +893,7 @@ void main() {
         await f.container
             .read(playlistActionsProvider)
             .rename(
-              (await f.db.playlistDao.getServerPlaylists()).single,
+              (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single,
               'New',
             );
         page.resume();

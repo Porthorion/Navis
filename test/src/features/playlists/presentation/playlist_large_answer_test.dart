@@ -167,7 +167,7 @@ void main() {
         .read(librarySyncControllerProvider.notifier)
         .requestTarget(const LibrarySyncTarget.starred());
     expect(
-      await db.libraryDao.getStarredIds('song'),
+      await db.libraryDao.getStarredIds('song', serverId: 1),
       hasLength(count),
       reason: '${result.status} ${result.failureCategory}',
     );
