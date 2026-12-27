@@ -343,9 +343,9 @@ class DownloadService {
   DownloadFolderProblem? _folderProblem;
   int _folderCheckGeneration = 0;
 
-  /// Non-null while a try again is asking the folder: automatic checks wait for
-  /// its answer instead of overtaking it.
-  Completer<void>? _folderRepair;
+  /// The generation of the unanswered check that may lift any space hold: a try
+  /// again, or a check that overtook one.
+  int? _repairGeneration;
   bool _disposed = false;
   final _folderChanges = StreamController<DownloadFolderProblem?>.broadcast();
   final _folderNotices = StreamController<DownloadFolderProblem>.broadcast();
@@ -446,10 +446,6 @@ class DownloadService {
   }
 
   Future<bool> _checkDownloadFolder({bool explicitRepair = false}) async {
-    while (!explicitRepair && _folderRepair != null) {
-      await _folderRepair!.future;
-      if (_disposed) return false;
-    }
     if (explicitRepair) _folderActionRequired = false;
     // Under a server refusal the folder is still checked, for a problem of its
     // own.
@@ -457,12 +453,17 @@ class DownloadService {
         _folderProblem != DownloadFolderProblem.serverRefused) {
       return false;
     }
+    // The newest check wins, so one that overtakes a try again takes it over.
+    final repair =
+        explicitRepair || _repairGeneration == _folderCheckGeneration;
+    final takenOver = repair && !explicitRepair;
     final generation = ++_folderCheckGeneration;
-    if (!_readCustomDownloadFolderEnabled()) {
-      return await _recheckSpaceHold(explicitRepair: explicitRepair);
-    }
+    if (repair) _repairGeneration = generation;
     final path = _readCustomDownloadFolderPath()?.trim();
     try {
+      if (!_readCustomDownloadFolderEnabled()) {
+        return await _recheckSpaceHold(repair: repair, takenOver: takenOver);
+      }
       if (path == null || path.isEmpty) {
         throw const DownloadFolderUnavailableException(
           DownloadFolderProblem.unset,
@@ -486,7 +487,7 @@ class DownloadService {
         return _folderProblem == null ||
             _folderProblem == DownloadFolderProblem.serverRefused;
       }
-      return await _recheckSpaceHold(explicitRepair: explicitRepair);
+      return await _recheckSpaceHold(repair: repair, takenOver: takenOver);
     } on DownloadFolderUnavailableException catch (error) {
       if (generation == _folderCheckGeneration) {
         if (_isNoSpaceError(error)) {
@@ -507,6 +508,8 @@ class DownloadService {
           _setFolderProblem(DownloadFolderProblem.inaccessible);
         }
       }
+    } finally {
+      if (_repairGeneration == generation) _repairGeneration = null;
     }
     return false;
   }
@@ -548,6 +551,8 @@ class DownloadService {
     bool providerWrite = false,
   }) async {
     if (_isNoSpaceError(error)) {
+      // A check that is still running began before this failure.
+      _folderCheckGeneration++;
       _providerSpaceExhausted = _providerSpaceExhausted || providerWrite;
       _spaceRequired =
           _spaceMargin +
@@ -623,14 +628,17 @@ class DownloadService {
               : await _permanentDirectory())
           .path;
 
-  Future<bool> _recheckSpaceHold({required bool explicitRepair}) async {
+  Future<bool> _recheckSpaceHold({
+    required bool repair,
+    required bool takenOver,
+  }) async {
     // No folder check lifts a hold that waits for the user. Under a server
     // refusal the folder itself is usable.
     if (_folderActionRequired) {
       return _folderProblem == DownloadFolderProblem.serverRefused;
     }
     if (_folderProblem == DownloadFolderProblem.noSpace) {
-      if (_providerSpaceExhausted && !explicitRepair) {
+      if (_providerSpaceExhausted && !repair) {
         _setFolderProblem(
           DownloadFolderProblem.noSpace,
           cancelTransfers: false,
@@ -641,7 +649,7 @@ class DownloadService {
       final free = await _readFreeBytes(await _capacityDirectory());
       // A newer failure or check has the say.
       if (generation != _folderCheckGeneration) return _folderProblem == null;
-      if ((free == null && !explicitRepair) ||
+      if ((free == null && !repair) ||
           (free != null && free < _spaceRequired)) {
         _setFolderProblem(
           DownloadFolderProblem.noSpace,
@@ -650,7 +658,10 @@ class DownloadService {
         return false;
       }
     }
+    final resume = takenOver && _folderProblem != null;
     _setFolderProblem(null);
+    // The overtaken try again may be past its own resume, or never answer.
+    if (resume) unawaited(_processNext());
     return true;
   }
 
@@ -733,31 +744,9 @@ class DownloadService {
   }
 
   Future<void> _repairDownloadFolder() async {
-    // Checks that wait for an older try again move on to this one.
-    _folderRepair?.complete();
-    final repair = _folderRepair = Completer<void>();
-    final heldForUser = _folderActionRequired;
-    final bool usable;
-    try {
-      usable = await _checkDownloadFolder(explicitRepair: true);
-    } catch (_) {
-      // No answer: the hold stays as it was, with its rechecks.
-      if (identical(_folderRepair, repair)) {
-        _setFolderProblem(
-          _folderProblem,
-          recheck: !heldForUser,
-          cancelTransfers: false,
-        );
-      }
-      rethrow;
-    } finally {
-      if (identical(_folderRepair, repair)) {
-        _folderRepair = null;
-        repair.complete();
-      }
+    if (await _checkDownloadFolder(explicitRepair: true)) {
+      await _recoverStartup();
     }
-    // Recovery checks the folder itself, so it runs after the wait ends.
-    if (usable) await _recoverStartup();
     await _processNext();
   }
 
