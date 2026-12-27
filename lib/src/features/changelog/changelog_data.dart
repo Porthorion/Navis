@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'A sign-out that took very long can no longer empty the library of the next sign-in.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A library that a newer Navis has used is now left untouched: Navis asks you to update instead of opening it.',
         type: ChangelogEntryType.fix,
       ),

@@ -4,9 +4,13 @@ import 'dart:async';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
 import 'package:drift/drift.dart' show InsertMode, Value, driftRuntimeOptions;
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/library/data/android_background_sync.dart';
+import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:logger/logger.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/sync_write_fence.dart';
@@ -57,9 +61,9 @@ class _CountingRepository extends ServerConfigRepository {
   final void Function() onKeep;
 
   @override
-  Future<void> signOutKeepData() {
+  Future<void> signOutKeepData({bool Function()? abandoned}) {
     onKeep();
-    return super.signOutKeepData();
+    return super.signOutKeepData(abandoned: abandoned);
   }
 }
 
@@ -67,7 +71,8 @@ class _ThrowingKeepRepository extends ServerConfigRepository {
   new(super.database, {required super.credentials});
 
   @override
-  Future<void> signOutKeepData() => throw StateError('keep-data clear failed');
+  Future<void> signOutKeepData({bool Function()? abandoned}) =>
+      throw StateError('keep-data clear failed');
 }
 
 class _ArtworkCacheManager extends Fake implements CacheManager {
@@ -77,6 +82,75 @@ class _ArtworkCacheManager extends Fake implements CacheManager {
   @override
   Future<void> emptyCache() async => onClear();
 }
+
+class _GatedCacheManager extends RollingCacheManager {
+  new({required super.cacheDao});
+
+  /// Completes when the second file is about to be judged; [gate] lets it go.
+  final held = Completer<void>();
+  final gate = Completer<void>();
+  var _asked = 0;
+
+  @override
+  Future<bool> mayForget(CachedTracksTableData entry) async {
+    if (++_asked == 2) {
+      held.complete();
+      await gate.future;
+    }
+    return super.mayForget(entry);
+  }
+}
+
+class _SlowServerRepository extends ServerConfigRepository {
+  new(super.database, {required super.credentials, required this.answer});
+  final Future<void> answer;
+
+  /// The next session's server, once [answer] completes.
+  @override
+  Future<ServerConfigModel?> getActiveServer() async {
+    await answer;
+    return _otherAccount;
+  }
+}
+
+class _Reconciler extends Fake implements AndroidBackgroundSyncReconciler {
+  var cancels = 0;
+  Future<void>? hold;
+  bool Function()? abandoned;
+
+  @override
+  Future<void> cancelFor(
+    ServerConfigModel config, {
+    bool Function()? abandoned,
+  }) async {
+    cancels++;
+    this.abandoned = abandoned;
+    await hold;
+  }
+}
+
+class _SlowReset extends ServerDataResetService {
+  new(this.done, {required super.database});
+  final Future<void> done;
+  bool Function()? abandoned;
+
+  @override
+  Future<void> reset({bool fenceSync = false, bool Function()? abandoned}) {
+    this.abandoned = abandoned;
+    return done;
+  }
+}
+
+CachedTracksTableCompanion _cachedTrack(String songId, String path) =>
+    CachedTracksTableCompanion.insert(
+      songId: songId,
+      filePath: path,
+      fileSize: 4,
+      format: 'mp3',
+      lastAccessedAt: DateTime.now(),
+      cacheType: CacheType.rolling,
+      downloadStatus: DownloadStatus.complete,
+    );
 
 void main() {
   group('SignOutService', () {
@@ -268,7 +342,7 @@ void main() {
           credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
           serverConfigRepository: repository,
           database: database,
-          wipeServerData: () async {},
+          wipeServerData: (_) async {},
         ).signOut(wipeLocalData: wipe);
         expect(await database.select(database.parentMoveTable).get(), isEmpty);
       }, skip: !sqliteAvailable);
@@ -388,13 +462,13 @@ void main() {
           credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
           serverConfigRepository: repository,
           database: database,
-          wipeServerData: ServerDataResetService(
+          wipeServerData: (_) => ServerDataResetService(
             database: database,
             cacheManager: RollingCacheManager(
               cacheDao: database.cacheDao,
               readSupportDirectory: () async => tmpDir,
             ),
-          ).reset,
+          ).reset(),
         );
         await service.signOut(wipeLocalData: true);
 
@@ -409,6 +483,29 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test('a file cached just before the wipe deletes is deleted too', () async {
+      final cacheFile = File('${tmpDir.path}/track.mp3')
+        ..writeAsStringSync('audio');
+      await _seedAuthenticatedData(database, repository, cacheFile.path);
+      final lateFile = File('${tmpDir.path}/late.mp3')
+        ..writeAsStringSync('late');
+
+      await ServerDataResetService(database: database).reset(
+        // Asked first in the wipe transaction: a download that finishes now.
+        abandoned: () {
+          unawaited(
+            database
+                .into(database.cachedTracksTable)
+                .insert(_cachedTrack('late', lateFile.path)),
+          );
+          return false;
+        },
+      );
+
+      expect(await database.select(database.cachedTracksTable).get(), isEmpty);
+      expect(lateFile.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
 
     test('full wipe tolerates missing cached files', () async {
       final missingPath = '${tmpDir.path}/missing-track.mp3';
@@ -527,7 +624,7 @@ void main() {
       SessionLifecycleService scaled({
         Future<void> Function()? cancelSync,
         Future<void> Function()? resetPlayback,
-        Future<void> Function()? wipeServerData,
+        Future<void> Function(bool Function())? wipeServerData,
         void Function(SessionTransition)? onTransition,
       }) => SessionLifecycleService(
         credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
@@ -637,7 +734,7 @@ void main() {
             });
         service = scaled(
           cancelSync: () => Completer<void>().future,
-          wipeServerData: () async {
+          wipeServerData: (_) async {
             await ServerDataResetService(database: database).reset();
             // The cancelled run wakes up after the reset and before the
             // server row is deleted: the window the fence must close.
@@ -716,7 +813,7 @@ void main() {
           credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
           serverConfigRepository: mainRepository,
           database: main,
-          wipeServerData: () async {
+          wipeServerData: (_) async {
             await ServerDataResetService(database: main).reset();
             gate.complete();
             await zombie;
@@ -741,7 +838,7 @@ void main() {
         );
         final serverId = (await database.serverDao.getActiveServer())!.id;
         service = scaled(
-          wipeServerData: () async {
+          wipeServerData: (_) async {
             await ServerDataResetService(database: database).reset();
             await database.librarySyncDao.getOrCreateState(serverId);
             await database.librarySyncDao.enqueueWork(
@@ -804,6 +901,528 @@ void main() {
 
         expect(await acquire('foreground'), isTrue);
       }, skip: !sqliteAvailable);
+
+      group('a step that ran out of time', () {
+        // Another transaction holds the writer lock, so a step that starts
+        // now waits before its check. The returned release runs [next] (the
+        // session that signs in meanwhile) under that lock: it commits first.
+        Future<Future<void> Function()> holdWriter([
+          Future<void> Function()? next,
+        ]) async {
+          final release = Completer<void>();
+          final holding = Completer<void>();
+          final holder = database.transaction(() async {
+            await database.customStatement('UPDATE app_settings SET id = id');
+            holding.complete();
+            await release.future;
+            await next?.call();
+          });
+          await holding.future;
+          return () async {
+            release.complete();
+            await holder;
+            // Every abandoned step has had its turn after this.
+            await database.transaction(() async {});
+            await pumpEventQueue();
+          };
+        }
+
+        void expectTimedOut(String label) => expect(
+          messages(Level.warning),
+          contains(contains('timed out ($label)')),
+        );
+
+        Future<void> seed([String path = 'unused.mp3']) =>
+            _seedAuthenticatedData(
+              database,
+              repository,
+              '${tmpDir.path}/$path',
+            );
+
+        /// The next session: signs in, then writes a song, like, play, queue
+        /// entry and download.
+        Future<void> signInAndWrite({bool insertRow = false}) async {
+          if (insertRow) {
+            // The profile was removed in between: the sign-in inserts one.
+            await ServerDataResetService(database: database).reset();
+            await database.serverDao.clearServer();
+          }
+          await repository.save(
+            const ServerConfigModel(
+              url: 'https://example.com',
+              username: 'alice',
+              password: 'new-secret',
+              apiVersion: '1.16.1',
+            ),
+          );
+          await database
+              .into(database.songsTable)
+              .insert(SongsTableCompanion.insert(id: 'new', title: 'New'));
+          await database.starSyncDao.queueStarAction(
+            itemId: 'new',
+            itemType: 'song',
+            action: 'star',
+          );
+          await database
+              .into(database.playHistoryTable)
+              .insert(
+                PlayHistoryTableCompanion.insert(
+                  songId: 'new',
+                  playedAt: DateTime.now(),
+                ),
+              );
+          await database.playQueueDao.saveQueue(songIds: const ['new']);
+          await database.cacheDao.upsertCachedTrack(
+            _cachedTrack('new', '${tmpDir.path}/new.mp3'),
+          );
+        }
+
+        Future<void> expectNewSession() async {
+          final row = await database.serverDao.getRetainedServer();
+          expect(row?.isAuthenticated, isTrue);
+          expect(credentials.password, 'new-secret');
+          expect(
+            (await database.select(database.songsTable).get()).map((r) => r.id),
+            contains('new'),
+          );
+          expect(
+            (await database.starSyncDao.getPendingActions()).map(
+              (r) => r.itemId,
+            ),
+            contains('new'),
+          );
+          expect(
+            (await database.select(database.playHistoryTable).get()).map(
+              (r) => r.songId,
+            ),
+            contains('new'),
+          );
+          expect(
+            (await database.select(database.playQueueItemsTable).get()).map(
+              (r) => r.songId,
+            ),
+            contains('new'),
+          );
+          expect(await database.cacheDao.getCachedTrack('new'), isNotNull);
+          expect(
+            await database.librarySyncDao.getExecutionLease(row!.id),
+            isNull,
+          );
+          expect(
+            await database.librarySyncDao.acquireExecutionLease(
+              serverId: row.id,
+              ownerToken: 'next',
+              ownerKind: 'app',
+              now: DateTime.now(),
+              ttl: const Duration(minutes: 1),
+            ),
+            isTrue,
+          );
+        }
+
+        for (final insertRow in [false, true]) {
+          test('a late wipe leaves the next session alone, row '
+              '${insertRow ? 'inserted' : 'retained'}', () async {
+            await seed();
+            final release = await holdWriter(
+              () => signInAndWrite(insertRow: insertRow),
+            );
+            await scaled().signOut(wipeLocalData: true);
+            expectTimedOut('clear server-scoped data');
+            await release();
+            await expectNewSession();
+          }, skip: !sqliteAvailable);
+        }
+
+        for (final wipe in [false, true]) {
+          test(
+            'a late row step leaves the new row signed in, wipe=$wipe',
+            () async {
+              await seed();
+              late Future<void> Function() release;
+              await SessionLifecycleService(
+                credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+                serverConfigRepository: repository,
+                database: database,
+                // The last step before the credentials and the row. A wipe
+                // must succeed, or the row step only signs out.
+                clearCoverArt: () async {
+                  if (!wipe) release = await holdWriter(signInAndWrite);
+                },
+                wipeServerData: (_) async {
+                  if (wipe) release = await holdWriter(signInAndWrite);
+                },
+                timeoutScale: 0.02,
+              ).signOut(wipeLocalData: wipe);
+              expectTimedOut('clear authentication');
+              await release();
+              await expectNewSession();
+            },
+            skip: !sqliteAvailable,
+          );
+        }
+
+        test('a wipe already writing at the limit finishes first', () async {
+          await seed();
+          final inside = Completer<void>();
+          final gate = Completer<void>();
+          late Future<void> wipe;
+          await scaled(
+            wipeServerData: (abandoned) =>
+                wipe = database.transaction(() async {
+                  await ServerDataResetService(database: database)
+                      .reset(fenceSync: true, abandoned: abandoned);
+                  inside.complete();
+                  await gate.future;
+                }),
+          ).signOut(wipeLocalData: true);
+          await inside.future;
+          expectTimedOut('clear server-scoped data');
+          final signIn = signInAndWrite();
+          gate.complete();
+          await Future.wait([wipe, signIn]);
+          await database.transaction(() async {});
+          await pumpEventQueue();
+          await expectNewSession();
+          expect(
+            (await database.select(database.songsTable).get()).map((r) => r.id),
+            ['new'],
+          );
+        }, skip: !sqliteAvailable);
+
+        test('a late file loop keeps the file a new row names', () async {
+          await seed('1.mp3');
+          final files = [
+            for (var i = 1; i <= 4; i++)
+              File('${tmpDir.path}/$i.mp3')..writeAsStringSync('old'),
+          ];
+          for (var i = 2; i <= 4; i++) {
+            await database.cacheDao.upsertCachedTrack(
+              _cachedTrack('old-$i', files[i - 1].path),
+            );
+          }
+          final cache = _GatedCacheManager(cacheDao: database.cacheDao);
+          late Future<void> reset;
+          await scaled(
+            wipeServerData: (abandoned) => reset = ServerDataResetService(
+              database: database,
+              cacheManager: cache,
+            ).reset(fenceSync: true, abandoned: abandoned),
+          ).signOut(wipeLocalData: true);
+          expectTimedOut('clear server-scoped data');
+          await cache.held.future;
+          await database.cacheDao.upsertCachedTrack(
+            _cachedTrack('new', files[2].path),
+          );
+          files[2].writeAsStringSync('new');
+          cache.gate.complete();
+          await reset;
+          expect(
+            [for (final file in files) file.existsSync()],
+            [false, false, true, false],
+          );
+        }, skip: !sqliteAvailable);
+
+        test('every late database step leaves its rows', () async {
+          await seed();
+          final serverId = (await database.serverDao.getActiveServer())!.id;
+          await database
+              .into(database.librarySyncCandidateSongsTable)
+              .insert(
+                LibrarySyncCandidateSongsTableCompanion.insert(
+                  serverId: serverId,
+                  generation: 1,
+                  id: 'c',
+                  title: 'c',
+                ),
+              );
+          await database
+              .into(database.librarySyncLocalMutationsTable)
+              .insert(
+                LibrarySyncLocalMutationsTableCompanion.insert(
+                  entityType: 'song',
+                  entityId: 'song-1',
+                  operation: 'star',
+                  createdAt: DateTime.now(),
+                ),
+              );
+          await database
+              .into(database.parentMoveTable)
+              .insert(
+                ParentMoveTableCompanion.insert(
+                  parentType: 'album',
+                  oldId: 'a',
+                  songId: 'song-1',
+                  targetId: 'b',
+                ),
+              );
+          await database.appSettingsDao.updateListenBrainzScrobblingState(
+            tokenValid: true,
+            enabled: true,
+          );
+
+          final release = await holdWriter();
+          await SessionLifecycleService(
+            credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+            serverConfigRepository: repository,
+            database: database,
+            // Its own lock would hide which step deleted a table.
+            wipeServerData: (_) async {},
+            timeoutScale: 0.005,
+          ).signOut(wipeLocalData: true);
+          await release();
+
+          final left = <String, Future<List<Object?>> Function()>{
+            'clear persisted playback queue': () =>
+                database.select(database.playQueueItemsTable).get(),
+            'clear pending download queue': () =>
+                database.select(database.downloadQueueTable).get(),
+            'clear pending star actions': () =>
+                database.select(database.starSyncQueueTable).get(),
+            'reset ListenBrainz connection': () async => [
+              for (final row
+                  in await database.select(database.appSettingsTable).get())
+                if (row.listenBrainzScrobblingEnabled) row,
+            ],
+            'clear pending scrobbles': () =>
+                database.select(database.scrobbleQueueTable).get(),
+            'clear pending ListenBrainz feedback': () =>
+                database.select(database.listenBrainzFeedbackQueueTable).get(),
+            'clear sync candidates': () =>
+                database.select(database.librarySyncCandidateSongsTable).get(),
+            'clear sync mutations': () =>
+                database.select(database.librarySyncLocalMutationsTable).get(),
+            'clear moved album and artist evidence': () =>
+                database.select(database.parentMoveTable).get(),
+            'clear durable sync work': () =>
+                database.select(database.librarySyncWorkTable).get(),
+            'clear authentication': () =>
+                database.select(database.serverConfigTable).get(),
+          };
+          for (final MapEntry(key: label, value: rows) in left.entries) {
+            expectTimedOut(label);
+            expect(await rows(), isNotEmpty, reason: label);
+          }
+        }, skip: !sqliteAvailable);
+
+        for (final signsIn in [false, true]) {
+          test('a late fence takes no lease, sign-in=$signsIn', () async {
+            await seed();
+            final serverId = (await database.serverDao.getActiveServer())!.id;
+            late Future<void> Function() release;
+            await SessionLifecycleService(
+              credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+              serverConfigRepository: repository,
+              database: database,
+              // The step before the fence.
+              cancelAndroidBackgroundSync: (_) async =>
+                  release = await holdWriter(signsIn ? signInAndWrite : null),
+              timeoutScale: 0.02,
+            ).signOut(wipeLocalData: false);
+            expectTimedOut('fence library sync');
+            await release();
+            expect(
+              await database.librarySyncDao.getExecutionLease(serverId),
+              isNull,
+            );
+          }, skip: !sqliteAvailable);
+        }
+
+        test('a late wipe without a sign-in does nothing, and the next one '
+            'empties everything', () async {
+          await seed();
+          final service = scaled();
+          final release = await holdWriter();
+          await service.signOut(wipeLocalData: true);
+          await release();
+          expect(await database.select(database.songsTable).get(), isNotEmpty);
+          expect(await database.serverDao.getRetainedServer(), isNotNull);
+
+          await service.signOut(wipeLocalData: true);
+          expect(await database.select(database.songsTable).get(), isEmpty);
+          expect(await database.serverDao.getRetainedServer(), isNull);
+        }, skip: !sqliteAvailable);
+
+        for (final late in [false, true]) {
+          test('a wipe that ${late ? 'hangs' : 'fails'} keeps the server row '
+              'signed out, so it can be tried again', () async {
+            await seed();
+            var broken = true;
+            final service = scaled(
+              wipeServerData: (abandoned) async {
+                if (!broken) {
+                  return ServerDataResetService(database: database)
+                      .reset(fenceSync: true, abandoned: abandoned);
+                }
+                if (late) return Completer<void>().future;
+                throw StateError('fixture reset failure');
+              },
+            );
+            await service.signOut(wipeLocalData: true);
+            final row = await database.serverDao.getRetainedServer();
+            expect(row?.isAuthenticated, isFalse);
+            expect(credentials.password, isNull);
+            expect(
+              await database.select(database.songsTable).get(),
+              isNotEmpty,
+            );
+
+            broken = false;
+            await service.signOut(wipeLocalData: true);
+            expect(await database.select(database.songsTable).get(), isEmpty);
+            expect(await database.serverDao.getRetainedServer(), isNull);
+          }, skip: !sqliteAvailable);
+        }
+
+        test('a step inside its limit is not refused during a save', () async {
+          await seed();
+          late Future<void> save;
+          await SessionLifecycleService(
+            credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+            serverConfigRepository: repository,
+            database: database,
+            cancelSync: () async => save = signInAndWrite(),
+          ).signOut(wipeLocalData: true);
+          await save;
+          expect(
+            messages(
+              Level.warning,
+            ).where((message) => message.startsWith('Session teardown step')),
+            isEmpty,
+          );
+        }, skip: !sqliteAvailable);
+
+        // The real signOutServiceProvider with one dependency held past its
+        // step's limit, on a fake clock.
+        void signOutHeld(FakeAsync async, List<Override> overrides) {
+          final container = ProviderContainer(
+            overrides: [
+              navisDatabaseProvider.overrideWithValue(database),
+              externalScrobbleCredentialStoreProvider.overrideWithValue(
+                CloneDiagnosticsExternalScrobbleCredentialStore(),
+              ),
+              coverArtCacheManagerProvider.overrideWithValue(
+                _ArtworkCacheManager(() {}),
+              ),
+              systemArtworkCacheManagerProvider.overrideWithValue(
+                _ArtworkCacheManager(() {}),
+              ),
+              ...overrides,
+            ],
+          );
+          var done = false;
+          unawaited(
+            container
+                .read(signOutServiceProvider)
+                .signOut(wipeLocalData: true)
+                .then((_) => done = true),
+          );
+          async.elapse(const Duration(minutes: 10));
+          expect(done, isTrue);
+        }
+
+        test('a late Android cancel stops after the active server', () {
+          TestWidgetsFlutterBinding.ensureInitialized();
+          fakeAsync((async) {
+            final gate = Completer<void>();
+            final reconciler = _Reconciler();
+            signOutHeld(async, [
+              serverConfigRepositoryProvider.overrideWithValue(
+                _SlowServerRepository(
+                  database,
+                  credentials: credentials,
+                  answer: gate.future,
+                ),
+              ),
+              androidBackgroundSyncReconcilerProvider.overrideWithValue(
+                reconciler,
+              ),
+            ]);
+            gate.complete();
+            async.elapse(const Duration(minutes: 1));
+
+            expect(reconciler.cancels, 0);
+          });
+        }, skip: !sqliteAvailable);
+
+        test('a late Android cancel is told that its time ran out', () {
+          TestWidgetsFlutterBinding.ensureInitialized();
+          fakeAsync((async) {
+            final gate = Completer<void>();
+            final reconciler = _Reconciler()..hold = gate.future;
+            signOutHeld(async, [
+              serverConfigRepositoryProvider.overrideWithValue(
+                _SlowServerRepository(
+                  database,
+                  credentials: credentials,
+                  answer: Future.value(),
+                ),
+              ),
+              androidBackgroundSyncReconcilerProvider.overrideWithValue(
+                reconciler,
+              ),
+            ]);
+
+            expect(reconciler.abandoned?.call(), isTrue);
+            gate.complete();
+            async.elapse(const Duration(minutes: 1));
+          });
+        }, skip: !sqliteAvailable);
+
+        test('a cache that cannot be cleared does not keep the row of a wiped '
+            'library', () {
+          TestWidgetsFlutterBinding.ensureInitialized();
+          fakeAsync((async) {
+            final reset = _SlowReset(Future.value(), database: database);
+            unawaited(
+              repository.save(
+                const ServerConfigModel(
+                  url: 'https://example.com',
+                  username: 'alice',
+                  password: 'secret',
+                  apiVersion: '1.16.1',
+                ),
+              ),
+            );
+            async.elapse(const Duration(seconds: 1));
+            signOutHeld(async, [
+              serverConfigRepositoryProvider.overrideWithValue(repository),
+              serverDataResetServiceProvider.overrideWithValue(reset),
+              clearIntegrationLibraryCacheProvider.overrideWithValue(
+                () async => throw StateError('fixture cache failure'),
+              ),
+            ]);
+
+            ServerConfigTableData? row;
+            unawaited(
+              database.serverDao.getRetainedServer().then((r) => row = r),
+            );
+            async.elapse(const Duration(seconds: 1));
+            expect(row, isNull);
+          });
+        }, skip: !sqliteAvailable);
+
+        test('a late wipe stops before clearing the caches', () {
+          TestWidgetsFlutterBinding.ensureInitialized();
+          fakeAsync((async) {
+            final gate = Completer<void>();
+            final reset = _SlowReset(gate.future, database: database);
+            var caches = 0;
+            signOutHeld(async, [
+              serverConfigRepositoryProvider.overrideWithValue(repository),
+              serverDataResetServiceProvider.overrideWithValue(reset),
+              clearIntegrationLibraryCacheProvider.overrideWithValue(
+                () async => caches++,
+              ),
+            ]);
+            gate.complete();
+            async.elapse(const Duration(minutes: 1));
+
+            expect(reset.abandoned!(), isTrue);
+            expect(caches, 0);
+          });
+        }, skip: !sqliteAvailable);
+      });
 
       group('round 2', () {
         // An Android worker on its own connection, parked inside a write
@@ -902,7 +1521,7 @@ void main() {
               w.release.complete();
               await w.transaction;
             },
-            wipeServerData: () async {
+            wipeServerData: (_) async {
               await ServerDataResetService(database: w.main)
                   .reset(fenceSync: true);
               w.lateGate.complete();
@@ -1064,7 +1683,7 @@ void main() {
           serverConfigRepository: counting,
           database: database,
           stopDownloads: () => gate.future,
-          wipeServerData: () async {
+          wipeServerData: (_) async {
             wipes++;
             await ServerDataResetService(database: database)
                 .reset(fenceSync: true);
@@ -1116,7 +1735,7 @@ void main() {
             serverConfigRepository: repository,
             database: database,
             stopDownloads: () => ++stops == 1 ? gate.future : wipeGate.future,
-            wipeServerData: () async {
+            wipeServerData: (_) async {
               wipes++;
               await ServerDataResetService(database: database)
                   .reset(fenceSync: true);
@@ -1167,7 +1786,7 @@ void main() {
             database: database,
             stopDownloads: () => gate.future,
             resetPlayback: () async => throw StateError('keep run step failed'),
-            wipeServerData: () async {
+            wipeServerData: (_) async {
               wipes++;
               await wipeGate.future;
               await ServerDataResetService(database: database)
@@ -1274,6 +1893,13 @@ void main() {
     }, skip: !sqliteAvailable);
   });
 }
+
+const _otherAccount = ServerConfigModel(
+  url: 'https://other.example',
+  username: 'bob',
+  password: 'secret',
+  apiVersion: '1.16.1',
+);
 
 Future<void> _seedAuthenticatedData(
   NavisDatabase database,

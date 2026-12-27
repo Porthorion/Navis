@@ -78,14 +78,15 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
         ref.read(librarySyncControllerProvider.notifier).cancelAndWait(),
     dismissSyncNotifications: () =>
         ref.read(librarySyncNotifierProvider).dismissAll(),
-    cancelAndroidBackgroundSync: () async {
+    cancelAndroidBackgroundSync: (abandoned) async {
       final config = await ref
           .read(serverConfigRepositoryProvider)
           .getActiveServer();
-      if (config != null) {
+      // Past the limit this can be the next session's server.
+      if (config != null && !abandoned()) {
         await ref
             .read(androidBackgroundSyncReconcilerProvider)
-            .cancelFor(config);
+            .cancelFor(config, abandoned: abandoned);
       }
     },
     stopDownloads: () => ref.read(downloadServiceProvider).stopAndWait(),
@@ -101,9 +102,21 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
       resetPlaybackActionErrors(ref);
     },
     clearCoverArt: () => ref.read(clearCoverArtCachesProvider)(),
-    wipeServerData: () async {
-      await ref.read(serverDataResetServiceProvider).reset(fenceSync: true);
-      await ref.read(clearIntegrationLibraryCacheProvider)();
+    wipeServerData: (abandoned) async {
+      await ref
+          .read(serverDataResetServiceProvider)
+          .reset(fenceSync: true, abandoned: abandoned);
+      // The data is gone: a failed cache clear must not count as a failed
+      // reset, which keeps the server row.
+      try {
+        // Past the limit, what is cached may be the next session's.
+        if (abandoned()) return;
+        await ref.read(clearIntegrationLibraryCacheProvider)();
+      } on Object catch (error) {
+        AppLogger.warning(
+          'Integration cache reset failed: ${error.runtimeType}.',
+        );
+      }
     },
     onTransition: (transition) {
       ref.read(sessionTransitionProvider.notifier).setTransition(transition);
@@ -132,29 +145,30 @@ class SessionLifecycleService implements SignOutService {
     this._resetPlayback,
     this._resetTransientUi,
     this._clearCoverArt,
-    Future<void> Function()? wipeServerData,
+    Future<void> Function(bool Function() abandoned)? wipeServerData,
     this._onTransition,
     this._invalidateSessionProviders,
     this._timeoutScale = 1,
   }) : _database = database,
        _wipeServerData =
            wipeServerData ??
-           (() =>
+           ((abandoned) =>
                ServerDataResetService(database: database)
-                   .reset(fenceSync: true));
+                   .reset(fenceSync: true, abandoned: abandoned));
 
   final ExternalScrobbleCredentialStore _credentials;
   final ServerConfigRepository _serverConfigRepository;
   final NavisDatabase _database;
   final Future<void> Function()? _cancelApiRequests;
   final Future<void> Function()? _cancelSync;
-  final Future<void> Function()? _cancelAndroidBackgroundSync;
+  final Future<void> Function(bool Function() abandoned)?
+  _cancelAndroidBackgroundSync;
   final Future<void> Function()? _dismissSyncNotifications;
   final Future<void> Function()? _stopDownloads;
   final Future<void> Function()? _resetPlayback;
   final Future<void> Function()? _resetTransientUi;
   final Future<void> Function()? _clearCoverArt;
-  final Future<void> Function() _wipeServerData;
+  final Future<void> Function(bool Function() abandoned) _wipeServerData;
   final void Function(SessionTransition transition)? _onTransition;
   final void Function()? _invalidateSessionProviders;
 
@@ -209,12 +223,27 @@ class SessionLifecycleService implements SignOutService {
 
     publish(SessionTransition.stoppingSync);
 
-    // Every step is bounded: one that never completes is abandoned (its late
-    // result is ignored) and teardown moves on, so credentials are always
-    // cleared. Durations are logged so a slow step names itself.
-    Future<void> attempt(
+    // Every step is bounded: one that never completes is abandoned and teardown
+    // moves on, so credentials are always cleared. Durations are logged so a
+    // slow step names itself.
+    //
+    // Abandoning cannot cancel a step, so it is told (`abandoned`) and starts
+    // no further write: the next session may be signed in by then. Accepted
+    // late work, which cannot hit that session or only stops or drops what the
+    // user can start or fetch again:
+    // - cancel library sync: its controller checks its own session generation;
+    // - stop downloads: acts on the old service, invalidated below;
+    // - reset playback: may retire the player, which the next play rebuilds;
+    //   its queue clear deletes rows only while no newer queue work has started
+    //   (the generation is checked right before the delete);
+    // - reset transient UI, cancel API requests: synchronous, never late;
+    // - cover and integration caches: loaded again;
+    // - the notification and credential deletes: queued at once or cosmetic.
+    //
+    // True when the step finished inside its limit without an error.
+    Future<bool> attempt(
       String label,
-      FutureOr<void> Function() action, {
+      FutureOr<void> Function(bool Function() abandoned) action, {
       required Duration timeout,
     }) async {
       final watch = Stopwatch()..start();
@@ -222,16 +251,15 @@ class SessionLifecycleService implements SignOutService {
       try {
         // The async wrapper gives the future the static type the timeout
         // callback returns: a DAO's Future<int> would reject it.
-        await (() async => await action())().timeout(
-          timeout * _timeoutScale,
-          onTimeout: () => timedOut = true,
-        );
+        await (() async => await action(
+          () => timedOut,
+        ))().timeout(timeout * _timeoutScale, onTimeout: () => timedOut = true);
       } on Object catch (error) {
         failures.add(label);
         AppLogger.warning(
           'Session teardown step failed ($label): ${error.runtimeType}.',
         );
-        return;
+        return false;
       }
       if (timedOut) {
         failures.add(label);
@@ -239,39 +267,57 @@ class SessionLifecycleService implements SignOutService {
           'Session teardown step timed out ($label) after '
           '${watch.elapsedMilliseconds} ms.',
         );
-        return;
+        return false;
       }
       AppLogger.info(
         'Session teardown step ($label) took ${watch.elapsedMilliseconds} ms.',
       );
+      return true;
     }
 
+    // A step that writes the database does so in one transaction that first
+    // asks, under the writer lock, whether the step ran out of time. It throws,
+    // so a skipped step never counts as done.
+    Future<bool> databaseStep(String label, Future<void> Function() writes) =>
+        attempt(
+          label,
+          (abandoned) => _database.transaction(() async {
+            throwIfAbandoned(abandoned);
+            await writes();
+          }),
+          timeout: _databaseStepTimeout,
+        );
+
+    var dataReset = false;
+
     try {
-      await attempt('cancel API requests', () async {
+      await attempt('cancel API requests', (_) async {
         await _cancelApiRequests?.call();
       }, timeout: const Duration(seconds: 5));
-      await attempt('cancel library sync', () async {
+      await attempt('cancel library sync', (_) async {
         await _cancelSync?.call();
       }, timeout: const Duration(seconds: 30));
-      await attempt('cancel Android background sync', () async {
-        await _cancelAndroidBackgroundSync?.call();
+      await attempt('cancel Android background sync', (abandoned) async {
+        await _cancelAndroidBackgroundSync?.call(abandoned);
       }, timeout: const Duration(seconds: 10));
       // Runs whether or not the cancels finished: a run that ignored its
       // cancel can no longer write once its lease is the sign-out sentinel.
       // A busy writer lock is retried until the step's own bound, because
       // this is the step that keeps a stale run out of the wipe.
       final fenceBound = _fenceTimeout * _timeoutScale;
-      var fenceGaveUp = false;
-      await attempt('fence library sync', () async {
+      await attempt('fence library sync', (abandoned) async {
         final waited = Stopwatch()..start();
         var pause = const Duration(milliseconds: 50);
-        // No try may start once the step has given up: a late sentinel from
-        // an abandoned loop would land after the lock frees, defeating the
-        // in-transaction fence of the wipe.
-        while (!fenceGaveUp) {
+        while (true) {
           try {
-            return await _database.librarySyncDao
-                .fenceAllExecutionLeasesForSignOut(now: DateTime.now());
+            // No try may write once the step has given up: a late sentinel
+            // would block the next session's sync.
+            return await _database.transaction(() async {
+              throwIfAbandoned(abandoned);
+              await _database.librarySyncDao.fenceAllExecutionLeasesForSignOut(
+                now: DateTime.now(),
+              );
+            });
           } on Object catch (error) {
             final left = fenceBound - waited.elapsed;
             if (!isDatabaseLockTimeout(error) || left <= Duration.zero) {
@@ -284,85 +330,91 @@ class SessionLifecycleService implements SignOutService {
           }
         }
       }, timeout: _fenceTimeout);
-      fenceGaveUp = true;
-      await attempt('stop downloads', () async {
+      await attempt('stop downloads', (_) async {
         await _stopDownloads?.call();
       }, timeout: const Duration(seconds: 20));
-      await attempt('reset playback', () async {
+      await attempt('reset playback', (_) async {
         await _resetPlayback?.call();
       }, timeout: const Duration(seconds: 10));
-      await attempt('reset transient UI', () async {
+      await attempt('reset transient UI', (_) async {
         await _resetTransientUi?.call();
       }, timeout: const Duration(seconds: 5));
 
       publish(SessionTransition.clearingData);
-      await attempt('clear persisted playback queue', () {
-        return _database.playQueueDao.clearQueue();
-      }, timeout: _databaseStepTimeout);
-      await attempt('clear pending download queue', () {
-        return _database.downloadQueueDao.clearQueue();
-      }, timeout: _databaseStepTimeout);
+      await databaseStep(
+        'clear persisted playback queue',
+        _database.playQueueDao.clearQueue,
+      );
+      await databaseStep(
+        'clear pending download queue',
+        _database.downloadQueueDao.clearQueue,
+      );
       // Keep-data holds unsent likes, ratings and plays for the next sign-in.
       // Only the same account keeps them: any other one resets the data.
       if (wipeLocalData) {
-        await attempt('clear pending star actions', () async {
-          await _database.starSyncDao.clearAll();
-        }, timeout: _databaseStepTimeout);
+        await databaseStep(
+          'clear pending star actions',
+          _database.starSyncDao.clearAll,
+        );
       }
       await attempt(
         'delete ListenBrainz token',
-        _credentials.clearListenBrainzToken,
+        (_) => _credentials.clearListenBrainzToken(),
         timeout: const Duration(seconds: 10),
       );
-      await attempt(
+      await databaseStep(
         'reset ListenBrainz connection',
         () => _database.appSettingsDao.updateListenBrainzScrobblingState(
           tokenValid: false,
           enabled: false,
           clearUserName: true,
         ),
-        timeout: _databaseStepTimeout,
       );
       // The ListenBrainz token goes, and the next one may be someone else's.
-      await attempt('clear pending scrobbles', () {
-        return wipeLocalData
+      await databaseStep('clear pending scrobbles', () async {
+        await (wipeLocalData
             ? _database.scrobbleDao.clearAll()
-            : _database.scrobbleDao.clearProvider('listenbrainz');
-      }, timeout: _databaseStepTimeout);
-      await attempt('clear pending ListenBrainz feedback', () async {
-        await _database.listenBrainzFeedbackDao.clearAll();
-      }, timeout: _databaseStepTimeout);
-      await attempt('clear sync candidates', () {
-        return _database.librarySyncCandidateDao.clearAll();
-      }, timeout: _databaseStepTimeout);
-      await attempt('clear sync mutations', () {
-        return _database.librarySyncDao.clearLocalMutations();
-      }, timeout: _databaseStepTimeout);
+            : _database.scrobbleDao.clearProvider('listenbrainz'));
+      });
+      await databaseStep(
+        'clear pending ListenBrainz feedback',
+        _database.listenBrainzFeedbackDao.clearAll,
+      );
+      await databaseStep(
+        'clear sync candidates',
+        _database.librarySyncCandidateDao.clearAll,
+      );
+      await databaseStep(
+        'clear sync mutations',
+        _database.librarySyncDao.clearLocalMutations,
+      );
       // Kept data too: the next account must not inherit these likes (#1454).
-      await attempt('clear moved album and artist evidence', () {
-        return _database.songIdentityDao.clearParentMoves();
-      }, timeout: _databaseStepTimeout);
-      await attempt('clear durable sync work', () {
-        return _database.librarySyncDao.discardAllPendingSessionWork();
-      }, timeout: _databaseStepTimeout);
+      await databaseStep(
+        'clear moved album and artist evidence',
+        _database.songIdentityDao.clearParentMoves,
+      );
+      await databaseStep(
+        'clear durable sync work',
+        _database.librarySyncDao.discardAllPendingSessionWork,
+      );
       await attempt(
         'dismiss download notification',
-        DownloadNotifier.dismissProgress,
+        (_) => DownloadNotifier.dismissProgress(),
         timeout: const Duration(seconds: 5),
       );
       // A run abandoned by its timeout can leave the sync progress
       // notification up; its own tail no longer dismisses it.
-      await attempt('dismiss sync notification', () async {
+      await attempt('dismiss sync notification', (_) async {
         await _dismissSyncNotifications?.call();
       }, timeout: const Duration(seconds: 5));
 
-      await attempt('clear cover artwork cache', () async {
+      await attempt('clear cover artwork cache', (_) async {
         await _clearCoverArt?.call();
       }, timeout: const Duration(seconds: 30));
 
       if (wipeLocalData) {
         // Deletes the downloaded files too, so it gets the longest bound.
-        await attempt(
+        dataReset = await attempt(
           'clear server-scoped data',
           _wipeServerData,
           timeout: const Duration(seconds: 180),
@@ -371,20 +423,22 @@ class SessionLifecycleService implements SignOutService {
     } finally {
       publish(SessionTransition.finishing);
       // Credentials are never skipped, whatever the steps above did.
-      await attempt('clear authentication', () {
-        return wipeLocalData
-            ? _serverConfigRepository.clear()
-            : _serverConfigRepository.signOutKeepData();
+      // Data a failed reset left behind keeps its server row, signed out, so
+      // the user can try again.
+      await attempt('clear authentication', (abandoned) {
+        return wipeLocalData && dataReset
+            ? _serverConfigRepository.clear(abandoned: abandoned)
+            : _serverConfigRepository.signOutKeepData(abandoned: abandoned);
       }, timeout: const Duration(seconds: 60));
       // Again: by now the sync controller has left the old session, so a
       // run that reposted after the earlier dismiss cannot do it again.
-      await attempt('dismiss sync notification after sign-out', () async {
+      await attempt('dismiss sync notification after sign-out', (_) async {
         await _dismissSyncNotifications?.call();
       }, timeout: const Duration(seconds: 5));
-      await attempt('invalidate session providers', () async {
+      await attempt('invalidate session providers', (_) async {
         _invalidateSessionProviders?.call();
       }, timeout: const Duration(seconds: 5));
-      await attempt('finish session transition', () async {
+      await attempt('finish session transition', (_) async {
         _onTransition?.call(SessionTransition.idle);
       }, timeout: const Duration(seconds: 5));
     }
@@ -418,14 +472,22 @@ class ServerDataResetService {
   /// wipe transaction, so a run that outlived the sign-out fence cannot write
   /// between this reset and the server delete. Only sign-out passes it:
   /// a diagnostics reset must not block sync.
-  Future<void> reset({bool fenceSync = false}) async {
-    final cachedTracks = await _database.cacheDao.getCachedTracks();
-    await _database.transaction(() async {
+  ///
+  /// [abandoned] is the sign-out step's time limit: past it nothing is wiped. A
+  /// wipe already committed still deletes its files, except those a row names
+  /// again (the next session's).
+  Future<void> reset({
+    bool fenceSync = false,
+    bool Function()? abandoned,
+  }) async {
+    final cachedTracks = await _database.transaction(() async {
+      throwIfAbandoned(abandoned);
       if (fenceSync) {
         await _database.librarySyncDao.fenceAllExecutionLeasesForSignOut(
           now: DateTime.now(),
         );
       }
+      final tracks = await _database.cacheDao.getCachedTracks();
       await _database.delete(_database.librarySyncWorkTable).go();
       await _database.delete(_database.librarySyncLocalMutationsTable).go();
       await _database.delete(_database.librarySyncCandidateSongsTable).go();
@@ -457,6 +519,7 @@ class ServerDataResetService {
       await _database.delete(_database.artistsTable).go();
       await _database.delete(_database.librarySyncStateTable).go();
       await _database.serverDao.clearSyncTimestamps();
+      return tracks;
     });
     var kept = 0;
     for (final track in cachedTracks) {
@@ -467,6 +530,14 @@ class ServerDataResetService {
         continue;
       }
       try {
+        // A row that names this path now belongs to a session that signed in
+        // meanwhile. A failed lookup skips the file too.
+        final named =
+            await (_database.select(_database.cachedTracksTable)
+                  ..where((row) => row.filePath.equals(track.filePath))
+                  ..limit(1))
+                .get();
+        if (named.isNotEmpty) continue;
         await deleteFileWithSuffixes(track.filePath);
       } on Object catch (error) {
         AppLogger.warning(

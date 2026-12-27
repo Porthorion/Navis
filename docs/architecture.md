@@ -842,6 +842,12 @@ the empty overwrite still covers it when it succeeded; when both failed the old
 value can return, a known gap that mainly affects ad-hoc rebuilt dev binaries.
 Profile identity excludes URL credentials.
 
+A sign-out step that runs past its time limit is abandoned and starts no further
+write: database steps ask, as the first statement of their one transaction and so
+under the writer lock, and throw. A wipe that had already committed still deletes
+its files, except those a `cached_tracks` row names again. A wipe that did not
+finish keeps the server row, signed out, so that it can be tried again.
+
 Credential read failures are transient and must never sign the user out or
 delete secure data. Auth and external scrobble storage disable Android's
 `resetOnError` while retaining the default namespace and ciphers. The auth
@@ -1033,7 +1039,7 @@ token; 20 s for downloads; 30 s for the sync cancel, the fence, each database
 clear and cover art; 180 s for the server-data wipe, which deletes files; 60 s
 for authentication), logs its duration, and on a timeout or error logs a
 warning naming the step and goes on. An abandoned step's late result is
-ignored, so a hung step costs at most its bound, and credentials are always
+ignored and it starts no further database write (see above), so a hung step costs at most its bound, and credentials are always
 cleared (`clear()` and `signOutKeepData()` clear the credentials before the
 database write, so a stalled database cannot keep the password; the phase
 callbacks are guarded and can never skip a step). The sync controller counts
