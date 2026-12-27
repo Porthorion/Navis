@@ -399,13 +399,13 @@ void main() {
       await _playAfterReconnect(r, ids(12), 8);
     });
 
-    test('7 $where: a one-song start that fails', () async {
+    test('7 $where: a one-song start that fails saves nothing', () async {
       final r = await _rig(desktop: desktop);
       await _start(r, ids(12), 5);
       r.outage.refuse = true;
       await _start(r, ['song-3'], 0);
-      await _expectQueue(r, ['song-3'], 0);
-      await _playAfterReconnect(r, ['song-3'], 0);
+      await r.handler.debugFlushQueuePersistence();
+      expect(await r.db.playQueueDao.getQueueSongIds(), ids(12));
     });
 
     test('7 $where: radio started during the failure wins', () async {

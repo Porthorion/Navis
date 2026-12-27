@@ -2625,8 +2625,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// Phase 1 cuts the lists down to its start song before that song has
   /// loaded. When the load then fails, lists [songs] again around it as
   /// deferred entries and saves them, so Play retries the start and no edit or
-  /// save sees the one-song list. False when nothing was cut: [heldBefore], the
-  /// first item before phase 1, may be the same song.
+  /// save sees the one-song list. False when nothing was cut: a one-song start,
+  /// or [heldBefore], the first item before phase 1, is still there.
   bool _keepQueueOfFailedStart(
     int generation,
     List<SongsTableData> songs,
@@ -2635,6 +2635,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   ) {
     final start = _queueItems.singleOrNull;
     if (!_isActiveLoadGeneration(generation) ||
+        songs.length < 2 ||
         start == null ||
         identical(start, heldBefore) ||
         _deferredHead.isNotEmpty ||
