@@ -3,11 +3,15 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
+
+import '../../../../helpers/library_sync_fakes.dart';
 
 class _Adapter implements HttpClientAdapter {
   Future<void> Function()? beforeResponse;
@@ -54,9 +58,9 @@ class _Adapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-SubsonicApiClient _client(_Adapter adapter) {
+SubsonicApiClient _client(_Adapter adapter, {String idKey = ''}) {
   final client = SubsonicApiClient(
-    idKey: '',
+    idKey: idKey,
     baseUrl: 'https://example.com',
     authConfig: const SubsonicAuthConfig(
       username: 'fixture',
@@ -269,6 +273,28 @@ void main() {
         expect(adapterB.requestCount, 1);
       },
     );
+
+    test('the retry never asks a client with another key', () async {
+      final db = NavisDatabase(
+        NativeDatabase.memory(setup: registerSearchFoldFunction),
+      );
+      addTearDown(db.close);
+      final repository = await seedSyncSession(db);
+      final other = _client(adapterB, idKey: 'bbbbbbbb');
+      adapterA.beforeResponse = () async => live = other;
+      adapterA.failConnection = true;
+      // Back again before the answer is looked at.
+      adapterB.beforeResponse = () async => live = clientA;
+
+      final state = await serialDriftEngine(
+        api: syncApi,
+        database: db,
+        repository: repository,
+      ).syncPlaylistHeaders();
+
+      expect(adapterB.requestCount, 0);
+      expect(state.failureCategory, 'staleClient');
+    });
 
     test('a cancelled run is not retried on the new client', () async {
       final started = Completer<void>();

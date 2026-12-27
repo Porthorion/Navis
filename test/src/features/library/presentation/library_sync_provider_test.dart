@@ -5562,4 +5562,43 @@ void main() {
       expect(state.lastAuxiliarySyncedAt, isNull);
     });
   });
+
+  test(
+    'a stale client is silent and retried with automatic sync off',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final server = await _saveAuthenticatedServer(database);
+      var runs = 0;
+      final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+        if (runs++ > 0) return _succeeded;
+        return LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          completedAt: DateTime.now(),
+          failureCategory: 'staleClient',
+          errorMessage: '',
+          nextRetryAt: DateTime.now().add(const Duration(milliseconds: 200)),
+        );
+      });
+      final container = _container(engine, database: database, server: server);
+      addTearDown(container.dispose);
+      final states = <LibrarySyncState>[];
+      container.listen(
+        librarySyncControllerProvider,
+        (_, state) => states.add(state),
+      );
+
+      await container.read(librarySyncControllerProvider.notifier).syncNow();
+      await _until(() => runs > 1);
+
+      expect(runs, 2);
+      expect(
+        states.where(
+          (s) => s.status == LibrarySyncStatus.failed && !s.isSilentFailure,
+        ),
+        isEmpty,
+      );
+    },
+  );
 }

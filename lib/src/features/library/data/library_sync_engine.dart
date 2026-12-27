@@ -40,8 +40,8 @@ class SyncCancelledException implements Exception {
   String toString() => 'SyncCancelledException: sync was cancelled.';
 }
 
-/// The client reads under another key than the profile being synced. A kind of
-/// cancellation, so no per-entity error handling carries on past it, but the
+/// The client reads under another key than the profile being synced, or the
+/// server was replaced or signed out. A kind of cancellation, so no per-entity error handling carries on past it, but the
 /// run ends as a silent failure and is tried again.
 class SyncStaleClientException extends SyncCancelledException {
   const new();
@@ -194,6 +194,9 @@ abstract class LibrarySyncApi {
 const kMeteredSyncMaxResponseBytes = 16 * 1024 * 1024;
 const kMeteredSyncMaxInteractionBytes = 32 * 1024 * 1024;
 
+/// Zone value: the key the sync request being made is for.
+const _syncIdKey = #navisSyncIdKey;
+
 class SubsonicLibrarySyncApi implements LibrarySyncApi {
   /// [_readClient] returns the live client at each request: the transport is
   /// rebuilt when the active address or the network changes, and a long run
@@ -219,13 +222,22 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
       cancelToken.cancel('library sync cancelled');
     }
     _activeCancelTokens.add(cancelToken);
+    // The client picked here is the one that answers.
+    Future<T> ask(SubsonicApiClient api) {
+      if (Zone.current[_syncIdKey] case final String key
+          when key != api.idKey) {
+        throw const SyncStaleClientException();
+      }
+      return request(api, cancelToken);
+    }
+
     try {
       final api = _readClient();
       if (api == null) {
         throw const SubsonicConnectionException('No server connection.');
       }
       try {
-        return await request(api, cancelToken);
+        return await ask(api);
       } on SubsonicConnectionException {
         // The client was replaced while the request ran (address or network
         // switch): sync calls are reads, so repeat once on the new client.
@@ -239,7 +251,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
             cancelToken.isCancelled) {
           rethrow;
         }
-        return await request(current, cancelToken);
+        return await ask(current);
       }
     } finally {
       _activeCancelTokens.remove(cancelToken);
@@ -867,17 +879,17 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   /// The active server, for a run about to write its rows. Ends the run when
-  /// that server is not the run's own any more, or when the client reads under
-  /// another key than the stored profile's: its ids would name another owner.
+  /// that server is not the run's own any more (with [replaced]), or when the
+  /// client reads under another key than the stored profile's: its ids would
+  /// name another owner.
   Future<ServerConfigModel?> _serverToWriteFor([
     _SyncRunMetrics? metrics,
+    Exception replaced = const SyncStaleClientException(),
   ]) async {
     final server = await _serverConfigRepository.getActiveServer();
     final id = server?.id;
     // Another server, or signed out since the run began.
-    if (metrics?.serverId case final own? when own != id) {
-      throw const SyncCancelledException();
-    }
+    if (metrics?.serverId case final own? when own != id) throw replaced;
     if (id == null) return server;
     final row = await (_database.select(
       _database.serverConfigTable,
@@ -1425,7 +1437,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       Object? failure;
       try {
         metrics.serverId = (await owner)?.id;
-        if ((await _serverToWriteFor(metrics))?.id != metrics.serverId) {
+        if ((await _serverToWriteFor(
+              metrics,
+              const SyncCancelledException(),
+            ))?.id !=
+            metrics.serverId) {
           throw const SyncCancelledException();
         }
         state = await operation(state, metrics);
@@ -1479,7 +1495,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             state.status == LibrarySyncStatus.running
                 ? LibrarySyncStatus.succeeded
                 : state.status,
-          SyncStaleClientException() => LibrarySyncStatus.failed,
+          SyncStaleClientException() when !_cancelled =>
+            LibrarySyncStatus.failed,
           SyncCancelledException() => LibrarySyncStatus.cancelled,
           SyncNetworkDeferredException() ||
           SubsonicResponseBudgetExceededException() ||
@@ -1498,7 +1515,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         terminalStatus == LibrarySyncStatus.failed &&
         error != null &&
         isDatabaseLockTimeout(error);
-    final stale = error is SyncStaleClientException;
+    final stale =
+        terminalStatus == LibrarySyncStatus.failed &&
+        error is SyncStaleClientException;
     final base = busy || stale
         ? state.copyWith(
             failureCategory: busy ? 'databaseBusy' : 'staleClient',
@@ -1624,9 +1643,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       var indexChanged = false;
       try {
         // Hard probe: one conditional request, no engine or HTTP retries.
-        indexes = await _api.getIndexes(
-          ifModifiedSince: committedCursor,
-          disableRetry: true,
+        indexes = await _askAs<Indexes>(
+          metrics.idKey,
+          () => _api.getIndexes(
+            ifModifiedSince: committedCursor,
+            disableRetry: true,
+          ),
         );
         metrics.recordApiAttempt(
           elapsed: Duration.zero,
@@ -1950,7 +1972,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       return succeeded;
     } on Object catch (error, stackTrace) {
       // Nothing more to write or log: the next run has the client rebuilt.
-      if (error is SyncStaleClientException) {
+      if (error is SyncStaleClientException && !_cancelled) {
         final failed = _terminal(state, metrics, error);
         onProgress?.call(failed);
         return failed;
@@ -1975,7 +1997,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         _logSyncSummary(state: deferred, metrics: metrics);
         return deferred;
       }
-      if (_cancelled || error is SyncCancelledException) {
+      if (_cancelled) {
         final cancelled = _terminal(
           state,
           metrics,
@@ -3900,7 +3922,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   Future<bool> _waitForScanSettle(int serverId, _SyncRunMetrics metrics) async {
     for (var attempt = 0; attempt < scanSettleMaxPolls; attempt++) {
       try {
-        final status = await _api.getScanStatusOrNull();
+        final status = await _askAs(metrics.idKey, _api.getScanStatusOrNull);
         _checkCancelled();
         metrics.recordApiAttempt(
           elapsed: Duration.zero,
@@ -3944,7 +3966,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required _SyncRunMetrics metrics,
   }) async {
     try {
-      final status = await _api.getScanStatusOrNull();
+      final status = await _askAs(metrics.idKey, _api.getScanStatusOrNull);
       metrics.recordApiAttempt(
         elapsed: Duration.zero,
         endpoint: 'getScanStatus',
@@ -4001,9 +4023,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // the next run begins; an idle engine can safely clear that flag.
     if (_activeRuns == 0) _api.beginRun();
     try {
+      final row = await (_database.select(
+        _database.serverConfigTable,
+      )..where((table) => table.id.equals(serverId))).getSingleOrNull();
       final observation = await _recordScanObservation(
         serverId: serverId,
-        metrics: _SyncRunMetrics()..serverId = serverId,
+        metrics: _SyncRunMetrics()
+          ..serverId = serverId
+          ..idKey = row?.idKey,
       );
       if (observation.read == _ScanRead.unsupported) {
         return TokenlessScan.unsupported;
@@ -7195,6 +7222,21 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     return false;
   }
 
+  /// Makes [request] for the profile keyed [idKey]. No client with another key
+  /// is asked, and once one is in use neither an answer nor an error is taken.
+  Future<T> _askAs<T>(String? idKey, Future<T> Function() request) async {
+    if (idKey == null) return await request();
+    final T result;
+    try {
+      result = await runZoned(request, zoneValues: {_syncIdKey: idKey});
+    } on Object {
+      _checkClientKey(idKey);
+      rethrow;
+    }
+    _checkClientKey(idKey);
+    return result;
+  }
+
   Future<T> _request<T>(
     Future<T> Function() action, {
     required _SyncRunMetrics metrics,
@@ -7207,9 +7249,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final T result;
     try {
       final scope = SyncRequestScope.current;
-      result = scope == null
-          ? await action()
-          : await scope.request(endpoint ?? 'unknown', action);
+      result = await _askAs(
+        metrics.idKey,
+        () => scope == null
+            ? action()
+            : scope.request(endpoint ?? 'unknown', action),
+      );
       metrics.recordApiAttempt(elapsed: stopwatch.elapsed, endpoint: endpoint);
     } on SyncCancelledException {
       rethrow;
@@ -7222,8 +7267,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       metrics.recordApiFailure();
       rethrow;
     }
-    // The client may have been replaced since the server was taken.
-    if (metrics.idKey case final idKey?) _checkClientKey(idKey);
     // Evidence belongs to one kind of answer, so an unnamed one has none.
     if (endpoint == null) return result;
     final rated = await (metrics.ratedAnswers ??= _readRatedAnswers());

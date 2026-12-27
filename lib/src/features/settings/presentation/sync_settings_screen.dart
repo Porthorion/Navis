@@ -155,7 +155,8 @@ class SyncSettingsScreen extends ConsumerWidget {
       if (syncState.failureCategory != null &&
           // A busy category is never a visible failure (it reads 'sync' once
           // shown) and may be carried by the running state of the retry.
-          syncState.failureCategory != 'databaseBusy')
+          syncState.failureCategory != 'databaseBusy' &&
+          syncState.failureCategory != 'staleClient')
         (
           text: l10n.syncSettingsDegradation(
             _humanize(syncState.failureCategory!),

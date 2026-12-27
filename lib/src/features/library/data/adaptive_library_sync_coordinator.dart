@@ -1457,6 +1457,12 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                           )
                         : null,
                   );
+                } else if (failed && result.failureCategory == 'staleClient') {
+                  await _database.librarySyncDao.requeue(
+                    activeWork.id,
+                    now: _now(),
+                    notBefore: result.nextRetryAt,
+                  );
                 } else if (failed) {
                   await _markWorkFailure(
                     activeWork,
@@ -1543,7 +1549,10 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                   : persisted.lastAuxiliarySyncedAt;
               // Past the quick retries a lock timeout is a real failure again:
               // the state surfaces it, though the ledger keeps databaseBusy.
-              final busy = failed && result.needsBusyRetry;
+              // A stale client is no failure of the server or the database:
+              // it counts for no streak and no cap, and is tried again soon.
+              final stale = failed && result.failureCategory == 'staleClient';
+              final busy = failed && result.needsBusyRetry && !stale;
               final busyCapped =
                   busy &&
                   !_isQuickBusyRetry(
@@ -1552,11 +1561,13 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                         : (activeWork?.attemptCount ?? 0) + 1,
                   );
               final nextRetryAt = circuitRelevant && failed
-                  ? _failureRetryAt(
-                      persisted.failureStreak + 1,
-                      result.nextRetryAt,
-                      busy: busy,
-                    )
+                  ? stale
+                        ? result.nextRetryAt
+                        : _failureRetryAt(
+                            persisted.failureStreak + 1,
+                            result.nextRetryAt,
+                            busy: busy,
+                          )
                   : circuitRelevant
                   ? null
                   : persisted.nextEligibleAt;
@@ -1573,7 +1584,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                   ),
                   lastAuxiliarySyncedAt: Value(auxiliaryCompletedAt),
                   failureStreak: Value(
-                    circuitRelevant
+                    circuitRelevant && !stale
                         ? failed
                               ? persisted.failureStreak + 1
                               : 0

@@ -31,6 +31,7 @@ void main() {
   test('a web picture with a fragment is not taken for a cover', () {
     expect(coverArtIdOf(Uri.parse('https://host/a.jpg#front')), isNull);
     expect(coverArtIdOf(Uri.parse('https://host/a.jpg?x=1#front')), isNull);
+    expect(coverArtIdOf(Uri.parse('https://host/a.jpg?id=7#front')), '7');
     expect(
       CoverArtHttpFileService.loadKey(Uri.parse('https://host/a.jpg#front')),
       'https://host/a.jpg#front',

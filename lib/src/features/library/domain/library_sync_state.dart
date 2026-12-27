@@ -228,8 +228,9 @@ class LibrarySyncState {
   bool get isSilentFailure =>
       status == LibrarySyncStatus.failed && needsBusyRetry;
 
-  /// A lock timeout the scheduler retries in a minute: [isSilentFailure], or
-  /// a run deferred before it started because the writer lock was held.
+  /// A lock timeout or stale client the scheduler retries in a minute:
+  /// [isSilentFailure], or a run deferred before it started because the writer
+  /// lock was held.
   bool get needsBusyRetry =>
       (status == LibrarySyncStatus.failed ||
           status == LibrarySyncStatus.deferred) &&

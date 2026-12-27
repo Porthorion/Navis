@@ -38,7 +38,6 @@ import 'package:navis/src/utils/constants.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// All cast UI is hidden unless the build sets `--dart-define=NAVIS_CASTING=true`.
 /// The cover address a cast device gets for [item]. The fragment names a
 /// library id and stays in the app.
 @visibleForTesting
@@ -51,6 +50,7 @@ Uri? castCoverUrl(MediaItem item, SubsonicApiClient? api, {String? apiKey}) {
       .removeFragment();
 }
 
+/// All cast UI is hidden unless the build sets `--dart-define=NAVIS_CASTING=true`.
 final castingEnabledProvider = Provider<bool>(
   (ref) => AppConstants.castingEnabled,
 );
