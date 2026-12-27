@@ -1157,8 +1157,9 @@ erasing (value 1), then, in the erase's own transaction, the epoch it erased
 for; the next epoch stamp removes it. A cache upgrade erases once per epoch: a
 start that finds the marker at the current epoch only rebuilds, and a marker
 still at 1 (killed before the erase committed) erases again. Nothing after that
-commit can lead to another erase: a cover-art or integration-match clear that
-fails is logged, not retried by erasing. A manual reset or playback recovery
+commit can lead to another erase: the cover-art clear runs before it and the
+integration-match clear after it, and either that fails is logged, not retried
+by erasing. A manual reset or playback recovery
 while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
 and keeps its own route. It erases only if that upgrade has not already erased.
 
@@ -1181,9 +1182,11 @@ of a server or of mobile-data consent: it stamps and opens the app, and the
 ordinary sync fetches what is missing. A sign-in or other lasting error still
 offers Retry. Until that commit nothing else may make rows live: the app holds
 automatic syncs while a required renewal is pending or a reset screen is open,
-and the Android worker does nothing while the generation equals the recorded
-one. A plain reset killed after its erase has no marker: the app opens, and the
-ordinary foreground sync refills the library without raising the generation, so
+and runs a held one once that is over, however the screen ends. The Android
+worker does nothing while the generation equals the recorded one. It checks
+before it asks the server, and again under the sync lease, before it records a
+run attempt or writes anything to the library. A plain reset killed after its
+erase has no marker: the app opens, and the ordinary foreground sync refills the library without raising the generation, so
 the worker stands down until the catalog next changes.
 
 Once the library is erased, a rebuild screen that cannot finish heals itself and
@@ -1197,8 +1200,10 @@ seconds first when no scan runs. Only a timer run lengthens the wait. The time
 of the next start survives waiting for the network: a returning network starts a
 run only once it has passed. Retry starts at once. A return to the foreground or
 to the desktop window also does, unless the server's `Retry-After` is still
-running. A run that fails while the server no longer answers waits for the
-network. A first setup, a sign-in or other server error, an answer over the size
+running, and a `Retry-After` longer than the wait delays the timer too. A run
+that fails while the server no longer answers waits for the network, also when a
+check still running then ends offline; neither wait shows the ended run's
+progress. A first setup, a sign-in or other server error, an answer over the size
 limit and a damaged database do not heal: they keep Failed and Retry (or the
 repair page), and returning to a Failed screen starts nothing. Retry timers end
 with the visit (route closed, sign-out, server change); the mobile-data consent

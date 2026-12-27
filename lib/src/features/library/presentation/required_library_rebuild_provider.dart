@@ -123,6 +123,16 @@ class RequiredLibraryRebuildController
     _retryAt = null;
     _serverRetryAt = null;
     ref.onDispose(_cancelRetry);
+    // Automatic syncs stand down while a reset screen is open: however it ends,
+    // they go on.
+    if (_reason == RequiredLibraryRebuildReason.manualCacheReset ||
+        _reason == RequiredLibraryRebuildReason.playbackRecovery) {
+      final librarySync = ref.read(librarySyncControllerProvider.notifier);
+      // Later: the provider still counts as existing while it is disposed.
+      ref.onDispose(
+        () => scheduleMicrotask(librarySync.resumeAfterCacheRenewal),
+      );
+    }
     ref.listen<ServerReachabilityState>(serverReachabilityControllerProvider, (
       _,
       next,
@@ -184,7 +194,8 @@ class RequiredLibraryRebuildController
   void _resume() {
     final rest = _retryAt?.difference(DateTime.now());
     if (rest != null && rest > Duration.zero) {
-      _waitFor(rest);
+      // No "waiting to try again" without a network that may be used.
+      if (!_waitsForNetwork(allowMetered: _allowMetered)) _waitFor(rest);
     } else {
       unawaited(start());
     }

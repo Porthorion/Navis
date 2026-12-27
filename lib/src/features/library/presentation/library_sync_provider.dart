@@ -385,7 +385,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   final _configGate = DeferredListenerGate();
   bool _startupSyncSuppressed = false;
 
-  /// An automatic pass stood down for a cache renewal; it runs afterwards.
+  /// An automatic pass stood down for a cache renewal or a reset screen; it
+  /// runs afterwards.
   bool _heldForCacheRenewal = false;
 
   /// A keep-data sign-in asked for one immediate Check for updates. Memory
@@ -1786,8 +1787,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       RequiredLibraryRebuildReason.playbackRecovery,
     ];
     if (resets.any(
-      (reason) => ref.exists(requiredLibraryRebuildControllerProvider(reason)),
+      (reason) =>
+          ref.read(requiredLibraryRebuildControllerProvider(reason).exists),
     )) {
+      // That screen resumes it when it ends.
+      _heldForCacheRenewal = true;
       return true;
     }
     if (ref.read(cacheSystemUpgradeRequiredProvider) == null) {
@@ -1804,9 +1808,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     return held;
   }
 
-  /// Runs the automatic pass that stood down for a cache renewal, now done.
+  /// Runs the automatic pass that stood down for a cache renewal, now done, or
+  /// for a reset screen, now closed.
   void resumeAfterCacheRenewal() {
-    if (!_heldForCacheRenewal) return;
+    if (!ref.mounted || !_heldForCacheRenewal) return;
     _heldForCacheRenewal = false;
     _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
     _scheduleStartupSync();

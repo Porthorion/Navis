@@ -2039,6 +2039,77 @@ void main() {
     }, skip: !sqliteAvailable);
   });
 
+  for (final reason in [
+    RequiredLibraryRebuildReason.manualCacheReset,
+    RequiredLibraryRebuildReason.playbackRecovery,
+  ]) {
+    for (final end in [
+      'completed',
+      'closed without a run',
+      'cancelled',
+      'signed out',
+    ]) {
+      test('$reason $end resumes the held automatic sync', () async {
+        final (database, server) = await _committedCatalog();
+        final sync = _ControlledSync(
+          const LibrarySyncState(
+            status: LibrarySyncStatus.succeeded,
+            stage: LibrarySyncStage.completed,
+          ),
+        );
+        final signOut = _GatedSignOut();
+        final container = _setupContainer(
+          database: database,
+          server: server,
+          sync: sync,
+          reachability: serverReachabilityControllerProvider.overrideWith(
+            () => _MutableReachability(
+              end == 'completed'
+                  ? ServerReachabilityStatus.online
+                  : ServerReachabilityStatus.offline,
+            ),
+          ),
+          session: serverConfigStateProvider.overrideWith(
+            (ref) => ref.watch(_sessionProvider),
+          ),
+          extra: [
+            cacheSystemUpgradeRequiredProvider.overrideWithValue(false),
+            _sessionProvider.overrideWith(() => _Session(server)),
+            signOutServiceProvider.overrideWithValue(signOut),
+            serverConfigProvider.overrideWith(_SignedOutServerConfig.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        final screen = _mount(container, reason);
+        await drainMicrotasks(turns: 20);
+        expect(
+          screen.read().status,
+          end == 'completed'
+              ? RequiredLibraryRebuildStatus.complete
+              : RequiredLibraryRebuildStatus.waitingForNetwork,
+        );
+        expect(sync.resumes, 0);
+
+        // A sign-out leaves the route mounted for its exit transition.
+        final session = container.read(_sessionProvider.notifier);
+        if (end == 'cancelled') {
+          final cancelling = container
+              .read(requiredLibraryRebuildControllerProvider(reason).notifier)
+              .cancelAndSignOut();
+          session.set(null);
+          signOut.gate.complete();
+          await cancelling;
+        } else if (end == 'signed out') {
+          session.set(null);
+        } else {
+          screen.close();
+        }
+        await drainMicrotasks(turns: 20);
+        expect(sync.resumes, 1);
+      }, skip: !sqliteAvailable);
+    }
+  }
+
   for (final due in [true, false]) {
     test('a manual reset counts as the due renewal: $due', () async {
       final (database, server) = await _committedCatalog();
@@ -2904,6 +2975,48 @@ void main() {
           ),
         );
         expect(timers.waiting.single, greaterThan(minute * 59));
+      });
+
+      healing('a tap drops the Retry-After it did not wait for', () async {
+        final container = await open(
+          transport.copyWith(
+            serverRetryAt: DateTime.now().add(const Duration(hours: 1)),
+          ),
+        );
+        sync.result = transport;
+        await controller(container).retry();
+        await drainMicrotasks(turns: 60);
+        expect(sync.calls, 2);
+        final foreground = container.read(
+          librarySyncForegroundProvider.notifier,
+        );
+        foreground.setForeground(false);
+        foreground.setForeground(true);
+        await drainMicrotasks(turns: 60);
+        expect(sync.calls, 3);
+      });
+
+      healing('a check that ends offline waits for the network', () async {
+        final container = await open(
+          transport,
+          // The ping the failed run set off has no answer yet.
+          beforeResult: () async =>
+              reachability.set(ServerReachabilityStatus.checking),
+        );
+        expect(status(container), RequiredLibraryRebuildStatus.checkingNetwork);
+        reachability.set(ServerReachabilityStatus.offline);
+        await drainMicrotasks(turns: 60);
+        expect(
+          status(container),
+          RequiredLibraryRebuildStatus.waitingForNetwork,
+        );
+        expect(timers.waiting, isEmpty);
+        // The backoff stays.
+        reachability.set(ServerReachabilityStatus.online);
+        await drainMicrotasks(turns: 60);
+        expect(retryPending(container), isTrue);
+        expect(sync.calls, 1);
+        expect(timers.waiting.single, greaterThan(const Duration(seconds: 50)));
       });
 
       healing('a cancel nobody asked for retries', () async {

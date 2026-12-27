@@ -101,7 +101,9 @@ class _RequiredLibraryRebuildScreenState
     }
 
     // A waiting rebuild shows nothing of the run that ended.
-    final waiting = rebuild.retryPending;
+    final waiting =
+        rebuild.retryPending ||
+        rebuild.status == RequiredLibraryRebuildStatus.waitingForNetwork;
     final running =
         !waiting && rebuild.status == RequiredLibraryRebuildStatus.syncing;
     final total = waiting ? null : sync.total;

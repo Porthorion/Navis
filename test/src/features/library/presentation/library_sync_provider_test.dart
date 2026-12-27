@@ -1662,6 +1662,71 @@ void main() {
       },
     );
 
+    for (final signsOut in [false, true]) {
+      test('a sync held for a reset screen runs once when it closes, never '
+          'signed out (signs out: $signsOut)', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await _saveAuthenticatedServer(database);
+        Future<void> due() => database.librarySyncDao.setNextAutomaticCheckAt(
+          serverId: config.id!,
+          nextAutomaticCheckAt: DateTime.now().subtract(
+            const Duration(minutes: 1),
+          ),
+        );
+        final engine = StubLibrarySyncEngine((_, {onProgress}) async {
+          return LibrarySyncState(
+            status: LibrarySyncStatus.succeeded,
+            stage: LibrarySyncStage.completed,
+            completedAt: DateTime.now(),
+          );
+        });
+        final container = _container(
+          engine,
+          database: database,
+          interval: _hourlyInterval,
+          serverConfig: [
+            serverConfigStateProvider.overrideWith(
+              (ref) => ref.watch(_serverConfigSource),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final session = container.read(_serverConfigSource.notifier)
+          ..set(AsyncData(config));
+        final controller = container.read(
+          librarySyncControllerProvider.notifier,
+        );
+        addTearDown(controller.cancelAndWait);
+        container.listen(librarySyncControllerProvider, (_, _) {});
+        await drainMicrotasks(turns: 60);
+        engine.requests.clear();
+
+        final screen = container.listen(
+          requiredLibraryRebuildControllerProvider(
+            RequiredLibraryRebuildReason.manualCacheReset,
+          ),
+          (_, _) {},
+        );
+        await drainMicrotasks(turns: 60);
+        // The timer fires with the screen open.
+        await due();
+        await controller.syncIfStale();
+        // A rebuild that renews the cache too resumes before its screen ends.
+        controller.resumeAfterCacheRenewal();
+        await drainMicrotasks(turns: 60);
+        expect(engine.requests, isEmpty);
+
+        if (signsOut) {
+          session.set(const AsyncData(null));
+          await drainMicrotasks(turns: 60);
+        }
+        screen.close();
+        await drainMicrotasks(turns: 60);
+        expect(engine.requests, hasLength(signsOut ? 0 : 1));
+      });
+    }
+
     test('no automatic sync runs before a required cache renewal', () async {
       final database = createTestDatabase();
       addTearDown(database.close);
