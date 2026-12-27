@@ -115,14 +115,19 @@ jobs:
       - run: for script in tool/*.sh tool/lib/*.sh; do bash -n "$script"; done
       - run: ./tool/test_shards_test.sh
       - run: ./tool/test_shards.sh --check 5
-      # Every self-test in tool/check.sh runs in some job here, so green means the
-      # same as a green local check.
-      - name: No self-test of tool/check.sh is missing here
+      # Everything under tool/ that tool/check.sh runs must run in some job here, so
+      # green means the same as a green local check. Left out: the local run's own helpers.
+      - name: Nothing of tool/check.sh is missing here
         run: |
+          code() { sed -E 's/(^|[[:space:]])#.*//' "$1"; }
+          code .github/workflows/ci.yml > "$RUNNER_TEMP/ci.txt"
+          code tool/check.sh | grep -oE '\btool[./][A-Za-z0-9_/-]+(\.(sh|py|cmake|dart))?' | sort -u |
+            grep -vxE 'tool/(check\.sh|heavy_lock\.py|lib/[a-z_]+\.sh)' > "$RUNNER_TEMP/steps.txt"
+          test "$(wc -l < "$RUNNER_TEMP/steps.txt")" -ge 30
           missing=0
-          for t in $(grep -E '^ *run_step ' tool/check.sh | grep -oE '[a-z0-9_]+_test\b' | sort -u); do
-            grep -vE '^ *#' .github/workflows/ci.yml | grep -qw "$t" || { echo "::error::$t runs in tool/check.sh but not in ci.yml"; missing=1; }
-          done
+          while read -r t; do
+            grep -qwF -- "$t" "$RUNNER_TEMP/ci.txt" || { echo "::error::$t is in tool/check.sh but not in ci.yml"; missing=1; }
+          done < "$RUNNER_TEMP/steps.txt"
           exit "$missing"
       - run: node --test receiver/receiver_test.mjs # Cast receiver logic; runner Node, no npm deps
 
@@ -190,6 +195,12 @@ jobs:
         run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/libmpv_bundle_test.cmake"
       - name: Linux app identity self-test
         run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/linux_identity_test.cmake"
+      # Without these two the desktop entry and runner self-tests skip a part and still pass.
+      - name: Install glib headers and desktop-file-validate
+        run: |
+          sudo apt-get -qq -o Acquire::Retries=3 update
+          sudo apt-get -qq -o Acquire::Retries=3 install -y --no-install-recommends libglib2.0-dev pkg-config desktop-file-utils > /dev/null
+          pkg-config --exists glib-2.0 && command -v desktop-file-validate g++
       - name: Release and packaging self-tests
         run: |
           ./tool/check_test_log_test.sh
