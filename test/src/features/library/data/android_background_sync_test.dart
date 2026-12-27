@@ -80,6 +80,51 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  test(
+    'a cancel whose sign-out step ran out of time records nothing',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      const channel = MethodChannel('navis/test/abandoned-cancel');
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://music.example.test',
+          username: 'listener',
+          apiVersion: '1.16.1',
+        ),
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            channel,
+            (call) async => <String, Object>{
+              'available': true,
+              'state': 'cancelled',
+            },
+          );
+      await AndroidBackgroundSyncReconciler(
+        database: database,
+        scheduler: AndroidBackgroundSyncScheduler(
+          channel: channel,
+          supported: true,
+        ),
+      ).cancelFor(
+        const ServerConfigModel(
+          id: 1,
+          url: 'https://music.example.test',
+          username: 'listener',
+          password: 'unused',
+          apiVersion: '1.16.1',
+        ),
+        abandoned: () => true,
+      );
+      expect(
+        await database.select(database.librarySyncStateTable).get(),
+        isEmpty,
+      );
+    },
+    skip: !sqliteAvailable,
+  );
+
   test('profile keys preserve persisted identity hashes', () {
     const cases = <String, String>{
       ' HTTPS://Music.Example.test:443/rest/// ':
