@@ -313,7 +313,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     if (request.target.kind != LibrarySyncTargetKind.catalog ||
         cancellationGeneration != _cancellationGeneration ||
         result.status == LibrarySyncStatus.cancelled ||
-        result.planReason == 'leaseHeld') {
+        result.planReason == 'leaseHeld' ||
+        result.planReason == _erasedSinceCommit) {
       return result;
     }
     final serverId = (await _serverConfigRepository.getActiveServer())?.id;
@@ -362,6 +363,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     onProgress?.call(completed);
     return completed;
   }
+
+  static const _erasedSinceCommit = 'nothingCommittedSinceErase';
 
   static const _auxiliaryTargets = <LibrarySyncTarget>[
     LibrarySyncTarget.starred(),
@@ -1235,6 +1238,28 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
           preemptWorker: !_isPlaylistLoad(request),
           unavailable: leaseHeld,
           action: () async {
+            // The worker's early check is older than its lease: an erase may
+            // have come in between, and only its rebuild makes rows live again.
+            if (_isBackgroundExecution &&
+                await _database.cacheSystemStateDao.nothingCommittedSinceErase(
+                  (await _database.librarySyncDao.getOrCreateState(serverId))
+                      .currentGeneration,
+                )) {
+              return await _finish(
+                requestId: durableRunId,
+                outcome: const SyncRunOutcome(
+                  kind: SyncRunOutcomeKind.skipped,
+                  reason: SyncSafeReason.none,
+                ),
+                now: _now(),
+                // Idle: the worker reports that there was no work.
+                state: const LibrarySyncState(
+                  status: LibrarySyncStatus.idle,
+                  stage: LibrarySyncStage.idle,
+                  planReason: _erasedSinceCommit,
+                ),
+              );
+            }
             final durableAttempt = await _database.librarySyncDao
                 .beginSyncRunAttempt(
                   requestId: durableRunId,
@@ -1824,6 +1849,29 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       // ponytail: delayed retries only; restart recovery is the backstop.
       unawaited(_retryBusyWrite('requeue the interrupted sync work', requeue));
     }
+  }
+
+  @override
+  Future<bool> isServerScanning() async =>
+      await driftExecutor?.isServerScanning() ?? false;
+
+  @override
+  Future<bool> withSyncLease(
+    Future<void> Function() action, {
+    bool preemptWorker = true,
+  }) async {
+    final serverId = (await _serverConfigRepository.getActiveServer())?.id;
+    if (serverId == null) return false;
+    return await _withLease<bool>(
+      serverId: serverId,
+      heartbeat: true,
+      preemptWorker: preemptWorker,
+      unavailable: ({required busy}) async => false,
+      action: () async {
+        await action();
+        return true;
+      },
+    );
   }
 
   Future<T> _withLease<T>({

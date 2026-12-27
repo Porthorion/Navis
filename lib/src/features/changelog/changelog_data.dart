@@ -241,7 +241,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs later, when the server is back, nothing is playing and you are not on mobile data.',
+        'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached or is scanning its library. The rebuild runs later, when the server is ready, nothing is playing and you are not on mobile data, and it clears your library only once. If something temporary interrupts it, it says so and tries again by itself, and Retry starts it at once. An album your server cannot read no longer keeps you on the rebuild screen.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Sign Out and Clear Local Data now also removes the search index of your old library, and its confirmation, like the one for replacing another server\'s data, says that downloads in a folder you chose yourself stay there.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

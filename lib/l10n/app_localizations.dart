@@ -445,7 +445,7 @@ abstract class AppLocalizations {
   /// No description provided for @loginReplaceServerMessage.
   ///
   /// In en, this message translates to:
-  /// **'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account.'**
+  /// **'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account. Downloads in a folder you chose yourself stay there.'**
   String get loginReplaceServerMessage;
 
   /// No description provided for @loginReplaceServerAction.
@@ -555,6 +555,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Signing out did not finish. Try again.'**
   String get requiredSyncFailureSignOut;
+
+  /// No description provided for @requiredSyncWaitingToRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting to try again. Your library will finish loading by itself.'**
+  String get requiredSyncWaitingToRetry;
 
   /// No description provided for @requiredSyncSignOut.
   ///
@@ -5568,7 +5574,7 @@ abstract class AppLocalizations {
   /// No description provided for @playbackRecoveryWipeConfirmBody.
   ///
   /// In en, this message translates to:
-  /// **'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device.'**
+  /// **'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.'**
   String get playbackRecoveryWipeConfirmBody;
 
   /// No description provided for @playbackRecoveryWipeConfirmAction.
@@ -10548,7 +10554,7 @@ abstract class AppLocalizations {
   /// No description provided for @serverSettingsSignOutConfirmMessage.
   ///
   /// In en, this message translates to:
-  /// **'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device.'**
+  /// **'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.'**
   String get serverSettingsSignOutConfirmMessage;
 
   /// No description provided for @songStatusQueued.

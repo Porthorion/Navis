@@ -320,6 +320,150 @@ void main() {
   }
 
   group('worker result category for a scan deferral', () {
+    test(
+      'the worker does nothing while nothing was committed since an erase',
+      () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        await database.serverDao.saveServer(
+          ServerConfigTableCompanion.insert(
+            url: 'https://example.test',
+            username: 'fixture',
+            apiVersion: '1.16.1',
+            isAuthenticated: const Value(true),
+            lastSynced: Value(DateTime.now().subtract(const Duration(days: 1))),
+          ),
+        );
+        final server = (await database.serverDao.getActiveServer())!;
+        await database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(server.id),
+            currentGeneration: const Value(3),
+            initialCatalogUsableAt: Value(DateTime.now()),
+            androidBackgroundSyncEnabled: const Value(true),
+          ),
+        );
+        await database.libraryDao.clearLibraryData();
+
+        final result = await runAndroidBackgroundSyncForTesting(
+          database: database,
+          credentials: _WorkerCredentialStore(failRead: false, password: 'pw'),
+          profileKey: AndroidBackgroundSyncScheduler.profileKeyFor(
+            ServerConfigModel(
+              url: server.url,
+              username: server.username,
+              password: 'pw',
+              apiVersion: server.apiVersion,
+            ),
+          ),
+        );
+        expect(result['category'], 'noWorkDue');
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a worker checks again under its lease for an erase', () async {
+      const connectivityChannel = MethodChannel(
+        'dev.fluttercommunity.plus/connectivity',
+      );
+      const statusChannel = EventChannel(
+        'dev.fluttercommunity.plus/connectivity_status',
+      );
+      const costChannel = MethodChannel('com.navis.app/network_cost');
+      messenger
+        ..setMockMethodCallHandler(connectivityChannel, (_) async => ['wifi'])
+        ..setMockStreamHandler(
+          statusChannel,
+          MockStreamHandler.inline(onListen: (_, _) {}),
+        )
+        ..setMockMethodCallHandler(costChannel, (_) async => false);
+      addTearDown(() {
+        messenger
+          ..setMockMethodCallHandler(connectivityChannel, null)
+          ..setMockStreamHandler(statusChannel, null)
+          ..setMockMethodCallHandler(costChannel, null);
+      });
+      // The test binding answers every HttpClient request with a 400.
+      final httpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = httpOverrides);
+
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final requests = <String>[];
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => httpServer.close(force: true));
+      httpServer.listen((request) async {
+        // Erased after the worker's early check, before it takes the lease.
+        if (requests.isEmpty) {
+          requests.add(request.uri.pathSegments.last);
+          await database.libraryDao.clearLibraryData(renewalEpoch: 1004);
+        } else {
+          requests.add(request.uri.pathSegments.last);
+        }
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'subsonic-response': {
+              'status': 'ok',
+              'version': '1.16.1',
+              'indexes': {'lastModified': 1767225600000},
+              'scanStatus': {'scanning': false, 'count': 0},
+            },
+          }),
+        );
+        await request.response.close();
+      });
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'http://127.0.0.1:${httpServer.port}',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+          isAuthenticated: const Value(true),
+          lastSynced: Value(DateTime.now().subtract(const Duration(days: 1))),
+        ),
+      );
+      final server = (await database.serverDao.getActiveServer())!;
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(server.id),
+          currentGeneration: const Value(1),
+          initialCatalogUsableAt: Value(DateTime.now()),
+          androidBackgroundSyncEnabled: const Value(true),
+        ),
+      );
+
+      final result = await runAndroidBackgroundSyncForTesting(
+        database: database,
+        credentials: _WorkerCredentialStore(failRead: false, password: 'pw'),
+        profileKey: AndroidBackgroundSyncScheduler.profileKeyFor(
+          ServerConfigModel(
+            url: server.url,
+            username: server.username,
+            password: 'pw',
+            apiVersion: server.apiVersion,
+          ),
+        ),
+      );
+
+      expect(requests, isNotEmpty);
+      expect(requests, everyElement('getScanStatus.view'));
+      expect(result['category'], 'noWorkDue');
+      expect(result['retry'], isFalse);
+      expect(
+        await database.librarySyncDao.getExecutionLease(server.id),
+        isNull,
+      );
+      final state = await database.librarySyncDao.getOrCreateState(server.id);
+      expect(state.currentGeneration, 1);
+      expect(state.androidWorkerResult, 'noWorkDue');
+      expect(await database.select(database.albumsTable).get(), isEmpty);
+      final runs = await database.librarySyncDao.getRecentSyncRunHistory(
+        server.id,
+      );
+      expect(runs.map((run) => run.outcome), [SyncRunOutcomeKind.skipped]);
+    }, skip: !sqliteAvailable);
+
     test('a scanChanged deferral is reported as such', () {
       final state = LibrarySyncState(
         status: LibrarySyncStatus.deferred,

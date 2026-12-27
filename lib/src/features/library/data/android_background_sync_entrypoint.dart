@@ -393,8 +393,12 @@ class _HeadlessBackgroundSyncRunner {
       final persisted = await database.librarySyncDao.getOrCreateState(
         config.id!,
       );
+      // After a library erase only its rebuild may make rows live again.
       if (!persisted.androidBackgroundSyncEnabled ||
-          persisted.currentGeneration == 0) {
+          persisted.currentGeneration == 0 ||
+          await database.cacheSystemStateDao.nothingCommittedSinceErase(
+            persisted.currentGeneration,
+          )) {
         return await finish('noWorkDue');
       }
 

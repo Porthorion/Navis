@@ -35,6 +35,8 @@ import 'package:navis/src/utils/notifications/library_sync_notifier.dart';
 import 'package:navis/src/utils/notifications/notification_localizations.dart';
 import 'package:navis/src/utils/run_outside_widget_build.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 
 /// Sync interval in minutes from user settings (0 = manual only).
 /// The staleness window uses this interval with a small tolerance so that
@@ -383,7 +385,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   final _configGate = DeferredListenerGate();
   bool _startupSyncSuppressed = false;
 
-  /// An automatic pass stood down for a cache renewal; it runs afterwards.
+  /// An automatic pass stood down for a cache renewal or a reset screen; it
+  /// runs afterwards.
   bool _heldForCacheRenewal = false;
 
   /// A keep-data sign-in asked for one immediate Check for updates. Memory
@@ -758,8 +761,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   ///
   /// [confirmation] is the explicit, one-shot confirmation of a held large
   /// deletion, built by the Apply library repair dialog from what it showed.
-  /// No other caller sets it (Force rescan and the cache reset never do), so
-  /// nothing else can apply a held deletion.
+  /// The one other caller is the rebuild screen, for a deletion of rows the
+  /// erase kept (Force rescan and the cache reset never set it).
   Future<LibrarySyncState> repairLibrary({
     bool allowMeteredBroadOverride = false,
     HeldDeletionConfirmation? confirmation,
@@ -1778,6 +1781,19 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// call time only: that decision reads this controller, so listening to it
   /// would be a circular dependency.
   Future<bool> _holdForCacheRenewal() async {
+    // A reset the person asked for: only its own screen syncs while it is open.
+    const resets = [
+      RequiredLibraryRebuildReason.manualCacheReset,
+      RequiredLibraryRebuildReason.playbackRecovery,
+    ];
+    if (resets.any(
+      (reason) =>
+          ref.read(requiredLibraryRebuildControllerProvider(reason).exists),
+    )) {
+      // That screen resumes it when it ends.
+      _heldForCacheRenewal = true;
+      return true;
+    }
     if (ref.read(cacheSystemUpgradeRequiredProvider) == null) {
       try {
         await ref.read(cacheSystemUpgradeNeededProvider.future);
@@ -1792,9 +1808,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     return held;
   }
 
-  /// Runs the automatic pass that stood down for a cache renewal, now done.
+  /// Runs the automatic pass that stood down for a cache renewal, now done, or
+  /// for a reset screen, now closed.
   void resumeAfterCacheRenewal() {
-    if (!_heldForCacheRenewal) return;
+    if (!ref.mounted || !_heldForCacheRenewal) return;
     _heldForCacheRenewal = false;
     _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
     _scheduleStartupSync();

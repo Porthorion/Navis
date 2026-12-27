@@ -8,6 +8,7 @@ import 'package:drift/drift.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/database/daos/library_sync_dao.dart';
@@ -2970,6 +2971,22 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Whether a promoted catalog of [serverId] holds an album: a library erase
+  /// leaves none.
+  Future<bool> hasConfirmedAlbum({required int serverId}) async {
+    final row =
+        await (select(albumsTable)
+              ..where(
+                (table) =>
+                    table.serverId.equals(serverId) &
+                    table.isProvisional.equals(false) &
+                    table.isExternal.equals(false),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null;
+  }
+
   /// Whether any row could be lost to a snapshot taken during a server scan.
   /// Held and unavailable rows survive every promotion, so they do not count.
   Future<bool> hasLiveCatalogRows({required int? serverId}) async {
@@ -3500,9 +3517,25 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       'AND id IN (SELECT song_id FROM cached_tracks '
       "WHERE cache_type = 'permanent')";
 
-  Future<void> clearLibraryData() async {
+  /// [renewalEpoch]: the erase of a cache renewal. Its marker commits with the
+  /// erase, so a finished one is never taken for one still to do.
+  Future<void> clearLibraryData({int? renewalEpoch}) async {
     await transaction(() async {
+      if (renewalEpoch != null) {
+        await attachedDatabase.cacheSystemStateDao.markVersion(
+          renewalEpoch,
+          id: CacheSystemStateDao.renewalStartedId,
+        );
+      }
       final server = await attachedDatabase.serverDao.getRetainedServer();
+      // A catalog committed from here on raises this generation.
+      if (server != null) {
+        await attachedDatabase.cacheSystemStateDao.markVersion(
+          (await attachedDatabase.librarySyncDao.getOrCreateState(server.id))
+              .currentGeneration,
+          id: CacheSystemStateDao.erasedGenerationId,
+        );
+      }
       // The last point that tells a live song from a held one: a closed entry
       // of a live one would hide its next loss.
       if (server != null) {
@@ -3636,7 +3669,28 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       // comparison begun before it was made against rows that are gone (#1503).
       await attachedDatabase.librarySyncDao.clearHeldDeletionIds();
       await attachedDatabase.librarySyncDao.dropCandidates();
+      await _forgetOtherServersCatalogs();
     });
+  }
+
+  /// The erase takes every server's library, and only the active one rebuilds
+  /// it: the others set up again at their next sign-in instead of opening to
+  /// an empty Home.
+  Future<void> _forgetOtherServersCatalogs() async {
+    final active = await attachedDatabase.serverDao.getActiveServer();
+    if (active == null) return;
+    final db = attachedDatabase;
+    await (update(db.serverConfigTable)
+          ..where((row) => row.id.equals(active.id).not()))
+        .write(const ServerConfigTableCompanion(lastSynced: Value(null)));
+    await (update(
+      db.librarySyncStateTable,
+    )..where((row) => row.serverId.equals(active.id).not())).write(
+      const LibrarySyncStateTableCompanion(
+        lastCatalogSyncedAt: Value(null),
+        initialCatalogUsableAt: Value(null),
+      ),
+    );
   }
 
   Future<PreservedProvisionalTree> preserveCachedLegacyRowsAsProvisional({
