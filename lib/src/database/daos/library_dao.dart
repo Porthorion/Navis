@@ -8,6 +8,7 @@ import 'package:drift/drift.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/search_text.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/database/daos/library_sync_dao.dart';
@@ -2970,6 +2971,20 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Whether a promoted catalog holds an album: a library erase leaves none.
+  Future<bool> hasConfirmedAlbum() async {
+    final row =
+        await (select(albumsTable)
+              ..where(
+                (table) =>
+                    table.isProvisional.equals(false) &
+                    table.isExternal.equals(false),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null;
+  }
+
   /// Whether any row could be lost to a snapshot taken during a server scan.
   /// Held and unavailable rows survive every promotion, so they do not count.
   Future<bool> hasLiveCatalogRows({required int? serverId}) async {
@@ -3503,6 +3518,14 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<void> clearLibraryData() async {
     await transaction(() async {
       final server = await attachedDatabase.serverDao.getRetainedServer();
+      // A catalog committed from here on raises this generation.
+      if (server != null) {
+        await attachedDatabase.cacheSystemStateDao.markVersion(
+          (await attachedDatabase.librarySyncDao.getOrCreateState(server.id))
+              .currentGeneration,
+          id: CacheSystemStateDao.erasedGenerationId,
+        );
+      }
       // The last point that tells a live song from a held one: a closed entry
       // of a live one would hide its next loss.
       if (server != null) {

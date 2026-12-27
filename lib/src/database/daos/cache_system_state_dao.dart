@@ -36,6 +36,10 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   /// 1 while erasing, then the epoch the library was erased for.
   static const int renewalStartedId = 7;
 
+  /// The catalog generation the last library erase started from: a higher one
+  /// means a catalog was committed since.
+  static const int erasedGenerationId = 8;
+
   /// Whether a cache renewal erased the library and no rebuild finished since.
   Stream<bool> watchRenewalUnfinished() =>
       (select(cacheSystemStateTable)

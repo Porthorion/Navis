@@ -2076,6 +2076,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                 nextRetryAt: error is SubsonicApiException
                     ? error.retryAt
                     : null,
+                serverRetryAt: error is SubsonicApiException
+                    ? error.retryAt
+                    : null,
               )
             : state,
         metrics,

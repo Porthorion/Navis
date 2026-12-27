@@ -5,7 +5,13 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/sync_write_fence.dart';
+import 'package:navis/src/api/subsonic_error.dart';
+import 'package:navis/src/features/library/data/sync_lease_process.dart';
+import 'package:navis/src/features/library/data/library_sync_engine.dart';
+import 'package:navis/src/features/library/domain/sync_run_contract.dart';
 import 'package:navis/src/database/daos/cache_system_state_dao.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 import 'package:navis/src/api/models/models.dart';
@@ -43,6 +49,7 @@ class _ControlledSync extends LibrarySyncController {
   final Future<void>? activeCatalog;
   final List<bool> meteredGrants = <bool>[];
   int resumes = 0;
+  final confirmations = <HeldDeletionConfirmation?>[];
 
   @override
   void resumeAfterCacheRenewal() => resumes++;
@@ -73,7 +80,10 @@ class _ControlledSync extends LibrarySyncController {
   Future<LibrarySyncState> repairLibrary({
     bool allowMeteredBroadOverride = false,
     HeldDeletionConfirmation? confirmation,
-  }) => _run('repairLibrary', allowMeteredBroadOverride);
+  }) {
+    confirmations.add(confirmation);
+    return _run('repairLibrary', allowMeteredBroadOverride);
+  }
 
   Future<LibrarySyncState> _run(
     String method,
@@ -86,6 +96,49 @@ class _ControlledSync extends LibrarySyncController {
   }
 
   LibrarySyncState resultFor(String method) => result;
+}
+
+/// The rebuild's runs, sent to the real coordinator as the sync controller
+/// sends them.
+class _EngineSync extends _ControlledSync {
+  new(this.engine) : super(const LibrarySyncState.idle());
+
+  final AdaptiveLibrarySyncCoordinator engine;
+  LibrarySyncState? last;
+
+  Future<LibrarySyncState> _send(
+    String method, {
+    SyncRunOrigin origin = SyncRunOrigin.settingsRepair,
+    HeldDeletionConfirmation? confirmation,
+  }) async {
+    methods.add(method);
+    return last = await engine.requestSync(
+      LibrarySyncRequest(
+        intent: SyncRunIntent.repairLibrary,
+        origin: origin,
+        confirmsHeldDeletion: confirmation,
+      ),
+    );
+  }
+
+  @override
+  Future<LibrarySyncState> forceFullSync({
+    bool allowMeteredBroadOverride = false,
+  }) => _send('forceFullSync');
+
+  @override
+  Future<LibrarySyncState> resetCachesAndRebuildLibrary({
+    bool allowMeteredBroadOverride = false,
+  }) => _send('resetCachesAndRebuildLibrary', origin: SyncRunOrigin.cacheReset);
+
+  @override
+  Future<LibrarySyncState> repairLibrary({
+    bool allowMeteredBroadOverride = false,
+    HeldDeletionConfirmation? confirmation,
+  }) {
+    confirmations.add(confirmation);
+    return _send('repairLibrary', confirmation: confirmation);
+  }
 }
 
 /// A check is running while the rebuild starts, until [running] ends.
@@ -132,8 +185,15 @@ class _CountingCacheReset extends LibraryCacheResetService {
 
   int resets = 0;
 
+  Object? failOnce;
+
   @override
   Future<void> reset() {
+    final error = failOnce;
+    if (error != null) {
+      failOnce = null;
+      return Future<void>.error(error);
+    }
     resets++;
     return super.reset();
   }
@@ -281,7 +341,7 @@ ProviderContainer _setupContainer({
   LibraryCacheResetService? cacheReset,
   Override? session,
   Override? reachability,
-  StubLibrarySyncEngine? engine,
+  LibrarySyncEngine? engine,
   bool realGate = false,
   Future<int?> Function()? upgradeEpoch,
 }) => ProviderContainer(
@@ -2509,16 +2569,20 @@ void main() {
         SyncNetworkPolicy policy = _wifi,
         bool switchable = false,
         RequiredLibraryRebuildReason reason = upgrade,
+        List<Override> extra = const <Override>[],
+        Future<void> Function()? beforeResult,
       }) async {
         sync = _ControlledSync(
           result,
-          beforeResult: () => database.librarySyncDao.writeState(
-            LibrarySyncStateTableCompanion(
-              serverId: Value(server.id!),
-              candidateGeneration: Value(candidate == null ? null : 3),
-              candidateStatus: Value(candidate),
-            ),
-          ),
+          beforeResult:
+              beforeResult ??
+              () => database.librarySyncDao.writeState(
+                LibrarySyncStateTableCompanion(
+                  serverId: Value(server.id!),
+                  candidateGeneration: Value(candidate == null ? null : 3),
+                  candidateStatus: Value(candidate),
+                ),
+              ),
         );
         final container = _setupContainer(
           database: database,
@@ -2541,6 +2605,7 @@ void main() {
           extra: [
             if (switchable)
               _sessionProvider.overrideWith(() => _Session(server)),
+            ...extra,
           ],
         );
         addTearDown(container.dispose);
@@ -2555,6 +2620,10 @@ void main() {
 
       RequiredLibraryRebuildController controller(ProviderContainer c) =>
           c.read(requiredLibraryRebuildControllerProvider(upgrade).notifier);
+
+      bool retryPending(ProviderContainer c) => c
+          .read(requiredLibraryRebuildControllerProvider(upgrade))
+          .retryPending;
 
       void healing(String name, Future<void> Function() body) =>
           test(name, () => timers.run(body), skip: !sqliteAvailable);
@@ -2765,39 +2834,576 @@ void main() {
         expect(timers.waiting, isEmpty);
       });
 
-      const held = LibrarySyncState(
-        status: LibrarySyncStatus.partial,
+      const transport = LibrarySyncState(
+        status: LibrarySyncStatus.failed,
         stage: LibrarySyncStage.completed,
+        failureCategory: 'transport',
       );
 
-      healing('a held deletion erases once more, then fails', () async {
-        candidate = 'awaitingDeletionConfirmation';
-        final container = await open(held);
-        expect(cacheReset.resets, 2);
-        expect(sync.calls, 2);
-        expect(await erased(), 1004);
-        expect(status(container), RequiredLibraryRebuildStatus.failed);
-        expect(timers.waiting, isEmpty);
-        await controller(container).retry();
-        expect(cacheReset.resets, 2);
+      healing('a transport failure of an answering server retries', () async {
+        final container = await open(transport);
+        expect(status(container), RequiredLibraryRebuildStatus.syncing);
+        expect(retryPending(container), isTrue);
+        expect(timers.waiting, [minute]);
+        await timers.fire();
+        expect(timers.waiting, [minute * 2]);
+        await timers.fire();
+        sync.result = succeeded;
+        await timers.fire();
+        expect(status(container), RequiredLibraryRebuildStatus.complete);
+        expect(cacheReset.resets, 1);
       });
 
-      healing('the second erase of a held deletion can commit', () async {
-        candidate = 'awaitingDeletionConfirmation';
-        engine.beforeLease = () async {
-          if (cacheReset.resets == 1) {
-            candidate = null;
-            sync.result = succeeded;
-          }
-        };
-        final container = await open(held);
-        expect(cacheReset.resets, 2);
-        expect(status(container), RequiredLibraryRebuildStatus.complete);
+      healing('a long Retry-After is waited out', () async {
+        await open(
+          transport.copyWith(
+            serverRetryAt: DateTime.now().add(const Duration(hours: 1)),
+          ),
+        );
+        expect(timers.waiting.single, greaterThan(minute * 59));
+      });
+
+      healing('a cancel nobody asked for retries', () async {
+        final container = await open(
+          failed.copyWith(status: LibrarySyncStatus.cancelled),
+        );
+        expect(status(container), RequiredLibraryRebuildStatus.syncing);
+        expect(timers.waiting, [minute]);
+      });
+
+      for (final (name, result) in [
+        ('a sign-in error', failed.copyWith(failureCategory: 'sync')),
+        (
+          'an answer over the size limit',
+          deferred.copyWith(
+            planReason: 'fullRepair',
+            failureCategory: 'responseBudget',
+          ),
+        ),
+      ]) {
+        healing('$name fails with Retry', () async {
+          final container = await open(result);
+          expect(status(container), RequiredLibraryRebuildStatus.failed);
+          expect(timers.waiting, isEmpty);
+        });
+      }
+
+      healing('a partial run with a collecting snapshot retries', () async {
+        candidate = 'collecting';
+        await open(
+          const LibrarySyncState(
+            status: LibrarySyncStatus.partial,
+            stage: LibrarySyncStage.completed,
+          ),
+        );
+        expect(timers.waiting, [const Duration(seconds: 5)]);
+      });
+
+      for (final (name, error) in [
+        (
+          'a locked database',
+          SqliteException(extendedResultCode: 5, message: 'locked') as Object,
+        ),
+        ('a lost sync lease', const SyncLeaseLostException()),
+      ]) {
+        healing('$name during the erase retries', () async {
+          cacheReset.failOnce = error;
+          final container = await open(succeeded);
+          expect(status(container), RequiredLibraryRebuildStatus.syncing);
+          expect(timers.waiting, [minute]);
+          expect(sync.calls, 0);
+          await timers.fire();
+          expect(status(container), RequiredLibraryRebuildStatus.complete);
+        });
+      }
+
+      healing('a start that joins a run keeps its retry timer', () async {
+        final container = await open(deferred);
+        var joined = false;
+        container.listen(requiredLibraryRebuildControllerProvider(upgrade), (
+          _,
+          next,
+        ) {
+          if (!next.retryPending || joined) return;
+          joined = true;
+          scheduleMicrotask(() => unawaited(controller(container).retry()));
+        });
+        await timers.fire();
+        expect(joined, isTrue);
+        expect(sync.calls, 2);
+        expect(timers.waiting, hasLength(1));
+      });
+
+      healing('signing out drops the waiting retry', () async {
+        final signOut = _GatedSignOut();
+        final container = await open(
+          deferred,
+          extra: [signOutServiceProvider.overrideWithValue(signOut)],
+        );
+        expect(timers.waiting, hasLength(1));
+        unawaited(controller(container).cancelAndSignOut());
+        await drainMicrotasks(turns: 60);
+        expect(timers.waiting, isEmpty);
+      });
+
+      group('a held deletion', () {
+        String fingerprint = 'first';
+        setUp(() => fingerprint = 'first');
+
+        /// The sync that ran holds a deletion; [commits] after a catalog was
+        /// promoted past the erase.
+        Future<void> hold({bool commits = false}) async {
+          final erasedAt = await database.cacheSystemStateDao.getVersion(
+            id: CacheSystemStateDao.erasedGenerationId,
+          );
+          await database.librarySyncDao.writeState(
+            LibrarySyncStateTableCompanion(
+              serverId: Value(server.id!),
+              currentGeneration: Value((erasedAt ?? 2) + (commits ? 1 : 0)),
+              candidateGeneration: const Value(9),
+              candidateStatus: const Value('awaitingDeletionConfirmation'),
+              deletionCandidateCount: const Value(1),
+              deletionCandidateFingerprint: Value(fingerprint),
+            ),
+          );
+        }
+
+        const partial = LibrarySyncState(
+          status: LibrarySyncStatus.partial,
+          stage: LibrarySyncStage.completed,
+        );
+
+        Future<ProviderContainer> openHeld({
+          required Future<void> Function(int run) afterRun,
+          RequiredLibraryRebuildReason reason = upgrade,
+        }) {
+          var run = 0;
+          return open(
+            partial,
+            reason: reason,
+            beforeResult: () => afterRun(++run),
+          );
+        }
+
+        RequiredLibraryRebuildStatus of(
+          ProviderContainer c,
+          RequiredLibraryRebuildReason reason,
+        ) => c.read(requiredLibraryRebuildControllerProvider(reason)).status;
+
+        for (final reason in [
+          upgrade,
+          RequiredLibraryRebuildReason.manualCacheReset,
+          RequiredLibraryRebuildReason.playbackRecovery,
+        ]) {
+          healing('of the erased library is applied: ${reason.name}', () async {
+            // A plain reset keeps the current version: no sign of a commit.
+            if (reason != upgrade) {
+              await database.cacheSystemStateDao.markVersion(1004);
+            }
+            final container = await openHeld(
+              reason: reason,
+              afterRun: (run) async {
+                if (run == 1) return hold();
+                await database.librarySyncDao.writeState(
+                  LibrarySyncStateTableCompanion(
+                    serverId: Value(server.id!),
+                    currentGeneration: const Value(3),
+                    candidateGeneration: const Value(null),
+                    candidateStatus: const Value(null),
+                  ),
+                );
+                sync.result = succeeded;
+              },
+            );
+            expect(sync.methods.last, 'repairLibrary');
+            expect(sync.calls, 2);
+            expect(sync.confirmations.single!.fingerprint, 'first');
+            expect(sync.confirmations.single!.generation, 9);
+            expect(
+              of(container, reason),
+              RequiredLibraryRebuildStatus.complete,
+            );
+            expect(cacheReset.resets, 1);
+          });
+        }
+
+        healing('that grew is confirmed again, by timer', () async {
+          final container = await openHeld(
+            afterRun: (run) async {
+              await hold();
+              fingerprint = 'run $run';
+            },
+          );
+          expect(sync.calls, 2);
+          expect(timers.waiting, [minute]);
+          await timers.fire();
+          expect(sync.calls, 3);
+          expect(
+            [for (final c in sync.confirmations) c!.fingerprint],
+            ['first', 'run 1'],
+          );
+          expect(timers.waiting, [minute * 2]);
+          expect(cacheReset.resets, 1);
+          expect(status(container), RequiredLibraryRebuildStatus.syncing);
+        });
+
+        healing('that met a scan is applied by the retry', () async {
+          await openHeld(
+            afterRun: (run) async {
+              await hold();
+              if (run == 2) {
+                sync.result = deferred.copyWith(
+                  planReason: 'fullRepair',
+                  failureCategory: 'scanChanged',
+                );
+              }
+            },
+          );
+          expect(sync.methods, ['forceFullSync', 'repairLibrary']);
+          await timers.fire();
+          expect(sync.methods.last, 'repairLibrary');
+        });
+
+        healing('survives a restart and is applied first', () async {
+          final first = await openHeld(afterRun: (_) => hold());
+          first.dispose();
+          await openHeld(afterRun: (_) => hold());
+          expect(sync.methods.first, 'repairLibrary');
+          expect(cacheReset.resets, 1);
+        });
+
+        healing('after a commit stays, and the app opens', () async {
+          final container = await openHeld(
+            afterRun: (_) => hold(commits: true),
+          );
+          expect(status(container), RequiredLibraryRebuildStatus.complete);
+          expect(sync.methods, ['forceFullSync']);
+          expect(await database.cacheSystemStateDao.getVersion(), 1004);
+          expect(cacheReset.resets, 1);
+          expect(
+            (await database.librarySyncDao.getOrCreateState(server.id!))
+                .candidateStatus,
+            'awaitingDeletionConfirmation',
+          );
+        });
+
+        // Erased by a build that did not record the generation.
+        const manual = RequiredLibraryRebuildReason.manualCacheReset;
+        for (final (name, reason, committed, confirms) in [
+          ('only kept rows', upgrade, false, true),
+          ('a committed album', upgrade, true, false),
+          ('no renewal marker', manual, false, false),
+        ]) {
+          healing('without the erased generation, $name', () async {
+            if (reason == upgrade) {
+              await marker(1004);
+            } else {
+              await database.cacheSystemStateDao.markVersion(1004);
+            }
+            if (committed) await _insertIncompleteAlbum(database);
+            final container = await openHeld(
+              reason: reason,
+              afterRun: (_) async {
+                await database.cacheSystemStateDao.clearVersion(
+                  id: CacheSystemStateDao.erasedGenerationId,
+                );
+                await hold();
+              },
+            );
+            expect(sync.confirmations.isNotEmpty, confirms);
+            if (!confirms) {
+              expect(
+                of(container, reason),
+                RequiredLibraryRebuildStatus.failed,
+              );
+            }
+          });
+        }
       });
     });
 
+    group('with the real coordinator', () {
+      late FakeLibrarySyncApi api;
+      late AdaptiveLibrarySyncCoordinator coordinator;
+      late _EngineSync sync;
+      late _Timers timers;
+      late int serverId;
+
+      setUp(() async {
+        if (!sqliteAvailable) return;
+        database = createTestDatabase();
+        addTearDown(database.close);
+        final repository = await seedSyncSession(database);
+        server = (await repository.getActiveServer())!;
+        serverId = server.id!;
+        cacheReset = _CountingCacheReset(database);
+        timers = _Timers();
+        api = FakeLibrarySyncApi();
+        api.artists.add(const Artist(id: 'a1', name: 'A1'));
+        api.fastPathPages[0] = const [
+          Album(id: 'al1', name: 'One', artist: 'A1', artistId: 'a1'),
+          Album(id: 'al2', name: 'Two', artist: 'A1', artistId: 'a1'),
+        ];
+        for (final (album, song) in [('al1', 's1'), ('al2', 's2')]) {
+          api.albumDetails[album] = Album(
+            id: album,
+            name: album,
+            songs: [Song(id: song, title: song, albumId: album)],
+          );
+        }
+        coordinator = AdaptiveLibrarySyncCoordinator(
+          executor: serialDriftEngine(
+            api: api,
+            database: database,
+            repository: repository,
+            scanSettlePollInterval: const Duration(milliseconds: 1),
+          ),
+          database: database,
+          serverConfigRepository: repository,
+          networkType: NetworkType.wifi,
+          staleAfter: const Duration(hours: 1),
+          readHasActivePlayback: () => false,
+        )..leaseProcess = SyncLeaseProcess(() async => '', singleProcess: true);
+      });
+
+      /// The library before the update: a committed catalog.
+      Future<void> commit() async {
+        final result = await coordinator.requestSync(
+          const LibrarySyncRequest(
+            intent: SyncRunIntent.repairLibrary,
+            origin: SyncRunOrigin.interaction,
+          ),
+        );
+        expect(result.status, LibrarySyncStatus.succeeded);
+      }
+
+      Future<void> settle(ProviderContainer container) async {
+        for (var turn = 0; turn < 500; turn++) {
+          await Future<void>.delayed(const Duration(milliseconds: 4));
+          final state = container.read(
+            requiredLibraryRebuildControllerProvider(upgrade),
+          );
+          if (state.retryPending && timers.waiting.isNotEmpty) return;
+          if (state.status == RequiredLibraryRebuildStatus.complete ||
+              state.status == RequiredLibraryRebuildStatus.failed) {
+            return;
+          }
+        }
+      }
+
+      Future<ProviderContainer> open() async {
+        sync = _EngineSync(coordinator);
+        final container = _setupContainer(
+          database: database,
+          server: server,
+          cacheReset: cacheReset,
+          engine: coordinator,
+          sync: sync,
+          realGate: true,
+        );
+        addTearDown(container.dispose);
+        container.listen(cacheUpgradeGateProvider, (_, _) {});
+        await drainMicrotasks(turns: 60);
+        _mount(container, upgrade);
+        await settle(container);
+        return container;
+      }
+
+      Future<void> fire(ProviderContainer container) async {
+        await timers.fire();
+        await settle(container);
+      }
+
+      Future<int> count(String sql) async =>
+          (await database
+                  .customSelect('SELECT COUNT(*) AS n FROM $sql')
+                  .getSingle())
+              .read<int>('n');
+
+      test(
+        'applying the held deletion loses nothing the person chose',
+        () => timers.run(() async {
+          await commit();
+          await database.customStatement(
+            'UPDATE songs SET starred = 1700000000, user_rating = 4 '
+            "WHERE id = 's2'",
+          );
+          final queue = await database
+              .into(database.playQueueTable)
+              .insert(
+                PlayQueueTableCompanion.insert(updatedAt: DateTime.now()),
+              );
+          await database
+              .into(database.playQueueItemsTable)
+              .insert(
+                PlayQueueItemsTableCompanion.insert(
+                  queueId: queue,
+                  songId: 's2',
+                  sortOrder: 0,
+                ),
+              );
+          await database
+              .into(database.scrobbleQueueTable)
+              .insert(
+                ScrobbleQueueTableCompanion.insert(
+                  songId: 's2',
+                  submission: true,
+                  createdAt: DateTime.now(),
+                  nextAttemptAt: DateTime.now(),
+                  expiresAt: DateTime.now().add(const Duration(days: 1)),
+                  sessionKey: 'fixture',
+                ),
+              );
+          await database
+              .into(database.cachedTracksTable)
+              .insert(
+                CachedTracksTableCompanion.insert(
+                  songId: 's2',
+                  filePath: '/music/s2.mp3',
+                  fileSize: 1,
+                  format: 'mp3',
+                  cacheType: CacheType.permanent,
+                  downloadStatus: DownloadStatus.complete,
+                  lastAccessedAt: DateTime.now(),
+                ),
+              );
+          api.starredContent = const StarredContent(
+            songs: [Song(id: 's2', title: 's2', albumId: 'al2')],
+          );
+          // The first rebuild is cut off after the likes pass brought the
+          // liked song back.
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          final container = await open();
+          // Gone from the server: only the erased library still has it.
+          api.throwOnFastPath = null;
+          api.fastPathPages[0] = [api.fastPathPages[0]!.first];
+          await fire(container);
+
+          expect(sync.methods, [
+            'forceFullSync',
+            'forceFullSync',
+            'repairLibrary',
+          ]);
+          expect(
+            container
+                .read(requiredLibraryRebuildControllerProvider(upgrade))
+                .status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+          expect(
+            (await database.librarySyncDao.getOrCreateState(serverId))
+                .candidateStatus,
+            isNull,
+          );
+          expect(
+            await count(
+              "songs WHERE id = 's2' AND starred IS NOT NULL "
+              'AND user_rating = 4',
+            ),
+            1,
+          );
+          for (final table in [
+            'play_queue_items',
+            'scrobble_queue',
+            'cached_tracks',
+          ]) {
+            expect(
+              await count("$table WHERE song_id = 's2'"),
+              1,
+              reason: table,
+            );
+          }
+          // What is gone from the server waits in Unavailable Items.
+          expect(
+            await count("library_recovery_review WHERE old_id = 'al2'"),
+            1,
+          );
+          expect(cacheReset.resets, 1);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'an open circuit does not answer the retries of a rebuild',
+        () => timers.run(() async {
+          await commit();
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          final container = await open();
+          for (var failure = 0; failure < 3; failure++) {
+            await fire(container);
+          }
+          expect(
+            (await database.librarySyncDao.getOrCreateState(serverId))
+                .failureStreak,
+            greaterThanOrEqualTo(3),
+          );
+          api.throwOnFastPath = null;
+          api.calls.clear();
+          await fire(container);
+          expect(api.calls, isNotEmpty);
+          expect(sync.last!.planReason, isNot('endpointCircuitOpen'));
+          expect(
+            container
+                .read(requiredLibraryRebuildControllerProvider(upgrade))
+                .status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+          expect(cacheReset.resets, 1);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'a Retry-After of the server outlasts the ladder',
+        () => timers.run(() async {
+          await commit();
+          api.throwOnFastPath = SubsonicGenericException(
+            code: 429,
+            message: 'slow down',
+            retryAt: DateTime.now().add(const Duration(hours: 1)),
+          );
+          await open();
+          expect(
+            timers.waiting.single,
+            greaterThan(const Duration(minutes: 59)),
+          );
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'the quick retries reach the attempt that commits by count',
+        () => timers.run(() async {
+          await commit();
+          // A kept like and a server whose scan status cannot be read: the
+          // snapshot waits, and the third attempt is accepted by count.
+          await database.customStatement(
+            "UPDATE songs SET starred = 1700000000 WHERE id = 's2'",
+          );
+          api.starredContent = const StarredContent(
+            songs: [Song(id: 's2', title: 's2', albumId: 'al2')],
+          );
+          api.onGetScanStatus = () async =>
+              throw const SubsonicConnectionException('no scan status');
+          final container = await open();
+          expect(timers.waiting, [const Duration(seconds: 5)]);
+          await fire(container);
+          expect(timers.waiting, [const Duration(seconds: 10)]);
+          await fire(container);
+          expect(
+            container
+                .read(requiredLibraryRebuildControllerProvider(upgrade))
+                .status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+          expect(cacheReset.resets, 1);
+        }),
+        skip: !sqliteAvailable,
+      );
+    });
+
     test(
-      'a manual reset erases a library the renewal already erased',
+      'a manual reset does not erase what the renewal already erased',
       () async {
         await marker(1004);
         final container = _setupContainer(
@@ -2811,7 +3417,7 @@ void main() {
         addTearDown(container.dispose);
         _mount(container, RequiredLibraryRebuildReason.manualCacheReset);
         await drainMicrotasks(turns: 60);
-        expect(cacheReset.resets, 1);
+        expect(cacheReset.resets, 0);
       },
       skip: !sqliteAvailable,
     );
