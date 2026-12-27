@@ -126,9 +126,8 @@ String backgroundSyncCategoryFor(
   if (state.planReason == 'leaseHeld') {
     return 'leaseHeld';
   }
-  // WorkManager's retry covers a lock timeout the coordinator will retry
-  // soon (a silent failure stops being silent once the quick retries run
-  // out, so this is bounded).
+  // WorkManager's retry covers a silent failure, which the coordinator will
+  // retry soon. The worker stops after a few attempts, so this is bounded.
   if (state.isSilentFailure) return 'transientFailure';
   return switch (state.status) {
     LibrarySyncStatus.succeeded ||

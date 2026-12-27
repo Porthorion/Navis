@@ -1550,7 +1550,8 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
               // Past the quick retries a lock timeout is a real failure again:
               // the state surfaces it, though the ledger keeps databaseBusy.
               // A stale client is no failure of the server or the database:
-              // it counts for no streak and no cap, and is tried again soon.
+              // it counts for no streak and no cap, and is tried again soon,
+              // but not before a pause that real failures have earned.
               final stale = failed && result.failureCategory == 'staleClient';
               final busy = failed && result.needsBusyRetry && !stale;
               final busyCapped =
@@ -1562,7 +1563,10 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                   );
               final nextRetryAt = circuitRelevant && failed
                   ? stale
-                        ? result.nextRetryAt
+                        ? persisted.nextEligibleAt?.isAfter(completedAt) ??
+                                  false
+                              ? persisted.nextEligibleAt
+                              : result.nextRetryAt
                         : _failureRetryAt(
                             persisted.failureStreak + 1,
                             result.nextRetryAt,

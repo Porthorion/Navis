@@ -41,8 +41,9 @@ class SyncCancelledException implements Exception {
 }
 
 /// The client reads under another key than the profile being synced, or the
-/// server was replaced or signed out. A kind of cancellation, so no per-entity error handling carries on past it, but the
-/// run ends as a silent failure and is tried again.
+/// server was replaced or signed out. A kind of cancellation, so no per-entity
+/// error handling carries on past it, but the run ends as a silent failure and
+/// is tried again.
 class SyncStaleClientException extends SyncCancelledException {
   const new();
   @override
@@ -6682,6 +6683,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           continue;
         }
         return query;
+      } on SyncStaleClientException {
+        rethrow;
       } on Object catch (error) {
         AppLogger.debug('Bulk song probe query "$query" unavailable: $error');
       }

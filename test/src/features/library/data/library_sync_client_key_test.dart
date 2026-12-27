@@ -266,6 +266,18 @@ void main() {
         expect((await db.librarySyncDao.getOrCreateState(id)).failureStreak, 4);
         now = stale.nextRetryAt!.add(const Duration(seconds: 1));
       }
+
+      // A pause earned by real failures is not cut short.
+      final pause = DateTime.now().toUtc().add(const Duration(hours: 4));
+      await (db.update(db.librarySyncStateTable))
+          .write(LibrarySyncStateTableCompanion(nextEligibleAt: Value(pause)));
+      await coordinator.requestSync(const LibrarySyncRequest.checkForUpdates());
+      expect(
+        (await db.librarySyncDao.getOrCreateState(id)).nextEligibleAt!
+            .difference(pause)
+            .inSeconds,
+        0,
+      );
     },
   );
 
