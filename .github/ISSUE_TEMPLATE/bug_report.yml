@@ -72,7 +72,7 @@ body:
     id: version
     attributes:
       label: Navis version
-      description: Shown in Settings › About.
+      description: Shown in Settings › About. On Navis Dev, copy it with the build number, like 1.6.0-dev.41634265.
       placeholder: "1.5.0"
     validations:
       required: true
