@@ -155,6 +155,63 @@ void main() {
     expect(find.textContaining('40'), findsNothing);
   });
 
+  for (final (status, ring) in [
+    (RequiredLibraryRebuildStatus.checkingNetwork, findsOneWidget),
+    (RequiredLibraryRebuildStatus.clearingCache, findsOneWidget),
+    (RequiredLibraryRebuildStatus.waitingForMobileConsent, findsNothing),
+  ]) {
+    testWidgets('${status.name} shows nothing of the run that ended', (
+      tester,
+    ) async {
+      final setup = _StaticRequiredRebuildController(
+        RequiredLibraryRebuildState(status: status),
+      );
+      await tester.pumpWidget(_testApp(setup: setup, sync: endedRun));
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), ring);
+      final region = tester.widget<Semantics>(
+        find.byKey(const ValueKey('requiredSyncProgressSemantics')),
+      );
+      expect(region.properties.value, isNull);
+    });
+  }
+
+  testWidgets('a finished run shows no numbers while the server is asked', (
+    tester,
+  ) async {
+    final setup = _StaticRequiredRebuildController(
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.syncing,
+      ),
+    );
+    await tester.pumpWidget(
+      _testApp(
+        setup: setup,
+        sync: const LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          processed: 40,
+          total: 100,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final region = tester.widget<Semantics>(
+      find.byKey(const ValueKey('requiredSyncProgressSemantics')),
+    );
+    expect(region.properties.value, isNull);
+    expect(
+      tester
+          .widget<CircularProgressIndicator>(
+            find.byType(CircularProgressIndicator),
+          )
+          .value,
+      isNull,
+    );
+  });
+
   testWidgets('a rebuild waiting to retry can be tried at once', (
     tester,
   ) async {
@@ -332,7 +389,7 @@ void main() {
         await tester.pump();
         final retry = find.byKey(const ValueKey('requiredSyncRetry'));
         const offlineText =
-            'Connect to a network, then retry to continue setup.';
+            'Waiting for your server. This will continue by itself.';
         if (offline) {
           expect(retry, findsOneWidget);
           expect(find.text(offlineText), findsOneWidget);

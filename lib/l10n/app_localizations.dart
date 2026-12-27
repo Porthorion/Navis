@@ -457,7 +457,7 @@ abstract class AppLocalizations {
   /// No description provided for @initialSyncWaitingForNetwork.
   ///
   /// In en, this message translates to:
-  /// **'Connect to a network, then retry to continue setup.'**
+  /// **'Waiting for your server. This will continue by itself.'**
   String get initialSyncWaitingForNetwork;
 
   /// No description provided for @initialSyncMobileDataRequired.

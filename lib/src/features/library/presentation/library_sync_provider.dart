@@ -2293,25 +2293,33 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final stale = silent && result.failureCategory == 'staleClient';
     // No automatic schedule would bring a stale run back, so it gets a timer.
     if (stale && interval == null) {
-      _staleRetryTimer?.cancel();
+      bool superseded() =>
+          !ref.mounted ||
+          generation != _sessionGeneration ||
+          cancellationGenAtStart != _cancellationGeneration;
+      void arm(Duration wait) {
+        _staleRetryTimer?.cancel();
+        _staleRetryTimer = Timer(wait, () async {
+          if (superseded()) return;
+          // A reset screen is open or a renewal is due: ask again later.
+          final held = await _holdForCacheRenewal();
+          if (superseded()) return;
+          if (held) return arm(databaseBusyRetryDelay);
+          unawaited(
+            _runSync(
+              force: force,
+              tolerateUnavailableEngine: true,
+              forceFull: forceFull,
+              allowMeteredBroadOverride: allowMeteredBroadOverride,
+              repairOrigin: repairOrigin,
+              confirmation: confirmation,
+            ),
+          );
+        });
+      }
+
       final due = result.nextRetryAt?.difference(DateTime.now());
-      _staleRetryTimer = Timer(due ?? databaseBusyRetryDelay, () {
-        if (!ref.mounted ||
-            generation != _sessionGeneration ||
-            cancellationGenAtStart != _cancellationGeneration) {
-          return;
-        }
-        unawaited(
-          _runSync(
-            force: force,
-            tolerateUnavailableEngine: true,
-            forceFull: forceFull,
-            allowMeteredBroadOverride: allowMeteredBroadOverride,
-            repairOrigin: repairOrigin,
-            confirmation: confirmation,
-          ),
-        );
-      });
+      arm(due ?? databaseBusyRetryDelay);
     }
     final shown = silent && !stale && interval == null
         ? result.copyWith(

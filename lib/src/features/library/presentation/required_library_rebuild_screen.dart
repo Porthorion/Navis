@@ -100,14 +100,19 @@ class _RequiredLibraryRebuildScreenState
       });
     }
 
-    // A waiting rebuild shows nothing of the run that ended.
+    // Only a run that is going has numbers, and a wait has no ring: nothing of
+    // the run that ended is shown.
+    // The run has ended while the rebuild still asks the server what follows.
+    final running =
+        sync.isRunning &&
+        !rebuild.retryPending &&
+        rebuild.status == RequiredLibraryRebuildStatus.syncing;
     final waiting =
         rebuild.retryPending ||
-        rebuild.status == RequiredLibraryRebuildStatus.waitingForNetwork;
-    final running =
-        !waiting && rebuild.status == RequiredLibraryRebuildStatus.syncing;
-    final total = waiting ? null : sync.total;
-    final processed = waiting ? null : sync.processed;
+        rebuild.status == RequiredLibraryRebuildStatus.waitingForNetwork ||
+        rebuild.status == RequiredLibraryRebuildStatus.waitingForMobileConsent;
+    final total = running ? sync.total : null;
+    final processed = running ? sync.processed : null;
     final progress = running && total != null && total > 0 && processed != null
         ? (processed / total).clamp(0.0, 1.0)
         : null;
