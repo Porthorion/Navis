@@ -110,7 +110,8 @@ if 'list-type' in query:
     root = ET.Element('ListBucketResult', xmlns='http://s3.amazonaws.com/doc/2006-03-01/')
     for kind, value in entries[start:start + 2]:
         ET.SubElement(ET.SubElement(root, kind), 'Prefix' if kind == 'CommonPrefixes' else 'Key').text = value
-    more = start + 2 < len(entries) or bool(os.getenv('FAKE_ENDLESS'))
+    # Endless means past the cap of 100 pages, but not for ever.
+    more = start + 2 < len(entries) or (bool(os.getenv('FAKE_ENDLESS')) and start < 300)
     ET.SubElement(root, 'IsTruncated').text = str(more).lower()
     if more and not os.getenv('FAKE_NO_TOKEN'):
         ET.SubElement(root, 'NextContinuationToken').text = str(start + 2)
