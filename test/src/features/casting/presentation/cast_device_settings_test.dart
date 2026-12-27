@@ -1077,8 +1077,8 @@ void main() {
 
   group('Sonos device settings', () {
     const betaNote =
-        "Sonos support is in beta and hasn't been tested on every speaker "
-        "yet. If something doesn't work, please tell us.";
+        'Google Cast and Sonos are in beta and may not work with every device. '
+        "If something doesn't work, please tell us.";
     const tokenNote =
         "Sonos plays through Navis, so password token mode isn't available.";
     Finder flagSwitches() =>
@@ -1214,21 +1214,26 @@ void main() {
       expect(streamMode(tester), CastStreamMode.proxy);
     });
 
-    testWidgets('the Sonos beta note is a status card at the top', (
-      tester,
-    ) async {
-      await pump(tester, discovered: true, kind: CastDeviceKind.sonos);
-      final card = find.ancestor(
-        of: find.text(
-          "Sonos support is in beta and hasn't been tested on every speaker "
-          "yet. If something doesn't work, please tell us.",
-        ),
-        matching: find.byType(StatusCard),
-      );
-      expect(card, findsOneWidget);
-      expect(key('castSonosBetaNote'), findsOneWidget);
-      expect(top(tester, card), lessThan(top(tester, find.text('Playback'))));
-    });
+    for (final kind in CastDeviceKind.values) {
+      final beta = kind != CastDeviceKind.upnp;
+      testWidgets('${kind.name}: ${beta ? 'a' : 'no'} beta note at the top', (
+        tester,
+      ) async {
+        await pump(tester, discovered: true, kind: kind);
+        final card = find.ancestor(
+          of: find.textContaining('are in beta'),
+          matching: find.byType(StatusCard),
+        );
+        expect(card, beta ? findsOneWidget : findsNothing);
+        expect(key('castBetaNote'), beta ? findsOneWidget : findsNothing);
+        if (beta) {
+          expect(
+            top(tester, card),
+            lessThan(top(tester, find.text('Playback'))),
+          );
+        }
+      });
+    }
 
     testWidgets('no key yet: Create Key spans the width above field and Save', (
       tester,

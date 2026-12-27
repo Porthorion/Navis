@@ -21,7 +21,7 @@ IconData castDeviceIcon(CastDevice d) => switch (d.kind) {
     (d.group?.memberIds.length ?? 0) > 1 ? Icons.speaker_group : Icons.speaker,
 };
 
-/// A receiver's protocol: "Google Cast · UPnP" (Cast first) for a row merged
+/// A receiver's protocol: "Google Cast (Beta) · UPnP" (Cast first) for a row merged
 /// over both, else its one kind.
 String castDeviceKindLabel(AppLocalizations l10n, CastDevice d) {
   String one(CastDeviceKind kind) => switch (kind) {
@@ -36,6 +36,10 @@ String castDeviceKindLabel(AppLocalizations l10n, CastDevice d) {
       : (alt.kind, d.kind);
   return '${one(first)} · ${one(second)}';
 }
+
+/// Whether [d] can be reached over a protocol that is still in beta.
+bool castDeviceIsBeta(CastDevice d) =>
+    d.kind != CastDeviceKind.upnp || d.alt != null;
 
 /// The device Navis is casting to (or connecting to), null when the flag is
 /// off or playback is local. A casting group reads "Living Room + 1". Surfaces

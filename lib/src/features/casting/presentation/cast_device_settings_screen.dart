@@ -13,6 +13,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_notices.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
@@ -268,6 +269,7 @@ class _CastDeviceSettingsScreenState
           l10n,
           _settings ??= loaded,
           sonos: device?.kind == CastDeviceKind.sonos,
+          beta: device != null && castDeviceIsBeta(device),
         ),
         errorTitle: l10n.castDeviceSettingsLoadError,
         onRetry: () => ref.invalidate(_deviceSettingsProvider(widget.deviceId)),
@@ -280,6 +282,7 @@ class _CastDeviceSettingsScreenState
     AppLocalizations l10n,
     CastDeviceSettings s, {
     required bool sonos,
+    required bool beta,
   }) {
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final scheme = Theme.of(context).colorScheme;
@@ -543,8 +546,8 @@ class _CastDeviceSettingsScreenState
           ),
         ),
     ];
-    // Playback heading first (flush), below the Sonos card when there is one.
-    final first = header(l10n.castPlaybackHeader, first: !sonos);
+    // Playback heading first (flush), below the beta card when there is one.
+    final first = header(l10n.castPlaybackHeader, first: !beta);
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -556,13 +559,13 @@ class _CastDeviceSettingsScreenState
               bottom: NavisSpace.md + dockInset,
             ),
             children: [
-              if (sonos)
+              if (beta)
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: edge - 12),
                   child: StatusCard(
-                    key: const ValueKey<String>('castSonosBetaNote'),
+                    key: const ValueKey<String>('castBetaNote'),
                     glyph: const Icon(Icons.info_outline, size: 20),
-                    title: l10n.castSonosBetaNote,
+                    title: l10n.castBetaNote,
                   ),
                 ),
               for (final w in [first, ...body])

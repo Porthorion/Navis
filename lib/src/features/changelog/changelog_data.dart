@@ -202,7 +202,7 @@ const List<ChangelogVersion> changelogs = [
     highlights: [
       ChangelogHighlight(
         icon: ChangelogHighlightIcon.headphones,
-        title: 'Cast Anywhere',
+        title: 'Cast Anywhere (Beta)',
         body: 'Play to TVs and speakers on your network',
       ),
       ChangelogHighlight(
