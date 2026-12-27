@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/settings/data/update_check_store.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -24,6 +26,25 @@ void main() {
         .setMockMethodCallHandler(channel, null);
     await temp.delete(recursive: true);
   });
+
+  for (final dev in [false, true]) {
+    test('automatic checks on dev=$dev are throttled per channel', () async {
+      final container = ProviderContainer(
+        overrides: [devChannelBuildProvider.overrideWithValue(dev)],
+      );
+      addTearDown(container.dispose);
+      final provided = container.read(updateCheckStoreProvider);
+      await provided.recordCheck(
+        DateTime.now().subtract(const Duration(hours: 2)),
+      );
+      expect(await provided.shouldCheck(), !dev);
+      expect(await provided.shouldCheck(force: true), isTrue);
+      await provided.recordCheck(
+        DateTime.now().subtract(const Duration(hours: 25)),
+      );
+      expect(await provided.shouldCheck(), isTrue);
+    });
+  }
 
   test('writers merge keys and preserve timing across a new store', () async {
     final file = File(p.join(temp.path, 'update_check_state.json'));

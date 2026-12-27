@@ -3838,8 +3838,11 @@ final installSourceServiceProvider = Provider<InstallSourceService>((ref) {
   return InstallSourceService();
 });
 
+/// Automatic checks run hourly; dev builds, published often, once a day.
 final updateCheckStoreProvider = Provider<UpdateCheckStore>((ref) {
-  return UpdateCheckStore();
+  return ref.watch(devChannelBuildProvider)
+      ? UpdateCheckStore(throttle: const Duration(days: 1))
+      : UpdateCheckStore();
 });
 
 /// The tag and build identity of the update dismissed on Home.
