@@ -1014,11 +1014,11 @@ class NavisAudioHandler extends BaseAudioHandler
       if (stage == 'provisionalPersistenceFailed' &&
           trace?.awaitingHandler == true &&
           _loadingSongId == trace?.songId) {
-        if (!_player.playing) _dropFailedLoadPlay();
-        _completeQueueLoad(
-          _activeLoadGeneration,
-          loadingSongId: trace?.songId,
-          failed: true,
+        unawaited(
+          _abandonQueueReplacement(
+            _activeLoadGeneration,
+            loadingSongId: trace?.songId,
+          ),
         );
         // A dead station that is still wanted reconnects now: its reconnect
         // waited for this load, or the tap dropped it.
@@ -3144,6 +3144,7 @@ class NavisAudioHandler extends BaseAudioHandler
     // cleared songs must not come back when that command fails.
     _queueClears++;
     _clearOwed = true;
+    _replacedQueue = null;
     _queueItems.clear();
     _deferredHead.clear();
     _deferredTail.clear();

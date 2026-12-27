@@ -323,7 +323,10 @@ extension _NavisAndroidAuto on NavisAudioHandler {
           );
         }
       case NavisAndroidAutoSearchType.playlist:
+        final intent = _userPlaybackIntent;
         final playlists = await _playlistDao.watchPlaylists().first;
+        // Pause, Stop or a new selection during the lookup is newer.
+        if (intent != _userPlaybackIntent) return true;
         final matches = playlists.where(
           (playlist) => _containsIgnoreCase(playlist.name, request.term),
         );

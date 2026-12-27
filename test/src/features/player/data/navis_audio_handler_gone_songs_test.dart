@@ -537,6 +537,32 @@ void main() {
     }
   }
 
+  for (final stop in [false, true]) {
+    final name = stop ? 'Stop' : 'Pause';
+    test('$name during the name lookup of a spoken playlist wins', () async {
+      final (handler, player, db) = await custom(
+        4,
+        seed: (db) async {
+          await queueOf(['song-3', 'song-2'], index: 1)(db);
+          await mix(db, 3);
+        },
+      );
+      await pumpEventQueue(times: 200);
+      // The playlist names are still being read when this is pressed.
+      final spoken = handler.playFromSearch('Mix', {
+        'android.intent.extra.focus': 'vnd.android.cursor.item/playlist',
+        'android.intent.extra.playlist': 'Mix',
+      });
+      await (stop ? handler.stop() : handler.pause());
+      await spoken;
+      await pumpEventQueue(times: 200);
+      expect(player.isPlaying, isFalse);
+      expect(handler.snapshot.queueSongIds, ['song-3', 'song-2']);
+      await handler.debugFlushQueuePersistence();
+      expect(await db.playQueueDao.getQueueSongIds(), ['song-3', 'song-2']);
+    }, skip: !sqliteAvailable);
+  }
+
   test('a tap during the startup restore plays the playlist', () async {
     late _GatedCache cache;
     final (handler, _, db) = await custom(
