@@ -36,13 +36,20 @@ fi
 
 # Serialize the entire build/publish/cleanup on this coordinator, including
 # different worktrees. The allocator has its own lock for manual dev APK builds.
-mkdir -p "${HOME}/.cache/navis/dev-releases"
-exec 9>"${HOME}/.cache/navis/dev-releases/release.lock"
-flock 9
+# r2_publish.sh, run below, inherits the lock.
+source "${SCRIPT_DIR}/lib/r2_storage.sh"
+release_lock
 # What is built must be a commit: the manifest names it.
-DIRTY="$(git status --porcelain)"
-[[ -z "${DIRTY}" ]] || { echo "Error: the working tree is not clean." >&2; exit 1; }
 COMMIT="$(git rev-parse HEAD)"
+# Checked now and again right before publishing: a build takes long.
+require_clean_commit() {
+  local dirty head
+  dirty="$(git status --porcelain)"
+  head="$(git rev-parse HEAD)"
+  [[ -z "${dirty}" ]] || { echo "Error: the working tree is not clean." >&2; exit 1; }
+  [[ "${head}" == "${COMMIT}" ]] || { echo "Error: HEAD moved from ${COMMIT} to ${head} during this run." >&2; exit 1; }
+}
+require_clean_commit
 git rev-parse --verify -q refs/remotes/github/dev >/dev/null || {
   echo "Error: github/dev is unknown; run 'git fetch github dev'." >&2; exit 1;
 }
@@ -181,6 +188,7 @@ tar -xzf "${LINUX_TAR}" -C "${LINUX_CHECK}" "./navis" "./data/${LINUX_ID}.deskto
   && [[ "$(jq -r '"\(.version) \(.build_number)"' "${LINUX_CHECK}/data/flutter_assets/version.json")" == "${VERSION} ${BUILD}" ]] || {
   echo "Error: Linux bundle identity/version does not match the dev release plan (${LINUX_ID}, ${VERSION}+${BUILD})." >&2; exit 1;
 }
+require_clean_commit
 "${SCRIPT_DIR}/r2_publish.sh" publish --tag="${TAG}" --channel=dev --build="${BUILD}" \
   "--commit=${COMMIT}" "${PUBLISH_ARGS[@]}" "${APKS[@]}" "${LINUX_TAR}"
 for APK in "${APKS[@]}"; do

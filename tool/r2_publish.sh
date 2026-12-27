@@ -346,6 +346,14 @@ read_manifest() {
 }
 read_channel_manifest() { read_manifest "channels/$1/manifest.json" "$1" "$2"; }
 
+# Right before the channel PUT: it must still be what this run started from.
+channel_unchanged() {
+  read_channel_manifest "${CHANNEL}" "${WORK_DIR}/now-payload.json"
+  cmp -s "${WORK_DIR}/current-payload.json" "${WORK_DIR}/now-payload.json" || {
+    echo "Error: the ${CHANNEL} channel changed during this run; not overwriting it." >&2; return 1;
+  }
+}
+
 # The one rule for a build that becomes the listed one: its commit is on
 # github/dev and does not leave the live build's commit behind. Reads
 # current-payload.json. point --back and --unlisted are not listed builds.
@@ -512,10 +520,6 @@ cleanup() {
 # Copies the stored, already signed manifest of an uploaded build to the channel.
 point() {
   local stored="releases/${TAG}/manifest.dev.json" live_build live_version
-  # A dev release in flight would otherwise overwrite this a moment later.
-  mkdir -p "${HOME}/.cache/navis/dev-releases"
-  exec 9>"${HOME}/.cache/navis/dev-releases/release.lock"
-  flock 9
   read_manifest "${stored}" dev "${WORK_DIR}/target.json"
   [[ "$(cat "${WORK_DIR}/target.json")" != '{}' ]] || { echo "Error: ${TAG} has no stored manifest." >&2; return 1; }
   cp "${WORK_DIR}/read-envelope.json" "${WORK_DIR}/stored-envelope.json"
@@ -541,6 +545,7 @@ point() {
     require_commit "$(jq -r '.commit // empty' "${WORK_DIR}/target.json")"
   fi
   check_assets "${WORK_DIR}/target.json"
+  channel_unchanged
   upload "${WORK_DIR}/stored-envelope.json" "${MANIFEST_KEY}" "application/json" "no-cache" \
     "$(sha256sum "${WORK_DIR}/stored-envelope.json" | awk '{print $1}')"
   if [[ "${DRY_RUN}" == true ]]; then
@@ -558,6 +563,7 @@ point() {
     cleanup "${PREVIOUS_TAG}"
   fi
 }
+if [[ "${CHANNEL}" == dev && "${MODE}" != check ]]; then release_lock; fi
 if [[ "${MODE}" == point ]]; then
   point
   exit 0
@@ -680,17 +686,19 @@ if [[ "${CHANNEL}" == dev ]]; then
   upload "${WORK_DIR}/manifest.json" "releases/${TAG}/manifest.dev.json" "application/json" "no-cache" \
     "$(sha256sum "${WORK_DIR}/manifest.json" | awk '{print $1}')"
 fi
+# Files before channel: it never names a file that does not check out.
+[[ "${DRY_RUN}" == true ]] || check_assets "${WORK_DIR}/payload.json"
 if [[ "${UNLISTED}" == true ]]; then
   if [[ "${DRY_RUN}" == true ]]; then
     echo "==> Unlisted dry run: nothing uploaded; ${MANIFEST_KEY} would stay unchanged."
   else
-    check_assets "${WORK_DIR}/payload.json"
     echo "==> Unlisted: ${TAG} is uploaded; ${MANIFEST_KEY} is unchanged."
   fi
   exit 0
 fi
 
 echo "==> Publishing ${MANIFEST_KEY} -> ${TAG}"
+channel_unchanged
 upload "${WORK_DIR}/manifest.json" "${MANIFEST_KEY}" "application/json" "no-cache" \
   "$(sha256sum "${WORK_DIR}/manifest.json" | awk '{print $1}')"
 

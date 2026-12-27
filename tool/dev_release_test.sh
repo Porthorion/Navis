@@ -137,8 +137,14 @@ else:
         previous = Path(os.environ['FAKE_PREVIOUS']).read_bytes()
         tag = lambda b: json.loads(base64.b64decode(json.loads(b)['payload']))['tag']
         if tag(body) != tag(previous): body = previous
-    if os.getenv('FAKE_FAIL_VERIFY') and u.hostname == 'downloads.porthorion.com' and key.endswith('.apk'):
-        body = b'corrupt'
+    if u.hostname == 'downloads.porthorion.com' and key.endswith('.apk'):
+        # FAKE_FAIL_VERIFY=after corrupts only once the channel has moved.
+        fail = os.getenv('FAKE_FAIL_VERIFY')
+        if fail and (fail != 'after' or 'PUT navis/channels/' in Path(os.environ['FAKE_LOG']).read_text()):
+            body = b'corrupt'
+        # Another publisher moves the channel while this one is checking its files.
+        if os.getenv('FAKE_MOVE_CHANNEL'):
+            shutil.copyfile(os.environ['FAKE_MOVE_CHANNEL'], store / 'navis/channels/dev/manifest.json')
 if os.getenv('FAKE_READ_ERROR') and key.startswith('navis/channels/' + os.environ['FAKE_READ_ERROR']):
     status = 403
 if method == 'HEAD' and status == 404: body = b'HTTP/1.1 404 Not Found\r\n'
@@ -305,8 +311,13 @@ if rg -Fq 'is published' "${tmp}/refused.log"; then fail 'dry run claims it publ
 no_writes 'failed prune --dry-run'
 # A failed verification deletes nothing.
 world
+FAKE_FAIL_VERIFY=after refused publish "${new}"
+[[ -z "$(deleted)" && "$(live_tag)" == "${new}" ]] || fail 'cleanup preceded verification'
+# The files are checked before the channel moves.
+world
+cp "${channel}" "${tmp}/before"
 FAKE_FAIL_VERIFY=1 refused publish "${new}"
-[[ -z "$(deleted)" ]] || fail 'cleanup preceded verification'
+cmp "${tmp}/before" "${channel}" || fail 'channel moved to files that do not check out'
 
 # prune_fails <message> <VAR=value>: the build is published, nothing is deleted
 # and the run says both and fails.
@@ -604,6 +615,43 @@ listed 10502 "--commit=${side}" --unlisted > /dev/null
 refused_with 'is not on github/dev' listed 10502
 git update-ref refs/remotes/github/dev HEAD
 
+# ── No overwrite of a channel that moved, and one publisher at a time. ──
+untouched() {
+  if rg -q '^DELETE |^PUT navis/channels/' "${FAKE_LOG}"; then fail "wrote the channel: $1"; fi
+  cmp "${tmp}/moved" "${channel}" || fail "overwrote a moved channel: $1"
+}
+seed
+listed 10502 "${c}" --unlisted > /dev/null
+sign_seed dev v1.5.0-dev.10501 10501
+cp "${channel}" "${tmp}/before"
+sign_seed dev v1.5.0-dev.10501 10501 v1.5.0-dev.10501 "${start}"
+cp "${channel}" "${tmp}/moved"
+for run in "listed 10503 ${c}" 'point 10502'; do
+  cp "${tmp}/before" "${channel}"
+  : > "${FAKE_LOG}"
+  FAKE_MOVE_CHANNEL="${tmp}/moved" refused ${run}
+  rg -Fq 'channel changed during this run' "${tmp}/refused.log" || fail "moved channel, ${run}: $(cat "${tmp}/refused.log")"
+  untouched "${run}"
+done
+# A dev publish or point by hand waits for the release lock, and not for ever.
+seed
+listed 10502 "${c}" --unlisted > /dev/null
+exec 8>"${HOME}/.cache/navis/dev-releases/release.lock"
+flock 8
+for run in "${r2} publish --channel=dev --tag=v1.5.0-dev.10503 ${c} ${a}" "${r2} point --channel=dev --tag=v1.5.0-dev.10502"; do
+  : > "${FAKE_LOG}"
+  status=0
+  timeout 3 ${run} > /dev/null 2>&1 || status=$?
+  [[ "${status}" == 124 ]] || fail "did not wait for the lock: ${run} (${status})"
+  no_writes "${run}"
+done
+exec 8>&-
+printf '#!/usr/bin/env bash\necho "$*" > "%s"\nexit 1\n' "${tmp}/flock-args" > "${tmp}/bin/flock"
+chmod +x "${tmp}/bin/flock"
+refused_with 'after 2 hours' listed 10503 "${c}"
+rg -Fxq -- '-w 7200 9' "${tmp}/flock-args" || fail 'the wait is not two hours'
+rm "${tmp}/bin/flock"
+
 # The one-command flow, using the actual dev_app script but fake build tools.
 seed
 refused ./tool/dev_release.sh --dry-run
@@ -621,6 +669,8 @@ for arg in "$@"; do
   case "${arg}" in --build-number=*) echo "${arg#--build-number=}" > "${FAKE_BUILD}" ;; esac
 done
 mkdir -p build/app/outputs/flutter-apk
+[[ -z "${FAKE_DIRTY:-}" ]] || echo changed > stray
+[[ -z "${FAKE_MOVE_HEAD:-}" ]] || git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm moved --allow-empty
 if [[ "$*" == *--split-per-abi* ]]; then
   [[ "$*" == *--target-platform=android-arm,android-arm64,android-x64* ]]
   for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -725,7 +775,8 @@ done
 # The real publish: one manifest with both assets, an old build pruned.
 seed
 put "${old1}" old.apk Navis-Dev-linux.tar.gz
-./tool/dev_release.sh > "${tmp}/dev-publish"
+# The child r2_publish.sh shares the lock this run holds; a deadlock would time out.
+timeout 120 ./tool/dev_release.sh > "${tmp}/dev-publish"
 build="$(cat "${FAKE_BUILD}")"
 jq -r .payload "${FAKE_STORE}/navis/channels/dev/manifest.json" | base64 -d > "${tmp}/dev-manifest"
 jq -e --argjson b "${build}" --arg commit "$(git rev-parse HEAD)" '.build == $b and .commit == $commit
@@ -810,6 +861,16 @@ for mode in '' --unlisted; do
   refused_with 'not clean' ./tool/dev_release.sh ${mode}
 done
 rm stray
+# The tree is checked again after the build, before anything is published.
+base="$(git rev-parse HEAD)"
+for broken in 'FAKE_DIRTY=1:not clean' 'FAKE_MOVE_HEAD=1:HEAD moved'; do
+  seed
+  refused env "${broken%%:*}" ./tool/dev_release.sh
+  rg -Fq "${broken#*:}" "${tmp}/refused.log" || fail "after the build, ${broken%%:*}: $(cat "${tmp}/refused.log")"
+  no_writes "${broken%%:*}"
+  rm -f stray
+  git reset -q --hard "${base}"
+done
 seed
 refused_with '--own-risk only goes with' ./tool/dev_release.sh --own-risk
 # Older code than the live build is refused before anything is built.
