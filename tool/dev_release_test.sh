@@ -267,6 +267,9 @@ world() {
     v1.5.0-dev.10501 junk "${old1}.bak" "x${old1}" "v1.5.0-dev.0$(build_at $((10 * day)))"; do
     put "${folder}" old.apk
   done
+  # With ${young}, the three newest below a new build: older ones can go.
+  put "$(tag_at 3600)" old.apk
+  put "$(tag_at 7200)" old.apk
   printf 'x' > "${releases}/loose-file"
   sign_seed dev "${previous}" "$(build_at $((8 * day)))"
   sign_seed staging "${staged}" 10501 v1.5.0
@@ -309,6 +312,14 @@ world
 if FAKE_READ_ERROR=staging publish "${new}" --dry-run > "${tmp}/refused.log" 2>&1; then fail 'dry run hid a failed prune'; fi
 if rg -Fq 'is published' "${tmp}/refused.log"; then fail 'dry run claims it published'; fi
 no_writes 'failed prune --dry-run'
+# A quiet fortnight: the three newest builds below the live one stay anyway.
+world
+rm -rf "${releases}"
+for days in 20 19 18 17; do put "$(tag_at $((days * day)))" d.apk; done
+put "${previous}" old.apk
+publish "${new}" > /dev/null
+diff <(for days in 20 19; do echo "navis/releases/$(tag_at $((days * day)))/d.apk"; done | sort) <(deleted) \
+  || fail 'the newest builds below the live one were not kept'
 # A failed verification deletes nothing.
 world
 FAKE_FAIL_VERIFY=after refused publish "${new}"
@@ -399,11 +410,11 @@ point_to "${good}" --back > /dev/null
 [[ -z "$(deleted)" ]] || fail 'point --back without --delete removed something'
 point_to "${new}" > /dev/null
 : > "${FAKE_LOG}"
-point_to "${good}" --back --delete --dry-run > "${tmp}/plan"
+point_to "${good}" --back "--delete=${new}" --dry-run > "${tmp}/plan"
 diff "${tmp}/withdrawn" <(planned "${tmp}/plan") || fail 'withdraw dry-run plans the wrong deletes'
 no_writes 'withdraw --dry-run'
 : > "${FAKE_LOG}"
-point_to "${good}" --back --delete > /dev/null
+point_to "${good}" --back "--delete=${new}" > /dev/null
 diff "${tmp}/withdrawn" <(deleted) || fail 'withdraw removed the wrong objects'
 [[ "$(live_tag)" == "${good}" ]] || fail 'withdraw did not move the channel'
 # Still named by a channel: the channel moves, the files stay, the run fails.
@@ -412,17 +423,18 @@ point_to "${new}" > /dev/null
 stored "${good}" "$(build_at $((5 * day)))"
 sign_seed staging "${new}" 10501
 : > "${FAKE_LOG}"
-refused point_to "${good}" --back --delete
+refused point_to "${good}" --back "--delete=${new}"
 rg -Fq "a channel manifest names ${new}" "${tmp}/refused.log" || fail "withdraw of a named build: $(cat "${tmp}/refused.log")"
 [[ -z "$(deleted)" && "$(live_tag)" == "${good}" ]] || fail 'withdrew a build a channel names'
 point_world
-refused_with '--delete belongs to point --back' point_to "${new}" --delete
-refused_with '--delete belongs to point --back' "${r2}" check --channel=dev "${c}" "--tag=${newer}" --delete
+refused_with '--delete belongs to point --back' point_to "${new}" "--delete=${new}"
+refused_with '--delete belongs to point --back' "${r2}" check --channel=dev "${c}" "--tag=${newer}" "--delete=${new}"
 # A live build that could never be deleted is refused before the channel moves.
 for tag in v1.5.0 v1.5.0-dev.10501; do
   point_world
   sign_seed dev "${tag}" "$(build_at $((4 * day)))"
-  refused_with 'cannot be deleted' point_to "${good}" --back --delete
+  refused_with 'needs a unique dev build tag' point_to "${good}" --back "--delete=${tag%.10501}"
+  [[ "${tag}" == v1.5.0 ]] || refused_with 'cannot be deleted' point_to "${good}" --back "--delete=${tag}"
 done
 
 seed
@@ -775,6 +787,7 @@ done
 # The real publish: one manifest with both assets, an old build pruned.
 seed
 put "${old1}" old.apk Navis-Dev-linux.tar.gz
+for age in 3600 7200 10800; do put "$(tag_at "${age}")" old.apk; done
 # The child r2_publish.sh shares the lock this run holds; a deadlock would time out.
 timeout 120 ./tool/dev_release.sh > "${tmp}/dev-publish"
 build="$(cat "${FAKE_BUILD}")"

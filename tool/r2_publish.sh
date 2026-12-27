@@ -65,6 +65,7 @@ COMMIT=""
 UNLISTED=false
 BACK=false
 DELETE=false
+DELETE_TAG=""
 LIVE_COMMIT_OUT=""
 FILES=()
 for arg in "$@"; do
@@ -79,7 +80,7 @@ for arg in "$@"; do
     --commit=*) COMMIT="${arg#--commit=}" ;;
     --unlisted) UNLISTED=true ;;
     --back) BACK=true ;;
-    --delete) DELETE=true ;;
+    --delete=*) DELETE=true; DELETE_TAG="${arg#--delete=}" ;;
     --live-commit-out=*) LIVE_COMMIT_OUT="${arg#--live-commit-out=}" ;;
     --notes-file=*) NOTES_FILE="${arg#--notes-file=}" ;;
     --*) echo "Unknown option: ${arg}" >&2; usage ;;
@@ -112,6 +113,9 @@ fi
 }
 [[ "${BACK}" == false || "${MODE}" == point ]] || { echo "Error: --back belongs to point." >&2; exit 1; }
 [[ "${DELETE}" == false || "${BACK}" == true ]] || { echo "Error: --delete belongs to point --back." >&2; exit 1; }
+[[ "${DELETE}" == false || "${DELETE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*$ ]] || {
+  echo "Error: --delete= needs a unique dev build tag." >&2; exit 1;
+}
 [[ -z "${LIVE_COMMIT_OUT}" || "${MODE}" == check ]] || { echo "Error: --live-commit-out belongs to check." >&2; exit 1; }
 [[ "${MODE}" != point || ( "${CHANNEL}" == dev && "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*$ ) ]] || {
   echo "Error: point requires --channel=dev and a unique dev build tag." >&2; exit 1;
@@ -131,8 +135,10 @@ done
 
 WORK_DIR="$(mktemp -d)"
 PRUNING=""
+LEFTOVER="What is left goes with a later prune."
+[[ "${DELETE}" == false ]] || LEFTOVER="To finish the delete, run the same command again."
 trap 'status=$?
-  [[ -z "${PRUNING}" || "${status}" == 0 ]] || echo "Error: cleanup failed, but ${PRUNING} is published and verified on dev. What is left goes with a later prune." >&2
+  [[ -z "${PRUNING}" || "${status}" == 0 ]] || echo "Error: cleanup failed, but ${PRUNING} is published and verified on dev. ${LEFTOVER}" >&2
   rm -rf "${WORK_DIR}"' EXIT
 
 # The Ed25519 public key the app trusts (base64 of the raw 32 bytes).
@@ -463,7 +469,7 @@ PYAGE
 # DEV_PLAN stands in for the dev channel in a dry run. Every step that cannot be
 # read stops the script (errexit), so never call this from a condition.
 prune() {
-  local withdrawn="${1:-}" releases="${R2_PREFIX}/releases/" tag channel key named
+  local withdrawn="${1:-}" releases="${R2_PREFIX}/releases/" tag channel key named newest=""
   : > "${WORK_DIR}/folders"
   if [[ -n "${withdrawn}" ]]; then
     printf '%s\n' "${withdrawn}" > "${WORK_DIR}/folders"
@@ -471,11 +477,18 @@ prune() {
   else
     list_r2 "${releases}" "${WORK_DIR}/folders" folders
     clock_builds 259200 "${WORK_DIR}/folders" > "${WORK_DIR}/candidates"
+    # After a quiet spell, or with a wrong clock, age alone would take them all.
+    newest="$(sed -nE 's/^v[0-9]+\.[0-9]+\.[0-9]+-dev\.([1-9][0-9]*)$/\1 &/p' "${WORK_DIR}/folders" \
+      | awk -v live="${BUILD}" '$1 + 0 < live + 0' | sort -k1,1nr | awk 'NR <= 3 {print $2}')"
   fi
   : > "${WORK_DIR}/delete-keys"
   while IFS= read -r tag; do
     if [[ -z "${withdrawn}" && "${tag}" == "${PREVIOUS_TAG}" ]]; then
       echo "==> Keeping ${tag}: it was live before this run."
+      continue
+    fi
+    if grep -qxF -- "${tag}" <<< "${newest}"; then
+      echo "==> Keeping ${tag}: one of the three newest builds below the live one."
       continue
     fi
     list_r2 "${releases}${tag}/" "${WORK_DIR}/delete-keys"
@@ -508,7 +521,8 @@ prune() {
 
 # Runs after a verified publish or point on dev.
 cleanup() {
-  if [[ "${PREVIOUS_TAG}" == "${TAG}" ]]; then
+  # A withdraw names what goes, so it needs no memory of the build before.
+  if [[ -z "${1:-}" && "${PREVIOUS_TAG}" == "${TAG}" ]]; then
     echo "==> ${TAG} was already live, so the build before it is unknown: nothing pruned."
     return
   fi
@@ -519,7 +533,7 @@ cleanup() {
 
 # Copies the stored, already signed manifest of an uploaded build to the channel.
 point() {
-  local stored="releases/${TAG}/manifest.dev.json" live_build live_version
+  local stored="releases/${TAG}/manifest.dev.json" live_build live_version rerun=false
   read_manifest "${stored}" dev "${WORK_DIR}/target.json"
   [[ "$(cat "${WORK_DIR}/target.json")" != '{}' ]] || { echo "Error: ${TAG} has no stored manifest." >&2; return 1; }
   cp "${WORK_DIR}/read-envelope.json" "${WORK_DIR}/stored-envelope.json"
@@ -530,13 +544,20 @@ point() {
   live_version="$(jq -r '.version // empty' "${WORK_DIR}/current-payload.json")"
   PREVIOUS_TAG="$(jq -r '.tag // empty' "${WORK_DIR}/current-payload.json")"
   if [[ "${DELETE}" == true ]]; then
-    printf '%s\n' "${PREVIOUS_TAG}" > "${WORK_DIR}/live-tag"
-    [[ -n "$(clock_builds -2100000000 "${WORK_DIR}/live-tag")" ]] || {
-      echo "Error: the live ${PREVIOUS_TAG} cannot be deleted: not a clock-numbered dev build." >&2; return 1;
+    printf '%s\n' "${DELETE_TAG}" > "${WORK_DIR}/delete-tag"
+    [[ -n "$(clock_builds -2100000000 "${WORK_DIR}/delete-tag")" ]] || {
+      echo "Error: ${DELETE_TAG} cannot be deleted: not a clock-numbered dev build." >&2; return 1;
     }
+    # The channel is already on the target: an earlier run stopped while deleting.
+    [[ "${PREVIOUS_TAG}" != "${TAG}" ]] || rerun=true
   fi
-  if [[ "${BACK}" == true ]]; then
+  if [[ "${rerun}" == true ]]; then
+    (( ${DELETE_TAG##*.} > BUILD )) || { echo "Error: --delete needs a higher build than ${TAG}." >&2; return 1; }
+  elif [[ "${BACK}" == true ]]; then
     (( BUILD < live_build )) || { echo "Error: --back needs a build lower than the live ${live_build}." >&2; return 1; }
+    [[ "${DELETE}" == false || "${DELETE_TAG}" == "${PREVIOUS_TAG}" ]] || {
+      echo "Error: ${DELETE_TAG} is not the live build; that is ${PREVIOUS_TAG}." >&2; return 1;
+    }
   else
     (( BUILD > live_build )) || { echo "Error: build is not higher than the live ${live_build}; use --back to go back." >&2; return 1; }
     ! semver_gt "${live_version}" "$(semver_core "${TAG}")" || {
@@ -545,9 +566,11 @@ point() {
     require_commit "$(jq -r '.commit // empty' "${WORK_DIR}/target.json")"
   fi
   check_assets "${WORK_DIR}/target.json"
-  channel_unchanged
-  upload "${WORK_DIR}/stored-envelope.json" "${MANIFEST_KEY}" "application/json" "no-cache" \
-    "$(sha256sum "${WORK_DIR}/stored-envelope.json" | awk '{print $1}')"
+  if [[ "${rerun}" == false ]]; then
+    channel_unchanged
+    upload "${WORK_DIR}/stored-envelope.json" "${MANIFEST_KEY}" "application/json" "no-cache" \
+      "$(sha256sum "${WORK_DIR}/stored-envelope.json" | awk '{print $1}')"
+  fi
   if [[ "${DRY_RUN}" == true ]]; then
     echo "DRY-RUN VERIFY ${PUBLIC_ROOT}/${MANIFEST_KEY} -> ${TAG} (after PUT)"
   else
@@ -560,7 +583,7 @@ point() {
   if [[ "${BACK}" == false ]]; then
     cleanup
   elif [[ "${DELETE}" == true ]]; then
-    cleanup "${PREVIOUS_TAG}"
+    cleanup "${DELETE_TAG}"
   fi
 }
 if [[ "${CHANNEL}" == dev && "${MODE}" != check ]]; then release_lock; fi
