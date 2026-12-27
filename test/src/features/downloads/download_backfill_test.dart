@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:path/path.dart' as p;
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/request_limiter.dart';
 
 import 'package:dio/dio.dart';
@@ -26,6 +27,7 @@ import 'package:navis/src/features/downloads/domain/download_metadata_gaps.dart'
 import 'package:navis/src/features/player/data/lyrics_resolver.dart';
 
 import '../../../helpers/test_database.dart';
+import '../../../helpers/only_source.dart';
 
 class _Api extends Mock implements SubsonicApiClient;
 
@@ -74,6 +76,7 @@ class _Artwork extends PermanentArtworkStore {
     : super(readApplicationSupportDirectory: read);
   int calls = 0;
   int prunes = 0;
+  final requested = <String?>[];
   final fileChecks = <String?>[];
   @override
   Future<void> prune(Iterable<String> keepCoverArtIds) {
@@ -91,9 +94,10 @@ class _Artwork extends PermanentArtworkStore {
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? id,
-    SubsonicApiClient api,
+    Source source,
   ) async {
     calls++;
+    requested.add(id);
     return result;
   }
 }
@@ -121,12 +125,14 @@ void main() {
   DownloadService makeService({
     LrclibClient? client,
     PermanentArtworkStore? store,
+    SourceFor? sourceFor,
   }) => DownloadService(
     appSettingsDao: db.appSettingsDao,
     cacheDao: db.cacheDao,
     downloadQueueDao: db.downloadQueueDao,
     libraryDao: db.libraryDao,
-    readApiClient: () => signedOut ? null : api,
+    sourceFor: sourceFor ?? onlySource(() => signedOut ? null : api),
+    isConnected: () => !signedOut,
     readWifiOnly: () => wifiOnly,
     readIsWifi: () => false,
     readIsOnline: () => online,
@@ -1396,5 +1402,65 @@ void main() {
       )).albumsMissingArtwork,
       hasLength(2),
     );
+  });
+
+  group('owning server', () {
+    final foreign = <String>{};
+    setUp(foreign.clear);
+    Source? owned(String id) =>
+        foreign.contains(id) ? null : (api: api, rawId: id);
+
+    Future<void> seedPair() async {
+      await service.dispose();
+      service = makeService(sourceFor: owned);
+      await seed('a', cover: 'cover-a', title: 'A');
+      await seed('b', cover: 'cover-b', title: 'B');
+      foreign.addAll(['a', 'cover-a']);
+    }
+
+    test(
+      'a skipped song stays open and is fetched once its owner connects',
+      () async {
+        await seedPair();
+        await service.runBackgroundBackfill();
+
+        verify(() => api.getLyricsBySongId('b')).called(1);
+        verifyNever(() => api.getLyricsBySongId('a'));
+        expect(await db.libraryDao.getExternalLyricsCache('a'), isNull);
+        expect(artwork.requested, ['cover-b']);
+
+        foreign.clear();
+        await service.runBackgroundBackfill();
+        verify(() => api.getLyricsBySongId('a')).called(1);
+        expect(artwork.requested, contains('cover-a'));
+      },
+    );
+
+    test('an owner that connects during a pass is not missed', () async {
+      await seedPair();
+      when(() => api.getLyricsBySongId('b')).thenAnswer((_) async {
+        foreign.clear();
+        // Dropped, because a pass is running.
+        unawaited(service.processQueuedDownloads());
+        return const LyricsList(value: 'server words');
+      });
+      await service.processQueuedDownloads();
+      await Future<void>.delayed(const Duration(seconds: 1));
+
+      verify(() => api.getLyricsBySongId('a')).called(1);
+      expect(artwork.requested, contains('cover-a'));
+    });
+
+    test("a cover follows its own id's owner, not the song's", () async {
+      await seedPair();
+      foreign
+        ..clear()
+        ..addAll(['a', 'cover-b']);
+      await service.runBackgroundBackfill();
+
+      verify(() => api.getLyricsBySongId('b')).called(1);
+      verifyNever(() => api.getLyricsBySongId('a'));
+      expect(artwork.requested, ['cover-a']);
+    });
   });
 }

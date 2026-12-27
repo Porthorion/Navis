@@ -14,6 +14,8 @@ import 'package:logger/logger.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/lrclib_client.dart';
@@ -36,6 +38,7 @@ import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../../../helpers/test_database.dart';
 import '../../../helpers/test_theme.dart';
+import '../../../helpers/only_source.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
@@ -163,7 +166,7 @@ class _OfflineArtworkStore extends PermanentArtworkStore {
     : super(readApplicationSupportDirectory: () async => root);
 
   @override
-  Future<bool> ensure(String? coverArtId, SubsonicApiClient api) async => false;
+  Future<bool> ensure(String? coverArtId, Source source) async => false;
 }
 
 void main() {
@@ -221,6 +224,8 @@ void main() {
     Duration folderRecheckInterval = const Duration(seconds: 5),
     Duration playbackHoldLimit = const Duration(seconds: 15),
     Future<Map<String, String>> Function(Iterable<String>)? resolveLibraryIds,
+    SourceFor? sourceFor,
+    BaseCacheManager? covers,
   }) {
     final lrclib = _MockLrclibClient();
     final cacheManager = _MockCacheManager();
@@ -231,7 +236,8 @@ void main() {
       cacheDao: database.cacheDao,
       downloadQueueDao: queueDao ?? database.downloadQueueDao,
       libraryDao: database.libraryDao,
-      readApiClient: () => api,
+      sourceFor: sourceFor ?? onlySource(() => api),
+      isConnected: () => true,
       readWifiOnly: () => false,
       readIsWifi: () => onWifi,
       readIsOnline: readOnline ?? () => online,
@@ -247,7 +253,7 @@ void main() {
       playbackHoldLimit: playbackHoldLimit,
       resolveLibraryIds: resolveLibraryIds,
       lrclibClient: lrclib,
-      readCoverArtCacheManager: () => cacheManager,
+      readCoverArtCacheManager: () => covers ?? cacheManager,
       readApplicationSupportDirectory: () async => supportDir,
       artworkStore: artworkStore ?? _OfflineArtworkStore(supportDir),
       dio: transport ?? dio,
@@ -5757,4 +5763,281 @@ void main() {
       },
     );
   }, skip: !sqliteAvailable);
+
+  group('owning server', () {
+    // Songs and covers of a server that is not connected.
+    final foreign = <String>{};
+    setUp(foreign.clear);
+    // Gives in after many asks, so a row picked again and again ends in a
+    // request and fails its test instead of looping.
+    var refused = 0;
+    setUp(() => refused = 0);
+    Source? owned(String id) =>
+        foreign.contains(id) && ++refused < 50 ? null : (api: api, rawId: id);
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 100));
+
+    Future<int> enqueueRow(String songId, {String? journal}) async {
+      final id = await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: Value(songId),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+        ),
+      );
+      if (journal != null) {
+        await database.downloadQueueDao.writeFinishJournal(id, journal);
+      }
+      return id;
+    }
+
+    test('an unowned song waits untouched while the next downloads', () async {
+      foreign.add('song-0');
+      server.releaseAll();
+      await addSongs(2);
+      await enqueueRow('song-0');
+      await enqueueRow('song-1');
+      final service = buildService(sourceFor: owned);
+      final notices = <DownloadNotice>[];
+      final subscription = service.downloadNotices.listen(notices.add);
+      addTearDown(subscription.cancel);
+      await service.processQueuedDownloads();
+      await settle();
+
+      expect(server.requests.map(server.songOf), ['song-1']);
+      final waiting = (await queue()).single;
+      expect(waiting.songId, 'song-0');
+      expect(waiting.status, DownloadStatus.queued);
+      expect(waiting.retryCount, 0);
+      expect(waiting.failureReason, isNull);
+      // It does not keep the finished batch from being said.
+      expect(notices, hasLength(1));
+
+      foreign.clear();
+      await service.processQueuedDownloads();
+      expect(server.requests.map(server.songOf), ['song-1', 'song-0']);
+      expect(await queue(), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('an unowned song keeps no refusal hold alive', () async {
+      foreign.add('song-3');
+      server.statusFor = (_) => 403;
+      server.releaseAll();
+      await addSongs(4);
+      for (var i = 0; i < 4; i++) {
+        await enqueueRow('song-$i');
+      }
+      final service = buildService(sourceFor: owned);
+      await service.setMaxConcurrentDownloads(1);
+      await service.processQueuedDownloads();
+      await settle();
+
+      expect(server.requests, hasLength(3));
+      expect(service.folderProblem, isNull);
+      final waiting = (await queue()).singleWhere((i) => i.songId == 'song-3');
+      expect(waiting.status, DownloadStatus.queued);
+      expect(waiting.failureReason, isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a journaled row of an unowned song still finishes', () async {
+      foreign.add('song-0');
+      await addSongs(1);
+      final file = File(p.join(supportDir.path, 'kept.mp3'))
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-0',
+          filePath: file.path,
+          fileSize: 4,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      await enqueueRow('song-0', journal: jsonEncode({'phase': 'conflict'}));
+      await buildService(sourceFor: owned).processQueuedDownloads();
+
+      expect(await queue(), isEmpty);
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a journaled row that needs the server waits for it', () async {
+      foreign.add('song-0');
+      server.releaseAll();
+      await addSongs(1);
+      await enqueueRow('song-0', journal: jsonEncode({'phase': 'conflict'}));
+      final service = buildService(sourceFor: owned);
+      // Returns: the row is not picked again and again.
+      await service.processQueuedDownloads().timeout(
+        const Duration(seconds: 2),
+      );
+
+      expect(server.requests, isEmpty);
+      final waiting = (await queue()).single;
+      expect(waiting.status, DownloadStatus.queued);
+      expect(waiting.failureReason, isNull);
+    }, skip: !sqliteAvailable);
+
+    test('an owner gone after the pick leaves the song queued', () async {
+      var asked = 0;
+      await addSongs(1);
+      await enqueueRow('song-0');
+      // Asked by the "anything left?" check and by the pick, then gone.
+      final service = buildService(
+        sourceFor: (id) => ++asked <= 2 ? (api: api, rawId: id) : null,
+      );
+      await service.processQueuedDownloads();
+      await settle();
+
+      expect(asked, greaterThan(2));
+      expect(server.requests, isEmpty);
+      final waiting = (await queue()).single;
+      expect(waiting.status, DownloadStatus.queued);
+      expect(waiting.retryCount, 0);
+      expect(waiting.failureReason, isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a suffixed id is asked raw and stored in full', () async {
+      server.releaseAll();
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: '12~key',
+          title: 'Keyed',
+          suffix: const Value('mp3'),
+          coverArt: const Value('al-1~key'),
+        ),
+      ]);
+      await enqueueRow('12~key');
+      final covers = _MockCacheManager();
+      final urls = <String>[];
+      when(() => covers.downloadFile(any(), key: any(named: 'key')))
+          .thenAnswer((call) async {
+            urls.add(call.positionalArguments.first as String);
+            throw StateError('no cover art in this test');
+          });
+      await buildService(
+        covers: covers,
+        sourceFor: (id) =>
+            sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key'}),
+      ).processQueuedDownloads();
+
+      expect(server.requests.map(server.songOf), ['12']);
+      await waitUntil(() => urls.isNotEmpty);
+      expect(Uri.parse(urls.single).queryParameters['id'], 'al-1');
+      expect(await database.cacheDao.getCachedTrack('12~key'), isNotNull);
+      expect(await database.cacheDao.getCachedTrack('12'), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('cover and lyrics come from the client after the transfer', () async {
+      final later = _MockApi();
+      when(
+        () => later.getCoverArtUrl(
+          id: any(named: 'id'),
+          size: any(named: 'size'),
+        ),
+      ).thenReturn(Uri.parse('https://later.example.com/cover'));
+      when(() => later.getLyricsBySongId(any()))
+          .thenAnswer((_) async => const LyricsList(value: 'words'));
+      var current = api;
+      final latest = _MockApi();
+      final covers = _MockCacheManager();
+      when(() => covers.downloadFile(any(), key: any(named: 'key')))
+          .thenAnswer((_) async {
+            // After the lyrics were asked for.
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            current = latest;
+            throw StateError('no cover art in this test');
+          });
+      final artwork = _RecordingArtworkStore(supportDir);
+      await addSongs(1);
+      await enqueueRow('song-0');
+      final service = buildService(
+        covers: covers,
+        artworkStore: artwork,
+        sourceFor: (id) => (api: current, rawId: id),
+      );
+      final run = service.processQueuedDownloads();
+      await waitUntil(() => server.requests.isNotEmpty);
+      current = later;
+      server.releaseAll();
+      await run;
+      await waitUntil(() => artwork.apis.isNotEmpty);
+      await settle();
+
+      expect(server.requests.single.host, '127.0.0.1');
+      expect(artwork.apis, [latest]);
+      verify(() => later.getLyricsBySongId('song-0')).called(1);
+    }, skip: !sqliteAvailable);
+
+    test('a cover without an owner is not fetched', () async {
+      foreign.add('cover-0');
+      server.releaseAll();
+      final artwork = _RecordingArtworkStore(supportDir);
+      await addSongs(1);
+      await enqueueRow('song-0');
+      final covers = _MockCacheManager();
+      await buildService(
+        covers: covers,
+        artworkStore: artwork,
+        sourceFor: owned,
+      ).processQueuedDownloads();
+      await settle();
+
+      expect(await queue(), isEmpty);
+      expect(artwork.apis, isEmpty);
+      verifyNever(() => covers.downloadFile(any(), key: any(named: 'key')));
+    }, skip: !sqliteAvailable);
+
+    test('nothing is asked for a cover once the service is gone', () async {
+      final filling = Completer<void>();
+      final filled = Completer<void>();
+      final covers = _MockCacheManager();
+      when(() => covers.downloadFile(any(), key: any(named: 'key')))
+          .thenAnswer((_) async {
+            filling.complete();
+            await filled.future;
+            throw StateError('no cover art in this test');
+          });
+      var gone = false;
+      final asked = <String>[];
+      final artwork = _RecordingArtworkStore(supportDir);
+      server.releaseAll();
+      await addSongs(1);
+      await enqueueRow('song-0');
+      final service = buildService(
+        covers: covers,
+        artworkStore: artwork,
+        sourceFor: (id) {
+          if (gone) asked.add(id);
+          return (api: api, rawId: id);
+        },
+      );
+      await service.processQueuedDownloads();
+      await filling.future;
+      final disposing = service.dispose();
+      gone = true;
+      filled.complete();
+      await disposing;
+      await settle();
+
+      expect(asked, isEmpty);
+      expect(artwork.apis, isEmpty);
+    }, skip: !sqliteAvailable);
+  });
+}
+
+class _MockApi extends Mock implements SubsonicApiClient;
+
+class _RecordingArtworkStore extends _OfflineArtworkStore {
+  new(super.root);
+
+  final apis = <SubsonicApiClient>[];
+
+  @override
+  Future<bool> ensure(String? coverArtId, Source source) async {
+    apis.add(source.api);
+    return false;
+  }
 }

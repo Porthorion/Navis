@@ -17,6 +17,7 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/library/data/local_track_matcher.dart';
 import 'package:navis/src/features/downloads/domain/backfill_progress.dart';
 import 'package:navis/src/utils/metadata_normalization.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
@@ -190,7 +191,8 @@ class DownloadService {
     required CacheDao cacheDao,
     required this._downloadQueueDao,
     required LibraryDao libraryDao,
-    required this._readApiClient,
+    required this._sourceFor,
+    required this._isConnected,
     required this._readWifiOnly,
     required this._readIsWifi,
     bool Function()? readIsOnline,
@@ -270,7 +272,10 @@ class DownloadService {
   final CacheDao _cacheDao;
   final DownloadQueueDao _downloadQueueDao;
   final LibraryDao _libraryDao;
-  final SubsonicApiClient? Function() _readApiClient;
+  final SourceFor _sourceFor;
+
+  /// Whether any server is connected; [_sourceFor] says which owns an id.
+  final bool Function() _isConnected;
   final bool Function() _readWifiOnly;
   final bool Function() _readIsWifi;
   final bool Function() _readIsOnline;
@@ -385,6 +390,13 @@ class DownloadService {
   /// the next recovery instead of being downloaded over.
   final Set<int> _unreadableFinishes = <int>{};
 
+  /// Journaled queue rows whose worker found no owner: not picked again until
+  /// their server is connected.
+  final Set<int> _awaitingOwner = <int>{};
+
+  /// Songs and covers a backfill pass left out for want of an owner.
+  final Set<String> _skippedUnowned = <String>{};
+
   @visibleForTesting
   DownloadFolderProblem? get folderProblem => _folderProblem;
   Stream<DownloadFolderProblem?> get folderChanges => Stream.multi((sink) {
@@ -406,7 +418,9 @@ class DownloadService {
   /// one download finished since the last one.
   Future<void> _noticeIfDrained() async {
     if (_completedSinceNotice == 0 || _workers.isNotEmpty || _disposed) return;
-    if ((await _downloadQueueDao.getQueuedItems()).isNotEmpty) return;
+    final queued = await _downloadQueueDao.getQueuedItems();
+    // Songs that wait for their server do not hold back the notice.
+    if (_disposed || !queued.every(_awaitsOwner)) return;
     if (_completedSinceNotice == 0 || _workers.isNotEmpty || _disposed) return;
     _downloadNotices.add(DownloadNotice.complete(_completedSinceNotice));
     _completedSinceNotice = 0;
@@ -625,13 +639,28 @@ class DownloadService {
     null => null,
   };
 
+  /// A server is connected, but not the one that owns [item]'s song. Such a row
+  /// stays queued untouched. With no server at all this is false, and the row
+  /// fails as usual. A finished file needs no server, so its row is still
+  /// picked once.
+  bool _awaitsOwner(DownloadQueueTableData item) {
+    final songId = item.songId;
+    return !_disposed &&
+        songId != null &&
+        _isConnected() &&
+        _sourceFor(songId) == null &&
+        (!hasFinishedJournal(item) || _awaitingOwner.contains(item.id));
+  }
+
   Future<void> _recordQueueHold() async {
     final reason = _holdReason;
     if (reason == null) return;
     for (final item in await _downloadQueueDao.getQueuedItems()) {
       if (_holdReason != reason) return;
       // A finished file that cannot be read keeps saying so.
+      // A row that waits for its server is left as it is.
       if (_unreadableFinishes.contains(item.id) ||
+          _awaitsOwner(item) ||
           (item.failureReason != null && hasFinishedJournal(item))) {
         continue;
       }
@@ -1728,7 +1757,7 @@ class DownloadService {
 
   bool _backfillReady() {
     if (_stopped) return false;
-    if (_readApiClient() == null || !_readIsOnline()) {
+    if (!_isConnected() || !_readIsOnline()) {
       _lyricsResumeTimer?.cancel();
       _lyricsResumeTimer = null;
       _emitBackfill(blockedReason: BackfillBlockedReason.offline);
@@ -1755,6 +1784,7 @@ class DownloadService {
           await _runBackfillPasses(force: true);
         }().whenComplete(() {
           _manualBackfillRun = null;
+          _repumpForNewOwners();
           if (_lyricsBackoffResetPending) _pumpBackfills();
         });
     _trackBackgroundTask(run);
@@ -1810,9 +1840,19 @@ class DownloadService {
     final run = _automaticBackfillRun =
         _runAutomaticBackfillPasses(rearm: rearm).whenComplete(() {
           _automaticBackfillRun = null;
+          _repumpForNewOwners();
           if (_lyricsBackoffResetPending) _pumpBackfills();
         });
     _trackBackgroundTask(run);
+  }
+
+  /// An owner that connected while a pass ran asked for another pass in vain,
+  /// and the pass then closed its gate: run it again.
+  void _repumpForNewOwners() {
+    if (_stopped) return;
+    final connected = _skippedUnowned.any((id) => _sourceFor(id) != null);
+    _skippedUnowned.clear();
+    if (connected) _pumpBackfills(rearm: true);
   }
 
   Future<void> _runAutomaticBackfillPasses({required bool rearm}) async {
@@ -1904,7 +1944,7 @@ class DownloadService {
     if (_stopped ||
         !_readLyricsAllowed() ||
         !_backfillNetworkAllowed() ||
-        _readApiClient() == null) {
+        !_isConnected()) {
       _lyricsCancelToken.cancel('Background lyrics blocked');
     } else if (_lyricsCancelToken.isCancelled) {
       _lyricsCancelToken = CancelToken();
@@ -2385,13 +2425,7 @@ class DownloadService {
       ),
     );
     await _recordFinishedSidecar(songId, newPath, track.fileSize, track.format);
-    final api = _readApiClient();
-    if (song != null && api != null) {
-      _trackBackgroundTask(_precacheCoverArt(song, api));
-      _trackBackgroundTask(
-        _prefetchLyrics(songId, song, api).then<void>((_) {}),
-      );
-    }
+    if (song != null) _keepExtras(songId, song);
     return true;
   }
 
@@ -2428,7 +2462,9 @@ class DownloadService {
     // Teardown during the await: the injected readers belong to a dead owner.
     if (_stopped || _disposed) return;
     // Rows that wait for the next recovery are nothing left to try.
-    if (queue.every((item) => _unreadableFinishes.contains(item.id)) &&
+    if (queue.every(
+          (item) => _unreadableFinishes.contains(item.id) || _awaitsOwner(item),
+        ) &&
         _workers.isEmpty) {
       // Old refusals say nothing about the next batch.
       _endRefusals();
@@ -2477,6 +2513,7 @@ class DownloadService {
         continue;
       }
       if (_stopped || _disposed) return; // the await above may outlive us
+      if (_awaitsOwner(item)) continue;
       final notBefore = _retryNotBefore[item.id];
       if (notBefore != null && notBefore.isAfter(now)) {
         if (nextRetry == null || notBefore.isBefore(nextRetry)) {
@@ -2581,8 +2618,13 @@ class DownloadService {
       if (await _completeFromCompatibleCache(item) || _folderProblem != null) {
         return;
       }
-      final api = _readApiClient();
-      if (api == null) {
+      final source = _sourceFor(songId);
+      if (source == null) {
+        // The owner went away after the pick: leave the row as it is.
+        if (_isConnected()) {
+          _awaitingOwner.add(item.id);
+          return;
+        }
         AppLogger.warning('DownloadService: No API client, skipping $songId');
         await _handleFailure(
           item,
@@ -2591,6 +2633,8 @@ class DownloadService {
         );
         return;
       }
+
+      _awaitingOwner.remove(item.id);
 
       // Resolve destination file.
       final songs = await _libraryDao.getSongsByIds(<String>[songId]);
@@ -2631,8 +2675,8 @@ class DownloadService {
       await _downloadQueueDao.updateStatus(item.id, DownloadStatus.downloading);
 
       final downloadUri = _resolveDownloadUri(
-        api: api,
-        songId: songId,
+        api: source.api,
+        songId: source.rawId,
         quality: item.quality,
         format: item.format,
       );
@@ -2909,9 +2953,6 @@ class DownloadService {
           );
           if (treeUri != null) await tryDeleteFile(target);
 
-          // Keep cover art alongside the audio (best-effort).
-          _trackBackgroundTask(_precacheCoverArt(song, api));
-
           _completedSinceNotice++;
           _trackBackgroundTask(
             DownloadNotifier.showComplete(
@@ -2921,10 +2962,8 @@ class DownloadService {
             ).catchError((_) {}),
           );
 
-          // Best-effort: pre-fetch lyrics so they're available offline.
-          _trackBackgroundTask(
-            _prefetchLyrics(songId, song, api).then<void>((_) {}),
-          );
+          // Cover art and lyrics, from the client there is now.
+          _keepExtras(songId, song);
 
           AppLogger.info(
             'DownloadService: Completed download for $songId '
@@ -3644,18 +3683,30 @@ class DownloadService {
     return false;
   }
 
-  Future<void> _precacheCoverArt(
-    SongsTableData song,
-    SubsonicApiClient api,
-  ) async {
+  /// Fetches cover art and lyrics to keep with a download (best-effort). Each
+  /// asks its own owner; without one nothing is requested or recorded.
+  void _keepExtras(String songId, SongsTableData song) {
+    // After dispose the readers belong to a dead owner.
+    if (_disposed) return;
+    _trackBackgroundTask(_precacheCoverArt(song));
+    if (_sourceFor(songId) case final source?) {
+      _trackBackgroundTask(
+        _prefetchLyrics(songId, song, source).then<void>((_) {}),
+      );
+    }
+  }
+
+  Future<void> _precacheCoverArt(SongsTableData song) async {
     final coverArtId = song.coverArt?.trim();
     if (coverArtId == null || coverArtId.isEmpty) {
       return;
     }
+    final source = _sourceFor(coverArtId);
+    if (source == null) return;
 
     try {
-      final artUrl = api
-          .getCoverArtUrl(id: coverArtId, size: kCoverArtStandardSize)
+      final artUrl = source.api
+          .getCoverArtUrl(id: source.rawId, size: kCoverArtStandardSize)
           .toString();
       await _readCoverArtCacheManager().downloadFile(
         artUrl,
@@ -3670,7 +3721,11 @@ class DownloadService {
     // The cache entry above speeds up the first display; the durable copy
     // serves offline browsing and the system media controls for as long as
     // the download exists.
-    await _artworkStore.ensure(coverArtId, api);
+    // Asked again: the client may have changed while the cache was filled.
+    if (_disposed) return;
+    if (_sourceFor(coverArtId) case final current?) {
+      await _artworkStore.ensure(coverArtId, current);
+    }
   }
 
   DownloadFailureReason _httpFailure(int? code) => switch (code) {
@@ -3908,7 +3963,6 @@ class DownloadService {
       if (!_lrclibClient.isRateLimited) {
         _emitBackfill(blockedReason: BackfillBlockedReason.none);
       }
-      final api = _readApiClient()!;
       // Only songs this pass will work on, so progress is not padded by songs
       // that already have lyrics or a recent miss.
       final permanentIds = {
@@ -3932,11 +3986,16 @@ class DownloadService {
           final existing = await _libraryDao.getExternalLyricsCache(song.id);
           if (!_shouldBackfillLyrics(existing, force: force)) continue;
           if (!_backfillReady()) return false;
+          final source = _sourceFor(song.id);
+          if (source == null) {
+            _skippedUnowned.add(song.id);
+            continue;
+          }
           if (_pauseLyricsForCooldown()) return false;
           final resolved = await _prefetchLyrics(
             song.id,
             song,
-            api,
+            source,
             forceSyncedUpgrade: force,
           );
           if (!_backfillReady()) return false;
@@ -3975,7 +4034,6 @@ class DownloadService {
       if (!_backfillReady()) return false;
       final referenced = await _downloadCoverArtIds();
       if (referenced != null) await _pruneArtwork(referenced);
-      final api = _readApiClient()!;
       final permanentIds = await _cacheDao.getPermanentlyCachedSongIds();
       final covers = <String, SongsTableData>{};
       for (final song in await _libraryDao.getSongsByIds(permanentIds)) {
@@ -3995,7 +4053,12 @@ class DownloadService {
             continue;
           }
           if (!_backfillReady()) return false;
-          final result = await _artworkStore.ensureWithResult(id, api);
+          final source = _sourceFor(id);
+          if (source == null) {
+            _skippedUnowned.add(id);
+            continue;
+          }
+          final result = await _artworkStore.ensureWithResult(id, source);
           final stored =
               result == ArtworkEnsureResult.stored ||
               (result == ArtworkEnsureResult.serverMissing &&
@@ -4122,7 +4185,7 @@ class DownloadService {
   Future<bool> _prefetchLyrics(
     String songId,
     SongsTableData song,
-    SubsonicApiClient api, {
+    Source source, {
     bool forceSyncedUpgrade = false,
   }) async {
     try {
@@ -4138,7 +4201,7 @@ class DownloadService {
       final resolver = LyricsResolver(
         libraryDao: _libraryDao,
         lrclibClient: _lrclibClient,
-        apiClient: api,
+        source: source,
         background: true,
         cancelToken: _lyricsCancelToken,
       );
