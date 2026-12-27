@@ -3320,11 +3320,15 @@ void main() {
         player.failLoadSongId = 'song-0';
         await handler.replaceQueueWithData(songs).catchError((Object _) {});
         await pumpEventQueue(times: 50);
-        // The player holds nothing; the queue must not list the next song it
-        // never received (a restore would take it for a loaded single song).
+        // All songs stay listed; none is claimed as loaded in the player, the
+        // next song it never received included.
         expect(player.sourceIds, isEmpty);
-        expect(handler.snapshot.queueSongIds, isNot(contains('song-1')));
-        expect(handler.snapshot.queueSongIds.length, lessThanOrEqualTo(1));
+        expect(handler.queue.value.map((item) => item.id), ['song-0']);
+        expect(handler.snapshot.queueSongIds, allSongs);
+        expect(handler.snapshot.currentSongId, 'song-0');
+        expect(handler.snapshot.currentIndex, 0);
+        await handler.debugFlushQueuePersistence();
+        expect(await database.playQueueDao.getQueueSongIds(), allSongs);
       },
     );
 

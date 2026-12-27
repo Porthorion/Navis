@@ -216,6 +216,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'When your server cannot be reached and a song fails to start, the rest of your queue stays. Before, the queue could shrink to that one song.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A short song on a fast connection no longer sometimes fails to start.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},

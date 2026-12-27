@@ -7198,7 +7198,12 @@ bounded lifetime rather than expiring during it. A transcode retry opens the
 server offset directly, and settlement verifies that load without reopening it.
 A completed-cache fallback remains available if that retry does not settle.
 A failed retry uses the ordinary queue-load failover; the final failed occurrence
-remains queued and reloadable by Play. A new selection/queue or
+remains queued and reloadable by Play. A start song that is refused with an
+error, not a timeout, does not cut the queue down to that song either
+(`_keepQueueOfFailedStart`): the other songs are listed again as deferred
+entries and saved, so a tap on a new album while the server is away saves that
+album in place of the old queue. A Stop pressed while that load still runs
+retires it and keeps only its start song. A new selection/queue or
 Stop retires a superseded load on the next check. Controls, queue edits and radio
 keep fixed timeouts; failures report actual elapsed time. When the desktop
 sidecar completes first, settlement stops and existing recovery reloads from it.

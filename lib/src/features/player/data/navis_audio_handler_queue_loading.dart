@@ -2622,6 +2622,43 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
   }
 
+  /// Phase 1 cuts the lists down to its start song before that song has
+  /// loaded. When the load then fails, lists [songs] again around it as
+  /// deferred entries and saves them, so Play retries the start and no edit or
+  /// save sees the one-song list. False when nothing was cut: a one-song start,
+  /// or [heldBefore], the first item before phase 1, is still there.
+  bool _keepQueueOfFailedStart(
+    int generation,
+    List<SongsTableData> songs,
+    int index,
+    MediaItem? heldBefore,
+  ) {
+    final start = _queueItems.singleOrNull;
+    if (!_isActiveLoadGeneration(generation) ||
+        songs.length < 2 ||
+        start == null ||
+        identical(start, heldBefore) ||
+        _deferredHead.isNotEmpty ||
+        _deferredTail.isNotEmpty ||
+        songs.elementAtOrNull(index)?.id != start.id) {
+      return false;
+    }
+    _restoreQueueLists(
+      _pendingQueueRestorePoint(
+        <String>[for (final song in songs) song.id],
+        songs,
+        start,
+        index,
+        (index: 0, position: Duration.zero, playing: false),
+      ),
+    );
+    if (_player.processingState == ProcessingState.idle) {
+      _loadedSourceFailed = true;
+    }
+    _afterQueueEdit(context: 'failed queue start');
+    return true;
+  }
+
   Future<void> _runQueueReplacement({
     required List<String> songIds,
     required int startIndex,
@@ -2659,6 +2696,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return _queueLane.run((token) async {
       int? nextRecoveryIndex;
       int? failedStartIndex;
+      // Keeps the queue listed if the start song fails to load.
+      bool Function()? keepQueue;
       try {
         await _ready;
         _checkQueueWorkCurrent(token, generation);
@@ -2701,6 +2740,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _pendingLogicalQueueSongs = songs;
 
         _phase1BeganSongId = songs[resolvedStartIndex].id;
+        final heldBefore = _queueItems.firstOrNull;
+        keepQueue = () => _keepQueueOfFailedStart(
+          generation,
+          songs,
+          resolvedStartIndex,
+          heldBefore,
+        );
         final startItem = await _replaceQueuePhase1(
           songs: songs,
           startIndex: resolvedStartIndex,
@@ -2709,6 +2755,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           generation: generation,
           token: token,
         );
+        keepQueue = null;
         if (startItem != null) {
           // Landed: a later failure must leave this song playing.
           if (_isActiveLoadGeneration(generation)) _wantedBeforeLoad = null;
@@ -2792,10 +2839,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
         if (_isActiveLoadGeneration(generation) && !_player.playing) {
           _dropFailedLoadPlay();
         }
+        final kept = keepQueue?.call() ?? false;
+        // A kept queue keeps its failed song current, also on an empty player.
         _completeQueueLoad(
           generation,
-          loadingSongId: loadingSongId,
-          failed: false,
+          loadingSongId: kept ? _queueItems.single.id : loadingSongId,
+          failed: kept,
         );
         rethrow;
       }
