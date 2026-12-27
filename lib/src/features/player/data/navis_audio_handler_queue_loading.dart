@@ -2103,7 +2103,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     startupTrace?.mark('selectedSourceApplyComplete');
     // Only now does the player hold the listed queue: nothing may cancel
     // between the listing and the load.
-    _replacedQueue = null;
     await _syncNativeLoopMode();
     _checkQueueWorkCurrent(token, generation);
 
@@ -2466,6 +2465,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // An overtaken load lands nothing of the queue listed now.
       if (_isActiveLoadGeneration(generation)) {
         _unlandedRow = null;
+        _replacedQueue = null;
       }
       final restore = _restoreActivePlayerVolume();
       await (unlevelled ? restore.timeout(_playerResetTimeout) : restore);
@@ -3033,25 +3033,19 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// Ends a replacement that has nothing to list: the old queue stays, or
   /// comes back from under a song that never started.
-  Future<void> _abandonQueueReplacement(
-    int generation, {
-    String? loadingSongId,
-  }) async {
+  void _abandonQueueReplacement(int generation, {String? loadingSongId}) {
     if (_isActiveLoadGeneration(generation) && !_player.playing) {
       _dropFailedLoadPlay();
     }
-    // With nothing to restore this all runs at once, as its callers expect.
-    final restored = _restoreReplacedQueue(generation);
-    if (restored != null) await restored;
+    if (_restoreReplacedQueue(generation, loadingSongId: loadingSongId)) return;
     _completeQueueLoad(generation, loadingSongId: loadingSongId, failed: true);
-    if (restored != null) await _saveListedQueue();
   }
 
   Future<T> _admittedRead<T>(int generation, Future<T> Function() read) async {
     try {
       return await read();
     } on Object {
-      await _abandonQueueReplacement(generation);
+      _abandonQueueReplacement(generation);
       rethrow;
     }
   }
@@ -3173,7 +3167,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         return;
       }
       if (canonicalSongs.isEmpty) {
-        await _abandonQueueReplacement(admittedGeneration);
+        _abandonQueueReplacement(admittedGeneration);
         return;
       }
       await _replaceQueueRows(
@@ -3210,7 +3204,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         return;
       }
       if (expandedSongs.isEmpty) {
-        await _abandonQueueReplacement(admittedGeneration);
+        _abandonQueueReplacement(admittedGeneration);
         return;
       }
       await _replaceQueueRows(
@@ -3312,7 +3306,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
           // With nothing listed (a station) the player is still stopped, and
           // the saved queue kept.
           if (songIds.isNotEmpty && _hasQueue) {
-            await _abandonQueueReplacement(generation);
+            _abandonQueueReplacement(generation);
             return;
           }
           _clearPendingLogicalQueue();
@@ -3405,16 +3399,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
         } else {
           // With an empty player the song that landed stays current, not the
           // one of the fill batch that hung.
-          final restored = _restoreReplacedQueue(generation);
-          if (restored != null) await restored;
-          _completeQueueLoad(
-            generation,
-            loadingSongId: landed && _player.audioSources.isEmpty
-                ? startSongId
-                : error.songId ?? loadingSongId,
-            failed: true,
-          );
-          if (restored != null) await _saveListedQueue();
+          final failedId = landed && _player.audioSources.isEmpty
+              ? startSongId
+              : error.songId ?? loadingSongId;
+          if (!_restoreReplacedQueue(generation, loadingSongId: failedId)) {
+            _completeQueueLoad(
+              generation,
+              loadingSongId: failedId,
+              failed: true,
+            );
+          }
         }
       } on Object {
         // A queue that never started must not leave its own "play" for a
@@ -3422,13 +3416,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
         if (_isActiveLoadGeneration(generation) && !_player.playing) {
           _dropFailedLoadPlay();
         }
-        final restored = _restoreReplacedQueue(generation);
-        if (restored != null) await restored;
+        if (_restoreReplacedQueue(generation, loadingSongId: loadingSongId)) {
+          rethrow;
+        }
         // A listed queue stays, for an explicit Play.
         final reloadable = _player.audioSources.isEmpty && _hasQueue;
-        if (restored == null &&
-            reloadable &&
-            _isActiveLoadGeneration(generation)) {
+        if (reloadable && _isActiveLoadGeneration(generation)) {
           _loadedSourceFailed = true;
         }
         _completeQueueLoad(
@@ -3436,7 +3429,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
           loadingSongId: loadingSongId,
           failed: reloadable,
         );
-        if (restored != null) await _saveListedQueue();
         // Phase 1 may have paused the queue that stays.
         if (_isActiveLoadGeneration(generation) &&
             _requestedPlaying &&
@@ -3501,13 +3493,16 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }
 
   /// Lists the replaced queue again, unloaded at its place and not playing,
-  /// when the start of the song that replaced it failed (#1708). Not once the
-  /// user has moved on: Stop or Clear dropped the note, the listed queue is
-  /// another, or an edit waits (its rows were asked on the new one). Null when
-  /// nothing came back, else done once the player is empty.
-  Future<void>? _restoreReplacedQueue(int generation) {
+  /// when the start of the song that replaced it failed (#1708), and ends the
+  /// load. Not once the user has moved on: Stop or Clear dropped the note, the
+  /// listed queue is another, or an edit waits (its rows were asked on the new
+  /// one). False when nothing came back.
+  ///
+  /// All in one step, so that every later command finds the old queue. The
+  /// player is emptied behind it in the lane, where whatever loads next waits.
+  bool _restoreReplacedQueue(int generation, {String? loadingSongId}) {
     // An overtaken load leaves the note to the one that overtook it.
-    if (!_isActiveLoadGeneration(generation)) return null;
+    if (!_isActiveLoadGeneration(generation)) return false;
     final replaced = _replacedQueue;
     _replacedQueue = null;
     if (replaced == null ||
@@ -3515,42 +3510,49 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _openQueueEdits > 0 ||
         _unlandedRow == null ||
         !listEquals(_listedQueueIds, replaced.by)) {
-      return null;
+      return false;
     }
-    replaced.relist();
     // Also the Play pressed while the new song loaded: it was not for this one.
     _supersedeTransportIntent(shouldPlay: false);
-    // Once the player is empty: until then its reports are the failed song's.
-    return _unloadReplacingSong(generation).then((_) {
-      if (_isActiveLoadGeneration(generation)) replaced.resumeListen();
-    });
+    replaced.relist();
+    // Next and Previous go from the row that came back.
+    _navigationIntent.reset();
+    replaced.resumeListen();
+    // The failure is not this queue's: Play loads it instead of recovering it.
+    _loadedSourceFailed = false;
+    _completeQueueLoad(generation, loadingSongId: loadingSongId, failed: true);
+    unawaited(_saveListedQueue());
+    unawaited(_queueLane.enqueue((_) => _unloadReplacingSong()));
+    return true;
   }
 
   /// Takes the song that never started out of the player.
-  Future<void> _unloadReplacingSong(int generation) async {
+  Future<void> _unloadReplacingSong() async {
+    // A player rebuilt after a timeout is empty already.
+    if (_player.audioSources.isEmpty && !_player.playing) return;
+    // A newer command waits for this in the lane (or drops it unstarted and
+    // takes the player itself): once started, both steps run.
+    Future<void> step(String operation, Future<void> Function() action) =>
+        _runTimedPlayerOperation(
+          generation: _activeLoadGeneration,
+          operation: operation,
+          action: action,
+          timeout: _playerResetTimeout,
+          cancelAfterSuccess: false,
+        );
     try {
-      // A player rebuilt after a timeout is empty already.
-      if (_player.audioSources.isNotEmpty || _player.playing) {
-        await _runTimedPlayerOperation(
-          generation: generation,
-          operation: 'restore queue stop',
-          action: _player.stop,
-          timeout: _playerResetTimeout,
-        );
-        await _runTimedPlayerOperation(
-          generation: generation,
-          operation: 'restore queue sources reset',
-          action: () => _player.setAudioSources(const <AudioSource>[]),
-          timeout: _playerResetTimeout,
-        );
-      }
+      await step('restore queue stop', _player.stop);
+      await step(
+        'restore queue sources reset',
+        () => _player.setAudioSources(const <AudioSource>[]),
+      );
     } on Object catch (error) {
-      // A newer command owns the player, or a hung one was replaced.
+      // A hung player was replaced by an empty one.
       AppLogger.debug('Unloading a failed song ended early: $error');
     }
-    // Its failure is not the restored queue's: Play loads that one anew
-    // instead of recovering the song that left.
-    if (_isActiveLoadGeneration(generation)) _loadedSourceFailed = false;
+    // The player's own reports were not the listed queue's until now.
+    _broadcastPlaybackState();
+    _emitSnapshot();
   }
 
   /// The repeat mode "When the queue ends" gives a new queue.

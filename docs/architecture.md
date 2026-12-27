@@ -8938,9 +8938,12 @@ listed and saved on that row at 0:00 with its own modes, not playing; the player
 stays silent, and Play or a tap loads it. That is for a queue that had none
 before it, and for a new queue of several songs. A new queue of one song over a
 listed one gives that one back when its start fails (refused or timed out): the
-old songs, modes, row and position are listed and saved again, not playing (a
-Play pressed while the new song loaded ends with it), the player is emptied, and
-Play loads them (`_restoreReplacedQueue`); a Repeat pressed meanwhile stays. The
+old songs, modes, row and position are back at once, listed, saved and not
+playing (a Play pressed while the new song loaded ends with it), and Play loads
+them (`_restoreReplacedQueue`); a Repeat pressed meanwhile stays. The player is
+emptied of the failed song behind them, in the queue lane: every command from
+then on acts on the old queue, whatever it loads waits for that, and a late
+error of the failed song is ignored. The
 row and position are those of the moment the new song took over the player. So it
 is when a further tap fails before it is listed. A failure the player reports
 only after the load returned (desktop) does not restore. With several failed one-song starts

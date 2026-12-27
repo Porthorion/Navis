@@ -573,7 +573,8 @@ class NavisAudioHandler extends BaseAudioHandler
   int? _unlandedRow;
 
   /// The queue a new one (`by`, its song ids) replaced, to `relist` if the new
-  /// one's start fails, and then to carry on with its open listen.
+  /// one's start fails, and then to carry on with its open listen. Dropped once
+  /// a load lands.
   ({List<String> by, void Function() relist, void Function() resumeListen})?
   _replacedQueue;
 
@@ -1015,11 +1016,9 @@ class NavisAudioHandler extends BaseAudioHandler
       if (stage == 'provisionalPersistenceFailed' &&
           trace?.awaitingHandler == true &&
           _loadingSongId == trace?.songId) {
-        unawaited(
-          _abandonQueueReplacement(
-            _activeLoadGeneration,
-            loadingSongId: trace?.songId,
-          ),
+        _abandonQueueReplacement(
+          _activeLoadGeneration,
+          loadingSongId: trace?.songId,
         );
         // A dead station that is still wanted reconnects now: its reconnect
         // waited for this load, or the tap dropped it.

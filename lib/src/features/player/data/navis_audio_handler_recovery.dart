@@ -1824,7 +1824,9 @@ extension _NavisRecovery on NavisAudioHandler {
         _pendingSeek != null ||
         _seekFailureBlocksRecovery ||
         _remotePlaybackRecoveryInProgress ||
-        !_hasQueue) {
+        !_hasQueue ||
+        // What the player does is not the listed song's.
+        _queueUnheld) {
       _cancelRemotePlaybackStallWatchdog();
       return;
     }

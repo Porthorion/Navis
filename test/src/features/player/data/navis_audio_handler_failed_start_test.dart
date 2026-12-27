@@ -54,6 +54,13 @@ class _Outage {
   /// Every load the player was asked for: `song@seconds`.
   final loads = <String>[];
 
+  /// Holds the native stop of a player that holds song-3 alone.
+  Completer<void>? stopGate;
+  final stopEntered = Completer<void>();
+
+  /// The error of a refused load comes this long after it as well.
+  Duration? lateError;
+
   void clear() {
     prepFailId = null;
     refuse = false;
@@ -68,6 +75,16 @@ class _Player extends ControllableAudioPlayer {
   new(this.outage);
   final _Outage outage;
   int _load = 0;
+
+  @override
+  Future<void> stop() async {
+    final gate = outage.stopGate;
+    if (gate != null && sourceIds.length == 1 && sourceIds.single == 'song-3') {
+      if (!outage.stopEntered.isCompleted) outage.stopEntered.complete();
+      await gate.future;
+    }
+    return super.stop();
+  }
 
   @override
   Future<Duration?> setAudioSources(
@@ -105,6 +122,15 @@ class _Player extends ControllableAudioPlayer {
         // Android reports the failure as an event too.
         errorCode = 0;
         playbackEvents.add(playbackEvent);
+        if (outage.lateError case final wait?) {
+          errorCode = null;
+          playbackEvents.add(playbackEvent);
+          Timer(wait, () {
+            errorCode = 1;
+            playbackEvents.add(playbackEvent);
+            errorCode = null;
+          });
+        }
         throw PlayerException(0, 'Source error', index);
       }
     }
@@ -166,6 +192,7 @@ Future<_Rig> _rig({
   required bool desktop,
   int count = 12,
   NoopScrobbleService? scrobbles,
+  bool crossfade = false,
 }) async {
   final directory = await Directory.systemTemp.createTemp('navis-failed-');
   final outage = _Outage();
@@ -176,7 +203,8 @@ Future<_Rig> _rig({
     desktopRuntimeOverride: desktop,
     sidecarStreams: desktop,
     cacheSongs: false,
-    positionStreams: scrobbles != null,
+    positionStreams: scrobbles != null || crossfade,
+    crossfade: crossfade,
     scrobbleService: scrobbles,
     readApiClient: desktop
         ? null
@@ -195,6 +223,7 @@ Future<_Rig> _rig({
       outage,
     ),
     timeouts: const NavisPlaybackTimeouts(
+      remoteStall: Duration(milliseconds: 300),
       load: Duration(milliseconds: 300),
       control: Duration(milliseconds: 150),
       reset: Duration(milliseconds: 150),
@@ -203,7 +232,7 @@ Future<_Rig> _rig({
     ),
     deckFactory: () {
       final player = _Player(outage);
-      if (scrobbles != null) {
+      if (scrobbles != null || crossfade) {
         player.positionPlayer = HandlerPositionPlayer(player);
       }
       players.add(player);
@@ -356,6 +385,45 @@ final _rows =
         },
       ),
     };
+
+Future<_Rig> _seeded(
+  bool desktop, {
+  NoopScrobbleService? scrobbles,
+  int at = 7,
+}) async {
+  final r = await _rig(desktop: desktop, scrobbles: scrobbles);
+  await _start(r, ids(12), 5);
+  await r.handler.pause();
+  if (at > 0) await r.handler.debugActivePlayer.seek(Duration(seconds: at));
+  await _settle(r);
+  return r;
+}
+
+/// Taps song-3, which is refused, and runs [act] while the player is still
+/// being emptied of it: natively slow, or never ([hung]).
+Future<void> _during(
+  _Rig r,
+  Future<void> Function() act, {
+  bool hung = false,
+}) async {
+  final gate = r.outage.stopGate = Completer<void>();
+  r.outage.refuseId = 'song-3';
+  final first = _start(r, ['song-3'], 0, settle: false);
+  await r.outage.stopEntered.future;
+  await Future<void>.delayed(const Duration(milliseconds: 5));
+  // Not the outage any more, unless [act] makes one.
+  r.outage
+    ..clear()
+    ..loads.clear();
+  final acted = act().then((_) {}, onError: (Object _) {});
+  await Future<void>.delayed(const Duration(milliseconds: 20));
+  if (!hung) gate.complete();
+  await acted;
+  await first;
+  await _settle(r);
+}
+
+int _nativeSeconds(_Rig r) => r.handler.debugActivePlayer.position.inSeconds;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -927,6 +995,500 @@ void main() {
       expect(r.handler.snapshot.playing, isTrue);
       expect(r.handler.snapshot.queueSongIds, ids(150));
       expect(await r.db.playQueueDao.getQueueSongIds(), ids(150));
+    });
+
+    for (final (name, press, row)
+        in <(String, Future<void> Function(_Rig), int)>[
+          ('Next', (r) => r.handler.skipToNext(), 6),
+          ('Previous', (r) => r.handler.skipToPrevious(), 4),
+        ]) {
+      test('13 $where: $name goes on from the row that came back', () async {
+        final r = await _seeded(desktop, at: 0);
+        r.outage.refuseId = 'song-3';
+        await _start(r, ['song-3'], 0);
+        r.outage.clear();
+        await press(r);
+        await _settle(r);
+        await _expectQueue(r, ids(12), row);
+      });
+    }
+
+    for (final hung in [false, true]) {
+      final s = hung ? 'a hung' : 'a slow';
+      for (final at in [0, 7]) {
+        test(
+          '14 $where: Play during $s unload at $at s plays the old queue',
+          () async {
+            final r = await _seeded(desktop, at: at);
+            await _during(r, r.handler.play, hung: hung);
+            expect(r.handler.snapshot.playing, isTrue);
+            expect((r.handler.debugActivePlayer as _Player).isPlaying, isTrue);
+            expect(r.outage.loads.first, 'song-5@$at');
+            expect(_nativeSeconds(r), at);
+            await _expectQueue(r, ids(12), 5);
+          },
+        );
+      }
+
+      for (final (name, act, queue, row, playing)
+          in <(String, Future<void> Function(_Rig), List<String>, int, bool)>[
+            ('Pause', (r) => r.handler.pause(), ids(12), 5, false),
+            ('Stop', (r) => r.handler.stop(), ids(12), 5, false),
+            ('Next', (r) => r.handler.skipToNext(), ids(12), 6, false),
+            (
+              'Previous',
+              (r) async {
+                await r.handler.skipToPrevious();
+              },
+              ids(12),
+              -1,
+              false,
+            ),
+            (
+              'a good tap',
+              (r) => _start(r, ['song-9'], 0, settle: false),
+              ['song-9'],
+              0,
+              true,
+            ),
+            (
+              'a new queue',
+              (r) =>
+                  _start(r, ['song-9', 'song-10', 'song-11'], 1, settle: false),
+              ['song-9', 'song-10', 'song-11'],
+              1,
+              true,
+            ),
+            (
+              'a tap that cannot be prepared',
+              (r) {
+                r.outage.prepFailId = 'song-7';
+                return _start(r, ['song-7'], 0, settle: false);
+              },
+              ids(12),
+              5,
+              false,
+            ),
+            (
+              'a refused tap',
+              (r) {
+                r.outage.refuseId = 'song-7';
+                return _start(r, ['song-7'], 0, settle: false);
+              },
+              ids(12),
+              5,
+              false,
+            ),
+            (
+              'an edit',
+              (r) => r.handler.addToQueue(['song-0'], expandMatchFlows: false),
+              [...ids(12), 'song-0'],
+              5,
+              false,
+            ),
+            ('Clear', (r) => r.handler.clearQueue(), <String>[], -2, false),
+            (
+              'an output switch',
+              (r) => r.handler.switchOutput(() => _Player(r.outage)),
+              ids(12),
+              5,
+              false,
+            ),
+          ]) {
+        test('15 $where: $name during $s unload wins', () async {
+          final r = await _seeded(desktop);
+          await _during(r, () => act(r), hung: hung);
+          expect(r.handler.snapshot.playing, playing);
+          expect(r.handler.playbackState.value.playing, playing);
+          final native = r.handler.debugActivePlayer as _Player;
+          expect(native.isPlaying, playing);
+          expect(
+            native.sourceIds,
+            isNot(['song-3']),
+            reason: 'failed song gone',
+          );
+          if (row == -2) {
+            expect(r.handler.snapshot.queueSongIds, isEmpty);
+            return;
+          }
+          if (row == -1) {
+            expect(r.handler.snapshot.queueSongIds, queue);
+            expect(r.handler.snapshot.currentIndex, anyOf(4, 5));
+            return;
+          }
+          await _expectQueue(r, queue, row);
+          if (playing) return;
+          r.outage.clear();
+          await r.handler.play();
+          await _settle(r);
+          expect((r.handler.debugActivePlayer as _Player).isPlaying, isTrue);
+          expect(_nativeSeconds(r), row == 5 ? 7 : 0);
+          await _expectQueue(r, queue, row);
+        });
+      }
+    }
+
+    test('15 $where: shuffle during the unload stays on', () async {
+      final r = await _seeded(desktop);
+      await _during(
+        r,
+        () => r.handler.setShuffleMode(AudioServiceShuffleMode.all),
+      );
+      expect(
+        r.handler.playbackState.value.shuffleMode,
+        AudioServiceShuffleMode.all,
+      );
+      expect(r.handler.snapshot.queueSongIds.toSet(), ids(12).toSet());
+      expect(r.handler.snapshot.currentSongId, 'song-5');
+    });
+
+    test(
+      '16 $where: Play then Pause during the unload leaves no start for later',
+      () async {
+        final r = await _seeded(desktop);
+        await _during(r, () async {
+          await r.handler.play();
+          await r.handler.pause();
+        });
+        await r.handler.switchOutput(() => _Player(r.outage));
+        await _settle(r);
+        expect(r.handler.snapshot.playing, isFalse);
+        await _expectQueue(r, ids(12), 5);
+      },
+    );
+
+    for (final (name, act) in <(String, Future<void> Function(_Rig))>[
+      ('Play', (r) => r.handler.play()),
+      ('Stop', (r) => r.handler.stop()),
+      (
+        'a tap that cannot be prepared',
+        (r) {
+          r.outage.prepFailId = 'song-7';
+          return _start(r, ['song-7'], 0, settle: false);
+        },
+      ),
+      (
+        'a refused tap',
+        (r) {
+          r.outage.refuseId = 'song-7';
+          return _start(r, ['song-7'], 0, settle: false);
+        },
+      ),
+    ]) {
+      test(
+        '17 $where: $name during the unload: the song counts once',
+        () async {
+          final scrobbles = NoopScrobbleService();
+          final r = await _rig(desktop: desktop, scrobbles: scrobbles);
+          await r.db.customStatement('UPDATE songs SET duration = 600');
+          await _start(r, ids(12), 5);
+          Future<void> tickAt(int seconds) async {
+            (r.handler.debugActivePlayer as ControllableAudioPlayer)
+              ..simulatedDuration = const Duration(minutes: 10)
+              ..simulatedPosition = Duration(seconds: seconds);
+            await Future<void>.delayed(const Duration(milliseconds: 420));
+          }
+
+          await r.handler.play();
+          await _settle(r);
+          await tickAt(100);
+          await tickAt(250);
+          await _during(r, () => act(r));
+          r.outage.clear();
+          await r.handler.play();
+          await _settle(r);
+          await tickAt(260);
+          await tickAt(420);
+          await Future<void>.delayed(const Duration(seconds: 3));
+          await tickAt(590);
+          final rows = await r.db
+              .customSelect(
+                "SELECT * FROM play_history WHERE song_id = 'song-5'",
+              )
+              .get();
+          expect(scrobbles.submissions, ['song-5']);
+          expect(scrobbles.nowPlaying, ['song-5']);
+          expect(rows.length, 1);
+        },
+      );
+    }
+
+    for (final at in [0, 7]) {
+      for (final wait in [1, 60]) {
+        test(
+          '18 $where: a late error of the failed song ($wait ms) at $at s is not the old '
+          "queue's",
+          () async {
+            final r = await _seeded(desktop, at: at);
+            r.outage
+              ..refuseId = 'song-3'
+              ..lateError = Duration(milliseconds: wait);
+            final gate = r.outage.stopGate = Completer<void>();
+            final tap = _start(r, ['song-3'], 0, settle: false);
+            await r.outage.stopEntered.future;
+            r.outage
+              ..clear()
+              ..loads.clear();
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+            gate.complete();
+            await tap;
+            await _settle(r);
+            expect(
+              r.outage.loads,
+              isEmpty,
+              reason: 'nothing reloads by itself',
+            );
+            _expectNotPlaying(r);
+            await _playAfterReconnect(r, ids(12), 5);
+            expect(_nativeSeconds(r), at);
+          },
+        );
+      }
+    }
+
+    test('19 $where: a dropped tap over a failing start, then Play', () async {
+      final r = await _seeded(desktop);
+      await _failWhileLoading(r, () async {
+        final song = (await r.db.libraryDao.getSongsByIds(['song-7'])).single;
+        final attempt = r.handler.beginPlaybackSelection(
+          'song-7',
+          isExternal: false,
+          song: song,
+        );
+        r.handler.notePlaybackSelectionStage(
+          attempt,
+          'provisionalPersistenceFailed',
+        );
+        r.outage.loads.clear();
+        r.outage.refuseId = 'song-3';
+        await r.handler.play();
+      });
+      expect(r.handler.snapshot.playing, isTrue);
+      expect(_nativeSeconds(r), 7);
+      await _expectQueue(r, ids(12), 5);
+    });
+
+    for (final (name, second) in [('armed', 52), ('running', 57)]) {
+      test('22 $where: a refused tap with a cross-fade $name', () async {
+        final r = await _rig(desktop: desktop, crossfade: true);
+        await r.db.customStatement('UPDATE songs SET duration = 60');
+        await _start(r, ids(12), 5);
+        await r.handler.play();
+        await _settle(r);
+        for (final at in [40, second, second]) {
+          (r.handler.debugActivePlayer as ControllableAudioPlayer)
+            ..simulatedDuration = const Duration(minutes: 1)
+            ..simulatedPosition = Duration(seconds: at);
+          await Future<void>.delayed(const Duration(milliseconds: 420));
+        }
+        r.outage.refuseId = 'song-3';
+        await _start(r, ['song-3'], 0);
+        expect(r.handler.snapshot.queueSongIds, ids(12));
+        expect([for (final p in r.players) p.isPlaying], everyElement(isFalse));
+        expect(
+          (r.handler.debugInactiveDeck as ControllableAudioPlayer?)?.isPlaying,
+          isNot(true),
+        );
+        final row = r.handler.snapshot.currentIndex!;
+        r.outage
+          ..clear()
+          ..loads.clear();
+        await r.handler.play();
+        await _settle(r);
+        expect(r.outage.loads.first, startsWith('song-$row@'));
+        expect(r.players.where((p) => p.isPlaying).length, 1);
+      });
+    }
+
+    test(
+      '23 $where: a late error does not lose the place of the same song',
+      () async {
+        final r = await _rig(desktop: desktop);
+        await _start(r, ids(12), 3);
+        await r.handler.pause();
+        await r.handler.debugActivePlayer.seek(const Duration(seconds: 7));
+        await _settle(r);
+        r.outage
+          ..refuseId = 'song-3'
+          ..lateError = const Duration(milliseconds: 1);
+        await _start(r, ['song-3'], 0);
+        r.outage.loads.clear();
+        await _settle(r);
+        expect(r.outage.loads, isEmpty);
+        await _playAfterReconnect(r, ids(12), 3);
+        expect(_nativeSeconds(r), 7);
+      },
+    );
+
+    test(
+      '24 $where: a queue whose reload failed comes back, not one from before it',
+      () async {
+        final r = await _seeded(desktop);
+        final gate = Completer<void>();
+        r.outage
+          ..refuseId = 'song-3'
+          ..refusalGate = gate;
+        final first = _start(r, ['song-3'], 0, settle: false);
+        await r.outage.refusalEntered.future;
+        final previous = r.handler.skipToPrevious();
+        r.outage.clear();
+        r.outage.refusalGate = null;
+        gate.complete();
+        await previous;
+        await first;
+        await _settle(r);
+        expect(r.handler.snapshot.queueSongIds, ['song-3']);
+        r.outage.refuse = true;
+        try {
+          await r.handler.switchOutput(() => _Player(r.outage));
+        } on Object {
+          // The reload is refused.
+        }
+        await _settle(r);
+        await _start(r, ['song-7'], 0);
+        await _expectQueue(r, ['song-3'], 0);
+      },
+    );
+
+    test('25 $where: Play while the song loads, then a hung unload, shows '
+        'not playing', () async {
+      final r = await _seeded(desktop);
+      r.outage.stopGate = Completer<void>();
+      await _failWhileLoading(r, () async => unawaited(r.handler.play()));
+      _expectNotPlaying(r);
+      await _expectQueue(r, ids(12), 5);
+    });
+
+    for (final fail in ['refused', 'hung']) {
+      test(
+        '26 $where: Play the moment the old queue is back ($fail)',
+        () async {
+          final r = await _seeded(desktop);
+          // Play comes while the queue that came back is still being saved.
+          if (fail == 'hung') {
+            r.outage.hang = true;
+          } else {
+            r.outage.refuseId = 'song-3';
+          }
+          final tap = _start(r, ['song-3'], 0, settle: false);
+          await until(() => r.handler.snapshot.queueSongIds.length == 1);
+          while (r.handler.snapshot.queueSongIds.length != 12) {
+            await Future<void>.delayed(Duration.zero);
+          }
+          r.outage
+            ..clear()
+            ..loads.clear();
+          final play = r.handler.play();
+          await play;
+          await tap;
+          await _settle(r);
+          expect(r.outage.loads.first, 'song-5@7');
+          expect((r.handler.debugActivePlayer as _Player).isPlaying, isTrue);
+          await _expectQueue(r, ids(12), 5);
+        },
+      );
+    }
+
+    test('27 $where: a dropped tap over a failing start leaves no reload for '
+        'later', () async {
+      final r = await _seeded(desktop);
+      final gate = r.outage.refusalGate = Completer<void>();
+      r.outage.refuseId = 'song-3';
+      final first = _start(r, ['song-3'], 0, settle: false);
+      await r.outage.refusalEntered.future;
+      final p = r.handler.debugActivePlayer as _Player;
+      p.state = ProcessingState.loading;
+      final song = (await r.db.libraryDao.getSongsByIds(['song-7'])).single;
+      final attempt = r.handler.beginPlaybackSelection(
+        'song-7',
+        isExternal: false,
+        song: song,
+      );
+      r.handler.notePlaybackSelectionStage(
+        attempt,
+        'provisionalPersistenceFailed',
+      );
+      r.outage.loads.clear();
+      gate.complete();
+      await first;
+      await _settle(r);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(r.handler.debugRemoteStallTimerArmed, isFalse);
+      expect(r.outage.loads, isEmpty);
+      _expectNotPlaying(r);
+      await _playAfterReconnect(r, ids(12), 5);
+      expect(_nativeSeconds(r), 7);
+    });
+
+    for (final when in ['slow', 'hung', 'after']) {
+      test('28 $where: a seek of the queue that came back ($when)', () async {
+        final r = await _seeded(desktop);
+        Future<void> seek() => r.handler.seek(const Duration(seconds: 33));
+        if (when == 'after') {
+          r.outage.refuseId = 'song-3';
+          await _start(r, ['song-3'], 0);
+          r.outage
+            ..clear()
+            ..loads.clear();
+          await seek();
+          await _settle(r);
+        } else {
+          await _during(r, seek, hung: when == 'hung');
+        }
+        // The same place whether the seek met the unload or came after it. Both
+        // load the queue; in the transcoded rig the seek after that load fails.
+        expect(
+          r.handler.snapshot.position,
+          Duration(seconds: desktop ? 33 : 7),
+        );
+        await _expectQueue(r, ids(12), 5);
+        await r.handler.play();
+        await _settle(r);
+        await _expectQueue(r, ids(12), 5);
+      });
+    }
+
+    for (final hung in [false, true]) {
+      test(
+        '15 $where: shuffle during a ${hung ? 'hung' : 'slow'} unload stays on, then Play',
+        () async {
+          final r = await _seeded(desktop);
+          await _during(
+            r,
+            () => r.handler.setShuffleMode(AudioServiceShuffleMode.all),
+            hung: hung,
+          );
+          expect(
+            r.handler.playbackState.value.shuffleMode,
+            AudioServiceShuffleMode.all,
+          );
+          expect(r.handler.snapshot.currentSongId, 'song-5');
+          await r.handler.play();
+          await _settle(r);
+          expect((r.handler.debugActivePlayer as _Player).isPlaying, isTrue);
+          expect(r.handler.snapshot.currentSongId, 'song-5');
+          expect(_nativeSeconds(r), 7);
+        },
+      );
+    }
+
+    test('21 $where: a station that cannot start', () async {
+      final r = await _seeded(desktop);
+      r.outage.refuse = true;
+      try {
+        await r.handler.playRadioStream(
+          stationId: 'r',
+          stationName: 'R',
+          streamUrl: 'https://example.com/live',
+        );
+      } on Object {
+        // Refused.
+      }
+      await _settle(r);
+      r.outage.clear();
+      await r.handler.skipToNext();
+      await _settle(r);
+      await _expectQueue(r, ids(12), 6);
     });
   }
 
