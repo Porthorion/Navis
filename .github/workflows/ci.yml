@@ -114,7 +114,7 @@ jobs:
       - run: python3 tool/validation_gate_test.py
       - run: for script in tool/*.sh tool/lib/*.sh; do bash -n "$script"; done
       - run: ./tool/test_shards_test.sh
-      - run: ./tool/test_shards.sh --check 4
+      - run: ./tool/test_shards.sh --check 5
       - run: node --test receiver/receiver_test.mjs # Cast receiver logic; runner Node, no npm deps
 
   # Format, committed generated code, analyze and dead-code gate.
@@ -183,7 +183,8 @@ jobs:
 
   # Generated code is committed, so shards skip build_runner. Shards deal whole
   # files (tool/test_shards.sh): package:test's --shard-index splits test cases,
-  # so every shard would compile nearly every file.
+  # so every shard would compile nearly every file. The one exception is the
+  # queue suite: alone it takes 18 of the 25 minutes, so its cases are split.
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -192,7 +193,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -224,11 +225,15 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           source tool/lib/check_test_log.sh
-          tool/test_shards.sh 4 "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
-          test -s "$RUNNER_TEMP/shard-files.txt"
-          mapfile -t files < "$RUNNER_TEMP/shard-files.txt"
+          queue=test/src/features/player/data/navis_audio_handler_navigation_queue_test.dart
+          test -f "$queue"
+          tool/test_shards.sh 5 "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
+          mapfile -t files < <(grep -vxF "$queue" "$RUNNER_TEMP/shard-files.txt")
+          test "${#files[@]}" -gt 0
           flutter test "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
           assert_no_blocking_warnings "$RUNNER_TEMP/test.log"
+          flutter test --total-shards 5 --shard-index "$SHARD" "$queue" 2>&1 | tee "$RUNNER_TEMP/queue.log"
+          assert_no_blocking_warnings "$RUNNER_TEMP/queue.log"
 
   native:
     needs: changes
