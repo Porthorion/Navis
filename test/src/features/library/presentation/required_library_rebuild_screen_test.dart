@@ -177,6 +177,41 @@ void main() {
     });
   }
 
+  testWidgets('a finished run shows no numbers while the server is asked', (
+    tester,
+  ) async {
+    final setup = _StaticRequiredRebuildController(
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.syncing,
+      ),
+    );
+    await tester.pumpWidget(
+      _testApp(
+        setup: setup,
+        sync: const LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          processed: 40,
+          total: 100,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final region = tester.widget<Semantics>(
+      find.byKey(const ValueKey('requiredSyncProgressSemantics')),
+    );
+    expect(region.properties.value, isNull);
+    expect(
+      tester
+          .widget<CircularProgressIndicator>(
+            find.byType(CircularProgressIndicator),
+          )
+          .value,
+      isNull,
+    );
+  });
+
   testWidgets('a rebuild waiting to retry can be tried at once', (
     tester,
   ) async {

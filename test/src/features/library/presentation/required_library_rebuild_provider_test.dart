@@ -179,6 +179,26 @@ const _publishedIncompleteAlbum = LibrarySyncState(
   catalogPublishedThisRun: true,
 );
 
+/// Releasing the lease fails once, after the action ran.
+class _FailingRelease extends StubLibrarySyncEngine {
+  new() : super.returning(const LibrarySyncState.idle());
+
+  bool fail = true;
+
+  @override
+  Future<bool> withSyncLease(
+    Future<void> Function() action, {
+    bool preemptWorker = true,
+  }) async {
+    await action();
+    if (fail) {
+      fail = false;
+      throw StateError('release');
+    }
+    return true;
+  }
+}
+
 class _CountingCacheReset extends LibraryCacheResetService {
   new(
     NavisDatabase database, {
@@ -337,8 +357,12 @@ class _MutableReachability extends ServerReachabilityController {
   /// False: the server is still called online but no longer answers.
   bool answers = true;
 
+  /// Runs while a check is under way.
+  Future<void> Function()? duringCheck;
+
   @override
   Future<void> retryNow() async {
+    await duringCheck?.call();
     if (answers && state.status == ServerReachabilityStatus.online) {
       state = state.copyWith(lastOnlineAt: DateTime.now());
     }
@@ -2754,6 +2778,20 @@ void main() {
         );
       }
 
+      test('an erase whose lease release fails is not repeated', () async {
+        engine = _FailingRelease();
+        final container = await open();
+        expect(screen(container).status, RequiredLibraryRebuildStatus.failed);
+        expect(cacheReset.resets, 1);
+
+        await container
+            .read(requiredLibraryRebuildControllerProvider(manual).notifier)
+            .retry();
+        await drainMicrotasks(turns: 60);
+        expect(cacheReset.resets, 1);
+        expect(syncCalls(), 1);
+      }, skip: !sqliteAvailable);
+
       test(
         'without an engine nothing is erased',
         () => timers.run(() async {
@@ -3293,6 +3331,62 @@ void main() {
         await timers.fire();
         expect(timers.waiting, [const Duration(minutes: 2)]);
       });
+
+      for (final during in ['the server is asked', 'the marker is read']) {
+        final refused = during == 'the marker is read';
+        healing('a network lost while $during arms no retry', () async {
+          var policy = _wifi;
+          late ProviderContainer container;
+          Future<void> change(NetworkType network) async {
+            policy = resolveSyncNetworkPolicy(
+              networkType: network,
+              nativeMetered: false,
+              backgroundSyncUnmeteredOnly: true,
+            );
+            container.invalidate(syncNetworkPolicyProvider);
+            container.read(syncNetworkPolicyProvider);
+          }
+
+          final held = Completer<void>();
+          if (refused) {
+            // Half erased, and the lease refused: an open transaction holds
+            // the marker's read back until the network is gone.
+            await marker(1);
+            engine
+              ..leaseFree = false
+              ..beforeLease = () async {
+                unawaited(database.transaction(() => held.future));
+              };
+          }
+          container = await open(
+            deferred,
+            policyOverride: syncNetworkPolicyProvider.overrideWith(
+              (_) => policy,
+            ),
+          );
+          if (refused) {
+            await change(NetworkType.offline);
+            held.complete();
+            await drainMicrotasks(turns: 60);
+          } else {
+            reachability.duringCheck = () => change(NetworkType.offline);
+            await timers.fire();
+          }
+          expect(
+            waitingScreen(container).status,
+            RequiredLibraryRebuildStatus.waitingForNetwork,
+          );
+          expect(timers.waiting, isEmpty);
+
+          reachability.duringCheck = null;
+          engine.beforeLease = null;
+          await change(NetworkType.wifi);
+          await drainMicrotasks(turns: 60);
+          // The rest of the wait that was set, not a run at once.
+          expect(waitingScreen(container).retryPending, isTrue);
+          expect(timers.waiting, hasLength(1));
+        });
+      }
 
       healing('a check during a wait does not change the screen', () async {
         final container = await open(deferred);
@@ -4241,6 +4335,38 @@ void main() {
             await database.select(database.albumsTable).get(),
             hasLength(2),
           );
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'what a manual reset publishes under the lease is not fenced by it',
+        () => timers.run(() async {
+          await commit();
+          const manual = RequiredLibraryRebuildReason.manualCacheReset;
+          sync = _EngineSync(coordinator);
+          final container = _setupContainer(
+            database: database,
+            server: server,
+            cacheReset: cacheReset,
+            engine: coordinator,
+            sync: sync,
+          );
+          addTearDown(container.dispose);
+          final fences = <SyncWriteFence?>[];
+          container.listen(requiredLibraryRebuildControllerProvider(manual), (
+            _,
+            next,
+          ) {
+            if (next.status == RequiredLibraryRebuildStatus.clearingCache) {
+              fences.add(SyncWriteFence.current);
+            }
+          });
+          for (var turn = 0; turn < 500 && sync.methods.isEmpty; turn++) {
+            await Future<void>.delayed(const Duration(milliseconds: 4));
+          }
+          expect(cacheReset.resets, 1);
+          expect(fences, [null]);
         }),
         skip: !sqliteAvailable,
       );

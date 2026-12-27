@@ -711,7 +711,11 @@ class RequiredLibraryRebuildController
         status: RequiredLibraryRebuildStatus.waitingForNetwork,
       );
     } else if (passing && next != null) {
-      _waitFor(next.wait, quick: next.quick);
+      // The network may have changed during that check: no listener then
+      // says so again.
+      if (!_waitsForNetwork(allowMetered: _allowMetered)) {
+        _waitFor(next.wait, quick: next.quick);
+      }
     } else {
       state = RequiredLibraryRebuildState(
         status: RequiredLibraryRebuildStatus.failed,
@@ -782,7 +786,8 @@ class RequiredLibraryRebuildController
       state = const RequiredLibraryRebuildState();
     } else if (refused) {
       // The library is already erased: only the rebuild brings one back.
-      _waitFor(_backOff().wait);
+      final next = _backOff();
+      if (!_waitsForNetwork(allowMetered: allowMetered)) _waitFor(next.wait);
     } else {
       state = const RequiredLibraryRebuildState(
         status: RequiredLibraryRebuildStatus.failed,
@@ -829,6 +834,9 @@ class RequiredLibraryRebuildController
         await reset.reset();
       }
       erased = true;
+      // Recorded here: releasing the lease can still throw, and the next try
+      // must not erase again. A new visit starts over.
+      if (_isCurrent(runEpoch)) _resetPrepared = true;
     });
     if (erased) return true;
     // Outside the lease: a timer made inside would keep its fence.

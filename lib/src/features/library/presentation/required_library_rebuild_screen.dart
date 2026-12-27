@@ -102,7 +102,9 @@ class _RequiredLibraryRebuildScreenState
 
     // Only a run that is going has numbers, and a wait has no ring: nothing of
     // the run that ended is shown.
+    // The run has ended while the rebuild still asks the server what follows.
     final running =
+        sync.isRunning &&
         !rebuild.retryPending &&
         rebuild.status == RequiredLibraryRebuildStatus.syncing;
     final waiting =
