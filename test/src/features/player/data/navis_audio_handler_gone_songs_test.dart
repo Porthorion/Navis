@@ -467,6 +467,45 @@ void main() {
     }, skip: !sqliteAvailable);
   }
 
+  for (final stop in [false, true]) {
+    final name = stop ? 'Stop' : 'Pause';
+    for (final tapped in [false, true]) {
+      final what = tapped ? 'a playlist song' : 'a playlist';
+      test('$name during the lookup of $what wins', () async {
+        late _GatedCache cache;
+        final (handler, player, db) = await custom(
+          4,
+          cache: (dao) => cache = _GatedCache(dao),
+          seed: (db) async {
+            await queueOf(['song-3', 'song-2'], index: 1)(db);
+            await mix(db, 3);
+            await hide(db, 'song-0', download: true);
+          },
+        );
+        await pumpEventQueue(times: 200);
+        final tap = attempt(
+          () => handler.playFromMediaId(
+            tapped
+                ? AutoMediaId.song(
+                    'song-1',
+                    contextType: AutoMediaContextType.playlist,
+                    contextId: 'p',
+                  )
+                : AutoMediaId.playlist('p'),
+          ),
+        );
+        await cache.entered.future;
+        await (stop ? handler.stop() : handler.pause());
+        cache.release.complete();
+        await tap;
+        expect(player.isPlaying, isFalse);
+        expect(handler.snapshot.queueSongIds, ['song-3', 'song-2']);
+        await handler.debugFlushQueuePersistence();
+        expect(await db.playQueueDao.getQueueSongIds(), ['song-3', 'song-2']);
+      }, skip: !sqliteAvailable);
+    }
+  }
+
   test('a tap during the startup restore plays the playlist', () async {
     late _GatedCache cache;
     final (handler, _, db) = await custom(

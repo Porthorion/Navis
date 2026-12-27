@@ -40,9 +40,11 @@ extension _NavisAndroidAuto on NavisAudioHandler {
 
   /// Loads a playlist without the songs that left the server, so that one does
   /// not stop it. A [tapped] song that is itself one of them loads as before.
+  /// [intent] is [_userPlaybackIntent] from before the playlist was read.
   Future<bool> _loadAutoPlaylist(
     List<SongsTableData> songs, {
     required bool autoPlay,
+    required int intent,
     int startIndex = 0,
     String? tapped,
   }) async {
@@ -53,6 +55,8 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         !_isActiveLoadGeneration(owner)) {
       return true;
     }
+    // Pause, Stop or a new selection since then is newer than this one.
+    if (intent != _userPlaybackIntent) return true;
     final (left, start) = gone.contains(tapped)
         ? (songs, startIndex)
         : _withoutSongs(songs, gone, startIndex);
@@ -137,6 +141,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     }
 
     // Handle entity media IDs (artist/album/playlist/song).
+    final intent = _userPlaybackIntent;
     final parsed = AutoMediaId.parse(mediaId);
     if (parsed == null) {
       final rawSongId = AutoMediaId.songIdFrom(mediaId);
@@ -186,6 +191,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
               startIndex: startIndex,
               tapped: parsed.entityId,
               autoPlay: autoPlay,
+              intent: intent,
             );
           }
         }
@@ -224,7 +230,11 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         final songs = await _playlistDao
             .watchPlaylistSongs(parsed.entityId!)
             .first;
-        return await _loadAutoPlaylist(songs, autoPlay: autoPlay);
+        return await _loadAutoPlaylist(
+          songs,
+          autoPlay: autoPlay,
+          intent: intent,
+        );
       case AutoMediaIdType.artist:
         final albums = await _libraryDao
             .watchAlbumsByArtist(parsed.entityId!)
