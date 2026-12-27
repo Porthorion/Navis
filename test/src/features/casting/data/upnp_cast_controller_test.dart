@@ -2679,11 +2679,9 @@ void main() {
           reason: 'a closing cache is not a leftover',
         );
         unstick.complete();
-        for (var i = 0; i < 50; i++) {
-          await r.settle();
-        }
+        // The late close deletes on a real disk: wait for it, not a fixed time.
+        await until(() => !File('${stuckOut.path}.part').existsSync());
         expect(next.existsSync(), isTrue, reason: 'late close hit session 2');
-        expect(File('${stuckOut.path}.part').existsSync(), isFalse);
       });
     });
 
