@@ -7,8 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 // The guard reads source text, so it has limits. It does not see a table picked
-// at run time (`delete(_entityTable(type))`), and it takes a method that names
-// serverId for any other reason as scoped. Review has to catch those two.
+// at run time (`delete(_entityTable(type))`), SQL in lower case or with a schema
+// name (`main.songs`), a comma join after a function, a subquery, ON or an
+// interpolated name, a constructor body, or a method passed on without a call.
+// It takes a method that names serverId for any other reason as scoped. In a
+// sync file it checks the calls of `display` and `step6` methods by bare name,
+// so an API method of the same name is reported too. Review catches the rest.
 
 /// A library table, by its drift getter or after an SQL keyword. A table name
 /// that is interpolated may be any of them.

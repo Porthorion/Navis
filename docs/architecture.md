@@ -1036,8 +1036,8 @@ identity matcher never pairs rows of two servers, and a remap across them
 throws. Display, search, genre and count queries, download matching and the
 wipe still read every server until the one-profile limit is lifted;
 `test/src/architecture/library_scope_test.dart` lists each unscoped query, and
-each sync call of a query for every server, with its reason, and fails on a new
-one. It reads source text, so review still covers the cases its header names.
+each sync call of a display or step 6 query for every server, with its reason,
+and fails on a new one. It reads source text, so review still covers the cases its header names.
 
 The foreign key is `ON DELETE RESTRICT`: the
 full wipe empties the four tables, and again in the transaction that deletes
