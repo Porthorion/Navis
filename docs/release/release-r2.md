@@ -56,7 +56,7 @@ The decoded payload:
 
 Asset keys are based on the `UpdateInstallMode` names: `androidApk`,
 `androidApk-arm64-v8a`, `androidApk-armeabi-v7a`, `androidApk-x86_64`,
-`windowsInstaller`, `windowsPortable`, `macosBundle`, `iosSideload`, `linuxDeb-amd64`,
+`windowsInstaller`, `macosBundle`, `iosSideload`, `linuxDeb-amd64`,
 `linuxDeb-arm64`, `linuxRpm-x86_64` and `linuxBundle`. Starting with 1.5.1,
 `linuxRpm` selects the matching RPM architecture key for in-app installation
 through dnf. A missing package architecture is never replaced with a Debian
@@ -64,7 +64,8 @@ asset. Portable installs and AUR/unknown owners use `linuxBundle`; the latter on
 notes, and update through their package manager. Releases up to 1.5.5 published the tarball as
 `linuxPortable`. That key must not come back on any channel, because the updater of those versions
 deletes the user's files; `r2_publish.sh` never writes it and renames it when it
-completes an older manifest of the same tag. See [release-linux.md](release-linux.md#updating-without-touching-the-users-files). The stable
+completes an older manifest of the same tag. The same goes for `windowsPortable` (the Windows ZIP),
+which is left out. See [release-linux.md](release-linux.md#updating-without-touching-the-users-files). The stable
 unsigned sideload IPA (`navis-<tag>-ios-sideload.ipa`) is published under
 `iosSideload`. The iOS sideload build selects only that key, verifies its URL,
 size and digest like any asset, and then links to the GitHub release page: iOS
@@ -223,7 +224,7 @@ for the exact 1.5.0 build, verify and publish commands.
 - 1.5.0 only: `./tool/release.sh v1.5.0 --forgejo …` also creates the Forgejo
   release that 1.4.x installs look for.
 - Later releases: `./tool/release.sh v1.5.1 …`.
-- More files for the same version (the other Linux or Windows package, or the
+- More files for the same version (another Linux package, or the
   macOS zip built on a Mac): run `release.sh` again with `--allow-existing-version`,
   or `tool/r2_publish.sh publish --github` with just those files. When the channel already
   points at that tag, the new assets are added to its manifest (after checking the

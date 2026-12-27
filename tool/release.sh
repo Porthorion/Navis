@@ -18,7 +18,7 @@
 #   --targets=<csv>            Build targets: android,ios,macos,linux,windows
 #   --all-platforms            Same as --targets=android,ios,macos,linux,windows
 #   --linux-package=<mode>     Linux output: bundle (default), deb, rpm or all
-#   --windows-package=<mode>   Windows output: zip (default) or exe (Inno Setup)
+#   --windows-package=<mode>   Windows output: exe (Inno Setup; the only one released, see release-windows.md)
 #   --linux-ssh=<user@host>    Build Linux on remote builder (used on non-Linux hosts)
 #   --windows-ssh=<user@host>  Build Windows on remote builder (used on non-Windows hosts)
 #   --linux-remote-dir=<path>  Remote Linux work dir relative to remote HOME
@@ -82,7 +82,7 @@ VERSION=""
 SKIP_CHECKS=false
 TARGETS_SPEC="android"
 LINUX_PACKAGE_MODE="bundle"
-WINDOWS_PACKAGE_MODE="zip"
+WINDOWS_PACKAGE_MODE="exe"
 LINUX_SSH_TARGET=""
 WINDOWS_SSH_TARGET=""
 LINUX_REMOTE_DIR=""
@@ -134,14 +134,14 @@ for arg in "$@"; do
     v*.*) VERSION="${arg}" ;;
     *)
       echo "Unknown argument: ${arg}"
-      echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=<zip|exe>] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--allow-missing-apple] [--forgejo] [--github | --no-github]"
+      echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=exe] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--allow-missing-apple] [--forgejo] [--github | --no-github]"
       exit 1
       ;;
   esac
 done
 
 if [[ -z "${VERSION}" ]]; then
-  echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=<zip|exe>] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--allow-missing-apple] [--forgejo] [--github | --no-github]"
+  echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=exe] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--allow-missing-apple] [--forgejo] [--github | --no-github]"
   echo "  e.g. ./tool/release.sh v0.3.0 --targets=android,macos"
   exit 1
 fi
@@ -163,6 +163,11 @@ fi
 WINDOWS_PACKAGE_MODE="$(echo "${WINDOWS_PACKAGE_MODE}" | tr '[:upper:]' '[:lower:]')"
 if [[ "${WINDOWS_PACKAGE_MODE}" != "zip" && "${WINDOWS_PACKAGE_MODE}" != "exe" ]]; then
   echo "Error: --windows-package must be 'zip' or 'exe'"
+  exit 1
+fi
+# Checked before anything is built or tagged: GitHub releases cannot be corrected.
+if [[ "${WINDOWS_PACKAGE_MODE}" == "zip" ]]; then
+  echo "Error: the Windows ZIP is not released: portable updaters up to 1.5.5 delete the user's files (docs/release/release-windows.md)."
   exit 1
 fi
 

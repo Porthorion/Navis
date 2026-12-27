@@ -68,11 +68,11 @@ refused() { if "$@" > "${tmp}/error" 2>&1; then fail 'expected refusal'; fi; }
 TEST_NO_AUTH=1 refused navis_github_preflight v1.5.0 false
 TEST_NO_REMOTE=1 refused navis_github_preflight v1.5.0 false
 navis_github_preflight v1.5.0 false
-jq -cn --arg payload "$(printf '%s' '{"assets":{"windowsPortable":{"url":"https://downloads.porthorion.com/navis/releases/v1.5.0/navis-v1.5.0-windows.zip","size":9}}}' | base64 -w0)" '{payload:$payload,signature:"disposable-test-fixture"}' > "${tmp}/manifest.json"
-printf 'artifact\n' > "${tmp}/navis-v1.5.0-windows.zip"
+jq -cn --arg payload "$(printf '%s' '{"assets":{"macosBundle":{"url":"https://downloads.porthorion.com/navis/releases/v1.5.0/navis-v1.5.0-macos.zip","size":9}}}' | base64 -w0)" '{payload:$payload,signature:"disposable-test-fixture"}' > "${tmp}/manifest.json"
+printf 'artifact\n' > "${tmp}/navis-v1.5.0-macos.zip"
 printf 'sums\n' > "${tmp}/SHA256SUMS"
 printf 'notes\n' > "${tmp}/notes.md"
-navis_github_publish v1.5.0 false "${tmp}/notes.md" "${tmp}/manifest.json" "${tmp}/navis-v1.5.0-windows.zip" "${tmp}/SHA256SUMS"
+navis_github_publish v1.5.0 false "${tmp}/notes.md" "${tmp}/manifest.json" "${tmp}/navis-v1.5.0-macos.zip" "${tmp}/SHA256SUMS"
 cmp "${tmp}/manifest.json" "${TEST_GITHUB_ASSETS}/manifest.json"
 # The per-user installer rides along with its checksum, and the signed manifest is untouched.
 # It is the repo script with only its minimum-version floor filled in with the released version.
@@ -89,7 +89,7 @@ TEST_REDIRECT=https://evil.com/fixture refused navis_github_verify_manifest v1.5
 if rg -q 'curl https://evil.com' "${TEST_GITHUB_LOG}"; then fail 'untrusted redirect was contacted'; fi
 refused navis_github_preflight v1.5.0 false
 navis_github_preflight v1.5.0 true
-jq -cn --arg payload "$(printf '%s' '{"assets":{"windowsPortable":{"url":"https://downloads.porthorion.com/navis/releases/v1.5.0/navis-v1.5.0-windows.zip","size":9},"windowsInstaller":{"url":"https://downloads.porthorion.com/navis/releases/v1.5.0/navis-v1.5.0-windows-installer.exe","size":10}}}' | base64 -w0)" '{payload:$payload,signature:"disposable-test-fixture"}' > "${tmp}/manifest.json"
+jq -cn --arg payload "$(printf '%s' '{"assets":{"macosBundle":{"url":"https://downloads.porthorion.com/navis/releases/v1.5.0/navis-v1.5.0-macos.zip","size":9},"windowsInstaller":{"url":"https://downloads.porthorion.com/navis/releases/v1.5.0/navis-v1.5.0-windows-installer.exe","size":10}}}' | base64 -w0)" '{payload:$payload,signature:"disposable-test-fixture"}' > "${tmp}/manifest.json"
 printf 'installer\n' > "${tmp}/navis-v1.5.0-windows-installer.exe"
 # The installer on the tag is never replaced by a later checkout's copy (R10).
 printf 'installer as released\n' > "${TEST_GITHUB_ASSETS}/install.sh"
@@ -103,10 +103,10 @@ released_sum="$(printf 'installer as released\n' | sha256sum | cut -d' ' -f1)"
 [[ "$(rg -c '  install.sh$' "${tmp}/SHA256SUMS")" == 1 ]] || fail 'a stale install.sh line was duplicated'
 rg -q "^${released_sum}  install.sh$" "${tmp}/SHA256SUMS" || fail 'late-asset SHA256SUMS lacks the released installer line'
 rg -q 'release upload .*--clobber' "${TEST_GITHUB_LOG}" || fail 'late asset was not uploaded with clobber'
-[[ -f "${TEST_GITHUB_ASSETS}/navis-v1.5.0-windows.zip" ]] || fail 'existing asset lost'
+[[ -f "${TEST_GITHUB_ASSETS}/navis-v1.5.0-macos.zip" ]] || fail 'existing asset lost'
 [[ "$(rg -c '  install.sh$' "${TEST_GITHUB_ASSETS}/SHA256SUMS")" == 1 ]] || fail 'late-asset run duplicated the install.sh checksum'
 cmp "${tmp}/manifest.json" "${TEST_GITHUB_ASSETS}/manifest.json"
-rm "${TEST_GITHUB_ASSETS}/navis-v1.5.0-windows.zip"
+rm "${TEST_GITHUB_ASSETS}/navis-v1.5.0-macos.zip"
 refused navis_github_publish v1.5.0 false "${tmp}/notes.md" "${tmp}/manifest.json" "${tmp}/navis-v1.5.0-windows-installer.exe" "${tmp}/SHA256SUMS"
 rg -q 'lacks signed asset' "${tmp}/error" || fail 'incomplete mirror was accepted'
 printf 'different bytes\n' > "${TEST_GITHUB_ASSETS}/manifest.json"

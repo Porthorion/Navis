@@ -1,15 +1,15 @@
 # Releasing Navis for Windows
 
-Navis for Windows is distributed in two formats:
+Navis for Windows is released as an installer. The portable bundle is not released at present: its
+updater up to 1.5.5 can delete files the user keeps in the app folder (see "Auto-update flow" of
+the portable bundle). `release.sh`, `--publish-from` and `r2_publish.sh` all refuse it.
 
 | Format | Filename | Type |
 |---|---|---|
 | Installer | `navis-v0.x.y-windows-installer.exe` | Inno Setup wizard — recommended for most users |
-| Portable bundle | `navis-v0.x.y-windows.zip` | Extract anywhere and run — no installation required |
+| Portable bundle | `navis-v0.x.y-windows.zip` | Not released at present; can still be built for tests |
 
-Both formats are supported by the built-in auto-updater. The installer is the recommended
-default; the portable bundle suits environments where installation is restricted (corporate
-machines, USB sticks, shared computers).
+The built-in auto-updater updates installer installs only.
 
 ---
 
@@ -269,11 +269,8 @@ A `.zip` of the entire `Release/` directory: `navis.exe`, all `.dll` files,
 
 ### Building
 
-```bash
-./tool/release.sh v0.x.y --targets=windows
-# or explicitly:
-./tool/release.sh v0.x.y --targets=windows --windows-package=zip
-```
+`release.sh` refuses `--windows-package=zip`. For tests, build it from the release
+host with `tool/remote_build_windows.sh --ssh=<user@host> --version=v0.x.y --package=zip`.
 
 Output: `navis-v0.x.y-windows.zip`
 
@@ -291,6 +288,11 @@ The auto-updater uses portable mode when `unins000.exe` does **not** exist next 
 
 ### Auto-update flow
 
+**Not offered at present.** The script below renames the whole app folder and deletes it after the
+update, with any files the user keeps in it. Installed versions up to 1.5.5 carry that script, so
+`r2_publish.sh` never publishes the key `windowsPortable`, and it must not come back on any channel.
+Portable installs then find no update. A script that keeps the user's files needs a new key.
+
 1. Downloads `navis-vX.Y.Z-windows.zip` (manifest key `windowsPortable`) and checks its
    size and SHA-256 against the signed manifest.
 2. Extracts using PowerShell `Expand-Archive` to a temp staging directory.
@@ -307,17 +309,16 @@ The updater script:
 
 ---
 
-## Publishing Both Formats
+## Publishing
 
-`release.sh` builds one Windows package per run (`--windows-package=zip|exe`) and
-publishes it to R2 in that run. To ship the other format for the same version, run
-`release.sh` again with `--allow-existing-version` and the other `--windows-package`,
-or pass the file to `tool/r2_publish.sh publish --tag=<tag> --channel=<channel> <file>`.
+`release.sh` builds the installer (`--windows-package=exe`, the default) and publishes it to R2 in
+that run. To add a file to the same version later, pass it to `tool/r2_publish.sh publish --tag=<tag> --channel=<channel> <file>`.
 When the channel already points at that tag, the publish adds the new asset to the
 signed manifest and rewrites `SHA256SUMS`; existing assets are kept.
 
 Windows installs pick their asset by detected install mode: installer installs read
-`windowsInstaller` and portable installs read `windowsPortable`. A manifest that lacks the
+`windowsInstaller` and portable installs read `windowsPortable`, which is never published (see
+above): `r2_publish.sh` refuses the ZIP. A manifest that lacks the
 key for an install reports no update for that install (reject reason `missing_asset`).
 
 ---
@@ -428,7 +429,7 @@ uploads over SCP, builds remotely, packages, and copies the artifact back.
 ./tool/release.sh v0.x.y --channel=dev --targets=windows --windows-package=exe
 ```
 
-Assets: `navis-dev-v0.x.y-windows-installer.exe` / `navis-dev-v0.x.y-windows.zip`
+Asset: `navis-dev-v0.x.y-windows-installer.exe`
 
 The Inno Setup AppId for the dev channel is distinct from stable, so both can be installed
 side-by-side.
