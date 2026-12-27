@@ -14,7 +14,7 @@ const twinRecording = 'mb-twin';
 
 /// A second server's rows, as they were when seeded.
 class SecondServer {
-  SecondServer._(this.id, this._seeded);
+  new _(this.id, this._seeded);
 
   final int id;
   final Map<String, List<String>> _seeded;

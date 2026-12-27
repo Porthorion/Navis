@@ -71,7 +71,7 @@ void main() {
 
   /// A full check, confirming a large removal a former one held.
   Future<LibrarySyncState> fullCheck() async =>
-      engine.executeSyncPlan(await repairPlanAfterDialog(database));
+      await engine.executeSyncPlan(await repairPlanAfterDialog(database));
 
   Future<void> syncOnly(LibrarySyncTarget target) => engine.executeSyncPlan(
     syncPlanForTest(LibrarySyncPlanKind.targetedHydration, target: target),
