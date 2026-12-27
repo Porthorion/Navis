@@ -73,7 +73,7 @@ class _ReadDuringSaveCredentialStore extends _FakeCredentialStore {
 /// only once [held] completes.
 class _HeldReadCredentialStore extends _ReadDuringSaveCredentialStore {
   Completer<void>? held;
-  final reading = Completer<void>();
+  var reading = Completer<void>();
 
   @override
   Future<String?> readPassword() async {
@@ -655,6 +655,32 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test('a sign-in waits for the second look at a missing password', () async {
+      final store = _HeldReadCredentialStore();
+      final repository = ServerConfigRepository(database, credentials: store);
+      const config = ServerConfigModel(
+        url: 'https://music.example',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      );
+      await repository.save(config);
+      store.password = null;
+      final first = store.held = Completer<void>();
+      final read = repository.getActiveServer();
+      await store.reading.future;
+      store.reading = Completer<void>();
+      final second = store.held = Completer<void>();
+      first.complete();
+      await store.reading.future; // found nothing, about to sign out
+      final save = repository.save(config);
+      await pumpEventQueue();
+      second.complete();
+      await Future.wait([read, save]);
+
+      expect((await repository.getActiveServer())?.username, 'alice');
+    }, skip: !sqliteAvailable);
 
     test('fresh sign-in works without a keyring or URL credentials', () async {
       final storage = _MockSecureStorage();
