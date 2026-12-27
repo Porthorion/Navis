@@ -35,6 +35,8 @@ import 'package:navis/src/utils/notifications/library_sync_notifier.dart';
 import 'package:navis/src/utils/notifications/notification_localizations.dart';
 import 'package:navis/src/utils/run_outside_widget_build.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 
 /// Sync interval in minutes from user settings (0 = manual only).
 /// The staleness window uses this interval with a small tolerance so that
@@ -1778,6 +1780,16 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   /// call time only: that decision reads this controller, so listening to it
   /// would be a circular dependency.
   Future<bool> _holdForCacheRenewal() async {
+    // A reset the person asked for: only its own screen syncs while it is open.
+    const resets = [
+      RequiredLibraryRebuildReason.manualCacheReset,
+      RequiredLibraryRebuildReason.playbackRecovery,
+    ];
+    if (resets.any(
+      (reason) => ref.exists(requiredLibraryRebuildControllerProvider(reason)),
+    )) {
+      return true;
+    }
     if (ref.read(cacheSystemUpgradeRequiredProvider) == null) {
       try {
         await ref.read(cacheSystemUpgradeNeededProvider.future);

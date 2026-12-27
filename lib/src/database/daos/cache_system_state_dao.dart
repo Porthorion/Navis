@@ -40,6 +40,11 @@ class CacheSystemStateDao extends DatabaseAccessor<NavisDatabase>
   /// means a catalog was committed since.
   static const int erasedGenerationId = 8;
 
+  /// Whether no catalog was committed since the library erase that left
+  /// [generation] behind: only what the erase kept is live then.
+  Future<bool> nothingCommittedSinceErase(int generation) async =>
+      await getVersion(id: erasedGenerationId) == generation;
+
   /// Whether a cache renewal erased the library and no rebuild finished since.
   Stream<bool> watchRenewalUnfinished() =>
       (select(cacheSystemStateTable)

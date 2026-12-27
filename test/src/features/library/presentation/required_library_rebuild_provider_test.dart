@@ -17,6 +17,7 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/initial_server_sync_provider.dart';
@@ -179,22 +180,36 @@ const _publishedIncompleteAlbum = LibrarySyncState(
 );
 
 class _CountingCacheReset extends LibraryCacheResetService {
-  new(NavisDatabase database)
-    : super(database: database, clearCoverArt: () async {});
+  new(
+    NavisDatabase database, {
+    Future<void> Function()? clearCoverArt,
+    super.clearIntegrationMatches,
+  }) : super(database: database, clearCoverArt: clearCoverArt ?? () async {});
 
   int resets = 0;
 
   Object? failOnce;
 
   @override
-  Future<void> reset() {
+  Future<void> reset({int? renewalEpoch}) {
     final error = failOnce;
     if (error != null) {
       failOnce = null;
       return Future<void>.error(error);
     }
     resets++;
-    return super.reset();
+    return super.reset(renewalEpoch: renewalEpoch);
+  }
+}
+
+class _AfterErase extends _CountingCacheReset {
+  new(super.database, this.after);
+  final Future<void> Function() after;
+
+  @override
+  Future<void> reset({int? renewalEpoch}) async {
+    await super.reset(renewalEpoch: renewalEpoch);
+    await after();
   }
 }
 
@@ -205,8 +220,8 @@ class _DroppingCacheReset extends _CountingCacheReset {
   final void Function() drop;
 
   @override
-  Future<void> reset() async {
-    await super.reset();
+  Future<void> reset({int? renewalEpoch}) async {
+    await super.reset(renewalEpoch: renewalEpoch);
     drop();
   }
 }
@@ -218,7 +233,7 @@ class _FailingCacheReset extends LibraryCacheResetService {
   final Object error;
 
   @override
-  Future<void> reset() => Future<void>.error(error);
+  Future<void> reset({int? renewalEpoch}) => Future<void>.error(error);
 }
 
 class _GatedSignOut implements SignOutService {
@@ -2785,6 +2800,9 @@ void main() {
           ..answers = true
           ..set(ServerReachabilityStatus.online);
         await drainMicrotasks(turns: 60);
+        // That run failed: the return does not start the next one early.
+        expect(sync.calls, 2);
+        await timers.fire();
         expect(status(container), RequiredLibraryRebuildStatus.complete);
       });
 
@@ -2944,7 +2962,8 @@ void main() {
         ) {
           if (!next.retryPending || joined) return;
           joined = true;
-          scheduleMicrotask(() => unawaited(controller(container).retry()));
+          // Heard while the run is still in flight, so this joins it.
+          unawaited(controller(container).retry());
         });
         await timers.fire();
         expect(joined, isTrue);
@@ -3209,9 +3228,10 @@ void main() {
         }
       }
 
-      Future<ProviderContainer> open() async {
+      Future<ProviderContainer> open({Override? reachability}) async {
         sync = _EngineSync(coordinator);
         final container = _setupContainer(
+          reachability: reachability,
           database: database,
           server: server,
           cacheReset: cacheReset,
@@ -3237,6 +3257,318 @@ void main() {
                   .customSelect('SELECT COUNT(*) AS n FROM $sql')
                   .getSingle())
               .read<int>('n');
+
+      void manyAlbums(int count) {
+        api.fastPathPages[0] = [
+          for (var i = 1; i <= count; i++)
+            Album(id: 'al$i', name: 'N$i', artist: 'A1', artistId: 'a1'),
+        ];
+        for (var i = 1; i <= count; i++) {
+          api.albumDetails['al$i'] = Album(
+            id: 'al$i',
+            name: 'N$i',
+            artistId: 'a1',
+            songs: [
+              Song(id: 's$i', title: 's$i', albumId: 'al$i', artistId: 'a1'),
+            ],
+          );
+        }
+      }
+
+      RequiredLibraryRebuildState screen(ProviderContainer container) =>
+          container.read(requiredLibraryRebuildControllerProvider(upgrade));
+
+      Future<int?> row(int id) =>
+          database.cacheSystemStateDao.getVersion(id: id);
+
+      for (final lock in [true, false]) {
+        test(
+          'nothing that fails after the erase commits erases again '
+          '(${lock ? 'locked database' : 'cover and match clears'})',
+          () => timers.run(() async {
+            manyAlbums(5);
+            await commit();
+            int? markerAfterReset;
+            var fail = true;
+            cacheReset = lock
+                ? _AfterErase(database, () async {
+                    markerAfterReset = await row(7);
+                    if (!fail) return;
+                    fail = false;
+                    throw SqliteException(
+                      extendedResultCode: 5,
+                      message: 'locked',
+                    );
+                  })
+                : _CountingCacheReset(
+                    database,
+                    clearCoverArt: () async =>
+                        throw const FileSystemException(),
+                    clearIntegrationMatches: () async =>
+                        throw StateError('after the commit'),
+                  );
+            final container = await open();
+            if (lock) {
+              // Written by the erase's own transaction.
+              expect(markerAfterReset, 1004);
+              await fire(container);
+            }
+            expect(
+              screen(container).status,
+              RequiredLibraryRebuildStatus.complete,
+            );
+            expect(cacheReset.resets, 1);
+          }),
+          skip: !sqliteAvailable,
+        );
+      }
+
+      test(
+        'a locked database heals however many failures came before',
+        () => timers.run(() async {
+          await commit();
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          final container = await open();
+          await fire(container);
+          api.throwOnFastPath = SqliteException(
+            extendedResultCode: 5,
+            message: 'locked',
+          );
+          for (var i = 0; i < 4; i++) {
+            await fire(container);
+            expect(screen(container).retryPending, isTrue, reason: 'try $i');
+          }
+          api.throwOnFastPath = null;
+          await fire(container);
+          expect(
+            screen(container).status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+          expect(cacheReset.resets, 1);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      for (final (name, error) in [
+        (
+          'server error',
+          const SubsonicGenericException(code: 500, message: 'x'),
+        ),
+        ('unreadable answer', StateError('parse')),
+      ]) {
+        test(
+          'one album that cannot be read ($name) opens the app, and the '
+          'ordinary sync brings it later',
+          () => timers.run(() async {
+            manyAlbums(5);
+            await commit();
+            api.albumErrors['al3'] = error;
+            final container = await open();
+            expect(
+              screen(container).status,
+              RequiredLibraryRebuildStatus.complete,
+            );
+            expect(await row(1), 1004);
+            expect(await count("songs WHERE id = 's3'"), 0);
+            expect(cacheReset.resets, 1);
+
+            api.albumErrors.clear();
+            final repository = ServerConfigRepository(
+              database,
+              credentials: FakeSyncCredentialStore()..savePassword('secret'),
+            );
+            final later =
+                AdaptiveLibrarySyncCoordinator(
+                    executor: serialDriftEngine(
+                      api: api,
+                      database: database,
+                      repository: repository,
+                      scanSettlePollInterval: const Duration(milliseconds: 1),
+                    ),
+                    database: database,
+                    serverConfigRepository: repository,
+                    networkType: NetworkType.wifi,
+                    staleAfter: const Duration(hours: 1),
+                    readHasActivePlayback: () => false,
+                    now: () => DateTime.now().add(const Duration(hours: 9)),
+                  )
+                  ..leaseProcess = SyncLeaseProcess(
+                    () async => '',
+                    singleProcess: true,
+                  );
+            await later.requestSync(const LibrarySyncRequest.automatic());
+            expect(await count("songs WHERE id = 's3'"), 1);
+          }),
+          skip: !sqliteAvailable,
+        );
+      }
+
+      test(
+        'a rebuild committed but not stamped opens the app without a server',
+        () => timers.run(() async {
+          manyAlbums(3);
+          await commit();
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          (await open()).dispose();
+          api.throwOnFastPath = null;
+          await commit();
+          api.calls.clear();
+          final container = await open(
+            reachability: serverReachabilityControllerProvider.overrideWith(
+              () => _MutableReachability(ServerReachabilityStatus.offline),
+            ),
+          );
+          expect(
+            screen(container).status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+          expect(await row(1), 1004);
+          expect(api.calls, isEmpty);
+          expect(cacheReset.resets, 1);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'a rebuild that committed and then lost the server is done',
+        () => timers.run(() async {
+          manyAlbums(3);
+          await commit();
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          final container = await open();
+          api.throwOnFastPath = null;
+          await commit();
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          await fire(container);
+          expect(
+            screen(container).status,
+            RequiredLibraryRebuildStatus.complete,
+          );
+          expect(cacheReset.resets, 1);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      for (final limited in [false, true]) {
+        test(
+          'a returning network waits out the backoff'
+          '${limited ? ' and the Retry-After' : ''}; a tap does not',
+          () => timers.run(() async {
+            await commit();
+            api.throwOnFastPath = limited
+                ? SubsonicGenericException(
+                    code: 429,
+                    message: 'slow',
+                    retryAt: DateTime.now().add(const Duration(hours: 1)),
+                  )
+                : const SubsonicConnectionException('down');
+            late _MutableReachability server;
+            final container = await open(
+              reachability: serverReachabilityControllerProvider.overrideWith(
+                () => server = _MutableReachability(
+                  ServerReachabilityStatus.online,
+                ),
+              ),
+            );
+            // The ping after the next failed run goes unanswered.
+            server.answers = false;
+            await timers.fire();
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+            expect(
+              screen(container).status,
+              RequiredLibraryRebuildStatus.waitingForNetwork,
+            );
+            expect(timers.waiting, isEmpty);
+            final runs = sync.methods.length;
+
+            server.answers = true;
+            server
+              ..set(ServerReachabilityStatus.offline)
+              ..set(ServerReachabilityStatus.online);
+            await settle(container);
+            expect(sync.methods, hasLength(runs));
+            expect(screen(container).retryPending, isTrue);
+            final rest = limited
+                ? const Duration(minutes: 59)
+                : const Duration(minutes: 1);
+            expect(timers.waiting.single, greaterThan(rest));
+
+            await container
+                .read(
+                  requiredLibraryRebuildControllerProvider(upgrade).notifier,
+                )
+                .retry();
+            await settle(container);
+            expect(sync.methods, hasLength(runs + 1));
+          }),
+          skip: !sqliteAvailable,
+        );
+      }
+
+      test(
+        'only the timer climbs the ladder, and a return waits for Retry-After',
+        () => timers.run(() async {
+          await commit();
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          final container = await open();
+          void windowReturn() =>
+              container.read(desktopWindowReturnProvider.notifier).count();
+          final notifier = container.read(
+            requiredLibraryRebuildControllerProvider(upgrade).notifier,
+          );
+          expect(timers.waiting, [const Duration(minutes: 1)]);
+          await notifier.retry();
+          await settle(container);
+          expect(timers.waiting, [const Duration(minutes: 1)]);
+          var runs = sync.methods.length;
+          windowReturn();
+          await settle(container);
+          expect(sync.methods, hasLength(++runs));
+          expect(timers.waiting, [const Duration(minutes: 1)]);
+          await fire(container);
+          expect(timers.waiting, [const Duration(minutes: 2)]);
+
+          api.throwOnFastPath = SubsonicGenericException(
+            code: 429,
+            message: 'slow',
+            retryAt: DateTime.now().add(const Duration(hours: 1)),
+          );
+          await fire(container);
+          expect(
+            timers.waiting.single,
+            greaterThan(const Duration(minutes: 59)),
+          );
+          runs = sync.methods.length;
+          windowReturn();
+          await settle(container);
+          expect(sync.methods, hasLength(runs));
+          await notifier.retry();
+          await settle(container);
+          expect(sync.methods, hasLength(runs + 1));
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'returning to a failed screen starts no run',
+        () => timers.run(() async {
+          await commit();
+          api.throwOnFastPath = const SubsonicAuthException(message: 'refused');
+          final container = await open();
+          expect(screen(container).status, RequiredLibraryRebuildStatus.failed);
+          final runs = sync.methods.length;
+          container.read(desktopWindowReturnProvider.notifier).count();
+          final foreground = container.read(
+            librarySyncForegroundProvider.notifier,
+          );
+          foreground.setForeground(false);
+          foreground.setForeground(true);
+          await settle(container);
+          expect(sync.methods, hasLength(runs));
+          expect(timers.waiting, isEmpty);
+        }),
+        skip: !sqliteAvailable,
+      );
 
       test(
         'applying the held deletion loses nothing the person chose',

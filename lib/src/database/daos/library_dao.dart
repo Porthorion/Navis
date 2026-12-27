@@ -3515,8 +3515,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       'AND id IN (SELECT song_id FROM cached_tracks '
       "WHERE cache_type = 'permanent')";
 
-  Future<void> clearLibraryData() async {
+  /// [renewalEpoch]: the erase of a cache renewal. Its marker commits with the
+  /// erase, so a finished one is never taken for one still to do.
+  Future<void> clearLibraryData({int? renewalEpoch}) async {
     await transaction(() async {
+      if (renewalEpoch != null) {
+        await attachedDatabase.cacheSystemStateDao.markVersion(
+          renewalEpoch,
+          id: CacheSystemStateDao.renewalStartedId,
+        );
+      }
       final server = await attachedDatabase.serverDao.getRetainedServer();
       // A catalog committed from here on raises this generation.
       if (server != null) {

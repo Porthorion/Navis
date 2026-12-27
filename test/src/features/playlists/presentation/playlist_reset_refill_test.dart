@@ -539,9 +539,9 @@ class _ResetSpy extends LibraryCacheResetService {
   final void Function() onReset;
 
   @override
-  Future<void> reset() {
+  Future<void> reset({int? renewalEpoch}) {
     onReset();
-    return super.reset();
+    return super.reset(renewalEpoch: renewalEpoch);
   }
 }
 

@@ -112,7 +112,8 @@ class CacheSystemUpgradeService {
   ///
   /// The marker is written before anything is erased (from then on only a
   /// finished rebuild gives a usable library, also after a restart) and names
-  /// [epoch] once the erase finished. One killed halfway erases again.
+  /// [epoch] in the erase's own transaction. One killed before that erases
+  /// again.
   /// [epoch] comes from [currentEpoch], which waits for a running sync: read
   /// it before taking the sync lease.
   Future<void> resetRecoverableCache(int epoch) async {
@@ -120,8 +121,7 @@ class CacheSystemUpgradeService {
     const id = CacheSystemStateDao.renewalStartedId;
     if (await state.getVersion(id: id) == epoch) return;
     await state.markVersion(1, id: id);
-    await cacheResetService.reset();
-    await state.markVersion(epoch, id: id);
+    await cacheResetService.reset(renewalEpoch: epoch);
   }
 
   /// The next [resetRecoverableCache] erases again, and until a rebuild

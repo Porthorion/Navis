@@ -320,6 +320,48 @@ void main() {
   }
 
   group('worker result category for a scan deferral', () {
+    test(
+      'the worker does nothing while nothing was committed since an erase',
+      () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        await database.serverDao.saveServer(
+          ServerConfigTableCompanion.insert(
+            url: 'https://example.test',
+            username: 'fixture',
+            apiVersion: '1.16.1',
+            isAuthenticated: const Value(true),
+            lastSynced: Value(DateTime.now().subtract(const Duration(days: 1))),
+          ),
+        );
+        final server = (await database.serverDao.getActiveServer())!;
+        await database.librarySyncDao.writeState(
+          LibrarySyncStateTableCompanion(
+            serverId: Value(server.id),
+            currentGeneration: const Value(3),
+            initialCatalogUsableAt: Value(DateTime.now()),
+            androidBackgroundSyncEnabled: const Value(true),
+          ),
+        );
+        await database.libraryDao.clearLibraryData();
+
+        final result = await runAndroidBackgroundSyncForTesting(
+          database: database,
+          credentials: _WorkerCredentialStore(failRead: false, password: 'pw'),
+          profileKey: AndroidBackgroundSyncScheduler.profileKeyFor(
+            ServerConfigModel(
+              url: server.url,
+              username: server.username,
+              password: 'pw',
+              apiVersion: server.apiVersion,
+            ),
+          ),
+        );
+        expect(result['category'], 'noWorkDue');
+      },
+      skip: !sqliteAvailable,
+    );
+
     test('a scanChanged deferral is reported as such', () {
       final state = LibrarySyncState(
         status: LibrarySyncStatus.deferred,

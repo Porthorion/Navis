@@ -50,7 +50,8 @@ class _InterruptedReset extends LibraryCacheResetService {
   new(NavisDatabase database) : super(database: database);
 
   @override
-  Future<void> reset() => Future<void>.error(StateError('interrupted'));
+  Future<void> reset({int? renewalEpoch}) =>
+      Future<void>.error(StateError('interrupted'));
 }
 
 void main() {

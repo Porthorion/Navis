@@ -22,6 +22,8 @@ import 'package:navis/src/features/library/data/android_background_sync.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart'
     show debugDesktopRuntimeOverride;
@@ -1598,6 +1600,50 @@ void main() {
         lessThan(const Duration(seconds: 1)),
       );
     });
+
+    test(
+      'no automatic sync runs while a library reset screen is open',
+      () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await _saveAuthenticatedServer(database);
+        await database.librarySyncDao.setNextAutomaticCheckAt(
+          serverId: config.id!,
+          nextAutomaticCheckAt: DateTime.now().subtract(
+            const Duration(minutes: 1),
+          ),
+        );
+        final engine = StubLibrarySyncEngine((_, {onProgress}) async {
+          return LibrarySyncState(
+            status: LibrarySyncStatus.succeeded,
+            stage: LibrarySyncStage.completed,
+            completedAt: DateTime.now(),
+          );
+        });
+        final container = _container(
+          engine,
+          database: database,
+          server: config,
+          interval: _hourlyInterval,
+        );
+        addTearDown(container.dispose);
+        // The screen only has to be there; the test does not start its rebuild.
+        final screen = container.listen(
+          requiredLibraryRebuildControllerProvider(
+            RequiredLibraryRebuildReason.manualCacheReset,
+          ),
+          (_, _) {},
+        );
+        final controller = container.read(
+          librarySyncControllerProvider.notifier,
+        );
+        addTearDown(controller.cancelAndWait);
+        await controller.syncIfStale();
+        await drainMicrotasks(turns: 12);
+        expect(engine.requests.where((r) => r.isAutomatic), isEmpty);
+        screen.close();
+      },
+    );
 
     test('no automatic sync runs before a required cache renewal', () async {
       final database = createTestDatabase();

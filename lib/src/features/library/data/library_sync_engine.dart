@@ -1533,6 +1533,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final base = busy || stale
         ? state.copyWith(
             failureCategory: busy ? 'databaseBusy' : 'staleClient',
+            databaseLocked: busy,
             nextRetryAt: DateTime.now().add(databaseBusyRetryDelay),
           )
         : state;
