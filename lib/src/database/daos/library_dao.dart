@@ -2004,9 +2004,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       // Backfill syncedAt for albums that were migrated from schema < v16 and
       // therefore still have syncedAt = null even after the conflict-preserve
       // path above.  Only runs once per such row; subsequent upserts are no-ops.
-      await (update(albumsTable)..where((t) => t.syncedAt.isNull())).write(
-        AlbumsTableCompanion(syncedAt: Value(now)),
-      );
+      // Only for the servers written here: another one stamps its own rows.
+      final owners = {
+        for (final album in albums) ?guard.serverIdOf(album.id.value).value,
+      };
+      await (update(albumsTable)
+            ..where((t) => t.syncedAt.isNull() & t.serverId.isIn(owners)))
+          .write(AlbumsTableCompanion(syncedAt: Value(now)));
       await raiseMaxSongCounts([for (final album in albums) album.id.value]);
     });
   }
@@ -2688,17 +2692,20 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// the server cannot list their stale id either.
   Future<Set<String>> getStarredIds(
     String type, {
+    required int? serverId,
     bool excludeUnavailable = false,
     bool externalOnly = false,
   }) async {
     final table = _entityTable(type);
     final rows = await customSelect(
-      'SELECT id FROM ${table.actualTableName} WHERE starred IS NOT NULL'
+      'SELECT id FROM ${table.actualTableName} WHERE server_id IS ? '
+      'AND starred IS NOT NULL'
       '${externalOnly ? ' AND is_external = 1' : ''}'
       '${excludeUnavailable ? switch (type) {
               'song' => ' AND server_deleted_at IS NULL',
               _ => ' AND NOT ${_heldForReviewSql(type, table.actualTableName)}',
             } : ''}',
+      variables: [Variable<int>(serverId)],
       readsFrom: {table},
     ).get();
     return rows.map((row) => row.read<String>('id')).toSet();
@@ -2821,11 +2828,17 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  Future<List<ArtistsTableData>> getAllArtists() {
-    final query = select(artistsTable)
-      ..where((table) => table.isProvisional.equals(false));
-    return query.get();
-  }
+  SimpleSelectStatement<$ArtistsTableTable, ArtistsTableData>
+  _committedArtists() =>
+      select(artistsTable)..where((table) => table.isProvisional.equals(false));
+
+  Future<List<ArtistsTableData>> getAllArtists() => _committedArtists().get();
+
+  /// [getAllArtists] of one server: what a sync of it may call stale.
+  Future<List<ArtistsTableData>> getArtistsOf(int? serverId) =>
+      (_committedArtists()
+            ..where((table) => table.serverId.equalsNullable(serverId)))
+          .get();
 
   /// Up to [limit] artists the user listens to most: by the summed play
   /// count of their songs, liked artists first among equal counts, then by
@@ -2955,13 +2968,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   /// Whether any row could be lost to a snapshot taken during a server scan.
   /// Held and unavailable rows survive every promotion, so they do not count.
-  Future<bool> hasLiveCatalogRows() async {
+  Future<bool> hasLiveCatalogRows({required int? serverId}) async {
     final row = await customSelect(
-      'SELECT EXISTS (SELECT 1 FROM artists WHERE is_provisional = 0) '
-      'OR EXISTS (SELECT 1 FROM albums WHERE is_provisional = 0) '
-      'OR EXISTS (SELECT 1 FROM songs WHERE '
-      '(is_provisional = 0 AND server_deleted_at IS NULL) '
-      "OR catalog_availability = 'pendingRebuild') AS committed",
+      'SELECT EXISTS (SELECT 1 FROM artists WHERE server_id IS ?1 '
+      'AND is_provisional = 0) '
+      'OR EXISTS (SELECT 1 FROM albums WHERE server_id IS ?1 '
+      'AND is_provisional = 0) '
+      'OR EXISTS (SELECT 1 FROM songs WHERE server_id IS ?1 AND '
+      '((is_provisional = 0 AND server_deleted_at IS NULL) '
+      "OR catalog_availability = 'pendingRebuild')) AS committed",
+      variables: [Variable<int>(serverId)],
     ).getSingle();
     return row.read<bool>('committed');
   }
@@ -3012,14 +3028,20 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         .toList(growable: false);
   }
 
-  Future<List<AlbumsTableData>> getAllAlbums() {
-    final query = select(albumsTable)
-      ..where(
-        (table) =>
-            table.isProvisional.equals(false) & table.isExternal.equals(false),
-      );
-    return query.get();
-  }
+  SimpleSelectStatement<$AlbumsTableTable, AlbumsTableData>
+  _committedAlbums() => select(albumsTable)
+    ..where(
+      (table) =>
+          table.isProvisional.equals(false) & table.isExternal.equals(false),
+    );
+
+  Future<List<AlbumsTableData>> getAllAlbums() => _committedAlbums().get();
+
+  /// [getAllAlbums] of one server: what a sync of it may call stale.
+  Future<List<AlbumsTableData>> getAlbumsOf(int? serverId) =>
+      (_committedAlbums()
+            ..where((table) => table.serverId.equalsNullable(serverId)))
+          .get();
 
   Future<List<AlbumsTableData>> getAlbumsByIds(
     Iterable<String> albumIds,
@@ -3407,17 +3429,33 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   }
 
   /// Deletes albums and returns cache files for post-commit cleanup.
-  Future<List<String>> deleteAlbumsByIds(Iterable<String> albumIds) async {
+  Future<List<String>> deleteAlbumsByIds(
+    Iterable<String> albumIds, {
+    required int serverId,
+  }) async {
     final ids = albumIds.where((id) => id.trim().isNotEmpty).toList();
     if (ids.isEmpty) {
       return const <String>[];
     }
     final cacheFiles = <String>[];
     await transaction(() async {
-      for (final chunk in chunked(ids, _safeSqlVariableChunkSize)) {
-        final songs = await (select(
-          songsTable,
-        )..where((table) => table.albumId.isIn(chunk))).get();
+      for (final candidates in chunked(ids, _safeSqlVariableChunkSize)) {
+        final chunk =
+            await (selectOnly(albumsTable)
+                  ..addColumns([albumsTable.id])
+                  ..where(
+                    albumsTable.id.isIn(candidates) &
+                        albumsTable.serverId.equals(serverId),
+                  ))
+                .map((row) => row.read(albumsTable.id)!)
+                .get();
+        final songs =
+            await (select(songsTable)..where(
+                  (table) =>
+                      table.albumId.isIn(chunk) &
+                      table.serverId.equals(serverId),
+                ))
+                .get();
         cacheFiles.addAll(
           (await retainOrRemoveServerSongs(songs)).deferredCacheFiles,
         );
@@ -3432,7 +3470,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// Removes artists whose dependent server songs and albums were already
   /// handled by a catalog-promotion transaction. Chunks stay below SQLite's
   /// bind-variable limit and avoid one nested transaction per stale artist.
-  Future<void> deleteArtistsByIds(Iterable<String> artistIds) async {
+  Future<void> deleteArtistsByIds(
+    Iterable<String> artistIds, {
+    required int serverId,
+  }) async {
     final ids = artistIds
         .map((id) => id.trim())
         .where((id) => id.isNotEmpty)
@@ -3440,7 +3481,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         .toList(growable: false);
     const chunkSize = 500;
     for (final chunk in chunked(ids, chunkSize)) {
-      await (delete(artistsTable)..where((table) => table.id.isIn(chunk))).go();
+      await (delete(artistsTable)..where(
+            (table) => table.id.isIn(chunk) & table.serverId.equals(serverId),
+          ))
+          .go();
     }
   }
 
@@ -3792,7 +3836,15 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     if (id.isEmpty) {
       return;
     }
-    final server = await attachedDatabase.serverDao.getRetainedServer();
+    // The user of the song's own server: whose playlists count as chosen.
+    final own = await customSelect(
+      'SELECT username FROM server_config '
+      'WHERE id = (SELECT server_id FROM songs WHERE id = ?)',
+      variables: [Variable.withString(id)],
+    ).getSingleOrNull();
+    final username =
+        own?.read<String>('username') ??
+        (await attachedDatabase.serverDao.getRetainedServer())?.username;
     // The saved queue too: a removed row would shift the current one.
     await customUpdate(
       'DELETE FROM songs WHERE id = ? AND server_deleted_at IS NOT NULL '
@@ -3805,10 +3857,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       'AND id NOT IN (${_openReviewIdsSql('song')}) '
       'AND id NOT IN (SELECT s.id FROM songs s '
       'WHERE ${LibrarySyncDao.userChosenSongSql('s')})',
-      variables: [
-        Variable.withString(id),
-        Variable<String>(server?.username ?? ''),
-      ],
+      variables: [Variable.withString(id), Variable<String>(username ?? '')],
       updates: {songsTable, playlistSongsTable},
       updateKind: UpdateKind.delete,
     );

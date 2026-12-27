@@ -60,6 +60,7 @@ void main() {
   Future<void> seedRemoteCopies({int from = 1}) async {
     await database.libraryDao.upsertProvisionalAlbums([
       AlbumsTableCompanion.insert(
+        serverId: const Value(1),
         id: remoteAlbumId,
         name: 'Album',
         artistName: const Value('Artist'),
@@ -70,6 +71,7 @@ void main() {
     await database.libraryDao.upsertProvisionalSongs([
       for (var n = from; n <= 3; n++)
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'ext-deezer-song-$n',
           title: titles[n - 1],
           albumId: const Value(remoteAlbumId),

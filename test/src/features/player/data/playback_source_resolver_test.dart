@@ -600,7 +600,9 @@ void main() {
         resolverFor(withLibrary: true).resolveForSong(song),
         throwsA(isA<PlaybackSourceUnavailableException>()),
       );
-      expect(await database.libraryDao.getStarredIds('song'), {song.id});
+      expect(await database.libraryDao.getStarredIds('song', serverId: null), {
+        song.id,
+      });
     }, skip: !sqliteAvailable);
 
     for (final locator in ['unplugged/song.mp3', 'content://tree/song.mp3']) {

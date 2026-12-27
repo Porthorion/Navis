@@ -84,7 +84,11 @@ void main() {
   setUp(() async {
     db = createTestDatabase();
     await db.libraryDao.upsertSongs([
-      SongsTableCompanion.insert(id: 's', title: 'Song'),
+      SongsTableCompanion.insert(
+        serverId: const Value(1),
+        id: 's',
+        title: 'Song',
+      ),
     ]);
     now = DateTime.utc(2026, 9, 19);
     account = 'fixture-account';
@@ -164,7 +168,11 @@ void main() {
     test('a remap during a ${failing ? 'failing' : 'successful'} send '
         'still delivers to the new id', () async {
       await db.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(id: 's2', title: 'Song'),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 's2',
+          title: 'Song',
+        ),
       ]);
       await db.starSyncDao.setStarred(
         itemId: 's',
@@ -247,7 +255,11 @@ void main() {
       await db.close();
       db = createTestDatabase(file: File(databasePath));
       await db.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(id: 's', title: 'Song'),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 's',
+          title: 'Song',
+        ),
       ]);
       final writer = AnnotationSyncDispatcher(
         dao: db.starSyncDao,
@@ -406,7 +418,11 @@ void main() {
           '$name on the server', () async {
         directory = answer;
         await db.libraryDao.upsertAlbums([
-          AlbumsTableCompanion.insert(id: '4', name: 'Album 22'),
+          AlbumsTableCompanion.insert(
+            serverId: const Value(1),
+            id: '4',
+            name: 'Album 22',
+          ),
         ]);
         await db.starSyncDao.setRating(
           itemId: '4',

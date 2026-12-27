@@ -621,6 +621,7 @@ void main() {
         [],
         [],
         mutationVersion: version,
+        serverId: 1,
       );
       expect(await row('srv1'), isNotNull);
       expect(await songIds('srv1'), ['b', 'a', 'b']);
