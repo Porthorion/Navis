@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -236,6 +237,11 @@ final playlistSyncProvider = FutureProvider.autoDispose<void>((ref) async {
   }
 });
 
+/// The server answered that it has no such playlist.
+class PlaylistGoneException implements Exception {
+  const new();
+}
+
 /// Hydrates server playlist songs; device playlists use only stored rows.
 final playlistDetailSyncProvider = FutureProvider.autoDispose
     .family<void, String>((ref, playlistId) async {
@@ -250,15 +256,36 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
       final result = await ref
           .read(librarySyncControllerProvider.notifier)
           .requestTarget(LibrarySyncTarget.playlist(playlistId));
+      // The sync result does not say why it failed. With no stored row, ask
+      // once more: only a "not found" answer means the playlist is gone.
+      if (result.status == LibrarySyncStatus.failed &&
+          playlist == null &&
+          ref.mounted) {
+        try {
+          // "Not found" is tiny: a failure after a large download must not
+          // fetch the whole list again, so stop at a small answer.
+          await ref
+              .read(subsonicApiProvider)
+              ?.getPlaylist(playlistId, maxResponseBytes: 64 * 1024);
+        } on SubsonicEndpointNotFoundException {
+          // A plain 404, for example a proxy whose server is away: offer Retry.
+        } on SubsonicNotFoundException {
+          throw const PlaylistGoneException();
+        } on Object {
+          // Not reached: the failure below offers Retry.
+        }
+        if (!ref.mounted) return;
+      }
       if (result.status == LibrarySyncStatus.failed &&
           !result.isSilentFailure) {
         throw StateError(result.errorMessage ?? 'Playlist refresh failed.');
       }
-      // The server did not answer (offline, deferred, cancelled, a silent
-      // lock timeout): with nothing stored, the page cannot call the playlist
-      // empty, so it offers Retry. Stored rows stay shown without an error.
-      // A playlist the server already reported as empty stays "No Tracks".
-      if (detailHydrationFailed(result) &&
+      // No complete answer (offline, deferred, cancelled, a silent lock
+      // timeout, a stop at a sync limit): with nothing stored, the page cannot
+      // call the playlist empty, so it offers Retry. Stored rows stay shown
+      // without an error. A playlist the server already reported as empty
+      // stays "No Tracks".
+      if (!detailHydrationConfirmed(result) &&
           playlist?.songCount != 0 &&
           ref.mounted &&
           (await db.playlistDao.watchPlaylistSongs(playlistId).first).isEmpty) {

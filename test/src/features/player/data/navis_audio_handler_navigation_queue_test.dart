@@ -168,9 +168,17 @@ void main() {
 
     test('Next onto a new cold song gets the long wait again', () async {
       final (handler, player) = await start();
+      // The reload lands ready, so song-0 cannot stall again and be skipped by
+      // the failover before the Next below.
+      player.bufferAfterLoad = false;
+      final loads = player.sourceLoads;
       nudge(player);
-      await wait(1800);
-      await pumpEventQueue(times: 100);
+      await until(
+        () => fired().isNotEmpty && player.sourceLoads > loads,
+        reason: 'the long wait reloads song-0',
+      );
+      await settleQueue(handler);
+      expect(fired().single['firstByte'], isTrue);
       await handler.skipToNext();
       await settleQueue(handler);
       expect(handler.snapshot.currentSongId, 'song-1');
@@ -178,9 +186,7 @@ void main() {
           fired().where((e) => e['songId'] == 'song-1').toList();
       player.state = ProcessingState.buffering;
       nudge(player);
-      await wait(700);
-      expect(next(), isEmpty);
-      await wait(1000);
+      await until(() => next().isNotEmpty, reason: 'song-1 stalls');
       expect(next().first['timeoutMs'], 1500);
       expect(next().first['firstByte'], isTrue);
     });

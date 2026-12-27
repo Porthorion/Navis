@@ -36,6 +36,10 @@ abstract class ServerCapabilities with _$ServerCapabilities {
   bool get supportsSonicSimilarity =>
       extensions.any((extension) => extension.name == 'sonicSimilarity');
 
+  /// OpenSubsonic `formPost`: parameters may come in a form-encoded POST body.
+  bool get supportsFormPost =>
+      extensions.any((extension) => extension.name == 'formPost');
+
   /// Reads the capability JSON stored in `server_config.capabilities`, which
   /// may be absent, empty or invalid legacy text.
   static bool supportsTranscodeOffsetIn(String? capabilitiesJson) =>
@@ -43,6 +47,9 @@ abstract class ServerCapabilities with _$ServerCapabilities {
 
   static bool supportsSonicSimilarityIn(String? capabilitiesJson) =>
       _read(capabilitiesJson, (c) => c.supportsSonicSimilarity);
+
+  static bool supportsFormPostIn(String? capabilitiesJson) =>
+      _read(capabilitiesJson, (c) => c.supportsFormPost);
 
   static bool _read(
     String? capabilitiesJson,

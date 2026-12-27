@@ -882,21 +882,25 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
     Navigator.of(dialogContext).pop();
     final l10n = AppLocalizations.of(context)!;
     final actions = ref.read(playlistActionsProvider);
+    final notices = AppNoticeScope.maybeOf(context);
     if (newName != playlist.name &&
         !await _runPlaylistAction(
+          notices,
+          l10n,
           () => actions.rename(playlist, newName),
           l10n.playlistsRenameFailed,
         )) {
       return;
     }
     if (toServer) {
-      await _runPlaylistAction(() async {
+      // The upload continues after the page is gone, and its notices still show.
+      await _runPlaylistAction(notices, l10n, () async {
         PlaylistUploadResult result;
         try {
           result = await actions.uploadToServer(playlist.id);
         } on PlaylistUnavailableSongsException catch (error) {
-          if (!mounted ||
-              !await confirmRemoveUnavailableSongs(context, error.count)) {
+          if (!mounted) rethrow;
+          if (!await confirmRemoveUnavailableSongs(context, error.count)) {
             return;
           }
           result = await actions.uploadToServer(
@@ -904,22 +908,24 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
             dropUnavailable: true,
           );
         }
-        if (!mounted) return;
         final messages = [
           if (result.deviceCopyKept) l10n.playlistsChangedWhileSaving,
           if (result.kept < result.total)
             l10n.playlistsSavedSongCount(result.kept, result.total),
         ];
         if (messages.isNotEmpty) {
-          showAppNotice(context, message: messages.join('\n'));
+          notices?.show(message: messages.join('\n'));
         }
       }, l10n.playlistsSaveOnServerFailed);
     }
   }
 
   /// Runs a playlist change and returns whether it succeeded; a failure is
-  /// shown, never swallowed.
+  /// shown, never swallowed. [notices] is taken before the change, so it shows
+  /// also when the page is gone by then.
   Future<bool> _runPlaylistAction(
+    AppNoticeController? notices,
+    AppLocalizations l10n,
     Future<void> Function() action,
     String failureMessage,
   ) async {
@@ -928,13 +934,12 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
       return true;
     } on Object catch (error) {
       AppLogger.warning('Playlist action failed: $error');
-      if (mounted) {
-        showAppNotice(
-          context,
-          message: failureMessage,
-          level: AppNoticeLevel.error,
-        );
-      }
+      notices?.show(
+        message: error is PlaylistPartlySavedException
+            ? l10n.playlistsSavedSongCount(error.kept, error.total)
+            : failureMessage,
+        level: AppNoticeLevel.error,
+      );
       return false;
     }
   }
@@ -972,10 +977,13 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
   }
 
   void _deletePlaylist(PlaylistsTableData playlist) {
+    final l10n = AppLocalizations.of(context)!;
     unawaited(
       _runPlaylistAction(
+        AppNoticeScope.maybeOf(context),
+        l10n,
         () => ref.read(playlistActionsProvider).delete(playlist),
-        AppLocalizations.of(context)!.playlistsDeleteFailed,
+        l10n.playlistsDeleteFailed,
       ),
     );
   }

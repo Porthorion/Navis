@@ -434,6 +434,20 @@ const List<ChangelogVersion> changelogs = [
         'After music fails to load, for example on a server error, you can start playing again without restarting Navis.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A playlist page that is still loading no longer says Playlist Not '
+        'Found. It says so only once your server confirms the playlist is '
+        'gone, and offers Retry when it cannot be loaded.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),

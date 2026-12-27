@@ -152,10 +152,43 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
       },
     );
 
+    // Deleted or synced away while open: ask the server again. The answer
+    // from before says nothing about that.
+    ref.listen(
+      playlistByIdProvider(widget.playlistId)
+          .select((row) => row.asData?.value != null),
+      (had, has) {
+        if ((had ?? false) && !has) _retryHydration();
+      },
+    );
+
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final playlistBody = playlistAsync.when(
       data: (playlist) {
         if (playlist == null) {
+          // A device playlist has no server to ask.
+          final gone =
+              widget.playlistId.startsWith('local:') ||
+              (!syncAsync.isLoading &&
+                  syncAsync.error is PlaylistGoneException);
+          if (!gone) {
+            if (!_hydrationTimedOut &&
+                (syncAsync.isLoading || !syncAsync.hasError)) {
+              // No answer yet, or the stored row is not out of the database.
+              return const ShimmerListPage(count: 8);
+            }
+            return DetailLoadFailedView(
+              title: l10n.playlistDetailLoadError,
+              artwork: const CoverArtImage(
+                coverArtId: null,
+                width: kDetailStateArtworkExtent,
+                height: kDetailStateArtworkExtent,
+                shape: ArtworkShapeRole.cover,
+                placeholderIcon: Icons.queue_music_outlined,
+              ),
+              onRetry: _retryHydration,
+            );
+          }
           return EmptyState(
             title: l10n.playlistDetailNotFound,
             subtitle: l10n.playlistDetailNotFoundSubtitle,
@@ -721,6 +754,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final playlist = _editable;
     if (playlist == null) return;
     final l10n = AppLocalizations.of(context)!;
+    final notices = AppNoticeScope.maybeOf(context);
     try {
       await ref
           .read(playlistActionsProvider)
@@ -731,23 +765,26 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             copies: at.copies,
             dropUnavailable: dropUnavailable,
           );
-      if (!mounted) return;
-      showAppNotice(
-        context,
+      notices?.show(
         message: l10n.playlistDetailTrackRemoved,
         level: AppNoticeLevel.success,
       );
     } on PlaylistUnavailableSongsException catch (error) {
-      if (!mounted ||
-          !await confirmRemoveUnavailableSongs(context, error.count) ||
+      if (!mounted) {
+        notices?.show(
+          message: l10n.playlistDetailTrackRemoveFailed,
+          level: AppNoticeLevel.error,
+        );
+        return;
+      }
+      if (!await confirmRemoveUnavailableSongs(context, error.count) ||
           !mounted) {
         return;
       }
       await _removeTrack(songId, at, dropUnavailable: true);
     } on Object {
-      if (!mounted) return;
-      showAppNotice(
-        context,
+      // The page may be gone: a long list takes many requests.
+      notices?.show(
         message: l10n.playlistDetailTrackRemoveFailed,
         level: AppNoticeLevel.error,
       );
@@ -763,6 +800,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     int newIndex, {
     bool dropUnavailable = false,
   }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final notices = AppNoticeScope.maybeOf(context);
     try {
       await ref
           .read(playlistActionsProvider)
@@ -774,8 +813,14 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             dropUnavailable: dropUnavailable,
           );
     } on PlaylistUnavailableSongsException catch (error) {
-      if (!mounted ||
-          !await confirmRemoveUnavailableSongs(context, error.count) ||
+      if (!mounted) {
+        notices?.show(
+          message: l10n.playlistDetailReorderFailed,
+          level: AppNoticeLevel.error,
+        );
+        return;
+      }
+      if (!await confirmRemoveUnavailableSongs(context, error.count) ||
           !mounted) {
         return;
       }
@@ -787,10 +832,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         dropUnavailable: true,
       );
     } on Object {
-      if (!mounted) return;
-      showAppNotice(
-        context,
-        message: AppLocalizations.of(context)!.playlistDetailReorderFailed,
+      notices?.show(
+        message: l10n.playlistDetailReorderFailed,
         level: AppNoticeLevel.error,
       );
     }

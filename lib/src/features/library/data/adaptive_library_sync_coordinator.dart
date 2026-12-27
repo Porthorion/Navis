@@ -2043,6 +2043,21 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         requests: boundedRequests,
         duration: boundedDuration,
       ),
+      // One unpaged answer holds every entry, over 16 MiB from about 12,000
+      // songs: allow what a snapshot page may be. A small one costs the same.
+      // Metered networks keep the ordinary limits.
+      LibrarySyncPlanKind.targetedHydration
+          when !policy.isMetered &&
+              (request.target.kind == LibrarySyncTargetKind.playlist ||
+                  request.target.kind == LibrarySyncTargetKind.starred) =>
+        (
+          pages: 0,
+          albums: boundedAlbums,
+          responseBytes: 64 * 1024 * 1024,
+          totalBytes: 256 * 1024 * 1024,
+          requests: boundedRequests,
+          duration: const Duration(minutes: 3),
+        ),
       LibrarySyncPlanKind.targetedHydration => (
         pages: 0,
         albums: boundedAlbums,

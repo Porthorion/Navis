@@ -73,13 +73,21 @@ class ServerCreateRecovery<T> {
       try {
         pending.id = await create();
       } on Object catch (error) {
+        // A proxy's 5xx may stand for an answer that was lost. Subsonic's own
+        // codes are below 100.
         if (error is! SubsonicConnectionException &&
             error is! TimeoutException &&
-            error is! SocketException) {
+            error is! SocketException &&
+            !(error is SubsonicGenericException && (error.code ?? 0) >= 500)) {
           _pending.remove(key);
           rethrow;
         }
         // The server may have committed. Resolve before allowing another create.
+        final found = await matches(pending);
+        // A 5xx that left nothing behind is the server's own answer. A later
+        // call still looks for a create that lands late.
+        if (found.isEmpty && error is SubsonicGenericException) rethrow;
+        pending.id = only(found);
       }
       pending.id ??= only(await matches(pending));
     }
