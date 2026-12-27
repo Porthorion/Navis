@@ -612,6 +612,15 @@ void main() {
       expect(server.active, 1);
     }, skip: !sqliteAvailable);
 
+    test('a queue cleared before the settings are read stays clear', () async {
+      await queueRows(1);
+      final (service, finishReading) = await readingSettings();
+      await service.clearQueue();
+      finishReading();
+      await settle();
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
     test('settings that cannot be read do not hold the queue', () async {
       final logged = <String>[];
       void listener(LogEvent event) {

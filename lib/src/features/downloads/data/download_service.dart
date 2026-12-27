@@ -2355,7 +2355,9 @@ class DownloadService {
   }
 
   Future<void> _fillWorkers() async {
+    if (_pausedUnread || _concurrencyUnread) await _loadQueueSettings();
     if (_stopped || _maintenanceInProgress) return;
+    // After that read: it can take long enough for the user to clear the queue.
     final queue = await _downloadQueueDao.getQueuedItems();
     // Rows that wait for the next recovery are nothing left to try.
     if (queue.every((item) => _unreadableFinishes.contains(item.id)) &&
@@ -2382,7 +2384,6 @@ class DownloadService {
       await _recoverStartup();
       if (_startupRecoveryPending) return;
     }
-    if (_pausedUnread || _concurrencyUnread) await _loadQueueSettings();
     if (_workers.length >= effectiveConcurrency) {
       if (effectiveConcurrency == 0) {
         AppLogger.debug('DownloadService: queue held (paused or Wi-Fi only)');
