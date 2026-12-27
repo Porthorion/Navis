@@ -15,8 +15,9 @@ import 'package:navis/src/features/playlists/presentation/playlist_providers.dar
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/test_database.dart';
+import '../../../../helpers/profile_keys.dart';
 
-class _MockApi extends Mock implements SubsonicApiClient;
+class _MockApi extends Mock with ProfileKeys implements SubsonicApiClient;
 
 const _signedOut = PlaylistsTableData(
   isLocal: false,
@@ -54,7 +55,7 @@ void main() {
 
   /// `~other` belongs to a signed-out profile.
   Source? signedOut(String id) =>
-      sourceOf(id, api: api, knownIdKeys: {'other'});
+      sourceOf(id, api: api..knownIdKeys = {'other'});
 
   PlaylistActions actions() => container.read(playlistActionsProvider);
 
@@ -256,8 +257,12 @@ void main() {
   });
 
   /// The connected profile is keyed `key`, so a full id differs from the raw.
-  Source? keyed(String id) =>
-      sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key', 'other'});
+  Source? keyed(String id) => sourceOf(
+    id,
+    api: api
+      ..idKey = 'key'
+      ..knownIdKeys = {'key', 'other'},
+  );
 
   test('a keyed profile is sent raw ids by every write', () async {
     sourceFor = keyed;

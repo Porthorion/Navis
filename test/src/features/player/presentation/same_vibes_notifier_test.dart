@@ -9,7 +9,6 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/api/lastfm_api_client.dart';
 import 'package:navis/src/api/models/models.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
@@ -21,8 +20,11 @@ import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart'
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/recommendation_test_harness.dart';
+import '../../../../helpers/profile_keys.dart';
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 class _MockLastFmApiClient extends Mock implements LastFmApiClient;
 
@@ -167,6 +169,11 @@ class _LiveRig {
     this.initialQueue = const <String>['seed'],
     String? idKey,
   }) : answers = answers ?? [_liveTracks('ABCDEFGHIJ')] {
+    if (idKey != null) {
+      api
+        ..idKey = idKey
+        ..knownIdKeys = {idKey};
+    }
     final first = this.answers.first;
     final gated = {
       if (gateFrom != null)
@@ -251,10 +258,6 @@ class _LiveRig {
         ),
         audioHandlerProvider.overrideWithValue(null),
         subsonicApiProvider.overrideWithValue(api),
-        if (idKey != null)
-          sourceForProvider.overrideWithValue(
-            (id) => sourceOf(id, api: api, idKey: idKey, knownIdKeys: {idKey}),
-          ),
         lastFmApiClientProvider.overrideWithValue(lastFm),
         integrationPolicyProvider.overrideWithValue(
           const IntegrationPolicy(lastFmVerified: true),

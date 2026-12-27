@@ -185,6 +185,19 @@ void main() {
     registerFallbackValue(Options());
   });
 
+  // A closed loopback port: background lyrics lookups fail at once.
+  SubsonicApiClient loopbackClient({String idKey = ''}) => SubsonicApiClient(
+    baseUrl: 'http://127.0.0.1:9',
+    authConfig: const SubsonicAuthConfig(
+      username: 'alice',
+      password: 'secret',
+      apiVersion: '1.16.1',
+    ),
+    enableLogging: false,
+    idKey: idKey,
+    readKnownIdKeys: () => {'key'},
+  );
+
   setUp(() async {
     database = createTestDatabase();
     supportDir = await Directory.systemTemp.createTemp('navis_queue_');
@@ -192,16 +205,7 @@ void main() {
     server = _GatedServer()..install(dio);
     onWifi = true;
     online = true;
-    // A closed loopback port: background lyrics lookups fail at once.
-    api = SubsonicApiClient(
-      baseUrl: 'http://127.0.0.1:9',
-      authConfig: const SubsonicAuthConfig(
-        username: 'alice',
-        password: 'secret',
-        apiVersion: '1.16.1',
-      ),
-      enableLogging: false,
-    );
+    api = loopbackClient();
   });
 
   tearDown(() async {
@@ -5917,10 +5921,10 @@ void main() {
             urls.add(call.positionalArguments.first as String);
             throw StateError('no cover art in this test');
           });
+      api = loopbackClient(idKey: 'key');
       await buildService(
         covers: covers,
-        sourceFor: (id) =>
-            sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key'}),
+        sourceFor: (id) => sourceOf(id, api: api),
       ).processQueuedDownloads();
 
       expect(server.requests.map(server.songOf), ['12']);

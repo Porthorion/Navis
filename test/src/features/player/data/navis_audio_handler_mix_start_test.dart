@@ -25,9 +25,10 @@ import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/profile_keys.dart';
 import 'navis_audio_handler_navigation_harness.dart';
 
-class _Api extends Mock implements SubsonicApiClient;
+class _Api extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _LastFm extends Mock implements LastFmApiClient;
 

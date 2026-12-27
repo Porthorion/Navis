@@ -13,7 +13,6 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/deezer_api_client.dart';
 import 'package:navis/src/api/lastfm_api_client.dart';
 import 'package:navis/src/api/models/song.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/integrations/data/integration_json_cache.dart';
@@ -26,8 +25,11 @@ import 'package:navis/src/features/player/data/recommendation_service.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/test_database.dart';
+import '../../../../helpers/profile_keys.dart';
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 /// Holds the first chunk yield until the catalog change or disposal finishes.
 Future<T> _duringChunkYield<T>(
@@ -177,7 +179,9 @@ void main() {
   });
 
   test('server mix of a keyed profile excludes the raw seed id', () async {
-    final api = _MockSubsonicApiClient();
+    final api = _MockSubsonicApiClient()
+      ..idKey = 'key'
+      ..knownIdKeys = {'key'};
     when(
       () => api.getSimilarSongs2(
         any(),
@@ -195,12 +199,7 @@ void main() {
     when(() => api.getSong(any(), cancelToken: any(named: 'cancelToken')))
         .thenAnswer((_) async => const Song(id: '12', title: 'Seed'));
     final container = ProviderContainer(
-      overrides: [
-        subsonicApiProvider.overrideWithValue(api),
-        sourceForProvider.overrideWithValue(
-          (id) => sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key'}),
-        ),
-      ],
+      overrides: [subsonicApiProvider.overrideWithValue(api)],
     );
     addTearDown(container.dispose);
 

@@ -28,10 +28,13 @@ import 'package:path/path.dart' as p;
 
 import '../../../helpers/test_database.dart';
 import '../../../helpers/only_source.dart';
+import '../../../helpers/profile_keys.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 class _MockLrclibClient extends Mock implements LrclibClient {
   @override

@@ -15,8 +15,9 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
 import '../../helpers/test_database.dart';
+import '../../helpers/profile_keys.dart';
 
-class _Api extends Mock implements SubsonicApiClient;
+class _Api extends Mock with ProfileKeys implements SubsonicApiClient;
 
 void main() {
   late NavisDatabase database;
@@ -133,9 +134,10 @@ void main() {
   });
 
   test('a suffixed id is asked raw and stored in full', () async {
-    final c = container(
-      (id) => sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key'}),
-    );
+    api
+      ..idKey = 'key'
+      ..knownIdKeys = {'key'};
+    final c = container((id) => sourceOf(id, api: api));
     const id = '12~key';
 
     final album = await read(

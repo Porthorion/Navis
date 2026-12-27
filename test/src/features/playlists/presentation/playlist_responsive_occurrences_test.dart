@@ -15,10 +15,11 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/profile_keys.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
-class _Api extends Mock implements SubsonicApiClient;
+class _Api extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _Queue extends QueueController {
   int? startIndex;

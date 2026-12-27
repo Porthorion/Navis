@@ -7,7 +7,9 @@ import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart'
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
-class MockSongMixApi extends Mock implements SubsonicApiClient;
+import 'profile_keys.dart';
+
+class MockSongMixApi extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _SpySameVibes extends SameVibesNotifier {
   new(this.log);

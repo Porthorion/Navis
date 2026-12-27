@@ -24,10 +24,11 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/profile_keys.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
-class _MockApi extends Mock implements SubsonicApiClient;
+class _MockApi extends Mock with ProfileKeys implements SubsonicApiClient;
 
 /// Answers every playlist request with the current [answer]; the page's first
 /// open may ask twice.

@@ -21,7 +21,9 @@ import 'package:navis/src/features/settings/data/settings_repository.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
-class _MockApi extends Mock implements SubsonicApiClient;
+import '../../../helpers/profile_keys.dart';
+
+class _MockApi extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _MockSettings extends Mock implements SettingsRepository;
 
