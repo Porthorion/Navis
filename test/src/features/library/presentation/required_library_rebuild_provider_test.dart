@@ -3342,6 +3342,30 @@ void main() {
       );
 
       test(
+        'a song that is only liked stays liked when the server drops both',
+        () => timers.run(() async {
+          api.starredContent = const StarredContent(
+            songs: [Song(id: 's2', title: 's2', albumId: 'al2')],
+          );
+          await commit();
+          api.throwOnFastPath = const SubsonicConnectionException('down');
+          final container = await open();
+          api.throwOnFastPath = null;
+          api.starredContent = const StarredContent();
+          api.fastPathPages[0] = [api.fastPathPages[0]!.first];
+          await fire(container);
+
+          expect(sync.methods.last, 'repairLibrary');
+          expect(
+            await count("songs WHERE id = 's2' AND starred IS NOT NULL"),
+            1,
+          );
+          expect(await count("library_recovery_review WHERE old_id = 's2'"), 1);
+        }),
+        skip: !sqliteAvailable,
+      );
+
+      test(
         'an open circuit does not answer the retries of a rebuild',
         () => timers.run(() async {
           await commit();
