@@ -4929,16 +4929,6 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
       table.isProvisional.equals(false) &
       table.isExternal.equals(false);
 
-  Future<List<AlbumsTableData>> getPendingHydrationAlbums({
-    required int? serverId,
-    required int limit,
-  }) {
-    final query = _orderedAlbumsQuery(AlbumSortOrder.newest)
-      ..where((table) => _awaitingSongs(table, serverId))
-      ..limit(limit < 1 ? 1 : limit);
-    return query.get();
-  }
-
   Future<List<String>> getPendingHydrationAlbumIds({
     required int? serverId,
   }) async {

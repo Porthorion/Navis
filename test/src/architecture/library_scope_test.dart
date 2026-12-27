@@ -6,27 +6,66 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+// The guard reads source text, so it has limits. It does not see a table picked
+// at run time (`delete(_entityTable(type))`), and it takes a method that names
+// serverId for any other reason as scoped. Review has to catch those two.
+
 /// A library table, by its drift getter or after an SQL keyword. A table name
 /// that is interpolated may be any of them.
 final _libraryTable = RegExp(
   r'\b(songsTable|albumsTable|artistsTable|playlistsTable)\b'
-  r'''|\b(FROM|JOIN|UPDATE|INTO)[\s'"]+((songs|albums|artists|playlists)\b|\$)''',
+  r'''|\b(FROM|JOIN|UPDATE([\s'"]+OR[\s'"]+\w+)?|INTO)[\s'"]+((songs|albums|artists|playlists)\b|\$)'''
+  // A comma join. A lone quote before the comma ends a Dart argument, so only
+  // the two quotes of adjacent strings may stand between the names.
+  r'''|\bFROM[\s'"]+(\w+((\s|['"]\s*['"])+(AS\s+)?\w+)?(\s|['"]\s*['"])*,(\s|['"])*)+'''
+  r'(songs|albums|artists|playlists)\b',
 );
 final _scope = RegExp(r'\b(serverId|server_id)\b');
 
-/// Methods and functions of [source] that name a library table and no owner.
-/// Comments do not count.
-Set<String> _unscoped(String source) {
-  final visitor = _Methods();
-  parseString(content: source).unit.accept(visitor);
-  return {
-    for (final MapEntry(:key, :value) in visitor.sources.entries)
-      if (_libraryTable.hasMatch(value) && !_scope.hasMatch(value)) key,
+/// Methods, functions and fields of [source] that name a library table and no
+/// owner. Comments do not count.
+Set<String> _unscoped(String source) => {
+  for (final MapEntry(:key, :value) in _parse(source).sources.entries)
+    if (_libraryTable.hasMatch(value) && !_scope.hasMatch(value)) key,
+};
+
+/// The names of the DAO methods that read every server for the UI or for step 6:
+/// those [_reasons] lists so, and those that hand one on and name no owner.
+Set<String> _everyServer(Iterable<String> daoSources) {
+  final daos = daoSources.map(_parse).toList();
+  final names = {
+    for (final MapEntry(:key, :value) in _reasons.entries)
+      if (value == 'display' || value == 'step6') key.split('.').last,
   };
+  for (var grew = true; grew;) {
+    grew = false;
+    for (final dao in daos) {
+      for (final MapEntry(:key, :value) in dao.sources.entries) {
+        if (!_scope.hasMatch(value) && dao.calls[key]!.any(names.contains)) {
+          grew = names.add(key.split('.').last) || grew;
+        }
+      }
+    }
+  }
+  return names;
 }
 
-class _Methods extends RecursiveAstVisitor<void> {
+/// Each `caller -> callee` of [source] whose callee is one of [names].
+Set<String> _callsOf(String source, Set<String> names) => {
+  for (final MapEntry(:key, :value) in _parse(source).calls.entries)
+    for (final name in value)
+      if (!name.startsWith('_') && names.contains(name)) '$key -> $name',
+};
+
+_Members _parse(String source) {
+  final members = _Members();
+  parseString(content: source).unit.accept(members);
+  return members;
+}
+
+class _Members extends RecursiveAstVisitor<void> {
   final sources = <String, String>{};
+  final calls = <String, Set<String>>{};
 
   void _add(AstNode node, String name) {
     final type = node.thisOrAncestorOfType<CompilationUnitMember>();
@@ -35,6 +74,7 @@ class _Methods extends RecursiveAstVisitor<void> {
       MixinDeclaration() => '${type.name.lexeme}.',
       _ => '',
     };
+    node.accept(_Calls(calls.putIfAbsent('$owner$name', () => {})));
     sources.update(
       '$owner$name',
       (seen) => '$seen ${node.toSource()}',
@@ -49,6 +89,23 @@ class _Methods extends RecursiveAstVisitor<void> {
   @override
   void visitFunctionDeclaration(FunctionDeclaration node) =>
       _add(node, node.name.lexeme);
+
+  // Fields and top-level variables: the two visits above stop before locals.
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) =>
+      _add(node, node.name.lexeme);
+}
+
+class _Calls extends RecursiveAstVisitor<void> {
+  new(this.names);
+
+  final Set<String> names;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    names.add(node.methodName.name);
+    super.visitMethodInvocation(node);
+  }
 }
 
 /// Why a query may read or write the library for every server:
@@ -69,12 +126,14 @@ const _reasons = <String, String>{
   'LibraryDao._clearPreservationIds': 'byId',
   'LibraryDao._committedAlbums': 'display',
   'LibraryDao._committedArtists': 'display',
+  'LibraryDao._entityTables': 'byId',
   'LibraryDao._fillPreservationIds': 'byId',
   'LibraryDao._hasStaleSongSearchIndexRows': 'global',
   'LibraryDao._idsOfArtists': 'byId',
   'LibraryDao._latestSongCreatedByAlbum': 'display',
   'LibraryDao._likedAlbumPredicate': 'display',
   'LibraryDao._loadArtistAlbumBuckets': 'display',
+  'LibraryDao._localOnlyDownloadIds': 'global',
   'LibraryDao._mapSongRowsInChunks': 'byId',
   'LibraryDao._orderedAlbumsQuery': 'display',
   'LibraryDao._ownedSongIds': 'byId',
@@ -205,41 +264,103 @@ const _reasons = <String, String>{
   'StarSyncDao.toggleSongStarred': 'byId',
 };
 
+/// Why a sync may call a method that reads every server, by `caller -> callee`.
+const _syncReasons = <String, String>{
+  // Only the before and after counts of the ledger entry; step 6.
+  'DriftLibrarySyncEngine._promoteFullSyncCandidate -> getCatalogCounts':
+      'step6',
+};
+
 void main() {
   test('finds a query without an owner, not one that names it', () {
     expect(
-      _unscoped('''
+      _unscoped(r'''
 class Dao {
   // serverId in a comment scopes nothing.
   void bySql() => run('SELECT id FROM songs');
   void byGetter() => select(albumsTable);
-  void byName(String kind) => run('DELETE FROM \${kind}s');
+  void byName(String kind) => run('DELETE FROM ${kind}s');
   void scoped(int serverId) => run('SELECT * FROM songs WHERE x', serverId);
   void column() => run('UPDATE albums SET a = 1 WHERE server_id = 1');
   void other() => select(cachedTracksTable);
+  void orUpdate() => run('UPDATE OR IGNORE songs SET a = 1');
+  static const inField = 'SELECT id FROM albums';
+  void commaJoin() => run('SELECT 1 FROM cached_tracks c, songs s');
+  void splitJoin() => run(
+    'SELECT 1 FROM cached_tracks AS c, '
+    'songs s',
+  );
+  void argument() => run('SELECT * FROM cached_tracks', songs);
 }
+const topLevel = 'DELETE FROM artists';
 '''),
-      {'Dao.bySql', 'Dao.byGetter', 'Dao.byName'},
+      {
+        'Dao.bySql',
+        'Dao.byGetter',
+        'Dao.byName',
+        'Dao.orUpdate',
+        'Dao.inField',
+        'Dao.commaJoin',
+        'Dao.splitJoin',
+        'topLevel',
+      },
+    );
+  });
+
+  test('finds a sync that calls a query of every server', () {
+    final names = _everyServer([
+      '''
+class Dao {
+  Future<List<Row>> getAllAlbums() => _committedAlbums().get();
+  Future<List<Row>> getAllAlbumsOf(int serverId) =>
+      (_committedAlbums()..where(serverId)).get();
+}
+''',
+    ]);
+    expect(
+      _callsOf('''
+class Engine {
+  void every() => libraryDao.getAllAlbums();
+  void own() => libraryDao.getAllAlbumsOf(1);
+}
+''', names),
+      {'Engine.every -> getAllAlbums'},
     );
   });
 
   test('every library query is scoped or says why not', () {
     final root = p.join(Directory.current.path, 'lib', 'src');
-    final files = [
+    final daos = [
       for (final file in Directory(
         p.join(root, 'database', 'daos'),
       ).listSync()..sort((a, b) => a.path.compareTo(b.path)))
-        if (file.path.endsWith('_dao.dart')) file.path,
+        if (file.path.endsWith('_dao.dart')) File(file.path).readAsStringSync(),
+    ];
+    final syncs = [
       for (final name in [
         'library_sync_engine',
         'song_identity_reconciler',
         'entity_identity_reconciler',
       ])
-        p.join(root, 'features', 'library', 'data', '$name.dart'),
+        File(p.join(root, 'features', 'library', 'data', '$name.dart'))
+            .readAsStringSync(),
     ];
     final found = {
-      for (final path in files) ..._unscoped(File(path).readAsStringSync()),
+      for (final source in [...daos, ...syncs]) ..._unscoped(source),
     };
+    final names = _everyServer(daos);
+    final calls = {for (final source in syncs) ..._callsOf(source, names)};
+
+    expect(
+      calls.difference(_syncReasons.keys.toSet()),
+      isEmpty,
+      reason: 'call the query of one server, or add the call to _syncReasons',
+    );
+    expect(
+      _syncReasons.keys.toSet().difference(calls),
+      isEmpty,
+      reason: 'no longer called: remove it from _syncReasons',
+    );
 
     expect(
       found.difference(_reasons.keys.toSet()),

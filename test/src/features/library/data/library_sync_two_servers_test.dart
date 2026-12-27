@@ -384,24 +384,24 @@ void main() {
 
   group('work lists and matching', () {
     /// One of A's songs is the recording B holds too.
-    void serveTwin() {
+    Song twin(String id, {DateTime? starred}) => Song(
+      id: id,
+      title: twinTitle,
+      artist: twinArtist,
+      duration: twinDuration,
+      musicBrainzId: twinRecording,
+      albumId: 'al1',
+      artistId: 'a1',
+      starred: starred,
+    );
+
+    void serveAlbum1(List<Song> songs) {
       serve();
       api.albumDetails['al1'] = Album(
         id: 'al1',
         name: 'Album 1',
         artistId: 'a1',
-        songs: [
-          Song(id: 's1', title: 's1', albumId: 'al1', artistId: 'a1'),
-          Song(
-            id: 'mine',
-            title: twinTitle,
-            artist: twinArtist,
-            duration: twinDuration,
-            musicBrainzId: twinRecording,
-            albumId: 'al1',
-            artistId: 'a1',
-          ),
-        ],
+        songs: songs,
       );
       api.fastPathPages[0] = api.albumDetails.values.toList();
       api.artistDetails['a1'] = Artist(
@@ -410,6 +410,11 @@ void main() {
         albums: [api.albumDetails['al1']!],
       );
     }
+
+    void serveTwin() => serveAlbum1([
+      Song(id: 's1', title: 's1', albumId: 'al1', artistId: 'a1'),
+      twin('mine'),
+    ]);
 
     test('an incremental run of A asks for no album of B', () async {
       serve();
@@ -442,24 +447,31 @@ void main() {
       await expectSecondServerUntouched(database, second);
     });
 
+    Future<void> insertOwnCopy() => database
+        .into(database.songsTable)
+        .insert(
+          SongsTableCompanion.insert(
+            serverId: const Value(1),
+            id: 'ext-own',
+            title: twinTitle,
+            artistName: const Value(twinArtist),
+            recordingMbid: const Value(twinRecording),
+            starred: Value(DateTime.utc(2026)),
+            isProvisional: const Value(true),
+            isExternal: const Value(true),
+          ),
+        );
+
+    Future<Map<String, String>> aliases() async => {
+      for (final alias in await database.songIdentityDao.getAliases())
+        alias.oldSongId: alias.canonicalSongId,
+    };
+
     test("loading one album of A matches against A's own copies", () async {
       serve();
       await fullCheck();
       final second = await seedSecondServer(database);
-      await database
-          .into(database.songsTable)
-          .insert(
-            SongsTableCompanion.insert(
-              serverId: const Value(1),
-              id: 'ext-own',
-              title: twinTitle,
-              artistName: const Value(twinArtist),
-              recordingMbid: const Value(twinRecording),
-              starred: Value(DateTime.utc(2026)),
-              isProvisional: const Value(true),
-              isExternal: const Value(true),
-            ),
-          );
+      await insertOwnCopy();
 
       serveTwin();
       await syncOnly(const LibrarySyncTarget.album('al1'));
@@ -477,6 +489,33 @@ void main() {
       final result = await engine.probeCatalog();
 
       expect(result.pendingHydrationCount, 0);
+    });
+
+    test("a full check of A matches A's own copy", () async {
+      serve();
+      await fullCheck();
+      final second = await seedSecondServer(database);
+      await insertOwnCopy();
+
+      serveTwin();
+      expect((await fullCheck()).candidateStatus, isNull);
+
+      expect(await aliases(), {'ext-own': 'mine'});
+      await expectSecondServerUntouched(database, second);
+    });
+
+    test("A's promotion relinks a liked song it had to keep", () async {
+      serveAlbum1([twin('old', starred: DateTime.utc(2026))]);
+      await fullCheck();
+      final second = await seedSecondServer(database);
+
+      // `old` is kept as unavailable by this check itself, so only the pass
+      // that runs after the removals can match it.
+      serveAlbum1([twin('mine')]);
+      expect((await fullCheck()).candidateStatus, isNull);
+
+      expect(await aliases(), {'old': 'mine'});
+      await expectSecondServerUntouched(database, second);
     });
 
     test('a new recording on A leaves the copy B holds', () async {
@@ -601,10 +640,6 @@ void main() {
       expect(
         await dao.getPendingHydrationAlbumIds(serverId: second.id),
         waiting,
-      );
-      expect(
-        await dao.getPendingHydrationAlbums(serverId: 1, limit: 10),
-        isEmpty,
       );
       expect(await dao.countPendingHydrationAlbums(serverId: 1), 0);
       expect(await dao.countPendingHydrationAlbums(serverId: second.id), 1);

@@ -6407,8 +6407,6 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     while (pendingAlbumIds.isNotEmpty) {
       _checkCancelled();
       final chunk = await _nextPendingHydrationChunk(
-        serverId: metrics.serverId,
-        prioritizedAlbumIds: prioritized,
         limit:
             SyncRequestScope.current?.hydrationBatchLimit(writeChunkSize) ??
             writeChunkSize,
@@ -6525,50 +6523,24 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   }
 
   Future<List<String>> _nextPendingHydrationChunk({
-    required int? serverId,
-    required List<String> prioritizedAlbumIds,
+    required Iterable<String> restrictedAlbumIds,
     required int limit,
     int? candidateServerId,
     int? catalogGeneration,
-    Iterable<String>? restrictedAlbumIds,
   }) async {
-    final restricted = restrictedAlbumIds == null
-        ? null
-        : _normalizeAlbumIds(restrictedAlbumIds);
-    if (restricted != null) {
-      if (candidateServerId != null && catalogGeneration != null) {
-        return await _database.librarySyncCandidateDao.getPendingAlbumIds(
-          serverId: candidateServerId,
-          generation: catalogGeneration,
-          preferredIds: restricted,
-          limit: limit,
-        );
-      }
-      return (await _database.libraryDao.getPendingHydrationAlbumsByIds(
-        restricted,
-        limit: limit,
-      )).map((album) => album.id).toList(growable: false);
-    }
+    final restricted = _normalizeAlbumIds(restrictedAlbumIds);
     if (candidateServerId != null && catalogGeneration != null) {
       return await _database.librarySyncCandidateDao.getPendingAlbumIds(
         serverId: candidateServerId,
         generation: catalogGeneration,
-        preferredIds: prioritizedAlbumIds,
+        preferredIds: restricted,
         limit: limit,
       );
     }
-    if (prioritizedAlbumIds.isNotEmpty) {
-      final prioritizedChunk = await _database.libraryDao
-          .getPendingHydrationAlbumsByIds(prioritizedAlbumIds, limit: limit);
-      if (prioritizedChunk.isNotEmpty) {
-        return prioritizedChunk.map((album) => album.id).toList();
-      }
-    }
-    final albums = await _database.libraryDao.getPendingHydrationAlbums(
-      serverId: serverId,
+    return (await _database.libraryDao.getPendingHydrationAlbumsByIds(
+      restricted,
       limit: limit,
-    );
-    return albums.map((album) => album.id).toList();
+    )).map((album) => album.id).toList(growable: false);
   }
 
   Future<String?> _probeBulkSongFastPath({
