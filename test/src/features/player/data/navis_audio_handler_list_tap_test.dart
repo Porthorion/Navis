@@ -620,6 +620,43 @@ void main() {
     });
   }
 
+  // Adding to an empty queue loads every row at once.
+  test("another server's song does not fail adding the own ones", () async {
+    final directory = await Directory.systemTemp.createTemp('foreign');
+    final (handler, _, database) = await createHandler(
+      directory,
+      3,
+      readApiClient: () => SubsonicApiClient(
+        idKey: '',
+        readKnownIdKeys: () => {'other234'},
+        baseUrl: 'https://example.com',
+        authConfig: const SubsonicAuthConfig(
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+        enableLogging: false,
+      ),
+      seed: (db) => db.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 'x~other234', title: 'Theirs'),
+      ]),
+    );
+    addTearDown(() async {
+      await handler.disposeHandler();
+      await database.close();
+      await directory.delete(recursive: true);
+    });
+
+    await handler.addToQueue([
+      'song-0',
+      'x~other234',
+      'song-2',
+    ], expandMatchFlows: false);
+    await settleQueue(handler);
+
+    expect(handler.queue.value.map((item) => item.id), ['song-0', 'song-2']);
+  });
+
   // Mechanism: a failure the OLD player reports while the tapped song's
   // source is still resolving (before phase 1 pauses the old song).
   test('old player failure during a list tap keeps the tapped song', () async {
