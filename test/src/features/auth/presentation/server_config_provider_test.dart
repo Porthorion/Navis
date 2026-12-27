@@ -235,6 +235,39 @@ void main() {
     );
   }
 
+  test('only a successful sign-in forgets a failed wipe', () async {
+    final repository = _Repository();
+    when(repository.watchActiveServer).thenAnswer((_) => const Stream.empty());
+    when(repository.getActiveServer).thenAnswer((_) async => config);
+    when(() => repository.compareRetainedServer(config))
+        .thenAnswer((_) async => RetainedServerMatch.none);
+    var fails = true;
+    when(() => repository.save(config)).thenAnswer((_) async {
+      if (fails) throw const CredentialWriteException();
+    });
+    final container = ProviderContainer(
+      overrides: [
+        serverConfigRepositoryProvider.overrideWithValue(repository),
+        signOutServiceProvider.overrideWithValue(
+          _PendingSignOut()..pending.complete(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(serverConfigProvider, (_, _) {});
+    container.read(signOutWipeFailedProvider.notifier).setWipeFailed(true);
+    final notifier = container.read(serverConfigProvider.notifier);
+
+    await expectLater(
+      notifier.save(config),
+      throwsA(isA<CredentialWriteException>()),
+    );
+    expect(container.read(signOutWipeFailedProvider), isTrue);
+    fails = false;
+    await notifier.save(config);
+    expect(container.read(signOutWipeFailedProvider), isFalse);
+  });
+
   test('the catch-up intent is recorded before the row is saved', () async {
     _CatchUpSpy.catchUps = 0;
     var saved = false;

@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:navis/src/features/auth/presentation/login_screen.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/features/database_repair/database_repair_provider.dart';
@@ -130,6 +132,18 @@ class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
   Future<void> signOut({required bool wipeLocalData}) async {
     signOutWipeLocalData = wipeLocalData;
   }
+}
+
+class _FailedWipeSignOut implements SignOutService {
+  new(this._report);
+
+  final void Function() _report;
+
+  @override
+  Future<void> get pendingSignOut async {}
+
+  @override
+  Future<void> signOut({required bool wipeLocalData}) async => _report();
 }
 
 /// A session phase tests move by hand; [initial] seeds the next build.
@@ -598,6 +612,7 @@ void main() {
       PlaybackRecoveryService? recovery,
       VoidCallback? onAppReady,
       bool scriptedServerConfig = false,
+      List<Override> extras = const [],
     }) async {
       _PhaseNotifier.initial = phase;
       addTearDown(router.dispose);
@@ -623,6 +638,7 @@ void main() {
               audioBootstrapControllerProvider.overrideWith(
                 () => _StaticAudioBootstrapController(state: bootstrap),
               ),
+              ...extras,
             ],
           ),
           child: NavisApp(
@@ -639,6 +655,48 @@ void main() {
         ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
 
     Finder probe(String label) => find.text(label).hitTestable();
+
+    testWidgets('a wipe from the startup recovery that failed is said on the '
+        'login screen', (tester) async {
+      await pumpStartup(
+        tester,
+        router: GoRouter(
+          initialLocation: '/login',
+          routes: [
+            GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+          ],
+        ),
+        phase: SessionRoutePhase.loading,
+        config: const AsyncLoading(),
+        scriptedServerConfig: true,
+        extras: [
+          signOutServiceProvider.overrideWith(
+            (ref) => _FailedWipeSignOut(() {
+              ref.read(signOutWipeFailedProvider.notifier).setWipeFailed(true);
+              ref
+                  .read(_PhaseNotifier.provider.notifier)
+                  .set(SessionRoutePhase.unauthenticated);
+            }),
+          ),
+        ],
+      );
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign Out and Clear Local Data'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear Local Data'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(holdKey), findsNothing);
+      expect(
+        find.text(
+          'Signed out, but some local data is still on this device. To remove '
+          'it, sign in again, then choose Sign Out and Clear Local Data.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     for (final reduce in [true, false]) {
       testWidgets('signed in: the app shows at once and onAppReady fires once '

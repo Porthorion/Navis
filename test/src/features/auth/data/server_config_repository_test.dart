@@ -359,6 +359,70 @@ void main() {
         expect(await count('star_sync_queue'), 0);
       });
 
+      test('a rating without a like is claimed away too', () async {
+        await database.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(
+            id: 's',
+            title: 't',
+            userRating: const Value(4),
+          ),
+        ]);
+        await database.libraryDao.upsertAlbums([
+          AlbumsTableCompanion.insert(
+            id: 'al',
+            name: 'n',
+            userRating: const Value(5),
+          ),
+        ]);
+
+        await repository.save(config);
+
+        expect(await annotations(), [0, 0]);
+      });
+
+      test('a row that has an owner keeps its like and rating', () async {
+        await seedOwnerless();
+        // A keyed profile is not the unkeyed one a sign-in adds.
+        final owner = await database
+            .into(database.serverConfigTable)
+            .insert(
+              ServerConfigTableCompanion.insert(
+                url: 'https://other.example',
+                username: 'bob',
+                apiVersion: '1.16.1',
+                idKey: const Value('other'),
+              ),
+            );
+        await database
+            .into(database.songsTable)
+            .insert(
+              SongsTableCompanion.insert(
+                id: 'owned',
+                title: 't',
+                serverId: Value(owner),
+                starred: Value(DateTime(2026)),
+                userRating: const Value(3),
+              ),
+            );
+
+        await database.serverDao.saveServer(
+          ServerConfigTableCompanion.insert(
+            url: config.url,
+            username: config.username,
+            apiVersion: config.apiVersion,
+          ),
+        );
+
+        expect(
+          await column(
+            'SELECT starred IS NOT NULL AND user_rating IS 3 FROM songs '
+            'ORDER BY id',
+          ),
+          // 'owned', then the ownerless 's'.
+          [1, 0],
+        );
+      });
+
       test('rows get the new server and nothing is left to send', () async {
         await seedOwnerless();
         await seedWaiting();
@@ -1263,6 +1327,27 @@ void main() {
         skip: !sqliteAvailable,
       );
     });
+
+    test('a stored URL that cannot be read still signs the row out', () async {
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.com',
+          username: 'alice',
+          apiVersion: '1.16.1',
+        ),
+      );
+      // The writers parse the URL, so only damage can put this there.
+      await database.customStatement(
+        "UPDATE server_config SET url = 'http://[bad'",
+      );
+      await credentials.savePassword('secret');
+
+      await expectLater(repository.signOutKeepData(), throwsFormatException);
+
+      final row = await database.serverDao.getRetainedServer();
+      expect(row!.isAuthenticated, isFalse);
+      expect(await credentials.readPassword(), isNull);
+    }, skip: !sqliteAvailable);
 
     test('save writes drift metadata and secure password', () async {
       await repository.save(

@@ -4,14 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
-import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
@@ -99,13 +97,17 @@ class _RedirectingConfigNotifier extends _TestServerConfigNotifier {
   final void Function() _redirect;
 
   @override
-  Future<void> refresh() async => _redirect();
+  Future<void> refresh() async {
+    state = const AsyncData(null);
+    _redirect();
+  }
 }
 
-class _MockServerConfigRepository extends Mock
-    implements ServerConfigRepository;
-
 class _FakeSignOutService implements SignOutService {
+  new({this.onSignOut});
+
+  final void Function()? onSignOut;
+
   @override
   Future<void> get pendingSignOut async {}
 
@@ -116,6 +118,7 @@ class _FakeSignOutService implements SignOutService {
   Future<void> signOut({required bool wipeLocalData}) async {
     callCount++;
     lastWipeLocalData = wipeLocalData;
+    onSignOut?.call();
   }
 }
 
@@ -525,67 +528,79 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 10));
   });
 
-  testWidgets('a wipe that left the server row does not report success', (
-    tester,
-  ) async {
-    final repository = _MockServerConfigRepository();
-    when(repository.getRetainedServer).thenAnswer(
-      (_) => Future.delayed(
-        // Longer than the redirect takes to remove this screen.
-        const Duration(seconds: 2),
-        () => initialConfig,
-      ),
-    );
-    final router = GoRouter(
-      routes: [
-        GoRoute(path: '/', builder: (_, _) => const ServerSettingsScreen()),
-        GoRoute(path: AppRoutes.login, builder: (_, _) => const Text('login')),
-      ],
-    );
-    addTearDown(router.dispose);
-    final notices = AppNoticeController();
-    addTearDown(notices.dispose);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          serverConfigProvider.overrideWith(
-            // The app redirects as soon as the session is gone.
-            () => _RedirectingConfigNotifier(
-              initialConfig,
-              () => router.go(AppRoutes.login),
-            ),
-          ),
-          signOutServiceProvider.overrideWithValue(_FakeSignOutService()),
-          serverConfigRepositoryProvider.overrideWithValue(repository),
-          appSettingsProvider.overrideWith(
-            (_) => Stream.value(const AppSettingsModel.defaults()),
+  // The login screen says that a wipe failed; see the router test.
+  for (final (name, button, wipeFails, message) in [
+    (
+      'a failed wipe does not report success',
+      'Sign Out and Clear Local Data',
+      true,
+      null,
+    ),
+    (
+      'a keep-data sign-out reports no wipe failure',
+      'Sign Out (Keep Local Data)',
+      false,
+      'Signed out. Local data was preserved.',
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const ServerSettingsScreen()),
+          GoRoute(
+            path: AppRoutes.login,
+            builder: (_, _) => const Text('login'),
           ),
         ],
-        child: MaterialApp.router(
-          theme: testTheme(),
-          localizationsDelegates: navisLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          routerConfig: router,
-          builder: (_, child) =>
-              AppNoticeScope(notifier: notices, child: child!),
+      );
+      addTearDown(router.dispose);
+      final notices = AppNoticeController();
+      addTearDown(notices.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            serverConfigProvider.overrideWith(
+              // The app redirects as soon as the session is gone.
+              () => _RedirectingConfigNotifier(
+                initialConfig,
+                () => router.go(AppRoutes.login),
+              ),
+            ),
+            signOutServiceProvider.overrideWith(
+              (ref) => _FakeSignOutService(
+                onSignOut: () => ref
+                    .read(signOutWipeFailedProvider.notifier)
+                    .setWipeFailed(wipeFails),
+              ),
+            ),
+            appSettingsProvider.overrideWith(
+              (_) => Stream.value(const AppSettingsModel.defaults()),
+            ),
+          ],
+          child: MaterialApp.router(
+            theme: testTheme(),
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router,
+            builder: (_, child) =>
+                AppNoticeScope(notifier: notices, child: child!),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Sign Out'));
-    await tester.tap(find.text('Sign Out'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign Out and Clear Local Data'));
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Sign Out'));
+      await tester.tap(find.text('Sign Out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
 
-    expect(notices.notice?.message, 'Could not complete sign out. Try again.');
-    expect(find.text('login'), findsOneWidget);
-    // Let the notice dismiss itself: no timer may outlive the test.
-    await tester.pump(const Duration(seconds: 30));
-  });
+      expect(notices.notice?.message, message);
+      expect(find.text('login'), findsOneWidget);
+      // Let the notice dismiss itself: no timer may outlive the test.
+      await tester.pump(const Duration(seconds: 30));
+    });
+  }
 
   group('second address', () {
     const twoAddresses = ServerConfigModel(

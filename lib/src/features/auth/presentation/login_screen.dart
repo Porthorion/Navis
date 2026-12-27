@@ -107,11 +107,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     final heroSection = _LoginHeroSection(subtitle: l10n.loginSubtitle);
 
+    final wipeFailed = ref.watch(signOutWipeFailedProvider);
+
     final urlField = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        // Inline, not a notice: it stays until the next sign-out or sign-in.
+        if (wipeFailed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                l10n.loginSignOutWipeFailed,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          ),
         TextFormField(
+          // The line above must not remount the field (and drop its focus).
+          key: const ValueKey<String>('serverUrlField'),
           controller: _urlController,
           decoration: InputDecoration(
             labelText: l10n.loginServerUrlLabel,
@@ -655,6 +674,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           return;
         }
         await ref.read(signOutServiceProvider).signOut(wipeLocalData: true);
+        // A Replace that fails says so itself, in the notice below.
+        ref.read(signOutWipeFailedProvider.notifier).setWipeFailed(false);
         await ref.read(serverConfigProvider.notifier).refresh();
       }
       await ref.read(serverConfigProvider.notifier).save(config);
@@ -721,6 +742,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       SubsonicConnectionException() => l10n.loginErrorConnection,
       SubsonicApiException(:final message) => message,
       CredentialWriteException() => l10n.loginErrorCredentialSave,
+      // Only a Replace that could not remove the old data ends up here.
+      RetainedServerMismatchException() => l10n.loginErrorReplaceFailed,
       _ => l10n.loginErrorUnknown,
     };
   }

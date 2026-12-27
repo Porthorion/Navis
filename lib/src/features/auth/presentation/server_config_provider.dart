@@ -99,6 +99,9 @@ class ServerConfigNotifier extends AsyncNotifier<ServerConfigModel?> {
       ref.read(librarySyncControllerProvider.notifier).catchUpAfterSignIn();
     }
     await repository.save(config);
+    if (ref.mounted) {
+      ref.read(signOutWipeFailedProvider.notifier).setWipeFailed(false);
+    }
     await refresh();
     if (ref.read(audioBootstrapControllerProvider.exists)) {
       ref.read(audioBootstrapControllerProvider.notifier).ensureInitialized();

@@ -227,6 +227,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'If the data on your device cannot be removed when you sign out or switch to another server, Navis now says so and what to do next.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'After an update that rebuilds your library, you can still open Navis and play your downloads when your server cannot be reached. The rebuild runs later, when the server is back, nothing is playing and you are not on mobile data.',
         type: ChangelogEntryType.fix,
       ),

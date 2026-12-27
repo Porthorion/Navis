@@ -214,6 +214,8 @@ class ServerConfigRepository {
     } on Object catch (error, stackTrace) {
       databaseError = error;
       databaseStackTrace = stackTrace;
+      // A stored URL that cannot be cleaned must not leave it signed in.
+      await _markRetainedSignedOut();
     }
 
     // The database error takes precedence, as before.
@@ -244,12 +246,7 @@ class ServerConfigRepository {
       serverError = error;
       serverStackTrace = stackTrace;
       // A wipe that could not delete the row must not leave it signed in.
-      try {
-        final retained = await _serverDao.getRetainedServer();
-        if (retained != null) await _serverDao.markSignedOut(retained.id);
-      } on Object {
-        // The delete error stays the one reported.
-      }
+      await _markRetainedSignedOut();
     }
 
     if (serverError != null && serverStackTrace != null) {
@@ -257,6 +254,17 @@ class ServerConfigRepository {
     }
     if (credentialError != null && credentialStackTrace != null) {
       Error.throwWithStackTrace(credentialError, credentialStackTrace);
+    }
+  }
+
+  /// The fallback after a sign-out's database write failed; that first error
+  /// stays the one reported.
+  Future<void> _markRetainedSignedOut() async {
+    try {
+      final retained = await _serverDao.getRetainedServer();
+      if (retained != null) await _serverDao.markSignedOut(retained.id);
+    } on Object {
+      // Nothing left to try.
     }
   }
 

@@ -194,6 +194,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Navis couldn\'t save your password securely on this device. Try again.';
 
   @override
+  String get loginErrorReplaceFailed =>
+      'Navis couldn\'t remove the previous server\'s data. Try again.';
+
+  @override
+  String get loginSignOutWipeFailed =>
+      'Signed out, but some local data is still on this device. To remove it, sign in again, then choose Sign Out and Clear Local Data.';
+
+  @override
   String get loginReplaceServerTitle => 'Replace Local Server Data?';
 
   @override
