@@ -223,6 +223,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'A changed password now works right after you sign in, also when the system password storage refuses to save it.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Closing the Equalizer preset list with Escape or Enter now puts keyboard focus on the Preset field, also when you opened it with the mouse.',
         type: ChangelogEntryType.fix,
       ),

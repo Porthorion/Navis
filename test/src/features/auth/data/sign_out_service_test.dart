@@ -29,15 +29,15 @@ class _FakeCredentialStore implements SecureCredentialStore {
   String? password;
 
   @override
-  Future<void> clearPassword() async {
+  Future<void> clearPassword({String idKey = ''}) async {
     password = null;
   }
 
   @override
-  Future<String?> readPassword() async => password;
+  Future<String?> readPassword({String idKey = ''}) async => password;
 
   @override
-  Future<void> savePassword(String password) async {
+  Future<void> savePassword(String password, {String idKey = ''}) async {
     this.password = password;
   }
 }
@@ -82,7 +82,8 @@ class _FailingReset extends ServerDataResetService {
 
 class _FailingClearStore extends _FakeCredentialStore {
   @override
-  Future<void> clearPassword() async => throw StateError('clear failed');
+  Future<void> clearPassword({String idKey = ''}) async =>
+      throw StateError('clear failed');
 }
 
 class _ArtworkCacheManager extends Fake implements CacheManager {
