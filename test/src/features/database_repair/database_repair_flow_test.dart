@@ -19,13 +19,13 @@ import '../../../helpers/corrupt_database_fixture.dart';
 
 class _Credentials implements SecureCredentialStore {
   @override
-  Future<void> clearPassword() async {}
+  Future<void> clearPassword({String idKey = ''}) async {}
 
   @override
-  Future<String?> readPassword() async => null;
+  Future<String?> readPassword({String idKey = ''}) async => null;
 
   @override
-  Future<void> savePassword(String password) async {}
+  Future<void> savePassword(String password, {String idKey = ''}) async {}
 }
 
 class _ServerConfig extends ServerConfigNotifier {

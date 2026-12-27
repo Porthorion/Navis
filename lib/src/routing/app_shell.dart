@@ -524,8 +524,7 @@ class _AppShellState extends ConsumerState<AppShell>
       return;
     }
 
-    final api = ref.read(subsonicApiProvider);
-    if (api == null) {
+    if (ref.read(subsonicApiProvider) == null) {
       return;
     }
 
@@ -583,8 +582,15 @@ class _AppShellState extends ConsumerState<AppShell>
         continue;
       }
 
-      final url = api
-          .getCoverArtUrl(id: coverArtId, size: _kQueueCoverArtPrefetchSizePx)
+      if (!mounted || token != _queueCoverArtPrefetchToken) {
+        return;
+      }
+      final source = ref.read(sourceForProvider)(coverArtId);
+      if (source == null) {
+        continue;
+      }
+      final url = source.api
+          .getCoverArtUrl(id: source.rawId, size: _kQueueCoverArtPrefetchSizePx)
           .toString();
       try {
         await cacheManager.downloadFile(url, key: cacheKey);

@@ -21,6 +21,15 @@ class RetainedServerMismatchException implements Exception {
       'A different retained server profile must be explicitly removed first.';
 }
 
+/// Refuses the writes of a sign-out step that ran out of time: the next session
+/// may own the database by now. Call it first inside the write transaction, so
+/// that it is asked under the writer lock.
+void throwIfAbandoned(bool Function()? abandoned) {
+  if (abandoned?.call() ?? false) {
+    throw StateError('Sign-out step abandoned after its time limit.');
+  }
+}
+
 class ServerConfigRepository {
   new(this._database, {required this._credentials});
 
@@ -120,15 +129,16 @@ class ServerConfigRepository {
     final alternateIsInternal = retained == null
         ? alternateUrl != null && config.alternateIsInternal
         : match!.isInternal;
-    await _credentials.savePassword(config.password);
+    final idKey = retained?.idKey ?? '';
+    await _credentials.savePassword(config.password, idKey: idKey);
     try {
       if (_credentials case final ServerUrlCredentialStore store) {
         if (!bringsIdentity) {
           // The stored user-info belongs to the identity address.
         } else if (uri.userInfo.isEmpty) {
-          await store.clearUserInfo();
+          await store.clearUserInfo(idKey: idKey);
         } else {
-          await store.saveUserInfo(uri.userInfo);
+          await store.saveUserInfo(uri.userInfo, idKey: idKey);
         }
       } else if (uri.userInfo.isNotEmpty) {
         throw StateError('Credential store cannot retain URL credentials.');
@@ -150,33 +160,38 @@ class ServerConfigRepository {
           ),
         );
       } else {
-        // Keep-data sign-out left the sign-out fence on this server's lease.
-        await _database.librarySyncDao.clearSignOutFence(retained.id);
-        // Likes the old password put off for a day are due again.
-        await _database.starSyncDao.releaseAuthenticationFailures();
-        await _serverDao.updateRetainedServer(
-          retained.id,
-          ServerConfigTableCompanion(
-            name: Value(config.name),
-            url: Value(bringsIdentity ? storedUrl : retained.url),
-            alternateUrl: Value(alternateUrl),
-            alternateIsInternal: Value(alternateIsInternal),
-            username: Value(config.username.trim()),
-            apiVersion: Value(config.apiVersion),
-            useLegacyAuth: Value(config.useLegacyAuth),
-            capabilities: Value(
-              _mergeCapabilities(
-                retained.capabilities,
-                config.capabilitiesJson,
+        // One transaction: a late sign-out step runs before or after all of it.
+        await _database.transaction(() async {
+          // Keep-data sign-out left the sign-out fence on this server's lease.
+          await _database.librarySyncDao.clearSignOutFence(retained.id);
+          // Likes the old password put off for a day are due again.
+          await _database.starSyncDao.releaseAuthenticationFailures();
+          final updated = await _serverDao.updateRetainedServer(
+            retained.id,
+            ServerConfigTableCompanion(
+              name: Value(config.name),
+              url: Value(bringsIdentity ? storedUrl : retained.url),
+              alternateUrl: Value(alternateUrl),
+              alternateIsInternal: Value(alternateIsInternal),
+              username: Value(config.username.trim()),
+              apiVersion: Value(config.apiVersion),
+              useLegacyAuth: Value(config.useLegacyAuth),
+              capabilities: Value(
+                _mergeCapabilities(
+                  retained.capabilities,
+                  config.capabilitiesJson,
+                ),
               ),
+              isAuthenticated: const Value(true),
             ),
-            isAuthenticated: const Value(true),
-          ),
-        );
+          );
+          // A late clear() may have been deleting the row read above.
+          if (updated != 1) throw StateError('The server profile is gone.');
+        });
       }
     } on Object catch (error, stackTrace) {
       try {
-        await _clearCredentials();
+        await _clearCredentials(idKey: idKey);
       } on Object {
         // Keep the original persistence error as the primary failure signal.
       }
@@ -188,7 +203,7 @@ class ServerConfigRepository {
   // (a busy disk) must never leave the password stored. Nothing here reads the
   // credentials back, and a failure of either half is still reported after
   // both were attempted.
-  Future<void> signOutKeepData() async {
+  Future<void> signOutKeepData({bool Function()? abandoned}) async {
     Object? credentialError;
     StackTrace? credentialStackTrace;
     try {
@@ -201,21 +216,24 @@ class ServerConfigRepository {
     Object? databaseError;
     StackTrace? databaseStackTrace;
     try {
-      final retained = await _serverDao.getRetainedServer();
-      if (retained != null) {
-        await _serverDao.updateRetainedServer(
-          retained.id,
-          ServerConfigTableCompanion(
-            url: Value(cleanServerUrl(retained.url)),
-            isAuthenticated: const Value(false),
-          ),
-        );
-      }
+      await _database.transaction(() async {
+        throwIfAbandoned(abandoned);
+        final retained = await _serverDao.getRetainedServer();
+        if (retained != null) {
+          await _serverDao.updateRetainedServer(
+            retained.id,
+            ServerConfigTableCompanion(
+              url: Value(cleanServerUrl(retained.url)),
+              isAuthenticated: const Value(false),
+            ),
+          );
+        }
+      });
     } on Object catch (error, stackTrace) {
       databaseError = error;
       databaseStackTrace = stackTrace;
       // A stored URL that cannot be cleaned must not leave it signed in.
-      await _markRetainedSignedOut();
+      await _markRetainedSignedOut(abandoned);
     }
 
     // The database error takes precedence, as before.
@@ -228,7 +246,10 @@ class ServerConfigRepository {
   }
 
   /// [emptyLibrary] only after a successful data reset.
-  Future<void> clear({bool emptyLibrary = false}) async {
+  Future<void> clear({
+    bool emptyLibrary = false,
+    bool Function()? abandoned,
+  }) async {
     Object? credentialError;
     StackTrace? credentialStackTrace;
     try {
@@ -241,12 +262,15 @@ class ServerConfigRepository {
     Object? serverError;
     StackTrace? serverStackTrace;
     try {
-      await _serverDao.clearServer(emptyLibrary: emptyLibrary);
+      await _database.transaction(() async {
+        throwIfAbandoned(abandoned);
+        await _serverDao.clearServer(emptyLibrary: emptyLibrary);
+      });
     } on Object catch (error, stackTrace) {
       serverError = error;
       serverStackTrace = stackTrace;
       // A wipe that could not delete the row must not leave it signed in.
-      await _markRetainedSignedOut();
+      await _markRetainedSignedOut(abandoned);
     }
 
     if (serverError != null && serverStackTrace != null) {
@@ -259,10 +283,13 @@ class ServerConfigRepository {
 
   /// The fallback after a sign-out's database write failed; that first error
   /// stays the one reported.
-  Future<void> _markRetainedSignedOut() async {
+  Future<void> _markRetainedSignedOut(bool Function()? abandoned) async {
     try {
-      final retained = await _serverDao.getRetainedServer();
-      if (retained != null) await _serverDao.markSignedOut(retained.id);
+      await _database.transaction(() async {
+        throwIfAbandoned(abandoned);
+        final retained = await _serverDao.getRetainedServer();
+        if (retained != null) await _serverDao.markSignedOut(retained.id);
+      });
     } on Object {
       // Nothing left to try.
     }
@@ -345,14 +372,21 @@ class ServerConfigRepository {
     }
 
     final migratedRow = await _migrateUrl(row);
-    final password = await _credentials.readPassword();
+    final password = await _credentials.readPassword(idKey: row.idKey);
     if (password == null || password.isEmpty) {
-      await _serverDao.markSignedOut(row.id);
+      // A write outside a transaction waits for every open one, so a sign-in
+      // could commit first and be signed out by it. Ask again under the lock.
+      await _database.transaction(() async {
+        final current = await _credentials.readPassword(idKey: row.idKey);
+        if (current == null || current.isEmpty) {
+          await _serverDao.markSignedOut(row.id);
+        }
+      });
       return null;
     }
 
     final userInfo = _credentials is ServerUrlCredentialStore
-        ? await _credentials.readUserInfo()
+        ? await _credentials.readUserInfo(idKey: row.idKey)
         : null;
     return ServerConfigModel(
       id: migratedRow.id,
@@ -524,7 +558,7 @@ class ServerConfigRepository {
     if (cleanUrl == row.url) return row;
     if (uri.userInfo.isNotEmpty && row.isAuthenticated) {
       if (_credentials case final ServerUrlCredentialStore store) {
-        await store.saveUserInfo(uri.userInfo);
+        await store.saveUserInfo(uri.userInfo, idKey: row.idKey);
       } else {
         throw StateError('Credential store cannot migrate URL credentials.');
       }
@@ -536,12 +570,12 @@ class ServerConfigRepository {
     return row.copyWith(url: cleanUrl);
   }
 
-  Future<void> _clearCredentials() async {
+  Future<void> _clearCredentials({String idKey = ''}) async {
     // Attempt both deletions even when one fails.
     await Future.wait([
-      _credentials.clearPassword(),
+      _credentials.clearPassword(idKey: idKey),
       if (_credentials case final ServerUrlCredentialStore store)
-        store.clearUserInfo(),
+        store.clearUserInfo(idKey: idKey),
     ]);
   }
 }

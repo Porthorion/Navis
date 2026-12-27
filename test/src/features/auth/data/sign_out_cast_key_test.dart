@@ -21,11 +21,12 @@ import '../../../../helpers/test_database.dart';
 class _Credentials implements SecureCredentialStore {
   String? password;
   @override
-  Future<void> clearPassword() async => password = null;
+  Future<void> clearPassword({String idKey = ''}) async => password = null;
   @override
-  Future<String?> readPassword() async => password;
+  Future<String?> readPassword({String idKey = ''}) async => password;
   @override
-  Future<void> savePassword(String password) async => this.password = password;
+  Future<void> savePassword(String password, {String idKey = ''}) async =>
+      this.password = password;
 }
 
 void main() {
@@ -50,7 +51,7 @@ void main() {
   tearDown(() => database.close());
 
   SessionLifecycleService service({
-    Future<void> Function()? revoke,
+    Future<void> Function(bool Function())? revoke,
     Future<void> Function()? delete,
     Future<void> Function()? cancelApi,
     Future<void> Function()? closeSession,
@@ -71,7 +72,7 @@ void main() {
       () async {
         final order = <String>[];
         await service(
-          revoke: () async => order.add('revoke:${credentials.password}'),
+          revoke: (_) async => order.add('revoke:${credentials.password}'),
           delete: () async => order.add('delete:${credentials.password}'),
         ).signOut(wipeLocalData: wipe);
         expect(order, ['revoke:secret', 'delete:null']);
@@ -84,7 +85,7 @@ void main() {
       () async {
         var deleted = false;
         await service(
-          revoke: () => Completer<void>().future,
+          revoke: (_) => Completer<void>().future,
           delete: () async => deleted = true,
         ).signOut(wipeLocalData: wipe).timeout(const Duration(seconds: 20));
         expect(deleted, isTrue);
@@ -97,7 +98,7 @@ void main() {
       var deleted = false;
       await service(
         cancelApi: () async => throw StateError('fixture'),
-        revoke: () async => throw StateError('fixture'),
+        revoke: (_) async => throw StateError('fixture'),
         delete: () async => deleted = true,
       ).signOut(wipeLocalData: wipe);
       expect(deleted, isTrue);

@@ -1,3 +1,5 @@
+import 'package:navis/src/api/source_for.dart';
+
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
@@ -15,7 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart'
-    show coverArtCacheKey;
+    show coverArtCacheKey, coverArtImageCacheKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -556,6 +558,9 @@ void main() {
       WidgetTester tester, {
       required bool metered,
       bool? confirm,
+      List<String> covers = const <String>['cover-1'],
+      SourceFor Function()? sourceFor,
+      void Function(ProviderContainer)? onDownload,
     }) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1;
@@ -563,11 +568,12 @@ void main() {
       final database = createTestDatabase();
       await tester.runAsync(
         () => database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
-          AlbumsTableCompanion.insert(
-            id: 'a1',
-            name: 'One',
-            coverArt: const Value('cover-1'),
-          ),
+          for (final cover in covers)
+            AlbumsTableCompanion.insert(
+              id: 'album-$cover',
+              name: cover,
+              coverArt: Value(cover),
+            ),
         ]),
       );
       await tester.runAsync(
@@ -594,6 +600,8 @@ void main() {
               ),
             ),
             coverArtCacheManagerProvider.overrideWithValue(manager),
+            if (sourceFor != null)
+              sourceForProvider.overrideWith((ref) => sourceFor()),
             syncNetworkPolicyProvider.overrideWithValue(
               resolveSyncNetworkPolicy(
                 networkType: metered ? NetworkType.cellular : NetworkType.wifi,
@@ -608,6 +616,7 @@ void main() {
         container.dispose();
         await database.close();
       });
+      manager.onDownload = () => onDownload?.call(container);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -655,6 +664,69 @@ void main() {
       final manager = await run(tester, metered: false);
       expect(manager.downloads, 1);
     });
+
+    Source? ownedBy(String idKey, String id) => sourceOf(
+      id,
+      api: SubsonicApiClient(
+        baseUrl: 'https://example.com',
+        authConfig: const SubsonicAuthConfig(
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+        enableLogging: false,
+      ),
+      idKey: idKey,
+      knownIdKeys: {'key'},
+    );
+
+    testWidgets('covers no connected server owns are not offered', (
+      tester,
+    ) async {
+      final manager = await run(
+        tester,
+        metered: true,
+        covers: const <String>['12~key'],
+        sourceFor: () =>
+            (id) => ownedBy('', id),
+      );
+      expect(manager.downloads, 0);
+    });
+
+    testWidgets('the owner is asked with the raw id under the full key', (
+      tester,
+    ) async {
+      final manager = await run(
+        tester,
+        metered: false,
+        covers: const <String>['12~key'],
+        sourceFor: () =>
+            (id) => ownedBy('key', id),
+      );
+      final request = manager.requests.single;
+      expect(Uri.parse(request.url).queryParameters['id'], '12');
+      expect(request.key, coverArtImageCacheKey('12~key', 300));
+    });
+
+    testWidgets('a cover whose owner left during the run is skipped', (
+      tester,
+    ) async {
+      var idKey = 'key';
+      final manager = await run(
+        tester,
+        metered: false,
+        covers: const <String>['12~key', '13~key'],
+        sourceFor: () {
+          final key = idKey;
+          return (id) => ownedBy(key, id);
+        },
+        onDownload: (container) {
+          idKey = '';
+          container.invalidate(sourceForProvider);
+        },
+      );
+      expect(manager.downloads, 1);
+    });
   });
 }
 
@@ -689,6 +761,9 @@ class _ActiveRollingCacheActivityController
 
 class _CountingCacheManager extends Fake implements CacheManager {
   int downloads = 0;
+  final List<({String url, String? key})> requests =
+      <({String url, String? key})>[];
+  void Function()? onDownload;
 
   @override
   Future<FileInfo> downloadFile(
@@ -698,6 +773,8 @@ class _CountingCacheManager extends Fake implements CacheManager {
     bool force = false,
   }) async {
     downloads++;
+    requests.add((url: url, key: key));
+    onDownload?.call();
     throw Exception('not a real download');
   }
 }

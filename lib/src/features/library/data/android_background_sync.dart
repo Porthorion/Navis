@@ -268,7 +268,10 @@ class AndroidBackgroundSyncReconciler {
     );
   }
 
-  Future<void> cancelFor(ServerConfigModel config) async {
+  Future<void> cancelFor(
+    ServerConfigModel config, {
+    bool Function()? abandoned,
+  }) async {
     final serverId = config.id;
     if (serverId == null) {
       return;
@@ -277,13 +280,17 @@ class AndroidBackgroundSyncReconciler {
       profileKey: AndroidBackgroundSyncScheduler.profileKeyFor(config),
     );
     final failed = observation.state == 'platformFailure';
-    await _writeObservation(
-      serverId: serverId,
-      observation: observation,
-      intervalMinutes: null,
-      clearRequestedIntervalMinutes: !failed,
-      clearWorkId: !failed,
-    );
+    await _database.transaction(() async {
+      // The sign-out step ran out of time: it records nothing any more.
+      if (abandoned?.call() ?? false) return;
+      await _writeObservation(
+        serverId: serverId,
+        observation: observation,
+        intervalMinutes: null,
+        clearRequestedIntervalMinutes: !failed,
+        clearWorkId: !failed,
+      );
+    });
   }
 
   Future<void> _writeObservation({

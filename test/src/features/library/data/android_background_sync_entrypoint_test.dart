@@ -38,16 +38,16 @@ class _WorkerCredentialStore implements SecureCredentialStore {
   int clearCalls = 0;
 
   @override
-  Future<String?> readPassword() async {
+  Future<String?> readPassword({String idKey = ''}) async {
     if (failRead) throw const CredentialReadException();
     return password;
   }
 
   @override
-  Future<void> savePassword(String password) async {}
+  Future<void> savePassword(String password, {String idKey = ''}) async {}
 
   @override
-  Future<void> clearPassword() async => clearCalls++;
+  Future<void> clearPassword({String idKey = ''}) async => clearCalls++;
 }
 
 class _TempPathProvider extends PathProviderPlatform {

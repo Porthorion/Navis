@@ -86,9 +86,15 @@ Future<T> runSerializedSecureStorage<T>(
 /// if that ever matters outside ad-hoc rebuilt dev binaries.
 final _unclearableKeys = <String>{};
 
-/// Forgets cleared-key markers so tests do not depend on their order.
+/// Forgets cleared-key markers and the once-only warnings so tests do not
+/// depend on their order.
 @visibleForTesting
-void resetUnclearableSecureKeys() => _unclearableKeys.clear();
+void resetUnclearableSecureKeys() {
+  _unclearableKeys.clear();
+  FlutterSecureCredentialStore._didLogSaveFallbackWarning = false;
+  FlutterSecureCredentialStore._didLogReadFallbackWarning = false;
+  FlutterSecureCredentialStore._didLogClearFallbackWarning = false;
+}
 
 /// Reads [key] through the serialized queue. A cleared key, or an empty value
 /// (the overwrite that stands in for a delete the keychain refused), reads as
@@ -155,18 +161,20 @@ Future<void> deleteSecureEntry(
 @visibleForTesting
 void resetSecureStorageQueue() => _nativeOperations = Future<void>.value();
 
+/// Secrets are kept per server profile, named by its `id_key`. The default `''`
+/// is the bare profile, so a caller that forgets the key gets that one.
 abstract class SecureCredentialStore {
-  Future<void> savePassword(String password);
-  Future<String?> readPassword();
-  Future<void> clearPassword();
+  Future<void> savePassword(String password, {String idKey = ''});
+  Future<String?> readPassword({String idKey = ''});
+  Future<void> clearPassword({String idKey = ''});
 }
 
 /// URL credentials are an optional capability for password-only store adapters.
 abstract interface class ServerUrlCredentialStore
     implements SecureCredentialStore {
-  Future<void> saveUserInfo(String userInfo);
-  Future<String?> readUserInfo();
-  Future<void> clearUserInfo();
+  Future<void> saveUserInfo(String userInfo, {String idKey = ''});
+  Future<String?> readUserInfo({String idKey = ''});
+  Future<void> clearUserInfo({String idKey = ''});
 }
 
 class CloneDiagnosticsCredentialStore implements SecureCredentialStore {
@@ -178,14 +186,22 @@ class CloneDiagnosticsCredentialStore implements SecureCredentialStore {
   String? _password;
   Future<String?>? _loadFuture;
 
+  /// Passwords of keyed profiles: memory only, never the file or [_backing].
+  final _keyed = <String, String>{};
+
   @override
-  Future<void> savePassword(String password) async {
+  Future<void> savePassword(String password, {String idKey = ''}) async {
+    if (idKey.isNotEmpty) {
+      _keyed[idKey] = password;
+      return;
+    }
     _didLoad = true;
     _password = password;
   }
 
   @override
-  Future<String?> readPassword() async {
+  Future<String?> readPassword({String idKey = ''}) async {
+    if (idKey.isNotEmpty) return _keyed[idKey];
     if (_didLoad) {
       return _password;
     }
@@ -199,7 +215,11 @@ class CloneDiagnosticsCredentialStore implements SecureCredentialStore {
   }
 
   @override
-  Future<void> clearPassword() async {
+  Future<void> clearPassword({String idKey = ''}) async {
+    if (idKey.isNotEmpty) {
+      _keyed.remove(idKey);
+      return;
+    }
     _didLoad = true;
     _password = null;
     _loadFuture = null;
@@ -230,12 +250,15 @@ class FlutterSecureCredentialStore implements ServerUrlCredentialStore {
     this.storageDeadline = const Duration(seconds: 5),
   });
 
+  // The bare profile's entries are frozen, plain strings: 1.5.x reads and
+  // writes exactly these.
   static const _passwordKey = 'navis.auth.active_server.password';
   static const _userInfoKey = 'navis.auth.active_server.user_info';
   static const _maxSaveAttempts = 3;
   static const _firstSaveRetryDelay = Duration(milliseconds: 200);
-  static String? _sessionUserInfoFallback;
-  static String? _sessionPasswordFallback;
+
+  /// Secrets whose desktop save was refused, by entry name.
+  static final _sessionFallbacks = <String, String>{};
   static bool _didLogSaveFallbackWarning = false;
   static bool _didLogReadFallbackWarning = false;
   static bool _didLogClearFallbackWarning = false;
@@ -260,69 +283,67 @@ class FlutterSecureCredentialStore implements ServerUrlCredentialStore {
         isIOS: Platform.isIOS,
       );
 
+  static String _passwordEntry(String idKey) =>
+      idKey.isEmpty ? _passwordKey : 'navis.auth.profile.$idKey.password';
+
+  static String _userInfoEntry(String idKey) =>
+      idKey.isEmpty ? _userInfoKey : 'navis.auth.profile.$idKey.user_info';
+
   Future<String?> _readEntry(String key) =>
       readSecureEntry(_storage, key, storageDeadline);
 
   @override
-  Future<void> savePassword(String password) {
-    return _saveEntry(
-      key: _passwordKey,
-      value: password,
-      onSessionFallback: (value) => _sessionPasswordFallback = value,
-    );
-  }
+  Future<void> savePassword(String password, {String idKey = ''}) =>
+      _saveEntry(_passwordEntry(idKey), password);
 
   @override
-  Future<String?> readPassword() async {
+  Future<String?> readPassword({String idKey = ''}) async {
+    final key = _passwordEntry(idKey);
+    // A refused save: what storage still holds is older than this password.
+    if (_sessionFallbacks[key] case final fallback?) return fallback;
     try {
-      final value = await _readEntry(_passwordKey);
-      return value ?? _sessionPasswordFallback;
+      final value = await _readEntry(key);
+      return value ?? _sessionFallbacks[key];
     } on Object catch (error, stackTrace) {
       _warnReadUnavailable(error);
-      if (_sessionPasswordFallback != null) return _sessionPasswordFallback;
+      if (_sessionFallbacks[key] case final fallback?) return fallback;
       Error.throwWithStackTrace(const CredentialReadException(), stackTrace);
     }
   }
 
   @override
-  Future<void> clearPassword() async {
-    _sessionPasswordFallback = null;
-    await _clearEntry(_passwordKey);
-  }
+  Future<void> clearPassword({String idKey = ''}) =>
+      _clearEntry(_passwordEntry(idKey));
 
   @override
-  Future<void> saveUserInfo(String userInfo) {
-    return _saveEntry(
-      key: _userInfoKey,
-      value: userInfo,
-      onSessionFallback: (value) => _sessionUserInfoFallback = value,
-    );
-  }
+  Future<void> saveUserInfo(String userInfo, {String idKey = ''}) =>
+      _saveEntry(_userInfoEntry(idKey), userInfo);
 
   @override
-  Future<String?> readUserInfo() async {
-    if (_sessionUserInfoFallback != null) return _sessionUserInfoFallback;
+  Future<String?> readUserInfo({String idKey = ''}) async {
+    final key = _userInfoEntry(idKey);
+    if (_sessionFallbacks[key] case final fallback?) return fallback;
     try {
-      final value = await _readEntry(_userInfoKey);
-      return value ?? _sessionUserInfoFallback;
+      final value = await _readEntry(key);
+      return value ?? _sessionFallbacks[key];
     } on Object catch (error, stackTrace) {
       _warnReadUnavailable(error);
-      if (_sessionPasswordFallback != null ||
-          _sessionUserInfoFallback != null) {
-        return _sessionUserInfoFallback;
+      // A password fallback means this profile's session has no keychain.
+      if (_sessionFallbacks.containsKey(_passwordEntry(idKey)) ||
+          _sessionFallbacks.containsKey(key)) {
+        return _sessionFallbacks[key];
       }
       Error.throwWithStackTrace(const CredentialReadException(), stackTrace);
     }
   }
 
   @override
-  Future<void> clearUserInfo() async {
-    _sessionUserInfoFallback = null;
-    await _clearEntry(_userInfoKey);
-  }
+  Future<void> clearUserInfo({String idKey = ''}) =>
+      _clearEntry(_userInfoEntry(idKey));
 
   /// Never throws, so sign-out always completes.
   Future<void> _clearEntry(String key) async {
+    _sessionFallbacks.remove(key);
     try {
       await deleteSecureEntry(_storage, key, storageDeadline);
     } on Object catch (error) {
@@ -335,15 +356,11 @@ class FlutterSecureCredentialStore implements ServerUrlCredentialStore {
     }
   }
 
-  Future<void> _saveEntry({
-    required String key,
-    required String value,
-    required void Function(String?) onSessionFallback,
-  }) async {
+  Future<void> _saveEntry(String key, String value) async {
     for (var attempt = 1; ; attempt++) {
       try {
         await writeSecureEntry(_storage, key, value, storageDeadline);
-        onSessionFallback(null);
+        _sessionFallbacks.remove(key);
         return;
       } on Object catch (error) {
         if (attempt < _maxSaveAttempts) {
@@ -362,7 +379,7 @@ class FlutterSecureCredentialStore implements ServerUrlCredentialStore {
         }
         // Keep desktop usable when the platform keychain is unavailable by
         // falling back to in-memory session storage.
-        onSessionFallback(value);
+        _sessionFallbacks[key] = value;
         if (!_didLogSaveFallbackWarning) {
           _didLogSaveFallbackWarning = true;
           AppLogger.warning(

@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logger/logger.dart';
 import 'package:navis/src/api/models/server_capabilities.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -13,45 +16,60 @@ import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
+import 'package:navis/src/utils/app_logger.dart';
 
 import '../../../../helpers/test_database.dart';
 
 class _MockSecureStorage extends Mock implements FlutterSecureStorage;
 
 class _FakeCredentialStore implements ServerUrlCredentialStore {
-  String? userInfo;
+  /// Entries by `id_key`. [password] and [userInfo] are the bare profile's.
+  final passwords = <String, String?>{};
+  final userInfos = <String, String?>{};
+
+  /// Profiles whose password cannot be read.
+  final unreadable = <String>{};
+
+  String? get password => passwords[''];
+  set password(String? value) => passwords[''] = value;
+  String? get userInfo => userInfos[''];
+  set userInfo(String? value) => userInfos[''] = value;
+
   bool failUserInfoRead = false;
   int userInfoSaves = 0;
-
-  @override
-  Future<void> saveUserInfo(String value) async {
-    userInfoSaves++;
-    userInfo = value;
-  }
-
-  @override
-  Future<String?> readUserInfo() async {
-    if (failUserInfoRead) throw const CredentialReadException();
-    return userInfo;
-  }
-
-  @override
-  Future<void> clearUserInfo() async => userInfo = null;
-  String? password;
   int clearCalls = 0;
 
   @override
-  Future<void> clearPassword() async {
-    clearCalls++;
-    password = null;
+  Future<void> saveUserInfo(String userInfo, {String idKey = ''}) async {
+    userInfoSaves++;
+    userInfos[idKey] = userInfo;
   }
 
   @override
-  Future<String?> readPassword() async => password;
+  Future<String?> readUserInfo({String idKey = ''}) async {
+    if (failUserInfoRead) throw const CredentialReadException();
+    return userInfos[idKey];
+  }
 
   @override
-  Future<void> savePassword(String password) async {
-    this.password = password;
+  Future<void> clearUserInfo({String idKey = ''}) async =>
+      userInfos.remove(idKey);
+
+  @override
+  Future<void> clearPassword({String idKey = ''}) async {
+    clearCalls++;
+    passwords.remove(idKey);
+  }
+
+  @override
+  Future<String?> readPassword({String idKey = ''}) async {
+    if (unreadable.contains(idKey)) throw const CredentialReadException();
+    return passwords[idKey];
+  }
+
+  @override
+  Future<void> savePassword(String password, {String idKey = ''}) async {
+    passwords[idKey] = password;
   }
 }
 
@@ -61,9 +79,57 @@ class _ReadDuringSaveCredentialStore extends _FakeCredentialStore {
   Future<void> Function()? onSaved;
 
   @override
-  Future<void> savePassword(String password) async {
-    await super.savePassword(password);
+  Future<void> savePassword(String password, {String idKey = ''}) async {
+    await super.savePassword(password, idKey: idKey);
     await onSaved?.call();
+  }
+}
+
+class _LogLines extends LogOutput {
+  final lines = <String>[];
+
+  @override
+  void output(OutputEvent event) => lines.addAll(event.lines);
+}
+
+/// A real keychain's behaviour over [persisted], by literal entry name.
+_MockSecureStorage _mapStorage(Map<String, String> persisted) {
+  final storage = _MockSecureStorage();
+  when(
+    () => storage.write(
+      key: any(named: 'key'),
+      value: any(named: 'value'),
+    ),
+  ).thenAnswer((invocation) async {
+    persisted[invocation.namedArguments[#key]! as String] =
+        invocation.namedArguments[#value]! as String;
+  });
+  when(() => storage.read(key: any(named: 'key'))).thenAnswer(
+    (invocation) async => persisted[invocation.namedArguments[#key]! as String],
+  );
+  when(() => storage.delete(key: any(named: 'key')))
+      .thenAnswer((invocation) async {
+        persisted.remove(invocation.namedArguments[#key]);
+      });
+  return storage;
+}
+
+/// The first read after [held] is set answers with what was stored then, and
+/// only once [held] completes.
+class _HeldReadCredentialStore extends _ReadDuringSaveCredentialStore {
+  Completer<void>? held;
+  var reading = Completer<void>();
+
+  @override
+  Future<String?> readPassword({String idKey = ''}) async {
+    final value = password;
+    final gate = held;
+    held = null;
+    if (gate != null) {
+      reading.complete();
+      await gate.future;
+    }
+    return value;
   }
 }
 
@@ -73,10 +139,10 @@ class _ThrowingCredentialStore implements SecureCredentialStore {
   final bool throwOnRead;
 
   @override
-  Future<void> clearPassword() async {}
+  Future<void> clearPassword({String idKey = ''}) async {}
 
   @override
-  Future<String?> readPassword() async {
+  Future<String?> readPassword({String idKey = ''}) async {
     if (throwOnRead) {
       throw const CredentialReadException();
     }
@@ -84,7 +150,7 @@ class _ThrowingCredentialStore implements SecureCredentialStore {
   }
 
   @override
-  Future<void> savePassword(String password) async {}
+  Future<void> savePassword(String password, {String idKey = ''}) async {}
 }
 
 void main() {
@@ -514,6 +580,153 @@ void main() {
       apiVersion: '1.16.1',
     );
 
+    test(
+      'a row that goes while signing in again fails the save, and the next one '
+      'works',
+      () async {
+        final store = _ReadDuringSaveCredentialStore();
+        final repository = ServerConfigRepository(database, credentials: store);
+        const config = ServerConfigModel(
+          url: 'https://music.example',
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        );
+        await repository.save(config);
+        // A late clear() deletes the row between the read and the update.
+        store.onSaved = database.serverDao.clearServer;
+
+        await expectLater(repository.save(config), throwsStateError);
+        expect(store.password, isNull);
+
+        store.onSaved = null;
+        await repository.save(config);
+        expect((await repository.getActiveServer())?.username, 'alice');
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a sign-in that cannot update the row leaves the sign-out fence',
+      () async {
+        final repository = ServerConfigRepository(
+          database,
+          credentials: _FakeCredentialStore(),
+        );
+        const config = ServerConfigModel(
+          url: 'https://music.example',
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        );
+        await repository.save(config);
+        final serverId = (await database.serverDao.getActiveServer())!.id;
+        await database.librarySyncDao.fenceAllExecutionLeasesForSignOut(
+          now: DateTime.now(),
+        );
+        await database.customStatement(
+          'CREATE TRIGGER refuse_sign_in BEFORE UPDATE ON server_config '
+          "BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        );
+
+        await expectLater(repository.save(config), throwsA(anything));
+
+        expect(
+          (await database.librarySyncDao.getExecutionLease(serverId))
+              ?.ownerKind,
+          'signout',
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a read that found no password does not sign out a sign-in that commits '
+      'before its write',
+      () async {
+        // The app's database isolate: there a write outside a transaction waits
+        // for every open one, and a later BEGIN gets in ahead of it.
+        final directory = await Directory.systemTemp.createTemp('navis-server');
+        addTearDown(() => directory.delete(recursive: true));
+        // A second database with its own executor, beside the group's.
+        driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+        addTearDown(
+          () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false,
+        );
+        final database = NavisDatabase(
+          NativeDatabase.createInBackground(
+            File('${directory.path}/navis.sqlite'),
+            readPool: 2,
+          ),
+        );
+        addTearDown(database.close);
+        final store = _HeldReadCredentialStore();
+        final repository = ServerConfigRepository(database, credentials: store);
+        const config = ServerConfigModel(
+          url: 'https://music.example',
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        );
+        await repository.save(config);
+        // An abandoned "clear authentication": row active, password gone.
+        store.password = null;
+        final answer = store.held = Completer<void>();
+        final read = repository.getActiveServer();
+        await store.reading.future;
+
+        final release = Completer<void>();
+        final stored = Completer<void>();
+        late Future<void> other;
+        store.onSaved = () async {
+          final holding = Completer<void>();
+          other = database.transaction(() async {
+            await database.customSelect('SELECT 1').get();
+            holding.complete();
+            await release.future;
+          });
+          await holding.future;
+          stored.complete();
+        };
+        final save = repository.save(config);
+        await stored.future;
+        await pumpEventQueue(); // save()'s transaction waits on the lock
+        answer.complete();
+        await pumpEventQueue(); // and the read's write after it
+        release.complete();
+        await Future.wait([other, save, read]);
+
+        expect((await repository.getActiveServer())?.username, 'alice');
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a sign-in waits for the second look at a missing password', () async {
+      final store = _HeldReadCredentialStore();
+      final repository = ServerConfigRepository(database, credentials: store);
+      const config = ServerConfigModel(
+        url: 'https://music.example',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      );
+      await repository.save(config);
+      store.password = null;
+      final first = store.held = Completer<void>();
+      final read = repository.getActiveServer();
+      await store.reading.future;
+      store.reading = Completer<void>();
+      final second = store.held = Completer<void>();
+      first.complete();
+      await store.reading.future; // found nothing, about to sign out
+      final save = repository.save(config);
+      await pumpEventQueue();
+      second.complete();
+      await Future.wait([read, save]);
+
+      expect((await repository.getActiveServer())?.username, 'alice');
+    }, skip: !sqliteAvailable);
+
     test('fresh sign-in works without a keyring or URL credentials', () async {
       final storage = _MockSecureStorage();
       when(() => storage.delete(key: any(named: 'key')))
@@ -767,6 +980,214 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    group('a profile with its own key', () {
+      const idKey = 'bbbbbbbb';
+      const signIn = ServerConfigModel(
+        url: 'https://example.com/music',
+        username: 'alice',
+        password: 'keyed-secret',
+        apiVersion: '1.16.1',
+      );
+      const secrets = [
+        'bare-secret',
+        'keyed-secret',
+        'user:pass',
+        'bare:proxy',
+      ];
+      late _LogLines log;
+
+      setUp(() {
+        log = _LogLines();
+        AppLogger.debugLogger = Logger(
+          filter: ProductionFilter(),
+          printer: SimplePrinter(),
+          output: log,
+        );
+        credentials
+          ..password = 'bare-secret'
+          ..userInfo = 'bare:proxy';
+      });
+
+      // No secret reaches a log line.
+      tearDown(() {
+        AppLogger.debugLogger = Logger();
+        for (final secret in secrets) {
+          expect(log.lines.join('\n'), isNot(contains(secret)));
+        }
+      });
+
+      Matcher withoutSecrets() => predicate(
+        (error) => secrets.every((secret) => !'$error'.contains(secret)),
+        'holds no secret',
+      );
+
+      Future<void> insertKeyedRow({
+        String url = 'https://example.com/music',
+        bool authenticated = true,
+      }) => database
+          .into(database.serverConfigTable)
+          .insert(
+            ServerConfigTableCompanion.insert(
+              url: url,
+              username: 'alice',
+              apiVersion: '1.16.1',
+              idKey: const Value(idKey),
+              isAuthenticated: Value(authenticated),
+            ),
+          );
+
+      Future<bool> signedIn() async =>
+          (await database.serverDao.getRetainedServer())!.isAuthenticated;
+
+      void expectBareUntouched() {
+        expect(credentials.password, 'bare-secret');
+        expect(credentials.userInfo, 'bare:proxy');
+      }
+
+      test('never gets the bare password', () async {
+        await insertKeyedRow();
+
+        expect(await repository.getActiveServer(), isNull);
+        expect(await repository.watchActiveServer().first, isNull);
+        expect((await repository.getRetainedServer())!.password, '');
+        expect(await signedIn(), isFalse);
+        expectBareUntouched();
+      });
+
+      test('stays signed in when its own entry is unreadable', () async {
+        await insertKeyedRow();
+        final persisted = {'navis.auth.active_server.password': 'bare-secret'};
+        final storage = _mapStorage(persisted);
+        when(() => storage.read(key: 'navis.auth.profile.$idKey.password'))
+            .thenThrow(PlatformException(code: 'keystore_busy'));
+        repository = ServerConfigRepository(
+          database,
+          credentials: FlutterSecureCredentialStore(storage: storage),
+        );
+
+        await expectLater(
+          repository.getActiveServer(),
+          throwsA(allOf(isA<CredentialReadException>(), withoutSecrets())),
+        );
+        expect(await signedIn(), isTrue);
+        // The log check above saw real lines.
+        expect(log.lines.join(), contains('Secure credential read failed'));
+      });
+
+      test('signs in and rolls back with its own entries only', () async {
+        await insertKeyedRow(authenticated: false);
+
+        await repository.save(signIn);
+        expect(credentials.passwords[idKey], 'keyed-secret');
+        expect(credentials.userInfos[idKey], isNull);
+        expectBareUntouched();
+
+        final proxied = signIn.copyWith(
+          url: 'https://user:pass@example.com/music',
+        );
+        await repository.save(proxied);
+        expect(credentials.userInfos[idKey], 'user:pass');
+        expect((await repository.getActiveServer())?.url, proxied.url);
+        expect((await repository.getActiveServer())?.password, 'keyed-secret');
+        expectBareUntouched();
+
+        await database.customStatement(
+          'CREATE TRIGGER keep_row BEFORE UPDATE ON server_config '
+          "BEGIN SELECT RAISE(ABORT, 'keep_row'); END",
+        );
+        await expectLater(
+          repository.save(proxied),
+          throwsA(
+            allOf(
+              predicate((error) => '$error'.contains('keep_row')),
+              withoutSecrets(),
+            ),
+          ),
+        );
+        expect(credentials.passwords, isNot(contains(idKey)));
+        expect(credentials.userInfos, isNot(contains(idKey)));
+        expectBareUntouched();
+      });
+
+      test('moves URL credentials to its own entry', () async {
+        await insertKeyedRow(url: 'https://user:pass@example.com/music');
+        credentials.passwords[idKey] = 'keyed-secret';
+
+        final config = await repository.getActiveServer();
+
+        expect(config?.url, 'https://user:pass@example.com/music');
+        expect(config?.password, 'keyed-secret');
+        expect(credentials.userInfos[idKey], 'user:pass');
+        expect(
+          (await database.serverDao.getRetainedServer())!.url,
+          'https://example.com/music',
+        );
+        expectBareUntouched();
+      });
+    }, skip: !sqliteAvailable);
+
+    test('a password written by 1.5.5 is read after the update', () async {
+      final persisted = <String, String>{};
+      repository = ServerConfigRepository(
+        database,
+        credentials: FlutterSecureCredentialStore(
+          storage: _mapStorage(persisted),
+        ),
+      );
+      const config = ServerConfigModel(
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'first',
+        apiVersion: '1.16.1',
+      );
+      await repository.save(config);
+
+      // 1.5.5 deletes every row, inserts one without `id_key` and writes the
+      // raw password under the bare name.
+      await database.delete(database.serverConfigTable).go();
+      await database
+          .into(database.serverConfigTable)
+          .insert(
+            ServerConfigTableCompanion.insert(
+              url: config.url,
+              username: config.username,
+              apiVersion: config.apiVersion,
+              isAuthenticated: const Value(true),
+            ),
+          );
+      persisted['navis.auth.active_server.password'] = 'changed-in-1.5.5';
+
+      expect(
+        (await repository.getActiveServer())?.password,
+        'changed-in-1.5.5',
+      );
+    }, skip: !sqliteAvailable);
+
+    test('leftover keychain entries are never read without a row', () async {
+      final persisted = {
+        'navis.auth.active_server.password': 'old-password',
+        'navis.auth.active_server.user_info': 'old:proxy',
+      };
+      final storage = _mapStorage(persisted);
+      repository = ServerConfigRepository(
+        database,
+        credentials: FlutterSecureCredentialStore(storage: storage),
+      );
+
+      expect(await repository.getActiveServer(), isNull);
+      verifyNever(() => storage.read(key: any(named: 'key')));
+
+      await repository.save(
+        const ServerConfigModel(
+          url: 'https://example.com',
+          username: 'alice',
+          password: 'new-password',
+          apiVersion: '1.16.1',
+        ),
+      );
+      expect(persisted, {'navis.auth.active_server.password': 'new-password'});
+    }, skip: !sqliteAvailable);
 
     group('second server address', () {
       const outside = 'https://music.example.com/navidrome';

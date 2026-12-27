@@ -267,21 +267,23 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
   // ---------------------------------------------------------------------------
 
   Future<void> _preCacheAllCoverArt() async {
-    final api = ref.read(subsonicApiProvider);
-    if (api == null) return;
+    if (ref.read(subsonicApiProvider) == null) return;
 
     final albums = await ref
         .read(navisDatabaseProvider)
         .libraryDao
         .getAllAlbums();
 
+    if (!mounted) return;
+    final sourceFor = ref.read(sourceForProvider);
     final coverArtIds = albums
         .where((a) => a.coverArt != null && a.coverArt!.isNotEmpty)
         .map((a) => a.coverArt!)
         .toSet()
+        .where((id) => sourceFor(id) != null)
         .toList(growable: false);
 
-    if (coverArtIds.isEmpty || !mounted) return;
+    if (coverArtIds.isEmpty) return;
 
     if (ref.read(syncNetworkPolicyProvider).isMetered) {
       final l10n = AppLocalizations.of(context)!;
@@ -304,10 +306,16 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
     for (final id in coverArtIds) {
       if (!mounted) break;
       try {
-        final url = api.getCoverArtUrl(id: id, size: 300).toString();
-        await ref
-            .read(coverArtCacheManagerProvider)
-            .downloadFile(url, key: coverArtImageCacheKey(id, 300));
+        // Asked per cover: the owner can change while the loop runs.
+        final source = ref.read(sourceForProvider)(id);
+        if (source != null) {
+          final url = source.api
+              .getCoverArtUrl(id: source.rawId, size: 300)
+              .toString();
+          await ref
+              .read(coverArtCacheManagerProvider)
+              .downloadFile(url, key: coverArtImageCacheKey(id, 300));
+        }
       } on Exception {
         // best-effort: skip failures
       }
