@@ -8,7 +8,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:meta/meta.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-NavisDatabase createTestDatabase({File? file}) {
+NavisDatabase createTestDatabase({File? file, QueryInterceptor? interceptor}) {
   // Close query streams as soon as their last listener leaves. Otherwise
   // drift keeps them for one event-loop turn with a timer, which widget tests
   // report as pending when auto-disposed providers release a stream while the
@@ -20,11 +20,12 @@ NavisDatabase createTestDatabase({File? file}) {
   final previous = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   try {
+    final QueryExecutor executor = file == null
+        ? NativeDatabase.memory(setup: registerSearchFoldFunction)
+        : NativeDatabase(file, setup: registerSearchFoldFunction);
     return NavisDatabase(
       DatabaseConnection(
-        file == null
-            ? NativeDatabase.memory(setup: registerSearchFoldFunction)
-            : NativeDatabase(file, setup: registerSearchFoldFunction),
+        interceptor == null ? executor : executor.interceptWith(interceptor),
         closeStreamsSynchronously: true,
       ),
     );

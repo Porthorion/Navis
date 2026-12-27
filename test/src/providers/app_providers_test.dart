@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -43,6 +44,7 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
 import '../../helpers/fake_playback_handler.dart';
+import '../../helpers/library_sync_fakes.dart';
 import '../../helpers/test_database.dart';
 
 class _MockSettingsRepository extends Mock implements SettingsRepository;
@@ -625,6 +627,102 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+  });
+
+  group('the client knows the profile keys', () {
+    ServerConfigTableCompanion profile(String idKey, {bool removed = false}) =>
+        ServerConfigTableCompanion.insert(
+          url: 'https://fixture.invalid',
+          username: 'user$idKey',
+          apiVersion: '1.16.1',
+          idKey: Value(idKey),
+          isAuthenticated: Value(!removed),
+          removedAt: Value(removed ? DateTime(2026) : null),
+        );
+
+    /// The real chain from the stored rows to the client. [clients] gets
+    /// every client, [asMade] what `12~removedk` resolved to at that moment.
+    Future<(NavisDatabase, ProviderContainer)> start(
+      List<ServerConfigTableCompanion> rows, {
+      required List<SubsonicApiClient> clients,
+      required List<Source?> asMade,
+    }) async {
+      final database = createTestDatabase();
+      for (final row in rows) {
+        await database.into(database.serverConfigTable).insert(row);
+      }
+      final credentials = FakeSyncCredentialStore();
+      await credentials.savePassword('synthetic');
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            secureCredentialStoreProvider.overrideWithValue(credentials),
+            networkTypeProvider.overrideWithValue(NetworkType.wifi),
+          ],
+        ),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+      container.listen(subsonicApiProvider, (_, client) {
+        if (client == null) return;
+        clients.add(client);
+        asMade.add(sourceOf('12~removedk', api: client));
+      }, fireImmediately: true);
+      await container.read(serverConfigProvider.future);
+      await pumpEventQueue();
+      return (database, container);
+    }
+
+    test('the first client of a bare profile has no source for a removed '
+        "profile's id", () async {
+      final clients = <SubsonicApiClient>[];
+      final asMade = <Source?>[];
+      final (_, container) = await start(
+        [profile(''), profile('removedk', removed: true)],
+        clients: clients,
+        asMade: asMade,
+      );
+
+      expect(clients.single.idKey, '');
+      expect(asMade, [null]);
+      expect(container.read(sourceForProvider)('12')?.rawId, '12');
+    }, skip: !sqliteAvailable);
+
+    test('a keyed profile owns its ids and no bare id', () async {
+      final (_, container) = await start(
+        [profile('bbbbbbbb')],
+        clients: [],
+        asMade: [],
+      );
+      final sourceFor = container.read(sourceForProvider);
+
+      expect(sourceFor('12~bbbbbbbb')?.rawId, '12');
+      expect(sourceFor('12'), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a new key does not replace the client', () async {
+      final clients = <SubsonicApiClient>[];
+      final (database, container) = await start(
+        [profile('')],
+        clients: clients,
+        asMade: [],
+      );
+      final sourceFor = container.read(sourceForProvider);
+      expect(sourceFor('12~removedk')?.rawId, '12~removedk');
+
+      // The write makes the config stream read the profile again.
+      await database
+          .into(database.serverConfigTable)
+          .insert(profile('removedk', removed: true));
+      await pumpEventQueue();
+
+      expect(sourceFor('12~removedk'), isNull);
+      expect(container.read(subsonicApiProvider), same(clients.single));
+      expect(clients, hasLength(1));
+    }, skip: !sqliteAvailable);
   });
 
   group('network reconciliation gate', () {

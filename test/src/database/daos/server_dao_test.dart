@@ -1,4 +1,7 @@
-import 'package:drift/drift.dart' show OrderingTerm, Value;
+import 'dart:async';
+
+import 'package:drift/drift.dart'
+    show OrderingTerm, QueryExecutor, QueryInterceptor, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -11,6 +14,24 @@ ServerConfigTableCompanion _profile(String username) =>
       username: username,
       apiVersion: '1.16.1',
     );
+
+/// Reads the rows of the next `server_config` query, then holds the answer.
+class _HeldSelect extends QueryInterceptor {
+  Completer<void>? gate;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final held = statement.contains('server_config') ? gate : null;
+    if (held != null) gate = null;
+    final rows = await executor.runSelect(statement, args);
+    await held?.future;
+    return rows;
+  }
+}
 
 void main() {
   late NavisDatabase database;
@@ -159,5 +180,39 @@ void main() {
 
     expect(before.fingerprint, isNotNull);
     expect((await rows()).single, before.copyWith(isAuthenticated: false));
+  });
+
+  test('loading keys includes removed rows and never an empty key', () async {
+    final (first, second) = await twoRows();
+    await (database.update(database.serverConfigTable)
+          ..where((row) => row.id.equals(second)))
+        .write(ServerConfigTableCompanion(removedAt: Value(syncedAt)));
+
+    expect(database.serverDao.knownIdKeys, isEmpty);
+    await database.serverDao.loadIdKeys();
+
+    expect(database.serverDao.idKeyOf(first), '');
+    expect(database.serverDao.idKeyOf(second), 'bbbbbbbb');
+    expect(database.serverDao.idKeyOf(null), '');
+    expect(database.serverDao.knownIdKeys, {'bbbbbbbb'});
+  });
+
+  test('an insert that lands while keys load stays known', () async {
+    final held = _HeldSelect();
+    final gated = createTestDatabase(interceptor: held);
+    addTearDown(gated.close);
+    await gated.serverDao.getRetainedServer(); // Open before holding a read.
+
+    final answer = Completer<void>();
+    held.gate = answer;
+    final load = gated.serverDao.loadIdKeys();
+    await pumpEventQueue();
+    await gated.serverDao.saveServer(
+      _profile('alice').copyWith(idKey: const Value('cccccccc')),
+    );
+    answer.complete();
+    await load;
+
+    expect(gated.serverDao.knownIdKeys, {'cccccccc'});
   });
 }

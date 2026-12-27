@@ -536,19 +536,16 @@ void main() {
 
     setUp(() {
       a = _Server();
-      b = _Server();
+      b = _Server(idKey: key);
       resolve = (id) =>
-          sourceOf(id, api: a.client, knownIdKeys: {key}) ??
-          sourceOf(id, api: b.client, idKey: key, knownIdKeys: {key});
+          sourceOf(id, api: a.client) ?? sourceOf(id, api: b.client);
     });
 
     test("a signed-out server's like at the head blocks nothing", () async {
       await like('x~$key');
       await like('s');
 
-      await writer(
-        sourceFor: (id) => sourceOf(id, api: a.client, knownIdKeys: {key}),
-      ).flush();
+      await writer(sourceFor: (id) => sourceOf(id, api: a.client)).flush();
 
       expect(a.sent, ['star s']);
       final left = (await pending()).single;
@@ -592,9 +589,7 @@ void main() {
         ),
       );
 
-      await writer(
-        sourceFor: (id) => sourceOf(id, api: a.client, knownIdKeys: {key}),
-      ).flush();
+      await writer(sourceFor: (id) => sourceOf(id, api: a.client)).flush();
 
       expect(a.sent, ['star s']);
       expect((await pending()).map((row) => row.itemId), [
@@ -633,6 +628,7 @@ void main() {
     });
 
     test('a client replaced before the send gets the like once', () async {
+      b = _Server();
       await like('s');
       var live = a.client;
       var calls = 0;
@@ -676,6 +672,7 @@ void main() {
     });
 
     test('a wipe and another account during the lease send nothing', () async {
+      b = _Server();
       await like('12');
       var live = a.client;
       var calls = 0;
@@ -706,7 +703,7 @@ void main() {
 
 /// A server that records `<endpoint> <id>` of every call.
 class _Server {
-  new() {
+  new({String idKey = ''}) {
     final dio = Dio()
       ..interceptors.add(
         InterceptorsWrapper(
@@ -746,6 +743,8 @@ class _Server {
         ),
       );
     client = SubsonicApiClient(
+      idKey: idKey,
+      readKnownIdKeys: () => {'bbbbbbbb'},
       baseUrl: 'https://example.test',
       authConfig: const SubsonicAuthConfig(
         username: 'fixture',

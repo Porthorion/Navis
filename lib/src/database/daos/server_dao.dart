@@ -14,6 +14,26 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$ServerDaoMixin {
   new(super.attachedDatabase);
 
+  /// Server id to `id_key`, in memory so that a client can read keys at each
+  /// use. Filled before a config leaves the repository.
+  final Map<int, String> _idKeys = {};
+
+  /// Reads the keys of all profiles, removed ones too. It adds and never
+  /// replaces: a read that started before an insert must not drop the new key,
+  /// and a key is never changed or reused.
+  Future<void> loadIdKeys() async {
+    final rows = await select(serverConfigTable).get();
+    _idKeys.addAll({for (final row in rows) row.id: row.idKey});
+  }
+
+  /// Empty for the first profile, and for an id no load has seen. Every stored
+  /// config is loaded, so only a test that overrides the config gets there.
+  String idKeyOf(int? id) => _idKeys[id] ?? '';
+
+  Set<String> get knownIdKeys => {
+    ..._idKeys.values.where((key) => key.isNotEmpty),
+  };
+
   // There is one profile today. The order makes every read pick the same row
   // once there are more.
   Stream<ServerConfigTableData?> watchActiveServer() {
@@ -65,6 +85,7 @@ class ServerDao extends DatabaseAccessor<NavisDatabase>
           fingerprint: Value(await freeFingerprint(fingerprint, '')),
         ),
       );
+      _idKeys[id] = companion.idKey.present ? companion.idKey.value : '';
       // Library rows without an owner become this server's. There was no
       // profile, so no like, rating or waiting work belongs to this account.
       // The likes go first: after the claim the rows look like its own.

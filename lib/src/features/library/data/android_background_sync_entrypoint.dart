@@ -457,6 +457,8 @@ class _HeadlessBackgroundSyncRunner {
       client = SubsonicApiClient(
         baseUrl: baseUrl,
         identityUrl: config.url,
+        idKey: database.serverDao.idKeyOf(config.id),
+        readKnownIdKeys: () => database.serverDao.knownIdKeys,
         authConfig: authConfig,
         enableLogging: false,
         maxConnectionsPerHost: 4,

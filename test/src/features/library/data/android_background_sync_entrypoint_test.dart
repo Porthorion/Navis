@@ -73,6 +73,7 @@ class _CountingApi extends SubsonicApiClient {
           apiVersion: '1.16.1',
         ),
         enableLogging: false,
+        readKnownIdKeys: () => {'bbbbbbbb'},
       );
 
   final sent = <String>[];
@@ -971,14 +972,41 @@ void main() {
         ),
       );
       final past = DateTime.now().subtract(const Duration(minutes: 1));
-      await database.scrobbleDao.enqueue(
-        songId: 'song-1',
-        provider: 'subsonic',
-        submission: true,
-        sessionKey: 'k',
-        createdAt: past,
-        nextAttemptAt: past,
-        expiresAt: DateTime.now().add(const Duration(days: 1)),
+      // A removed profile still has a play and a like waiting.
+      const removedSong = 'x~bbbbbbbb';
+      final removed = await database
+          .into(database.serverConfigTable)
+          .insert(
+            ServerConfigTableCompanion.insert(
+              url: 'https://removed.test',
+              username: 'gone',
+              apiVersion: '1.16.1',
+              idKey: const Value('bbbbbbbb'),
+              removedAt: Value(past),
+            ),
+          );
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: removedSong,
+          title: 'Removed',
+          serverId: Value(removed),
+        ),
+      ]);
+      for (final songId in ['song-1', removedSong]) {
+        await database.scrobbleDao.enqueue(
+          songId: songId,
+          provider: 'subsonic',
+          submission: true,
+          sessionKey: songId,
+          createdAt: past,
+          nextAttemptAt: past,
+          expiresAt: DateTime.now().add(const Duration(days: 1)),
+        );
+      }
+      await database.starSyncDao.queueStarAction(
+        itemId: removedSong,
+        itemType: 'song',
+        action: 'star',
       );
 
       final result = await runAndroidBackgroundSyncForTesting(
@@ -994,6 +1022,15 @@ void main() {
         ),
       ).timeout(const Duration(seconds: 60));
 
+      expect(
+        (await database.starSyncDao.getPendingActions()).map((e) => e.itemId),
+        [removedSong],
+      );
+      final plays = [
+        for (final row
+            in await database.select(database.scrobbleQueueTable).get())
+          row.songId,
+      ];
       final queuedDownload = await database
           .select(database.downloadQueueTable)
           .get();
@@ -1002,20 +1039,14 @@ void main() {
         expect(result['category'], isNot('succeeded'));
         expect(scrobbleRequests, isEmpty);
         expect(otherRequests, isEmpty);
-        expect(
-          await database.select(database.scrobbleQueueTable).get(),
-          hasLength(1),
-        );
+        expect(plays, ['song-1', removedSong]);
       } else {
         expect(result['category'], 'succeeded');
         expect(scrobbleRequests, ['song-1']);
         // The backfill share looked up the missing lyrics, and nothing else:
         // no stream or download request, the queued download stays queued.
         expect(otherRequests, ['getLyricsBySongId.view']);
-        expect(
-          await database.select(database.scrobbleQueueTable).get(),
-          isEmpty,
-        );
+        expect(plays, [removedSong]);
         expect(
           await database.librarySyncDao.getExecutionLease(server.id),
           isNull,
@@ -1339,7 +1370,7 @@ void main() {
         await enqueue(1);
         scrobbles = DriftScrobbleService(
           dao: database.scrobbleDao,
-          sourceFor: (id) => sourceOf(id, api: api, knownIdKeys: {key}),
+          sourceFor: (id) => sourceOf(id, api: api),
           readScrobbleEnabled: () => true,
           readReachable: () => true,
         );

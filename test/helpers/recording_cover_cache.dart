@@ -4,7 +4,6 @@ import 'package:file/local.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -77,12 +76,11 @@ List<Override> connectedCoverServer(
       apiVersion: '1.16.1',
     ),
     enableLogging: false,
+    idKey: idKey,
+    readKnownIdKeys: () => {'key'},
   );
   return <Override>[
     subsonicApiProvider.overrideWithValue(api),
-    sourceForProvider.overrideWithValue(
-      (id) => sourceOf(id, api: api, idKey: idKey, knownIdKeys: {'key'}),
-    ),
     coverArtCacheManagerProvider.overrideWithValue(cache),
   ];
 }

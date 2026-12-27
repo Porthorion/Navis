@@ -4,7 +4,7 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
-SubsonicApiClient _client() => SubsonicApiClient(
+SubsonicApiClient _client({Set<String>? keys}) => SubsonicApiClient(
   baseUrl: 'https://example.test',
   authConfig: const SubsonicAuthConfig(
     username: 'fixture',
@@ -12,6 +12,7 @@ SubsonicApiClient _client() => SubsonicApiClient(
     apiVersion: '1.16.1',
   ),
   enableLogging: false,
+  readKnownIdKeys: keys == null ? null : () => keys,
 );
 
 void main() {
@@ -34,5 +35,24 @@ void main() {
     await container.pump();
     expect(builds, 1);
     expect(container.read(sourceForProvider)('12')?.api, same(client));
+  });
+
+  test('a key added after the build is honoured by the same function', () {
+    final keys = <String>{};
+    final client = _client(keys: keys);
+    final container = ProviderContainer(
+      overrides: [subsonicApiProvider.overrideWithValue(client)],
+    );
+    addTearDown(container.dispose);
+    var builds = 0;
+    container.listen(sourceForProvider, (_, _) => builds++);
+    final sourceFor = container.read(sourceForProvider);
+    expect(sourceFor('12~bbbbbbbb')?.api, same(client));
+
+    keys.add('bbbbbbbb');
+
+    expect(sourceFor('12~bbbbbbbb'), isNull);
+    expect(container.read(subsonicApiProvider), same(client));
+    expect(builds, 0);
   });
 }

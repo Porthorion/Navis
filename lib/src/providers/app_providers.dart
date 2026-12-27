@@ -937,9 +937,13 @@ final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
   final authType = connection.useLegacyAuth
       ? SubsonicAuthType.legacyPassword
       : SubsonicAuthType.token;
+  // The DAO, not its set: the client reads the keys at each use.
+  final serverDao = ref.read(navisDatabaseProvider).serverDao;
 
   final client = SubsonicApiClient(
     baseUrl: baseUrl,
+    idKey: serverDao.idKeyOf(connection.id),
+    readKnownIdKeys: () => serverDao.knownIdKeys,
     // A host switch must never change the session identity.
     identityUrl: connection.url,
     serverUrls: connection.serverUrls,

@@ -21,8 +21,9 @@ import '../../../../helpers/only_source.dart';
 import '../../../../helpers/test_database.dart';
 
 class _FakeSubsonicApiClient extends SubsonicApiClient {
-  new()
+  new({super.idKey})
     : super(
+        readKnownIdKeys: () => {'bbbbbbbb'},
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -1230,13 +1231,11 @@ void main() {
     setUp(() {
       database = createTestDatabase();
       a = _FakeSubsonicApiClient();
-      b = _FakeSubsonicApiClient();
+      b = _FakeSubsonicApiClient(idKey: key);
     });
     tearDown(() => database.close());
 
-    Source? both(String id) =>
-        sourceOf(id, api: a, knownIdKeys: {key}) ??
-        sourceOf(id, api: b, idKey: key, knownIdKeys: {key});
+    Source? both(String id) => sourceOf(id, api: a) ?? sourceOf(id, api: b);
 
     DriftScrobbleService serviceFor(SourceFor sourceFor) =>
         DriftScrobbleService(
@@ -1278,8 +1277,7 @@ void main() {
       await play('12');
       final before = await rows();
 
-      await serviceFor((id) => sourceOf(id, api: a, knownIdKeys: {key}))
-          .flushDue();
+      await serviceFor((id) => sourceOf(id, api: a)).flushDue();
 
       expect(a.calls.map((call) => call.songId), ['12']);
       expect(await rows(), before.where((row) => row.songId != '12').toList());

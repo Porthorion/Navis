@@ -44,6 +44,8 @@ class SubsonicApiClient implements MusicSource {
     // the client is built.
     this.readSupportsSonicSimilarity,
     this.readSupportsFormPost,
+    this.idKey = '',
+    this._readKnownIdKeys,
     this.readFeatures,
     // Told when a call turns out not to exist on this server; two calls at
     // once can both report it.
@@ -95,6 +97,15 @@ class SubsonicApiClient implements MusicSource {
   final NetworkUsageReporter? _reportNetworkUsage;
   final bool Function()? readSupportsSonicSimilarity;
   final bool Function()? readSupportsFormPost;
+
+  /// The `id_key` of the profile this client talks for: empty for the first.
+  final String idKey;
+  final Set<String> Function()? _readKnownIdKeys;
+
+  /// The `id_key` of every profile, removed ones too. Read at each use: a
+  /// profile may be added after the client is built.
+  Set<String> get knownIdKeys => _readKnownIdKeys?.call() ?? const {};
+
   final SourceFeatures Function()? readFeatures;
   final void Function(SourceCall call)? onUnsupported;
 
