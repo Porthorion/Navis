@@ -138,6 +138,13 @@ class RequiredLibraryRebuildController
         unawaited(start());
       }
     });
+    // Android delays the timers of a hidden app: coming back runs a waiting
+    // retry at once.
+    ref.listen<bool>(librarySyncForegroundProvider, (previous, next) {
+      if (previous == false && next && (_retryTimer?.isActive ?? false)) {
+        unawaited(start());
+      }
+    });
     if (session != null) unawaited(Future<void>.microtask(start));
     return const RequiredLibraryRebuildState();
   }

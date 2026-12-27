@@ -129,6 +129,23 @@ Widget _testApp({
 }
 
 void main() {
+  testWidgets('a rebuild waiting to retry can be tried at once', (
+    tester,
+  ) async {
+    final setup = _StaticRequiredRebuildController(
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.syncing,
+        retryPending: true,
+      ),
+    );
+    await tester.pumpWidget(_testApp(setup: setup));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('requiredSyncRetry')));
+    await tester.pump();
+    expect(setup.retryCalls, 1);
+  });
+
   testWidgets('first-run build offers a Check for Updates action', (
     tester,
   ) async {

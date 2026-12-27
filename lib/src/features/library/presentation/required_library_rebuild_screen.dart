@@ -208,7 +208,8 @@ class _RequiredLibraryRebuildScreenState
                                     RequiredLibraryRebuildStatus.failed ||
                                 rebuild.status ==
                                     RequiredLibraryRebuildStatus
-                                        .waitingForNetwork)
+                                        .waitingForNetwork ||
+                                rebuild.retryPending)
                               FilledButton(
                                 key: const ValueKey<String>(
                                   'requiredSyncRetry',

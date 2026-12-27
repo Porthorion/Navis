@@ -2917,6 +2917,25 @@ void main() {
         });
       }
 
+      healing('coming back runs a waiting retry, once', () async {
+        final container = await open(deferred);
+        final foreground = container.read(
+          librarySyncForegroundProvider.notifier,
+        );
+        foreground.setForeground(true);
+        expect(sync.calls, 1);
+        for (var turn = 2; turn <= 3; turn++) {
+          foreground.setForeground(false);
+          expect(sync.calls, turn - 1);
+          foreground.setForeground(true);
+          await drainMicrotasks(turns: 60);
+          foreground.setForeground(true);
+          await drainMicrotasks(turns: 60);
+          expect(sync.calls, turn);
+          expect(timers.waiting, hasLength(1));
+        }
+      });
+
       healing('a start that joins a run keeps its retry timer', () async {
         final container = await open(deferred);
         var joined = false;

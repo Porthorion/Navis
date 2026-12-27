@@ -1158,7 +1158,8 @@ A cache upgrade erases once per epoch: a start that finds the marker at the
 current epoch only rebuilds, so a rebuild that fails never empties the library
 again, and a marker still at 1 (killed while erasing) erases again. A manual
 reset or playback recovery while an upgrade is due is that upgrade: it writes the
-marker, stamps the epoch and keeps its own route.
+marker, stamps the epoch and keeps its own route. It erases only if that upgrade
+has not already erased.
 
 The cache upgrade's own erase also needs the sync lease and, while the old
 library is still whole, a server that reports no running library scan (no scan
@@ -1169,19 +1170,36 @@ route. Without both, nothing is erased and
 library that is already partly or fully erased stays on the rebuild screen when
 the lease is refused. A reset the person asked for has neither condition.
 
-Once the library is erased, a rebuild screen that cannot finish heals itself
-and stays busy: a refused lease, a deferred run or a locked database start again
-after 1 minute, doubling to 15; a snapshot that waits on a quiet server (no scan
-status) starts again after 5 and 10 seconds first. A first setup, a damaged
-database, an answer over the size limit and every failed run keep Failed and
-Retry. A run that fails while the server no longer answers waits for the
-network instead. A held large deletion on a cache upgrade has no Apply button
-here, so the screen marks the erase due (`renewalStartedId` = 1), erases and
-syncs once more in that visit, then fails. Retry timers end with the visit
-(route closed, sign-out, server change); the mobile-data consent lasts exactly
-as long. The same erase takes the other stored servers' libraries, so it also
-drops their readiness, and each sets up again at its next sign-in. The
-diagnostics reset marks the erase due first and therefore always erases.
+Once the library is erased, a rebuild screen that cannot finish heals itself and
+stays busy, and no screen erases a second time. It starts again after 1 minute,
+doubling to 15, after a refused or lost lease, a deferred run, a locked database
+(also during the erase), a cancel nobody asked for there, and a transport
+failure (timeout, lost connection, 429, 5xx) when the server answers again; a
+longer `Retry-After` of the server is waited out. A `collecting` snapshot (also
+of a partial run) retries, after 5 and 10 seconds first when no scan runs. Retry
+starts a waiting rebuild at once, and so does each return to the foreground. A
+run that fails while the server no longer answers waits for the network. A first
+setup, a sign-in or other server error, an answer over the size limit and a
+damaged database do not heal: they keep Failed and Retry (or the repair page).
+Retry timers end with the visit (route closed, sign-out, server change); the
+mobile-data consent lasts exactly as long.
+
+A large deletion held on a rebuild screen after its erase has no Apply button
+there. The erase records the catalog generation it starts from
+(`CacheSystemStateDao.erasedGenerationId`, written in its own transaction).
+While that generation is unchanged only the rows the erase kept are live, so the
+screen approves exactly the held set with the one-time confirmation of Apply
+Library Repair; liked, rated, queued and downloaded items stay, live or in
+Unavailable Items. A set that grew, or a running scan, is approved by the next
+timed try. Once a catalog was committed since the erase (a higher generation,
+or for an upgrade the current epoch stamp) the hold is not approved: the rebuild
+counts as finished, the app opens and Settings > Sync shows the hold. Without a
+recorded generation it is approved only while the renewal marker is set and no
+album is confirmed. A first setup never approves anything.
+
+The erase also takes the other stored servers' libraries, so it drops their
+readiness, and each sets up again at its next sign-in. The diagnostics reset
+marks the erase due first and therefore always erases.
 
 The router follows `cacheUpgradeGateProvider`, not
 `cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
