@@ -108,7 +108,7 @@ void main() {
         await LyricsResolver(
           libraryDao: database.libraryDao,
           lrclibClient: _FakeLrclibClient(results),
-          apiClient: null,
+          source: null,
         ).resolve(
           songId: 'song',
           metadata: (
@@ -121,6 +121,53 @@ void main() {
         );
     return resolution.lyrics.value;
   }
+
+  test(
+    'without an owner no server is asked and no miss is confirmed',
+    () async {
+      final external = _FakeLrclibClient(const []);
+      final result =
+          await LyricsResolver(
+            libraryDao: database.libraryDao,
+            lrclibClient: external,
+            source: null,
+          ).resolve(
+            songId: '12~key',
+            metadata: (
+              artist: 'Artist',
+              title: 'Track',
+              album: null,
+              durationSeconds: null,
+            ),
+            useLrclib: true,
+          );
+      expect(result.confirmedMiss, isFalse);
+      expect(external.calls, greaterThan(0));
+    },
+  );
+
+  test(
+    'the server is asked for the raw id, the cache keeps the full',
+    () async {
+      final server = _IdServer();
+      await LyricsResolver(
+        libraryDao: database.libraryDao,
+        lrclibClient: _FakeLrclibClient(const []),
+        source: (api: server, rawId: '12'),
+      ).resolve(
+        songId: '12~key',
+        metadata: null,
+        useLrclib: false,
+        cacheServerLyrics: true,
+      );
+      expect(server.asked, ['12']);
+      expect(
+        await database.libraryDao.getExternalLyricsCache('12~key'),
+        isNotNull,
+      );
+      expect(await database.libraryDao.getExternalLyricsCache('12'), isNull);
+    },
+  );
 
   group('instrumental lyrics', () {
     const metadata = (
@@ -141,7 +188,7 @@ void main() {
         final resolver = LyricsResolver(
           libraryDao: database.libraryDao,
           lrclibClient: external,
-          apiClient: _FakeServer(const LyricsList()),
+          source: (api: _FakeServer(const LyricsList()), rawId: 'x'),
         );
         final result = await resolver.resolve(
           songId: 'song',
@@ -183,7 +230,7 @@ void main() {
               syncedLyrics: synced,
             ),
           ]),
-          apiClient: null,
+          source: null,
         ).resolve(songId: 'song', metadata: metadata, useLrclib: true);
         final usable = synced.startsWith('[');
         expect(result.instrumental, !usable);
@@ -208,7 +255,10 @@ void main() {
         final resolver = LyricsResolver(
           libraryDao: database.libraryDao,
           lrclibClient: external,
-          apiClient: _FakeServer(const LyricsList(value: 'real words')),
+          source: (
+            api: _FakeServer(const LyricsList(value: 'real words')),
+            rawId: 'x',
+          ),
         );
         for (var run = 0; run < 2; run++) {
           final result = await resolver.resolve(
@@ -235,7 +285,7 @@ void main() {
       final result = await LyricsResolver(
         libraryDao: database.libraryDao,
         lrclibClient: _FakeLrclibClient([], direct: instrumental),
-        apiClient: null,
+        source: null,
       ).resolve(songId: 'song', metadata: metadata, useLrclib: true);
       expect(result.instrumental, isTrue);
       expect(
@@ -300,7 +350,7 @@ void main() {
           final result = await LyricsResolver(
             libraryDao: database.libraryDao,
             lrclibClient: external,
-            apiClient: null,
+            source: null,
           ).resolve(songId: 'song', metadata: metadata, useLrclib: true);
           expect(result.instrumental, isFalse);
           expect(hasAnyLyrics(result.lyrics), isTrue);
@@ -321,7 +371,10 @@ void main() {
               await LyricsResolver(
                 libraryDao: database.libraryDao,
                 lrclibClient: external,
-                apiClient: _FakeServer(const LyricsList(value: 'new words')),
+                source: (
+                  api: _FakeServer(const LyricsList(value: 'new words')),
+                  rawId: 'x',
+                ),
               ).resolve(
                 songId: 'song',
                 metadata: metadata,
@@ -420,7 +473,7 @@ void main() {
             await LyricsResolver(
               libraryDao: database.libraryDao,
               lrclibClient: external,
-              apiClient: server,
+              source: (api: server, rawId: 'x'),
             ).resolve(
               songId: 'song',
               metadata: (
@@ -462,7 +515,7 @@ void main() {
                 await LyricsResolver(
                   libraryDao: database.libraryDao,
                   lrclibClient: external,
-                  apiClient: server,
+                  source: (api: server, rawId: 'x'),
                 ).resolve(
                   songId: 'song',
                   metadata: (
@@ -501,7 +554,7 @@ void main() {
           await LyricsResolver(
             libraryDao: database.libraryDao,
             lrclibClient: external,
-            apiClient: _FakeServer(plain),
+            source: (api: _FakeServer(plain), rawId: 'x'),
           ).resolve(
             songId: 'song',
             metadata: (
@@ -532,7 +585,7 @@ void main() {
             await LyricsResolver(
               libraryDao: database.libraryDao,
               lrclibClient: external,
-              apiClient: _FakeServer(synced),
+              source: (api: _FakeServer(synced), rawId: 'x'),
             ).resolve(
               songId: 'song',
               metadata: (
@@ -565,7 +618,7 @@ void main() {
               await LyricsResolver(
                 libraryDao: database.libraryDao,
                 lrclibClient: external,
-                apiClient: null,
+                source: null,
               ).resolve(
                 songId: 'song',
                 metadata: (
@@ -598,7 +651,7 @@ void main() {
           await LyricsResolver(
             libraryDao: database.libraryDao,
             lrclibClient: _FakeLrclibClient([]),
-            apiClient: _FakeServer(const LyricsList()),
+            source: (api: _FakeServer(const LyricsList()), rawId: 'x'),
           ).resolve(
             songId: 'song',
             metadata: (
@@ -616,7 +669,7 @@ void main() {
       await LyricsResolver(
         libraryDao: database.libraryDao,
         lrclibClient: external,
-        apiClient: _FakeServer(plain),
+        source: (api: _FakeServer(plain), rawId: 'x'),
       ).resolve(songId: 'song', metadata: null, useLrclib: false);
       expect(external.calls, 0);
     });
@@ -631,7 +684,7 @@ void main() {
       await LyricsResolver(
         libraryDao: database.libraryDao,
         lrclibClient: external,
-        apiClient: server,
+        source: (api: server, rawId: 'x'),
       ).resolve(songId: 'song', metadata: null, useLrclib: true);
       expect(server.calls, 0);
       expect(external.calls, 0);
@@ -683,7 +736,7 @@ void main() {
           await LyricsResolver(
             libraryDao: database.libraryDao,
             lrclibClient: _RateLimitedLrclibClient(),
-            apiClient: null,
+            source: null,
           ).resolve(
             songId: 'song',
             metadata: (
@@ -730,7 +783,7 @@ void main() {
           await LyricsResolver(
             libraryDao: database.libraryDao,
             lrclibClient: _FakeLrclibClient(const []),
-            apiClient: null,
+            source: null,
           ).resolve(
             songId: 'song',
             metadata: (
@@ -753,7 +806,7 @@ void main() {
           await LyricsResolver(
             libraryDao: database.libraryDao,
             lrclibClient: _FakeLrclibClient(const [english]),
-            apiClient: null,
+            source: null,
           ).resolve(
             songId: 'song',
             metadata: (
@@ -791,4 +844,19 @@ void main() {
     expect(plainLyricsText(LyricsList(structuredLyrics: lines)), 'a\nb');
     expect(plainLyricsText(const LyricsList()), '');
   });
+}
+
+class _IdServer extends _FakeServer {
+  new() : super(const LyricsList(value: 'words'));
+
+  final asked = <String>[];
+
+  @override
+  Future<LyricsList> getLyricsBySongId(
+    String songId, {
+    CancelToken? cancelToken,
+  }) {
+    asked.add(songId);
+    return super.getLyricsBySongId(songId);
+  }
 }

@@ -2816,7 +2816,7 @@ final lyricsProvider = FutureProvider.family<LyricsResolution, String>((
   ref,
   songId,
 ) async {
-  final api = ref.watch(subsonicApiProvider);
+  final source = ref.watch(sourceForProvider)(songId);
   final database = ref.read(navisDatabaseProvider);
   final dao = database.libraryDao;
   final song = (await dao.getSongsByIds(<String>[songId])).firstOrNull;
@@ -2852,7 +2852,7 @@ final lyricsProvider = FutureProvider.family<LyricsResolution, String>((
   final resolver = LyricsResolver(
     libraryDao: dao,
     lrclibClient: ref.read(lrclibClientProvider),
-    apiClient: api,
+    source: source,
   );
   return await resolver.resolve(
     songId: songId,
@@ -2883,8 +2883,8 @@ final albumInfoProvider = FutureProvider.family<AlbumInfo?, String>((
     );
   }
 
-  final api = ref.watch(subsonicApiProvider);
-  if (api == null) {
+  final source = ref.watch(sourceForProvider)(albumId);
+  if (source == null) {
     if (cached == null) return null;
     return AlbumInfo(
       notes: cached.notes,
@@ -2897,7 +2897,7 @@ final albumInfoProvider = FutureProvider.family<AlbumInfo?, String>((
   }
 
   try {
-    final info = await api.getAlbumInfo2(albumId);
+    final info = await source.api.getAlbumInfo2(source.rawId);
     await dao.upsertAlbumInfoCache(
       albumId: albumId,
       notes: info.notes,
@@ -2926,12 +2926,12 @@ final artistInfoProvider = FutureProvider.family<ArtistInfo?, String>((
   ref,
   artistId,
 ) async {
-  final api = ref.watch(subsonicApiProvider);
-  if (api == null) {
+  final source = ref.watch(sourceForProvider)(artistId);
+  if (source == null) {
     return null;
   }
 
-  return await api.getArtistInfo2(artistId);
+  return await source.api.getArtistInfo2(source.rawId);
 });
 
 final downloadQueueProvider = StreamProvider<List<DownloadQueueTableData>>((
@@ -3095,7 +3095,8 @@ final permanentArtworkStoreProvider = Provider<PermanentArtworkStore>((ref) {
 /// service for the backfill only, so it never processes the download queue.
 DownloadService buildDownloadService(
   Ref ref, {
-  required SubsonicApiClient? Function() readApiClient,
+  required SourceFor sourceFor,
+  required bool Function() isConnected,
   required bool Function() readIsOnline,
   required bool Function() readIsWifi,
   bool ownsProgressNotification = true,
@@ -3111,7 +3112,8 @@ DownloadService buildDownloadService(
     cacheDao: db.cacheDao,
     downloadQueueDao: db.downloadQueueDao,
     libraryDao: db.libraryDao,
-    readApiClient: readApiClient,
+    sourceFor: sourceFor,
+    isConnected: isConnected,
     readWifiOnly: () =>
         ref.read(appSettingsProvider).asData?.value.wifiOnlyDownloads ?? false,
     readIsOnline: readIsOnline,
@@ -3172,7 +3174,9 @@ final downloadFreeBytesProvider = FutureProvider.autoDispose<int?>((ref) async {
 final downloadServiceProvider = Provider<DownloadService>((ref) {
   final service = buildDownloadService(
     ref,
-    readApiClient: () => ref.read(subsonicApiProvider),
+    // Await once before asking: lags a client listener by a microtask.
+    sourceFor: (id) => ref.read(sourceForProvider)(id),
+    isConnected: () => ref.read(subsonicApiProvider) != null,
     readIsOnline: () => networkSettled(ref),
     readIsWifi: () =>
         isDesktopRuntime || ref.read(networkTypeProvider) == NetworkType.wifi,

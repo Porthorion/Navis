@@ -17,6 +17,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../helpers/expect_owned.dart';
 import '../../../helpers/test_database.dart';
+import '../../../helpers/only_source.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
@@ -42,7 +43,8 @@ void main() {
       cacheDao: database.cacheDao,
       downloadQueueDao: database.downloadQueueDao,
       libraryDao: database.libraryDao,
-      readApiClient: () => null,
+      sourceFor: onlySource(() => null),
+      isConnected: () => false,
       readWifiOnly: () => false,
       readIsWifi: () => true,
       readCustomDownloadFolderEnabled: () => customEnabled,
