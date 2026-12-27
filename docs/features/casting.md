@@ -400,7 +400,9 @@ pill (Flutter clips each segment to a rectangle).
 - **Quitting the desktop app** (`beforeExitProvider`: a window close that quits,
   macOS Quit and logout, an update's relaunch): after the playback save, the
   session ends as at sign-out, so the renderer gets its Stop before the local
-  reload. The exit waits at most 2 s; a controller nobody built is not built.
+  reload. A sign-out or exit that joins a plain hand-back already running
+  sends that hand-back's Stop at once. The exit waits at most 2 s, shared by
+  repeated requests; a controller nobody built is not built.
   A slow local reload can use up the cap: the Sonos play mode restore that
   follows it is then skipped. A Cast session key not yet revoked is swept at the
   next cast. A close that only hides the window keeps casting.

@@ -2527,24 +2527,36 @@ const _exitHandBackCap = Duration(seconds: 2);
 
 /// What every exit of the app waits for: [savePlaybackNowProvider], then the
 /// end of a cast session, which sends the renderer its Stop (#1694). Never
-/// throws.
-final beforeExitProvider = Provider<Future<void> Function()>(
-  (ref) => () async {
+/// throws. Requests while it runs share it.
+final beforeExitProvider = Provider<Future<void> Function()>((ref) {
+  Future<void>? running;
+  // The capped wait for a hand-back, kept until the hand-back itself ends:
+  // macOS asks again after a window close, which must not start a second cap.
+  Future<void>? handBack;
+
+  Future<void> endCast() {
+    if (handBack case final waiting?) return waiting;
+    // signOut orders the Stop before the local player reload, which can take
+    // longer than the cap.
+    final ended = ref.read(castControllerProvider).disconnect(signOut: true);
+    ended.whenComplete(() => handBack = null).ignore();
+    return handBack = ended.timeout(_exitHandBackCap);
+  }
+
+  Future<void> step() async {
+    if (!ref.mounted) return;
     await ref.read(savePlaybackNowProvider)();
     // A cast controller nobody built has no session: never build one here.
     if (!ref.mounted || !ref.exists(castControllerProvider)) return;
     try {
-      // signOut orders the Stop before the local player reload, which can
-      // take longer than the cap.
-      await ref
-          .read(castControllerProvider)
-          .disconnect(signOut: true)
-          .timeout(_exitHandBackCap);
+      await endCast();
     } on Object catch (error) {
       AppLogger.warning('Cast hand-back on exit: ${error.runtimeType}');
     }
-  },
-);
+  }
+
+  return () => running ??= step().whenComplete(() => running = null);
+});
 
 final audioHandlerProvider = Provider<NavisPlaybackHandler?>((ref) {
   return ref.watch(audioHandlerStateProvider);

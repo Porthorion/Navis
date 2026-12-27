@@ -100,6 +100,58 @@ void main() {
     });
   });
 
+  test('a second exit request joins the running one', () {
+    fakeAsync((async) {
+      var disconnects = 0;
+      final subject = container((_) {
+        disconnects++;
+        return Completer<void>().future;
+      })..read(castControllerProvider);
+      final first = start(async, subject);
+      async.elapse(const Duration(milliseconds: 1500));
+      final second = start(async, subject);
+
+      async.elapse(const Duration(milliseconds: 500));
+      expect(first(), isTrue);
+      expect(second(), isTrue, reason: 'one cap for both');
+      expect(calls, ['save']);
+      expect(disconnects, 1);
+    });
+  });
+
+  // macOS: a window close runs the step, then terminate asks again.
+  test('after the cap, a hand-back still running is not waited for again', () {
+    fakeAsync((async) {
+      var disconnects = 0;
+      final handBack = Completer<void>();
+      final subject = container((_) {
+        disconnects++;
+        return handBack.future;
+      })..read(castControllerProvider);
+      start(async, subject);
+      async.elapse(const Duration(seconds: 2));
+
+      expect(start(async, subject)(), isTrue);
+      expect(calls, ['save', 'save']);
+      expect(disconnects, 1);
+
+      // It ended: an exit tried again later runs the whole step anew.
+      handBack.complete();
+      async.flushMicrotasks();
+      expect(start(async, subject)(), isTrue);
+      expect(disconnects, 2);
+    });
+  });
+
+  test('called after its container is gone, it completes quietly', () async {
+    final subject = container((_) async => calls.add('disconnect'));
+    final exit = subject.read(beforeExitProvider);
+    subject.dispose();
+
+    await expectLater(exit(), completes);
+    expect(calls, isEmpty);
+  });
+
   for (final (name, disconnect) in [
     ('throws', (bool _) => throw StateError('no speaker')),
     ('fails later', (bool _) => Future<void>.error(StateError('no speaker'))),
