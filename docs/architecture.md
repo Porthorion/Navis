@@ -3812,8 +3812,8 @@ is claimed by an exclusive create and recorded in `.damage`), opens a fresh
 schema on the same instance and only then drops `.damage`. A failure leaves the
 marker and the page offers Repair again. Repair Library whose reset hits
 corruption confirms damage and hands over to the same page instead of reporting
-`cacheResetFailed`. While `<db>.readopt` exists the download sweep and artwork
-prune are off; after the next complete catalog sync the default download folder
+`cacheResetFailed`. While `<db>.readopt` exists the artwork prune is
+off; after the next complete catalog sync the default download folder
 is re-adopted (`DownloadService.readoptAfterRepair`) and files that match no
 song are kept as "Not on your server" rows. No schema change is involved.
 
@@ -9601,9 +9601,8 @@ shows in Files under On My iPhone > Navis. There is no custom folder on iOS (no
 security-scoped bookmarks): the resolver and `DownloadService` ignore a
 persisted custom-folder setting, and Settings shows a note instead of the
 switch. Because Files exposes all of `Documents`, nothing else lives there: the
-database moved to application support (migration above). The startup sweep that
-deletes unreferenced files in the default root does not run on iOS, so a file
-the user puts into the folder stays. A file deleted in Files is noticed at the
+database moved to application support (migration above). Navis does not delete
+files it has no record of, so a file the user puts into the folder stays. A file deleted in Files is noticed at the
 next launch, not live: `RollingCacheManager` prunes the stale record (the
 song stops showing as downloaded; observed on the simulator), and
 `DownloadService` startup recovery, which checks every record on iOS, re-queues
@@ -9624,7 +9623,7 @@ and of the `path`, `partPath` and `publicationLocator` fields of
 Documents) in one transaction. Drift completes `beforeOpen` before any other
 query, so the audio handler's cache pruning and the download service's startup
 recovery only see paths in the current container. It is a no-op off iOS, when
-the home is not an app container (diagnostics clones) and when nothing differs. The container segment is matched non-greedily (the first one is the app's), and rows already under the current home are skipped in SQL. If the rebase fails, `NavisDatabase.containerRebaseFailed` is set and, for that launch, the rolling/permanent cache prunes, the orphan sweeps and the download service's missing-file reconcile and finish-journal recovery are skipped (each guard opens the database first, because the rebase runs on the first query), so no record or file is dropped over a stale path. The on-access repairs obey the same flag: the playback source resolver and the download queue's compatible-cache check still treat a missing-looking file as unusable (playback streams where allowed) but no longer delete the cache record or the local-only song.
+the home is not an app container (diagnostics clones) and when nothing differs. The container segment is matched non-greedily (the first one is the app's), and rows already under the current home are skipped in SQL. If the rebase fails, `NavisDatabase.containerRebaseFailed` is set and, for that launch, the rolling/permanent cache prunes, the rolling cache orphan sweep and the download service's missing-file reconcile and finish-journal recovery are skipped (each guard opens the database first, because the rebase runs on the first query), so no record or file is dropped over a stale path. The on-access repairs obey the same flag: the playback source resolver and the download queue's compatible-cache check still treat a missing-looking file as unusable (playback streams where allowed) but no longer delete the cache record or the local-only song.
 No other table or index stores an absolute container path: the artwork index and
 the download folder index are rebuilt from directory listings and relative
 paths, and the cover-art caches store paths relative to their base directory.
@@ -9800,13 +9799,16 @@ document MIME type and provider capability contract. The bridge checks the
 copied byte count and removes its own document on a write error; startup verifies
 a journaled upload's digest. Mismatching destinations are preserved and logged:
 an intended pathname or a previous publication does not prove ownership of
-replacement contents. Conflict journals retain the path for the orphan sweep
-until the queue starts a new transfer.
+replacement contents. Conflict journals retain the path until the queue
+starts a new transfer.
 Native write errors retain errno
 classification. No provider rename capability is required.
-The app-owned orphan sweep runs after journal reconciliation and protects
-pending journal paths. Playback priority remains permanent download → rolling
-cache → stream.
+No startup pass deletes a download file for lack of a record, since that could
+remove a user's own music. Some files therefore stay on disk: the file replaced
+by an ordinary repeated download (only an explicit quality change removes it),
+a leftover after a crash, and the old file held for a queued song when the app
+restarts before the song leaves the queue. Playback priority remains permanent
+download → rolling cache → stream.
 
 **Custom-folder configuration holds.** `PermanentDownloadPathResolver` requires
 an existing custom filesystem root and probes it with a disposable Navis-owned

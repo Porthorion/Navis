@@ -835,9 +835,8 @@ class DownloadService {
   List<String> get playerQueue => _playerQueue;
 
   /// Replaced files kept for a queued song, by path.
-  // ponytail: in memory only, so a restart first leaves them behind (app
-  // storage is swept at start; a user folder keeps the file). Persist them if
-  // that shows up.
+  // ponytail: in memory only, so a restart first leaves the old file behind.
+  // 1.6 upgrade: keep the list stored.
   final Map<String, String> _replacedInQueue = <String, String>{};
 
   /// Keeps replaced files while their song is in the player's queue, and
@@ -937,11 +936,6 @@ class DownloadService {
               keepJournaled: await _cacheDao.attachedDatabase
                   .hasUnverifiedContainerPaths(),
             );
-            _checkRecovery(generation);
-            // Files shows the iOS root, so a file the user put there is theirs.
-            if (!_readCustomDownloadFolderEnabled() && !_isIOS) {
-              await _cleanupOrphanedFiles(generation);
-            }
             _checkRecovery(generation);
             await _normalizePermanentDownloads(generation);
             _checkRecovery(generation);
@@ -1288,8 +1282,8 @@ class DownloadService {
   /// folder back: files the new catalog identifies are adopted; every other
   /// file is registered in place as a "Not on your server" download (the
   /// retained-download shape), so nothing is deleted and everything plays.
-  /// `<db>.readopt` is deleted, which re-enables the orphan sweep, only when
-  /// every listed file is known by path and none was inaccessible.
+  /// `<db>.readopt` is deleted only when every listed file is known by path and
+  /// none was inaccessible.
   ///
   /// [registerUnmatched] must be false unless the catalog sync that triggered
   /// this was complete: on a partial catalog a file might still match, and
@@ -3230,8 +3224,7 @@ class DownloadService {
           if (treeUri != null) await tryDeleteFile(File(path));
         } else {
           // A pathname intent, even after publication, cannot prove ownership
-          // of replacement contents. Preserve conflicts and their references
-          // so the private orphan sweep also leaves them alone.
+          // of replacement contents. Preserve conflicts and their references.
           if (exists) {
             AppLogger.warning(
               'Leaving mismatching finish destination unchanged.',
@@ -3731,72 +3724,6 @@ class DownloadService {
           reason: (l10n) => downloadFailureMessage(l10n, reason),
         ).catchError((_) {});
       }
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Orphaned file cleanup
-  // ---------------------------------------------------------------------------
-
-  /// Scan the permanent download directory for files not referenced in the
-  /// `cached_tracks` table and delete them.
-  ///
-  /// This recovers disk space from files orphaned by the old CASCADE FK
-  /// behavior (where sync would delete the DB record but leave the file).
-  Future<void> _cleanupOrphanedFiles(int generation) async {
-    if (await _pathsUnverified()) return;
-    if (await _readoptPending()) {
-      AppLogger.info('DownloadService: Orphan sweep off until re-adoption.');
-      return;
-    }
-    try {
-      final permDir = await _permanentDirectory();
-      // Keep metadata access asynchronous so storage latency cannot stall UI.
-      // ignore: avoid_slow_async_io
-      if (!await permDir.exists()) return;
-
-      final knownEntries = await _cacheDao.getPermanentEntries();
-      final pendingPaths = await _pendingFinishPaths();
-      // Compared by key, so a stored path spelled differently (letter case
-      // on Windows, a linked folder) never gets a real download deleted.
-      final identity = await DownloadRootIdentity.resolve(permDir.path);
-      final knownKeys = <String>{
-        for (final path in [
-          ...knownEntries.map((entry) => entry.filePath),
-          ...pendingPaths,
-        ])
-          if (identity.keyFor(path) case final key?) identity.lookupKey(key),
-      };
-
-      await for (final entity in permDir.list(
-        recursive: true,
-        followLinks: false,
-      )) {
-        if (entity is! File) {
-          continue;
-        }
-        final path = entity.path;
-        final name = p.basename(path);
-        if (name == permanentDownloadManifestFileName ||
-            name == '$permanentDownloadManifestFileName-wal' ||
-            name == '$permanentDownloadManifestFileName-shm') {
-          continue;
-        }
-        final basePath = path.endsWith('.mime')
-            ? path.substring(0, path.length - '.mime'.length)
-            : path;
-        final key = identity.keyFor(basePath);
-        if (key != null && !knownKeys.contains(identity.lookupKey(key))) {
-          AppLogger.info('DownloadService: Removing orphaned file $path');
-          _checkRecovery(generation);
-          await deleteFileWithSuffixes(basePath);
-        }
-      }
-    } on _RecoveryCancelled {
-      rethrow;
-    } on Object catch (e) {
-      // Best-effort — don't crash the service on cleanup failure.
-      AppLogger.warning('DownloadService: Orphaned file cleanup error: $e');
     }
   }
 

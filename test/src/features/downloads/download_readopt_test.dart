@@ -22,7 +22,7 @@ class _MockCacheManager extends Mock implements BaseCacheManager;
 /// Re-adoption after a database repair (#964 P3a): the fresh database does not
 /// know the files under the default download folder. Matches are adopted, every
 /// other file is registered in place as a "Not on your server" download, and
-/// only then does `<db>.readopt` go away so the orphan sweep may run again.
+/// only then does `<db>.readopt` go away so artwork may be pruned again.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late NavisDatabase database;
@@ -183,7 +183,7 @@ void main() {
   );
 
   test('proof C: duplicates and hash-suffixed files are kept as unmatched, '
-      'and the sweep only removes partials', () async {
+      'and only partials are removed', () async {
     await database.libraryDao.upsertSongs(<SongsTableCompanion>[
       SongsTableCompanion.insert(
         id: 'intro-1',
@@ -448,7 +448,7 @@ void main() {
     final entries = await database.cacheDao.getPermanentEntries();
     expect(entries.map((e) => e.filePath), [audio.path]);
     expect(document.existsSync(), isTrue);
-    // A file that is not registered must not hold the sweep off forever.
+    // A file that is not registered must not hold the marker forever.
     expect(marker().existsSync(), isFalse);
   });
 

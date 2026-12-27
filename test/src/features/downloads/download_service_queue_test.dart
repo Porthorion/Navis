@@ -6787,4 +6787,80 @@ void main() {
       expect(cached.existsSync(), isFalse);
     }, skip: !sqliteAvailable);
   });
+
+  group('without a sweep of unknown files', () {
+    File file(String path) => File(path)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([1, 2, 3]);
+
+    Directory appRoot() =>
+        Directory(p.join(supportDir.path, 'audio', 'permanent'));
+
+    test('a file and a folder Navis does not know survive a start', () async {
+      final unknown = file(p.join(appRoot().path, 'Mine', 'Song.mp3'));
+      final side = file('${unknown.path}.mime');
+      final empty = Directory(p.join(appRoot().path, 'Empty'))
+        ..createSync(recursive: true);
+
+      await buildService().start();
+
+      expect(unknown.existsSync(), isTrue);
+      expect(side.existsSync(), isTrue);
+      expect(empty.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a download stored under another spelling of its folder survives a start',
+      () async {
+        final real = file(p.join(appRoot().path, 'Real', 'Song.flac'));
+        final link = Link(p.join(appRoot().path, 'Linked'))
+          ..createSync(real.parent.path);
+        final stored = p.join(link.path, 'Song.flac');
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-0',
+            filePath: stored,
+            fileSize: 3,
+            format: 'flac',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime.now(),
+          ),
+        );
+
+        await buildService().start();
+
+        // The start may move it to its usual name; the row must still have it.
+        final row = await database.cacheDao.getCachedTrack('song-0');
+        expect(File(row!.filePath).readAsBytesSync(), [1, 2, 3]);
+      },
+      skip: !sqliteAvailable || Platform.isWindows,
+    );
+
+    // The known limit: nothing removes the old file of an ordinary repeat.
+    test('an ordinary repeated download in another quality keeps the old file, '
+        'also after a restart', () async {
+      server.releaseAll();
+      await addSongs(1, suffix: 'flac');
+      server.contentType = 'audio/flac';
+      final service = buildService();
+      await service.start();
+      await service.enqueueSong('song-0');
+      await service.processQueuedDownloads();
+      final old = (await database.cacheDao.getCachedTrack('song-0'))!.filePath;
+
+      server.contentType = 'audio/ogg';
+      await service.enqueueSongs(['song-0'], quality: '192', format: 'opus');
+      await service.processQueuedDownloads();
+      final replaced = (await database.cacheDao.getCachedTrack('song-0'))!;
+      expect(replaced.format, 'opus');
+      expect(replaced.filePath, isNot(old));
+      expect(File(old).existsSync(), isTrue);
+
+      await service.stop();
+      await buildService().start();
+      expect(File(old).existsSync(), isTrue);
+      expect(File(replaced.filePath).existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+  });
 }
