@@ -519,7 +519,9 @@ class MediaKitPlayer extends AudioPlayerPlatform {
   /// The `on_load` hook: mpv opens [path], its row [index].
   void _noteOpening(String path, int? index) {
     final medias = _player.state.playlist.medias;
-    if (index == null || medias.any((media) => identical(media, _opening))) {
+    if (index == null ||
+        index < 0 ||
+        medias.any((media) => identical(media, _opening))) {
       return;
     }
     final uri = replayGainBoostKey(path);
@@ -976,7 +978,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     // the current index (Previous restarting a song) is a plain seek.
     final sameEntry = request.index != null &&
         _player.state.playlist.medias.isNotEmpty &&
-        request.index == _player.state.playlist.index;
+        request.index ==
+            (_playingRowReader(_player) ?? _player.state.playlist.index);
     // A seek within the file, as opposed to a jump, cannot resume mpv itself
     // when it leaves a finished queue (see below). mpv never reports the end
     // again after a seek to within 100 ms of it, so such a seek stays

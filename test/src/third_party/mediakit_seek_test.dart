@@ -443,6 +443,25 @@ void main() {
       expect(events.last.processingState, ProcessingStateMessage.completed);
     });
 
+    test('a load hook for an entry already removed is left alone', () async {
+      adapter.writeLoadChain(state.playlist.medias[0].uri, index: -1);
+    });
+
+    test(
+      'a tap on the row above, right after an insert, jumps there',
+      () async {
+        registerFallbackValue(Media('https://stream.example.invalid/x'));
+        await playTo90();
+        nativeAt = at;
+        nativeRow = 0;
+        fakeInsert();
+        await insertInFront(3);
+        expect(state.playlist.index, 2, reason: 'one row short');
+        await adapter.seek(SeekRequest(index: 2, position: Duration.zero));
+        verify(() => player.jump(2)).called(1);
+      },
+    );
+
     test('a song ending while a row above goes is not the last one', () async {
       await emit(
         Playlist([
