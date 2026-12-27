@@ -3479,6 +3479,10 @@ void main() {
           artworkStore: _OfflineArtworkStore(),
         );
         addTearDown(service.stop);
+        await database.customStatement(
+          'INSERT INTO server_config (id, name, url, username, api_version) '
+          "VALUES (1, 's', 'https://x', 'alice', '1.16.1')",
+        );
         final files = <String, File>{};
         for (final id in ['local-only', 'on-server', 'liked', 'played']) {
           files[id] = File('${dir.path}/$id.mp3')..writeAsBytesSync([1, 2, 3]);
@@ -3486,6 +3490,7 @@ void main() {
               .into(database.songsTable)
               .insert(
                 SongsTableCompanion.insert(
+                  serverId: const Value(1),
                   id: id,
                   title: id,
                   serverDeletedAt: Value(
@@ -3523,10 +3528,6 @@ void main() {
         );
         // What the user chose stays, and the next check can list it.
         expect((await database.libraryDao.getSongById('liked'))?.userRating, 5);
-        await database.customStatement(
-          'INSERT INTO server_config (id, name, url, username, api_version) '
-          "VALUES (1, 's', 'https://x', 'alice', '1.16.1')",
-        );
         await database.librarySyncDao.listHiddenChosenSongs(
           serverId: 1,
           owner: 'alice',

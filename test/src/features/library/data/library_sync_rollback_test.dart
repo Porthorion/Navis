@@ -28,10 +28,15 @@ void main() {
       // under the id the server now uses for the same recording: the remap
       // keeps the download and releases the rolling file.
       await database.libraryDao.upsertProvisionalArtists([
-        ArtistsTableCompanion.insert(id: 'artist', name: 'Artist'),
+        ArtistsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'artist',
+          name: 'Artist',
+        ),
       ]);
       await database.libraryDao.upsertProvisionalAlbums([
         AlbumsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'old-album',
           name: 'Album',
           artistId: const Value('artist'),
@@ -40,6 +45,7 @@ void main() {
       ]);
       await database.libraryDao.upsertProvisionalSongs([
         SongsTableCompanion.insert(
+          serverId: const Value(1),
           id: 'old-song',
           title: 'Track',
           albumId: const Value('old-album'),

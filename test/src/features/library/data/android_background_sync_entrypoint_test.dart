@@ -944,7 +944,11 @@ void main() {
         ),
       );
       await database.libraryDao.upsertSongs([
-        SongsTableCompanion.insert(id: 'song-1', title: 'Song 1'),
+        SongsTableCompanion.insert(
+          serverId: const Value(1),
+          id: 'song-1',
+          title: 'Song 1',
+        ),
       ]);
       // A downloaded song missing lyrics (backfill work) and a queued
       // download (which the worker must never start). LRCLIB is off so the
@@ -1070,7 +1074,11 @@ void main() {
       for (var i = 0; i < count; i++) {
         final songId = 's$i${submission ? '' : 'np'}';
         await database.libraryDao.upsertSongs([
-          SongsTableCompanion.insert(id: songId, title: songId),
+          SongsTableCompanion.insert(
+            serverId: const Value(1),
+            id: songId,
+            title: songId,
+          ),
         ]);
         await database.scrobbleDao.enqueue(
           songId: songId,
@@ -1324,7 +1332,11 @@ void main() {
         for (var i = 0; i < 50; i++) {
           final songId = 'x$i~$key';
           await database.libraryDao.upsertSongs([
-            SongsTableCompanion.insert(id: songId, title: songId),
+            SongsTableCompanion.insert(
+              serverId: const Value(1),
+              id: songId,
+              title: songId,
+            ),
           ]);
           await database.scrobbleDao.enqueue(
             songId: songId,

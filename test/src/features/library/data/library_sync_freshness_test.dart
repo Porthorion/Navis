@@ -192,7 +192,11 @@ void main() {
   test('an unclassified unattempted pending album still blocks', () async {
     await classifyFourAlbums();
     await database.libraryDao.upsertAlbums([
-      AlbumsTableCompanion.insert(id: 'unknown', name: 'Unknown'),
+      AlbumsTableCompanion.insert(
+        serverId: const Value(1),
+        id: 'unknown',
+        name: 'Unknown',
+      ),
     ]);
     final next = await boundedCheck();
     expect(next.pendingHydrationCount, 5);
@@ -246,7 +250,7 @@ void main() {
 
   test('removed albums lose their persisted classification', () async {
     await classifyFourAlbums();
-    await database.libraryDao.deleteAlbumsByIds(['incomplete-0']);
+    await database.libraryDao.deleteAlbumsByIds(['incomplete-0'], serverId: 1);
     final next = await boundedCheck();
     expect(next.pendingHydrationCount, 3);
     expect(next.onlyIncompleteAlbumDetails, isTrue);

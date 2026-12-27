@@ -2033,13 +2033,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   /// the server would resolve its id to the library song. Best effort: when
   /// the relink fails, unsent likes stay for the next sync and sent ones are
   /// still cleared; a failure never fails the sync.
-  Future<void> _moveRemoteLikesToLibrary() async {
+  Future<void> _moveRemoteLikesToLibrary(int? serverId) async {
     final starSync = _database.starSyncDao;
     var found = 0;
     var relinked = false;
     try {
       final remoteLiked = [
-        for (final id in await _database.libraryDao.getStarredIds('song'))
+        for (final id in await _database.libraryDao.getStarredIds(
+          'song',
+          serverId: serverId,
+        ))
           if (!isServerAddressableSongId(id)) id,
       ];
       if (remoteLiked.isEmpty) return;
@@ -2238,13 +2241,18 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final type in present.keys)
         type: await _database.libraryDao.getStarredIds(
           type,
+          serverId: serverId,
           excludeUnavailable: true,
         ),
     };
     // Needing no answer: a retag cannot move an external id.
     for (final type in present.keys) {
       present[type]!.addAll({
-        ...await _database.libraryDao.getStarredIds(type, externalOnly: true),
+        ...await _database.libraryDao.getStarredIds(
+          type,
+          serverId: serverId,
+          externalOnly: true,
+        ),
         ...liked[type]!.where((id) => isExternalCatalogSource(id: id)),
       });
     }
@@ -2374,7 +2382,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final serverConfig = await _serverConfigRepository.getActiveServer();
     final serverId = serverConfig?.id;
 
-    await _moveRemoteLikesToLibrary();
+    await _moveRemoteLikesToLibrary(serverId);
     // Asked outside the transaction, which reads pending and newer local
     // likes itself.
     final checked = serverId == null
@@ -2438,9 +2446,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       final incompleteAlbumRows = await _database
           .customSelect(
             'SELECT DISTINCT s.album_id AS album_id '
-            'FROM songs s WHERE s.starred IS NOT NULL '
+            'FROM songs s WHERE s.server_id IS ? '
+            'AND s.starred IS NOT NULL '
             'AND s.album_id IS NOT NULL '
             'AND (s.duration IS NULL OR s.album_name IS NULL);',
+            variables: [Variable<int>(serverId)],
           )
           .get();
       incompleteAlbumIds.addAll(
@@ -2455,10 +2465,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         ('artist', artistStarredAt),
         ('song', songStarredAt),
       ]) {
-        final localIds = await _database.libraryDao.getStarredIds(type);
+        final localIds = await _database.libraryDao.getStarredIds(
+          type,
+          serverId: serverId,
+        );
         before['${type}s'] = localIds.length;
         final absenceCandidateIds = await _database.libraryDao.getStarredIds(
           type,
+          serverId: serverId,
           excludeUnavailable: true,
         );
         // Asked and kept: to the back of the queue.
@@ -2486,7 +2500,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         removed['${type}s'] = confirmedAbsentIds.length;
         // Read while still liked: the clear below empties this list.
         final externalIds = type == 'song'
-            ? await _database.libraryDao.getStarredIds(type, externalOnly: true)
+            ? await _database.libraryDao.getStarredIds(
+                type,
+                serverId: serverId,
+                externalOnly: true,
+              )
             : const <String>{};
         await _database.libraryDao.batchReconcileStarred(
           type,
@@ -2521,8 +2539,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       if (serverId != null && removed.values.any((count) => count > 0)) {
         final after = <String, int>{};
         for (final type in ['album', 'artist', 'song']) {
-          after['${type}s'] = (await _database.libraryDao.getStarredIds(type))
-              .length;
+          after['${type}s'] = (await _database.libraryDao.getStarredIds(
+            type,
+            serverId: serverId,
+          )).length;
         }
         await _database.librarySyncDao.recordOperationLedgerEntry(
           serverId: serverId,
@@ -2727,7 +2747,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required bool manual,
     required String? capabilitiesJson,
   }) async {
-    final localAlbums = await _database.libraryDao.getAllAlbums();
+    final localAlbums = await _database.libraryDao.getAlbumsOf(
+      metrics.serverId,
+    );
     final localById = <String, AlbumsTableData>{
       for (final album in localAlbums) album.id: album,
     };
@@ -2851,8 +2873,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   Future<({List<String> artistIds, int urgentCount})>
   _prioritizeVerificationArtists({
     required Map<String, Artist> snapshotArtists,
+    required int? serverId,
   }) async {
-    final localArtists = await _database.libraryDao.getAllArtists();
+    final localArtists = await _database.libraryDao.getArtistsOf(serverId);
     final localById = <String, ArtistsTableData>{
       for (final artist in localArtists) artist.id: artist,
     };
@@ -3490,11 +3513,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final nextArtistIds = artists.map((artist) => artist.id).toSet();
 
     // Remove stale artists/albums no longer present on the server.
-    final existingArtists = await _database.libraryDao.getAllArtists();
-    final existingAlbums = await _database.libraryDao.getAllAlbums();
+    final existingArtists = await _database.libraryDao.getArtistsOf(serverId);
+    final existingAlbums = await _database.libraryDao.getAlbumsOf(serverId);
     if (listedArtists == null &&
         nextAlbumIds.isEmpty &&
-        await _database.libraryDao.hasLiveCatalogRows()) {
+        await _database.libraryDao.hasLiveCatalogRows(serverId: serverId)) {
       throw StateError('Both artist lists were refused and no album listed.');
     }
     final staleArtistIds = existingArtists
@@ -4177,7 +4200,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         (verdict == _ScanVerdict.scan && busyThroughout)) {
       // With no committed rows there is nothing to delete, so first setup
       // never waits on a busy or unreadable scan status.
-      if (!await _database.libraryDao.hasLiveCatalogRows()) {
+      if (!await _database.libraryDao.hasLiveCatalogRows(serverId: serverId)) {
         verdict = _ScanVerdict.none;
       }
     }
@@ -4755,7 +4778,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       for (final table in const ['albums', 'artists']) {
         await _database.customUpdate(
           'UPDATE $table SET catalog_availability = NULL '
-          "WHERE catalog_availability = 'pendingRebuild'",
+          "WHERE catalog_availability = 'pendingRebuild' AND server_id = ?",
+          variables: [Variable<int>(serverId)],
           updates: {_database.albumsTable, _database.artistsTable},
         );
       }
@@ -4777,10 +4801,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           .toList(growable: false);
       if (removableAlbumIds.isNotEmpty) {
         deferredCacheFiles.addAll(
-          await _database.libraryDao.deleteAlbumsByIds(removableAlbumIds),
+          await _database.libraryDao.deleteAlbumsByIds(
+            removableAlbumIds,
+            serverId: serverId,
+          ),
         );
       }
-      await _database.libraryDao.deleteArtistsByIds(removableArtistIds);
+      await _database.libraryDao.deleteArtistsByIds(
+        removableArtistIds,
+        serverId: serverId,
+      );
       await _database.librarySyncDao.autoResolveRecoveryReview(
         serverId: serverId,
         generation: generation,
@@ -5169,7 +5199,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       // Bounded discovery cannot silently expand into a full artist listing.
       // Known artists plus the newest feed provide its scoped work; the
       // separately scheduled compatibility audit owns broad enumeration.
-      for (final artist in await _database.libraryDao.getAllArtists()) {
+      for (final artist in await _database.libraryDao.getArtistsOf(
+        metrics.serverId,
+      )) {
         snapshotArtists[artist.id] = Artist(
           id: artist.id,
           name: artist.name,
@@ -5328,6 +5360,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
 
     final prioritizedArtists = await _prioritizeVerificationArtists(
       snapshotArtists: snapshotArtists,
+      serverId: metrics.serverId,
     );
     final fullAuditArtistIds = prioritizedArtists.artistIds;
     final urgentArtistIds = fullAuditArtistIds.take(
@@ -5847,7 +5880,9 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final evidenceById = <String, String>{};
     final workById = <String, LibrarySyncWorkTableData?>{};
     final existing = <String, PlaylistsTableData>{
-      for (final playlist in await _database.playlistDao.getServerPlaylists())
+      for (final playlist in await _database.playlistDao.getServerPlaylists(
+        serverId: serverId,
+      ))
         playlist.id: playlist,
     };
     final cachedSongCounts = await _database.playlistDao
@@ -5898,6 +5933,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final removedIds = await _database.playlistDao.reconcileServerPlaylists(
       _toPlaylistCompanions(playlists),
       serverIds.toList(growable: false),
+      serverId: serverId,
       mutationVersion: mutationVersion,
     );
     metrics.addDbWriteBatch();

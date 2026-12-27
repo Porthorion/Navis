@@ -23,10 +23,15 @@ class PlaylistDao extends DatabaseAccessor<NavisDatabase>
     return query.watch();
   }
 
-  Future<List<PlaylistsTableData>> getServerPlaylists() {
-    return (select(
-      playlistsTable,
-    )..where((table) => table.isLocal.equals(false))).get();
+  Future<List<PlaylistsTableData>> getServerPlaylists({
+    required int? serverId,
+  }) {
+    return (select(playlistsTable)..where(
+          (table) =>
+              table.isLocal.equals(false) &
+              table.serverId.equalsNullable(serverId),
+        ))
+        .get();
   }
 
   Future<String> createLocalPlaylist(String name, List<String> songIds) {
@@ -230,6 +235,7 @@ class PlaylistDao extends DatabaseAccessor<NavisDatabase>
   Future<List<String>> reconcileServerPlaylists(
     List<PlaylistsTableCompanion> playlists,
     List<String> serverIds, {
+    required int? serverId,
     int? mutationVersion,
   }) => transaction(() async {
     final table = attachedDatabase.librarySyncLocalMutationsTable;
@@ -250,6 +256,7 @@ class PlaylistDao extends DatabaseAccessor<NavisDatabase>
         await (select(playlistsTable)..where(
               (row) =>
                   row.isLocal.equals(false) &
+                  row.serverId.equalsNullable(serverId) &
                   row.id.isNotIn([...serverIds, ...protected]),
             ))
             .get();

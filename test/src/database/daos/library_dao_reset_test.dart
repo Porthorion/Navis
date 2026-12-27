@@ -302,7 +302,7 @@ void main() {
     await review('song', 'held');
     await database.libraryDao.clearLibraryData();
     // Held rows are nothing a snapshot could lose.
-    expect(await database.libraryDao.hasLiveCatalogRows(), isFalse);
+    expect(await database.libraryDao.hasLiveCatalogRows(serverId: 1), isFalse);
     await database.libraryDao.upsertSongs([
       SongsTableCompanion.insert(id: 'played', title: 'played'),
     ]);
@@ -310,7 +310,7 @@ void main() {
       "INSERT INTO play_history (song_id, played_at) VALUES ('played', 0)",
     );
     await database.libraryDao.clearLibraryData();
-    expect(await database.libraryDao.hasLiveCatalogRows(), isTrue);
+    expect(await database.libraryDao.hasLiveCatalogRows(serverId: 1), isTrue);
   });
 
   test('a reset marks what was live or waits in Unavailable Items', () async {

@@ -607,7 +607,7 @@ void main() {
 
   test('the rebuild or the next automatic checks fill the playlist', () async {
     final f = await _afterReset();
-    final row = (await f.db.playlistDao.getServerPlaylists()).single;
+    final row = (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single;
     expect(row.songCount, _songs);
     printOnFailure('after rebuild: ${await f.stored()} ${await f.work()}');
     await f.automaticChecks(3);
@@ -673,7 +673,7 @@ void main() {
       return (
         f,
         f.container.read(playlistActionsProvider),
-        (await f.db.playlistDao.getServerPlaylists()).single,
+        (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single,
       );
     }
 
@@ -888,7 +888,7 @@ void main() {
     final hold = f.hold = Completer<void>();
     await f.controller.syncNow();
     await f.held.future;
-    final row = (await f.db.playlistDao.getServerPlaylists()).single;
+    final row = (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single;
     await f.container.read(playlistActionsProvider).rename(row, 'New');
     // The list refresh the edit asks for runs after the load in flight.
     final headers = f.controller.requestTarget(
@@ -899,7 +899,10 @@ void main() {
     await headers;
     await f.drain();
     await f.sync();
-    expect((await f.db.playlistDao.getServerPlaylists()).single.name, 'New');
+    expect(
+      (await f.db.playlistDao.getServerPlaylists(serverId: 1)).single.name,
+      'New',
+    );
     expect(await f.stored('p0'), _ids(0, 3));
   });
 
