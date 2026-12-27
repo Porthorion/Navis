@@ -413,6 +413,92 @@ void main() {
     expect((second.serverId, second.deviceCopyKept), ('n1', true));
   });
 
+  test('a mixed playlist saved after a lost answer ends in one copy', () async {
+    await db.libraryDao.upsertSongs([
+      for (final id in ['a', 'd', 'c~other'])
+        SongsTableCompanion.insert(id: id, title: id),
+    ]);
+    final localId = await actions().create('Mix', [
+      'a',
+      'c~other',
+    ], onServer: false);
+    final server = <String, List<String>>{};
+    var answers = false;
+    Playlist stored(String id) => Playlist(
+      id: id,
+      name: 'Mix',
+      entries: [for (final song in server[id]!) Song(id: song, title: song)],
+    );
+    when(() => api.connectionIdentity).thenReturn('me');
+    when(() => api.getPlaylists())
+        .thenAnswer((_) async => [for (final id in server.keys) stored(id)]);
+    when(() => api.createPlaylist('Mix', songIds: any(named: 'songIds')))
+        .thenAnswer((call) async {
+          final id = 'n${server.length}';
+          server[id] = [...call.namedArguments[#songIds] as List<String>];
+          return stored(id);
+        });
+    when(() => api.getPlaylist(any())).thenAnswer((call) async {
+      if (!answers) throw const SubsonicConnectionException('gone');
+      return stored(call.positionalArguments.first as String);
+    });
+    when(
+      () => api.replacePlaylistSongs(
+        playlistId: any(named: 'playlistId'),
+        songIds: any(named: 'songIds'),
+      ),
+    ).thenAnswer((call) async {
+      server[call.namedArguments[#playlistId] as String] = [
+        ...call.namedArguments[#songIds] as List<String>,
+      ];
+    });
+
+    await expectLater(actions().uploadToServer(localId), throwsA(anything));
+    answers = true;
+    final local = (await db.playlistDao.watchPlaylistById(localId).first)!;
+    await actions().addSongs(local, ['d']);
+    await actions().uploadToServer(localId);
+    await actions().uploadToServer(localId);
+
+    expect(server, {
+      'n0': ['a', 'd'],
+    });
+  });
+
+  test('removing one of two copies on a keyed profile asks once', () async {
+    var entries = const [
+      Song(id: '1', title: '1'),
+      Song(id: '2', title: '2'),
+      Song(id: '2', title: '2'),
+    ];
+    sourceFor = keyed;
+    when(() => api.connectionIdentity).thenReturn('me');
+    when(() => api.getPlaylists()).thenAnswer((_) async => []);
+    when(() => api.getPlaylist('9')).thenAnswer(
+      (_) async => Playlist(id: '9', name: 'Mine', entries: entries),
+    );
+    when(
+      () => api.updatePlaylist(
+        id: '9',
+        songIndexesToRemove: any(named: 'songIndexesToRemove'),
+      ),
+    ).thenAnswer((call) async {
+      final at =
+          (call.namedArguments[#songIndexesToRemove] as List<int>).single;
+      entries = [...entries]..removeAt(at);
+      return const Playlist(id: '9', name: 'Mine');
+    });
+
+    await actions().removeAt(
+      const PlaylistsTableData(isLocal: false, id: '9~key', name: 'Mine'),
+      songId: '2~key',
+      occurrence: 1,
+      copies: 2,
+    );
+
+    expect([for (final song in entries) song.id], ['1', '2']);
+  });
+
   test('a partial save of a long list counts the foreign songs', () async {
     final own = [for (var i = 0; i < 30; i++) 's$i'];
     final all = [...own, 'c~other'];

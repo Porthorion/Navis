@@ -396,6 +396,8 @@ void main() {
         cancelToken: any(named: 'cancelToken'),
       ),
     ).called(1);
+    verify(() => rig.api.getSong('12', cancelToken: any(named: 'cancelToken')))
+        .called(1);
   });
 
   test(

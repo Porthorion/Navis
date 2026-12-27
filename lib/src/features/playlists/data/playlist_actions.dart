@@ -491,8 +491,11 @@ class PlaylistActions {
       serverSongIds: actual.entries.map((song) => song.id).toList(),
     );
     // With songs left out, the copy just saved is not written again: the next
-    // save would replace it and drop what was added to it on the server.
-    if (keptDevice && device.songIds.length == snapshot.songIds.length) {
+    // save would replace it and drop what was added to it on the server. Not
+    // so when an earlier save's older songs were adopted: those need the next.
+    if (keptDevice &&
+        (device.songIds.length == snapshot.songIds.length ||
+            !listEquals(uploadedSnapshot.songIds, snapshot.songIds))) {
       _keptUploads.add(localId);
     } else {
       _keptUploads.remove(localId);
