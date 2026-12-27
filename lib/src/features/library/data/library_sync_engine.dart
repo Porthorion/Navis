@@ -2239,14 +2239,20 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     final asker = _parentAsker(metrics);
     final liked = {
       for (final type in present.keys)
-        type: await _database.libraryDao.getStarredIds(type, serverId: serverId,
+        type: await _database.libraryDao.getStarredIds(
+          type,
+          serverId: serverId,
           excludeUnavailable: true,
         ),
     };
     // Needing no answer: a retag cannot move an external id.
     for (final type in present.keys) {
       present[type]!.addAll({
-        ...await _database.libraryDao.getStarredIds(type, serverId: serverId, externalOnly: true),
+        ...await _database.libraryDao.getStarredIds(
+          type,
+          serverId: serverId,
+          externalOnly: true,
+        ),
         ...liked[type]!.where((id) => isExternalCatalogSource(id: id)),
       });
     }
@@ -2459,9 +2465,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         ('artist', artistStarredAt),
         ('song', songStarredAt),
       ]) {
-        final localIds = await _database.libraryDao.getStarredIds(type, serverId: serverId);
+        final localIds = await _database.libraryDao.getStarredIds(
+          type,
+          serverId: serverId,
+        );
         before['${type}s'] = localIds.length;
-        final absenceCandidateIds = await _database.libraryDao.getStarredIds(type, serverId: serverId,
+        final absenceCandidateIds = await _database.libraryDao.getStarredIds(
+          type,
+          serverId: serverId,
           excludeUnavailable: true,
         );
         // Asked and kept: to the back of the queue.
@@ -2489,7 +2500,11 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         removed['${type}s'] = confirmedAbsentIds.length;
         // Read while still liked: the clear below empties this list.
         final externalIds = type == 'song'
-            ? await _database.libraryDao.getStarredIds(type, serverId: serverId, externalOnly: true)
+            ? await _database.libraryDao.getStarredIds(
+                type,
+                serverId: serverId,
+                externalOnly: true,
+              )
             : const <String>{};
         await _database.libraryDao.batchReconcileStarred(
           type,
@@ -2524,8 +2539,10 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       if (serverId != null && removed.values.any((count) => count > 0)) {
         final after = <String, int>{};
         for (final type in ['album', 'artist', 'song']) {
-          after['${type}s'] = (await _database.libraryDao.getStarredIds(type, serverId: serverId))
-              .length;
+          after['${type}s'] = (await _database.libraryDao.getStarredIds(
+            type,
+            serverId: serverId,
+          )).length;
         }
         await _database.librarySyncDao.recordOperationLedgerEntry(
           serverId: serverId,

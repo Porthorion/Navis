@@ -2826,8 +2826,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
 
   SimpleSelectStatement<$ArtistsTableTable, ArtistsTableData>
   _committedArtists() =>
-      select(artistsTable)
-        ..where((table) => table.isProvisional.equals(false));
+      select(artistsTable)..where((table) => table.isProvisional.equals(false));
 
   Future<List<ArtistsTableData>> getAllArtists() => _committedArtists().get();
 
@@ -3854,10 +3853,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       'AND id NOT IN (${_openReviewIdsSql('song')}) '
       'AND id NOT IN (SELECT s.id FROM songs s '
       'WHERE ${LibrarySyncDao.userChosenSongSql('s')})',
-      variables: [
-        Variable.withString(id),
-        Variable<String>(username ?? ''),
-      ],
+      variables: [Variable.withString(id), Variable<String>(username ?? '')],
       updates: {songsTable, playlistSongsTable},
       updateKind: UpdateKind.delete,
     );

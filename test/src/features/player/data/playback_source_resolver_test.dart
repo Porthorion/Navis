@@ -600,7 +600,7 @@ void main() {
         resolverFor(withLibrary: true).resolveForSong(song),
         throwsA(isA<PlaybackSourceUnavailableException>()),
       );
-      expect(await database.libraryDao.getStarredIds('song', serverId: 1), {
+      expect(await database.libraryDao.getStarredIds('song', serverId: null), {
         song.id,
       });
     }, skip: !sqliteAvailable);
