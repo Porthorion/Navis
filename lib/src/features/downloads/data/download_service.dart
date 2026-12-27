@@ -783,6 +783,11 @@ class DownloadService {
   bool _paused = false;
   int _maxConcurrent = kDefaultConcurrentDownloads;
 
+  /// True until the saved value is read or the user chooses one. The pump
+  /// starts nothing before [_loadQueueSettings].
+  bool _pausedUnread = true;
+  bool _concurrencyUnread = true;
+
   /// Re-entrancy guard for [_processNext]; a request made while it runs is
   /// remembered in [_pumpRequested] and served before it returns.
   bool _pumping = false;
@@ -861,6 +866,7 @@ class DownloadService {
   Future<void> _start() async {
     _stopped = false;
     _lifecycleGeneration++;
+    _pausedUnread = _concurrencyUnread = true;
     await _migrateUnsafeAndroidCustomFolder();
     _startupRecoveryPending = true;
     if (await _checkDownloadFolder()) await _recoverStartup();
@@ -872,8 +878,7 @@ class DownloadService {
 
     // Read before the queue subscription starts, so a paused queue never
     // begins a transfer while the setting streams are still loading.
-    _paused = await _appSettingsDao.getDownloadsPaused();
-    _maxConcurrent = await _appSettingsDao.getMaxConcurrentDownloads();
+    await _loadQueueSettings();
     if (_stopped) return;
     await _startSettingsSubscriptions();
 
@@ -882,6 +887,27 @@ class DownloadService {
     }
     // A repair that was interrupted before re-adoption finished resumes here.
     if (!_stopped) unawaited(_readoptWhenCatalogReady());
+  }
+
+  /// Reads the saved Pause and number of downloads; a value chosen meanwhile
+  /// wins. Unreadable settings count as not paused, so the queue still runs.
+  Future<void> _loadQueueSettings() async {
+    AppSettingsTableData? settings;
+    try {
+      settings = await _appSettingsDao.getSettings();
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: saved queue settings unreadable: '
+        '${error.runtimeType}.',
+      );
+    }
+    if (_pausedUnread) _paused = settings?.downloadsPaused ?? false;
+    if (_concurrencyUnread) {
+      _maxConcurrent = sanitizeConcurrentDownloads(
+        settings?.maxConcurrentDownloads,
+      );
+    }
+    _pausedUnread = _concurrencyUnread = false;
   }
 
   void _checkRecovery(int? generation) {
@@ -1511,6 +1537,7 @@ class DownloadService {
 
   Future<void> _applyPaused(bool paused) async {
     _paused = paused;
+    _pausedUnread = false;
     if (paused) {
       _cancelTransfers(_CancelReason.requeue);
       await DownloadNotifier.dismissProgress().catchError((_) {});
@@ -1522,6 +1549,7 @@ class DownloadService {
   /// Saves the number of concurrent downloads and starts more if allowed.
   Future<void> setMaxConcurrentDownloads(int value) async {
     _maxConcurrent = sanitizeConcurrentDownloads(value);
+    _concurrencyUnread = false;
     await _appSettingsDao.updateMaxConcurrentDownloads(_maxConcurrent);
     await _processNext();
   }
@@ -2327,7 +2355,9 @@ class DownloadService {
   }
 
   Future<void> _fillWorkers() async {
+    if (_pausedUnread || _concurrencyUnread) await _loadQueueSettings();
     if (_stopped || _maintenanceInProgress) return;
+    // After that read: it can take long enough for the user to clear the queue.
     final queue = await _downloadQueueDao.getQueuedItems();
     // Rows that wait for the next recovery are nothing left to try.
     if (queue.every((item) => _unreadableFinishes.contains(item.id)) &&

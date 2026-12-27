@@ -15,6 +15,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -132,6 +133,28 @@ class _GatedServer {
   }
 }
 
+/// Answers a settings read only once [hold] is done, with the value from
+/// before the wait, and fails the next [failures] reads.
+class _SlowSettingsDao extends AppSettingsDao {
+  new(super.attachedDatabase);
+
+  Completer<void>? hold;
+  int failures = 0;
+  int reads = 0;
+
+  @override
+  Future<AppSettingsTableData?> getSettings() async {
+    reads++;
+    if (failures > 0) {
+      failures--;
+      throw StateError('unreadable');
+    }
+    final settings = await super.getSettings();
+    await hold?.future;
+    return settings;
+  }
+}
+
 class _OfflineArtworkStore extends PermanentArtworkStore {
   new(Directory root)
     : super(readApplicationSupportDirectory: () async => root);
@@ -184,6 +207,7 @@ void main() {
   DownloadService buildService({
     PermanentArtworkStore? artworkStore,
     Dio? transport,
+    AppSettingsDao? settingsDao,
     bool Function()? customEnabled,
     String? Function()? customPath,
     Future<void> Function(Directory)? validateCustomRoot,
@@ -199,7 +223,7 @@ void main() {
     when(() => cacheManager.downloadFile(any(), key: any(named: 'key')))
         .thenThrow(StateError('no cover art in this test'));
     final service = DownloadService(
-      appSettingsDao: database.appSettingsDao,
+      appSettingsDao: settingsDao ?? database.appSettingsDao,
       cacheDao: database.cacheDao,
       downloadQueueDao: database.downloadQueueDao,
       libraryDao: database.libraryDao,
@@ -463,6 +487,192 @@ void main() {
       expect(await service.enqueueSongs([extId]), 1);
 
       expect((await queue()).map((i) => i.songId), [extId]);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('saved queue settings at start', () {
+    Future<void> queueRows(
+      int count, {
+      bool paused = false,
+      int? concurrent,
+    }) async {
+      final settings = database.appSettingsDao;
+      await settings.updateDownloadsPaused(paused: paused);
+      if (concurrent != null) {
+        await settings.updateMaxConcurrentDownloads(concurrent);
+      }
+      await addSongs(count);
+      for (var i = 0; i < count; i++) {
+        await database.downloadQueueDao.enqueue(
+          DownloadQueueTableCompanion.insert(
+            songId: Value('song-$i'),
+            status: DownloadStatus.queued,
+            addedAt: DateTime(2026, 1, 1, 0, i),
+          ),
+        );
+      }
+    }
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 300));
+
+    final triggers = <String, void Function(DownloadService)>{
+      'nothing else happens': (_) {},
+      'the queue is kicked once': (s) => unawaited(s.processQueuedDownloads()),
+      'the queue is kicked twice': (s) {
+        unawaited(s.processQueuedDownloads());
+        unawaited(s.processQueuedDownloads());
+      },
+      'a restored song finishes loading': (s) => s
+        ..yieldToPlayback(loading: true, songId: 'x')
+        ..yieldToPlayback(loading: false),
+    };
+    for (final MapEntry(key: name, value: trigger) in triggers.entries) {
+      for (final delay in [0, 1, 3, 10]) {
+        test('paused downloads stay queued when $name ($delay ms)', () async {
+          await queueRows(1, paused: true);
+          final service = buildService();
+          final started = service.start();
+          if (delay == 0) {
+            trigger(service);
+          } else {
+            Timer(Duration(milliseconds: delay), () => trigger(service));
+          }
+          await started;
+          await settle();
+          expect(service.isPaused, isTrue);
+          expect(server.requests, isEmpty);
+          expect((await queue()).single.status, DownloadStatus.queued);
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    test('an early kick keeps to the saved number of downloads', () async {
+      await queueRows(2, concurrent: 1);
+      final service = buildService();
+      final started = service.start();
+      unawaited(service.processQueuedDownloads());
+      await started;
+      await settle();
+      expect(server.active, 1);
+    }, skip: !sqliteAvailable);
+
+    test('a restart reads the saved Pause again', () async {
+      final service = buildService();
+      await service.start();
+      await service.stop();
+      await queueRows(1, paused: true);
+      final started = service.start();
+      unawaited(service.processQueuedDownloads());
+      await started;
+      await settle();
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    /// A kick that waits for the saved settings, as read before any tap.
+    Future<(DownloadService, void Function())> readingSettings() async {
+      final settings = _SlowSettingsDao(database)..hold = Completer<void>();
+      final service = buildService(settingsDao: settings);
+      unawaited(service.processQueuedDownloads());
+      await waitUntil(() => settings.reads > 0);
+      return (service, settings.hold!.complete);
+    }
+
+    test('Resume before the settings are read wins', () async {
+      await queueRows(2, paused: true, concurrent: 1);
+      final (service, finishReading) = await readingSettings();
+      await service.setPaused(paused: false);
+      finishReading();
+      await waitUntil(() => server.active > 0);
+      await settle();
+      expect(service.isPaused, isFalse);
+      // The saved number still counts.
+      expect(server.active, 1);
+    }, skip: !sqliteAvailable);
+
+    test('Pause before the settings are read wins', () async {
+      await queueRows(1);
+      final (service, finishReading) = await readingSettings();
+      await service.setPaused(paused: true);
+      finishReading();
+      await settle();
+      expect(service.isPaused, isTrue);
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a number chosen before the settings are read wins', () async {
+      await queueRows(3, concurrent: 3);
+      final (service, finishReading) = await readingSettings();
+      final saved = service.setMaxConcurrentDownloads(1);
+      finishReading();
+      await saved;
+      await waitUntil(() => server.active > 0);
+      await settle();
+      expect(service.maxConcurrentDownloads, 1);
+      expect(server.active, 1);
+    }, skip: !sqliteAvailable);
+
+    test('a queue cleared before the settings are read stays clear', () async {
+      await queueRows(1);
+      final (service, finishReading) = await readingSettings();
+      await service.clearQueue();
+      finishReading();
+      await settle();
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('settings that cannot be read do not hold the queue', () async {
+      final logged = <String>[];
+      void listener(LogEvent event) {
+        if (event.level == Level.warning) logged.add('${event.message}');
+      }
+
+      Logger.addLogListener(listener);
+      addTearDown(() => Logger.removeLogListener(listener));
+      await queueRows(1);
+      final settings = _SlowSettingsDao(database)..failures = 1;
+      final service = buildService(settingsDao: settings);
+      // Without start() no settings watcher can set things right afterwards.
+      unawaited(service.processQueuedDownloads());
+      await waitUntil(() => server.requests.length == 1);
+      expect(service.isPaused, isFalse);
+      expect(
+        logged,
+        contains(
+          'DownloadService: saved queue settings unreadable: StateError.',
+        ),
+      );
+    }, skip: !sqliteAvailable);
+
+    test('a check taking over a try again keeps the saved Pause', () async {
+      await queueRows(1, paused: true);
+      await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+        SongsTableCompanion.insert(
+          id: 'large',
+          title: 'Large',
+          duration: const Value(200),
+        ),
+      ]);
+      var free = 0;
+      Completer<int>? slow;
+      final service = buildService(
+        readFreeBytes: (_) => slow?.future ?? Future.value(free),
+      );
+      await service.enqueueSongs(['large']);
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+
+      free = 1024 * 1024 * 1024;
+      final answer = slow = Completer<int>();
+      final retry = service.refreshDownloadFolder();
+      slow = null;
+      // Takes over the unanswered try again, lifts the hold and kicks the pump.
+      await service.enqueueSong('song-0');
+      await settle();
+      expect(service.folderProblem, isNull);
+      expect(server.requests, isEmpty);
+      expect(service.isPaused, isTrue);
+      answer.complete(free);
+      await retry;
     }, skip: !sqliteAvailable);
   });
 
@@ -4413,7 +4623,10 @@ void main() {
 
       expect(server.active, 0);
       expect(service.isPaused, isTrue);
-      expect(await database.appSettingsDao.getDownloadsPaused(), isTrue);
+      expect(
+        await database.appSettingsDao.watchDownloadsPaused().first,
+        isTrue,
+      );
       final paused = await queue();
       expect(paused, hasLength(2));
       expect(
