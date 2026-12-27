@@ -2079,7 +2079,8 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The ids of [songs] the server no longer has and no download can play.
   /// [repair] also opens the downloads and drops the ones whose file is gone,
   /// as playing them would; startup only lists, and must not judge files on a
-  /// drive that is not mounted yet.
+  /// drive that is not mounted yet. Everything is kept when the lookup fails;
+  /// database damage is still thrown.
   Future<Set<String>> _goneSongIds(
     List<SongsTableData> songs, {
     required bool repair,
@@ -2089,27 +2090,42 @@ class NavisAudioHandler extends BaseAudioHandler
         if (song.serverDeletedAt != null) song.id: song,
     };
     if (hidden.isEmpty) return const {};
-    // Paths an iOS launch could not move look missing: those files are there.
-    final judgeFiles =
-        repair &&
-        !await _playQueueDao.attachedDatabase.hasUnverifiedContainerPaths();
-    final downloaded = await _rollingCacheManager.getPermanentlyCachedSongIds();
-    final gone = <String>{};
-    for (final MapEntry(key: id, value: song) in hidden.entries) {
-      if (downloaded.contains(id)) {
-        if (!judgeFiles) continue;
-        try {
-          await _sourceResolver.resolveForSong(song);
-          continue;
-        } on PlaybackSourceTemporarilyUnavailableException {
-          continue; // Its folder may only be away.
-        } on PlaybackSourceUnavailableException {
-          // Its file is gone too.
+    try {
+      // Paths an iOS launch could not move look missing: those files are there.
+      final judgeFiles =
+          repair &&
+          !await _playQueueDao.attachedDatabase.hasUnverifiedContainerPaths();
+      final downloaded = await _rollingCacheManager
+          .getPermanentlyCachedSongIds();
+      final gone = <String>{};
+      for (final MapEntry(key: id, value: song) in hidden.entries) {
+        if (downloaded.contains(id)) {
+          if (!judgeFiles) continue;
+          try {
+            await _sourceResolver.resolveForSong(song);
+            continue;
+          } on PlaybackSourceTemporarilyUnavailableException {
+            continue; // Its folder may only be away.
+          } on PlaybackSourceUnavailableException {
+            // Its file is gone too.
+          }
         }
+        gone.add(id);
       }
-      gone.add(id);
+      return gone;
+    } on Object catch (error) {
+      if (_standsDownFor('lost song check', error)) rethrow;
+      AppLogger.warning('Could not check for songs the server lost: $error');
+      return const {};
     }
-    return gone;
+  }
+
+  /// Whether [error], caught by [what], is database damage. Not
+  /// [_standDownForDamage]: that marks a restore deferred, and the song checks
+  /// also run for Android Auto and new queues.
+  bool _standsDownFor(String what, Object error) {
+    final damage = _damage;
+    return damage != null && databaseStandsDown(damage, what, error);
   }
 
   bool get _restoreLoadFailed =>

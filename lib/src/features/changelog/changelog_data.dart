@@ -1068,14 +1068,6 @@ const List<ChangelogVersion> changelogs = [
         'Items has a Remove All button for each album.',
         type: ChangelogEntryType.improvement,
       ),
-      ChangelogEntry(
-        'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Removing the download of a song that is no longer on your server keeps its like, rating and listening history, and lists it in Unavailable Items',
-        type: ChangelogEntryType.fix,
-      ),
     ],
   ),
   ChangelogVersion(
@@ -1084,6 +1076,10 @@ const List<ChangelogVersion> changelogs = [
         'Steadier volume with ReplayGain, Pause is kept while a radio station '
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
+      ChangelogEntry(
+        'Trying again after a full download folder is no longer sometimes ignored when the folder is slow to answer.',
+        type: ChangelogEntryType.fix,
+      ),
       ChangelogEntry(
         'A sign-out that took very long can no longer empty the library of the next sign-in.',
         type: ChangelogEntryType.fix,
@@ -1094,6 +1090,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Downloaded FLAC files keep all their tags, such as several artists or genres. Files downloaded earlier need to be downloaded again to get the lost tags back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'When your server cannot be reached and a song fails to start, the rest of your queue stays. Before, the queue could shrink to that one song.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1336,6 +1336,14 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A liked, rated or listed song that left your server keeps its like, rating, history and playlist entries when Navis tries to play it, and no longer stops the rest of your saved queue from playing',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Removing the download of a song that is no longer on your server keeps its like, rating, playlist entries and listening history. Liked, rated or listed songs appear in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
     ],

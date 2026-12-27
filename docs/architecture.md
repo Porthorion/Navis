@@ -9450,7 +9450,10 @@ is asked of the whole list (`_hasQueue`): the player may hold none of it. A
 new queue still leaves such songs out, so it plays gapless, and a song that is
 gone for good leaves any queue, shown at once. A downloaded song the server
 lost is not gone while its file is only out of reach (`mayForget`: a user
-folder whose drive is away): it waits like an offline one. A batch the player
+folder whose drive is away): it waits like an offline one. When that song is
+the current one, Play passes over it to the next playable song; it stays queued
+with its download record, and the saved place moves with what plays.
+A batch the player
 refuses leaves the listed queue, but a desktop keeps it stored until the songs
 are next saved (an edit, Shuffle, a gone song). Only when no song can play does the queue stay listed at its
 saved place and Play fall back to recent songs. A tap, Next or Previous made
@@ -9588,9 +9591,14 @@ kept. A saved song the server lost (`server_deleted_at`) and no download can
 play is not such a case: `_goneSongIds` leaves it out before anything is listed
 or loaded, whatever the queue's length, and the restore starts at the current
 song or the next one left (from its beginning). Listing at startup only asks
-which songs are downloaded; the load also opens those files. The next save
-writes the shorter queue. `watchRecentlyPlayedSongs`, the fallback when no queue
-is left, leaves such songs out too. `DeferredQueueRestoreController`, kept alive by the app shell, calls
+which songs are downloaded; the load also opens those files and leaves out a
+download only when its file is really gone. The next save writes the shorter
+queue. Android Auto playlists and `_replaceQueueFromIds` leave such songs out
+by the same rule; if the download lookup fails, everything is kept.
+`_replaceQueueFromIds` also leaves out another server's songs without a
+download (`_unreachableSongIds`); those are not lost, only that load skips them.
+`watchRecentlyPlayedSongs`, the fallback when no queue is left, shows a song the
+server lost only with a complete download. `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The
 retry restores paused, runs as queue-lane edit work that never supersedes a
@@ -11108,8 +11116,9 @@ contract.
   asks the server about each old id, whether or not song rows are left on it
   (incremental sync keeps the rows of files the server deleted). An old id
   that lists songs settles its rows (an artist that lists albums drops them);
-  one that answers empty keeps them and changes nothing. After a not-found, the replacement must
-  answer in the same run (a proxy's 404 looks like not-found). A transaction
+  one that answers empty keeps them and changes nothing, as does a bare HTTP 404
+  without a Subsonic error (a proxy whose server is away). After a not-found, the
+  replacement must answer in the same run. A transaction
   then decides. For an album, a recorded song that sits on that replacement
   locally but is missing from its live answer means our rows are stale, so
   nothing is decided yet. Otherwise there must be one recorded target, no
@@ -11903,7 +11912,11 @@ only after validation and relocation, with path/kind/enablement committed in a
 transaction. Folder setting changes and explicit queue processing recheck access
 and resume work when usable. A held root is also probed every five seconds so
 reconnected storage or restored access resumes automatically, without retrying
-transfers or incrementing failure counts. A permission failure below a writable
+transfers or incrementing failure counts. The newest folder check wins; one
+that overtakes an explicit repair still waiting for its folder takes over the
+repair's right to lift any space hold, and nothing waits for the slow answer. A
+full disk found by a download in the meantime still holds, as does a hold that
+waits for the user. A permission failure below a writable
 root requires an explicit folder action; a root probe cannot establish its repair.
 Returning to the app is one such action (`recheckAfterReturn`: the foreground
 coming back, or on desktop the window getting focus again): the hold is checked

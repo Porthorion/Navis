@@ -7625,6 +7625,24 @@ void main() {
         expect(await evidence(), 2);
       });
 
+      test('a bare 404 for the old id is not "gone"', () async {
+        await seed();
+        await interrupt([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        server([
+          album('new', 'Name', ['s1', 's2']),
+        ]);
+        // A proxy whose server is away, for the one request.
+        api.albumErrors['old'] = const SubsonicEndpointNotFoundException();
+        await run(incremental);
+        expect(checks(), ['getAlbum:old']);
+        expect(await relinks(), isEmpty);
+        expect(await review(), isEmpty);
+        expect(await albumLiked('old'), isTrue);
+        expect(await evidence(), 2);
+      });
+
       test('a proxy that 404s everything changes nothing', () async {
         await seed();
         await interrupt([
@@ -8971,6 +8989,18 @@ void main() {
           await starred();
           await starred();
           expect(await artistLiked('ar'), isTrue);
+        });
+
+        test('a bare 404 for an absent liked album keeps the like', () async {
+          await seed(songs: ['s1', 's2']);
+          server([
+            album('old', 'Name', ['s1', 's2']),
+          ]);
+          api.albumErrors['old'] = const SubsonicEndpointNotFoundException();
+          await starred();
+          await starred();
+          expect(asked(), contains('getAlbum:old'));
+          expect(await albumLiked('old'), isTrue);
         });
 
         final five = ['s1', 's2', 's3', 's4', 's5'];
