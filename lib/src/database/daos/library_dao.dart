@@ -2971,12 +2971,14 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
-  /// Whether a promoted catalog holds an album: a library erase leaves none.
-  Future<bool> hasConfirmedAlbum() async {
+  /// Whether a promoted catalog of [serverId] holds an album: a library erase
+  /// leaves none.
+  Future<bool> hasConfirmedAlbum({required int serverId}) async {
     final row =
         await (select(albumsTable)
               ..where(
                 (table) =>
+                    table.serverId.equals(serverId) &
                     table.isProvisional.equals(false) &
                     table.isExternal.equals(false),
               )

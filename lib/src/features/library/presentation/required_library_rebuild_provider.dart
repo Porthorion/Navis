@@ -539,7 +539,9 @@ class RequiredLibraryRebuildController
                         id: CacheSystemStateDao.renewalStartedId,
                       ) !=
                       null &&
-                  !await database.libraryDao.hasConfirmedAlbum());
+                  !await database.libraryDao.hasConfirmedAlbum(
+                    serverId: serverId,
+                  ));
     final generation = sync.candidateGeneration;
     final fingerprint = sync.deletionCandidateFingerprint;
     return (
