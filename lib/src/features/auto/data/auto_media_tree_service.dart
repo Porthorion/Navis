@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:navis/src/api/models/album.dart' as api;
 import 'package:navis/src/api/models/artist.dart' as api;
 import 'package:navis/src/api/models/song.dart' as api;
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/daos/history_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
@@ -849,9 +850,11 @@ class AutoMediaTreeService {
 
   Uri? _coverArtUri(String? coverArt) {
     if (coverArt == null || coverArt.trim().isEmpty) return null;
-    final api = _readApiClient();
-    if (api == null) return null;
-    return api.getCoverArtUrl(id: coverArt, size: _kBrowseArtSize);
+    // Another server's cover must not end the whole browse list.
+    return sourceOf(
+      coverArt,
+      api: _readApiClient(),
+    )?.getCoverArtUrl(id: coverArt, size: _kBrowseArtSize);
   }
 
   Future<Set<String>> _readDownloadedSongIdsSafe() async {

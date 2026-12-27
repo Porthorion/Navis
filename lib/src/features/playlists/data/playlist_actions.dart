@@ -98,7 +98,7 @@ class PlaylistActions {
   SubsonicApiClient _client([String? playlistId]) {
     final client = playlistId == null
         ? _ref.read(subsonicApiProvider)
-        : _ref.read(sourceForProvider)(playlistId)?.api;
+        : _ref.read(sourceForProvider)(playlistId);
     if (client == null) throw StateError('The server is unavailable.');
     return client;
   }
@@ -114,21 +114,13 @@ class PlaylistActions {
     };
   }
 
-  /// [id] as its owner knows it. Call [_client] for it first: it throws when
-  /// there is no owner.
-  String _rawId(String id) => _ref.read(sourceForProvider)(id)!.rawId;
-
-  /// A listed song's id as the server's answers name it.
-  String _asListed(String id) => _ref.read(sourceForProvider)(id)?.rawId ?? id;
-
-  /// [songIds] as [api]'s server knows them, without other servers' songs.
+  /// [songIds] without other servers' songs.
   /// Throws when that leaves none: nothing may be saved as an empty playlist.
   List<String> _own(SubsonicApiClient api, List<String> songIds) {
     final sourceFor = _ref.read(sourceForProvider);
     final own = [
       for (final id in songIds)
-        if (sourceFor(id) case final source? when identical(source.api, api))
-          source.rawId,
+        if (identical(sourceFor(id), api)) id,
     ];
     if (own.isEmpty && songIds.isNotEmpty) {
       throw StateError('No song belongs to this server.');
@@ -551,8 +543,7 @@ class PlaylistActions {
           .renamePlaylist(playlist.id, trimmed);
       return;
     }
-    await _client(playlist.id)
-        .updatePlaylist(id: _rawId(playlist.id), name: trimmed);
+    await _client(playlist.id).updatePlaylist(id: playlist.id, name: trimmed);
     _refreshServerList();
   }
 
@@ -564,7 +555,7 @@ class PlaylistActions {
           .deletePlaylist(playlist.id);
       return;
     }
-    await _client(playlist.id).deletePlaylist(_rawId(playlist.id));
+    await _client(playlist.id).deletePlaylist(playlist.id);
     _refreshServerList();
   }
 
@@ -597,11 +588,10 @@ class PlaylistActions {
       });
     }
     final api = _serverApi(playlist.id);
-    final id = _rawId(playlist.id);
     final own = _own(api(), songIds);
     final result = await _serverEdit(
       playlist.id,
-      () => _addToServer(api, id, own),
+      () => _addToServer(api, playlist.id, own),
     );
     return (
       added: result.added,
@@ -1078,11 +1068,10 @@ class PlaylistActions {
       return;
     }
     final api = _serverApi(playlist.id);
-    final id = _rawId(playlist.id);
-    final song = _asListed(songId);
-    await _serverEdit(playlist.id, () async {
+    final id = playlist.id;
+    await _serverEdit(id, () async {
       final ids = await _entryIds(api, id);
-      final at = _occurrenceIndex(ids, song, occurrence, copies);
+      final at = _occurrenceIndex(ids, songId, occurrence, copies);
       if (at < 0) return (result: null, ids: ids);
       var hidden = 0;
       if (!dropUnavailable) {
@@ -1117,7 +1106,7 @@ class PlaylistActions {
       for (var calls = 1; calls <= 10; calls++) {
         await api().updatePlaylist(id: id, songIndexesToRemove: [at]);
         final now = await _entryIds(api, id);
-        if (_removedOnly(now, expected, song, copies - 1)) {
+        if (_removedOnly(now, expected, songId, copies - 1)) {
           return (result: null, ids: now);
         }
         if (listEquals(now, ids)) continue;
@@ -1229,18 +1218,17 @@ class PlaylistActions {
       return;
     }
     final api = _serverApi(playlist.id);
-    final id = _rawId(playlist.id);
-    await _serverEdit(playlist.id, () async {
+    final id = playlist.id;
+    await _serverEdit(id, () async {
       final ids = await _entryIds(api, id);
-      if (!listEquals(ids, currentIds.map(_asListed).toList())) {
+      if (!listEquals(ids, currentIds)) {
         throw const PlaylistChangedException();
       }
       if (!dropUnavailable) {
         final hidden = await _unavailableCount(api, id, ids.length);
         if (hidden > 0) throw PlaylistUnavailableSongsException(hidden);
       }
-      final sent = reordered.map(_asListed).toList();
-      return (result: null, ids: await _replaceSongs(api, id, sent));
+      return (result: null, ids: await _replaceSongs(api, id, reordered));
     });
   }
 }

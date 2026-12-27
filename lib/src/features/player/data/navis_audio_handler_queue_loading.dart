@@ -3445,7 +3445,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
     startIndex = expansion.startIndex;
     final all = await _libraryDao.getSongsByIds(expansion.songIds);
-    final gone = await _goneSongIds(all, repair: false);
+    final gone = {
+      ...await _goneSongIds(all, repair: false),
+      ...await _unreachableSongIds(all),
+    };
     final (songs, start) = _withoutSongs(all, gone, startIndex);
     // Overtaken while the rows were read: what is coming now is not this.
     if (!_isActiveLoadGeneration(generation)) {
@@ -3460,6 +3463,23 @@ extension _NavisQueueLoading on NavisAudioHandler {
       autoPlay: autoPlay,
       persist: persist,
       asked: asked,
+    );
+  }
+
+  /// Another server's songs without a download. No source can be built for
+  /// them here, and one such row would fail the whole load.
+  Future<Set<String>> _unreachableSongIds(List<SongsTableData> songs) async {
+    final api = _readApiClient();
+    if (api == null) return const {};
+    final foreign = {
+      for (final song in songs)
+        if (!song.id.startsWith('local:') &&
+            sourceOf(song.id, api: api) == null)
+          song.id,
+    };
+    if (foreign.isEmpty) return const {};
+    return foreign.difference(
+      await _rollingCacheManager.getPermanentlyCachedSongIds(),
     );
   }
 

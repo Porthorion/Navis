@@ -651,7 +651,7 @@ void main() {
         {'id': '1', 'albumId': '12'},
       ];
 
-      await writer(sourceFor: (id) => (api: b.client, rawId: id)).flush();
+      await writer(sourceFor: (id) => b.client).flush();
 
       expect(b.sent, ['getMusicDirectory 12', 'setRating 12']);
       expect(await pending(), isEmpty);

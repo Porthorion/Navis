@@ -54,7 +54,7 @@ void main() {
   var answer = const LibrarySyncState.idle();
 
   /// `~other` belongs to a signed-out profile.
-  Source? signedOut(String id) =>
+  SubsonicApiClient? signedOut(String id) =>
       sourceOf(id, api: api..knownIdKeys = {'other'});
 
   PlaylistActions actions() => container.read(playlistActionsProvider);
@@ -99,23 +99,23 @@ void main() {
 
   test('rename and delete go to the owner, with its id', () async {
     final owner = _MockApi();
-    sourceFor = (_) => (api: owner, rawId: 'raw');
+    sourceFor = (_) => owner;
     when(() => owner.connectionIdentity).thenReturn('owner');
-    when(() => owner.updatePlaylist(id: 'raw', name: 'New'))
-        .thenAnswer((_) async => const Playlist(id: 'raw', name: 'New'));
-    when(() => owner.deletePlaylist('raw')).thenAnswer((_) async {});
+    when(() => owner.updatePlaylist(id: 'p', name: 'New'))
+        .thenAnswer((_) async => const Playlist(id: 'p', name: 'New'));
+    when(() => owner.deletePlaylist('p')).thenAnswer((_) async {});
 
     await actions().rename(_mine, 'New');
     await actions().delete(_mine);
 
-    verify(() => owner.updatePlaylist(id: 'raw', name: 'New')).called(1);
-    verify(() => owner.deletePlaylist('raw')).called(1);
+    verify(() => owner.updatePlaylist(id: 'p', name: 'New')).called(1);
+    verify(() => owner.deletePlaylist('p')).called(1);
     verifyZeroInteractions(api);
   });
 
   test('a new playlist leaves foreign songs out and counts them', () async {
     final other = _MockApi();
-    sourceFor = (id) => id == 'b' ? (api: other, rawId: 'b') : signedOut(id);
+    sourceFor = (id) => id == 'b' ? other : signedOut(id);
     when(() => api.connectionIdentity).thenReturn('me');
     when(() => api.createPlaylist('Mix', songIds: ['a']))
         .thenAnswer((_) async => const Playlist(id: 'n', name: 'Mix'));
@@ -257,17 +257,17 @@ void main() {
   });
 
   /// The connected profile is keyed `key`, so a full id differs from the raw.
-  Source? keyed(String id) => sourceOf(
+  SubsonicApiClient? keyed(String id) => sourceOf(
     id,
     api: api
       ..idKey = 'key'
       ..knownIdKeys = {'key', 'other'},
   );
 
-  test('a keyed profile is sent raw ids by every write', () async {
+  test('a keyed profile is sent the full ids by every write', () async {
     sourceFor = keyed;
     const theirs = PlaylistsTableData(isLocal: false, id: '12~key', name: 'M');
-    var entries = ['1'];
+    var entries = ['1~key'];
     Playlist stored(String id) => Playlist(
       id: id,
       name: 'M',
@@ -275,12 +275,11 @@ void main() {
     );
     when(() => api.connectionIdentity).thenReturn('me');
     when(() => api.getPlaylists()).thenAnswer((_) async => []);
-    // Every id is accepted, so a full one fails the checks below.
     when(() => api.getPlaylist(any())).thenAnswer(
       (call) async => stored(call.positionalArguments.first as String),
     );
     when(() => api.createPlaylist(any(), songIds: any(named: 'songIds')))
-        .thenAnswer((_) async => stored('n'));
+        .thenAnswer((_) async => stored('n~key'));
     when(
       () => api.updatePlaylist(
         id: any(named: 'id'),
@@ -296,7 +295,7 @@ void main() {
       if ((call.namedArguments[#songIndexesToRemove] as List).isNotEmpty) {
         entries = entries.sublist(1);
       }
-      return stored('12');
+      return stored('12~key');
     });
     when(
       () => api.replacePlaylistSongs(
@@ -315,18 +314,23 @@ void main() {
     await actions().rename(theirs, 'New');
     await actions().delete(theirs);
 
-    verify(() => api.createPlaylist('M', songIds: ['1', '2'])).called(1);
-    verify(() => api.updatePlaylist(id: '12', songIdsToAdd: ['2'])).called(1);
-    verify(
-      () => api.replacePlaylistSongs(playlistId: '12', songIds: ['2', '1']),
-    ).called(1);
-    verify(() => api.updatePlaylist(id: '12', songIndexesToRemove: [0]))
+    verify(() => api.createPlaylist('M', songIds: ['1~key', '2~key']))
         .called(1);
-    verify(() => api.updatePlaylist(id: '12', name: 'New')).called(1);
-    verify(() => api.deletePlaylist('12')).called(1);
+    verify(() => api.updatePlaylist(id: '12~key', songIdsToAdd: ['2~key']))
+        .called(1);
+    verify(
+      () => api.replacePlaylistSongs(
+        playlistId: '12~key',
+        songIds: ['2~key', '1~key'],
+      ),
+    ).called(1);
+    verify(() => api.updatePlaylist(id: '12~key', songIndexesToRemove: [0]))
+        .called(1);
+    verify(() => api.updatePlaylist(id: '12~key', name: 'New')).called(1);
+    verify(() => api.deletePlaylist('12~key')).called(1);
   });
 
-  test('a keyed profile uploads raw song ids', () async {
+  test('a keyed profile uploads its full song ids', () async {
     sourceFor = keyed;
     await db.libraryDao.upsertSongs([
       SongsTableCompanion.insert(id: '1~key', title: '1'),
@@ -335,21 +339,21 @@ void main() {
     when(() => api.connectionIdentity).thenReturn('me');
     when(() => api.getPlaylists()).thenAnswer((_) async => []);
     when(() => api.createPlaylist(any(), songIds: any(named: 'songIds')))
-        .thenAnswer((_) async => const Playlist(id: 'n', name: 'M'));
-    when(() => api.getPlaylist('n')).thenAnswer(
+        .thenAnswer((_) async => const Playlist(id: 'n~key', name: 'M'));
+    when(() => api.getPlaylist('n~key')).thenAnswer(
       (_) async => const Playlist(
-        id: 'n',
+        id: 'n~key',
         name: 'M',
-        entries: [Song(id: '1', title: '1')],
+        entries: [Song(id: '1~key', title: '1')],
       ),
     );
 
     await actions().uploadToServer(localId);
 
-    verify(() => api.createPlaylist('M', songIds: ['1'])).called(1);
+    verify(() => api.createPlaylist('M', songIds: ['1~key'])).called(1);
   });
 
-  test("a keyed playlist's page asks for the raw id", () async {
+  test("a keyed playlist's page asks for the full id", () async {
     sourceFor = keyed;
     answer = const LibrarySyncState.idle().copyWith(
       status: LibrarySyncStatus.failed,
@@ -359,7 +363,7 @@ void main() {
         any(),
         maxResponseBytes: any(named: 'maxResponseBytes'),
       ),
-    ).thenAnswer((_) async => const Playlist(id: '12', name: 'M'));
+    ).thenAnswer((_) async => const Playlist(id: '12~key', name: 'M'));
     container.listen(
       playlistDetailSyncProvider('12~key'),
       (_, _) {},
@@ -372,7 +376,7 @@ void main() {
     );
     verify(
       () => api.getPlaylist(
-        '12',
+        '12~key',
         maxResponseBytes: any(named: 'maxResponseBytes'),
       ),
     ).called(1);
@@ -481,26 +485,26 @@ void main() {
 
   test('removing one of two copies on a keyed profile asks once', () async {
     var entries = const [
-      Song(id: '1', title: '1'),
-      Song(id: '2', title: '2'),
-      Song(id: '2', title: '2'),
+      Song(id: '1~key', title: '1'),
+      Song(id: '2~key', title: '2'),
+      Song(id: '2~key', title: '2'),
     ];
     sourceFor = keyed;
     when(() => api.connectionIdentity).thenReturn('me');
     when(() => api.getPlaylists()).thenAnswer((_) async => []);
-    when(() => api.getPlaylist('9')).thenAnswer(
-      (_) async => Playlist(id: '9', name: 'Mine', entries: entries),
+    when(() => api.getPlaylist('9~key')).thenAnswer(
+      (_) async => Playlist(id: '9~key', name: 'Mine', entries: entries),
     );
     when(
       () => api.updatePlaylist(
-        id: '9',
+        id: '9~key',
         songIndexesToRemove: any(named: 'songIndexesToRemove'),
       ),
     ).thenAnswer((call) async {
       final at =
           (call.namedArguments[#songIndexesToRemove] as List<int>).single;
       entries = [...entries]..removeAt(at);
-      return const Playlist(id: '9', name: 'Mine');
+      return const Playlist(id: '9~key', name: 'Mine');
     });
 
     await actions().removeAt(
@@ -510,7 +514,7 @@ void main() {
       copies: 2,
     );
 
-    expect([for (final song in entries) song.id], ['1', '2']);
+    expect([for (final song in entries) song.id], ['1~key', '2~key']);
   });
 
   test('a partial save of a long list counts the foreign songs', () async {

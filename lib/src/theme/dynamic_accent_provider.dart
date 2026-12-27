@@ -422,7 +422,7 @@ class DynamicAccentColorCache {
       }
       return boundedDecode(
         CachedNetworkImageProvider(
-          owner.api.getCoverArtUrl(id: owner.rawId, size: pixels).toString(),
+          owner.getCoverArtUrl(id: cover, size: pixels).toString(),
           cacheManager: cacheManager,
           cacheKey: coverArtImageCacheKey(cover, pixels),
         ),

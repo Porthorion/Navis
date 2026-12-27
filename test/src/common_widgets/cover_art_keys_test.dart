@@ -26,7 +26,7 @@ SubsonicApiClient _client(String key) => SubsonicApiClient(
 
 void main() {
   final a = _client('').getCoverArtUrl(id: '12', size: 64);
-  final b = _client(_key).getCoverArtUrl(id: '12', size: 64);
+  final b = _client(_key).getCoverArtUrl(id: '12~$_key', size: 64);
 
   test('a web picture with a fragment is not taken for a cover', () {
     expect(coverArtIdOf(Uri.parse('https://host/a.jpg#front')), isNull);

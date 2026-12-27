@@ -1235,7 +1235,8 @@ void main() {
     });
     tearDown(() => database.close());
 
-    Source? both(String id) => sourceOf(id, api: a) ?? sourceOf(id, api: b);
+    SubsonicApiClient? both(String id) =>
+        sourceOf(id, api: a) ?? sourceOf(id, api: b);
 
     DriftScrobbleService serviceFor(SourceFor sourceFor) =>
         DriftScrobbleService(
@@ -1310,7 +1311,7 @@ void main() {
       await serviceFor(both).flushDue();
 
       expect(a.calls.map((call) => call.songId), ['1']);
-      expect(b.calls.map((call) => call.songId), ['1', '2']);
+      expect(b.calls.map((call) => call.songId), ['1~$key', '2~$key']);
       expect((await rows()).map((row) => row.songId), ['1', '2']);
     });
 
@@ -1326,7 +1327,7 @@ void main() {
         await serviceFor(both).flushDue();
 
         expect(a.calls, hasLength(1));
-        expect(b.calls.map((call) => call.songId), ['12']);
+        expect(b.calls.map((call) => call.songId), ['12~$key']);
       },
     );
 
@@ -1354,7 +1355,7 @@ void main() {
       await serviceFor(both).flushDue();
 
       expect(a.calls.map((call) => call.songId), ['1']);
-      expect(b.calls.map((call) => call.songId), ['1', '2']);
+      expect(b.calls.map((call) => call.songId), ['1~$key', '2~$key']);
       expect([a.pings, b.pings], [1, 1]);
       expect(
         (await rows()).map(

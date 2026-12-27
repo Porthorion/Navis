@@ -8,7 +8,6 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
@@ -49,11 +48,12 @@ class _OfflineArtworkStore extends PermanentArtworkStore {
     : super(readApplicationSupportDirectory: Directory.systemTemp.createTemp);
 
   @override
-  Future<bool> ensure(String? coverArtId, Source source) async => false;
+  Future<bool> ensure(String? coverArtId, SubsonicApiClient source) async =>
+      false;
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? coverArtId,
-    Source source,
+    SubsonicApiClient source,
   ) async => await ensure(coverArtId, source)
       ? ArtworkEnsureResult.stored
       : ArtworkEnsureResult.failed;
@@ -69,7 +69,7 @@ class _CountingArtworkStore extends PermanentArtworkStore {
   final ensuredIds = <String?>[];
 
   @override
-  Future<bool> ensure(String? coverArtId, Source source) async {
+  Future<bool> ensure(String? coverArtId, SubsonicApiClient source) async {
     ensureCalls++;
     ensuredIds.add(coverArtId);
     onEnsure?.call();
@@ -79,7 +79,7 @@ class _CountingArtworkStore extends PermanentArtworkStore {
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? coverArtId,
-    Source source,
+    SubsonicApiClient source,
   ) async => await ensure(coverArtId, source)
       ? ArtworkEnsureResult.stored
       : ArtworkEnsureResult.failed;

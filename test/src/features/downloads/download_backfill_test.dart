@@ -124,7 +124,7 @@ class _Artwork extends PermanentArtworkStore {
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? id,
-    Source source,
+    SubsonicApiClient source,
   ) async {
     calls++;
     requested.add(id);
@@ -1439,8 +1439,7 @@ void main() {
   group('owning server', () {
     final foreign = <String>{};
     setUp(foreign.clear);
-    Source? owned(String id) =>
-        foreign.contains(id) ? null : (api: api, rawId: id);
+    SubsonicApiClient? owned(String id) => foreign.contains(id) ? null : api;
 
     Future<void> seedPair() async {
       await service.dispose();
@@ -1579,7 +1578,7 @@ void main() {
         service = makeService(
           cacheDao: dao,
           sourceFor: (id) {
-            if (!signedOut) return (api: api, rawId: id);
+            if (!signedOut) return api;
             asked.add(id);
             return null;
           },

@@ -363,10 +363,7 @@ class InstantMixNotifier extends Notifier<InstantMixState> {
                     'The server is unavailable.',
                   );
                 }
-                return source.api.getSong(
-                  source.rawId,
-                  cancelToken: cancelToken,
-                );
+                return source.getSong(seedSongId, cancelToken: cancelToken);
               }),
             );
         // The store awaited; a newer mix must not be retained over or failed.

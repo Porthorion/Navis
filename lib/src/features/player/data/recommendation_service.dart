@@ -235,21 +235,20 @@ class RecommendationService {
     int count = 10,
     CancelToken? cancelToken,
   }) async {
-    final owner = _ref.read(sourceForProvider)(seedId);
-    if (owner == null) {
+    final api = _ref.read(sourceForProvider)(seedId);
+    if (api == null) {
       return const RecommendationBatch(
         songs: <Song>[],
         source: RecommendationSource.server,
         issue: RecommendationIssue.networkFailure,
       );
     }
-    final (:api, :rawId) = owner;
     // The server's similarity endpoints know only its own ids. A remote song
     // (an Octo-Fiesta `ext-` id) mixes from the library copy getSong maps it
     // to, when the server has one.
-    final mixSeedId = isServerAddressableSongId(rawId)
-        ? rawId
-        : await libraryCopyId(api, rawId, cancelToken: cancelToken) ?? rawId;
+    final mixSeedId = isServerAddressableSongId(seedId)
+        ? seedId
+        : await libraryCopyId(api, seedId, cancelToken: cancelToken) ?? seedId;
     final collected = <Song>[];
     var source = RecommendationSource.server;
     var issue = RecommendationIssue.empty;
@@ -267,7 +266,7 @@ class RecommendationService {
           null,
           mixSeedId,
           count,
-          alsoExcludedId: rawId,
+          alsoExcludedId: seedId,
         );
         if (before == 0 && collected.isNotEmpty) {
           source = RecommendationSource.server;
@@ -287,7 +286,7 @@ class RecommendationService {
             null,
             mixSeedId,
             count,
-            alsoExcludedId: rawId,
+            alsoExcludedId: seedId,
           );
           if (before == 0 && collected.isNotEmpty) {
             source = RecommendationSource.server;
@@ -306,7 +305,7 @@ class RecommendationService {
               null,
               mixSeedId,
               count,
-              alsoExcludedId: rawId,
+              alsoExcludedId: seedId,
             );
             if (collected.isNotEmpty) {
               source = RecommendationSource.instantMix;

@@ -178,7 +178,7 @@ void main() {
     verifyZeroInteractions(api);
   });
 
-  test('server mix of a keyed profile excludes the raw seed id', () async {
+  test('server mix of a keyed profile excludes its seed id', () async {
     final api = _MockSubsonicApiClient()
       ..idKey = 'key'
       ..knownIdKeys = {'key'};
@@ -190,14 +190,14 @@ void main() {
       ),
     ).thenAnswer(
       (_) async => const [
-        Song(id: 'ext-12', title: 'Seed'),
-        Song(id: '13', title: 'Next'),
+        Song(id: 'ext-12~key', title: 'Seed'),
+        Song(id: '13~key', title: 'Next'),
       ],
     );
     // A remote seed mixes from its library copy, so only the exclusion keeps
     // the seed itself out.
     when(() => api.getSong(any(), cancelToken: any(named: 'cancelToken')))
-        .thenAnswer((_) async => const Song(id: '12', title: 'Seed'));
+        .thenAnswer((_) async => const Song(id: '12~key', title: 'Seed'));
     final container = ProviderContainer(
       overrides: [subsonicApiProvider.overrideWithValue(api)],
     );
@@ -207,7 +207,7 @@ void main() {
         .read(recommendationServiceProvider)
         .serverMix('ext-12~key');
 
-    expect(batch.songs.map((song) => song.id), ['13']);
+    expect(batch.songs.map((song) => song.id), ['13~key']);
   });
 
   Song song(String id, String artist, {String? recording}) => Song(

@@ -401,7 +401,7 @@ final coverColourScopeProvider = Provider<String?>((ref) {
   final api = ref.watch(subsonicApiProvider);
   if (api == null) return null;
   try {
-    final url = api.getCoverArtUrl(id: '_', size: 1);
+    final url = api.getCoverArtUrl(id: api.fullId('_'), size: 1);
     final origin = '${url.scheme}://${url.authority}${url.path}';
     final digest = sha256.convert(
       utf8.encode(jsonEncode(<String>[origin, api.authConfig.username])),

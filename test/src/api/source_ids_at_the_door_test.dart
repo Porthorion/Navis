@@ -7,6 +7,7 @@ import 'package:navis/src/api/album_query.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/music_source.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 
 import '../../support/subsonic_answers.dart';
 
@@ -521,6 +522,41 @@ const _noIds = {
 
 const _auth = {'u', 't', 's', 'v', 'c', 'f'};
 
+const _idNames = {
+  'id',
+  'albumId',
+  'artistId',
+  'playlistId',
+  'songId',
+  'songIdToAdd',
+};
+
+/// Makes the tables above pass ids that are not this client's own: each ends
+/// in [tail] instead. Every request it starts is kept in [started].
+class _Foreign extends SubsonicApiClient {
+  new(
+    this.tail, {
+    required super.idKey,
+    required super.dio,
+    required this.started,
+  }) : super(
+         baseUrl: 'https://example.com',
+         authConfig: const SubsonicAuthConfig(
+           username: 'alice',
+           password: 'secret',
+           apiVersion: '1.16.1',
+         ),
+         readKnownIdKeys: () => {_key, 'other234'},
+         enableLogging: false,
+       );
+
+  final String tail;
+  final List<RequestOptions> started;
+
+  @override
+  String fullId(String raw) => '$raw$tail';
+}
+
 Map<String, Object?> _own(Map<String, dynamic> query) =>
     {...query}..removeWhere((name, _) => _auth.contains(name));
 
@@ -681,6 +717,92 @@ void main() {
     });
   }
 
+  group('an id of another profile is not sent:', () {
+    // A keyed client refuses a bare id too: it is the unkeyed profile's.
+    for (final (key, tail) in [
+      (_key, '~other234'),
+      (_key, ''),
+      ('', '~other234'),
+    ]) {
+      _Foreign client() {
+        final started = <RequestOptions>[];
+        final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+          ..interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                started.add(options);
+                handler.reject(DioException(requestOptions: options));
+              },
+            ),
+          );
+        return _Foreign(tail, idKey: key, dio: dio, started: started);
+      }
+
+      final calls = <String, Future<Object?> Function(SubsonicApiClient c)>{
+        for (final MapEntry(key: name, :value) in _requests.entries)
+          if (value.sent.keys.any(_idNames.contains)) name: value.call,
+        // Signing an address never throws: it has its own test.
+        for (final MapEntry(key: name, :value) in _addresses.entries)
+          if (name != 'authenticateCoverArtUri') name: value,
+      };
+      for (final MapEntry(key: name, value: call) in calls.entries) {
+        test('$name, key "$key", tail "$tail"', () async {
+          final foreign = client();
+          await expectLater(
+            () async => await call(foreign),
+            throwsA(isA<ForeignIdError>()),
+          );
+          expect(foreign.started, isEmpty);
+        });
+      }
+    }
+
+    test('one foreign song in a list of own ones', () async {
+      final (client, requests) = _client(const {});
+      final mixed = [client.fullId('s1'), 's2~other234'];
+      for (final call in <Future<Object?> Function()>[
+        () => client.createPlaylist('n', songIds: mixed),
+        () => client.addToPlaylist(client.fullId('p1'), mixed),
+        () => client.replacePlaylistSongs(
+          playlistId: client.fullId('p1'),
+          songIds: mixed,
+        ),
+      ]) {
+        await expectLater(call, throwsA(isA<ForeignIdError>()));
+      }
+      expect(requests, isEmpty);
+    });
+  });
+
+  test('with one server every id goes out as it is', () async {
+    for (final known in [
+      <String>{},
+      {'removedk'},
+    ]) {
+      final (client, requests) = clientFor([(200, ok(''))], knownIdKeys: known);
+      for (final id in ['a~b', '~', 'x~', '~x', 'a~bbbbbbbb']) {
+        await client.star(id);
+        expect(requests.last.queryParameters['id'], id);
+      }
+    }
+  });
+
+  test('only the key and the rating check ask for a raw id', () {
+    final users = {
+      for (final file in Directory('lib').listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart'))
+          if ('.rawId('.allMatches(file.readAsStringSync()).length case final n
+              when n > 0)
+            file.uri.pathSegments.last: n,
+    };
+    expect(users.keys, {'annotation_sync_dispatcher.dart'});
+    expect(users['annotation_sync_dispatcher.dart'], 1);
+    expect(
+      File('lib/src/api/source_for.dart').readAsStringSync(),
+      isNot(contains('rawId:')),
+    );
+  });
+
   test('a raw id ending in the key goes back as the server sent it', () async {
     final (client, requests) = _client({
       'song': {'id': 'x~$_key', 'title': 'T'},
@@ -696,7 +818,7 @@ void main() {
       'song': {'id': 7, 'albumId': 8, 'coverArt': '', 'title': 'T'},
     };
     final (keyed, _) = _client(answer);
-    final song = await keyed.getSong('7');
+    final song = await keyed.getSong(keyed.fullId('7'));
     expect((song.id, song.albumId, song.coverArt), ('7~$_key', '8~$_key', ''));
     final (unkeyed, _) = _client(answer, key: '');
     expect(await unkeyed.getSongPayload('7'), answer['song']);
@@ -745,7 +867,6 @@ void main() {
         {'entry': _song},
       ],
     });
-    expect(await client.getSonicSimilarTracks('s1'), isEmpty);
     expect(await client.getSonicSimilarTracks(client.fullId('s1')), isEmpty);
   });
 
@@ -763,13 +884,13 @@ void main() {
       final (client, requests) = _client({
         'song': {'id': 's1', 'title': 'T', 'coverArt': raw},
       });
-      final song = await client.getSong('s1');
+      final song = await client.getSong(client.fullId('s1'));
       expect(song.coverArt, '$raw~$_key');
-      for (final passed in [raw, song.coverArt!]) {
-        final uri = Uri.parse(client.getCoverArtUrl(id: passed).toString());
-        expect(uri.queryParameters['id'], raw);
-        expect(coverArtIdOf(uri), '$raw~$_key');
-      }
+      final uri = Uri.parse(
+        client.getCoverArtUrl(id: song.coverArt!).toString(),
+      );
+      expect(uri.queryParameters['id'], raw);
+      expect(coverArtIdOf(uri), '$raw~$_key');
       await client.star(song.coverArt!);
       expect(requests.last.queryParameters['id'], raw);
 
@@ -783,7 +904,7 @@ void main() {
   test('only a cover address of this key is signed', () {
     final (client, _) = _client(const {});
     final (unkeyed, _) = _client(const {}, key: '');
-    final own = client.getCoverArtUrl(id: 'c1', size: 64);
+    final own = client.getCoverArtUrl(id: client.fullId('c1'), size: 64);
     final theirs = unkeyed.getCoverArtUrl(id: 'c1', size: 64);
 
     final signed = client.authenticateCoverArtUri(own);

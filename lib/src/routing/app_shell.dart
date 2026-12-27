@@ -590,8 +590,8 @@ class _AppShellState extends ConsumerState<AppShell>
       if (source == null) {
         continue;
       }
-      final url = source.api
-          .getCoverArtUrl(id: source.rawId, size: _kQueueCoverArtPrefetchSizePx)
+      final url = source
+          .getCoverArtUrl(id: coverArtId, size: _kQueueCoverArtPrefetchSizePx)
           .toString();
       try {
         await cacheManager.downloadFile(url, key: cacheKey);

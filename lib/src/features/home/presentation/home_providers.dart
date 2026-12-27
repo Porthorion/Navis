@@ -3341,9 +3341,9 @@ Future<List<Song>> _fetchHomeRandomDiscoverySimilarSongs({
   if (source == null) return const <Song>[];
   final cancelToken = CancelToken();
   try {
-    return await source.api
+    return await source
         .getSimilarSongs(
-          source.rawId,
+          seedSongId,
           count: _homeRandomDiscoverySongCountPerSeed,
           cancelToken: cancelToken,
         )

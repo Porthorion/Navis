@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -42,7 +42,7 @@ class LyricsResolver {
   final LrclibClient _lrclibClient;
 
   /// The song's owner; null asks no server.
-  final Source? _source;
+  final SubsonicApiClient? _source;
 
   Future<LyricsResolution> resolve({
     required String songId,
@@ -342,7 +342,7 @@ class LyricsResolver {
 
     var failed = false;
     try {
-      final serverLyrics = await source.api.getLyricsBySongId(source.rawId);
+      final serverLyrics = await source.getLyricsBySongId(songId);
       final lyricsSource = resolveServerLyricsSource(serverLyrics);
       if (lyricsSource != null) {
         if (cacheServerLyrics) {
@@ -370,7 +370,7 @@ class LyricsResolver {
     }
 
     try {
-      final legacy = await source.api.getLyrics(
+      final legacy = await source.getLyrics(
         artist: metadata.artist,
         title: metadata.title,
       );

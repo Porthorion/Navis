@@ -151,7 +151,7 @@ void main() {
     );
   });
 
-  test('a keyed profile is asked for the raw seed id', () async {
+  test('a keyed profile is asked for the full seed id', () async {
     final api = _MockSubsonicApiClient()
       ..idKey = 'key'
       ..knownIdKeys = {'key'};
@@ -163,7 +163,7 @@ void main() {
       ),
     ).thenAnswer((_) async => songs(5));
     when(() => api.getSong(any(), cancelToken: any(named: 'cancelToken')))
-        .thenAnswer((_) async => const Song(id: '12', title: 'Seed'));
+        .thenAnswer((_) async => const Song(id: '12~key', title: 'Seed'));
     final container = createRecommendationContainer(
       overrides: [
         queueProvider.overrideWith(RecordingRecommendationQueue.new),
@@ -179,12 +179,12 @@ void main() {
 
     verify(
       () => api.getSimilarSongs2(
-        '12',
+        '12~key',
         count: any(named: 'count'),
         cancelToken: any(named: 'cancelToken'),
       ),
     ).called(1);
-    verify(() => api.getSong('12', cancelToken: any(named: 'cancelToken')))
+    verify(() => api.getSong('12~key', cancelToken: any(named: 'cancelToken')))
         .called(1);
   });
 

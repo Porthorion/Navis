@@ -933,6 +933,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (engine == null) {
       return state;
     }
+    // Another server's album or artist is never asked of the connected one.
+    // Idle is neither a failure nor a confirmation.
+    final id = target.entityId;
+    if (id != null &&
+        !id.startsWith('local:') &&
+        ref.read(subsonicApiProvider) != null &&
+        ref.read(sourceForProvider)(id) == null) {
+      return const LibrarySyncState.idle();
+    }
     return await _joinOrStartTargetSync(
       target,
       () => engine.requestSync(

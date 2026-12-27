@@ -493,9 +493,8 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
       // A current song without an owner still leaves the mix its first seed.
       final sourceFor = ref.read(sourceForProvider);
       final api =
-          (sourceFor(normalizedSeedSongId) ??
-                  (anchorId == null ? null : sourceFor(anchorId)))
-              ?.api;
+          sourceFor(normalizedSeedSongId) ??
+          (anchorId == null ? null : sourceFor(anchorId));
       if (api == null) {
         AppLogger.debug(
           'SameVibes diagnostics: refill aborted (subsonic api unavailable)',
@@ -837,9 +836,8 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
         try {
           final source = ref.read(sourceForProvider)(ownerId);
           if (source == null) return false;
-          final fallback = await source.api.getSimilarSongs(
-            // A library copy id is already the owner's own.
-            serverSeedId == ownerId ? source.rawId : serverSeedId,
+          final fallback = await source.getSimilarSongs(
+            serverSeedId,
             count: _kServerFillLimit,
           );
           AppLogger.debug(
@@ -1242,12 +1240,12 @@ class SameVibesNotifier extends Notifier<SameVibesState> {
     try {
       final source = ref.read(sourceForProvider)(seedSongId);
       if (source == null) return fromMediaItem;
-      final song = await source.api.getSong(source.rawId);
+      final song = await source.getSong(seedSongId);
       final title = song.title.trim();
       final artist = (song.artist ?? '').trim();
       final copyId = song.id.trim();
       final libraryCopyId =
-          copyId != source.rawId && _isServerAddressableSeedId(copyId)
+          copyId != seedSongId && _isServerAddressableSeedId(copyId)
           ? copyId
           : null;
       if (fromMediaItem != null) {

@@ -648,7 +648,7 @@ void main() {
     Future<(NavisDatabase, ProviderContainer)> start(
       List<ServerConfigTableCompanion> rows, {
       required List<SubsonicApiClient> clients,
-      required List<Source?> asMade,
+      required List<SubsonicApiClient?> asMade,
       KeyReads? reads,
     }) async {
       final database = createTestDatabase(interceptor: reads);
@@ -683,7 +683,7 @@ void main() {
     test('the first client of a bare profile has no source for a removed '
         "profile's id", () async {
       final clients = <SubsonicApiClient>[];
-      final asMade = <Source?>[];
+      final asMade = <SubsonicApiClient?>[];
       final (_, container) = await start(
         [profile(''), profile('removedk', removed: true)],
         clients: clients,
@@ -692,7 +692,7 @@ void main() {
 
       expect(clients.single.idKey, '');
       expect(asMade, [null]);
-      expect(container.read(sourceForProvider)('12')?.rawId, '12');
+      expect(container.read(sourceForProvider)('12'), same(clients.single));
     }, skip: !sqliteAvailable);
 
     test('a keyed profile owns its ids and no bare id', () async {
@@ -703,7 +703,7 @@ void main() {
       );
       final sourceFor = container.read(sourceForProvider);
 
-      expect(sourceFor('12~bbbbbbbb')?.rawId, '12');
+      expect(sourceFor('12~bbbbbbbb'), isNotNull);
       expect(sourceFor('12'), isNull);
     }, skip: !sqliteAvailable);
 
@@ -747,7 +747,7 @@ void main() {
     }, skip: !sqliteAvailable);
 
     test('a sign-in beside a removed profile still learns its key', () async {
-      final asMade = <Source?>[];
+      final asMade = <SubsonicApiClient?>[];
       final (database, _) = await start(
         [profile('removedk', removed: true)],
         clients: [],
