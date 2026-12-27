@@ -8,16 +8,21 @@
 #   ./tool/r2_publish.sh publish --tag=<vX.Y.Z> --channel=<stable|dev|staging> [--notes-file=<md>] FILE...
 #   ./tool/r2_publish.sh verify  --channel=<stable|dev|staging>
 #   ./tool/r2_publish.sh check   --tag=<vX.Y.Z> --channel=<stable|dev|staging>
-#   ./tool/r2_publish.sh point   --tag=<vX.Y.Z-dev.N> --channel=dev [--back] [--dry-run]
+#   ./tool/r2_publish.sh point   --tag=<vX.Y.Z-dev.N> --channel=dev [--back [--delete]] [--dry-run]
 # publish/check also accept --build=<int>; dev/staging tags can be
-# vX.Y.Z-<channel>.<build>. publish accepts --dry-run and --prune-previous
-# (unique dev tags only). Dry-run signs locally and prints remote operations.
+# vX.Y.Z-<channel>.<build>. publish accepts --dry-run: it signs locally and prints
+# the remote operations.
 # On dev it also takes --commit=<full sha> (added to the signed manifest) and
 # --unlisted (upload and store the manifest, never write the channel or prune).
+# check accepts --live-commit-out=<file>: the commit of the live manifest, if any.
 #
 # point makes an already uploaded dev build the current one by copying its stored
 # manifest (releases/<tag>/manifest.dev.json) to the channel. It needs a higher
 # build than the live one, or a lower one with --back.
+#
+# Once verified, publishing or pointing a unique dev tag deletes dev builds older
+# than three days, except the one live before and any a channel manifest names.
+# point --back never prunes; with --delete it removes the build it moved away from.
 #
 # publish uploads each FILE to navis/releases/<tag>/ (never overwriting a different
 # file), rewrites SHA256SUMS, then signs and uploads the channel manifest last, and
@@ -53,13 +58,14 @@ CHANNEL=""
 NOTES_FILE=""
 BUILD=""
 DRY_RUN=false
-PRUNE_PREVIOUS=false
 PUBLISH_GITHUB=false
 MANIFEST_OUT=""
 CHECKSUMS_OUT=""
 COMMIT=""
 UNLISTED=false
 BACK=false
+DELETE=false
+LIVE_COMMIT_OUT=""
 FILES=()
 for arg in "$@"; do
   case "${arg}" in
@@ -70,10 +76,11 @@ for arg in "$@"; do
     --github) PUBLISH_GITHUB=true ;;
     --manifest-out=*) MANIFEST_OUT="${arg#--manifest-out=}" ;;
     --checksums-out=*) CHECKSUMS_OUT="${arg#--checksums-out=}" ;;
-    --prune-previous) PRUNE_PREVIOUS=true ;;
     --commit=*) COMMIT="${arg#--commit=}" ;;
     --unlisted) UNLISTED=true ;;
     --back) BACK=true ;;
+    --delete) DELETE=true ;;
+    --live-commit-out=*) LIVE_COMMIT_OUT="${arg#--live-commit-out=}" ;;
     --notes-file=*) NOTES_FILE="${arg#--notes-file=}" ;;
     --*) echo "Unknown option: ${arg}" >&2; usage ;;
     *) FILES+=("${arg}") ;;
@@ -97,18 +104,15 @@ fi
 [[ -z "${BUILD}" || ( "${BUILD}" =~ ^[1-9][0-9]{0,9}$ && "${BUILD}" -lt 2100000000 ) ]] || {
   echo "Error: --build must be a positive Android versionCode below 2100000000." >&2; exit 1;
 }
-[[ "${PRUNE_PREVIOUS}" == false || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${TAG}" == *-dev.* ) ]] || {
-  echo "Error: --prune-previous requires publish on a unique dev build tag." >&2; exit 1;
-}
-
 [[ -z "${COMMIT}" || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${COMMIT}" =~ ^[0-9a-f]{40}$ ) ]] || {
   echo "Error: --commit takes a full commit sha on a dev publish." >&2; exit 1;
 }
-[[ "${UNLISTED}" == false || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${TAG}" == *-dev.* \
-  && "${PRUNE_PREVIOUS}" == false ) ]] || {
-  echo "Error: --unlisted requires publish on a unique dev build tag, without --prune-previous." >&2; exit 1;
+[[ "${UNLISTED}" == false || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${TAG}" == *-dev.* ) ]] || {
+  echo "Error: --unlisted requires publish on a unique dev build tag." >&2; exit 1;
 }
 [[ "${BACK}" == false || "${MODE}" == point ]] || { echo "Error: --back belongs to point." >&2; exit 1; }
+[[ "${DELETE}" == false || "${BACK}" == true ]] || { echo "Error: --delete belongs to point --back." >&2; exit 1; }
+[[ -z "${LIVE_COMMIT_OUT}" || "${MODE}" == check ]] || { echo "Error: --live-commit-out belongs to check." >&2; exit 1; }
 [[ "${MODE}" != point || ( "${CHANNEL}" == dev && "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*$ ) ]] || {
   echo "Error: point requires --channel=dev and a unique dev build tag." >&2; exit 1;
 }
@@ -126,7 +130,10 @@ for tool in curl jq openssl sha256sum base64 python3; do
 done
 
 WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "${WORK_DIR}"' EXIT
+PRUNING=""
+trap 'status=$?
+  [[ -z "${PRUNING}" || "${status}" == 0 ]] || echo "Error: cleanup failed, but ${PRUNING} is published and verified on dev. What is left goes with a later prune." >&2
+  rm -rf "${WORK_DIR}"' EXIT
 
 # The Ed25519 public key the app trusts (base64 of the raw 32 bytes).
 pinned_public_key() {
@@ -148,16 +155,6 @@ write_public_pem() {
 # ─── S3 API helpers (curl SigV4; R2 region is "auto") ───────────────────────
 # shellcheck source=lib/r2_storage.sh
 source "${SCRIPT_DIR}/lib/r2_storage.sh"
-
-# Deletes only keys enumerated from the previous dev release namespace.
-delete_object() {
-  if [[ "${DRY_RUN}" == true ]]; then
-    echo "DRY-RUN DELETE ${R2_PREFIX}/$1 (after new manifest verifies)"
-  else
-    echo "==> Deleting ${R2_PREFIX}/$1"
-    s3_curl --fail -X DELETE "$(s3_url "$1")" -o /dev/null
-  fi
-}
 
 # Prints the sha256 recorded on an existing object, "none" when the object is
 # absent, or fails on any other response.
@@ -349,6 +346,150 @@ read_manifest() {
 }
 read_channel_manifest() { read_manifest "channels/$1/manifest.json" "$1" "$2"; }
 
+# ─── Pruning old dev builds ─────────────────────────────────────────────────
+# Deletes only keys that prune listed itself, under releases/<dev tag>/.
+delete_object() {
+  if [[ "${DRY_RUN}" == true ]]; then
+    echo "DRY-RUN DELETE ${R2_PREFIX}/$1 (after new manifest verifies)"
+  else
+    echo "==> Deleting ${R2_PREFIX}/$1"
+    s3_curl --fail -X DELETE "$(s3_url "$1")" -o /dev/null
+  fi
+}
+
+# Appends to $2 the keys of the flat folder $1 or, with $3=folders, the names of
+# the folders right under $1. S3 ListObjectsV2 is XML: parsed with Python's
+# standard library, including pagination, rather than a new AWS CLI dependency.
+list_r2() {
+  local prefix="$1" out="$2" mode="${3:-files}" token="" page=0
+  while :; do
+    page=$((page + 1))
+    local list_args=(--get)
+    [[ -z "${token}" ]] || list_args+=(--data-urlencode "continuation-token=${token}")
+    [[ "${mode}" != folders ]] || list_args+=(--data-urlencode 'delimiter=/')
+    list_args+=(--data-urlencode 'list-type=2' --data-urlencode "prefix=${prefix}")
+    s3_curl --fail "${list_args[@]}" \
+      "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}" -o "${WORK_DIR}/list.xml"
+    python3 - "${WORK_DIR}/list.xml" "${prefix}" "${out}" "${WORK_DIR}/token" "${mode}" <<'PYXML'
+import re
+import sys
+import xml.etree.ElementTree as ET
+xml, prefix, out_path, token_path, mode = sys.argv[1:]
+root = ET.parse(xml).getroot()
+ns = '{http://s3.amazonaws.com/doc/2006-03-01/}'
+if root.tag != f'{ns}ListBucketResult' or root.findtext(f'{ns}IsTruncated') not in ('true', 'false'):
+    raise ValueError('Invalid S3 listing response')
+safe = '[A-Za-z0-9._-]+'
+with open(out_path, 'a') as out:
+    if mode == 'folders':
+        for node in root.findall(f'{ns}CommonPrefixes/{ns}Prefix'):
+            folder = node.text or ''
+            name = folder.removeprefix(prefix)
+            if not folder.startswith(prefix) or not name.endswith('/') or name.count('/') != 1:
+                raise ValueError('Unexpected folder outside the releases namespace')
+            # Any other name is not one of ours and stays.
+            if re.fullmatch(safe, name[:-1]):
+                out.write(name[:-1] + '\n')
+    else:
+        for node in root.findall(f'{ns}Contents/{ns}Key'):
+            key = node.text or ''
+            name = key.removeprefix(prefix)
+            # curl would resolve a dot segment to another folder.
+            if not key.startswith(prefix) or name in ('.', '..') or not re.fullmatch(safe, name):
+                raise ValueError('Unexpected object outside the flat dev release namespace')
+            out.write(key + '\n')
+truncated = root.findtext(f'{ns}IsTruncated') == 'true'
+token = root.findtext(f'{ns}NextContinuationToken') or ''
+if truncated and not token:
+    raise ValueError('Missing S3 continuation token')
+with open(token_path, 'w') as out:
+    out.write(token if truncated else '')
+PYXML
+    token="$(cat "${WORK_DIR}/token")"
+    [[ -n "${token}" ]] || break
+    [[ "${page}" -lt 100 ]] || { echo "Error: too many cleanup pages." >&2; return 1; }
+  done
+}
+
+# Prints the tags in file $2 that are dev builds numbered by dev_build_number.py's
+# clock and more than $1 seconds old by that number.
+clock_builds() {
+  python3 -B - "${SCRIPT_DIR}" "$1" "$2" <<'PYAGE'
+import re
+import sys
+import time
+sys.path.insert(0, sys.argv[1])
+from dev_build_number import EPOCH, OFFSET
+for tag in open(sys.argv[3]).read().split('\n'):
+    match = re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-dev\.([1-9][0-9]*)', tag)
+    if not match:
+        continue
+    build = int(match[1])
+    if build < OFFSET:
+        print(f'==> Keeping {tag}: not a clock build number.', file=sys.stderr)
+    elif time.time() - (EPOCH + build - OFFSET) > int(sys.argv[2]):
+        print(tag)
+PYAGE
+}
+
+# Deletes dev builds older than three days, or with $1 the one just withdrawn.
+# Kept: what was live before this run and what any channel manifest names.
+# DEV_PLAN stands in for the dev channel in a dry run. Every step that cannot be
+# read stops the script (errexit), so never call this from a condition.
+prune() {
+  local withdrawn="${1:-}" releases="${R2_PREFIX}/releases/" tag channel key named
+  : > "${WORK_DIR}/folders"
+  if [[ -n "${withdrawn}" ]]; then
+    printf '%s\n' "${withdrawn}" > "${WORK_DIR}/folders"
+    clock_builds -2100000000 "${WORK_DIR}/folders" > "${WORK_DIR}/candidates"
+  else
+    list_r2 "${releases}" "${WORK_DIR}/folders" folders
+    clock_builds 259200 "${WORK_DIR}/folders" > "${WORK_DIR}/candidates"
+  fi
+  : > "${WORK_DIR}/delete-keys"
+  while IFS= read -r tag; do
+    if [[ -z "${withdrawn}" && "${tag}" == "${PREVIOUS_TAG}" ]]; then
+      echo "==> Keeping ${tag}: it was live before this run."
+      continue
+    fi
+    list_r2 "${releases}${tag}/" "${WORK_DIR}/delete-keys"
+  done < "${WORK_DIR}/candidates"
+  # Read the channels last, right before deleting.
+  for channel in stable dev staging; do
+    if [[ "${DRY_RUN}" == true && "${channel}" == dev ]]; then
+      cp "${DEV_PLAN}" "${WORK_DIR}/guard-${channel}.json"
+    else
+      read_channel_manifest "${channel}" "${WORK_DIR}/guard-${channel}.json"
+    fi
+  done
+  [[ "$(jq -r '.tag' "${WORK_DIR}/guard-dev.json")" == "${TAG}" ]] || {
+    echo "Error: dev manifest changed before cleanup; no objects deleted." >&2; return 1;
+  }
+  while IFS= read -r tag; do
+    named="$(jq -s --arg tag "${tag}" \
+      'any(.[]; .tag == $tag or any(.assets[]?; .url | contains("/releases/\($tag)/")))' \
+      "${WORK_DIR}"/guard-{stable,dev,staging}.json)"
+    if [[ "${named}" != false ]]; then
+      echo "==> Keeping ${tag}: a channel manifest names it."
+      [[ -z "${withdrawn}" ]] || { echo "Error: a channel manifest names ${tag}; nothing deleted." >&2; return 1; }
+      continue
+    fi
+    while IFS= read -r key; do
+      [[ "${key}" != "${releases}${tag}/"* ]] || delete_object "${key#"${R2_PREFIX}/"}"
+    done < "${WORK_DIR}/delete-keys"
+  done < "${WORK_DIR}/candidates"
+}
+
+# Runs after a verified publish or point on dev.
+cleanup() {
+  if [[ "${PREVIOUS_TAG}" == "${TAG}" ]]; then
+    echo "==> ${TAG} was already live, so the build before it is unknown: nothing pruned."
+    return
+  fi
+  PRUNING="${TAG}"
+  prune "$@"
+}
+
 # Copies the stored, already signed manifest of an uploaded build to the channel.
 point() {
   local stored="releases/${TAG}/manifest.dev.json" live_build live_version
@@ -364,6 +505,13 @@ point() {
   read_channel_manifest dev "${WORK_DIR}/current-payload.json"
   live_build="$(jq -r '.build // 0' "${WORK_DIR}/current-payload.json")"
   live_version="$(jq -r '.version // empty' "${WORK_DIR}/current-payload.json")"
+  PREVIOUS_TAG="$(jq -r '.tag // empty' "${WORK_DIR}/current-payload.json")"
+  if [[ "${DELETE}" == true ]]; then
+    printf '%s\n' "${PREVIOUS_TAG}" > "${WORK_DIR}/live-tag"
+    [[ -n "$(clock_builds -2100000000 "${WORK_DIR}/live-tag")" ]] || {
+      echo "Error: the live ${PREVIOUS_TAG} cannot be deleted: not a clock-numbered dev build." >&2; return 1;
+    }
+  fi
   if [[ "${BACK}" == true ]]; then
     (( BUILD < live_build )) || { echo "Error: --back needs a build lower than the live ${live_build}." >&2; return 1; }
   else
@@ -377,12 +525,18 @@ point() {
     "$(sha256sum "${WORK_DIR}/stored-envelope.json" | awk '{print $1}')"
   if [[ "${DRY_RUN}" == true ]]; then
     echo "DRY-RUN VERIFY ${PUBLIC_ROOT}/${MANIFEST_KEY} -> ${TAG} (after PUT)"
-    return
+  else
+    verify
+    cmp -s "${WORK_DIR}/envelope.json" "${WORK_DIR}/stored-envelope.json" || {
+      echo "Error: the live manifest differs from the stored one of ${TAG}." >&2; return 1;
+    }
   fi
-  verify
-  cmp -s "${WORK_DIR}/envelope.json" "${WORK_DIR}/stored-envelope.json" || {
-    echo "Error: the live manifest differs from the stored one of ${TAG}." >&2; return 1;
-  }
+  DEV_PLAN="${WORK_DIR}/target.json"
+  if [[ "${BACK}" == false ]]; then
+    cleanup
+  elif [[ "${DELETE}" == true ]]; then
+    cleanup "${PREVIOUS_TAG}"
+  fi
 }
 if [[ "${MODE}" == point ]]; then
   point
@@ -408,6 +562,7 @@ if [[ -n "${current_version}" ]]; then
 fi
 
 if [[ "${MODE}" == "check" ]]; then
+  [[ -z "${LIVE_COMMIT_OUT}" ]] || jq -r '.commit // empty' "${WORK_DIR}/current-payload.json" > "${LIVE_COMMIT_OUT}"
   echo "==> R2 publish preconditions OK for ${TAG} on ${CHANNEL}."
   exit 0
 fi
@@ -494,74 +649,6 @@ echo "==> Publishing ${MANIFEST_KEY} -> ${TAG}"
 upload "${WORK_DIR}/manifest.json" "${MANIFEST_KEY}" "application/json" "no-cache" \
   "$(sha256sum "${WORK_DIR}/manifest.json" | awk '{print $1}')"
 
-# Cleanup is deliberately part of publishing, after verification. It has no
-# standalone delete mode and never touches plain stable/shared release tags.
-prune_previous() {
-  [[ -n "${PREVIOUS_TAG}" && "${PREVIOUS_TAG}" != "${TAG}" ]] || return 0
-  if [[ ! "${PREVIOUS_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[1-9][0-9]*$ ]]; then
-    echo "==> Keeping previous shared tag ${PREVIOUS_TAG}; only unique dev tags are pruned."
-    return
-  fi
-  local prefix="${R2_PREFIX}/releases/${PREVIOUS_TAG}/" channel token="" page=0 key
-  for channel in stable dev staging; do
-    if [[ "${DRY_RUN}" == true && "${channel}" == dev ]]; then
-      cp "${WORK_DIR}/payload.json" "${WORK_DIR}/guard.json"
-    else
-      read_channel_manifest "${channel}" "${WORK_DIR}/guard.json"
-    fi
-    if [[ "${channel}" == dev ]]; then
-      [[ "$(jq -r '.tag' "${WORK_DIR}/guard.json")" == "${TAG}" ]] || {
-        echo "Error: dev manifest changed before cleanup; no objects deleted." >&2; return 1;
-      }
-    fi
-    local referenced
-    referenced="$(jq -r --arg url "${PUBLIC_BASE}/${prefix}" --arg tag "${PREVIOUS_TAG}" \
-      '.tag == $tag or any(.assets[]?; .url | startswith($url))' "${WORK_DIR}/guard.json")"
-    if [[ "${referenced}" == true ]]; then
-      echo "Error: ${channel} still references ${PREVIOUS_TAG}; no objects deleted." >&2; return 1
-    fi
-  done
-  : > "${WORK_DIR}/delete-keys"
-  # S3 ListObjectsV2 is XML. Parse with Python's standard library, including
-  # pagination, rather than relying on a new AWS CLI dependency.
-  while :; do
-    page=$((page + 1))
-    local list_args=(--get --data-urlencode 'list-type=2' --data-urlencode "prefix=${prefix}")
-    [[ -z "${token}" ]] || list_args+=(--data-urlencode "continuation-token=${token}")
-    s3_curl --fail "${list_args[@]}" \
-      "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}" -o "${WORK_DIR}/list.xml"
-    python3 - "${WORK_DIR}/list.xml" "${prefix}" "${WORK_DIR}/delete-keys" "${WORK_DIR}/token" <<'PYXML'
-import sys
-import xml.etree.ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
-ns = '{http://s3.amazonaws.com/doc/2006-03-01/}'
-if root.tag != f'{ns}ListBucketResult' or root.findtext(f'{ns}IsTruncated') not in ('true', 'false'):
-    raise ValueError('Invalid S3 listing response')
-with open(sys.argv[3], 'a') as out:
-    for node in root.findall(f'{ns}Contents/{ns}Key'):
-        key = node.text or ''
-        name = key.removeprefix(sys.argv[2])
-        if not key.startswith(sys.argv[2]) or not name or any(
-            c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-' for c in name
-        ):
-            raise ValueError('Unexpected object outside the flat dev release namespace')
-        out.write(key + '\n')
-truncated = root.findtext(f'{ns}IsTruncated') == 'true'
-token = root.findtext(f'{ns}NextContinuationToken') or ''
-if truncated and not token:
-    raise ValueError('Missing S3 continuation token')
-with open(sys.argv[4], 'w') as out:
-    out.write(token if truncated else '')
-PYXML
-    token="$(cat "${WORK_DIR}/token")"
-    [[ -n "${token}" ]] || break
-    [[ "${page}" -lt 100 ]] || { echo "Error: too many cleanup pages." >&2; return 1; }
-  done
-  while IFS= read -r key; do
-    delete_object "${key#"${R2_PREFIX}/"}"
-  done < "${WORK_DIR}/delete-keys"
-}
-
 if [[ "${DRY_RUN}" == true ]]; then
   echo "DRY-RUN VERIFY ${PUBLIC_ROOT}/${MANIFEST_KEY} -> ${TAG} (after PUT)"
 else
@@ -570,8 +657,9 @@ else
     echo "Error: verified manifest does not point to ${TAG}; cleanup refused." >&2; exit 1;
   }
 fi
-if [[ "${PRUNE_PREVIOUS}" == true ]]; then
-  prune_previous
+if [[ "${CHANNEL}" == dev && "${TAG}" == *-dev.* ]]; then
+  DEV_PLAN="${WORK_DIR}/payload.json"
+  cleanup
 fi
 
 # Export only the fetched, authenticated envelope after every R2 asset verified.

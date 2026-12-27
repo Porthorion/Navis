@@ -70,7 +70,7 @@ import sys
 from urllib.parse import urlparse
 import xml.etree.ElementTree as ET
 args = iter(sys.argv[1:])
-method, outfile, upload, write_status, url, prefix, token = 'GET', None, None, False, '', '', ''
+method, outfile, upload, write_status, url, query = 'GET', None, None, False, '', {}
 for arg in args:
     if arg in ('--aws-sigv4', '--user', '-H'):
         next(args)
@@ -81,8 +81,7 @@ for arg in args:
     elif arg == '-I': method = 'HEAD'
     elif arg == '--data-urlencode':
         k, v = next(args).split('=', 1)
-        if k == 'prefix': prefix = v
-        if k == 'continuation-token': token = v
+        query[k] = v
     elif arg.startswith('https://'): url = arg
 u = urlparse(url)
 key = u.path.lstrip('/')
@@ -92,46 +91,63 @@ with open(os.environ['FAKE_LOG'], 'a') as log: log.write(f'{method} {key}\n')
 store = Path(os.environ['FAKE_STORE'])
 path = store / key
 status, body = 200, b''
-if prefix:
+if 'list-type' in query:
+    # ListObjectsV2 with two entries a page: keys, and with a delimiter the folders.
+    prefix, folders = query['prefix'], query.get('delimiter') == '/'
+    entries = set()
+    for p in store.rglob('*'):
+        name = str(p.relative_to(store))
+        if not p.is_file() or not name.startswith(prefix): continue
+        rest = name[len(prefix):]
+        if folders and '/' in rest: entries.add(('CommonPrefixes', prefix + rest.split('/')[0] + '/'))
+        else: entries.add(('Contents', name))
+    entries = sorted(entries, key=lambda e: e[1])
+    extra = os.getenv('FAKE_EXTRA_PREFIX' if folders else 'FAKE_EXTRA_KEY')
+    if extra: entries.append(('CommonPrefixes' if folders else 'Contents', extra))
+    name = os.getenv('FAKE_EXTRA_NAME')
+    if name and not folders: entries.append(('Contents', prefix + name))
+    start = int(query.get('continuation-token', '0'))
     root = ET.Element('ListBucketResult', xmlns='http://s3.amazonaws.com/doc/2006-03-01/')
-    keys = sorted(str(p.relative_to(store)) for p in store.rglob('*')
-                  if p.is_file() and str(p.relative_to(store)).startswith(prefix))
-    # Two pages exercise pagination. Bad listing must never delete any key.
-    if os.getenv('FAKE_BAD_LIST'): keys = ['navis/releases/current/evil.apk']
-    page = keys[1:] if token else keys[:1]
-    for k in page:
-        entry = ET.SubElement(root, 'Contents')
-        ET.SubElement(entry, 'Key').text = k
-    more = len(keys) > 1 and not token
+    for kind, value in entries[start:start + 2]:
+        ET.SubElement(ET.SubElement(root, kind), 'Prefix' if kind == 'CommonPrefixes' else 'Key').text = value
+    more = start + 2 < len(entries)
     ET.SubElement(root, 'IsTruncated').text = str(more).lower()
-    if more: ET.SubElement(root, 'NextContinuationToken').text = 'next'
+    if more and not os.getenv('FAKE_NO_TOKEN'):
+        ET.SubElement(root, 'NextContinuationToken').text = str(start + 2)
     body = ET.tostring(root)
+    if os.getenv('FAKE_LIST_FAIL') == prefix: status = 500
 elif method == 'PUT' and os.getenv('FAKE_FAIL_PUT') and key.endswith(os.environ['FAKE_FAIL_PUT']):
     status = 500
 elif method == 'PUT':
     path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(upload, path)
+elif method == 'DELETE' and os.getenv('FAKE_FAIL_DELETE') and key.endswith(os.environ['FAKE_FAIL_DELETE']):
+    status = 500
 elif method == 'DELETE':
     path.unlink(missing_ok=True)
+    if not any(path.parent.iterdir()): path.parent.rmdir()
 elif not path.exists(): status = 404
 elif method == 'HEAD':
     body = f'HTTP/1.1 200 OK\r\nx-amz-meta-sha256: {hashlib.sha256(path.read_bytes()).hexdigest()}\r\n'.encode()
 else:
     body = path.read_bytes()
     if os.getenv('FAKE_CHANGED_DEV') and key == 'navis/channels/dev/manifest.json' and u.hostname.endswith('.r2.cloudflarestorage.com'):
-        payload = json.loads(base64.b64decode(json.loads(body)['payload']))
-        if payload['tag'] == 'v1.5.0-dev.10502':
-            body = Path(os.environ['FAKE_PREVIOUS']).read_bytes()
+        # Once the channel has moved, it reads as another publisher's again.
+        previous = Path(os.environ['FAKE_PREVIOUS']).read_bytes()
+        tag = lambda b: json.loads(base64.b64decode(json.loads(b)['payload']))['tag']
+        if tag(body) != tag(previous): body = previous
     if os.getenv('FAKE_FAIL_VERIFY') and u.hostname == 'downloads.porthorion.com' and key.endswith('.apk'):
         body = b'corrupt'
-if os.getenv('FAKE_READ_ERROR') and key.startswith('navis/channels/'):
+if os.getenv('FAKE_READ_ERROR') and key.startswith('navis/channels/' + os.environ['FAKE_READ_ERROR']):
     status = 403
 if method == 'HEAD' and status == 404: body = b'HTTP/1.1 404 Not Found\r\n'
 if outfile: Path(outfile).write_bytes(body)
 else: sys.stdout.buffer.write(body)
 if write_status: print(status, end='')
 if '--fail' in sys.argv or '-sSf' in sys.argv:
-    if status >= 400: sys.exit(22)
+    if status >= 400:
+        print(f'curl: (22) The requested URL returned error: {status}', file=sys.stderr)
+        sys.exit(22)
 PY
 chmod +x "${tmp}/bin/curl"
 cd "${tmp}/repo"
@@ -146,20 +162,27 @@ seed() {
   printf 'old sums' > "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/SHA256SUMS.dev"
   sign_seed dev v1.5.0-dev.10501 10501
 }
-sign_seed() {
-  local channel="$1" tag="$2" build="$3"
-  mkdir -p "${FAKE_STORE}/navis/channels/${channel}"
-  jq -cn --arg channel "${channel}" --arg tag "${tag}" --argjson build "${build}" \
-    '{schema:1,channel:$channel,version:"1.5.0",tag:$tag,build:$build,assets:{androidApk:{url:("https://downloads.porthorion.com/navis/releases/"+$tag+"/old.apk"),sha256:("a"*64),size:7}}}' > "${tmp}/payload"
+# envelope <out>: signs ${tmp}/payload.
+envelope() {
+  mkdir -p "$(dirname "$1")"
   openssl pkeyutl -sign -inkey "${tmp}/test.pem" -rawin -in "${tmp}/payload" -out "${tmp}/signature"
   jq -cn --arg payload "$(base64 -w0 "${tmp}/payload")" --arg signature "$(base64 -w0 "${tmp}/signature")" \
-    '{payload:$payload,signature:$signature}' > "${FAKE_STORE}/navis/channels/${channel}/manifest.json"
+    '{payload:$payload,signature:$signature}' > "$1"
+}
+# sign_seed <channel> <tag> <build> [folder of the asset url] [commit]
+sign_seed() {
+  local channel="$1" tag="$2" build="$3"
+  jq -cn --arg channel "${channel}" --arg tag "${tag}" --argjson build "${build}" \
+    --arg folder "${4:-${tag}}" --arg commit "${5:-}" \
+    '{schema:1,channel:$channel,version:"1.5.0",tag:$tag,build:$build,assets:{androidApk:{url:("https://downloads.porthorion.com/navis/releases/"+$folder+"/old.apk"),sha256:("a"*64),size:7}}}
+     + (if $commit == "" then {} else {commit:$commit} end)' > "${tmp}/payload"
+  envelope "${FAKE_STORE}/navis/channels/${channel}/manifest.json"
 }
 refused() {
   if "$@" > "${tmp}/refused.log" 2>&1; then fail "expected refusal: $*"; fi
 }
 seed
-FAKE_READ_ERROR=1 refused "${r2}" check --channel=dev --tag=v1.5.0-dev.10502
+FAKE_READ_ERROR=dev refused "${r2}" check --channel=dev --tag=v1.5.0-dev.10502
 refused "${r2}" check --channel=dev --tag=v1.5.0 --build=10501
 refused "${r2}" check --channel=stable --tag=v1.5.0-dev.10502
 refused "${r2}" check --channel=dev --tag=v1.5.0-dev.10502 --build=10503
@@ -170,47 +193,210 @@ refused "${r2}" check --channel=dev --tag=v1.4.9-dev.99999
 "${r2}" check --channel=staging --tag=v1.5.0-staging.10502 >/dev/null
 "${r2}" check --channel=staging --tag=v1.5.0-dev.10502 >/dev/null
 "${r2}" check --channel=stable --tag=v1.5.0 >/dev/null
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --prune-previous --dry-run \
+"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --dry-run \
   Navis-Dev-1.5.0-10502-arm64.apk > "${tmp}/plan"
 for object in releases/v1.5.0-dev.10502/Navis-Dev-1.5.0-10502-arm64.apk releases/v1.5.0-dev.10502/SHA256SUMS.dev channels/dev/manifest.json; do
   rg -Fq "DRY-RUN PUT navis/${object}" "${tmp}/plan" || fail "missing PUT ${object}"
 done
-for object in old.apk SHA256SUMS.dev; do
-  rg -Fq "DRY-RUN DELETE navis/releases/v1.5.0-dev.10501/${object}" "${tmp}/plan" || fail "missing DELETE ${object}"
-done
 if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail 'dry-run mutated S3'; fi
-cat "${tmp}/plan"
-# Exercise the real publishing code against the fake store only: verification
-# failure must retain the entire previous release; success prunes just that tag.
-seed
-FAKE_FAIL_VERIFY=1 refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --prune-previous Navis-Dev-1.5.0-10502-arm64.apk
-if rg -q '^DELETE ' "${FAKE_LOG}"; then fail 'cleanup preceded verification'; fi
-seed
-export FAKE_PREVIOUS="${tmp}/previous-envelope"
-cp "${FAKE_STORE}/navis/channels/dev/manifest.json" "${FAKE_PREVIOUS}"
-FAKE_CHANGED_DEV=1 refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --prune-previous Navis-Dev-1.5.0-10502-arm64.apk
-if rg -q '^DELETE ' "${FAKE_LOG}"; then fail 'deleted after channel changed'; fi
-seed
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --prune-previous Navis-Dev-1.5.0-10502-arm64.apk > "${tmp}/publish"
-[[ ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/old.apk" ]] || fail 'old APK retained'
-[[ ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/SHA256SUMS.dev" ]] || fail 'old sums retained'
-[[ -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10502/Navis-Dev-1.5.0-10502-arm64.apk" ]] || fail 'new APK removed'
-manifest_build="$(jq -r .payload "${FAKE_STORE}/navis/channels/dev/manifest.json" | base64 -d | jq -r .build)"
-[[ "${manifest_build}" == 10502 ]] || fail 'signed build missing'
 # Changed bytes can never replace an immutable object, even in dry-run.
+seed
+"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 Navis-Dev-1.5.0-10502-arm64.apk > /dev/null
 printf 'different bytes' > Navis-Dev-1.5.0-10502-arm64.apk
 refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --dry-run Navis-Dev-1.5.0-10502-arm64.apk
-seed
-sign_seed staging v1.5.0-dev.10501 10501
-refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --prune-previous --dry-run Navis-Dev-1.5.0-10502-arm64.apk
-if rg -q '^DELETE ' "${FAKE_LOG}"; then fail 'deleted a referenced object'; fi
-seed
-FAKE_BAD_LIST=1 refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --prune-previous Navis-Dev-1.5.0-10502-arm64.apk
-if rg -q '^DELETE ' "${FAKE_LOG}"; then fail 'deleted outside prefix'; fi
-seed
-sign_seed dev v1.5.0 10501
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --prune-previous --dry-run Navis-Dev-1.5.0-10502-arm64.apk > "${tmp}/shared"
-rg -Fq 'Keeping previous shared tag v1.5.0' "${tmp}/shared" || fail 'shared tag not protected'
+printf 'new apk bytes' > Navis-Dev-1.5.0-10502-arm64.apk
+
+# ── Pruning by age. Only clock numbers of dev_build_number.py count. ──
+read -r offset epoch <<< "$(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import dev_build_number as d; print(d.OFFSET, d.EPOCH)' "${SCRIPT_DIR}")"
+now="$(date +%s)"
+day=86400
+# build_at <seconds ago>; tag_at <seconds ago>
+build_at() { echo $(( offset + now - epoch - $1 )); }
+tag_at() { echo "v1.5.0-dev.$(build_at "$1")"; }
+old1="$(tag_at $((10 * day)))" old2="$(tag_at $((9 * day)))" previous="$(tag_at $((8 * day)))"
+staged="$(tag_at $((7 * day)))" urlref="$(tag_at $((6 * day)))" old3="$(tag_at $((3 * day + 3600)))"
+young="$(tag_at $((3 * day - 3600)))" new="$(tag_at 0)" newer="v1.5.0-dev.$(( $(build_at 0) + 1 ))"
+channel="${FAKE_STORE}/navis/channels/dev/manifest.json"
+releases="${FAKE_STORE}/navis/releases"
+payload_of() { jq -r .payload "$1" | base64 -d; }
+no_writes() { if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail "wrote to S3: $1"; fi; }
+# refused_with <message> <command...>: refused for that reason, nothing written.
+refused_with() {
+  local message="$1"
+  shift
+  : > "${FAKE_LOG}"
+  refused "$@"
+  rg -Fq -- "${message}" "${tmp}/refused.log" || fail "expected '${message}' from $*: $(cat "${tmp}/refused.log")"
+  no_writes "$*"
+}
+# put <folder> <file...>
+put() {
+  local folder="$1" name
+  shift
+  mkdir -p "${releases}/${folder}"
+  for name in "$@"; do printf 'x' > "${releases}/${folder}/${name}"; done
+}
+# The live dev build is ${previous}. staging names ${staged} by tag only, stable
+# names ${urlref} by an asset url only.
+world() {
+  rm -rf "${FAKE_STORE}/navis"
+  : > "${FAKE_LOG}"
+  put "${old1}" a.apk SHA256SUMS.dev manifest.dev.json
+  put "${old2}" b.apk
+  put "${old3}" c.apk
+  local folder
+  for folder in "${previous}" "${staged}" "${urlref}" "${young}" v1.5.0 "v1.5.0-staging.$(build_at $((10 * day)))" \
+    v1.5.0-dev.10501 junk "${old1}.bak" "x${old1}" "v1.5.0-dev.0$(build_at $((10 * day)))"; do
+    put "${folder}" old.apk
+  done
+  printf 'x' > "${releases}/loose-file"
+  sign_seed dev "${previous}" "$(build_at $((8 * day)))"
+  sign_seed staging "${staged}" 10501 v1.5.0
+  sign_seed stable v1.5.0 10501 "${urlref}"
+}
+# The exact set of objects an age prune of world() removes.
+printf '%s\n' "${old1}/SHA256SUMS.dev" "${old1}/a.apk" "${old1}/manifest.dev.json" "${old2}/b.apk" "${old3}/c.apk" \
+  | sed 's|^|navis/releases/|' | sort > "${tmp}/expected"
+deleted() { sed -n 's/^DELETE //p' "${FAKE_LOG}" | sort; }
+planned() { sed -n 's/^DRY-RUN DELETE \([^ ]*\).*/\1/p' "$1" | sort; }
+publish() { "${r2}" publish --channel=dev "--tag=$1" "${@:2}" Navis-Dev-1.5.0-10502-arm64.apk; }
+live_tag() { payload_of "${channel}" | jq -r .tag; }
+
+world
+publish "${new}" --dry-run > "${tmp}/plan"
+diff "${tmp}/expected" <(planned "${tmp}/plan") || fail 'dry-run plans the wrong deletes'
+no_writes 'prune --dry-run'
+world
+publish "${new}" > "${tmp}/publish" 2>&1
+diff "${tmp}/expected" <(deleted) || fail 'pruned the wrong objects'
+for message in "Keeping v1.5.0-dev.10501: not a clock build number" "Keeping ${previous}: it was live before this run" \
+  "Keeping ${staged}: a channel manifest names it" "Keeping ${urlref}: a channel manifest names it"; do
+  rg -Fq -- "${message}" "${tmp}/publish" || fail "not said: ${message}"
+done
+# The same tag again: what was live before it is no longer known.
+put "${old2}" b.apk
+: > "${FAKE_LOG}"
+publish "${new}" > "${tmp}/again"
+[[ -z "$(deleted)" ]] || fail 're-publish of the live tag pruned'
+rg -Fq 'was already live' "${tmp}/again" || fail 're-publish did not say why nothing was pruned'
+# Never for unlisted, staging or a shared tag.
+for run in "publish ${new} --unlisted" "${r2} publish --channel=staging --tag=${new} Navis-Dev-1.5.0-10502-arm64.apk" \
+  "publish v1.5.0"; do
+  world
+  [[ "${run}" != "publish v1.5.0" ]] || sign_seed dev "${previous}" 0
+  ${run} > /dev/null
+  [[ -z "$(deleted)" ]] || fail "pruned after: ${run}"
+done
+# A failed verification deletes nothing.
+world
+FAKE_FAIL_VERIFY=1 refused publish "${new}"
+[[ -z "$(deleted)" ]] || fail 'cleanup preceded verification'
+
+# prune_fails <message> <VAR=value>: the build is published, nothing is deleted
+# and the run says both and fails.
+prune_fails() {
+  if (export "${2?}"; publish "${new}") > "${tmp}/refused.log" 2>&1; then fail "prune succeeded with $2"; fi
+  rg -Fq -- "$1" "${tmp}/refused.log" || fail "expected '$1' with $2: $(cat "${tmp}/refused.log")"
+  rg -Fq -- "${new} is published" "${tmp}/refused.log" || fail "did not say the build is published ($2)"
+  [[ -z "$(deleted)" ]] || fail "deleted with $2"
+  [[ "$(live_tag)" == "${new}" ]] || fail "channel did not move with $2"
+}
+export FAKE_PREVIOUS="${tmp}/previous-envelope"
+world; prune_fails 'returned error' FAKE_LIST_FAIL=navis/releases/
+world; prune_fails 'returned error' "FAKE_LIST_FAIL=navis/releases/${old2}/"
+world; prune_fails 'Unexpected folder' FAKE_EXTRA_PREFIX=navis/other/
+world; prune_fails 'Missing S3 continuation token' FAKE_NO_TOKEN=1
+world; prune_fails 'Unexpected object' "FAKE_EXTRA_KEY=navis/releases/other/evil.apk"
+world; prune_fails 'Unexpected object' FAKE_EXTRA_KEY=stray-root-object
+world; prune_fails 'Unexpected object' FAKE_EXTRA_NAME=..
+world; put "${old2}/sub" nested.apk; prune_fails 'Unexpected object' FAKE_NONE=1
+world; put "${old2}" 'two words.apk'; prune_fails 'Unexpected object' FAKE_NONE=1
+world; prune_fails 'reading channels/staging/manifest.json returned 403' FAKE_READ_ERROR=staging
+world; prune_fails 'reading channels/stable/manifest.json returned 403' FAKE_READ_ERROR=stable
+world
+jq '.signature = "aW52YWxpZA=="' "${FAKE_STORE}/navis/channels/stable/manifest.json" > "${tmp}/forged"
+cp "${tmp}/forged" "${FAKE_STORE}/navis/channels/stable/manifest.json"
+prune_fails 'not signed by the pinned key' FAKE_NONE=1
+world
+cp "${channel}" "${FAKE_PREVIOUS}"
+if FAKE_CHANGED_DEV=1 publish "${new}" > "${tmp}/refused.log" 2>&1; then fail 'pruned a changed channel'; fi
+rg -Fq 'dev manifest changed' "${tmp}/refused.log" || fail "changed channel: $(cat "${tmp}/refused.log")"
+[[ -z "$(deleted)" ]] || fail 'deleted after channel changed'
+# Interrupted in the middle, then the next build: the rest goes.
+world
+FAKE_FAIL_DELETE="${old2}/b.apk" refused publish "${new}"
+rg -Fq -- "${new} is published" "${tmp}/refused.log" || fail 'interrupted prune did not say the build is published'
+[[ ! -e "${releases}/${old1}/a.apk" && -e "${releases}/${old2}/b.apk" && -e "${releases}/${old3}/c.apk" ]] || fail 'interruption left the wrong objects'
+publish "${newer}" > /dev/null
+for file in "${old2}/b.apk" "${old3}/c.apk" "${previous}/old.apk"; do
+  [[ ! -e "${releases}/${file}" ]] || fail "not pruned on the next run: ${file}"
+done
+[[ -e "${releases}/${new}/SHA256SUMS.dev" ]] || fail 'the build before was pruned'
+
+# ── point prunes forward, never back; --back --delete withdraws. ──
+# stored <tag> <build>: an uploaded, unlisted build with its signed manifest.
+stored() {
+  put "$1"
+  printf 'apk of %s' "$1" > "${releases}/$1/app.apk"
+  jq -cn --arg tag "$1" --argjson build "$2" --arg sha "$(sha256sum "${releases}/$1/app.apk" | awk '{print $1}')" \
+    --argjson size "$(stat -c %s "${releases}/$1/app.apk")" \
+    '{schema:1,channel:"dev",version:"1.5.0",tag:$tag,build:$build,assets:{androidApk:{url:("https://downloads.porthorion.com/navis/releases/"+$tag+"/app.apk"),sha256:$sha,size:$size}}}' > "${tmp}/payload"
+  envelope "${releases}/$1/manifest.dev.json"
+}
+point_to() { "${r2}" point --channel=dev "--tag=$1" "${@:2}"; }
+good="$(tag_at $((5 * day)))"
+point_world() {
+  world
+  stored "${good}" "$(build_at $((5 * day)))"
+  stored "${new}" "$(build_at 0)"
+}
+printf '%s\n' "${new}/app.apk" "${new}/manifest.dev.json" | sed 's|^|navis/releases/|' | sort > "${tmp}/withdrawn"
+point_world
+: > "${FAKE_LOG}"
+point_to "${new}" --dry-run > "${tmp}/plan"
+# ${good} is old and unreferenced here, so it is planned too.
+{ cat "${tmp}/expected"; printf 'navis/releases/%s\n' "${good}/app.apk" "${good}/manifest.dev.json"; } | sort > "${tmp}/point-expected"
+diff "${tmp}/point-expected" <(planned "${tmp}/plan") || fail 'point dry-run plans the wrong deletes'
+no_writes 'point prune --dry-run'
+point_to "${new}" > /dev/null
+diff "${tmp}/point-expected" <(deleted) || fail 'point forward pruned the wrong objects'
+point_world
+sign_seed dev "${good}" "$(build_at $((5 * day)))"
+: > "${FAKE_LOG}"
+point_to "${new}" > /dev/null
+[[ -e "${releases}/${good}/app.apk" ]] || fail 'point forward deleted the build that was live before'
+put "${old2}" b.apk
+: > "${FAKE_LOG}"
+point_to "${good}" --back > /dev/null
+[[ -z "$(deleted)" ]] || fail 'point --back without --delete removed something'
+point_to "${new}" > /dev/null
+: > "${FAKE_LOG}"
+point_to "${good}" --back --delete --dry-run > "${tmp}/plan"
+diff "${tmp}/withdrawn" <(planned "${tmp}/plan") || fail 'withdraw dry-run plans the wrong deletes'
+no_writes 'withdraw --dry-run'
+: > "${FAKE_LOG}"
+point_to "${good}" --back --delete > /dev/null
+diff "${tmp}/withdrawn" <(deleted) || fail 'withdraw removed the wrong objects'
+[[ "$(live_tag)" == "${good}" ]] || fail 'withdraw did not move the channel'
+# Still named by a channel: the channel moves, the files stay, the run fails.
+point_world
+point_to "${new}" > /dev/null
+stored "${good}" "$(build_at $((5 * day)))"
+sign_seed staging "${new}" 10501
+: > "${FAKE_LOG}"
+refused point_to "${good}" --back --delete
+rg -Fq "a channel manifest names ${new}" "${tmp}/refused.log" || fail "withdraw of a named build: $(cat "${tmp}/refused.log")"
+[[ -z "$(deleted)" && "$(live_tag)" == "${good}" ]] || fail 'withdrew a build a channel names'
+point_world
+refused_with '--delete belongs to point --back' point_to "${new}" --delete
+refused_with '--delete belongs to point --back' "${r2}" check --channel=dev "--tag=${newer}" --delete
+# A live build that could never be deleted is refused before the channel moves.
+for tag in v1.5.0 v1.5.0-dev.10501; do
+  point_world
+  sign_seed dev "${tag}" "$(build_at $((4 * day)))"
+  refused_with 'cannot be deleted' point_to "${good}" --back --delete
+done
+
 seed
 jq '.signature = "invalid"' "${FAKE_STORE}/navis/channels/dev/manifest.json" > "${tmp}/forged"
 cp "${tmp}/forged" "${FAKE_STORE}/navis/channels/dev/manifest.json"
@@ -270,19 +456,7 @@ jq -cn --arg payload "$(base64 -w0 "${tmp}/legacy-payload")" --arg signature "$(
 "${r2}" check --channel=dev --tag=v1.5.0-dev.10502 >/dev/null
 
 # Signed commit, stored manifest, --unlisted and point, on real publishes.
-channel="${FAKE_STORE}/navis/channels/dev/manifest.json"
-releases="${FAKE_STORE}/navis/releases"
-payload_of() { jq -r .payload "$1" | base64 -d; }
-no_writes() { if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail "wrote to S3: $1"; fi; }
-# refused_with <message> <command...>: refused for that reason, nothing written.
-refused_with() {
-  local message="$1"
-  shift
-  : > "${FAKE_LOG}"
-  refused "$@"
-  rg -Fq -- "${message}" "${tmp}/refused.log" || fail "expected '${message}' from $*: $(cat "${tmp}/refused.log")"
-  no_writes "$*"
-}
+channel="${FAKE_STORE}/navis/channels/dev/manifest.json" # the loops above reused the name
 a=Navis-Dev-1.5.0-10502-android-arm64-v8a.apk
 b=Navis-Dev-1.5.0-10502-android-armeabi-v7a.apk
 printf 'arm64 bytes' > "${a}"
@@ -303,7 +477,6 @@ rg -Fq 'sha/size mismatch' "${tmp}/refused.log" || fail 'unlisted publish did no
 "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted --dry-run "${a}" "${b}" > "${tmp}/unlisted-plan"
 rg -Fq 'Unlisted dry run' "${tmp}/unlisted-plan" || fail 'unlisted dry-run claims an upload'
 no_writes 'unlisted --dry-run'
-refused_with '--unlisted requires' "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted --prune-previous "${a}"
 refused_with '--unlisted requires' "${r2}" publish --channel=stable --tag=v1.5.0 --unlisted "${a}"
 refused_with '--commit takes' "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --commit=abc "${a}"
 
@@ -491,9 +664,9 @@ for broken in 'FAKE_LINUX_SUFFIX=' 'FAKE_LINUX_BINID=com.navis.app.navis' 'FAKE_
   rg -Fq 'Linux' "${tmp}/refused.log" || fail "no Linux message for ${broken}"
   if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail "${broken} still wrote to S3"; fi
 done
-# The real publish: one manifest with both assets, the old tag pruned.
+# The real publish: one manifest with both assets, an old build pruned.
 seed
-printf 'old linux' > "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.5.0-10501-linux.tar.gz"
+put "${old1}" old.apk Navis-Dev-linux.tar.gz
 ./tool/dev_release.sh > "${tmp}/dev-publish"
 build="$(cat "${FAKE_BUILD}")"
 jq -r .payload "${FAKE_STORE}/navis/channels/dev/manifest.json" | base64 -d > "${tmp}/dev-manifest"
@@ -505,9 +678,65 @@ jq -e --argjson b "${build}" --arg commit "$(git rev-parse HEAD)" '.build == $b 
   "${tmp}/dev-manifest" >/dev/null || fail 'dev manifest lacks the matching linuxBundle asset'
 tarball="${FAKE_STORE}/navis/releases/v1.5.0-dev.${build}/Navis-Dev-1.5.0-${build}-linux.tar.gz"
 [[ "$(jq -r .assets.linuxBundle.sha256 "${tmp}/dev-manifest")" == "$(sha256sum "${tarball}" | awk '{print $1}')" ]] || fail 'manifest sha256 differs from the tarball'
-[[ ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/old.apk" && ! -f "${FAKE_STORE}/navis/releases/v1.5.0-dev.10501/Navis-Dev-1.5.0-10501-linux.tar.gz" ]] || fail 'previous tag (APK or Linux tarball) retained'
+[[ ! -e "${releases}/${old1}" && -f "${releases}/v1.5.0-dev.10501/old.apk" ]] || fail 'old build retained, or the previous one pruned'
 rg -Fq "Linux download URL:" "${tmp}/dev-publish" || fail 'published run missed the Linux URL'
 cmp "${channel}" "${releases}/v1.5.0-dev.${build}/manifest.dev.json" || fail 'dev release stored no manifest'
+# Release notes: commit subjects since the commit of the live dev build.
+fallback='Small fixes and internal work.'
+# notes_since <commit in the live manifest>: the notes an unlisted build signs.
+notes_since() {
+  seed
+  sign_seed dev v1.5.0-dev.10501 10501 '' "$1"
+  ./tool/dev_release.sh --unlisted > /dev/null
+  payload_of "${releases}/v1.5.0-dev.$(cat "${FAKE_BUILD}")/manifest.dev.json" | jq -r .notes
+}
+expect_notes() {
+  local got
+  got="$(notes_since "$1")"
+  [[ "${got}" == "$2" ]] || fail "$3: wrong notes:
+${got}"
+}
+base="$(git rev-parse HEAD)"
+expect_notes "${base}" "${fallback}" 'no new commit'
+commit 'feat(player): add the "one" button (#12) (#13)'
+expect_notes "${base}" $'### New\n- Add the "one" button' 'one title'
+expect_notes '' "${fallback}" 'live manifest without a commit'
+expect_notes "$(printf 'b%.0s' {1..40})" "${fallback}" 'unknown commit'
+expect_notes 'not-a-commit' "${fallback}" 'malformed commit'
+expect_notes 'HEAD~1' "${fallback}" 'a ref name instead of a commit'
+expect_notes "$(git -c user.name=test -c user.email=test@example.invalid commit-tree -m other "${base}^{tree}")" \
+  "${fallback}" 'commit that is not an ancestor'
+seed
+rm "${channel}"
+./tool/dev_release.sh --unlisted > /dev/null
+[[ "$(payload_of "${releases}/v1.5.0-dev.$(cat "${FAKE_BUILD}")/manifest.dev.json" | jq -r .notes)" == "${fallback}" ]] || fail 'no live manifest'
+base="$(git rev-parse HEAD)"
+for number in $(seq 1 40); do commit "fix: item ${number}"; done
+commit 'chore: neither shown nor counted'
+expect_notes "${base}" "$(echo '### Fixed'; for number in $(seq 40 -1 26); do echo "- Item ${number}"; done; printf '\nAnd 25 more.')" '40 titles'
+base="$(git rev-parse HEAD)"
+long="$(printf 'a%.0s' {1..140})"
+for subject in 'fix: say $(id) and `id`' "perf!: faster 'start' %s \"now\"!" 'fix: see https://example.invalid/x' \
+  'fix: see www.example.invalid' 'fix: thanks @someone' 'fix: <b>bold</b>' 'fix: a > b' 'fix: [click' 'fix: click]' 'fix: back\slash' \
+  $'fix: tab\there' $'fix: bidi \xe2\x80\xae text' "fix: ${long}" "fix: ${long}b" 'feat(ci): pipeline' 'fix(tool): script' \
+  'fix(test): flake' 'feat(docs): page' 'fix(build): flags' 'fix(release): step' 'fix(deps): bump' 'docs: page' 'chore: tidy' \
+  'refactor: move' 'Feature: no' 'fix: (#4)' 'fix(ui): same title (#1)' 'fix: Same title (#2)' 'feat: new thing!'; do
+  commit "${subject}"
+done
+commit $'fix: clean subject\n\nSee https://example.invalid/issue @someone\nfix: from the body'
+commit $'fix: $(id) stays text'
+expect_notes "${base}" "### New
+- New thing!
+
+### Faster
+- Faster 'start' %s \"now\"!
+
+### Fixed
+- \$(id) stays text
+- Clean subject
+- Same title
+- A${long:1}" 'hostile subjects'
+
 # Only committed code is built; a public build also has to be on github/dev.
 printf 'stray' > stray
 for mode in '' --unlisted; do
@@ -547,4 +776,4 @@ manual2="$(cat "${FAKE_BUILD}")"
 printf '2099999999\n' > "${HOME}/.cache/navis/dev-releases/build-number"
 NAVIS_ALLOW_DEBUG_SIGNED_RELEASE=0 refused ./tool/dev_app.sh apk
 [[ "$(cat "${FAKE_BUILD}")" == "${manual2}" ]] || fail 'Flutter called after counter exhaustion'
-echo 'dev_release_test: all tag, build, signed manifest, dry-run, cleanup and dev APK checks passed'
+echo 'dev_release_test: all tag, build, signed manifest, notes, dry-run, pruning and dev APK checks passed'

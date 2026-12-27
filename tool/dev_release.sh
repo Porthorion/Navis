@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Build, publish and retain only the current Navis Dev APKs (one per ABI) and Linux x64
-# portable bundle on R2 (one release, one manifest, same build number).
+# Build and publish the Navis Dev APKs (one per ABI) and Linux x64 portable bundle
+# on R2 (one release, one manifest, same build number). r2_publish.sh prunes dev
+# builds older than three days once a listed build has verified.
 # Usage: ./tool/dev_release.sh [--dry-run] [--unlisted [--own-risk]]
 # Dry-run builds/signs locally and prints the remote PUT/VERIFY/DELETE plan.
+# The release notes are the feat/fix/perf commit subjects since the live build.
 # Needs a clean tree and a commit that is on github/dev. --unlisted uploads the
 # build without touching the dev channel and may come from a branch.
 # --own-risk lets --unlisted carry a newer database schema than github/dev. It is
@@ -22,7 +24,7 @@ for arg in "$@"; do
   esac
 done
 [[ "${OWN_RISK}" == false || "${UNLISTED}" == true ]] || { echo "Error: --own-risk only goes with --unlisted." >&2; exit 1; }
-if [[ "${UNLISTED}" == true ]]; then PUBLISH_ARGS+=(--unlisted); else PUBLISH_ARGS+=(--prune-previous); fi
+[[ "${UNLISTED}" == false ]] || PUBLISH_ARGS+=(--unlisted)
 # Like release.sh, refuse debug signing before loading any secrets or building.
 [[ -f android/key.properties ]] || {
   echo "Error: android/key.properties is required for Android releases." >&2; exit 1;
@@ -66,9 +68,50 @@ VERSION="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+.*/\1/p' pubspec.yaml)
 [[ -n "${VERSION}" ]] || { echo "Error: cannot read pubspec version." >&2; exit 1; }
 BUILD="$(python3 "${SCRIPT_DIR}/dev_build_number.py")"
 TAG="v${VERSION}-dev.${BUILD}"
-"${SCRIPT_DIR}/r2_publish.sh" check --tag="${TAG}" --channel=dev --build="${BUILD}"
-SYMBOLS_DIR="${HOME}/.cache/navis/dev-releases/${TAG}/symbols"
+RELEASE_DIR="${HOME}/.cache/navis/dev-releases/${TAG}"
+SYMBOLS_DIR="${RELEASE_DIR}/symbols"
 mkdir -p "${SYMBOLS_DIR}" build/dev-releases
+"${SCRIPT_DIR}/r2_publish.sh" check --tag="${TAG}" --channel=dev --build="${BUILD}" \
+  "--live-commit-out=${RELEASE_DIR}/live-commit"
+
+# Release notes from commit subjects only. Without a live commit that HEAD
+# descends from, there are none.
+LIVE_COMMIT="$(cat "${RELEASE_DIR}/live-commit")"
+: > "${RELEASE_DIR}/subjects"
+if [[ "${LIVE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "${LIVE_COMMIT}" "${COMMIT}" 2>/dev/null; then
+  git log --no-merges --no-show-signature --encoding=UTF-8 --format=%s "${LIVE_COMMIT}..${COMMIT}" \
+    > "${RELEASE_DIR}/subjects"
+fi
+python3 - "${RELEASE_DIR}/subjects" > "${RELEASE_DIR}/notes.md" <<'PYNOTES'
+import re
+import sys
+GROUPS = {'feat': 'New', 'perf': 'Faster', 'fix': 'Fixed'}
+INTERNAL = {'ci', 'tool', 'test', 'docs', 'build', 'release', 'deps'}
+titles = {}  # title -> type, newest first
+with open(sys.argv[1], encoding='utf-8', errors='replace', newline='') as log:
+    for subject in log.read().split('\n'):
+        match = re.fullmatch(r'(feat|fix|perf)(?:\(([^()]*)\))?!?: (.+)', subject)
+        if not match or INTERNAL & set(re.split(r'[,/ ]+', (match[2] or '').lower())):
+            continue
+        title = re.sub(r'(\s*\(#[0-9]+\))+\s*$', '', match[3]).strip()
+        title = title[:1].upper() + title[1:]
+        # Nothing that could become a link, a mention or markup.
+        if (not title or len(title) > 140 or not title.isprintable() or 'www.' in title.lower()
+                or '://' in title or any(c in title for c in '@<>[]`\\')):
+            continue
+        titles.setdefault(title, match[1])
+shown = list(titles.items())[:15]
+blocks = []
+for kind, heading in GROUPS.items():
+    lines = [f'- {title}' for title, found in shown if found == kind]
+    if lines:
+        blocks.append('\n'.join([f'### {heading}', *lines]))
+if len(titles) > len(shown):
+    blocks.append(f'And {len(titles) - len(shown)} more.')
+sys.stdout.reconfigure(encoding='utf-8')
+print('\n\n'.join(blocks) or 'Small fixes and internal work.')
+PYNOTES
+PUBLISH_ARGS+=("--notes-file=${RELEASE_DIR}/notes.md")
 echo "==> Building ${TAG}; symbols: ${SYMBOLS_DIR}"
 NAVIS_APP_ID_SUFFIX=.dev NAVIS_APP_NAME='Navis Dev' NAVIS_ALLOW_DEBUG_SIGNED_RELEASE=0 \
   "${SCRIPT_DIR}/dev_app.sh" apk --target-platform=android-arm,android-arm64,android-x64 \

@@ -287,8 +287,7 @@ bundle dir `build/dev-releases/linux-bundle`, so the stable launcher's
 tarball holds `data/com.navis.app.navis.dev.desktop`, that the runner binary
 carries the dev id and that `data/flutter_assets/version.json` matches the
 version and build; a mismatch or missing file stops the release. APK and tarball
-go out in one `r2_publish.sh` call: one manifest, one tag, one prune of the
-previous tag. The Linux app then self-updates from this manifest like the
+go out in one `r2_publish.sh` call: one manifest, one tag. The Linux app then self-updates from this manifest like the
 phone does (`linuxBundle` manifest key, see
 [../platforms/linux-navis-dev.md](../platforms/linux-navis-dev.md)).
 
@@ -316,32 +315,42 @@ pubspec change is made. Symbols stay under
 `vX.Y.Z`. Staging can therefore test the same dev tag; any live staging reference
 protects that tag from dev cleanup.
 
-After the new manifest and every asset verify, `--prune-previous` lists all
-objects under the previous unique dev tag using the existing curl SigV4 S3
-helper and deletes only that namespace, including `SHA256SUMS.dev`. Before
-cleanup it authenticates the live stable/dev/staging manifests and refuses
-cleanup if any still points at that tag or one of its objects, or if dev no
-longer points at the new tag. Pagination and namespace validation are checked
-before deletion starts. A prior plain/shared tag such as `v1.5.0` is kept to
-protect stable assets. The normal unique-tag flow prunes the replaced dev
-build. Unlisted builds, and ones
-replaced through `point`, stay. Failed verification leaves the previous release untouched and returns an
-error; a cleanup failure returns an error and may leave some previous objects.
-If cleanup fails after publication, the coordinator must resolve the
-reported condition before cleaning the leftover namespace; a subsequent build
-only knows its immediate predecessor. Never remove an object referenced by a
-live manifest. Builds installed before this equal-version comparison change
-need this updated sidecar installed once manually.
+### Release notes
+
+`dev_release.sh` writes them from commit subjects only, from the `commit` of the
+live dev manifest to `HEAD`: `feat`, `perf` and `fix` titles under New, Faster
+and Fixed, newest first, each once, at most 15, then "And N more." Scopes `ci`,
+`tool`, `test`, `docs`, `build`, `release` and `deps` are left out, trailing
+`(#123)` is removed, and a title that could become a link, a mention or markup
+(or is longer than 140 characters) is dropped. Without a live `commit` that is an
+ancestor of `HEAD`, or without such a title, the notes read "Small fixes and
+internal work."
+
+### Pruning
+
+After a listed publish or a forward `point` on dev has verified, `r2_publish.sh`
+deletes the files of every tag that is all of: `vX.Y.Z-dev.N` with `N` from the
+clock of `dev_build_number.py`, older than three days by that number, not the
+tag that was live before the run, and not named (tag or asset URL) by the
+stable, dev or staging manifest, all three read and authenticated right before
+the delete. Everything else stays. A listing or manifest that cannot be read, an
+unexpected object in a tag's folder or a dev channel that no longer names the new
+build deletes nothing. The run then fails and says that the build is published.
+Publishing the already live tag again prunes nothing, because the build before it
+is no longer known. Unlisted runs never prune.
+
+Builds installed before the equal-version comparison change need the updated
+sidecar installed once manually.
 
 The plan can also be checked for an already-built APK, without rebuilding:
 
 ```sh
 ./tool/r2_publish.sh publish --channel=dev --tag=v1.5.0-dev.10500001 \
-  --prune-previous --dry-run build/dev-releases/Navis-Dev-1.5.0-10500001-android-*.apk
+  --dry-run build/dev-releases/Navis-Dev-1.5.0-10500001-android-*.apk
 ```
 
 Run `./tool/dev_release_test.sh` for hermetic tag, counter, signed manifest,
-immutable asset, `--unlisted`, `point`, git state, dry-run, verification-before-cleanup, referenced-object and APK
+immutable asset, `--unlisted`, `point`, git state, release notes, dry-run, pruning and APK
 validation coverage. It uses disposable keys, fake Flutter/Android tools and a
 local fake S3 store. `tool/check.sh` includes this shell test.
 
@@ -357,15 +366,21 @@ printed link and moves to the next listed build by itself.
 to the dev channel, byte for byte:
 
 ```sh
-./tool/r2_publish.sh point --channel=dev --tag=v1.5.0-dev.10500001 [--back] [--dry-run]
+./tool/r2_publish.sh point --channel=dev --tag=v1.5.0-dev.10500001 [--back [--delete]] [--dry-run]
 ```
 
 It refuses, before writing, a tag without a stored manifest, a manifest that is
 not signed by the pinned key or does not belong to that tag, a file that does not
 answer with the signed size and SHA-256, and a build that is not higher than the
 live one. `--back` requires a lower one instead. Installed apps never downgrade:
-after `--back`, those on the bad build wait for the next one. A normal publish
-prunes the tag it replaces, so only builds that were not pruned can be pointed at.
+after `--back`, those on the bad build wait for the next one.
+
+`--back` alone removes nothing. To withdraw a bad build, add `--delete`: once the
+channel is verified on the older build, the files of the build that was live are
+deleted, whatever their age. It fails if a manifest still names that tag (the
+channel has moved by then), and refuses up front if the live tag is not a clock
+numbered dev build. If the delete is interrupted, what is left goes with a later
+prune. Only builds that were not pruned can be pointed at.
 
 ## Signing key
 

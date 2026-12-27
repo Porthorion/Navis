@@ -731,8 +731,8 @@ Stable release tags must be plain `vX.Y.Z`; dev/staging also accept
 `vX.Y.Z-<channel>.<build>`. Other suffixes such as `-beta.1` remain rejected.
 `tool/dev_release.sh [--dry-run] [--unlisted [--own-risk]]` builds release-signed
 Navis Dev sidecar APKs (one per ABI) and the Linux x64 Navis Dev bundle (container build, own bundle
-dir), publishes both in one unique build and cleans the previous unique dev
-tag after verification. It needs a clean tree and, unless `--unlisted`, a commit
+dir), publishes both in one unique build with notes from the commit subjects, and
+after verification deletes dev builds older than three days. It needs a clean tree and, unless `--unlisted`, a commit
 on `github/dev`; `--unlisted` leaves the dev channel alone, and
 `r2_publish.sh point` can make that build current later. It reuses `dev_app.sh` and `r2_publish.sh`; symbols stay
 in `~/.cache/navis/dev-releases/`. Build numbering and deletion guards are in
