@@ -55,6 +55,7 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:navis/src/utils/connectivity.dart';
 
+import '../../helpers/stub_library_sync_engine.dart';
 import '../../helpers/test_database.dart';
 
 class _InitProbe extends StatefulWidget {
@@ -780,6 +781,10 @@ void main() {
         requiredLibraryRebuildControllerProvider(
           RequiredLibraryRebuildReason.manualCacheReset,
         ).overrideWith(_StaticCacheUpgradeRebuildController.new),
+        // The server is not in the database: a real engine would find no lease.
+        librarySyncEngineProvider.overrideWithValue(
+          StubLibrarySyncEngine.returning(const LibrarySyncState.idle()),
+        ),
         cacheUpgradeIdleWaitProvider.overrideWithValue(Duration.zero),
         networkReconciliationProvider.overrideWithValue(
           () async => (connected: true, serverReachable: true),

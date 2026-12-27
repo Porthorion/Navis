@@ -8,7 +8,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       _pendingRemoteRecovery = null;
     }
     final nextSongId = _radioStation == null ? item?.id : null;
-    _completedCacheSongIds.removeWhere((id) => id != item?.id);
+    _completedCacheFiles.removeWhere((done) => done.$1 != item?.id);
     if (_cachedExtent?.songId != item?.id) {
       _cachedExtent = null;
       _cancelCachedExtentTimer();
@@ -17,7 +17,10 @@ extension _NavisMediaSession on NavisAudioHandler {
     // Re-learn a sidecar that finished while its song was not current: the
     // set is the only per-event source for the buffered line.
     if (item != null && _completedSidecarAvailable(item.id)) {
-      _completedCacheSongIds.add(item.id);
+      _completedCacheFiles.add((
+        item.id,
+        item.extras!['sidecarCacheFilePath'] as String,
+      ));
     }
     if (_bufferState.songId != nextSongId) {
       _playerBufferedPosition = Duration.zero;

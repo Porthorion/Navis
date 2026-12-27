@@ -100,9 +100,14 @@ class _RequiredLibraryRebuildScreenState
       });
     }
 
-    final running = rebuild.status == RequiredLibraryRebuildStatus.syncing;
-    final total = sync.total;
-    final processed = sync.processed;
+    // A waiting rebuild shows nothing of the run that ended.
+    final waiting =
+        rebuild.retryPending ||
+        rebuild.status == RequiredLibraryRebuildStatus.waitingForNetwork;
+    final running =
+        !waiting && rebuild.status == RequiredLibraryRebuildStatus.syncing;
+    final total = waiting ? null : sync.total;
+    final processed = waiting ? null : sync.processed;
     final progress = running && total != null && total > 0 && processed != null
         ? (processed / total).clamp(0.0, 1.0)
         : null;
@@ -143,16 +148,17 @@ class _RequiredLibraryRebuildScreenState
                                 child: Stack(
                                   alignment: Alignment.center,
                                   children: <Widget>[
-                                    SizedBox.square(
-                                      key: const ValueKey<String>(
-                                        'requiredSyncProgressRing',
+                                    if (!waiting)
+                                      SizedBox.square(
+                                        key: const ValueKey<String>(
+                                          'requiredSyncProgressRing',
+                                        ),
+                                        dimension: 128,
+                                        child: CircularProgressIndicator(
+                                          value: progress,
+                                          strokeWidth: 7,
+                                        ),
                                       ),
-                                      dimension: 128,
-                                      child: CircularProgressIndicator(
-                                        value: progress,
-                                        strokeWidth: 7,
-                                      ),
-                                    ),
                                     const NavisIcon(size: 132),
                                   ],
                                 ),
@@ -208,7 +214,8 @@ class _RequiredLibraryRebuildScreenState
                                     RequiredLibraryRebuildStatus.failed ||
                                 rebuild.status ==
                                     RequiredLibraryRebuildStatus
-                                        .waitingForNetwork)
+                                        .waitingForNetwork ||
+                                rebuild.retryPending)
                               FilledButton(
                                 key: const ValueKey<String>(
                                   'requiredSyncRetry',
@@ -299,6 +306,8 @@ class _RequiredLibraryRebuildScreenState
       RequiredLibraryRebuildStatus.idle ||
       RequiredLibraryRebuildStatus.checkingNetwork =>
         l10n.requiredSyncStagePreparing,
+      RequiredLibraryRebuildStatus.syncing when rebuild.retryPending =>
+        l10n.requiredSyncWaitingToRetry,
       RequiredLibraryRebuildStatus.syncing => switch (sync.stage) {
         LibrarySyncStage.fetchingArtists => l10n.requiredSyncStageArtistIndex,
         LibrarySyncStage.fetchingSongs => l10n.requiredSyncStageSongIndex,

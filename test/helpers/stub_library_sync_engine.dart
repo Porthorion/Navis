@@ -22,6 +22,27 @@ class StubLibrarySyncEngine extends LibrarySyncEngine {
 
   final requests = <LibrarySyncRequest>[];
 
+  /// What the server and the sync lease say to a cache renewal.
+  bool scanning = false;
+  bool leaseFree = true;
+
+  /// Runs while the lease is being taken or refused.
+  Future<void> Function()? beforeLease;
+
+  @override
+  Future<bool> isServerScanning() async => scanning;
+
+  @override
+  Future<bool> withSyncLease(
+    Future<void> Function() action, {
+    bool preemptWorker = true,
+  }) async {
+    await beforeLease?.call();
+    if (!leaseFree) return false;
+    await action();
+    return true;
+  }
+
   Iterable<LibrarySyncRequest> get automaticRequests =>
       requests.where((request) => request.isAutomatic);
 

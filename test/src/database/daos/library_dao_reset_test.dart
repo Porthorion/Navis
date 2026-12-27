@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/daos/cache_system_state_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 
 import '../../../helpers/test_database.dart';
@@ -110,6 +111,23 @@ void main() {
       );
     });
   }
+
+  test('the erase records the catalog generation it starts from', () async {
+    final server = (await database.serverDao.getRetainedServer())!;
+    await database.librarySyncDao.writeState(
+      LibrarySyncStateTableCompanion(
+        serverId: Value(server.id),
+        currentGeneration: const Value(7),
+      ),
+    );
+    await database.libraryDao.clearLibraryData();
+    expect(
+      await database.cacheSystemStateDao.getVersion(
+        id: CacheSystemStateDao.erasedGenerationId,
+      ),
+      7,
+    );
+  });
 
   test('a hidden song a catalog write lists again is fully back', () async {
     await song('s');

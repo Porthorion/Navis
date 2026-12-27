@@ -415,7 +415,9 @@ jobs:
   # the required `ci` result: a failed upload only means a full run on push.
   tested-tree:
     needs: [changes, ci]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && needs.ci.result == 'success'
+    # !cancelled(): without a status function GitHub skips a job when any job before it
+    # was skipped, and `windows` is on most pull requests.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && needs.ci.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

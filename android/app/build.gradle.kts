@@ -139,7 +139,8 @@ android {
             if (releaseTaskRequested) requireReleaseSigning()
             if (sidecarAppIdSuffix.isNotEmpty()) {
                 applicationIdSuffix = sidecarAppIdSuffix
-                versionNameSuffix = "-sidecar"
+                // Navis Dev is offered to people: its version reads as on Linux.
+                if (sidecarAppIdSuffix != ".dev") versionNameSuffix = "-sidecar"
             }
             resValue("string", "app_name", sidecarAppName)
             signingConfig = if (keyPropertiesFile.exists())

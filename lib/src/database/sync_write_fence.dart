@@ -35,6 +35,11 @@ class SyncWriteFence {
   Future<T> run<T>(Future<T> Function() action) =>
       runZoned(action, zoneValues: {_zoneKey: this});
 
+  /// Runs [action] unfenced, from inside a fenced run. A timer or stream made
+  /// inside the fence keeps it, and its writes fail once the lease is gone.
+  static T outside<T>(T Function() action) =>
+      runZoned(action, zoneValues: {_zoneKey: null});
+
   Future<void> lockAndCheck(QueryExecutor executor) async {
     // The no-op update acquires SQLite's writer lock before validating the
     // token. Another connection cannot replace the owner until this commit.

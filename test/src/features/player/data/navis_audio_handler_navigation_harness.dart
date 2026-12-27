@@ -660,6 +660,8 @@ class BridgeSidecar extends RollingCacheSidecarDownloader {
   @override
   String? get activeSongId => song;
   @override
+  String? get activeCacheFilePath => song == null ? null : path;
+  @override
   int? get activeReceivedBytes => song == null ? null : bytes;
   @override
   double? get activeBytesPerSecond => rate;

@@ -129,6 +129,61 @@ Widget _testApp({
 }
 
 void main() {
+  const endedRun = LibrarySyncState(
+    status: LibrarySyncStatus.running,
+    stage: LibrarySyncStage.fetchingSongs,
+    processed: 40,
+    total: 100,
+  );
+
+  testWidgets('a network wait shows nothing of the run that ended', (
+    tester,
+  ) async {
+    final setup = _StaticRequiredRebuildController(
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.waitingForNetwork,
+      ),
+    );
+    await tester.pumpWidget(_testApp(setup: setup, sync: endedRun));
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    final region = tester.widget<Semantics>(
+      find.byKey(const ValueKey('requiredSyncProgressSemantics')),
+    );
+    expect(region.properties.value, isNull);
+    expect(find.textContaining('40'), findsNothing);
+  });
+
+  testWidgets('a rebuild waiting to retry can be tried at once', (
+    tester,
+  ) async {
+    final setup = _StaticRequiredRebuildController(
+      const RequiredLibraryRebuildState(
+        status: RequiredLibraryRebuildStatus.syncing,
+        retryPending: true,
+      ),
+    );
+    await tester.pumpWidget(_testApp(setup: setup, sync: endedRun));
+    await tester.pump();
+
+    const waiting =
+        'Waiting to try again. Your library will finish loading by itself.';
+    expect(find.text(waiting), findsOneWidget);
+    // Nothing of the ended run is left to look like work going on.
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    final region = tester.widget<Semantics>(
+      find.byKey(const ValueKey('requiredSyncProgressSemantics')),
+    );
+    expect(region.properties.liveRegion, isTrue);
+    expect(region.properties.label, waiting);
+    expect(region.properties.value, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('requiredSyncRetry')));
+    await tester.pump();
+    expect(setup.retryCalls, 1);
+  });
+
   testWidgets('first-run build offers a Check for Updates action', (
     tester,
   ) async {

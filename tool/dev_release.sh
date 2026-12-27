@@ -9,6 +9,8 @@
 # build without touching the dev channel and may come from a branch.
 # --own-risk lets --unlisted carry a newer database schema than github/dev. It is
 # for a person at the keyboard, never for a timer.
+# NAVIS_DEV_CHECK=<program>: gets the finished files as arguments; nothing is
+# uploaded when it fails.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}/.."
@@ -174,10 +176,8 @@ for APK in "${APKS[@]}"; do
   APK_PACKAGE="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
   APK_CODE="$(sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
   APK_VERSION="$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" <<< "${BADGING}")"
-  # Sidecar builds carry Gradle's "-sidecar" versionNameSuffix; the updater
-  # ignores that label when comparing versions.
   [[ "${APK_PACKAGE}" == com.navis.app.navis.dev && "${APK_CODE}" == "${BUILD}" \
-    && ( "${APK_VERSION}" == "${VERSION}" || "${APK_VERSION}" == "${VERSION}-sidecar" ) ]] || {
+    && "${APK_VERSION}" == "${VERSION}" ]] || {
     echo "Error: ${APK##*/} package/version metadata does not match the release plan." >&2; exit 1;
   }
   ACTUAL_CERT="$("${TOOLS_DIR}/apksigner" verify --print-certs "${APK}" \
@@ -213,6 +213,9 @@ tar -xzf "${LINUX_TAR}" -C "${LINUX_CHECK}" "./navis" "./data/${LINUX_ID}.deskto
   && [[ "$(jq -r '"\(.version) \(.build_number)"' "${LINUX_CHECK}/data/flutter_assets/version.json")" == "${VERSION} ${BUILD}" ]] || {
   echo "Error: Linux bundle identity/version does not match the dev release plan (${LINUX_ID}, ${VERSION}+${BUILD})." >&2; exit 1;
 }
+if [[ -n "${NAVIS_DEV_CHECK:-}" ]]; then
+  "${NAVIS_DEV_CHECK}" "${APKS[@]}" "${LINUX_TAR}" || { echo "Error: NAVIS_DEV_CHECK refused the files." >&2; exit 1; }
+fi
 require_clean_commit
 "${SCRIPT_DIR}/r2_publish.sh" publish --tag="${TAG}" --channel=dev --build="${BUILD}" \
   "--commit=${COMMIT}" "${PUBLISH_ARGS[@]}" "${APKS[@]}" "${LINUX_TAR}"

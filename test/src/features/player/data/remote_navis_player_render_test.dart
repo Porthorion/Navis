@@ -1098,9 +1098,10 @@ void main() {
       await player.setSpeed(1.25);
       var done = false;
       unawaited(player.applyProcessingNow().then((_) => done = true));
-      await until(() => jobs.isNotEmpty);
-      final applyJob = jobs.last;
-      expect(cache.retains.last, hasLength(2), reason: 'a and its restart');
+      // b's job and Apply's register in no fixed order.
+      await until(() => jobs.length == 2);
+      final applyJob = jobOf('a');
+      expect(cache.retains.last, hasLength(2), reason: 'b and the restart');
       finishJob(jobs.indexOf(applyJob), const Duration(seconds: 144));
       await until(() => done);
       await settle();
@@ -1217,14 +1218,16 @@ void main() {
       await player.setSpeed(1.5);
       unawaited(player.applyProcessingNow());
       await until(() => jobs.length == 5);
-      expect(jobs[4].spec.speed, 1.5);
+      // b's job and the newer Apply's register in no fixed order.
+      final newer = jobs.lastWhere((j) => j.input.contains('id=a'));
+      expect(newer.spec.speed, 1.5);
       await until(() => jobs[2].cancelled);
       finishJob(2, const Duration(seconds: 144));
-      finishJob(4, const Duration(seconds: 120));
+      finishJob(jobs.indexOf(newer), const Duration(seconds: 120));
       await until(() => transport.loads.length == 2);
       await settle();
       expect(transport.loads, hasLength(2), reason: 'one restart only');
-      expect(transport.loads.last.current.media.renderedFile, jobs[4].out);
+      expect(transport.loads.last.current.media.renderedFile, newer.out);
       expect(player.speed, 1.5);
     });
 
