@@ -329,6 +329,7 @@ world
 cp "${channel}" "${tmp}/before"
 FAKE_FAIL_VERIFY=1 refused publish "${new}"
 cmp "${tmp}/before" "${channel}" || fail 'channel moved to files that do not check out'
+[[ ! -e "${releases}/${new}/manifest.dev.json" ]] || fail 'manifest stored for files that do not check out'
 
 # prune_fails <message> <VAR=value>: the build is published, nothing is deleted
 # and the run says both and fails.
@@ -905,10 +906,12 @@ for subject in 'fix: same button (1.5.6)' 'fix(ui): Same button (#3) (v1.5.6) (#
   'fix: see example.com' 'fix: see EXAMPLE.org/a' 'fix: a.net' 'fix: see x.example.io/path' 'fix: a.gg' 'fix: a.dev' \
   'fix: a.app now' 'fix: read.me' 'fix: a.xyz.' \
   'feat: taken back (#5)' 'Revert "feat: taken back (#5)" (#6)' 'Revert "fix: older than the range"' \
-  'fix: landed again' 'Revert "fix: landed again"' 'fix: landed again'; do
+  'fix: landed again' 'Revert "fix: landed again"' 'fix: landed again' \
+  'feat: put back (#7)' 'Revert "feat: put back (#7)" (#8)' 'Reapply "feat: put back (#7)" (#9)' \
+  'feat: gone again' 'Revert "feat: gone again"' 'Reapply "feat: gone again"' 'Revert "Reapply "feat: gone again""'; do
   commit "${subject}"
 done
-expect_notes "${base}" $'**New**\n- Scrobble to Last.fm\n\n**Fixed**\n- Landed again\n- Same button' 'versions, domains, reverts'
+expect_notes "${base}" $'**New**\n- Put back\n- Scrobble to Last.fm\n\n**Fixed**\n- Landed again\n- Same button' 'versions, domains, reverts'
 # Merges are not read, any internal scope hides a title, and non-ASCII survives.
 base="$(git rev-parse HEAD)"
 git checkout -q -b side-notes

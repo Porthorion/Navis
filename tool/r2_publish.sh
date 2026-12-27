@@ -709,13 +709,13 @@ openssl pkeyutl -sign -inkey "${NAVIS_UPDATE_SIGNING_KEY}" -rawin \
 jq -cn --arg payload "$(base64 -w0 "${WORK_DIR}/payload.json")" --arg signature "$(base64 -w0 "${WORK_DIR}/payload.sig")" \
   '{payload: $payload, signature: $signature}' > "${WORK_DIR}/manifest.json"
 
+# Files before manifests: none names a file that does not check out.
+[[ "${DRY_RUN}" == true ]] || check_assets "${WORK_DIR}/payload.json"
 # Stored beside the files (and before the channel moves) for `point`.
 if [[ "${CHANNEL}" == dev ]]; then
   upload "${WORK_DIR}/manifest.json" "releases/${TAG}/manifest.dev.json" "application/json" "no-cache" \
     "$(sha256sum "${WORK_DIR}/manifest.json" | awk '{print $1}')"
 fi
-# Files before channel: it never names a file that does not check out.
-[[ "${DRY_RUN}" == true ]] || check_assets "${WORK_DIR}/payload.json"
 if [[ "${UNLISTED}" == true ]]; then
   if [[ "${DRY_RUN}" == true ]]; then
     echo "==> Unlisted dry run: nothing uploaded; ${MANIFEST_KEY} would stay unchanged."

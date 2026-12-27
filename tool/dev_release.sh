@@ -106,6 +106,11 @@ reverted = collections.Counter()  # newest first, so a revert is seen before its
 with open(sys.argv[1], encoding='utf-8', errors='replace', newline='') as log:
     for subject in log.read().split('\n'):
         key = bare(subject)
+        # git's title for the revert of a revert: the subject lands again.
+        again = re.fullmatch(r'Reapply "(.*)"', key)
+        if again and not reverted[key]:
+            subject = again[1]
+            key = bare(subject)
         if reverted[key]:
             reverted[key] -= 1
             continue
