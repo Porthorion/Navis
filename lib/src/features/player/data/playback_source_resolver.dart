@@ -359,6 +359,12 @@ class PlaybackSourceResolver {
         'No authenticated Subsonic session available.',
       );
     }
+    // Another server's song: nothing may be asked of the connected one.
+    if (!song.id.startsWith('local:') && sourceOf(song.id, api: api) == null) {
+      throw const PlaybackSourceTemporarilyUnavailableException(
+        'Its server is not connected.',
+      );
+    }
 
     // An isolated profile can reproduce slow cold restoration without
     // changing the server or storing a credential-bearing stream URL.

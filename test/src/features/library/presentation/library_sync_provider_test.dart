@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
@@ -441,6 +443,49 @@ void main() {
       expect(requests.single.origin, SyncRunOrigin.interaction);
     });
   }
+
+  test("another server's album or artist is not asked of this one", () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final requests = <LibrarySyncRequest>[];
+    final container = _container(
+      StubLibrarySyncEngine((request, {onProgress}) async {
+        requests.add(request);
+        return _succeeded;
+      }),
+      database: database,
+      extra: [
+        subsonicApiProvider.overrideWithValue(
+          SubsonicApiClient(
+            idKey: '',
+            readKnownIdKeys: () => {'other234'},
+            baseUrl: 'https://example.com',
+            authConfig: const SubsonicAuthConfig(
+              username: 'alice',
+              password: 'secret',
+              apiVersion: '1.16.1',
+            ),
+            enableLogging: false,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(librarySyncControllerProvider.notifier);
+
+    for (final result in [
+      await controller.requestTarget(
+        const LibrarySyncTarget.album('a~other234'),
+      ),
+      await controller.refreshArtist('b~other234'),
+    ]) {
+      expect(result.status, LibrarySyncStatus.idle);
+    }
+    expect(requests, isEmpty);
+
+    await controller.requestTarget(const LibrarySyncTarget.album('own'));
+    expect(requests.single.target.entityId, 'own');
+  });
 
   group('queued ReplayGain refresh', () {
     // Runs one manual sync that returns [result]; true when the queue was told
