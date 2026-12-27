@@ -87,21 +87,40 @@ if [[ "${LIVE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "${L
     > "${RELEASE_DIR}/subjects"
 fi
 python3 - "${RELEASE_DIR}/subjects" > "${RELEASE_DIR}/notes.md" <<'PYNOTES'
+import collections
 import re
 import sys
 GROUPS = {'feat': 'New', 'perf': 'Faster', 'fix': 'Fixed'}
 INTERNAL = {'ci', 'tool', 'test', 'docs', 'build', 'release', 'deps'}
+# The update dialog turns these into links.
+DOMAIN = re.compile(r'[\w-]\.(?:com|org|net|io|gg|dev|app|me|xyz)(?![\w-])', re.I)
+
+
+def bare(text):
+    """Without the trailing (#123) and (1.5.6) of a squash merge or release."""
+    return re.sub(r'(\s*\((?:#[0-9]+|v?[0-9]+(?:\.[0-9]+)+)\))+\s*$', '', text).strip()
+
+
 titles = {}  # title -> type, newest first
+reverted = collections.Counter()  # newest first, so a revert is seen before its subject
 with open(sys.argv[1], encoding='utf-8', errors='replace', newline='') as log:
     for subject in log.read().split('\n'):
+        key = bare(subject)
+        if reverted[key]:
+            reverted[key] -= 1
+            continue
+        revert = re.fullmatch(r'Revert "(.*)"', key)
+        if revert:
+            reverted[bare(revert[1])] += 1
+            continue
         match = re.fullmatch(r'(feat|fix|perf)(?:\(([^()]*)\))?!?: (.+)', subject)
         if not match or INTERNAL & set(re.split(r'[,/ ]+', (match[2] or '').lower())):
             continue
-        title = re.sub(r'(\s*\(#[0-9]+\))+\s*$', '', match[3]).strip()
+        title = bare(match[3])
         title = title[:1].upper() + title[1:]
         # Nothing that could become a link, a mention or markup.
         if (not title or len(title) > 140 or not title.isprintable() or 'www.' in title.lower()
-                or '://' in title or any(c in title for c in '@<>[]`\\')):
+                or '://' in title or DOMAIN.search(title) or any(c in title for c in '@<>[]`\\')):
             continue
         titles.setdefault(title, match[1])
 shown = list(titles.items())[:15]
@@ -109,7 +128,8 @@ blocks = []
 for kind, heading in GROUPS.items():
     lines = [f'- {title}' for title, found in shown if found == kind]
     if lines:
-        blocks.append('\n'.join([f'### {heading}', *lines]))
+        # Bold, not a heading: the update dialog only sizes paragraphs.
+        blocks.append('\n'.join([f'**{heading}**', *lines]))
 if len(titles) > len(shown):
     blocks.append(f'And {len(titles) - len(shown)} more.')
 sys.stdout.reconfigure(encoding='utf-8')

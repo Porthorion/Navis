@@ -706,7 +706,9 @@ cat > "${tmp}/sdk/build-tools/1/aapt" <<'SHAAPT'
 #!/usr/bin/env bash
 code="$(cat "${FAKE_BUILD}")"
 [[ -z "${FAKE_BAD_CODE:-}" || "${!#}" != *-"${FAKE_BAD_CODE}".apk ]] || code=$((code + 2000))
-printf "package: name='%s' versionCode='%s' versionName='1.5.0'\n" "${FAKE_PACKAGE:-com.navis.app.navis.dev}" "${code}"
+version=1.5.0
+[[ -z "${FAKE_BAD_VERSION:-}" || "${!#}" != *-"${FAKE_BAD_VERSION}".apk ]] || version=1.4.9
+printf "package: name='%s' versionCode='%s' versionName='%s'\n" "${FAKE_PACKAGE:-com.navis.app.navis.dev}" "${code}" "${version}"
 SHAAPT
 chmod +x "${tmp}/bin/"{flutter,keytool} "${tmp}/sdk/build-tools/1/"{aapt,apksigner}
 # Fake Linux container build: asserts the Navis Dev identity contract, then
@@ -762,7 +764,8 @@ FAKE_PACKAGE=com.navis.app.navis refused ./tool/dev_release.sh --dry-run
 rg -Fq 'package/version metadata' "${tmp}/refused.log" || fail 'package validation missing'
 # One bad file among the three stops everything before any remote write.
 for broken in 'FAKE_BAD_SIGNER=armeabi-v7a:armeabi-v7a.apk release signer mismatch' \
-  'FAKE_BAD_CODE=armeabi-v7a:armeabi-v7a.apk package/version metadata'; do
+  'FAKE_BAD_CODE=armeabi-v7a:armeabi-v7a.apk package/version metadata' \
+  'FAKE_BAD_VERSION=x86_64:x86_64.apk package/version metadata'; do
   seed
   refused env "${broken%%:*}" ./tool/dev_release.sh
   rg -Fq "${broken#*:}" "${tmp}/refused.log" || fail "wrong refusal for ${broken%%:*}: $(cat "${tmp}/refused.log")"
@@ -822,7 +825,7 @@ ${got}"
 base="$(git rev-parse HEAD)"
 expect_notes "${base}" "${fallback}" 'no new commit'
 commit 'feat(player): add the "one" button (#12) (#13)'
-expect_notes "${base}" $'### New\n- Add the "one" button' 'one title'
+expect_notes "${base}" $'**New**\n- Add the "one" button' 'one title'
 expect_notes '' "${fallback}" 'live manifest without a commit'
 expect_notes "$(printf 'b%.0s' {1..40})" "${fallback}" 'unknown commit'
 expect_notes 'not-a-commit' "${fallback}" 'malformed commit'
@@ -843,7 +846,7 @@ sign_seed dev v1.5.0-dev.10501 10501 '' "${base}"
 git reset -q --hard "${base}"
 for number in $(seq 1 40); do commit "fix: item ${number}"; done
 commit 'chore: neither shown nor counted'
-expect_notes "${base}" "$(echo '### Fixed'; for number in $(seq 40 -1 26); do echo "- Item ${number}"; done; printf '\nAnd 25 more.')" '40 titles'
+expect_notes "${base}" "$(echo '**Fixed**'; for number in $(seq 40 -1 26); do echo "- Item ${number}"; done; printf '\nAnd 25 more.')" '40 titles'
 base="$(git rev-parse HEAD)"
 long="$(printf 'a%.0s' {1..140})"
 for subject in 'fix: say $(id) and `id`' "perf!: faster 'start' %s \"now\"!" 'fix: see https://example.invalid/x' \
@@ -855,17 +858,38 @@ for subject in 'fix: say $(id) and `id`' "perf!: faster 'start' %s \"now\"!" 'fi
 done
 commit $'fix: clean subject\n\nSee https://example.invalid/issue @someone\nfix: from the body'
 commit $'fix: $(id) stays text'
-expect_notes "${base}" "### New
+expect_notes "${base}" "**New**
 - New thing!
 
-### Faster
+**Faster**
 - Faster 'start' %s \"now\"!
 
-### Fixed
+**Fixed**
 - \$(id) stays text
 - Clean subject
 - Same title
 - A${long:1}" 'hostile subjects'
+
+# A trailing version is no part of a title, bare domains are links, and a revert
+# takes its subject with it.
+base="$(git rev-parse HEAD)"
+for subject in 'fix: same button (1.5.6)' 'fix(ui): Same button (#3) (v1.5.6) (#4)' 'feat: scrobble to Last.fm' \
+  'fix: see example.com' 'fix: see EXAMPLE.org/a' 'fix: a.net' 'fix: see x.example.io/path' 'fix: a.gg' 'fix: a.dev' \
+  'fix: a.app now' 'fix: read.me' 'fix: a.xyz.' \
+  'feat: taken back (#5)' 'Revert "feat: taken back (#5)" (#6)' 'Revert "fix: older than the range"' \
+  'fix: landed again' 'Revert "fix: landed again"' 'fix: landed again'; do
+  commit "${subject}"
+done
+expect_notes "${base}" $'**New**\n- Scrobble to Last.fm\n\n**Fixed**\n- Landed again\n- Same button' 'versions, domains, reverts'
+# Merges are not read, any internal scope hides a title, and non-ASCII survives.
+base="$(git rev-parse HEAD)"
+git checkout -q -b side-notes
+commit 'fix(sync,ci): both'
+commit 'fix: Zürich – café ♪'
+git checkout -q -
+git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false merge -q --no-ff side-notes -m 'feat: a merge subject'
+git branch -q -d side-notes
+expect_notes "${base}" $'**Fixed**\n- Zürich – café ♪' 'merge, scope list, non-ASCII'
 
 # Only committed code is built; a public build also has to be on github/dev.
 printf 'stray' > stray
