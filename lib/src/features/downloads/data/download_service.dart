@@ -342,6 +342,10 @@ class DownloadService {
 
   DownloadFolderProblem? _folderProblem;
   int _folderCheckGeneration = 0;
+
+  /// Non-null while a try again is asking the folder: automatic checks wait for
+  /// its answer instead of overtaking it.
+  Completer<void>? _folderRepair;
   bool _disposed = false;
   final _folderChanges = StreamController<DownloadFolderProblem?>.broadcast();
   final _folderNotices = StreamController<DownloadFolderProblem>.broadcast();
@@ -442,6 +446,10 @@ class DownloadService {
   }
 
   Future<bool> _checkDownloadFolder({bool explicitRepair = false}) async {
+    while (!explicitRepair && _folderRepair != null) {
+      await _folderRepair!.future;
+      if (_disposed) return false;
+    }
     if (explicitRepair) _folderActionRequired = false;
     // Under a server refusal the folder is still checked, for a problem of its
     // own.
@@ -725,9 +733,31 @@ class DownloadService {
   }
 
   Future<void> _repairDownloadFolder() async {
-    if (await _checkDownloadFolder(explicitRepair: true)) {
-      await _recoverStartup();
+    // Checks that wait for an older try again move on to this one.
+    _folderRepair?.complete();
+    final repair = _folderRepair = Completer<void>();
+    final heldForUser = _folderActionRequired;
+    final bool usable;
+    try {
+      usable = await _checkDownloadFolder(explicitRepair: true);
+    } catch (_) {
+      // No answer: the hold stays as it was, with its rechecks.
+      if (identical(_folderRepair, repair)) {
+        _setFolderProblem(
+          _folderProblem,
+          recheck: !heldForUser,
+          cancelTransfers: false,
+        );
+      }
+      rethrow;
+    } finally {
+      if (identical(_folderRepair, repair)) {
+        _folderRepair = null;
+        repair.complete();
+      }
     }
+    // Recovery checks the folder itself, so it runs after the wait ends.
+    if (usable) await _recoverStartup();
     await _processNext();
   }
 
