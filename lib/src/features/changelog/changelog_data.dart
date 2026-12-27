@@ -260,12 +260,6 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'A playlist page that is still loading no longer says Playlist Not '
-        'Found. It says so only once your server confirms the playlist is '
-        'gone, and offers Retry when it cannot be loaded.',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
         'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
         type: ChangelogEntryType.fix,
       ),
@@ -1081,14 +1075,6 @@ const List<ChangelogVersion> changelogs = [
         'Removing the download of a song that is no longer on your server keeps its like, rating and listening history, and lists it in Unavailable Items',
         type: ChangelogEntryType.fix,
       ),
-      ChangelogEntry(
-        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
-        type: ChangelogEntryType.fix,
-      ),
-      ChangelogEntry(
-        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
-        type: ChangelogEntryType.fix,
-      ),
     ],
   ),
   ChangelogVersion(
@@ -1109,6 +1095,11 @@ const List<ChangelogVersion> changelogs = [
         'A short song on a fast connection no longer sometimes fails to start.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'Closing the window no longer sometimes ends in a crash.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
       ),
       ChangelogEntry(
         'Navis reopens on the song that was playing, even if you close it right after the song changed.',
@@ -1321,6 +1312,20 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'After music fails to load, for example on a server error, you can start playing again without restarting Navis.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Very large server playlists and likes (over about 12,000 songs) now load on Wi-Fi and wired networks. A playlist that could not be loaded offers Retry instead of looking empty',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A playlist page that is still loading no longer says Playlist Not '
+        'Found. It says so only once your server confirms the playlist is '
+        'gone, and offers Retry when it cannot be loaded.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Long playlists (over about 260 songs) can be saved on the server and reordered when it sits behind a proxy such as nginx or Apache',
         type: ChangelogEntryType.fix,
       ),
     ],

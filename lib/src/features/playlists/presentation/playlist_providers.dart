@@ -303,7 +303,12 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
           ref.mounted) {
         try {
           final source = ref.read(sourceForProvider)(playlistId);
-          await source?.api.getPlaylist(source.rawId);
+          // "Not found" is tiny: a failure after a large download must not
+          // fetch the whole list again, so stop at a small answer.
+          await source?.api.getPlaylist(
+            source.rawId,
+            maxResponseBytes: 64 * 1024,
+          );
         } on SubsonicEndpointNotFoundException {
           // A plain 404, for example a proxy whose server is away: offer Retry.
         } on SubsonicNotFoundException {

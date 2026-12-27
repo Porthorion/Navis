@@ -5041,6 +5041,13 @@ even if another panel is open. The gate is
 only for the real `window_manager` adapter on macOS; Linux and Windows still persist, release the close
 prevention, then close.
 
+On Linux the runner ends the process with `_exit(0)` when the window is destroyed
+(`linux/runner/my_application.cc`): tearing the engine down while libmpv runs
+crashes. Nothing after `destroy` runs, so state that must survive a close is saved
+before it. SIGTERM (logout) closes the window and takes the same path. The database is not closed; WAL
+keeps every committed write. The restart after a self-update leaves with Dart's
+`exit(0)` instead.
+
 The Dock menu (`AppDelegate.applicationDockMenu`) lists the current track as a
 disabled "Title — Artist" item when something is loaded, then Play or Pause,
 Next and Previous. `MacosDockMenuBridge`
@@ -6241,12 +6248,24 @@ works like the weekly playlists. `homeTrendingProvider`
   in the URL, and a redirect is not followed because it would drop the body.
   Without the extension the single GET is tried first, since it works on a direct
   connection; a refused POST is also tried once as that GET. A 3xx or 4xx (not
-  401 or 429) without a Subsonic answer to such a long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
+  401 or 429, and also a 501 to the POST) without a Subsonic answer to such a long request becomes `SubsonicRequestTooLongException`, and `PlaylistActions`
   goes in steps (`_rewriteInSteps`), one song per request: add everything from the
   first difference on at the end, read back, then remove the old rows by index,
-  last first. A failed request may have landed, so the list is read before it is
-  sent again (three tries, no sooner than a Retry-After asks). Every request reads
-  the live client, since a network or address switch replaces it, and an edit stops
+  last first. A proxy that answers a 5xx or nothing may leave the server to apply
+  the write later. A failed add is therefore read back before it is sent again
+  (three tries, no sooner than a Retry-After asks), and the final list is read and
+  compared: rows of a song sent again after an unanswered try are taken out in
+  one more pass, and rows this edit cannot have added end it with
+  `PlaylistChangedException`. That pass writes only if the list is still the one
+  the first pass left, or has gained just such songs at the end. An index
+  removal applied twice would take the next song, so it is sent again only after
+  a Subsonic error answer, a bare 404 or 405, or 429; otherwise the list is only
+  read again, up to three times, and the edit fails if the row stays. An upload
+  deletes the device copy only when the list read back holds nothing extra.
+  A removal the server still holds when the next edit starts is not covered: if
+  it lands during that edit, the rows below it shift.
+  Every request reads the live client, since a network or address switch
+  replaces it, and an edit stops
   when the account changed (`connectionIdentity`). The list never gets shorter than it was: a failure
   while adding takes the added rows out again, one while removing leaves songs
   twice, and both are reported. Steps need exact indexes, so they write nothing
@@ -6261,8 +6280,9 @@ works like the weekly playlists. `homeTrendingProvider`
   restart it creates a new playlist). A lost answer to the first 20 songs, also a
   proxy's 5xx, is resolved by looking for the new playlist. Whenever a playlist
   stays short, or that search fails, `PlaylistPartlySavedException` makes the notice
-  "Saved on server: N of M songs"; playlist notices show also when the page the
-  change was started from is gone.
+  "Saved on server: N of M songs", with N below M even when the server holds a
+  song twice; playlist notices show also when the page the change was started
+  from is gone.
 - The phone song-actions sheet on the playlist detail screen
   (`_showSongActions`) is scrollable like `showSongContextMenu`:
   `isScrollControlled`, `useSafeArea`, a 0.85 x screen-height cap and a
@@ -11718,8 +11738,9 @@ runs at a time. The hold cancels nothing: transfers already running finish or
 fail their own song. No folder check lifts it, only **Try Again**, Resume, Retry,
 a new folder, the next return to the app (not a mere window focus on desktop:
 each look fails one more song) or a drained queue. Try Again, Resume, Retry and a
-new folder start the count over, so up to three songs are asked before it holds
-again, and a new hold is announced. A return keeps the count: one more refusal
+new folder start the count over, so it holds again at the third refusal and a
+new hold is announced. Up to three songs are asked by then, or four when four
+downloads were running at once. A return keeps the count: one more refusal
 holds again, unannounced. With nothing queued and nothing running (failed rows do
 not count), the count and the hold are cleared. A real folder or space problem
 replaces the hold. The count
