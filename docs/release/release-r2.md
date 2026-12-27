@@ -277,6 +277,10 @@ come from any commit, but is refused when `currentSchemaVersion` is higher than 
 whoever installs such a build cannot go back to a normal one. `--own-risk`
 overrides that; it is for a person at the keyboard, never for a timer.
 
+`NAVIS_DEV_CHECK=<program>` runs your own check on the finished files (the APKs,
+then the tarball, as arguments) before anything is uploaded, for example for
+strings of the build machine. When it fails, nothing is uploaded.
+
 After the APK, the script builds the Linux x64 Navis Dev bundle with
 `dev_app.sh linux-bundle` (the Ubuntu container of
 [release-linux.md](release-linux.md); it needs Docker and about 6 GiB of RAM and

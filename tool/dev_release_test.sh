@@ -939,6 +939,19 @@ for broken in 'FAKE_DIRTY=1:not clean' 'FAKE_MOVE_HEAD=1:HEAD moved'; do
   rm -f stray
   git reset -q --hard "${base}"
 done
+# NAVIS_DEV_CHECK looks at the finished files and can still stop the upload.
+seed
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${@##*/}" > "%s"\nls "$@" > /dev/null\nexit "$(cat "%s")"\n' \
+  "${tmp}/checked" "${tmp}/check-exit" > "${tmp}/check"
+chmod +x "${tmp}/check"
+echo 1 > "${tmp}/check-exit"
+refused_with 'NAVIS_DEV_CHECK' env "NAVIS_DEV_CHECK=${tmp}/check" ./tool/dev_release.sh --unlisted
+no_writes NAVIS_DEV_CHECK
+[[ "$(sed -E 's/^Navis-Dev-[0-9.]+-[0-9]+-//' "${tmp}/checked" | paste -sd' ')" == \
+  'android-arm64-v8a.apk android-armeabi-v7a.apk android-x86_64.apk linux.tar.gz' ]] || fail "checked: $(cat "${tmp}/checked")"
+echo 0 > "${tmp}/check-exit"
+env "NAVIS_DEV_CHECK=${tmp}/check" ./tool/dev_release.sh --unlisted > /dev/null
+rg -q '^PUT ' "${FAKE_LOG}" || fail 'a passing check stopped the upload'
 seed
 refused_with '--own-risk only goes with' ./tool/dev_release.sh --own-risk
 # Older code than the live build is refused before anything is built.
