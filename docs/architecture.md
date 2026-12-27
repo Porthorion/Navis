@@ -9802,7 +9802,11 @@ only after validation and relocation, with path/kind/enablement committed in a
 transaction. Folder setting changes and explicit queue processing recheck access
 and resume work when usable. A held root is also probed every five seconds so
 reconnected storage or restored access resumes automatically, without retrying
-transfers or incrementing failure counts. A permission failure below a writable
+transfers or incrementing failure counts. The newest folder check wins; one
+that overtakes an explicit repair still waiting for its folder takes over the
+repair's right to lift any space hold, and nothing waits for the slow answer. A
+full disk found by a download in the meantime still holds, as does a hold that
+waits for the user. A permission failure below a writable
 root requires an explicit folder action; a root probe cannot establish its repair.
 Returning to the app is one such action (`recheckAfterReturn`: the foreground
 coming back, or on desktop the window getting focus again): the hold is checked

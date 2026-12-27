@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Trying again after a full download folder is no longer sometimes ignored when the folder is slow to answer.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A sign-out that took very long can no longer empty the library of the next sign-in.',
         type: ChangelogEntryType.fix,
       ),
