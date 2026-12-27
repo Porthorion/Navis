@@ -51,6 +51,7 @@ Future<SecondServer> seedSecondServer(
     String? availability,
     int? rank,
     DateTime? starred,
+    bool synced = true,
   }) => db
       .into(db.albumsTable)
       .insert(
@@ -64,8 +65,14 @@ Future<SecondServer> seedSecondServer(
           catalogAvailability: Value(availability),
           recentlyAddedRank: Value(rank),
           starred: Value(starred),
-          // A sync of B has stamped its albums.
-          syncedAt: Value(when),
+          // A sync of B has stamped its albums, all but one from before the
+          // stamp.
+          syncedAt: Value(synced ? when : null),
+          // Never due, as due work reads every server until step 3a phase 3; a
+          // fixed time also shows a sync of A that re-stamps it.
+          songsVerifiedAt: Value(phase3Rows ? null : DateTime.utc(2030)),
+          // Newer than anything the first server serves.
+          serverCreatedAt: Value(DateTime.utc(2030)),
         ),
       );
 
@@ -104,7 +111,7 @@ Future<SecondServer> seedSecondServer(
         ),
       );
   await album('b-album', rank: phase3Rows ? 0 : null);
-  await album('b-rebuild', availability: 'pendingRebuild');
+  await album('b-rebuild', availability: 'pendingRebuild', synced: false);
   await song('b-liked', starred: when);
   await song(
     'b-twin',

@@ -36,7 +36,12 @@ void main() {
 
   /// Artists a0..a9, each with album al$i holding song s$i; album al0 also
   /// holds `extra`. [gone] numbers lose artist, album and song.
-  void serve({Set<int> gone = const {}, bool extra = true, DateTime? starred}) {
+  void serve({
+    Set<int> gone = const {},
+    bool extra = true,
+    DateTime? starred,
+    DateTime? created,
+  }) {
     final albums = <Album>[
       for (var i = 0; i < 10; i++)
         if (!gone.contains(i))
@@ -44,6 +49,7 @@ void main() {
             id: 'al$i',
             name: 'Album $i',
             artistId: 'a$i',
+            created: created,
             songs: [
               Song(
                 id: 's$i',
@@ -63,6 +69,16 @@ void main() {
         for (var i = 0; i < 10; i++)
           if (!gone.contains(i)) Artist(id: 'a$i', name: 'Artist $i'),
       ]);
+    api.artistDetails
+      ..clear()
+      ..addAll({
+        for (final album in albums)
+          album.artistId!: Artist(
+            id: album.artistId!,
+            name: 'Artist ${album.artistId!.substring(1)}',
+            albums: [album],
+          ),
+      });
     api.fastPathPages[0] = albums;
     api.albumDetails
       ..clear()
@@ -169,6 +185,48 @@ void main() {
 
     expect(result.errorMessage, isNull);
     expect(result.status, LibrarySyncStatus.succeeded);
+    await expectSecondServerUntouched(database, second);
+  });
+
+  test('a compatibility audit of A reads nothing of B', () async {
+    serve(created: DateTime.utc(2025));
+    await fullCheck();
+    final second = await seedSecondServer(database);
+    // Known to A, newer than all of A's albums and older than B's.
+    api.newestPages[0] = [
+      Album(
+        id: 'al0',
+        name: 'Album 0',
+        artistId: 'a0',
+        created: DateTime.utc(2026),
+      ),
+    ];
+    api.calls.clear();
+
+    await engine.executeSyncPlan(
+      syncPlanForTest(LibrarySyncPlanKind.compatibilityAudit),
+    );
+
+    // The page was news to A, so the probe asked for the next one.
+    expect(api.calls, contains(startsWith('getNewestAlbumListPage:1:')));
+    expect(api.calls, isNot(contains('getArtist:${b('b-artist')}')));
+    await expectSecondServerUntouched(database, second);
+  });
+
+  test('discovery of A without indexes checks no artist of B', () async {
+    serve();
+    await fullCheck();
+    final second = await seedSecondServer(database);
+    // A delta check may not list artists, so it works from the known ones.
+    api.throwOnIndexes = const SubsonicNotFoundException(message: 'not found');
+    api.calls.clear();
+
+    await engine.executeSyncPlan(
+      syncPlanForTest(LibrarySyncPlanKind.deltaReconcile),
+    );
+
+    expect(api.calls, contains('getArtist:a0'));
+    expect(api.calls, isNot(contains('getArtist:${b('b-artist')}')));
     await expectSecondServerUntouched(database, second);
   });
 

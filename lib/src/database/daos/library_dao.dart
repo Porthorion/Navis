@@ -2004,9 +2004,13 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       // Backfill syncedAt for albums that were migrated from schema < v16 and
       // therefore still have syncedAt = null even after the conflict-preserve
       // path above.  Only runs once per such row; subsequent upserts are no-ops.
-      await (update(albumsTable)..where((t) => t.syncedAt.isNull())).write(
-        AlbumsTableCompanion(syncedAt: Value(now)),
-      );
+      // Only for the servers written here: another one stamps its own rows.
+      final owners = {
+        for (final album in albums) ?guard.serverIdOf(album.id.value).value,
+      };
+      await (update(albumsTable)
+            ..where((t) => t.syncedAt.isNull() & t.serverId.isIn(owners)))
+          .write(AlbumsTableCompanion(syncedAt: Value(now)));
       await raiseMaxSongCounts([for (final album in albums) album.id.value]);
     });
   }
