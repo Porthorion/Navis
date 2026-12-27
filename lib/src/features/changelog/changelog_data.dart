@@ -462,7 +462,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Removing the download of a song that is no longer on your server keeps its like, rating and listening history, and lists it in Unavailable Items',
+        'Removing the download of a song that is no longer on your server lists it in Unavailable Items if it is liked, rated or in a playlist, and keeps its listening history too.',
         type: ChangelogEntryType.fix,
       ),
     ],

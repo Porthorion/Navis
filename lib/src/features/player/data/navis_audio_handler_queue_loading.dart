@@ -2845,10 +2845,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     startIndex = expansion.startIndex;
     final owner = _activeLoadGeneration;
     final all = await _libraryDao.getSongsByIds(expansion.songIds);
-    final gone = await _goneSongIds(all, repair: false);
+    final gone = await _goneSongIds(all, repair: true);
     final (songs, start) = _withoutSongs(all, gone, startIndex);
     // Overtaken while the downloads were looked up: what is coming is newer.
-    if (gone.isNotEmpty && !_isActiveLoadGeneration(owner)) {
+    if (all.any((song) => song.serverDeletedAt != null) &&
+        !_isActiveLoadGeneration(owner)) {
       throw OperationCancelledException();
     }
     if (songs.isEmpty) {

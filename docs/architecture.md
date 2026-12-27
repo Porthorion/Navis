@@ -7510,11 +7510,16 @@ kept. A saved song the server lost (`server_deleted_at`) and no download can
 play is not such a case: `_goneSongIds` leaves it out before anything is listed
 or loaded, whatever the queue's length, and the restore starts at the current
 song or the next one left (from its beginning). Listing at startup only asks
-which songs are downloaded; the load also opens those files. The shorter queue
+which songs are downloaded; the load also opens those files and leaves out a
+download only when its file is really gone and its record with it. A download
+that is only away (an unmounted drive) stays in the list and the saved queue,
+so Play fails until the drive is back. Android Auto playlists and new queues by
+id follow the same rule. The shorter queue
 is saved at once, since a later position save carries an index into the list
 shown; if that write or the download lookup fails, the list is shown whole, and
 a queue with nothing left keeps its rows. `watchRecentlyPlayedSongs`, the
-fallback when no queue is left, leaves such songs out too.
+fallback when no queue is left, shows such a song only with a complete
+download.
 `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
 appears; the client is rebuilt on credential and network-type changes. The

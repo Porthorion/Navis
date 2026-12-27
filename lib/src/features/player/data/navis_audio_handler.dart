@@ -1766,9 +1766,10 @@ class NavisAudioHandler extends BaseAudioHandler
   }
 
   /// The ids of [songs] the server no longer has and no download can play.
-  /// [repair] also opens the downloads and drops the ones whose file is gone,
-  /// as playing them would; startup only lists, and must not judge files on a
-  /// drive that is not mounted yet. Everything is kept when the lookup fails.
+  /// [repair] also opens the downloads and forgets the ones whose file is
+  /// really gone, as playing them would; startup only lists. A download that is
+  /// only away (an unmounted drive) keeps its record and is never one of them.
+  /// Everything is kept when the lookup fails.
   Future<Set<String>> _goneSongIds(
     List<SongsTableData> songs, {
     required bool repair,
@@ -1793,7 +1794,9 @@ class NavisAudioHandler extends BaseAudioHandler
             await _sourceResolver.resolveForSong(song);
             continue;
           } on PlaybackSourceUnavailableException {
-            // Its file is gone too.
+            // The resolver kept the record: the download is only away.
+            final record = await database.cacheDao.getCachedTrack(id);
+            if (record?.cacheType == schema.CacheType.permanent) continue;
           }
         }
         gone.add(id);

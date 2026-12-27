@@ -194,32 +194,6 @@ void main() {
     );
   }, skip: !sqliteAvailable);
 
-  test('a download whose file vanished is skipped by Play too', () async {
-    final (handler, player, db) = await open(
-      3,
-      gone: [],
-      seed: (db) async {
-        await db.customStatement(
-          "UPDATE songs SET starred = 1, server_deleted_at = 1 "
-          "WHERE id = 'song-1'",
-        );
-        await db.customStatement(
-          "UPDATE cached_tracks SET file_path = '/nowhere/1.mp3' "
-          "WHERE song_id = 'song-1'",
-        );
-      },
-    );
-    // Startup only lists: the files are not judged yet.
-    await pumpEventQueue(times: 200);
-    const all = ['song-0', 'song-1', 'song-2'];
-    expect(handler.snapshot.queueSongIds, all);
-    expect(await db.playQueueDao.getQueueSongIds(), all);
-    await handler.play();
-    await until(() => player.isPlaying, reason: 'plays');
-    expect(handler.snapshot.queueSongIds, ['song-0', 'song-2']);
-    expect(await starred(db), ['song-1']);
-  }, skip: !sqliteAvailable);
-
   Future<void> hide(
     NavisDatabase db,
     String id, {
@@ -289,6 +263,215 @@ void main() {
   };
 
   const four = ['song-0', 'song-1', 'song-2', 'song-3'];
+
+  /// A download of [id] the server lost, its file not at [path].
+  Future<void> lostDownload(NavisDatabase db, String id, String path) async {
+    await hide(db, id, download: true);
+    await db.customStatement(
+      'UPDATE cached_tracks SET file_path = ? WHERE song_id = ?',
+      [path, id],
+    );
+  }
+
+  /// A download folder that is not mounted: outside app storage.
+  Future<Directory> drive() async {
+    final dir = await Directory.systemTemp.createTemp('navis-drive-');
+    addTearDown(() => dir.delete(recursive: true));
+    return dir;
+  }
+
+  /// A cache manager whose app storage is [support], so a file missing under
+  /// `support/audio` is really gone.
+  RollingCacheManager Function(CacheDao) inside(Directory support) =>
+      (dao) => RollingCacheManager(
+        cacheDao: dao,
+        readSupportDirectory: () async => support,
+      );
+
+  Future<File> stored(Directory support, String name) =>
+      File('${support.path}/audio/$name')
+          .create(recursive: true)
+          .then((file) => file.writeAsBytes([1, 2, 3]));
+
+  Future<void> mix(NavisDatabase db, int count) async {
+    await db.customStatement(
+      "INSERT INTO playlists (id, name) VALUES ('p', 'Mix')",
+    );
+    for (var i = 0; i < count; i++) {
+      await db.customStatement(
+        'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+        "VALUES ('p', 'song-$i', $i)",
+      );
+    }
+  }
+
+  Future<void> attempt(Future<void> Function() command) async {
+    try {
+      await command();
+    } on Object {
+      // Not playable while the drive is away.
+    }
+    await pumpEventQueue(times: 200);
+  }
+
+  test('a download whose file vanished is skipped by Play too', () async {
+    final support = await drive();
+    final vanishing = await stored(support, '1.mp3');
+    final (handler, player, db) = await custom(
+      3,
+      cache: inside(support),
+      seed: (db) async {
+        await queueOf(['song-0', 'song-1', 'song-2'], index: 0)(db);
+        await lostDownload(db, 'song-1', vanishing.path);
+      },
+    );
+    // Startup only lists: the files are not judged yet.
+    await pumpEventQueue(times: 200);
+    await vanishing.delete();
+    const all = ['song-0', 'song-1', 'song-2'];
+    expect(handler.snapshot.queueSongIds, all);
+    expect(await db.playQueueDao.getQueueSongIds(), all);
+    await handler.play();
+    await until(() => player.isPlaying, reason: 'plays');
+    expect(handler.snapshot.queueSongIds, ['song-0', 'song-2']);
+    expect(await starred(db), ['song-1']);
+    expect(await db.cacheDao.getCachedTrack('song-1'), isNull);
+  }, skip: !sqliteAvailable);
+
+  for (final (name, count, index, away, resume) in [
+    ('the current song', 3, 1, 1, false),
+    ('another song', 3, 0, 1, false),
+    ('the current of 70 songs', 70, 40, 40, false),
+    ('a song resumed from Android Auto', 3, 1, 1, true),
+  ]) {
+    test('a download on a drive that is away stays saved: $name', () async {
+      final dir = await drive();
+      final file = File('${dir.path}/lost.mp3');
+      final ids = [for (var i = 0; i < count; i++) 'song-$i'];
+      final (handler, _, db) = await custom(
+        count,
+        seed: (db) async {
+          await queueOf(ids, index: index)(db);
+          await lostDownload(db, 'song-$away', file.path);
+        },
+      );
+      await pumpEventQueue(times: 200);
+      await attempt(
+        () => resume
+            ? handler.playFromMediaId(AutoMediaRoot.resumeQueue)
+            : handler.play(),
+      );
+      Future<void> expectKept() async {
+        expect(await saved(db), [ids, index, 5000]);
+        expect(await db.cacheDao.getCachedTrack('song-$away'), isNotNull);
+        expect(await db.libraryDao.getSongsByIds(['song-$away']), hasLength(1));
+      }
+
+      await expectKept();
+      await attempt(handler.pause);
+      await handler.debugFlushQueuePersistence();
+      await expectKept();
+
+      // The drive is back: the next start plays the same song at its place.
+      // A second Play in this session stays silent, as before this change.
+      await handler.disposeHandler();
+      await file.writeAsBytes([1, 2, 3]);
+      final dir2 = await drive();
+      final (second, player, _) = await createHandler(
+        dir2,
+        0,
+        sharedDatabase: db,
+      );
+      addTearDown(second.disposeHandler);
+      await pumpEventQueue(times: 200);
+      await second.play();
+      await until(() => player.isPlaying, reason: 'plays');
+      expect(second.snapshot.currentSongId, 'song-$index');
+      expect(second.snapshot.queueSongIds, ids);
+      expect(player.position, const Duration(seconds: 5));
+    }, skip: !sqliteAvailable);
+  }
+
+  for (final path in ['Android Auto playlist', 'add to an empty queue']) {
+    test('a vanished download does not stop the list: $path', () async {
+      final support = await drive();
+      final vanishing = await stored(support, '0.mp3');
+      final (handler, player, db) = await custom(
+        3,
+        cache: inside(support),
+        seed: (db) async {
+          await mix(db, 3);
+          await lostDownload(db, 'song-0', vanishing.path);
+        },
+      );
+      await pumpEventQueue(times: 200);
+      await vanishing.delete();
+      if (path == 'Android Auto playlist') {
+        await handler.playFromMediaId(AutoMediaId.playlist('p'));
+      } else {
+        await handler.addToQueue(['song-0', 'song-1', 'song-2']);
+      }
+      await until(() => player.isPlaying, reason: 'plays');
+      expect(handler.snapshot.queueSongIds, ['song-1', 'song-2']);
+      expect(await starred(db), ['song-0']);
+      expect(await db.cacheDao.getCachedTrack('song-0'), isNull);
+    }, skip: !sqliteAvailable);
+
+    test('a newer queue wins over a slow lookup: $path', () async {
+      final dir = await drive();
+      late _GatedCache cache;
+      final (handler, _, db) = await custom(
+        4,
+        cache: (dao) => cache = _GatedCache(dao),
+        seed: (db) async {
+          await mix(db, 3);
+          // Away, so nothing is left out: the lookups are still awaited.
+          await lostDownload(db, 'song-0', '${dir.path}/0.mp3');
+        },
+      );
+      await pumpEventQueue(times: 200);
+      final older = attempt(
+        () => path == 'Android Auto playlist'
+            ? handler.playFromMediaId(AutoMediaId.playlist('p'))
+            : handler.addToQueue(['song-0', 'song-1']),
+      );
+      await cache.entered.future;
+      final newer = handler.replaceQueue(['song-3', 'song-2']);
+      await pumpEventQueue(times: 200);
+      cache.release.complete();
+      await newer;
+      await older;
+      await handler.debugFlushQueuePersistence();
+      expect(handler.snapshot.queueSongIds, ['song-3', 'song-2']);
+      expect(await db.playQueueDao.getQueueSongIds(), ['song-3', 'song-2']);
+    }, skip: !sqliteAvailable);
+  }
+
+  for (final (tapped, next) in [('song-0', 'song-2'), ('song-2', 'song-3')]) {
+    test('Android Auto plays on from $tapped in a playlist with a lost '
+        'song', () async {
+      final (handler, player, db) = await custom(
+        4,
+        seed: (db) async {
+          await mix(db, 4);
+          await hide(db, 'song-1');
+        },
+      );
+      await handler.playFromMediaId(
+        AutoMediaId.song(
+          tapped,
+          contextType: AutoMediaContextType.playlist,
+          contextId: 'p',
+        ),
+      );
+      await until(() => player.isPlaying, reason: 'plays');
+      expect(handler.snapshot.currentSongId, tapped);
+      expect(handler.snapshot.queueSongIds, ['song-0', 'song-2', 'song-3']);
+      await handler.skipToNext();
+      await pumpEventQueue(times: 300);
+      expect(handler.snapshot.currentSongId, next);
+    }, skip: !sqliteAvailable);
+  }
 
   for (final desktop in [false, true]) {
     test('a position save after a shortened restore opens the same song '
