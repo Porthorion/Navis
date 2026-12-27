@@ -165,14 +165,7 @@ class AudioPlayer {
     _icyMetadataSubject.addStream(
         playbackEventStream.map((event) => event.icyMetadata).distinct());
     _positionDiscontinuitySubscription = playbackEventStream
-        .map((event) => (
-              event,
-              (sequence.isNotEmpty &&
-                      event.currentIndex != null &&
-                      event.currentIndex! < sequence.length)
-                  ? sequence[event.currentIndex!]
-                  : null
-            ))
+        .map((event) => (event, _sourceOfEvent(event)))
         .pairwise()
         .listen((rec) {
       if (_seeking) return;
@@ -392,6 +385,19 @@ class AudioPlayer {
   int _sequenceEditsInFlight = 0;
   IndexedAudioSource? _lastEventSource;
   int? _lastEventIndex;
+
+  /// Navis: the item [event] plays. play(), pause() and setSpeed() repeat the
+  /// old index over the list an edit has already changed; unless the edit
+  /// removed it, that index still means the old item.
+  IndexedAudioSource? _sourceOfEvent(PlaybackEvent event) {
+    final index = event.currentIndex;
+    if (_sequenceEditsInFlight > 0 &&
+        index == _lastEventIndex &&
+        sequence.contains(_lastEventSource)) {
+      return _lastEventSource;
+    }
+    return index != null && index < sequence.length ? sequence[index] : null;
+  }
 
   Future<Duration?>? _loadFuture;
   final _shuffleIndicesInv = <int>[];

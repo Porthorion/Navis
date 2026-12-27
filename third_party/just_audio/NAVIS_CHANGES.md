@@ -119,6 +119,13 @@ the platform only reports the shifted index once it has applied the edit. Its
 duration is stored on that item too. Without offsets the only change is that
 the stored duration lands on the right item during such a window.
 
+`positionDiscontinuityStream` follows the same rule (`_sourceOfEvent`), also for
+the events that play(), pause() and setSpeed() make by copying the last one: the
+old index over the edited list is no advance. Without this, rows inserted,
+removed or moved above the playing item reported an `autoAdvance` that did not
+happen. An item that the edit removed is not kept, so removing the playing item
+is still an advance at once.
+
 Android progressive loads use a `DefaultLoadErrorHandlingPolicy` override to
 make unknown-length HTTP response errors fatal (`C.TIME_UNSET`), handing them
 to Navis's existing position-preserving recovery. Media3 1.4.1's live-stream

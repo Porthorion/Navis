@@ -35,3 +35,5 @@ Duration? nativePosition(Player player) => null;
 Duration? nativeDuration(Player player) => null;
 
 int? nativeEntryId(Player player, [int? row]) => null;
+
+int? nativePlayingRow(Player player) => null;

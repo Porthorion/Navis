@@ -1661,6 +1661,37 @@ void main() {
           expect(await database.serverDao.getRetainedServer(), isNull);
         }, skip: !sqliteAvailable);
 
+        for (final late in [false, true]) {
+          test('a wipe that ${late ? 'hangs' : 'fails'} keeps the server row '
+              'signed out, so it can be tried again', () async {
+            await seed();
+            var broken = true;
+            final service = scaled(
+              wipeServerData: (abandoned) async {
+                if (!broken) {
+                  return ServerDataResetService(database: database)
+                      .reset(fenceSync: true, abandoned: abandoned);
+                }
+                if (late) return Completer<void>().future;
+                throw StateError('fixture reset failure');
+              },
+            );
+            await service.signOut(wipeLocalData: true);
+            final row = await database.serverDao.getRetainedServer();
+            expect(row?.isAuthenticated, isFalse);
+            expect(credentials.password, isNull);
+            expect(
+              await database.select(database.songsTable).get(),
+              isNotEmpty,
+            );
+
+            broken = false;
+            await service.signOut(wipeLocalData: true);
+            expect(await database.select(database.songsTable).get(), isEmpty);
+            expect(await database.serverDao.getRetainedServer(), isNull);
+          }, skip: !sqliteAvailable);
+        }
+
         test('a step inside its limit is not refused during a save', () async {
           await seed();
           late Future<void> save;

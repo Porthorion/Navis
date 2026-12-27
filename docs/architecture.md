@@ -1223,7 +1223,7 @@ token; 20 s for downloads; 30 s for the sync cancel, the fence, each database
 clear and cover art; 180 s for the server-data wipe, which deletes files; 60 s
 for authentication), logs its duration, and on a timeout or error logs a
 warning naming the step and goes on. An abandoned step's late result is
-ignored, so a hung step costs at most its bound, and credentials are always
+ignored and it starts no further database write (see above), so a hung step costs at most its bound, and credentials are always
 cleared (`clear()` and `signOutKeepData()` clear the credentials before the
 database write, so a stalled database cannot keep the password; the phase
 callbacks are guarded and can never skip a step). The sync controller counts
@@ -7429,7 +7429,12 @@ duplicated songs remain distinct native sources. Queue edits, replacements and
 explicit navigation invalidate the capture, including delayed discontinuities
 whose previous backend event predates the edit. A cut during queue tail release,
 trim or fill retains the source occurrence and departure position while that
-lane finishes. That allowance applies to background queue work only: while a
+lane finishes. An edit publishes the new list before the player's new row, so
+until then the old row still means the song that plays: just_audio reports no
+advance for it, the capture keeps its occurrence, and the desktop adapter sends
+no event during the edit and one at its end, with mpv's own row. Otherwise
+rows filled in front of the playing song read as advances and the retry reopens
+another song. That allowance applies to background queue work only: while a
 navigation is in flight (`_navigationInFlightRevision`) the busy lane and
 load flag belong to it, so the departed song's end or index event is never a
 premature cut and is not reopened. The flag covers every
