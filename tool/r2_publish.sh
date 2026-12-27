@@ -364,7 +364,7 @@ channel_unchanged() {
 
 # The one rule for a build that becomes the listed one: its commit is on
 # github/dev and does not leave the live build's commit behind. Reads
-# current-payload.json. point --back and --unlisted are not listed builds.
+# current-payload.json. With $2=back only the first half; --unlisted needs neither.
 require_commit() {
   local commit="$1" live repo="${SCRIPT_DIR}/.."
   [[ "${commit}" =~ ^[0-9a-f]{40}$ ]] || {
@@ -373,6 +373,7 @@ require_commit() {
   git -C "${repo}" merge-base --is-ancestor "${commit}" refs/remotes/github/dev || {
     echo "Error: ${commit} is not on github/dev." >&2; return 1;
   }
+  [[ "${2:-}" != back ]] || return 0
   live="$(jq -r '.commit // empty' "${WORK_DIR}/current-payload.json")"
   [[ -z "${live}" ]] ||
     { [[ "${live}" =~ ^[0-9a-f]{40}$ ]] && git -C "${repo}" merge-base --is-ancestor "${live}" "${commit}"; } || {
@@ -560,6 +561,7 @@ point() {
     [[ "${DELETE}" == false || "${DELETE_TAG}" == "${PREVIOUS_TAG}" ]] || {
       echo "Error: ${DELETE_TAG} is not the live build; that is ${PREVIOUS_TAG}." >&2; return 1;
     }
+    require_commit "$(jq -r '.commit // empty' "${WORK_DIR}/target.json")" back
   else
     (( BUILD > live_build )) || { echo "Error: build is not higher than the live ${live_build}; use --back to go back." >&2; return 1; }
     ! semver_gt "${live_version}" "$(semver_core "${TAG}")" || {

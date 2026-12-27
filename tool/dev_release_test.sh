@@ -613,6 +613,8 @@ refused_with 'needs --commit' "${r2}" check --channel=dev --tag=v1.5.0-dev.10502
 refused_with 'is not on github/dev' listed 10502 "--commit=${side}"
 listed 10502 "--commit=${side}" --unlisted > /dev/null
 refused_with 'is not on github/dev' point 10502
+sign_seed dev v1.5.0-dev.10503 10503 '' "${two}"
+refused_with 'is not on github/dev' point 10502 --back
 # Older code never becomes the newest build.
 sign_seed dev v1.5.0-dev.10501 10501 '' "${two}"
 refused_with 'does not contain the live' listed 10503 "${c}"

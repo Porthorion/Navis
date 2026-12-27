@@ -171,7 +171,7 @@ authentication and a `github` remote matching `Porthorion/Navis` (or the existin
 see this release. GitHub publishing is stable-only: `--github --channel=dev`
 is rejected. `--prerelease` on stable is also rejected unless `--no-github` is
 explicit, including when the prerelease flag comes from a staged bundle. Use
-dev (or standalone R2 staging publication) for prereleases.
+`tool/dev_release.sh` (or standalone R2 staging publication) for prereleases.
 
 After R2 verifies the signature and every artifact's size and SHA-256,
 `release.sh` takes the exact fetched envelope and attaches it as `manifest.json`
@@ -313,10 +313,10 @@ publishers on other hosts.
 
 A listed dev `publish` (and its `check`) and a forward `point` need a commit that
 is on `github/dev` (the local remote-tracking ref; fetch first) and, when the live
-manifest names a commit, is that commit or a descendant of it. `--unlisted` and
-`point --back` are not held to it. `publish` takes the commit from
-`--commit=<full sha>` or from the tag's stored manifest; `release.sh` passes none,
-so `release.sh --channel=dev` is refused before it builds.
+manifest names a commit, is that commit or a descendant of it. `point --back` needs
+only the first half, `--unlisted` neither. `publish` takes the commit from
+`--commit=<full sha>` or from the tag's stored manifest; `release.sh --channel=dev`
+only builds.
 
 Publishing a dev tag again keeps the assets, commit and notes of its stored
 manifest (and of the channel, when it names the tag). Given files and notes win; a

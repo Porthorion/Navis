@@ -133,11 +133,11 @@ For desktop targets, use channel-aware release assets and run from extracted bun
 Example:
 
 ```bash
-./tool/release.sh v0.3.1 --channel=dev --targets=linux
-./tool/release.sh v0.3.2 --channel=dev --targets=macos
-./tool/release.sh v0.3.3 --channel=dev --targets=windows
+./tool/release.sh v0.3.1 --channel=dev --targets=linux --build-only
+./tool/release.sh v0.3.2 --channel=dev --targets=macos --build-only
+./tool/release.sh v0.3.3 --channel=dev --targets=windows --build-only
 # macOS orchestration with remote desktop builders
-./tool/release.sh v0.3.4 --channel=dev --targets=linux,windows --linux-ssh="linux-builder" --windows-ssh="windows-builder"
+./tool/release.sh v0.3.4 --channel=dev --targets=linux,windows --linux-ssh="linux-builder" --windows-ssh="windows-builder" --build-only
 ```
 
 Asset naming:

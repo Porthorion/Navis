@@ -342,10 +342,10 @@ with the printed `--publish-from` command.
 ## Dev Channel Releases
 
 ```bash
-./tool/release.sh v0.9.1 --channel=dev --targets=android,linux
+./tool/release.sh v0.9.1 --channel=dev --targets=android,linux --build-only
 ```
 
-Assets will be named `navis-dev-v0.9.1.*` and are listed in `navis/channels/dev/manifest.json`. The `dev` channel also sets the Android
+Assets will be named `navis-dev-v0.9.1.*` and stay local: `tool/dev_release.sh` publishes dev builds. The `dev` channel also sets the Android
 sidecar identity (`com.navis.app.navis.dev`) so both channels coexist on the same device.
 
 ---

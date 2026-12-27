@@ -605,7 +605,7 @@ Builds selected release artifacts, tags the commit, and publishes the assets plu
 
 ```bash
 ./tool/release.sh v0.2.0
-./tool/release.sh v0.2.0 --channel=dev
+./tool/release.sh v0.2.0 --channel=dev --build-only
 ./tool/release.sh v0.2.0 --targets=android,macos
 ./tool/release.sh v0.2.0 --all-platforms
 ./tool/release.sh v0.2.0 --targets=linux --linux-package=deb
