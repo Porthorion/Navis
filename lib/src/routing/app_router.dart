@@ -293,7 +293,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           (isLoginRoute ||
                   isInitialSyncRoute ||
                   (isOnboardingRoute && !isOnboardingReview) ||
-                  // Still required, but the gate opened: no server answers.
+                  // Still required, but the gate opened: the rebuild cannot start yet.
                   (isCacheUpgradeRoute &&
                       ref.read(cacheSystemUpgradeRequiredProvider) == true))
               ? AppRoutes.home

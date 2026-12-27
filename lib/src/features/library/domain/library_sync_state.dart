@@ -87,6 +87,8 @@ class LibrarySyncState {
     this.pendingWorkCount = 0,
     this.lastRunBytes = 0,
     this.failureCategory,
+    this.serverRetryAt,
+    this.databaseLocked = false,
     this.candidateGeneration,
     this.candidateStatus,
     this.deletionCandidateCount = 0,
@@ -175,6 +177,14 @@ class LibrarySyncState {
   final int pendingWorkCount;
   final int lastRunBytes;
   final String? failureCategory;
+
+  /// The server's own Retry-After of a failed run. [nextRetryAt] carries the
+  /// coordinator's cooldown instead, which the rebuild screen does not follow.
+  final DateTime? serverRetryAt;
+
+  /// The run failed on a locked database, also when [failureCategory] no
+  /// longer says so after the quick retries.
+  final bool databaseLocked;
   final int? candidateGeneration;
   final String? candidateStatus;
 
@@ -292,6 +302,8 @@ class LibrarySyncState {
     int? pendingWorkCount,
     int? lastRunBytes,
     String? failureCategory,
+    DateTime? serverRetryAt,
+    bool? databaseLocked,
     bool clearFailureCategory = false,
     int? candidateGeneration,
     bool clearCandidateGeneration = false,
@@ -371,6 +383,8 @@ class LibrarySyncState {
       planReason: clearPlanReason ? null : planReason ?? this.planReason,
       pendingWorkCount: pendingWorkCount ?? this.pendingWorkCount,
       lastRunBytes: lastRunBytes ?? this.lastRunBytes,
+      serverRetryAt: serverRetryAt ?? this.serverRetryAt,
+      databaseLocked: databaseLocked ?? this.databaseLocked,
       failureCategory: clearFailureCategory
           ? null
           : failureCategory ?? this.failureCategory,

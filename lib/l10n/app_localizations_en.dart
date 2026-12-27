@@ -206,7 +206,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginReplaceServerMessage =>
-      'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account.';
+      'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account. Downloads in a folder you chose yourself stay there.';
 
   @override
   String get loginReplaceServerAction => 'Replace Local Data';
@@ -268,6 +268,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get requiredSyncFailureSignOut =>
       'Signing out did not finish. Try again.';
+
+  @override
+  String get requiredSyncWaitingToRetry =>
+      'Waiting to try again. Your library will finish loading by itself.';
 
   @override
   String get requiredSyncSignOut => 'Sign Out';
@@ -3545,7 +3549,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playbackRecoveryWipeConfirmBody =>
-      'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device.';
+      'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.';
 
   @override
   String get playbackRecoveryWipeConfirmAction => 'Clear Local Data';
@@ -6656,7 +6660,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get serverSettingsSignOutConfirmMessage =>
-      'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device.';
+      'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.';
 
   @override
   String get songStatusQueued => 'Queued for download';

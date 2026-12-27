@@ -1153,20 +1153,89 @@ an online server again until a request fails: the rebuild controller sends a
 new check right before the erase (skipped while the server is known to be
 offline, given up after three times `cacheUpgradeServerWaitProvider`). A cache
 upgrade additionally writes `CacheSystemStateDao.renewalStartedId` right before
-erasing; the next epoch stamp removes it. A manual reset or playback recovery
+erasing (value 1), then, in the erase's own transaction, the epoch it erased
+for; the next epoch stamp removes it. A cache upgrade erases once per epoch: a
+start that finds the marker at the current epoch only rebuilds, and a marker
+still at 1 (killed before the erase committed) erases again. Nothing after that
+commit can lead to another erase: the cover-art clear runs before it and the
+integration-match clear after it, and either that fails is logged, not retried
+by erasing. A manual reset or playback recovery
 while an upgrade is due is that upgrade: it writes the marker, stamps the epoch
-and keeps its own route.
+and keeps its own route. It erases only if that upgrade has not already erased.
+
+The cache upgrade's own erase also needs the sync lease and, while the old
+library is still whole, a server that reports no running library scan (no scan
+status, a refused or an unanswered read count as none). It runs holding the
+lease, with the database erase write-fenced, and only if the gate still holds the
+route. Without both, nothing is erased and
+`CacheUpgradeGate.openOldLibraryForNow` opens the app with the old library. A
+library that is already partly or fully erased stays on the rebuild screen when
+the lease is refused. A reset the person asked for has neither condition.
+
+The erase records the catalog generation it starts from
+(`CacheSystemStateDao.erasedGenerationId`, written in its own transaction); a
+rebuild that completes clears it. Once this rebuild erased the library (an
+upgrade: the marker names the current epoch; a manual reset or playback recovery: this
+visit erased) and a higher generation was committed, the rebuild is done when a
+run ends `partial` or with a passing failure, or when it cannot start for want
+of a server or of mobile-data consent: it stamps and opens the app, and the
+ordinary sync fetches what is missing. A sign-in or other lasting error still
+offers Retry. Until that commit nothing else may make rows live: the app holds
+automatic syncs while a required renewal is pending or a reset screen is open,
+and runs a held one once that is over, however the screen ends. The Android
+worker does nothing while the generation equals the recorded one. It checks
+before it asks the server, and again under the sync lease, before it records a
+run attempt or writes anything to the library. A plain reset killed after its
+erase has no marker: the app opens, and the ordinary foreground sync refills the library without raising the generation, so
+the worker stands down until the catalog next changes.
+
+Once the library is erased, a rebuild screen that cannot finish heals itself and
+no screen erases a second time. It says that it is waiting and starts again after
+1 minute, doubling to 15, after a refused or lost lease, a deferred run, a locked
+database (also during the erase, and however often it came before,
+`LibrarySyncState.databaseLocked`), a cancel nobody asked for there, and a
+transport failure (timeout, lost connection, 429, 5xx) when the server answers
+again. A `collecting` snapshot (also of a partial run) retries, after 5 and 10
+seconds first when no scan runs. Only a timer run lengthens the wait. The time
+of the next start survives waiting for the network: a returning network starts a
+run only once it has passed. Retry starts at once. A return to the foreground or
+to the desktop window also does, unless the server's `Retry-After` is still
+running, and a `Retry-After` longer than the wait delays the timer too. A run
+that fails while the server no longer answers waits for the network, also when a
+check still running then ends offline; neither wait shows the ended run's
+progress. A first setup, a sign-in or other server error, an answer over the size
+limit and a damaged database do not heal: they keep Failed and Retry (or the
+repair page), and returning to a Failed screen starts nothing. Retry timers end
+with the visit (route closed, sign-out, server change); the mobile-data consent
+lasts exactly as long.
+
+A large deletion held on a rebuild screen after its erase has no Apply button
+there. While the recorded generation is unchanged only the rows the erase kept
+are live, so the screen approves exactly the held set with the one-time
+confirmation of Apply Library Repair; liked, rated, queued and downloaded items
+stay, live or in Unavailable Items. A set that grew, or a running scan, is
+approved by the next timed try. Once a catalog was committed since the erase (a
+higher generation, or for an upgrade the current epoch stamp) the hold is not
+approved: the app opens and Settings > Sync shows it. Without a recorded
+generation it is approved only while the renewal marker is set and no album is
+confirmed. A first setup never approves anything.
+
+The erase also takes the other stored servers' libraries, so it drops their
+readiness, and each sets up again at its next sign-in. The diagnostics reset
+marks the erase due first and therefore always erases.
 
 The router follows `cacheUpgradeGateProvider`, not
 `cacheSystemUpgradeRequiredProvider` (which stays true until the rebuild
-finished). A required cache upgrade holds the rebuild route unless no server
-answers and the old library is still whole: device offline, confirmed
-`offline`, or no first answer within `cacheUpgradeServerWaitProvider` (5 s).
+finished). A required cache upgrade holds the rebuild route unless the old
+library is still whole and the renewal cannot start: a running library scan or a
+held lease (above), or no server answers (device offline, confirmed
+`offline`, or no first answer within `cacheUpgradeServerWaitProvider`, 5 s).
 Then the app opens with the old library, so downloads and cached songs play.
 Once opened, the rebuild route returns when the server is online, nothing has
 played for `cacheUpgradeIdleWaitProvider` (5 minutes), the connection is not
-metered and the server then answers `networkReconciliationProvider`. Without
-that answer, or on a metered connection, it waits the same time again; music
+metered, the server then answers `networkReconciliationProvider`, no library
+scan runs and the sync lease is free. Without all of that it waits the same time
+again; music
 restarts the wait and drops a running check. The next launch asks anew. After
 the erase the route stays, also across restarts, until a rebuild succeeds.
 While a cache upgrade is required or undecided, the app's own startup, sign-in
@@ -12382,8 +12451,12 @@ songs, retaining their parent metadata. Confirmed server absence and provisional
 metadata garbage collection already treat all playlist entries as owned
 references; song identity remapping updates every ordered occurrence.
 `ServerDataResetService` deletes all playlist entries, playlist headers and
-device stations together. Both settings sign-out and playback-recovery clear-data
-confirmations explicitly include device playlists and stations.
+device stations together, and the derived indexes that hold library text
+(`song_search_text`, `album_artist_index`, `song_genre_index`) and the
+Unavailable Items entries, which save titles. Both settings
+sign-out and playback-recovery clear-data confirmations explicitly include
+device playlists and stations, and say that downloads in a folder the user chose
+stay there.
 
 The radio backend exposes device stations through `LocalRadioStationDao` and
 `localRadioStationsProvider`, mapping the rows to the existing

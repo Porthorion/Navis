@@ -164,7 +164,8 @@ class LibrarySyncRequest {
 
   final SyncRunOrigin origin;
 
-  /// Set only by the explicit dialog confirmation of a held deletion.
+  /// Set by the dialog confirmation of a held deletion, and by the rebuild
+  /// screen when only the rows its erase kept are live.
   final HeldDeletionConfirmation? confirmsHeldDeletion;
   final SyncRunIntent intent;
   final LibrarySyncTarget target;

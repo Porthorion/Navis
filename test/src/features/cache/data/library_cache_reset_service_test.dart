@@ -50,7 +50,8 @@ class _InterruptedReset extends LibraryCacheResetService {
   new(NavisDatabase database) : super(database: database);
 
   @override
-  Future<void> reset() => Future<void>.error(StateError('interrupted'));
+  Future<void> reset({int? renewalEpoch}) =>
+      Future<void>.error(StateError('interrupted'));
 }
 
 void main() {
@@ -332,7 +333,7 @@ void main() {
       hasCommittedCatalog: () async => true,
       triggerFullLibraryScan: () async => true,
     );
-    await expectLater(service.resetRecoverableCache(), throwsStateError);
+    await expectLater(service.resetRecoverableCache(1004), throwsStateError);
     expect(
       await database.cacheSystemStateDao.watchRenewalUnfinished().first,
       isTrue,
