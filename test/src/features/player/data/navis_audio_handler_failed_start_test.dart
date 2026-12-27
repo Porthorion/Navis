@@ -150,6 +150,7 @@ Future<_Rig> _rig({required bool desktop, int count = 12}) async {
     readApiClient: desktop
         ? null
         : () => SubsonicApiClient(
+            idKey: '',
             baseUrl: 'https://example.com',
             authConfig: const SubsonicAuthConfig(
               username: 'a',

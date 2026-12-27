@@ -8,7 +8,6 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
@@ -49,11 +48,12 @@ class _OfflineArtworkStore extends PermanentArtworkStore {
     : super(readApplicationSupportDirectory: Directory.systemTemp.createTemp);
 
   @override
-  Future<bool> ensure(String? coverArtId, Source source) async => false;
+  Future<bool> ensure(String? coverArtId, SubsonicApiClient source) async =>
+      false;
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? coverArtId,
-    Source source,
+    SubsonicApiClient source,
   ) async => await ensure(coverArtId, source)
       ? ArtworkEnsureResult.stored
       : ArtworkEnsureResult.failed;
@@ -69,7 +69,7 @@ class _CountingArtworkStore extends PermanentArtworkStore {
   final ensuredIds = <String?>[];
 
   @override
-  Future<bool> ensure(String? coverArtId, Source source) async {
+  Future<bool> ensure(String? coverArtId, SubsonicApiClient source) async {
     ensureCalls++;
     ensuredIds.add(coverArtId);
     onEnsure?.call();
@@ -79,7 +79,7 @@ class _CountingArtworkStore extends PermanentArtworkStore {
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? coverArtId,
-    Source source,
+    SubsonicApiClient source,
   ) async => await ensure(coverArtId, source)
       ? ArtworkEnsureResult.stored
       : ArtworkEnsureResult.failed;
@@ -102,6 +102,7 @@ SubsonicApiClient _rejectingApiClient() {
     ),
   );
   return SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.com',
     authConfig: const SubsonicAuthConfig(
       username: 'alice',
@@ -698,6 +699,7 @@ void main() {
           ),
         );
         final apiClient = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',
@@ -822,6 +824,7 @@ void main() {
         ),
       );
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://server.example',
         authConfig: const SubsonicAuthConfig(
           username: 'fixture',
@@ -903,6 +906,7 @@ void main() {
         ),
       );
       final apiClient = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -1853,6 +1857,7 @@ void main() {
             ),
           );
       final apiClient = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -2025,6 +2030,7 @@ void main() {
             );
           });
           final apiClient = SubsonicApiClient(
+            idKey: '',
             baseUrl: 'https://example.com',
             authConfig: const SubsonicAuthConfig(
               username: 'alice',
@@ -2114,6 +2120,7 @@ void main() {
         );
       });
       final apiClient = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -2235,6 +2242,7 @@ void main() {
           );
         });
         final apiClient = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',
@@ -2350,6 +2358,7 @@ void main() {
       'stale queued song missing from library is removed instead of retried',
       () async {
         final apiClient = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',
@@ -3301,6 +3310,7 @@ void main() {
           libraryDao: database.libraryDao,
           sourceFor: onlySource(
             () => SubsonicApiClient(
+              idKey: '',
               baseUrl: 'https://example.com',
               authConfig: const SubsonicAuthConfig(
                 username: 'alice',

@@ -210,6 +210,7 @@ void main() {
   late List<ControllableAudioPlayer> localDecks;
   late NavisAudioHandler handler;
   var locals = 0;
+  late NavisDatabase db;
 
   _Deck deck() => decks.last;
 
@@ -281,6 +282,7 @@ void main() {
       ]),
     );
     handler = created;
+    db = database;
     addTearDown(() async {
       await handler.disposeHandler();
       await database.close();
@@ -725,6 +727,9 @@ void main() {
     var localBuildFails = false;
     setUp(() => localBuildFails = false);
 
+    Completer<void>? localLoadGate;
+    setUp(() => localLoadGate = null);
+
     Future<void> makeLocal({
       int songs = 3,
       bool crossfade = false,
@@ -745,7 +750,9 @@ void main() {
       radioAllowed: radioAllowed,
       build: () {
         if (localBuildFails) throw StateError('no local deck');
-        final built = ControllableAudioPlayer()..simulateProgress = true;
+        final built = ControllableAudioPlayer()
+          ..simulateProgress = true
+          ..loadGate = localLoadGate;
         localDecks.add(built);
         return built;
       },
@@ -1263,6 +1270,45 @@ void main() {
       expect(scrobbles.nowPlaying, ['song-1', 'song-1']);
       expect(scrobbles.submissions, ['song-1', 'song-1']);
     });
+
+    // The app's exit (#1694): save, then hand back while the app goes away.
+    test(
+      'a hand-back during exit keeps the place saved from the cast',
+      () async {
+        Future<(int?, int)> saved() async {
+          final state = (await db.playQueueDao.getQueueState())!;
+          return (state.currentIndex, state.positionMs ~/ 1000);
+        }
+
+        await makeLocal();
+        await start();
+        await handler.switchOutput(remoteDeck);
+        await settle();
+        // A renderer's first reports right after the switch are not taken.
+        await Future<void>.delayed(const Duration(milliseconds: 1700));
+        transport.emit(RemoteStarted(transport.loads.last.current.token));
+        await pumpEventQueue(times: 30);
+        transport.emit(const RemotePositionChanged(Duration(seconds: 42)));
+        await pumpEventQueue(times: 30);
+        await handler.savePlaybackNow();
+        expect(await saved(), (1, 42));
+
+        final gate = localLoadGate = Completer<void>();
+        final back = handler.switchOutput(null, play: false);
+        await pumpEventQueue(times: 30);
+        expect(localDecks.last.loadGate, isNull, reason: 'the reload is held');
+        expect(handler.debugActivePlayer, same(localDecks.last));
+        // macOS can ask again while the local reload still runs.
+        await handler.savePlaybackNow();
+        expect(await saved(), (1, 42));
+
+        gate.complete();
+        await back;
+        await settle();
+        await handler.savePlaybackNow();
+        expect(await saved(), (1, 42));
+      },
+    );
 
     test(
       'a switch during a pending load loads once and lands remote',

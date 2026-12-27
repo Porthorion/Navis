@@ -446,6 +446,9 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   int _artistSessionEpoch = 0;
   late final AppLifecycleListener _lifecycleListener;
   Timer? _periodicSyncTimer;
+
+  /// The retry of a stale run when automatic sync is off.
+  Timer? _staleRetryTimer;
   int _automaticScheduleEpoch = 0;
   final Set<Future<void>> _syncStateTasks = {};
   StreamSubscription<int>? _pendingWorkCountSub;
@@ -489,6 +492,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       _lifecycleListener.dispose();
       _cancelWorkerReconciliation();
       _cancelPeriodicSync();
+      _staleRetryTimer?.cancel();
       _cancelBacklogWatchers();
     });
 
@@ -928,6 +932,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final engine = ref.read(librarySyncEngineProvider);
     if (engine == null) {
       return state;
+    }
+    // Another server's album or artist is never asked of the connected one.
+    // Idle is neither a failure nor a confirmation.
+    final id = target.entityId;
+    if (id != null &&
+        !id.startsWith('local:') &&
+        ref.read(subsonicApiProvider) != null &&
+        ref.read(sourceForProvider)(id) == null) {
+      return const LibrarySyncState.idle();
     }
     return await _joinOrStartTargetSync(
       target,
@@ -2100,6 +2113,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     required SyncRunOrigin repairOrigin,
     HeldDeletionConfirmation? confirmation,
   }) async {
+    // This run stands in for a pending stale retry.
+    _staleRetryTimer?.cancel();
     if (_standDownForDamage()) return databaseDamageDeferral;
     final engine = ref.read(librarySyncEngineProvider);
     final notifier = ref.read(librarySyncNotifierProvider);
@@ -2258,7 +2273,30 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // failure then shows as an ordinary one, a deferral stays a plain deferral.
     final interval = ref.read(syncIntervalDurationProvider);
     final silent = result.isSilentFailure;
-    final shown = silent && interval == null
+    final stale = silent && result.failureCategory == 'staleClient';
+    // No automatic schedule would bring a stale run back, so it gets a timer.
+    if (stale && interval == null) {
+      _staleRetryTimer?.cancel();
+      final due = result.nextRetryAt?.difference(DateTime.now());
+      _staleRetryTimer = Timer(due ?? databaseBusyRetryDelay, () {
+        if (!ref.mounted ||
+            generation != _sessionGeneration ||
+            cancellationGenAtStart != _cancellationGeneration) {
+          return;
+        }
+        unawaited(
+          _runSync(
+            force: force,
+            tolerateUnavailableEngine: true,
+            forceFull: forceFull,
+            allowMeteredBroadOverride: allowMeteredBroadOverride,
+            repairOrigin: repairOrigin,
+            confirmation: confirmation,
+          ),
+        );
+      });
+    }
+    final shown = silent && !stale && interval == null
         ? result.copyWith(
             failureCategory: 'sync',
             errorMessage: librarySyncFailureMessage,

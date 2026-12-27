@@ -5,6 +5,7 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
 SubsonicApiClient _client({Set<String>? keys}) => SubsonicApiClient(
+  idKey: '',
   baseUrl: 'https://example.test',
   authConfig: const SubsonicAuthConfig(
     username: 'fixture',
@@ -22,11 +23,11 @@ void main() {
       overrides: [subsonicApiProvider.overrideWith((ref) => client)],
     );
     addTearDown(container.dispose);
-    expect(container.read(sourceForProvider)('12')?.api, same(client));
+    expect(container.read(sourceForProvider)('12'), same(client));
 
     client = _client();
     container.invalidate(subsonicApiProvider);
-    expect(container.read(sourceForProvider)('12')?.api, same(client));
+    expect(container.read(sourceForProvider)('12'), same(client));
 
     var builds = 0;
     container.listen(sourceForProvider, (_, _) => builds++);
@@ -34,7 +35,7 @@ void main() {
     container.invalidate(subsonicApiProvider);
     await container.pump();
     expect(builds, 1);
-    expect(container.read(sourceForProvider)('12')?.api, same(client));
+    expect(container.read(sourceForProvider)('12'), same(client));
   });
 
   test('a key added after the build is honoured by the same function', () {
@@ -47,7 +48,7 @@ void main() {
     var builds = 0;
     container.listen(sourceForProvider, (_, _) => builds++);
     final sourceFor = container.read(sourceForProvider);
-    expect(sourceFor('12~bbbbbbbb')?.api, same(client));
+    expect(sourceFor('12~bbbbbbbb'), same(client));
 
     keys.add('bbbbbbbb');
 

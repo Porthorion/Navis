@@ -312,6 +312,7 @@ void main() {
             // No user: signed out.
             if (connection.user.isEmpty) return null;
             final api = SubsonicApiClient(
+              idKey: '',
               baseUrl: connection.url,
               identityUrl: 'http://navis.test',
               authConfig: SubsonicAuthConfig(
@@ -402,6 +403,7 @@ void main() {
     test('a legacy password stays out of the form body, and a redirected POST '
         'is not followed without it', () async {
       final api = SubsonicApiClient(
+        idKey: '',
         baseUrl: server.url,
         authConfig: const SubsonicAuthConfig(
           username: 'me',
@@ -822,6 +824,7 @@ void main() {
           }, onError: (_) {});
         });
         final api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${proxy.port}',
           authConfig: const SubsonicAuthConfig(
             username: 'me',

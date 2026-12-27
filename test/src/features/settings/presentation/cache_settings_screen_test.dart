@@ -590,6 +590,7 @@ void main() {
             ),
             subsonicApiProvider.overrideWithValue(
               SubsonicApiClient(
+                idKey: '',
                 baseUrl: 'https://example.com',
                 authConfig: const SubsonicAuthConfig(
                   username: 'alice',
@@ -665,7 +666,7 @@ void main() {
       expect(manager.downloads, 1);
     });
 
-    Source? ownedBy(String idKey, String id) => sourceOf(
+    SubsonicApiClient? ownedBy(String idKey, String id) => sourceOf(
       id,
       api: SubsonicApiClient(
         baseUrl: 'https://example.com',

@@ -114,7 +114,21 @@ jobs:
       - run: python3 tool/validation_gate_test.py
       - run: for script in tool/*.sh tool/lib/*.sh; do bash -n "$script"; done
       - run: ./tool/test_shards_test.sh
-      - run: ./tool/test_shards.sh --check 4
+      - run: ./tool/test_shards.sh --check 5
+      # Everything under tool/ that tool/check.sh runs must run in some job here, so
+      # green means the same as a green local check. Left out: the local run's own helpers.
+      - name: Nothing of tool/check.sh is missing here
+        run: |
+          code() { sed -E 's/(^|[[:space:]])#.*//' "$1"; }
+          code .github/workflows/ci.yml > "$RUNNER_TEMP/ci.txt"
+          code tool/check.sh | grep -oE '\btool[./][A-Za-z0-9_/-]+(\.(sh|py|cmake|dart))?' | sort -u |
+            grep -vxE 'tool/(check\.sh|heavy_lock\.py|lib/[a-z_]+\.sh)' > "$RUNNER_TEMP/steps.txt"
+          test "$(wc -l < "$RUNNER_TEMP/steps.txt")" -ge 30
+          missing=0
+          while read -r t; do
+            grep -qwF -- "$t" "$RUNNER_TEMP/ci.txt" || { echo "::error::$t is in tool/check.sh but not in ci.yml"; missing=1; }
+          done < "$RUNNER_TEMP/steps.txt"
+          exit "$missing"
       - run: node --test receiver/receiver_test.mjs # Cast receiver logic; runner Node, no npm deps
 
   # Format, committed generated code, analyze and dead-code gate.
@@ -142,7 +156,6 @@ jobs:
           restore-keys: |
             sqlite3-hook-${{ runner.os }}-${{ github.job }}-
 
-      # Local release/packaging and Python tooling stays in tool/check.sh.
       # Native JVM checks have their own Android SDK job below.
       - run: ./tool/bootstrap.sh
       - run: ./tool/dart_format.sh --check
@@ -180,10 +193,41 @@ jobs:
         run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/libmpv_download_test.cmake"
       - name: libmpv Linux bundle self-test
         run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/libmpv_bundle_test.cmake"
+      - name: Linux app identity self-test
+        run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/linux_identity_test.cmake"
+      # Without these two the desktop entry and runner self-tests skip a part and still pass.
+      - name: Install glib headers and desktop-file-validate
+        run: |
+          sudo apt-get -qq -o Acquire::Retries=3 update
+          sudo apt-get -qq -o Acquire::Retries=3 install -y --no-install-recommends libglib2.0-dev pkg-config desktop-file-utils > /dev/null
+          pkg-config --exists glib-2.0 && command -v desktop-file-validate g++
+      - name: Release and packaging self-tests
+        run: |
+          ./tool/check_test_log_test.sh
+          ./tool/linux_desktop_entry_test.sh
+          ./tool/release_tag_guard_test.sh
+          ./tool/dev_release_test.sh
+          ./tool/dev_install_linux_test.sh
+          ./tool/macos_dmg_test.sh
+          ./tool/macos_notarize_test.sh
+          ./tool/release_notes_test.sh
+      - name: Linux runner sidecar dirs self-test
+        run: | # exits 0 without g++ or the glib headers; here that is a failure
+          out="$(./tool/linux_runner_dirs_test.sh)"
+          echo "$out"
+          ! grep -q skipped <<< "$out"
+      - name: Python tooling self-tests
+        run: |
+          python3 tool/sqlite3_windows_asset_test.py
+          python3 tool/diagnostics_profile_test.py
+          python3 -m unittest tool.auth_lifecycle_fixture_server_test
+          python3 tool/live_seek_stress_test.py
+          python3 tool/replaygain_boost_analyze_test.py
 
   # Generated code is committed, so shards skip build_runner. Shards deal whole
   # files (tool/test_shards.sh): package:test's --shard-index splits test cases,
-  # so every shard would compile nearly every file.
+  # so every shard would compile nearly every file. The one exception is the
+  # queue suite: alone it takes 18 of the 25 minutes, so its cases are split.
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -192,7 +236,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -224,11 +268,15 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           source tool/lib/check_test_log.sh
-          tool/test_shards.sh 4 "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
-          test -s "$RUNNER_TEMP/shard-files.txt"
-          mapfile -t files < "$RUNNER_TEMP/shard-files.txt"
+          queue=test/src/features/player/data/navis_audio_handler_navigation_queue_test.dart
+          test -f "$queue"
+          tool/test_shards.sh 5 "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
+          mapfile -t files < <(grep -vxF "$queue" "$RUNNER_TEMP/shard-files.txt")
+          test "${#files[@]}" -gt 0
           flutter test "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
           assert_no_blocking_warnings "$RUNNER_TEMP/test.log"
+          flutter test --total-shards 5 --shard-index "$SHARD" "$queue" 2>&1 | tee "$RUNNER_TEMP/queue.log"
+          assert_no_blocking_warnings "$RUNNER_TEMP/queue.log"
 
   native:
     needs: changes

@@ -6,6 +6,8 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
 import 'package:audio_service/audio_service.dart' show AudioServiceShuffleMode;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/play_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -13,6 +15,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 
 import '../../../../helpers/test_database.dart';
 import 'navis_audio_handler_navigation_harness.dart';
@@ -227,6 +230,7 @@ void main() {
     RollingCacheManager Function(CacheDao)? cache,
     PlayQueueDao Function(NavisDatabase)? queueDao,
     bool waitForReady = true,
+    SubsonicApiClient Function()? readApiClient,
   }) async {
     final dir = await Directory.systemTemp.createTemp('navis-gone-');
     final (handler, player, db) = await createHandler(
@@ -237,6 +241,7 @@ void main() {
       createPlayQueueDao: queueDao,
       seed: seed,
       waitForReady: waitForReady,
+      readApiClient: readApiClient,
     );
     addTearDown(() async {
       await handler.disposeHandler();
@@ -693,6 +698,88 @@ void main() {
     expect(await saved(db), [four, 2, 5000]);
   }, skip: !sqliteAvailable);
 
+  test('a new queue leaves out a lost song and one of another server, and '
+      'starts on the first song left', () async {
+    const theirs = 'x~other234';
+    final support = await drive();
+    final lost = await stored(support, '1.mp3');
+    final kept = await stored(support, 'theirs.mp3');
+    final (handler, player, db) = await custom(
+      4,
+      cache: inside(support),
+      readApiClient: _otherServerKnown,
+      seed: (db) async {
+        await db.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(id: theirs, title: 'Theirs'),
+        ]);
+        await db.customStatement('UPDATE songs SET starred = 1 WHERE id = ?', [
+          theirs,
+        ]);
+        await db.customStatement(
+          'INSERT INTO play_history (song_id, played_at) VALUES (?, 1)',
+          [theirs],
+        );
+        await lostDownload(db, 'song-1', lost.path);
+        // Cached, not downloaded: still nothing to play it from here.
+        await db.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: theirs,
+            filePath: kept.path,
+            fileSize: 3,
+            format: 'mp3',
+            cacheType: CacheType.rolling,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime.now(),
+          ),
+        );
+      },
+    );
+    // Startup is over before the files go, so only this load can judge them.
+    await pumpEventQueue(times: 200);
+    expect(await db.cacheDao.getCachedTrack('song-1'), isNotNull);
+    expect(await db.cacheDao.getCachedTrack(theirs), isNotNull);
+    await lost.delete();
+    await kept.delete();
+
+    // Both ahead of the start: either one kept would be what is loaded.
+    await handler.addToQueue([
+      'song-1',
+      theirs,
+      'song-2',
+      'song-3',
+    ], expandMatchFlows: false);
+    await until(() => player.isPlaying, reason: 'plays');
+
+    expect(handler.snapshot.currentSongId, 'song-2');
+    expect(handler.snapshot.queueSongIds, ['song-2', 'song-3']);
+    // The lost one was repaired; the unreachable one was not judged.
+    expect(await db.cacheDao.getCachedTrack('song-1'), isNull);
+    expect(await db.cacheDao.getCachedTrack(theirs), isNotNull);
+    expect(await starred(db), ['song-1', theirs]);
+    final row = (await db.libraryDao.getSongsByIds([theirs])).single;
+    expect(row.serverDeletedAt, isNull);
+    expect(await db.select(db.playHistoryTable).get(), hasLength(1));
+  }, skip: !sqliteAvailable);
+
+  test('a failed download lookup leaves no song out of a new queue', () async {
+    const theirs = 'x~other234';
+    final (handler, _, _) = await custom(
+      3,
+      cache: _BrokenCache.new,
+      readApiClient: _otherServerKnown,
+      seed: (db) => db.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: theirs, title: 'Theirs'),
+      ]),
+    );
+
+    // Nothing is left out, so the other server's row is what fails the load,
+    // not the lookup.
+    await expectLater(
+      handler.addToQueue(['song-0', theirs, 'song-2'], expandMatchFlows: false),
+      throwsA(isA<PlaybackSourceUnavailableException>()),
+    );
+  }, skip: !sqliteAvailable);
+
   test('a failed download lookup keeps the saved queue', () async {
     final (handler, _, db) = await custom(
       4,
@@ -704,6 +791,18 @@ void main() {
     expect(await db.playQueueDao.getQueueSongIds(), four);
   }, skip: !sqliteAvailable);
 }
+
+SubsonicApiClient _otherServerKnown() => SubsonicApiClient(
+  idKey: '',
+  readKnownIdKeys: () => {'other234'},
+  baseUrl: 'https://example.com',
+  authConfig: const SubsonicAuthConfig(
+    username: 'alice',
+    password: 'secret',
+    apiVersion: '1.16.1',
+  ),
+  enableLogging: false,
+);
 
 class _GatedCache extends RollingCacheManager {
   _GatedCache(CacheDao dao) : super(cacheDao: dao);

@@ -50,6 +50,7 @@ class AppNoticeData {
     required this.duration,
     this.actionLabel,
     this.onAction,
+    this.category,
   });
 
   final int id;
@@ -58,6 +59,7 @@ class AppNoticeData {
   final Duration duration;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final AppNoticeCategory? category;
 }
 
 class AppNoticeController extends ChangeNotifier {
@@ -116,6 +118,7 @@ class AppNoticeController extends ChangeNotifier {
       duration: _remaining,
       actionLabel: actionLabel,
       onAction: onAction,
+      category: category,
     );
     notifyListeners();
     if (level != AppNoticeLevel.error) {
@@ -147,6 +150,13 @@ class AppNoticeController extends ChangeNotifier {
     }
     _paused = false;
     _countDown();
+  }
+
+  /// Closes the notice on screen only if it is of [category].
+  void dismissCategory(AppNoticeCategory category) {
+    if (_notice?.category == category) {
+      dismiss();
+    }
   }
 
   void dismiss() {

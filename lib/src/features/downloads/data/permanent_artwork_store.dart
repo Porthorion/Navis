@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:navis/src/api/source_for.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart'
     show kMaxArtworkResponseBytes;
@@ -168,14 +168,14 @@ class PermanentArtworkStore {
 
   /// Stores [coverArtId]'s cover unless it is already stored. Returns whether
   /// the cover is stored afterwards. Never throws.
-  Future<bool> ensure(String? coverArtId, Source source) async =>
+  Future<bool> ensure(String? coverArtId, SubsonicApiClient source) async =>
       (await ensureWithResult(coverArtId, source)).isStored;
 
   /// Distinguishes server absence from failures that should be retried later.
   /// The file is named after [coverArtId]; [source] is its owner.
   Future<ArtworkEnsureResult> ensureWithResult(
     String? coverArtId,
-    Source source,
+    SubsonicApiClient source,
   ) {
     final id = coverArtId?.trim();
     if (id == null || id.isEmpty) {
@@ -187,11 +187,14 @@ class PermanentArtworkStore {
     });
   }
 
-  Future<ArtworkEnsureResult> _ensure(String id, Source source) async {
+  Future<ArtworkEnsureResult> _ensure(
+    String id,
+    SubsonicApiClient source,
+  ) async {
     try {
       if (await fileFor(id) != null) return ArtworkEnsureResult.alreadyPresent;
       final response = await _dio.getUri<List<int>>(
-        source.api.getCoverArtUrl(id: source.rawId, size: artworkSize),
+        source.getCoverArtUrl(id: id, size: artworkSize),
         options: Options(
           responseType: ResponseType.bytes,
           headers: {'User-Agent': AppConstants.userAgent},

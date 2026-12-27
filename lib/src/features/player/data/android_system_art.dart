@@ -1,3 +1,5 @@
+import 'package:navis/src/api/subsonic_api_client.dart';
+
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
@@ -64,7 +66,7 @@ class AndroidSystemArt {
   /// credentials; `null` otherwise.
   static String? _credentialedCoverId(Uri? artUri) {
     if (artUri == null || !uriCarriesCredentials(artUri)) return null;
-    return artUri.queryParameters['id'] ?? '';
+    return coverArtIdOf(artUri) ?? '';
   }
 
   /// [item] as the system may see it. With [prefetch] the cover download
@@ -83,7 +85,12 @@ class AndroidSystemArt {
       return item.copyWith(artUri: null);
     }
     final coverArtId = _credentialedCoverId(artUri);
-    if (coverArtId == null) return item;
+    if (coverArtId == null) {
+      // A fragment names a library id; it does not leave the app.
+      return artUri?.hasFragment ?? false
+          ? item.copyWith(artUri: artUri!.removeFragment())
+          : item;
+    }
     if (coverArtId.isEmpty) return item.copyWith(artUri: null);
     // audio_service decodes ALBUM_ART only from `artCacheFile`; a content URI
     // without a readable image there stores an empty bitmap that Bluetooth

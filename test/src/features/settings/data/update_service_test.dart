@@ -520,7 +520,7 @@ void main() {
               return ProcessResult(1, 0, '', '');
             },
             relaunchAndExit: () => relaunched = true,
-            savePlayback: () async {
+            beforeExit: () async {
               await Future<void>.delayed(Duration.zero);
               savedFirst = !relaunched;
             },

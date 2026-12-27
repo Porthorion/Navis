@@ -3005,6 +3005,31 @@ void main() {
       expect(r.notices, isEmpty);
     });
 
+    // #1694: an exit's disconnect cannot wait for another one's local reload.
+    test('a sign-out joining a plain hand-back stops the renderer at once, '
+        'once', () async {
+      final r = await make();
+      await r.connect();
+      r.backGate = Completer<void>();
+      final plain = r.controller.disconnect();
+      await turns(r);
+      expect(r.transport.stops, 0);
+
+      final out = r.controller
+          .disconnect(signOut: true)
+          .timeout(const Duration(seconds: 2));
+      final again = r.controller.disconnect(signOut: true);
+      await turns(r);
+      expect(r.transport.stops, 1, reason: 'the reload is still held');
+
+      r.backGate!.complete();
+      await Future.wait([plain, out, again]);
+      await r.settle();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.transport.stops, 1);
+      expect(r.transport.disposed, isTrue);
+    });
+
     test('F3 a plain disconnect keeps the order: local first', () async {
       final r = await make();
       await r.connect();

@@ -4,7 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:navis/src/api/source_for.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
@@ -17,7 +17,7 @@ import 'package:navis/src/providers/app_providers.dart';
 ImageProvider<Object>? coverArtImageProviderFor({
   required String coverArtId,
   required int? size,
-  required Source? source,
+  required SubsonicApiClient? source,
   required CacheManager cacheManager,
   File? permanentFile,
   int revision = 0,
@@ -29,7 +29,7 @@ ImageProvider<Object>? coverArtImageProviderFor({
   }
   if (source == null) return null;
   return CachedNetworkImageProvider(
-    source.api.getCoverArtUrl(id: source.rawId, size: size).toString(),
+    source.getCoverArtUrl(id: id, size: size).toString(),
     cacheManager: cacheManager,
     cacheKey: coverArtImageCacheKey(id, size, revision: revision),
   );

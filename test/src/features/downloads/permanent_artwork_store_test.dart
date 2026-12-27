@@ -18,6 +18,7 @@ void main() {
   late _MockDio dio;
   late List<int> body;
   final api = SubsonicApiClient(
+    idKey: '',
     baseUrl: 'http://127.0.0.1:9',
     authConfig: const SubsonicAuthConfig(
       username: 'alice',
@@ -94,7 +95,7 @@ void main() {
     final artwork = store();
     body = [];
     expect(
-      await artwork.ensureWithResult('empty', (api: api, rawId: 'empty')),
+      await artwork.ensureWithResult('empty', api),
       ArtworkEnsureResult.failed,
     );
     when(() => dio.getUri<List<int>>(any(), options: any(named: 'options')))
@@ -108,10 +109,7 @@ void main() {
           ),
         );
     expect(
-      await artwork.ensureWithResult('transient', (
-        api: api,
-        rawId: 'transient',
-      )),
+      await artwork.ensureWithResult('transient', api),
       ArtworkEnsureResult.failed,
     );
     when(() => dio.getUri<List<int>>(any(), options: any(named: 'options')))
@@ -125,7 +123,7 @@ void main() {
           ),
         );
     expect(
-      await artwork.ensureWithResult('absent', (api: api, rawId: 'absent')),
+      await artwork.ensureWithResult('absent', api),
       ArtworkEnsureResult.serverMissing,
     );
   });
@@ -137,19 +135,13 @@ void main() {
       body = '{"subsonic-response":{"status":"failed","error":{"code":70}}}'
           .codeUnits;
       expect(
-        await artwork.ensureWithResult('missing-envelope', (
-          api: api,
-          rawId: 'missing-envelope',
-        )),
+        await artwork.ensureWithResult('missing-envelope', api),
         ArtworkEnsureResult.serverMissing,
       );
       body = '<subsonic-response status="failed"><error code="40"/></subsonic-response>'
           .codeUnits;
       expect(
-        await artwork.ensureWithResult('auth-envelope', (
-          api: api,
-          rawId: 'auth-envelope',
-        )),
+        await artwork.ensureWithResult('auth-envelope', api),
         ArtworkEnsureResult.failed,
       );
     },
@@ -162,10 +154,7 @@ void main() {
           .readAsBytes();
       final artwork = store();
       expect(
-        await artwork.ensureWithResult('placeholder', (
-          api: api,
-          rawId: 'placeholder',
-        )),
+        await artwork.ensureWithResult('placeholder', api),
         ArtworkEnsureResult.serverMissing,
       );
       expect(await artwork.fileFor('placeholder'), isNull);
@@ -188,7 +177,7 @@ void main() {
               ),
             );
         expect(
-          await store().ensureWithResult('cover', (api: api, rawId: 'cover')),
+          await store().ensureWithResult('cover', api),
           status == 404 || status == 410
               ? ArtworkEnsureResult.serverMissing
               : ArtworkEnsureResult.failed,
@@ -206,10 +195,7 @@ void main() {
       () async {
         body = document.codeUnits;
         expect(
-          await store().ensureWithResult('missing', (
-            api: api,
-            rawId: 'missing',
-          )),
+          await store().ensureWithResult('missing', api),
           ArtworkEnsureResult.serverMissing,
         );
       },
@@ -230,9 +216,9 @@ void main() {
     },
   );
 
-  test('a suffixed cover is asked raw and stored under the full id', () async {
+  test('a suffixed cover is asked and stored under the full id', () async {
     final artwork = store();
-    expect(await artwork.ensure('al-1~key', (api: api, rawId: 'al-1')), isTrue);
+    expect(await artwork.ensure('al-1~key', api), isTrue);
     expect(await artwork.fileFor('al-1~key'), isNotNull);
     expect(await artwork.fileFor('al-1'), isNull);
     final url =
@@ -243,17 +229,14 @@ void main() {
               ),
             ).captured.single
             as Uri;
-    expect(url.queryParameters['id'], 'al-1');
+    expect(url.queryParameters['id'], 'al-1~key');
   });
 
   test('server writes enforce the shared artwork byte cap', () async {
     body = Uint8List(kMaxArtworkResponseBytes + 1)..setAll(0, body);
     final artwork = store();
     expect(
-      await artwork.ensureWithResult('oversized', (
-        api: api,
-        rawId: 'oversized',
-      )),
+      await artwork.ensureWithResult('oversized', api),
       ArtworkEnsureResult.failed,
     );
     expect(await artwork.fileFor('oversized'), isNull);
@@ -262,7 +245,7 @@ void main() {
   test(
     'server artwork requests use the app identity from the live probe',
     () async {
-      await store().ensureWithResult('cover', (api: api, rawId: 'cover'));
+      await store().ensureWithResult('cover', api);
       final options =
           verify(
                 () => dio.getUri<List<int>>(
@@ -277,8 +260,8 @@ void main() {
 
   test('stores a cover once, named for its image type', () async {
     final artwork = store();
-    expect(await artwork.ensure('al-1/x', (api: api, rawId: 'al-1/x')), isTrue);
-    expect(await artwork.ensure('al-1/x', (api: api, rawId: 'al-1/x')), isTrue);
+    expect(await artwork.ensure('al-1/x', api), isTrue);
+    expect(await artwork.ensure('al-1/x', api), isTrue);
 
     final file = (await artwork.fileFor('al-1/x'))!;
     expect(p.basename(file.path), 'al-1_x.png');
@@ -300,7 +283,7 @@ void main() {
   test('never stores a payload without an image signature', () async {
     body = '<subsonic-response status="failed"/>'.codeUnits;
     final artwork = store();
-    expect(await artwork.ensure('al-2', (api: api, rawId: 'al-2')), isFalse);
+    expect(await artwork.ensure('al-2', api), isFalse);
     expect(await artwork.fileFor('al-2'), isNull);
     expect(
       Directory(p.join(support.path, 'artwork', 'permanent')).existsSync() &&
@@ -315,8 +298,8 @@ void main() {
     'a new store finds covers saved earlier and prunes unused ones',
     () async {
       final first = store();
-      await first.ensure('keep', (api: api, rawId: 'keep'));
-      await first.ensure('drop', (api: api, rawId: 'drop'));
+      await first.ensure('keep', api);
+      await first.ensure('drop', api);
 
       final reopened = store();
       expect(await reopened.count(), 2);
@@ -370,6 +353,7 @@ void main() {
         await server.close(force: true);
       });
       final stalledApi = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -385,7 +369,7 @@ void main() {
       );
       addTearDown(() => artwork.dio.close(force: true));
       final result = await artwork
-          .ensureWithResult('stalled', (api: stalledApi, rawId: 'stalled'))
+          .ensureWithResult('stalled', stalledApi)
           .timeout(const Duration(seconds: 5));
       expect(result, ArtworkEnsureResult.failed);
       expect(requests, hasLength(1));

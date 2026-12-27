@@ -18,24 +18,22 @@ void main() {
       );
   const keys = {'aaaaaaaa', 'bbbbbbbb'};
 
-  // (id, key of the connected profile, raw id or null for no source)
-  for (final (id, idKey, rawId) in [
-    ('12', '', '12'),
-    ('a~b', '', 'a~b'),
-    ('12~aaaaaaaa', 'aaaaaaaa', '12'),
-    ('12~bbbbbbbb', '', null),
-    ('12~bbbbbbbb', 'aaaaaaaa', null),
-    ('12~removedk', '', '12~removedk'),
-    ('12', 'aaaaaaaa', null),
-    ('local:x', '', null),
+  // (id, key of the connected profile, whether that client owns it)
+  for (final (id, idKey, owned) in [
+    ('12', '', true),
+    ('a~b', '', true),
+    ('12~aaaaaaaa', 'aaaaaaaa', true),
+    ('12~bbbbbbbb', '', false),
+    ('12~bbbbbbbb', 'aaaaaaaa', false),
+    ('12~removedk', '', true),
+    ('12', 'aaaaaaaa', false),
+    ('local:x', '', false),
   ]) {
-    test('$id for the profile "$idKey" gives $rawId', () {
+    test('$id for the profile "$idKey" is ${owned ? 'its own' : 'not'}', () {
       // An unknown tail stays part of the raw id.
       final known = id.endsWith('removedk') ? <String>{} : keys;
       final api = client(idKey: idKey, known: known);
-      final source = sourceOf(id, api: api);
-      expect(source?.rawId, rawId);
-      expect(source?.api, rawId == null ? null : same(api));
+      expect(sourceOf(id, api: api), owned ? same(api) : null);
     });
   }
 
@@ -45,7 +43,7 @@ void main() {
 
   test('the keys come from the client itself', () {
     final api = client(idKey: 'aaaaaaaa', known: keys);
-    expect(sourceOf('12~aaaaaaaa', api: api)?.rawId, '12');
+    expect(sourceOf('12~aaaaaaaa', api: api), same(api));
     expect(sourceOf('12', api: api), isNull);
   });
 

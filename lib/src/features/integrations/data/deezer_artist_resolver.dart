@@ -46,7 +46,9 @@ class DeezerArtistResolver {
   /// Namesakes whose albums are compared; each costs one request.
   static const maxAlbumOverlapCandidates = 3;
 
-  static final _libraryIdPattern = RegExp(r'^ext-deezer-artist-(\d+)$');
+  static final _libraryIdPattern = RegExp(
+    r'^ext-deezer-artist-(\d+)(?:~\w+)?$',
+  );
 
   /// Version of the cached mappings. Version 2 tried loose names before
   /// caching "not on Deezer".

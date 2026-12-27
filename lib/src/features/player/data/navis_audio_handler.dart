@@ -20,6 +20,7 @@ import 'package:navis/src/utils/notifications/notification_localizations.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/scrobble_threshold.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/daos/history_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
@@ -1281,7 +1282,7 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<File?> castArt(MediaItem item) async {
     final artUri = item.artUri;
-    final id = artUri?.queryParameters['id'];
+    final id = artUri == null ? null : coverArtIdOf(artUri);
     if (artUri == null || artUri.scheme == 'file' || id == null || id.isEmpty) {
       return null;
     }
@@ -2113,16 +2114,18 @@ class NavisAudioHandler extends BaseAudioHandler
       }
       return gone;
     } on Object catch (error) {
-      // Not [_standDownForDamage]: that marks a restore deferred, and this
-      // also runs for Android Auto and new queues.
-      final damage = _damage;
-      if (damage != null &&
-          databaseStandsDown(damage, 'lost song check', error)) {
-        rethrow;
-      }
+      if (_standsDownFor('lost song check', error)) rethrow;
       AppLogger.warning('Could not check for songs the server lost: $error');
       return const {};
     }
+  }
+
+  /// Whether [error], caught by [what], is database damage. Not
+  /// [_standDownForDamage]: that marks a restore deferred, and the song checks
+  /// also run for Android Auto and new queues.
+  bool _standsDownFor(String what, Object error) {
+    final damage = _damage;
+    return damage != null && databaseStandsDown(damage, what, error);
   }
 
   bool get _restoreLoadFailed =>

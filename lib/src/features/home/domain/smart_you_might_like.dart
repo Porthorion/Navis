@@ -1,3 +1,5 @@
+import 'package:navis/src/database/source_id.dart';
+
 import 'dart:convert';
 
 import 'package:navis/src/api/models/deezer_models.dart';
@@ -259,8 +261,9 @@ SmartYmlResult? smartYmlFromJson(String json) {
 /// card is worse than a missing one.
 SmartYmlRemote? matchDeezerAlbum(
   SmartYmlGroup group,
-  Iterable<DeezerAlbum> candidates,
-) {
+  Iterable<DeezerAlbum> candidates, {
+  String idKey = '',
+}) {
   final artist = normalizeMetadataKeepingEdition(group.artist ?? '');
   final album = normalizeMetadataKeepingEdition(group.album ?? '');
   if (artist.isEmpty || album.isEmpty) return null;
@@ -269,7 +272,7 @@ SmartYmlRemote? matchDeezerAlbum(
         normalizeMetadataKeepingEdition(candidate.artist?.name ?? '') ==
             artist) {
       return (
-        id: remoteDeezerAlbumId(candidate.id),
+        id: joinSourceId(remoteDeezerAlbumId(candidate.id), idKey),
         name: candidate.title,
         artist: candidate.artist?.name,
         year: int.tryParse((candidate.releaseDate ?? '').split('-').first),

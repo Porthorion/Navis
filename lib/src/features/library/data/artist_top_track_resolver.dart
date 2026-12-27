@@ -1,3 +1,5 @@
+import 'package:navis/src/database/source_id.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -75,6 +77,9 @@ class ArtistTopTrackResolver {
   final Map<String, ({Future<_SearchOutcome> outcome, DateTime startedAt})>
   _searches = {};
 
+  String _remoteSongId(int deezerId) =>
+      joinSourceId(remoteDeezerSongId(deezerId), _api?.idKey ?? '');
+
   /// Forgets this session's searches, after a library sync.
   void forgetSearches() => _searches.clear();
 
@@ -119,7 +124,7 @@ class ArtistTopTrackResolver {
       final ids = <String>{
         for (final entry in remembered.values) ?entry.songId,
         for (final seed in seeds)
-          if (seed.deezerTrackId case final id?) remoteDeezerSongId(id),
+          if (seed.deezerTrackId case final id?) _remoteSongId(id),
       };
       for (final row in await _libraryDao.getSongsByIds(ids)) {
         if (row.serverDeletedAt == null) rowsById[row.id] = row;
@@ -148,7 +153,7 @@ class ArtistTopTrackResolver {
       final deezerId = seeds[i].deezerTrackId;
       final deezerRow = deezerId == null
           ? null
-          : rowsById[remoteDeezerSongId(deezerId)];
+          : rowsById[_remoteSongId(deezerId)];
       if (deezerRow != null) {
         songs[i] = _songFromRow(deezerRow);
         if (_isRemote(songs[i]!)) {

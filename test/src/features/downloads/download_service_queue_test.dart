@@ -166,7 +166,8 @@ class _OfflineArtworkStore extends PermanentArtworkStore {
     : super(readApplicationSupportDirectory: () async => root);
 
   @override
-  Future<bool> ensure(String? coverArtId, Source source) async => false;
+  Future<bool> ensure(String? coverArtId, SubsonicApiClient source) async =>
+      false;
 }
 
 void main() {
@@ -1055,6 +1056,7 @@ void main() {
           await http.close(force: true);
         });
         api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${http.port}',
           authConfig: const SubsonicAuthConfig(
             username: 'fixture',
@@ -1174,6 +1176,7 @@ void main() {
         await http.close(force: true);
       });
       api = SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${http.port}',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -5776,8 +5779,8 @@ void main() {
     // request and fails its test instead of looping.
     var refused = 0;
     setUp(() => refused = 0);
-    Source? owned(String id) =>
-        foreign.contains(id) && ++refused < 50 ? null : (api: api, rawId: id);
+    SubsonicApiClient? owned(String id) =>
+        foreign.contains(id) && ++refused < 50 ? null : api;
 
     Future<void> settle() =>
         Future<void>.delayed(const Duration(milliseconds: 100));
@@ -5890,7 +5893,7 @@ void main() {
       await enqueueRow('song-0');
       // Asked by the "anything left?" check and by the pick, then gone.
       final service = buildService(
-        sourceFor: (id) => ++asked <= 2 ? (api: api, rawId: id) : null,
+        sourceFor: (id) => ++asked <= 2 ? api : null,
       );
       await service.processQueuedDownloads();
       await settle();
@@ -5960,7 +5963,7 @@ void main() {
       final service = buildService(
         covers: covers,
         artworkStore: artwork,
-        sourceFor: (id) => (api: current, rawId: id),
+        sourceFor: (id) => current,
       );
       final run = service.processQueuedDownloads();
       await waitUntil(() => server.requests.isNotEmpty);
@@ -6015,7 +6018,7 @@ void main() {
         artworkStore: artwork,
         sourceFor: (id) {
           if (gone) asked.add(id);
-          return (api: api, rawId: id);
+          return api;
         },
       );
       await service.processQueuedDownloads();
@@ -6144,7 +6147,7 @@ void main() {
             gone = true;
             disposed.complete(service.dispose());
           }
-          return (api: api, rawId: id);
+          return api;
         },
       );
       await service.processQueuedDownloads();
@@ -6180,7 +6183,7 @@ void main() {
         },
         sourceFor: (id) {
           asked.add(id);
-          return (api: api, rawId: id);
+          return api;
         },
       );
       final promotion = service.promoteToPermanent('song-0');
@@ -6202,8 +6205,7 @@ void main() {
       final row = await enqueueRow('song-0');
       final service = buildService(
         readFreeBytes: (_) async => free,
-        sourceFor: (id) =>
-            gone || ++asked > leaveAfter ? null : (api: api, rawId: id),
+        sourceFor: (id) => gone || ++asked > leaveAfter ? null : api,
       );
       // Gone after the pick.
       await service.processQueuedDownloads();
@@ -6252,8 +6254,8 @@ class _RecordingArtworkStore extends _OfflineArtworkStore {
   final apis = <SubsonicApiClient>[];
 
   @override
-  Future<bool> ensure(String? coverArtId, Source source) async {
-    apis.add(source.api);
+  Future<bool> ensure(String? coverArtId, SubsonicApiClient source) async {
+    apis.add(source);
     return false;
   }
 }

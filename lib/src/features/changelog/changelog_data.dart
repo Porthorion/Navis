@@ -228,6 +228,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'Quitting Navis while casting now stops the speaker or TV, instead of leaving it on a song it can no longer play.',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'Closing the Equalizer preset list with Escape or Enter now puts keyboard focus on the Preset field, also when you opened it with the mouse.',
         type: ChangelogEntryType.fix,
       ),

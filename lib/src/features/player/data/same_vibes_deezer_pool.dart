@@ -105,7 +105,7 @@ class SameVibesDeezerPool {
     (true, 5),
   ];
 
-  static final _extSongPattern = RegExp(r'^ext-deezer-song-(\d+)$');
+  static final _extSongPattern = RegExp(r'^ext-deezer-song-(\d+)(?:~\w+)?$');
 
   static Duration Function() _wallClock() {
     final watch = Stopwatch()..start();

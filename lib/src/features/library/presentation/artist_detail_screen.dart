@@ -1,3 +1,5 @@
+import 'package:navis/src/database/source_id.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -2057,7 +2059,10 @@ class _MissingAlbumsSection extends ConsumerWidget {
                       onTap: () => NavService.openAlbumDetail(
                         context,
                         ref,
-                        remoteDeezerAlbumId(album.id),
+                        joinSourceId(
+                          remoteDeezerAlbumId(album.id),
+                          ref.read(subsonicApiProvider)?.idKey ?? '',
+                        ),
                         name: album.title,
                         artistName: artistName,
                       ),

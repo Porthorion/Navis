@@ -133,7 +133,17 @@ void main() {
     expect((await c.read(lyrics.future)).lyrics.value, 'words');
   });
 
-  test('a suffixed id is asked raw and stored in full', () async {
+  test('a suffixed id is asked and stored in full', () async {
+    when(() => api.getAlbumInfo2('12~key'))
+        .thenAnswer((_) async => const AlbumInfo(notes: 'album'));
+    when(() => api.getArtistInfo2('12~key'))
+        .thenAnswer((_) async => const ArtistInfo(biography: 'artist'));
+    when(
+      () =>
+          api.getSongPayload('12~key', cancelToken: any(named: 'cancelToken')),
+    ).thenAnswer((_) async => {'bpm': 90});
+    when(() => api.getLyricsBySongId('12~key'))
+        .thenAnswer((_) async => const LyricsList(value: 'words'));
     api
       ..idKey = 'key'
       ..knownIdKeys = {'key'};

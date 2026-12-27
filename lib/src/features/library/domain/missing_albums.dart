@@ -6,7 +6,7 @@ import 'package:navis/src/utils/metadata_normalization.dart';
 /// Home's new releases, and compilations are left out.
 const Set<String> missingAlbumRecordTypes = <String>{'album', 'ep'};
 
-final _deezerAlbumIdPattern = RegExp(r'^ext-deezer-album-(\d+)$');
+final _deezerAlbumIdPattern = RegExp(r'^ext-deezer-album-(\d+)(?:~\w+)?$');
 
 /// The Deezer id inside a library album id `ext-deezer-album-<id>`.
 int? deezerIdFromLibraryAlbumId(String albumId) {

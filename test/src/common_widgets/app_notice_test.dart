@@ -53,6 +53,25 @@ void main() {
     expect(controller.notice?.message, 'Plain');
   });
 
+  test('dismissCategory closes only a notice of that category', () {
+    final controller = AppNoticeController();
+    addTearDown(controller.dispose);
+    void showError(AppNoticeCategory? category) => controller.show(
+      message: 'Failed',
+      level: AppNoticeLevel.error,
+      category: category,
+    );
+
+    for (final other in [null, AppNoticeCategory.downloadComplete]) {
+      showError(other);
+      controller.dismissCategory(AppNoticeCategory.downloadFailed);
+      expect(controller.notice, isNotNull, reason: '$other stays');
+    }
+    showError(AppNoticeCategory.downloadFailed);
+    controller.dismissCategory(AppNoticeCategory.downloadFailed);
+    expect(controller.notice, isNull);
+  });
+
   test(
     'raw ScaffoldMessenger calls are blocked outside app_notice.dart',
     () async {

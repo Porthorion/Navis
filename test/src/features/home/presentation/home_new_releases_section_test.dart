@@ -25,10 +25,11 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../../../helpers/profile_keys.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
-class _Api extends Mock implements SubsonicApiClient;
+class _Api extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _DownloadedOnly extends DownloadedOnlyFilterController {
   new({required this.enabled});

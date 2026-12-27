@@ -10,6 +10,10 @@ String newIdKey(Random random) {
   ]);
 }
 
+/// The id the app holds for [rawId] of the profile with [idKey].
+String joinSourceId(String rawId, String idKey) =>
+    idKey.isEmpty ? rawId : '$rawId~$idKey';
+
 /// Splits [id] at the last `~`. The tail is a profile's key only if it is a
 /// non-empty one of [knownKeys]; else the whole text is a raw id of the
 /// unkeyed profile.

@@ -481,8 +481,8 @@ Future<void> _warmHomeArtworkTarget(
   if (source == null) {
     return;
   }
-  final url = source.api
-      .getCoverArtUrl(id: source.rawId, size: target.size)
+  final url = source
+      .getCoverArtUrl(id: target.coverArtId, size: target.size)
       .toString();
   // No visible/critical load interest is registered for this cache request,
   // so the shared file service schedules it at background priority.
@@ -505,7 +505,9 @@ Future<void> _decodeHomeArtworkTarget(
   final cacheKey = coverArtImageCacheKey(target.coverArtId, target.size);
   final provider = boundedDecode(
     CachedNetworkImageProvider(
-      source.api.getCoverArtUrl(id: source.rawId, size: target.size).toString(),
+      source
+          .getCoverArtUrl(id: target.coverArtId, size: target.size)
+          .toString(),
       cacheKey: cacheKey,
       cacheManager: cacheManager,
       maxWidth: target.size,

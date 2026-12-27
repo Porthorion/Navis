@@ -344,11 +344,13 @@ Future<SearchResultsState?> _runSecondPass(
       var ranked = 0;
       if (hits != null) {
         try {
+          final idKey = ref.read(subsonicApiProvider)?.idKey ?? '';
           merged = await addLibraryArtistsDeezerFound(
             ref.read(navisDatabaseProvider).libraryDao,
             merged,
             hits,
             query,
+            idKey: idKey,
           );
           // The library artist lookup can re-add cached remote rows.
           if (!showRemote) merged = _withoutRemote(merged);
@@ -359,6 +361,7 @@ Future<SearchResultsState?> _runSecondPass(
             query: query,
             onePerKind: filter == null,
             pinnedHero: pin,
+            idKey: idKey,
           );
           merged = pinFirstArtist(
             rankSearchResult(merged, query, popularity: boost.popularity),

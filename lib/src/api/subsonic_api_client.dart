@@ -13,6 +13,7 @@ import 'package:navis/src/api/music_source.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/api/sync_request_scope.dart';
+import 'package:navis/src/database/source_id.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/api/subsonic_logging_interceptor.dart';
 import 'package:navis/src/api/subsonic_retry_interceptor.dart';
@@ -22,7 +23,30 @@ import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:navis/src/utils/network_usage_meter.dart';
 import 'package:uuid/uuid.dart';
 
+/// The id an address from [SubsonicApiClient.getCoverArtUrl] is for. A profile
+/// with a key names it in the fragment, which is never sent. Only a cover
+/// address does: a web picture may have an `id` and a `#fragment` too.
+String? coverArtIdOf(Uri uri) {
+  final id = uri.queryParameters['id'];
+  return id == null ||
+          uri.fragment.isEmpty ||
+          !uri.path.endsWith('/getCoverArt.view')
+      ? id
+      : Uri.decodeComponent(uri.fragment);
+}
+
+/// An id of one server profile was given to another one's client. A bug in the
+/// app, not a failure of the server or the network.
+class ForeignIdError extends Error {
+  @override
+  String toString() => 'ForeignIdError';
+}
+
 /// Typed Subsonic/OpenSubsonic API wrapper.
+///
+/// Raw ids exist only on the wire: every id in an answer gets [idKey], and
+/// every id parameter loses it. An id of another profile is never sent: it
+/// throws [ForeignIdError].
 class SubsonicApiClient implements MusicSource {
   new({
     required String baseUrl,
@@ -44,7 +68,7 @@ class SubsonicApiClient implements MusicSource {
     // the client is built.
     this.readSupportsSonicSimilarity,
     this.readSupportsFormPost,
-    this.idKey = '',
+    required this.idKey,
     this._readKnownIdKeys,
     this.readFeatures,
     // Told when a call turns out not to exist on this server; two calls at
@@ -105,6 +129,13 @@ class SubsonicApiClient implements MusicSource {
   /// The `id_key` of every profile, removed ones too. Read at each use: a
   /// profile may be added after the client is built.
   Set<String> get knownIdKeys => _readKnownIdKeys?.call() ?? const {};
+
+  /// [raw], an id as this server knows it, as the app holds it.
+  String fullId(String raw) => joinSourceId(raw, idKey);
+
+  /// [id] as this server knows it: without this profile's own key.
+  String rawId(String id) =>
+      idKey.isEmpty ? id : parseSourceId(id, {idKey}).rawId;
 
   final SourceFeatures Function()? readFeatures;
   final void Function(SourceCall call)? onUnsupported;
@@ -831,7 +862,8 @@ class SubsonicApiClient implements MusicSource {
     Map<String, dynamic> params, {
     CancelToken? cancelToken,
   }) async {
-    final long = Uri(queryParameters: params).query.length > 1800;
+    // Measured as sent: without the keys.
+    final long = Uri(queryParameters: _rawIds(params)).query.length > 1800;
     Future<Map<String, dynamic>> send({required bool formPost}) => _readRoot(
       '/rest/createPlaylist.view',
       query: params,
@@ -976,19 +1008,16 @@ class SubsonicApiClient implements MusicSource {
     final query = _mediaAuthQuery(apiKey)
       ..['id'] = id
       ..addAll({if (size != null) 'size': '$size'});
-    return _buildMediaUri('/rest/getCoverArt.view', query);
+    final uri = _buildMediaUri('/rest/getCoverArt.view', query);
+    return idKey.isEmpty ? uri : uri.replace(fragment: Uri.encodeComponent(id));
   }
 
   /// Signs only this server's cover endpoint with the current credentials. A
   /// URI minted on any of the server's addresses is rebased onto the active
   /// one.
   Uri authenticateCoverArtUri(Uri uri) {
-    final id = uri.queryParameters['id'];
-    if (id == null || id.isEmpty) return uri;
-    final signed = getCoverArtUrl(
-      id: id,
-      size: int.tryParse(uri.queryParameters['size'] ?? ''),
-    );
+    // Every cover address has one; `origin` throws for a file or data URI.
+    if ((uri.queryParameters['id'] ?? '').isEmpty) return uri;
     final isOwn = (serverUrls ?? [_dio.options.baseUrl]).any((url) {
       final base = Uri.parse(_normalizeBaseUrl(url));
       return uri.origin == base.origin &&
@@ -996,6 +1025,14 @@ class SubsonicApiClient implements MusicSource {
               '${base.path}/rest/getCoverArt.view'.replaceAll('//', '/');
     });
     if (!isOwn) return uri;
+    final id = coverArtIdOf(uri);
+    if (id == null || id.isEmpty) return uri;
+    // Two accounts on one server share origin and path.
+    if (parseSourceId(id, {...knownIdKeys, idKey}).idKey != idKey) return uri;
+    final signed = getCoverArtUrl(
+      id: id,
+      size: int.tryParse(uri.queryParameters['size'] ?? ''),
+    );
     return signed.replace(
       queryParameters: {
         ...credentialFreeUri(uri).queryParametersAll,
@@ -1357,6 +1394,7 @@ class SubsonicApiClient implements MusicSource {
     bool refusalMeansTooLong = false,
     int? maxResponseBytes,
   }) async {
+    final sent = query == null ? null : _rawIds(query);
     final scope = SyncRequestScope.current;
     final endpoint = syncEndpointForPath(path, query);
     var attempt = scope?.beginTransport(endpoint);
@@ -1371,8 +1409,8 @@ class SubsonicApiClient implements MusicSource {
     try {
       final response = await _dio.request<Map<String, dynamic>>(
         path,
-        data: formPost ? query : null,
-        queryParameters: formPost ? null : query,
+        data: formPost ? sent : null,
+        queryParameters: formPost ? null : sent,
         cancelToken: token,
         options: Options(
           method: formPost ? 'POST' : 'GET',
@@ -1422,6 +1460,7 @@ class SubsonicApiClient implements MusicSource {
       _recordUsageForResponse(path, bytes);
       final payload = _asMap(response.data);
       final root = _extractRoot(payload);
+      if (idKey.isNotEmpty) _addIdKey(root);
       attempt?.finish(succeeded: true);
       return root;
     } on SubsonicResponseBudgetExceededException {
@@ -1465,6 +1504,62 @@ class SubsonicApiClient implements MusicSource {
       // Idempotent: a successful envelope or earlier retry is already closed.
       attempt?.finish(succeeded: false);
     }
+  }
+
+  static const _answerIdFields = [
+    'id',
+    'parent',
+    'albumId',
+    'artistId',
+    'coverArt',
+  ];
+
+  static const _idParameters = {
+    'id',
+    'albumId',
+    'artistId',
+    'playlistId',
+    'songId',
+    'songIdToAdd',
+  };
+
+  /// Changes [node], a freshly decoded answer, in place.
+  void _addIdKey(Object? node) {
+    if (node is List) return node.forEach(_addIdKey);
+    if (node is! Map) return;
+    for (final field in _answerIdFields) {
+      final value = node[field];
+      if (value is int || value is String && value.isNotEmpty) {
+        node[field] = fullId('$value');
+      }
+    }
+    for (final MapEntry(:key, :value) in node.entries) {
+      // Library ids go back as `musicFolderId`, which is sent as it is.
+      if (key != 'musicFolders') _addIdKey(value);
+    }
+  }
+
+  /// [query] as this server reads it. A new map for a profile with a key.
+  /// Sent to the wrong server, `12` of another one is this one's song 12.
+  Map<String, T> _rawIds<T>(Map<String, T> query) {
+    final keys = {...knownIdKeys, idKey};
+    String own(String id) {
+      final parsed = parseSourceId(id, keys);
+      if (parsed.idKey != idKey) throw ForeignIdError();
+      return parsed.rawId;
+    }
+
+    final sent = {
+      for (final MapEntry(:key, :value) in query.entries)
+        key: !_idParameters.contains(key)
+            ? value
+            : switch (value) {
+                final String id => own(id) as T,
+                final List<String> ids => ids.map(own).toList() as T,
+                _ => value,
+              },
+    };
+    return idKey.isEmpty ? query : sent;
   }
 
   void _recordUsageForResponse(String path, int bytes) {
@@ -1598,7 +1693,7 @@ class SubsonicApiClient implements MusicSource {
     final base = Uri.parse(_dio.options.baseUrl);
     return base.replace(
       path: '${base.path}$path'.replaceAll('//', '/'),
-      queryParameters: query,
+      queryParameters: _rawIds(query),
     );
   }
 

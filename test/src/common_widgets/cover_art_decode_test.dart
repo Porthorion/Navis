@@ -63,6 +63,7 @@ void main() {
           ),
         ).thenAnswer((_) => Stream<FileResponse>.value(info));
         final api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.test',
           authConfig: const SubsonicAuthConfig(
             username: 'fixture',

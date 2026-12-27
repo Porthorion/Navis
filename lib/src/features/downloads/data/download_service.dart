@@ -1847,7 +1847,7 @@ class DownloadService {
 
   /// [id]'s owner. Without one the id is noted, so that the server connecting
   /// during a pass gets another.
-  Source? _ownerOf(String id) {
+  SubsonicApiClient? _ownerOf(String id) {
     final source = _sourceFor(id);
     if (source == null) _skippedUnowned.add(id);
     return source;
@@ -2702,8 +2702,8 @@ class DownloadService {
       await _downloadQueueDao.updateStatus(item.id, DownloadStatus.downloading);
 
       final downloadUri = _resolveDownloadUri(
-        api: source.api,
-        songId: source.rawId,
+        api: source,
+        songId: songId,
         quality: item.quality,
         format: item.format,
       );
@@ -3733,8 +3733,8 @@ class DownloadService {
     if (source == null) return;
 
     try {
-      final artUrl = source.api
-          .getCoverArtUrl(id: source.rawId, size: kCoverArtStandardSize)
+      final artUrl = source
+          .getCoverArtUrl(id: coverArtId, size: kCoverArtStandardSize)
           .toString();
       await _readCoverArtCacheManager().downloadFile(
         artUrl,
@@ -4213,7 +4213,7 @@ class DownloadService {
   Future<bool> _prefetchLyrics(
     String songId,
     SongsTableData song,
-    Source source, {
+    SubsonicApiClient source, {
     bool forceSyncedUpgrade = false,
   }) async {
     try {

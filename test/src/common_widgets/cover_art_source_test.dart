@@ -70,6 +70,7 @@ Future<ImageProvider<Object>?> _image(ProviderContainer container, String id) {
 
 void main() {
   final api = SubsonicApiClient(
+    idKey: '',
     baseUrl: 'https://example.test',
     authConfig: const SubsonicAuthConfig(
       username: 'test',
@@ -148,7 +149,7 @@ void main() {
       coverArtImageProviderFor(
         coverArtId: 'cover',
         size: 600,
-        source: (api: api, rawId: 'cover'),
+        source: api,
         cacheManager: manager,
         permanentFile: permanent,
       ),
@@ -157,7 +158,7 @@ void main() {
     final image = coverArtImageProviderFor(
       coverArtId: 'cover',
       size: 600,
-      source: (api: api, rawId: 'cover'),
+      source: api,
       cacheManager: manager,
       permanentFile: permanent,
       revision: 2,

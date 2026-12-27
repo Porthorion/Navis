@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/database/daos/cache_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
@@ -358,6 +359,12 @@ class PlaybackSourceResolver {
         'No authenticated Subsonic session available.',
       );
     }
+    // Another server's song: nothing may be asked of the connected one.
+    if (!song.id.startsWith('local:') && sourceOf(song.id, api: api) == null) {
+      throw const PlaybackSourceTemporarilyUnavailableException(
+        'Its server is not connected.',
+      );
+    }
 
     // An isolated profile can reproduce slow cold restoration without
     // changing the server or storing a credential-bearing stream URL.
@@ -570,11 +577,11 @@ class PlaybackSourceResolver {
       return null;
     }
 
-    final api = _readApiClient();
-    if (api == null) {
-      return null;
-    }
-    return api.getCoverArtUrl(id: coverArt, size: 512);
+    // Every queue row asks: another server's cover must not end the whole load.
+    return sourceOf(
+      coverArt,
+      api: _readApiClient(),
+    )?.getCoverArtUrl(id: coverArt, size: 512);
   }
 
   Future<File> _resolveRollingCacheFile({

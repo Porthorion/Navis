@@ -1266,6 +1266,7 @@ void main() {
         tester,
         [_artist],
         api: SubsonicApiClient(
+          idKey: '',
           baseUrl: 'https://example.com',
           authConfig: const SubsonicAuthConfig(
             username: 'a',

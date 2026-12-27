@@ -14,6 +14,7 @@ void main() {
     bool Function()? readSupportsSonicSimilarity,
   }) {
     return SubsonicApiClient(
+      idKey: '',
       readSupportsSonicSimilarity: readSupportsSonicSimilarity,
       baseUrl: 'https://example.com',
       authConfig: const SubsonicAuthConfig(
@@ -184,6 +185,7 @@ void main() {
 
   test('connectionIdentity follows identityUrl, not the active base url', () {
     SubsonicApiClient at(String base, {String? identity}) => SubsonicApiClient(
+      idKey: '',
       baseUrl: base,
       identityUrl: identity,
       authConfig: const SubsonicAuthConfig(
@@ -1251,6 +1253,7 @@ void main() {
       'cover URIs minted on the other address rebase onto the active one',
       () {
         final client = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://192.168.1.20:4533',
           identityUrl: 'https://music.example.com/navidrome',
           serverUrls: const [
@@ -1306,6 +1309,7 @@ void main() {
     test('onTransportFailure fires for connection errors only', () async {
       var failures = 0;
       SubsonicApiClient clientFor(Dio dio) => SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

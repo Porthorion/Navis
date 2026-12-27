@@ -1008,6 +1008,25 @@ hash of its own, or none, so the index can never stop the database from
 opening. It is not the importer's manifest hash and not the capabilities JSON's
 `serverFingerprint`.
 
+An id of a keyed profile is `raw~id_key` everywhere in the app; raw ids exist
+only between `SubsonicApiClient` and its server. The client adds its key to
+every `id`, `parent`, `albumId`, `artistId` and `coverArt` in an answer
+(library ids under `musicFolders` excepted) and removes it from every id
+parameter it sends. A client is never given another profile's id: any such
+parameter throws `ForeignIdError` (a bug, not a server failure) and nothing is
+sent. Callers find the owner with `sourceForProvider`; queue and Android Auto
+artwork of another profile is left out. A keyed cover address carries the raw id in its query and
+the full one in its fragment (`coverArtIdOf`). With `id_key = ''` nothing is
+changed.
+The fragment stays in the app: cast and system media surfaces get the address
+without it. `ext-deezer-*` ids the app builds itself take the connected
+server's key too.
+A sync writes only when the client's key is the `id_key` of the synced
+profile's row (`_serverToWriteFor`), and no other client is asked or heard
+(`_askAs`). Otherwise, or when the server is replaced or signed out, the run
+ends as a silent failure (`staleClient`) that counts for no backoff and is tried
+again after about a minute. A cancelled run stays cancelled.
+
 Schema v144 gives `songs`, `albums`, `artists` and `playlists` their owner,
 `server_id`. The DAOs set it on insert from the row's id (`parseSourceId`,
 through `SnapshotWriteGuard`), so callers pass none; an update never clears it.
@@ -4832,7 +4851,9 @@ In-app download notices come from `DownloadService.downloadNotices`
 default) is emitted once per drained batch: when the last worker finishes, no
 item is still queued and at least one download finished since the last event.
 A final background failure (retries exhausted) emits a `downloadFailed` notice
-with the plain-language reason and a View action to the Downloads page; folder
+with the plain-language reason and a View action to the Downloads page. That
+notice closes when the queue (`downloadQueueProvider`) goes from some failed
+rows to none, by retry or removal; other notices are left alone. Folder
 holds keep their own uncategorised folder notice. Android system notifications
 are unchanged and ignore the mute switches.
 
@@ -6615,7 +6636,9 @@ In-app download notices come from `DownloadService.downloadNotices`
 default) is emitted once per drained batch: when the last worker finishes, no
 item is still queued and at least one download finished since the last event.
 A final background failure (retries exhausted) emits a `downloadFailed` notice
-with the plain-language reason and a View action to the Downloads page; folder
+with the plain-language reason and a View action to the Downloads page. That
+notice closes when the queue (`downloadQueueProvider`) goes from some failed
+rows to none, by retry or removal; other notices are left alone. Folder
 holds keep their own uncategorised folder notice. Android system notifications
 are unchanged and ignore the mute switches.
 
@@ -9564,6 +9587,8 @@ which songs are downloaded; the load also opens those files and leaves out a
 download only when its file is really gone. The next save writes the shorter
 queue. Android Auto playlists and `_replaceQueueFromIds` leave such songs out
 by the same rule; if the download lookup fails, everything is kept.
+`_replaceQueueFromIds` also leaves out another server's songs without a
+download (`_unreachableSongIds`); those are not lost, only that load skips them.
 `watchRecentlyPlayedSongs`, the fallback when no queue is left, shows a song the
 server lost only with a complete download. `DeferredQueueRestoreController`, kept alive by the app shell, calls
 `retryDeferredQueueRestore()` whenever the handler or the Subsonic client
@@ -11672,9 +11697,9 @@ are and keep playing in place (those builds were never released).
 ### Download quality, concurrency and artwork
 
 Downloads, cover and lyrics backfill, lyrics, and song, album and artist details
-are asked only from the server that owns the item (`sourceForProvider`; raw id in
-the request, full id in keys, rows and file names); a cover's owner is read from
-the cover id. With a server connected that does not own a queued song, the row
+are asked only from the server that owns the item (`sourceForProvider` returns
+its client, which is given the full id like keys, rows and file names); a cover's
+owner is read from the cover id. With a server connected that does not own a queued song, the row
 waits without a failure, retry, timer or notice, and does not hold the completion
 notice, a refusal hold or the no-space hold. A backfill pass leaves such songs
 and covers out of its gap check, work list and totals, unmarked; the client

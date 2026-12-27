@@ -83,6 +83,7 @@ void main() {
         unawaited(request.response.close());
       });
       SubsonicApiClient client(String username) => SubsonicApiClient(
+        idKey: '',
         baseUrl: 'http://127.0.0.1:${server.port}',
         authConfig: SubsonicAuthConfig(
           username: username,

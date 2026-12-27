@@ -14,8 +14,17 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
   void Function(RequestOptions request)? onRequest,
   SourceFeatures Function()? readFeatures,
   void Function(SourceCall call)? onUnsupported,
+  String idKey = '',
+  Set<String> knownIdKeys = const {},
+  bool formPost = false,
+  Interceptor? interceptor,
+  // Answers by the request instead of from [answers].
+  (int, String) Function(RequestOptions request)? respond,
 }) {
-  final adapter = _Answers(answers, contentType, ping, onRequest);
+  final adapter = _Answers(answers, contentType, ping, onRequest, respond);
+  final dio = Dio(BaseOptions(baseUrl: 'https://example.com'))
+    ..httpClientAdapter = adapter;
+  if (interceptor != null) dio.interceptors.add(interceptor);
   final client = SubsonicApiClient(
     baseUrl: 'https://example.com',
     authConfig: const SubsonicAuthConfig(
@@ -23,8 +32,11 @@ import 'package:navis/src/api/subsonic_auth_interceptor.dart';
       password: 'secret',
       apiVersion: '1.16.1',
     ),
-    dio: Dio(BaseOptions(baseUrl: 'https://example.com'))
-      ..httpClientAdapter = adapter,
+    dio: dio,
+    idKey: idKey,
+    readKnownIdKeys: () => knownIdKeys,
+    readSupportsFormPost: () => formPost,
+    readSupportsSonicSimilarity: () => false,
     enableLogging: false,
     readFeatures: readFeatures,
     onUnsupported: onUnsupported,
@@ -40,7 +52,9 @@ String failed(int code) =>
     '"error":{"code":$code,"message":"answer $code"}}}';
 
 class _Answers implements HttpClientAdapter {
-  new(this.answers, this.contentType, this.ping, this.onRequest);
+  new(this.answers, this.contentType, this.ping, this.onRequest, this.respond);
+
+  final (int, String) Function(RequestOptions request)? respond;
 
   final void Function(RequestOptions request)? onRequest;
 
@@ -61,6 +75,7 @@ class _Answers implements HttpClientAdapter {
     requests.add(options);
     onRequest?.call(options);
     final (status, body) =
+        respond?.call(options) ??
         (options.path.endsWith('/ping.view') ? ping : null) ??
         answers[(requests.length - 1).clamp(0, answers.length - 1)];
     if (status == 0) {

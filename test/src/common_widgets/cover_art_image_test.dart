@@ -30,7 +30,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 class _FakeSubsonicApiClient extends SubsonicApiClient {
   new({
     super.baseUrl = 'https://example.com',
-    super.idKey,
+    super.idKey = '',
     super.readKnownIdKeys,
   }) : super(
          authConfig: const SubsonicAuthConfig(

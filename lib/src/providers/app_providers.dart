@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/integrations/domain/update_source.dart';
 import 'package:navis/src/features/settings/domain/update_delivery.dart';
 import 'package:navis/src/features/settings/domain/update_delivery_resolver.dart';
@@ -2521,6 +2522,42 @@ final savePlaybackNowProvider = Provider<Future<void> Function()>(
   },
 );
 
+/// Longest an exit waits for a speaker to be told to stop.
+const _exitHandBackCap = Duration(seconds: 2);
+
+/// What every exit of the app waits for: [savePlaybackNowProvider], then the
+/// end of a cast session, which sends the renderer its Stop (#1694). Never
+/// throws. Requests while it runs share it.
+final beforeExitProvider = Provider<Future<void> Function()>((ref) {
+  Future<void>? running;
+  // The capped wait for a hand-back, kept until the hand-back itself ends:
+  // macOS asks again after a window close, which must not start a second cap.
+  Future<void>? handBack;
+
+  Future<void> endCast() {
+    if (handBack case final waiting?) return waiting;
+    // signOut orders the Stop before the local player reload, which can take
+    // longer than the cap.
+    final ended = ref.read(castControllerProvider).disconnect(signOut: true);
+    ended.whenComplete(() => handBack = null).ignore();
+    return handBack = ended.timeout(_exitHandBackCap);
+  }
+
+  Future<void> step() async {
+    if (!ref.mounted) return;
+    await ref.read(savePlaybackNowProvider)();
+    // A cast controller nobody built has no session: never build one here.
+    if (!ref.mounted || !ref.exists(castControllerProvider)) return;
+    try {
+      await endCast();
+    } on Object catch (error) {
+      AppLogger.warning('Cast hand-back on exit: ${error.runtimeType}');
+    }
+  }
+
+  return () => running ??= step().whenComplete(() => running = null);
+});
+
 final audioHandlerProvider = Provider<NavisPlaybackHandler?>((ref) {
   return ref.watch(audioHandlerStateProvider);
 });
@@ -2901,7 +2938,7 @@ final albumInfoProvider = FutureProvider.family<AlbumInfo?, String>((
   }
 
   try {
-    final info = await source.api.getAlbumInfo2(source.rawId);
+    final info = await source.getAlbumInfo2(albumId);
     await dao.upsertAlbumInfoCache(
       albumId: albumId,
       notes: info.notes,
@@ -2935,7 +2972,7 @@ final artistInfoProvider = FutureProvider.family<ArtistInfo?, String>((
     return null;
   }
 
-  return await source.api.getArtistInfo2(source.rawId);
+  return await source.getArtistInfo2(artistId);
 });
 
 final downloadQueueProvider = StreamProvider<List<DownloadQueueTableData>>((
@@ -3886,7 +3923,7 @@ final updateServiceProvider = Provider<UpdateService>((ref) {
       options: BaseOptions(headers: {'User-Agent': AppConstants.userAgent}),
     ),
     networkUsageReporter: meter.record,
-    savePlayback: ref.watch(savePlaybackNowProvider),
+    beforeExit: ref.watch(beforeExitProvider),
   );
 });
 

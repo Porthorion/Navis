@@ -168,7 +168,10 @@ Future<void> _runNavis() async {
     databaseOverride: diagnosticsDatabase,
   );
   final savePlayback = rootContainer.read(savePlaybackNowProvider);
-  desktopBootstrap?.controller.savePlayback = savePlayback;
+  final beforeExit = rootContainer.read(beforeExitProvider);
+  desktopBootstrap?.controller
+    ?..savePlayback = savePlayback
+    ..beforeExit = beforeExit;
   final diagnosticsPresentation =
       await _createDiagnosticsPresentationController();
   rootContainer
@@ -257,7 +260,7 @@ Future<void> _runNavis() async {
       onStateChange: _recordStartupLifecycle,
       // Cmd+Q, Dock > Quit and logging out on macOS never close the window.
       onExitRequested: () async {
-        await savePlayback();
+        await beforeExit();
         return AppExitResponse.exit;
       },
     );
@@ -488,7 +491,7 @@ Future<void> _startSyncDiagnostics({
       await container
           .read(librarySyncControllerProvider.notifier)
           .cancelAndWait();
-      await container.read(savePlaybackNowProvider)();
+      await container.read(beforeExitProvider)();
       runApp(const SizedBox.shrink());
       await WidgetsBinding.instance.endOfFrame;
       container.dispose();

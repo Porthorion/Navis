@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
@@ -589,8 +590,8 @@ class _AppShellState extends ConsumerState<AppShell>
       if (source == null) {
         continue;
       }
-      final url = source.api
-          .getCoverArtUrl(id: source.rawId, size: _kQueueCoverArtPrefetchSizePx)
+      final url = source
+          .getCoverArtUrl(id: coverArtId, size: _kQueueCoverArtPrefetchSizePx)
           .toString();
       try {
         await cacheManager.downloadFile(url, key: cacheKey);
@@ -1019,6 +1020,26 @@ class _AppShellState extends ConsumerState<AppShell>
         }
       });
     });
+    // A retried or removed download leaves nothing to report. Only the change
+    // from some failed rows to none counts: a failure event can arrive before
+    // its row does.
+    ref.listen(
+      downloadQueueProvider.select(
+        (queue) =>
+            queue.value?.any((item) => item.status == DownloadStatus.failed),
+      ),
+      (previous, next) {
+        if (previous != true || next != false) return;
+        // After the frame, like the listener above, so the two keep order.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _appNoticeController.dismissCategory(
+              AppNoticeCategory.downloadFailed,
+            );
+          }
+        });
+      },
+    );
     ref.watch(scrobbleDispatchControllerProvider);
     ref.watch(listenBrainzFeedbackDispatchControllerProvider);
     ref.watch(starSyncDispatchControllerProvider);

@@ -1,3 +1,4 @@
+import 'package:navis/src/database/source_id.dart';
 import 'package:navis/src/api/models/deezer_models.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/library/data/artist_top_track_resolver.dart'
@@ -78,6 +79,7 @@ DeezerSearchBoost matchDeezerSearchHits({
   String query = '',
   bool onePerKind = false,
   Artist? pinnedHero,
+  String idKey = '',
 }) {
   final top = <_Match>[];
 
@@ -92,7 +94,7 @@ DeezerSearchBoost matchDeezerSearchHits({
   for (final (position, hit) in hits.artists.indexed) {
     final matches = [
       for (final artist in artists)
-        if (artist.id == remoteDeezerArtistId(hit.id) ||
+        if (artist.id == joinSourceId(remoteDeezerArtistId(hit.id), idKey) ||
             artistNamesMatchLoosely(
               artist.name,
               hit.name,
@@ -126,7 +128,7 @@ DeezerSearchBoost matchDeezerSearchHits({
     final title = normalizeMetadata(hit.title);
     final matches = [
       for (final album in albums)
-        if (album.id == remoteDeezerAlbumId(hit.id) ||
+        if (album.id == joinSourceId(remoteDeezerAlbumId(hit.id), idKey) ||
             (title.isNotEmpty &&
                 normalizeMetadata(album.name) == title &&
                 _sameArtist(album, hit.artist)))
@@ -153,7 +155,7 @@ DeezerSearchBoost matchDeezerSearchHits({
   final songRanks = <String, int>{};
   final seenSongs = <String>{};
   for (final (position, hit) in hits.tracks.indexed) {
-    final matches = _matchSongs(songs, hit);
+    final matches = _matchSongs(songs, hit, idKey);
     for (final song in matches) {
       songRanks.putIfAbsent(song.id, () => position);
     }
@@ -498,8 +500,8 @@ final RegExp _derivativeMarker = RegExp(
 /// unless Deezer's own title says so too. All copies share the hit's rank, so
 /// the source tie-break keeps the library copy first, and the first copy is
 /// the one Top Results shows.
-List<Song> _matchSongs(List<Song> songs, DeezerTrack hit) {
-  final direct = remoteDeezerSongId(hit.id);
+List<Song> _matchSongs(List<Song> songs, DeezerTrack hit, String idKey) {
+  final direct = joinSourceId(remoteDeezerSongId(hit.id), idKey);
   final hitIsDerivative = _derivativeMarker.hasMatch(hit.title);
   final query = TrackMatchQuery(
     title: hit.title,

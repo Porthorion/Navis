@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/data/playback_transport_trace.dart';
@@ -112,6 +113,7 @@ void main() {
       replayGainInPipeline: replayGainMode == 'off' ? null : true,
       // A timed-out cached file is dropped, so the retry streams.
       readApiClient: () => SubsonicApiClient(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',
@@ -618,6 +620,150 @@ void main() {
       expect(entries(f.trace, 'userPlayDropped'), isEmpty);
     });
   }
+
+  // Adding to an empty queue loads every row at once.
+  test("another server's song does not fail adding the own ones", () async {
+    final directory = await Directory.systemTemp.createTemp('foreign');
+    final (handler, _, database) = await createHandler(
+      directory,
+      3,
+      readApiClient: () => SubsonicApiClient(
+        idKey: '',
+        readKnownIdKeys: () => {'other234'},
+        baseUrl: 'https://example.com',
+        authConfig: const SubsonicAuthConfig(
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+        enableLogging: false,
+      ),
+      seed: (db) => db.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 'x~other234', title: 'Theirs'),
+      ]),
+    );
+    addTearDown(() async {
+      await handler.disposeHandler();
+      await database.close();
+      await directory.delete(recursive: true);
+    });
+
+    await handler.addToQueue([
+      'song-0',
+      'x~other234',
+      'song-2',
+    ], expandMatchFlows: false);
+    await settleQueue(handler);
+
+    expect(handler.queue.value.map((item) => item.id), ['song-0', 'song-2']);
+  });
+
+  group("another server's song without a download", () {
+    const foreign = 'x~other234';
+
+    Future<(NavisAudioHandler, NavisDatabase)> foreignFixture({
+      int? savedRow,
+      bool downloaded = false,
+    }) async {
+      final directory = await Directory.systemTemp.createTemp('foreign');
+      final (handler, _, database) = await createHandler(
+        directory,
+        4,
+        readApiClient: () => SubsonicApiClient(
+          idKey: '',
+          readKnownIdKeys: () => {'other234'},
+          baseUrl: 'https://example.com',
+          authConfig: const SubsonicAuthConfig(
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+          enableLogging: false,
+        ),
+        seed: (db) async {
+          await db.libraryDao.upsertSongs([
+            SongsTableCompanion.insert(id: foreign, title: 'Theirs'),
+          ]);
+          if (downloaded) {
+            final file = File('${directory.path}/theirs.mp3');
+            await file.writeAsBytes(<int>[1, 2, 3]);
+            await db.cacheDao.upsertCachedTrack(
+              CachedTracksTableCompanion.insert(
+                songId: foreign,
+                filePath: file.path,
+                fileSize: 3,
+                format: 'mp3',
+                cacheType: CacheType.permanent,
+                downloadStatus: DownloadStatus.complete,
+                lastAccessedAt: DateTime.now(),
+              ),
+            );
+          }
+          if (savedRow != null) {
+            await db.playQueueDao.saveQueue(
+              currentIndex: savedRow,
+              songIds: ['song-0', foreign, 'song-2'],
+            );
+          }
+        },
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+        await directory.delete(recursive: true);
+      });
+      return (handler, database);
+    }
+
+    Future<List<String>> saved(NavisDatabase database) async => [
+      for (final entry in await database.playQueueDao.getQueueEntries())
+        entry.song.id,
+    ];
+
+    for (final (row, lands) in [(1, 'song-2'), (0, 'song-0')]) {
+      test('restored at row $row: Play starts $lands, the row stays', () async {
+        final (handler, database) = await foreignFixture(savedRow: row);
+
+        await handler.play();
+        await settleQueue(handler);
+
+        expect(handler.mediaItem.value?.id, lands);
+        // An edit writes the whole queue again.
+        await handler.addToQueue(['song-3'], expandMatchFlows: false);
+        await settleQueue(handler);
+        // The save is debounced.
+        await Future<void>.delayed(const Duration(milliseconds: 700));
+        expect(await saved(database), ['song-0', foreign, 'song-2', 'song-3']);
+      });
+    }
+
+    test('a queue starting on it keeps the old one and says why', () async {
+      final (handler, _) = await foreignFixture();
+      await handler.replaceQueue(['song-3'], expandMatchFlows: false);
+      await settleQueue(handler);
+
+      await expectLater(
+        handler.replaceQueue([
+          foreign,
+          'song-0',
+          'song-1',
+        ], expandMatchFlows: false),
+        throwsA(isA<PlaybackSourceTemporarilyUnavailableException>()),
+      );
+      await settleQueue(handler);
+
+      expect(handler.queue.value.map((item) => item.id), ['song-3']);
+    });
+
+    test('its download still plays', () async {
+      final (handler, _) = await foreignFixture(downloaded: true);
+
+      await handler.replaceQueue([foreign, 'song-0'], expandMatchFlows: false);
+      await settleQueue(handler);
+
+      expect(handler.mediaItem.value?.id, foreign);
+    });
+  });
 
   // Mechanism: a failure the OLD player reports while the tapped song's
   // source is still resolving (before phase 1 pauses the old song).

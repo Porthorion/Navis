@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:navis/src/api/source_for.dart';
 import 'package:navis/src/routing/desktop_layout.dart'
     show debugDesktopRuntimeOverride;
 import 'package:navis/src/api/models/models.dart';
@@ -72,7 +71,7 @@ class _Artwork extends PermanentArtworkStore {
   @override
   Future<ArtworkEnsureResult> ensureWithResult(
     String? id,
-    Source source,
+    SubsonicApiClient source,
   ) async {
     calls++;
     return ArtworkEnsureResult.failed;
@@ -408,6 +407,7 @@ void main() {
         final previousPaths = PathProviderPlatform.instance;
         PathProviderPlatform.instance = _Folders(dir);
         final api = SubsonicApiClient(
+          idKey: '',
           baseUrl: 'http://127.0.0.1:${server.port}',
           authConfig: const SubsonicAuthConfig(
             username: 'alice',

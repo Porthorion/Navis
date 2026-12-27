@@ -21,6 +21,7 @@ import '../../../helpers/test_database.dart';
 class _CountingApi extends SubsonicApiClient {
   new()
     : super(
+        idKey: '',
         baseUrl: 'https://example.com',
         authConfig: const SubsonicAuthConfig(
           username: 'alice',

@@ -253,6 +253,7 @@ Future<_Fixture> _open({
   });
   final url = 'http://127.0.0.1:${server.port}';
   f.api = SubsonicApiClient(
+    idKey: '',
     baseUrl: url,
     authConfig: const SubsonicAuthConfig(
       username: 'fixture',

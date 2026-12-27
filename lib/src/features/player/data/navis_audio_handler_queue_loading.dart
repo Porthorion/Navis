@@ -3445,7 +3445,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
     startIndex = expansion.startIndex;
     final all = await _libraryDao.getSongsByIds(expansion.songIds);
-    final gone = await _goneSongIds(all, repair: true);
+    final gone = {
+      ...await _goneSongIds(all, repair: true),
+      ...await _unreachableSongIds(all),
+    };
     final (songs, start) = _withoutSongs(all, gone, startIndex);
     // Overtaken while the rows and downloads were read: what is coming now is
     // not this.
@@ -3462,6 +3465,31 @@ extension _NavisQueueLoading on NavisAudioHandler {
       persist: persist,
       asked: asked,
     );
+  }
+
+  /// Another server's songs without a download. No source can be built for
+  /// them here, and one such row would fail the whole load. They are not lost:
+  /// only this load leaves them out. None when the lookup fails, as for
+  /// [_goneSongIds].
+  Future<Set<String>> _unreachableSongIds(List<SongsTableData> songs) async {
+    final api = _readApiClient();
+    if (api == null) return const {};
+    final foreign = {
+      for (final song in songs)
+        if (!song.id.startsWith('local:') &&
+            sourceOf(song.id, api: api) == null)
+          song.id,
+    };
+    if (foreign.isEmpty) return const {};
+    try {
+      return foreign.difference(
+        await _rollingCacheManager.getPermanentlyCachedSongIds(),
+      );
+    } on Object catch (error) {
+      if (_standsDownFor('other server song check', error)) rethrow;
+      AppLogger.warning('Could not check for songs of another server: $error');
+      return const {};
+    }
   }
 
   /// [songs] without the [gone] ones ([_goneSongIds]), and [startIndex] in them:

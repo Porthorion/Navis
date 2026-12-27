@@ -1,3 +1,4 @@
+import 'package:navis/src/database/source_id.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/features/search/domain/deezer_search_boost.dart';
@@ -21,8 +22,9 @@ Future<SearchResult3> addLibraryArtistsDeezerFound(
   LibraryDao dao,
   SearchResult3 result,
   DeezerSearchHits hits,
-  String query,
-) async {
+  String query, {
+  String idKey = '',
+}) async {
   final have = {for (final artist in result.artists) artist.id};
   final added = <Artist>[];
   final wanted = initialsQuery(query);
@@ -53,7 +55,7 @@ Future<SearchResult3> addLibraryArtistsDeezerFound(
         }
       }
     }
-    final remoteId = remoteDeezerArtistId(hit.id);
+    final remoteId = joinSourceId(remoteDeezerArtistId(hit.id), idKey);
     if (!inLibrary &&
         wanted != null &&
         hasRemoteCatalogue &&
