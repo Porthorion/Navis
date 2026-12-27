@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/settings/data/update_check_store.dart';
+import 'package:navis/src/features/settings/data/update_install_mode.dart';
 import 'package:navis/src/features/settings/data/update_repository.dart';
 import 'package:navis/src/features/settings/data/update_service.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -76,6 +78,26 @@ class _Repository extends UpdateRepository {
   }) async {
     if (!await store.shouldCheck(force: forceCheck)) return null;
     return await result.future;
+  }
+}
+
+class _GoneService extends UpdateService {
+  // The host's install mode must not decide whether a download starts.
+  @override
+  bool canApplyUpdate(UpdateInstallMode mode) => true;
+
+  @override
+  Future<String> downloadArtifact(
+    UpdateInfo info, {
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final request = RequestOptions(path: info.downloadUrl!);
+    throw DioException.badResponse(
+      statusCode: 404,
+      requestOptions: request,
+      response: Response<void>(requestOptions: request, statusCode: 404),
+    );
   }
 }
 
@@ -180,6 +202,53 @@ void main() {
       expect(store.forces, isEmpty);
     },
   );
+
+  testWidgets('a pruned file makes the open dialog offer the new build', (
+    tester,
+  ) async {
+    final store = _Store();
+    var build = 43;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appSettingsProvider.overrideWithValue(
+            const AsyncData(AppSettingsModel.defaults()),
+          ),
+          updateCheckStoreProvider.overrideWithValue(store),
+          updateServiceProvider.overrideWithValue(_GoneService()),
+          updateProvider.overrideWith(
+            (ref) async => UpdateInfo(
+              tagName: 'v1.5.$build',
+              buildNumber: build,
+              htmlUrl: _update.htmlUrl,
+              delivery: _update.delivery,
+              downloadUrl: 'https://example.invalid/$build.apk',
+              sha256: null,
+              size: null,
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () => checkForUpdatesNow(ref),
+              child: const Text('Check'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Check'));
+    await tester.pumpAndSettle();
+    build = 44;
+    await tester.tap(find.text('Install'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('v1.5.44'), findsOneWidget);
+    expect(find.text('Install'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('Library notice shows once and again for a newer dev build', (
     tester,

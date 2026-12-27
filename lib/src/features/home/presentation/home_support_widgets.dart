@@ -158,7 +158,12 @@ class _UpdateTile extends ConsumerWidget {
     }
 
     if (info.downloadUrl != null) {
-      await showUpdateDialog(context, info, updateService: updateService);
+      await showUpdateDialog(
+        context,
+        info,
+        updateService: updateService,
+        refresh: freshUpdateCheck(context),
+      );
       return;
     }
 

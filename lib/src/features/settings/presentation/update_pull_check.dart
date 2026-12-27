@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -85,10 +86,29 @@ void checkForUpdatesNow(WidgetRef ref, {bool announceUpToDate = true}) {
           context,
           info,
           updateService: ref.read(updateServiceProvider),
+          refresh: freshUpdateCheck(context),
         ),
       );
     }
   });
+}
+
+/// The `refresh` of every [showUpdateDialog]: one forced check through
+/// [updateProvider]. It holds the container, not a screen's ref, because the
+/// screen below the dialog may be gone by then.
+Future<UpdateInfo?> Function() freshUpdateCheck(BuildContext context) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  return () async {
+    container.read(updateForceCheckProvider.notifier).requestForceCheck();
+    container.invalidate(updateProvider);
+    // Keeps the auto-disposed check alive until it settles.
+    final subscription = container.listen(updateProvider, (_, _) {});
+    try {
+      return await container.read(updateProvider.future);
+    } finally {
+      subscription.close();
+    }
+  };
 }
 
 final _noticeChecks = Expando<Future<void>>();
@@ -115,7 +135,12 @@ Future<void> _showUpdateNotice(
       onAction: () {
         if (!context.mounted) return;
         unawaited(
-          showUpdateDialog(context, info, updateService: updateService),
+          showUpdateDialog(
+            context,
+            info,
+            updateService: updateService,
+            refresh: freshUpdateCheck(context),
+          ),
         );
       },
     );

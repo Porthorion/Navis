@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -5,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/features/settings/data/update_service.dart';
 import 'package:navis/src/features/settings/data/update_install_mode.dart';
 import 'package:navis/src/features/settings/domain/update_delivery.dart';
@@ -125,7 +127,191 @@ Future<void> _openPackageDialog(
   await tester.pumpAndSettle();
 }
 
+/// The offered file was pruned: every download answers [status].
+class _GoneUpdateService extends _PackageUpdateService {
+  new(this.status);
+  final int status;
+
+  @override
+  Future<String> downloadArtifact(
+    UpdateInfo info, {
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    downloads++;
+    final request = RequestOptions(path: info.downloadUrl!);
+    throw DioException.badResponse(
+      statusCode: status,
+      requestOptions: request,
+      response: Response<void>(requestOptions: request, statusCode: status),
+    );
+  }
+}
+
+const _newerInfo = UpdateInfo(
+  sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+  size: 456,
+  tagName: 'v1.5.3',
+  releaseNotes: 'Newer notes',
+  htmlUrl: 'https://example.invalid/navis',
+  delivery: UpdateDelivery.desktopSelfUpdate,
+  downloadUrl: 'https://example.invalid/navis-newer.deb',
+  assetFileName: 'navis-newer.deb',
+);
+
+const _failedMessage = 'Download failed. Please try again.';
+
+/// Opens the dialog from a second page, so a stray pop is visible, and taps
+/// Install.
+Future<AppNoticeController> _openGoneDialog(
+  WidgetTester tester,
+  _GoneUpdateService service,
+  Future<UpdateInfo?> Function() refresh,
+) async {
+  final notices = AppNoticeController();
+  addTearDown(notices.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: testTheme(),
+      localizationsDelegates: navisLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) =>
+          AppNoticeScope(notifier: notices, child: child!),
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => Builder(
+                builder: (context) => Scaffold(
+                  body: FilledButton(
+                    onPressed: () => showUpdateDialog(
+                      context,
+                      _packageInfo,
+                      updateService: service,
+                      installModeDetector: () => UpdateInstallMode.linuxDeb,
+                      refresh: refresh,
+                    ),
+                    child: const Text('Open update'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          child: const Text('Next page'),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Next page'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Open update'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Install'));
+  // Not settle: the re-check may still be pending.
+  await tester.pump();
+  await tester.pump();
+  return notices;
+}
+
 void main() {
+  for (final status in [404, 410]) {
+    testWidgets('a $status offers the newer build and waits for Install', (
+      tester,
+    ) async {
+      final service = _GoneUpdateService(status);
+      var checks = 0;
+      await _openGoneDialog(tester, service, () async {
+        checks++;
+        return _newerInfo;
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('v1.5.3'), findsOneWidget);
+      expect(find.textContaining('v1.5.2'), findsNothing);
+      expect(find.textContaining('Newer notes'), findsOneWidget);
+      expect(find.text('Install'), findsOneWidget);
+      expect(find.text(_failedMessage), findsNothing);
+      expect(checks, 1);
+      expect(service.downloads, 1);
+    });
+  }
+
+  testWidgets('the same build again keeps the error, one check per try', (
+    tester,
+  ) async {
+    final service = _GoneUpdateService(404);
+    var checks = 0;
+    await _openGoneDialog(tester, service, () async {
+      checks++;
+      return _packageInfo;
+    });
+    await tester.pumpAndSettle();
+    expect(find.text(_failedMessage), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(checks, 1);
+    expect(service.downloads, 1);
+  });
+
+  testWidgets('no update any more closes the dialog and says up to date', (
+    tester,
+  ) async {
+    final notices = await _openGoneDialog(
+      tester,
+      _GoneUpdateService(404),
+      () async => null,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Update Available'), findsNothing);
+    expect(find.text('Open update'), findsOneWidget);
+    expect(
+      notices.notice?.message,
+      lookupAppLocalizations(const Locale('en')).updateUpToDate,
+    );
+    notices.dismiss();
+  });
+
+  testWidgets('a failed fresh check keeps the error', (tester) async {
+    var checks = 0;
+    await _openGoneDialog(tester, _GoneUpdateService(404), () async {
+      checks++;
+      throw StateError('offline');
+    });
+    await tester.pumpAndSettle();
+    expect(checks, 1);
+    expect(find.text(_failedMessage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final dismissal in ['Cancel', 'back', 'disposed']) {
+    testWidgets('dismissed by $dismissal during the re-check does nothing', (
+      tester,
+    ) async {
+      final result = Completer<UpdateInfo?>();
+      final notices = await _openGoneDialog(
+        tester,
+        _GoneUpdateService(404),
+        () => result.future,
+      );
+      expect(find.text('Cancel'), findsOneWidget);
+      switch (dismissal) {
+        case 'Cancel':
+          await tester.tap(find.text('Cancel'));
+        case 'back':
+          await tester.binding.handlePopRoute();
+        case 'disposed':
+          await tester.pumpWidget(const SizedBox());
+      }
+      // The dialog is still mounted during its exit transition.
+      await tester.pump();
+      result.complete(null);
+      await tester.pumpAndSettle();
+      if (dismissal != 'disposed') {
+        expect(find.text('Open update'), findsOneWidget);
+      }
+      expect(notices.notice, isNull);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final integrityError in [false, true]) {
     testWidgets(
       'integrity=$integrityError update download failures keep technical details out of the UI',
