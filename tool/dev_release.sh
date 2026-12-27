@@ -46,11 +46,7 @@ COMMIT="$(git rev-parse HEAD)"
 git rev-parse --verify -q refs/remotes/github/dev >/dev/null || {
   echo "Error: github/dev is unknown; run 'git fetch github dev'." >&2; exit 1;
 }
-if [[ "${UNLISTED}" == false ]]; then
-  git merge-base --is-ancestor "${COMMIT}" refs/remotes/github/dev || {
-    echo "Error: ${COMMIT} is not on github/dev; use --unlisted for a branch build." >&2; exit 1;
-  }
-elif [[ "${OWN_RISK}" == false ]]; then
+if [[ "${UNLISTED}" == true && "${OWN_RISK}" == false ]]; then
   schema_of() { sed -nE 's/^ *static const currentSchemaVersion = ([0-9]+);.*/\1/p'; }
   DATABASE=lib/src/database/navis_database.dart
   SCHEMA="$(schema_of < "${DATABASE}")"
@@ -72,13 +68,14 @@ RELEASE_DIR="${HOME}/.cache/navis/dev-releases/${TAG}"
 SYMBOLS_DIR="${RELEASE_DIR}/symbols"
 mkdir -p "${SYMBOLS_DIR}" build/dev-releases
 "${SCRIPT_DIR}/r2_publish.sh" check --tag="${TAG}" --channel=dev --build="${BUILD}" \
-  "--live-commit-out=${RELEASE_DIR}/live-commit"
+  "--commit=${COMMIT}" "--live-commit-out=${RELEASE_DIR}/live-commit" "${PUBLISH_ARGS[@]}"
 
 # Release notes from commit subjects only. Without a live commit that HEAD
-# descends from, there are none.
+# descends from, or for a commit that is not public on github/dev, there are none.
 LIVE_COMMIT="$(cat "${RELEASE_DIR}/live-commit")"
 : > "${RELEASE_DIR}/subjects"
-if [[ "${LIVE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "${LIVE_COMMIT}" "${COMMIT}" 2>/dev/null; then
+if [[ "${LIVE_COMMIT}" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "${LIVE_COMMIT}" "${COMMIT}" 2>/dev/null &&
+  git merge-base --is-ancestor "${COMMIT}" refs/remotes/github/dev; then
   git log --no-merges --no-show-signature --encoding=UTF-8 --format=%s "${LIVE_COMMIT}..${COMMIT}" \
     > "${RELEASE_DIR}/subjects"
 fi

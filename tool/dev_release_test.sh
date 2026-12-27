@@ -155,6 +155,17 @@ cd "${tmp}/repo"
 printf 'version: 1.5.0+10500\n' > pubspec.yaml
 printf 'new apk bytes' > Navis-Dev-1.5.0-10502-arm64.apk
 r2=./tool/r2_publish.sh
+# A history of its own: a listed dev build names a commit on github/dev.
+database=lib/src/database/navis_database.dart
+mkdir -p lib/src/database
+printf '  static const currentSchemaVersion = 100;\n' > "${database}"
+printf '/build/\n/android/key.properties\n/*.apk\n/navis-*\n' > .gitignore
+commit() { git add -A && git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm "$1" --allow-empty; }
+git init -q
+commit start
+git update-ref refs/remotes/github/dev HEAD
+start="$(git rev-parse HEAD)"
+c="--commit=${start}"
 seed() {
   rm -rf "${FAKE_STORE}/navis"
   : > "${FAKE_LOG}"
@@ -183,18 +194,18 @@ refused() {
   if "$@" > "${tmp}/refused.log" 2>&1; then fail "expected refusal: $*"; fi
 }
 seed
-FAKE_READ_ERROR=dev refused "${r2}" check --channel=dev --tag=v1.5.0-dev.10502
-refused "${r2}" check --channel=dev --tag=v1.5.0 --build=10501
+FAKE_READ_ERROR=dev refused "${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10502
+refused "${r2}" check --channel=dev "${c}" --tag=v1.5.0 --build=10501
 refused "${r2}" check --channel=stable --tag=v1.5.0-dev.10502
-refused "${r2}" check --channel=dev --tag=v1.5.0-dev.10502 --build=10503
-refused "${r2}" check --channel=dev --tag=v1.5.0-dev.2100000000
-refused "${r2}" check --channel=dev --tag=v1.5.0-dev.10500
-refused "${r2}" check --channel=dev --tag=v1.4.9-dev.99999
-"${r2}" check --channel=dev --tag=v1.5.0-dev.10501 >/dev/null # idempotent retry
+refused "${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10502 --build=10503
+refused "${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.2100000000
+refused "${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10500
+refused "${r2}" check --channel=dev "${c}" --tag=v1.4.9-dev.99999
+"${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10501 >/dev/null # idempotent retry
 "${r2}" check --channel=staging --tag=v1.5.0-staging.10502 >/dev/null
 "${r2}" check --channel=staging --tag=v1.5.0-dev.10502 >/dev/null
 "${r2}" check --channel=stable --tag=v1.5.0 >/dev/null
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --dry-run \
+"${r2}" publish --channel=dev "${c}" --tag=v1.5.0-dev.10502 --dry-run \
   Navis-Dev-1.5.0-10502-arm64.apk > "${tmp}/plan"
 for object in releases/v1.5.0-dev.10502/Navis-Dev-1.5.0-10502-arm64.apk releases/v1.5.0-dev.10502/SHA256SUMS.dev channels/dev/manifest.json; do
   rg -Fq "DRY-RUN PUT navis/${object}" "${tmp}/plan" || fail "missing PUT ${object}"
@@ -202,9 +213,9 @@ done
 if rg -q '^(PUT|DELETE) ' "${FAKE_LOG}"; then fail 'dry-run mutated S3'; fi
 # Changed bytes can never replace an immutable object, even in dry-run.
 seed
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 Navis-Dev-1.5.0-10502-arm64.apk > /dev/null
+"${r2}" publish --channel=dev "${c}" --tag=v1.5.0-dev.10502 Navis-Dev-1.5.0-10502-arm64.apk > /dev/null
 printf 'different bytes' > Navis-Dev-1.5.0-10502-arm64.apk
-refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --dry-run Navis-Dev-1.5.0-10502-arm64.apk
+refused "${r2}" publish --channel=dev "${c}" --tag=v1.5.0-dev.10502 --dry-run Navis-Dev-1.5.0-10502-arm64.apk
 printf 'new apk bytes' > Navis-Dev-1.5.0-10502-arm64.apk
 
 # ── Pruning by age. Only clock numbers of dev_build_number.py count. ──
@@ -260,7 +271,7 @@ printf '%s\n' "${old1}/SHA256SUMS.dev" "${old1}/a.apk" "${old1}/manifest.dev.jso
   | sed 's|^|navis/releases/|' | sort > "${tmp}/expected"
 deleted() { sed -n 's/^DELETE //p' "${FAKE_LOG}" | sort; }
 planned() { sed -n 's/^DRY-RUN DELETE \([^ ]*\).*/\1/p' "$1" | sort; }
-publish() { "${r2}" publish --channel=dev "--tag=$1" "${@:2}" Navis-Dev-1.5.0-10502-arm64.apk; }
+publish() { "${r2}" publish --channel=dev "${c}" "--tag=$1" "${@:2}" Navis-Dev-1.5.0-10502-arm64.apk; }
 live_tag() { payload_of "${channel}" | jq -r .tag; }
 
 world
@@ -345,8 +356,8 @@ stored() {
   put "$1"
   printf 'apk of %s' "$1" > "${releases}/$1/app.apk"
   jq -cn --arg tag "$1" --argjson build "$2" --arg sha "$(sha256sum "${releases}/$1/app.apk" | awk '{print $1}')" \
-    --argjson size "$(stat -c %s "${releases}/$1/app.apk")" \
-    '{schema:1,channel:"dev",version:"1.5.0",tag:$tag,build:$build,assets:{androidApk:{url:("https://downloads.porthorion.com/navis/releases/"+$tag+"/app.apk"),sha256:$sha,size:$size}}}' > "${tmp}/payload"
+    --argjson size "$(stat -c %s "${releases}/$1/app.apk")" --arg commit "${start}" \
+    '{schema:1,channel:"dev",version:"1.5.0",tag:$tag,build:$build,commit:$commit,assets:{androidApk:{url:("https://downloads.porthorion.com/navis/releases/"+$tag+"/app.apk"),sha256:$sha,size:$size}}}' > "${tmp}/payload"
   envelope "${releases}/$1/manifest.dev.json"
 }
 point_to() { "${r2}" point --channel=dev "--tag=$1" "${@:2}"; }
@@ -395,7 +406,7 @@ rg -Fq "a channel manifest names ${new}" "${tmp}/refused.log" || fail "withdraw 
 [[ -z "$(deleted)" && "$(live_tag)" == "${good}" ]] || fail 'withdrew a build a channel names'
 point_world
 refused_with '--delete belongs to point --back' point_to "${new}" --delete
-refused_with '--delete belongs to point --back' "${r2}" check --channel=dev "--tag=${newer}" --delete
+refused_with '--delete belongs to point --back' "${r2}" check --channel=dev "${c}" "--tag=${newer}" --delete
 # A live build that could never be deleted is refused before the channel moves.
 for tag in v1.5.0 v1.5.0-dev.10501; do
   point_world
@@ -406,7 +417,7 @@ done
 seed
 jq '.signature = "invalid"' "${FAKE_STORE}/navis/channels/dev/manifest.json" > "${tmp}/forged"
 cp "${tmp}/forged" "${FAKE_STORE}/navis/channels/dev/manifest.json"
-refused "${r2}" check --channel=dev --tag=v1.5.0-dev.10502
+refused "${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10502
 
 # Stable publication still omits build and permits an identical retry.
 seed
@@ -459,7 +470,7 @@ jq 'del(.build)' "${tmp}/payload" > "${tmp}/legacy-payload"
 openssl pkeyutl -sign -inkey "${tmp}/test.pem" -rawin -in "${tmp}/legacy-payload" -out "${tmp}/signature"
 jq -cn --arg payload "$(base64 -w0 "${tmp}/legacy-payload")" --arg signature "$(base64 -w0 "${tmp}/signature")" \
   '{payload:$payload,signature:$signature}' > "${FAKE_STORE}/navis/channels/dev/manifest.json"
-"${r2}" check --channel=dev --tag=v1.5.0-dev.10502 >/dev/null
+"${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10502 >/dev/null
 
 # Signed commit, stored manifest, --unlisted and point, on real publishes.
 channel="${FAKE_STORE}/navis/channels/dev/manifest.json" # the loops above reused the name
@@ -469,26 +480,26 @@ printf 'arm64 bytes' > "${a}"
 printf 'arm32 bytes' > "${b}"
 seed
 cp "${channel}" "${tmp}/before"
-FAKE_FAIL_PUT="${b}" refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}"
+FAKE_FAIL_PUT="${b}" refused "${r2}" publish --channel=dev "${c}" --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}"
 [[ ! -e "${releases}/v1.5.0-dev.10502/manifest.dev.json" ]] || fail 'manifest stored before every file was uploaded'
 cmp "${tmp}/before" "${channel}" || fail 'interrupted unlisted publish moved the channel'
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}" > "${tmp}/unlisted"
+"${r2}" publish --channel=dev "${c}" --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}" > "${tmp}/unlisted"
 cmp "${tmp}/before" "${channel}" || fail 'unlisted publish moved the channel'
 if rg -q '^DELETE |^PUT navis/channels/' "${FAKE_LOG}"; then fail 'unlisted publish pruned or wrote a channel'; fi
 payload_of "${releases}/v1.5.0-dev.10502/manifest.dev.json" \
   | jq -e '.tag == "v1.5.0-dev.10502" and (.assets | keys == ["androidApk-arm64-v8a","androidApk-armeabi-v7a"])' >/dev/null || fail 'stored manifest wrong'
-FAKE_FAIL_VERIFY=1 refused "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}"
+FAKE_FAIL_VERIFY=1 refused "${r2}" publish --channel=dev "${c}" --tag=v1.5.0-dev.10502 --unlisted "${a}" "${b}"
 rg -Fq 'sha/size mismatch' "${tmp}/refused.log" || fail 'unlisted publish did not check the uploaded files'
 : > "${FAKE_LOG}"
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --unlisted --dry-run "${a}" "${b}" > "${tmp}/unlisted-plan"
+"${r2}" publish --channel=dev "${c}" --tag=v1.5.0-dev.10502 --unlisted --dry-run "${a}" "${b}" > "${tmp}/unlisted-plan"
 rg -Fq 'Unlisted dry run' "${tmp}/unlisted-plan" || fail 'unlisted dry-run claims an upload'
 no_writes 'unlisted --dry-run'
 refused_with '--unlisted requires' "${r2}" publish --channel=stable --tag=v1.5.0 --unlisted "${a}"
 refused_with '--commit takes' "${r2}" publish --channel=dev --tag=v1.5.0-dev.10502 --commit=abc "${a}"
 
 # 10502 is uploaded, 10503 is published: go back, then forward again.
-"${r2}" publish --channel=dev --tag=v1.5.0-dev.10503 "--commit=$(printf 'a%.0s' {1..40})" "${a}" > /dev/null
-payload_of "${channel}" | jq -e '.commit == ("a" * 40)' >/dev/null || fail 'commit missing from the signed payload'
+"${r2}" publish --channel=dev --tag=v1.5.0-dev.10503 "${c}" "${a}" > /dev/null
+payload_of "${channel}" | jq -e --arg commit "${start}" '.commit == $commit' >/dev/null || fail 'commit missing from the signed payload'
 cmp "${channel}" "${releases}/v1.5.0-dev.10503/manifest.dev.json" || fail 'stored manifest differs from the channel'
 stored_line="$(rg -n -m1 '^PUT .*10503/manifest.dev.json' "${FAKE_LOG}" | cut -d: -f1)"
 channel_line="$(rg -n '^PUT navis/channels/dev/' "${FAKE_LOG}" | tail -1 | cut -d: -f1)"
@@ -511,7 +522,7 @@ for tag in v1.5.0 v1.5.0-staging.10502; do
   refused_with 'unique dev build tag' "${r2}" point --channel=dev --tag="${tag}"
 done
 refused_with 'unique dev build tag' "${r2}" point --channel=staging --tag=v1.5.0-dev.10502
-refused_with '--back belongs' "${r2}" check --channel=dev --tag=v1.5.0-dev.10504 --back
+refused_with '--back belongs' "${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10504 --back
 refused_with 'no stored manifest' point 10599 --back
 mkdir -p "${releases}/v1.5.0-dev.10500"
 cp "${releases}/v1.5.0-dev.10502/manifest.dev.json" "${releases}/v1.5.0-dev.10500/manifest.dev.json"
@@ -545,6 +556,53 @@ printf 'arm32 bytez' > "${releases}/v1.5.0-dev.10502/${b}"
 refused_with 'sha/size mismatch' point 10502 --back
 rm "${releases}/v1.5.0-dev.10502/${b}"
 refused_with 'not downloadable' point 10502 --back
+
+# ── One commit rule for every way a build becomes the listed one. ──
+commit two
+two="$(git rev-parse HEAD)"
+git update-ref refs/remotes/github/dev HEAD
+commit 'only on a branch'
+side="$(git rev-parse HEAD)"
+git reset -q --hard "${two}"
+listed() { "${r2}" publish --channel=dev "--tag=v1.5.0-dev.$1" "${@:2}" "${a}"; }
+seed
+refused_with 'needs --commit' listed 10502
+refused_with 'needs --commit' "${r2}" check --channel=dev --tag=v1.5.0-dev.10502
+refused_with 'is not on github/dev' listed 10502 "--commit=${side}"
+listed 10502 "--commit=${side}" --unlisted > /dev/null
+refused_with 'is not on github/dev' point 10502
+# Older code never becomes the newest build.
+sign_seed dev v1.5.0-dev.10501 10501 '' "${two}"
+refused_with 'does not contain the live' listed 10503 "${c}"
+refused_with 'does not contain the live' "${r2}" check --channel=dev "${c}" --tag=v1.5.0-dev.10503
+for live in HEAD "$(printf 'b%.0s' {1..40})"; do
+  sign_seed dev v1.5.0-dev.10501 10501 '' "${live}"
+  refused_with 'does not contain the live' listed 10503 "--commit=${two}"
+done
+seed
+listed 10502 "${c}" --unlisted > /dev/null
+sign_seed dev v1.5.0-dev.10501 10501 '' "${two}"
+refused_with 'does not contain the live' point 10502
+# Going back is what --back is for.
+sign_seed dev v1.5.0-dev.10503 10503 '' "${two}"
+point 10502 --back > /dev/null
+
+# ── Publishing a dev tag again loses nothing its stored manifest records. ──
+printf 'kept notes' > "${tmp}/kept"
+printf 'new notes' > "${tmp}/given"
+dev_live() { payload_of "${channel}" | jq -e --arg commit "${start}" "$1" >/dev/null || fail "$2: $(payload_of "${channel}")"; }
+both='.assets | keys == ["androidApk-arm64-v8a","androidApk-armeabi-v7a"]'
+seed
+listed 10502 "${c}" --unlisted "--notes-file=${tmp}/kept" "${b}" > /dev/null
+refused_with 'was built from' listed 10502 "--commit=${two}"
+listed 10502 > /dev/null
+dev_live "(${both}) and .commit == \$commit and .notes == \"kept notes\"" 'republish lost something'
+listed 10502 "--notes-file=${tmp}/given" > /dev/null
+dev_live "(${both}) and .commit == \$commit and .notes == \"new notes\"" 'given notes did not win'
+seed
+listed 10502 "--commit=${side}" --unlisted > /dev/null
+refused_with 'is not on github/dev' listed 10502
+git update-ref refs/remotes/github/dev HEAD
 
 # The one-command flow, using the actual dev_app script but fake build tools.
 seed
@@ -626,12 +684,6 @@ SHBUILD
 chmod +x tool/linux/build_in_container.sh
 export FAKE_LINUX_LOG="${tmp}/linux-args" FAKE_FLUTTER_LOG="${tmp}/flutter-args"
 # The publisher only builds commits: make the fake tree one that is on github/dev.
-database=lib/src/database/navis_database.dart
-mkdir -p lib/src/database
-printf '  static const currentSchemaVersion = 100;\n' > "${database}"
-printf '/build/\n/android/key.properties\n/*.apk\n/navis-*\n' > .gitignore
-commit() { git add -A && git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm "$1" --allow-empty; }
-git init -q
 commit base
 git update-ref refs/remotes/github/dev HEAD
 ./tool/dev_release.sh --dry-run > "${tmp}/dev-plan"
@@ -693,6 +745,7 @@ fallback='Small fixes and internal work.'
 notes_since() {
   seed
   sign_seed dev v1.5.0-dev.10501 10501 '' "$1"
+  git update-ref refs/remotes/github/dev HEAD
   ./tool/dev_release.sh --unlisted > /dev/null
   payload_of "${releases}/v1.5.0-dev.$(cat "${FAKE_BUILD}")/manifest.dev.json" | jq -r .notes
 }
@@ -717,6 +770,13 @@ rm "${channel}"
 ./tool/dev_release.sh --unlisted > /dev/null
 [[ "$(payload_of "${releases}/v1.5.0-dev.$(cat "${FAKE_BUILD}")/manifest.dev.json" | jq -r .notes)" == "${fallback}" ]] || fail 'no live manifest'
 base="$(git rev-parse HEAD)"
+# A branch commit is not public yet: its subjects stay out of an unlisted build.
+commit 'feat: only on a branch'
+seed
+sign_seed dev v1.5.0-dev.10501 10501 '' "${base}"
+./tool/dev_release.sh --unlisted > /dev/null
+[[ "$(payload_of "${releases}/v1.5.0-dev.$(cat "${FAKE_BUILD}")/manifest.dev.json" | jq -r .notes)" == "${fallback}" ]] || fail 'notes of a branch commit'
+git reset -q --hard "${base}"
 for number in $(seq 1 40); do commit "fix: item ${number}"; done
 commit 'chore: neither shown nor counted'
 expect_notes "${base}" "$(echo '### Fixed'; for number in $(seq 40 -1 26); do echo "- Item ${number}"; done; printf '\nAnd 25 more.')" '40 titles'
@@ -752,6 +812,18 @@ done
 rm stray
 seed
 refused_with '--own-risk only goes with' ./tool/dev_release.sh --own-risk
+# Older code than the live build is refused before anything is built.
+base="$(git rev-parse HEAD)"
+commit newer
+git update-ref refs/remotes/github/dev HEAD
+newer_commit="$(git rev-parse HEAD)"
+git reset -q --hard "${base}"
+seed
+sign_seed dev v1.5.0-dev.10501 10501 '' "${newer_commit}"
+built="$(wc -l < "${FAKE_FLUTTER_LOG}")"
+refused_with 'does not contain the live' ./tool/dev_release.sh
+[[ "$(wc -l < "${FAKE_FLUTTER_LOG}")" == "${built}" ]] || fail 'built older code'
+git update-ref refs/remotes/github/dev "${base}"
 commit branch
 refused_with 'is not on github/dev' ./tool/dev_release.sh
 seed

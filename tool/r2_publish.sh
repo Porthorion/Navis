@@ -104,10 +104,10 @@ fi
 [[ -z "${BUILD}" || ( "${BUILD}" =~ ^[1-9][0-9]{0,9}$ && "${BUILD}" -lt 2100000000 ) ]] || {
   echo "Error: --build must be a positive Android versionCode below 2100000000." >&2; exit 1;
 }
-[[ -z "${COMMIT}" || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${COMMIT}" =~ ^[0-9a-f]{40}$ ) ]] || {
-  echo "Error: --commit takes a full commit sha on a dev publish." >&2; exit 1;
+[[ -z "${COMMIT}" || ( "${MODE}" =~ ^(publish|check)$ && "${CHANNEL}" == dev && "${COMMIT}" =~ ^[0-9a-f]{40}$ ) ]] || {
+  echo "Error: --commit takes a full commit sha on a dev publish or check." >&2; exit 1;
 }
-[[ "${UNLISTED}" == false || ( "${MODE}" == publish && "${CHANNEL}" == dev && "${TAG}" == *-dev.* ) ]] || {
+[[ "${UNLISTED}" == false || ( "${MODE}" =~ ^(publish|check)$ && "${CHANNEL}" == dev && "${TAG}" == *-dev.* ) ]] || {
   echo "Error: --unlisted requires publish on a unique dev build tag." >&2; exit 1;
 }
 [[ "${BACK}" == false || "${MODE}" == point ]] || { echo "Error: --back belongs to point." >&2; exit 1; }
@@ -346,6 +346,24 @@ read_manifest() {
 }
 read_channel_manifest() { read_manifest "channels/$1/manifest.json" "$1" "$2"; }
 
+# The one rule for a build that becomes the listed one: its commit is on
+# github/dev and does not leave the live build's commit behind. Reads
+# current-payload.json. point --back and --unlisted are not listed builds.
+require_commit() {
+  local commit="$1" live repo="${SCRIPT_DIR}/.."
+  [[ "${commit}" =~ ^[0-9a-f]{40}$ ]] || {
+    echo "Error: a listed dev build needs --commit, the full sha it was built from." >&2; return 1;
+  }
+  git -C "${repo}" merge-base --is-ancestor "${commit}" refs/remotes/github/dev || {
+    echo "Error: ${commit} is not on github/dev." >&2; return 1;
+  }
+  live="$(jq -r '.commit // empty' "${WORK_DIR}/current-payload.json")"
+  [[ -z "${live}" ]] ||
+    { [[ "${live}" =~ ^[0-9a-f]{40}$ ]] && git -C "${repo}" merge-base --is-ancestor "${live}" "${commit}"; } || {
+      echo "Error: ${commit} does not contain the live build's commit ${live}." >&2; return 1;
+    }
+}
+
 # ─── Pruning old dev builds ─────────────────────────────────────────────────
 # Deletes only keys that prune listed itself, under releases/<dev tag>/.
 delete_object() {
@@ -520,6 +538,7 @@ point() {
     ! semver_gt "${live_version}" "$(semver_core "${TAG}")" || {
       echo "Error: dev is at ${live_version}; installed apps would not take ${TAG}." >&2; return 1;
     }
+    require_commit "$(jq -r '.commit // empty' "${WORK_DIR}/target.json")"
   fi
   check_assets "${WORK_DIR}/target.json"
   upload "${WORK_DIR}/stored-envelope.json" "${MANIFEST_KEY}" "application/json" "no-cache" \
@@ -562,19 +581,40 @@ if [[ -n "${current_version}" ]]; then
   fi
 fi
 
+# What this run knows about the tag already: the channel's manifest when it names
+# the tag and, on dev, the manifest stored beside its files.
+printf '{}\n' > "${WORK_DIR}/known.json"
+if [[ "${CHANNEL}" == dev ]]; then
+  read_manifest "releases/${TAG}/manifest.dev.json" dev "${WORK_DIR}/known.json"
+  jq -e --arg tag "${TAG}" '. == {} or .tag == $tag' "${WORK_DIR}/known.json" >/dev/null || {
+    echo "Error: the stored manifest under ${TAG} is for another tag." >&2; exit 1;
+  }
+fi
+if [[ "${PREVIOUS_TAG}" == "${TAG}" ]]; then
+  jq -s '.[0] * .[1]' "${WORK_DIR}/known.json" "${WORK_DIR}/current-payload.json" > "${WORK_DIR}/merged.json"
+  mv "${WORK_DIR}/merged.json" "${WORK_DIR}/known.json"
+fi
+if [[ "${CHANNEL}" == dev ]]; then
+  known_commit="$(jq -r '.commit // empty' "${WORK_DIR}/known.json")"
+  [[ -z "${COMMIT}" || -z "${known_commit}" || "${COMMIT}" == "${known_commit}" ]] || {
+    echo "Error: ${TAG} was built from ${known_commit}, not ${COMMIT}." >&2; exit 1;
+  }
+  COMMIT="${COMMIT:-${known_commit}}"
+  if [[ "${UNLISTED}" == false ]]; then require_commit "${COMMIT}"; fi
+fi
+
 if [[ "${MODE}" == "check" ]]; then
   [[ -z "${LIVE_COMMIT_OUT}" ]] || jq -r '.commit // empty' "${WORK_DIR}/current-payload.json" > "${LIVE_COMMIT_OUT}"
   echo "==> R2 publish preconditions OK for ${TAG} on ${CHANNEL}."
   exit 0
 fi
 
-# A release is often published in several runs (one per package or host). When
-# the channel already points at this tag, keep its assets and add the new ones.
-ASSETS_JSON='{}'
-if [[ "${PREVIOUS_TAG}" == "${TAG}" ]]; then
-  # A manifest from an older copy of this script can still carry linuxPortable.
-  ASSETS_JSON="$(jq -c '.assets | (if has("linuxPortable") then {linuxBundle: .linuxPortable} + . else . end) | del(.linuxPortable)' \
-    "${WORK_DIR}/current-payload.json")"
+# A release is often published in several runs (one per package or host): keep
+# the assets already known for this tag and add the new ones.
+# A manifest from an older copy of this script can still carry linuxPortable.
+ASSETS_JSON="$(jq -c '(.assets // {}) | (if has("linuxPortable") then {linuxBundle: .linuxPortable} + . else . end) | del(.linuxPortable)' \
+  "${WORK_DIR}/known.json")"
+if [[ "${ASSETS_JSON}" != '{}' ]]; then
   echo "==> Adding to the existing ${TAG} manifest ($(jq -r 'keys | join(", ")' <<< "${ASSETS_JSON}"))"
 fi
 for file in "${FILES[@]}"; do
@@ -614,7 +654,11 @@ upload "${WORK_DIR}/SHA256SUMS" "releases/${TAG}/${SUMS_NAME}" "text/plain; char
   "$(sha256sum "${WORK_DIR}/SHA256SUMS" | awk '{print $1}')"
 
 NOTES=""
-[[ -n "${NOTES_FILE}" ]] && NOTES="$(cat "${NOTES_FILE}")"
+if [[ -n "${NOTES_FILE}" ]]; then
+  NOTES="$(cat "${NOTES_FILE}")"
+elif [[ "${CHANNEL}" == dev ]]; then
+  NOTES="$(jq -r '.notes // empty' "${WORK_DIR}/known.json")"
+fi
 jq -cn \
   --arg channel "${CHANNEL}" --arg version "${VERSION}" --arg tag "${TAG}" \
   --arg published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg notes "${NOTES}" \
