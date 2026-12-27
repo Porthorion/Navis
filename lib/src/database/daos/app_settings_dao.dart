@@ -619,10 +619,6 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
       .map((s) => sanitizeConcurrentDownloads(s?.maxConcurrentDownloads))
       .distinct();
 
-  Future<int> getMaxConcurrentDownloads() async => sanitizeConcurrentDownloads(
-    (await getSettings())?.maxConcurrentDownloads,
-  );
-
   Future<void> updateDownloadsPaused({required bool paused}) {
     return _writeSettings(
       AppSettingsTableCompanion(downloadsPaused: Value(paused)),
@@ -631,9 +627,6 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
 
   Stream<bool> watchDownloadsPaused() =>
       watchSettings().map((s) => s?.downloadsPaused ?? false).distinct();
-
-  Future<bool> getDownloadsPaused() async =>
-      (await getSettings())?.downloadsPaused ?? false;
 
   // ---------------------------------------------------------------------------
   // Theme helpers

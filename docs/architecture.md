@@ -9662,9 +9662,11 @@ a time, and destination paths of transfers in flight are reserved, so two
 songs with the same artist and title take the resolver's collision suffix.
 Each transfer has its own `CancelToken`. Cancelling an item
 (`cancelQueueItem`, `clearQueue`) stops its transfer, deletes the part file
-and removes the row. Pausing (`setPaused`, persisted in `downloads_paused`
-and read at start before the queue subscription) cancels transfers in flight
-and returns their rows to the queue. A failed item waits out its backoff
+and removes the row. Pausing (`setPaused`, persisted in `downloads_paused`)
+cancels transfers in flight and returns their rows to the queue. The saved
+Pause and number of downloads are read before anything starts, by `start` or by
+the pump if something kicks it first; a choice made meanwhile wins, and
+unreadable settings count as not paused. A failed item waits out its backoff
 (5 s × 2^retry, capped at three retries, in memory; a restart retries at once)
 before the pump starts it again, and `markForRetry` notifies queue watchers.
 `processQueuedDownloads` completes once no worker is running. The Android

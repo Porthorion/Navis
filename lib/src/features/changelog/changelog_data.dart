@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Downloads you paused now stay paused after a restart.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Trying again after a full download folder is no longer sometimes ignored when the folder is slow to answer.',
         type: ChangelogEntryType.fix,
       ),
