@@ -8,7 +8,9 @@ import 'package:navis/src/features/player/data/recommendation_service.dart';
 import 'package:navis/src/features/player/presentation/server_mix_seed_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
-class _Api extends Mock implements SubsonicApiClient;
+import '../../../../helpers/profile_keys.dart';
+
+class _Api extends Mock with ProfileKeys implements SubsonicApiClient;
 
 void main() {
   test('a remote seed of a signed-out server asks no other server', () async {

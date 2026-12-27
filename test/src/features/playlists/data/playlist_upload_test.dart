@@ -17,9 +17,10 @@ import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../../../helpers/profile_keys.dart';
 import '../../../../helpers/test_database.dart';
 
-class _MockApi extends Mock implements SubsonicApiClient;
+class _MockApi extends Mock with ProfileKeys implements SubsonicApiClient;
 
 void main() {
   late _MockApi api;

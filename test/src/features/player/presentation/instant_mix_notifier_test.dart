@@ -20,8 +20,11 @@ import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/recommendation_test_harness.dart';
 import '../../../../helpers/test_database.dart';
+import '../../../../helpers/profile_keys.dart';
 
-class _MockSubsonicApiClient extends Mock implements SubsonicApiClient;
+class _MockSubsonicApiClient extends Mock
+    with ProfileKeys
+    implements SubsonicApiClient;
 
 /// Accepts the first recommendation append, then inserts nothing.
 class _DryingQueueController extends RecordingRecommendationQueue {
@@ -149,7 +152,9 @@ void main() {
   });
 
   test('a keyed profile is asked for the raw seed id', () async {
-    final api = _MockSubsonicApiClient();
+    final api = _MockSubsonicApiClient()
+      ..idKey = 'key'
+      ..knownIdKeys = {'key'};
     when(
       () => api.getSimilarSongs2(
         any(),
@@ -164,9 +169,6 @@ void main() {
         queueProvider.overrideWith(RecordingRecommendationQueue.new),
         audioHandlerProvider.overrideWithValue(null),
         subsonicApiProvider.overrideWithValue(api),
-        sourceForProvider.overrideWithValue(
-          (id) => sourceOf(id, api: api, idKey: 'key', knownIdKeys: {'key'}),
-        ),
         queueSeedStoredLookupProvider.overrideWithValue((_) async => false),
       ],
       seedsStored: false,

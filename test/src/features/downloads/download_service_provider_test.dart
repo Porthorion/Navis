@@ -29,6 +29,7 @@ import 'package:navis/src/utils/connectivity.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
+import '../../../helpers/profile_keys.dart';
 import '../../../helpers/test_database.dart';
 
 class _TrackingDio extends DioForNative {
@@ -43,7 +44,7 @@ class _TrackingDio extends DioForNative {
   }
 }
 
-class _Api extends Mock implements SubsonicApiClient;
+class _Api extends Mock with ProfileKeys implements SubsonicApiClient;
 
 class _Handler extends Mock implements NavisPlaybackHandler;
 

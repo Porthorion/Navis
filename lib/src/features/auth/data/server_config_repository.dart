@@ -372,6 +372,9 @@ class ServerConfigRepository {
     }
 
     final migratedRow = await _migrateUrl(row);
+    // Before the password read, which must stay the last thing that can wait
+    // for a sign-out.
+    await _serverDao.loadIdKeys();
     final password = await _credentials.readPassword(idKey: row.idKey);
     if (password == null || password.isEmpty) {
       // A write outside a transaction waits for every open one, so a sign-in

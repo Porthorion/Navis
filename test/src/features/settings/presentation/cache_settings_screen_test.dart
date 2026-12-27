@@ -675,9 +675,9 @@ void main() {
           apiVersion: '1.16.1',
         ),
         enableLogging: false,
+        idKey: idKey,
+        readKnownIdKeys: () => {'key'},
       ),
-      idKey: idKey,
-      knownIdKeys: {'key'},
     );
 
     testWidgets('covers no connected server owns are not offered', (
