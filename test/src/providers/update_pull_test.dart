@@ -81,6 +81,30 @@ class _Repository extends UpdateRepository {
   }
 }
 
+/// Build 43 is cached and its file is gone; a forced check behind [gate] finds 44.
+class _PrunedRepository extends UpdateRepository {
+  Completer<void>? gate;
+
+  @override
+  Future<UpdateInfo?> checkForUpdate({
+    String? updateChannel,
+    bool forceCheck = false,
+  }) async {
+    final fresh = forceCheck && gate != null;
+    if (fresh) await gate!.future;
+    final build = fresh ? 44 : 43;
+    return UpdateInfo(
+      tagName: 'v1.5.$build',
+      buildNumber: build,
+      htmlUrl: _update.htmlUrl,
+      delivery: _update.delivery,
+      downloadUrl: 'https://example.invalid/$build.apk',
+      sha256: null,
+      size: null,
+    );
+  }
+}
+
 class _GoneService extends UpdateService {
   // The host's install mode must not decide whether a download starts.
   @override
@@ -206,47 +230,48 @@ void main() {
   testWidgets('a pruned file makes the open dialog offer the new build', (
     tester,
   ) async {
-    final store = _Store();
-    var build = 43;
+    final repository = _PrunedRepository();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),
-          updateCheckStoreProvider.overrideWithValue(store),
+          updateRepositoryProvider.overrideWithValue(repository),
           updateServiceProvider.overrideWithValue(_GoneService()),
-          updateProvider.overrideWith(
-            (ref) async => UpdateInfo(
-              tagName: 'v1.5.$build',
-              buildNumber: build,
-              htmlUrl: _update.htmlUrl,
-              delivery: _update.delivery,
-              downloadUrl: 'https://example.invalid/$build.apk',
-              sha256: null,
-              size: null,
-            ),
-          ),
         ],
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
+          // Like Home and About, it lists the update below the dialog.
           home: Consumer(
             builder: (context, ref, _) => TextButton(
               onPressed: () => checkForUpdatesNow(ref),
-              child: const Text('Check'),
+              child: Text(
+                'Listed ${ref.watch(updateProvider).asData?.value?.tagName}',
+              ),
             ),
           ),
         ),
       ),
     );
-    await tester.tap(find.text('Check'));
     await tester.pumpAndSettle();
-    build = 44;
+    await tester.tap(find.text('Listed v1.5.43'));
+    await tester.pumpAndSettle();
+    final gate = repository.gate = Completer<void>();
     await tester.tap(find.text('Install'));
+    await tester.pump();
+    // Coming back to the app re-runs the automatic check meanwhile.
+    ProviderScope.containerOf(
+      tester.element(find.byType(AlertDialog)),
+      listen: false,
+    ).invalidate(updateProvider);
+    await tester.pump();
+    gate.complete();
     await tester.pumpAndSettle();
-    expect(find.textContaining('v1.5.44'), findsOneWidget);
+    expect(find.textContaining('v1.5.44 '), findsOneWidget);
     expect(find.text('Install'), findsOneWidget);
+    expect(find.text('Listed v1.5.44'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -6911,7 +6911,7 @@ these hold; each failure is recorded as a reject reason and nothing is offered:
   are well formed (`invalid_asset_url`, `invalid_asset_sha256`, `invalid_asset_size`).
 
 A transport failure is not a reject: it surfaces through the provider's error state, and
-a successful fetch keeps the one-hour check throttle. The release notes link comes from
+a successful fetch keeps the check throttle. The release notes link comes from
 the manifest's `notes_url` only when it is an HTTPS URL on `navis.porthorion.com`;
 otherwise "Download Manually" opens `AppConstants.updateManualDownloadUrl`.
 

@@ -93,21 +93,22 @@ void checkForUpdatesNow(WidgetRef ref, {bool announceUpToDate = true}) {
   });
 }
 
-/// The `refresh` of every [showUpdateDialog]: one forced check through
-/// [updateProvider]. It holds the container, not a screen's ref, because the
-/// screen below the dialog may be gone by then.
+/// The `refresh` of every [showUpdateDialog]: one forced check. It asks the
+/// repository itself, as coming back to the app re-runs [updateProvider]
+/// without force and would replace the answer. It holds the container, not a
+/// screen's ref, because the screen below the dialog may be gone by then.
 Future<UpdateInfo?> Function() freshUpdateCheck(BuildContext context) {
   final container = ProviderScope.containerOf(context, listen: false);
   return () async {
-    container.read(updateForceCheckProvider.notifier).requestForceCheck();
-    container.invalidate(updateProvider);
-    // Keeps the auto-disposed check alive until it settles.
-    final subscription = container.listen(updateProvider, (_, _) {});
-    try {
-      return await container.read(updateProvider.future);
-    } finally {
-      subscription.close();
+    final fresh = await container
+        .read(updateRepositoryProvider)
+        .checkForUpdate(forceCheck: true);
+    // Home and About still show the build that is gone.
+    if (container.read(updateProvider.exists)) {
+      container.read(updateForceCheckProvider.notifier).requestForceCheck();
+      container.invalidate(updateProvider);
     }
+    return fresh;
   };
 }
 

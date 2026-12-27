@@ -21,7 +21,7 @@ Future<void> showUpdateDialog(
   UpdateInfo info, {
   required UpdateService updateService,
   UpdateInstallMode Function() installModeDetector = detectInstallMode,
-  Future<UpdateInfo?> Function()? refresh,
+  required Future<UpdateInfo?> Function() refresh,
 }) {
   return showDialog<void>(
     context: context,
@@ -53,12 +53,12 @@ class _UpdateDownloadDialog extends StatefulWidget {
     required this.info,
     required this.updateService,
     required this.installModeDetector,
-    this.refresh,
+    required this.refresh,
   });
   final UpdateInfo info;
   final UpdateService updateService;
   final UpdateInstallMode Function() installModeDetector;
-  final Future<UpdateInfo?> Function()? refresh;
+  final Future<UpdateInfo?> Function() refresh;
 
   @override
   State<_UpdateDownloadDialog> createState() => _UpdateDownloadDialogState();
@@ -145,7 +145,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
       _isIntegrityError = false;
     });
 
-    final cancelToken = _cancelToken = CancelToken();
+    _cancelToken = CancelToken();
 
     try {
       final path = await _service.downloadArtifact(
@@ -153,7 +153,7 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
         onProgress: (p) {
           if (mounted) setState(() => _progress = p);
         },
-        cancelToken: cancelToken,
+        cancelToken: _cancelToken,
       );
 
       if (!mounted) return;
@@ -181,8 +181,8 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
       }
       AppLogger.error('Update download failed', e);
       final status = e.response?.statusCode;
-      if (widget.refresh != null && (status == 404 || status == 410)) {
-        await _offerReplacement(cancelToken);
+      if (status == 404 || status == 410) {
+        await _offerReplacement();
       } else if (mounted) {
         setState(() {
           _phase = _DownloadPhase.error;
@@ -214,17 +214,17 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
 
   /// The offered file is gone: look once for what replaced it. Nothing
   /// downloads until the person taps Install again.
-  Future<void> _offerReplacement(CancelToken cancelToken) async {
+  Future<void> _offerReplacement() async {
     UpdateInfo? fresh;
     var failed = false;
     try {
-      fresh = await widget.refresh!();
+      fresh = await widget.refresh();
     } on Object catch (e) {
       AppLogger.error('Update re-check failed', e);
       failed = true;
     }
-    if (!mounted || cancelToken.isCancelled) return;
-    // A popped dialog stays mounted while it animates out.
+    if (!mounted) return;
+    // A cancelled dialog stays mounted while it animates out.
     final route = ModalRoute.of(context)!;
     if (!route.isActive) return;
     if (failed ||

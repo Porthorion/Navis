@@ -113,6 +113,7 @@ Future<void> _openPackageDialog(
               context,
               _packageInfo,
               updateService: service,
+              refresh: () async => null,
               installModeDetector: () => mode,
             ),
             child: const Text('Open update'),
@@ -326,6 +327,7 @@ void main() {
                   child: FilledButton(
                     onPressed: () => showUpdateDialog(
                       context,
+                      refresh: () async => null,
                       const UpdateInfo(
                         sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                         size: 123,
@@ -570,6 +572,7 @@ void main() {
                   delivery: UpdateDelivery.releasePage,
                 ),
                 updateService: service,
+                refresh: () async => null,
               ),
               child: const Text('Open update'),
             ),
