@@ -371,8 +371,9 @@ class DetailTrackListOutline extends StatelessWidget {
   }
 }
 
-/// The app bar's Refresh action of an artist or album page: fetches the
-/// entity from the server again, showing a spinner while it runs.
+/// The Refresh action of an artist page, an album page and the desktop
+/// Playlists page: fetches from the server again, showing a spinner while it
+/// runs.
 class DetailRefreshButton extends StatelessWidget {
   const new({required this.refreshing, required this.onRefresh, super.key});
 

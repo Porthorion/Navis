@@ -187,9 +187,11 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
       });
     }
 
+    // The pull and the desktop Refresh button both start the same fetch.
+    void refresh() => ref.invalidate(playlistSyncProvider);
     final list = NavisRefreshIndicator(
       onRefresh: () async {
-        ref.invalidate(playlistSyncProvider);
+        refresh();
         await ref.read(playlistSyncProvider.future);
       },
       child: playlistsAsync.when(
@@ -273,7 +275,13 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
             onChanged: (_) => setState(() {}),
             onClear: _clearFilter,
             onClearTyped: () => widget.onClearTypeFilter?.call(),
-            actions: <Widget>[createButton],
+            actions: <Widget>[
+              DetailRefreshButton(
+                refreshing: playlistSyncAsync.isLoading,
+                onRefresh: refresh,
+              ),
+              createButton,
+            ],
             capWidth: true,
             child: list,
           )
