@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
@@ -289,6 +288,10 @@ class _DesktopActivationShortcutManager extends ShortcutManager {
 // inherits the user's chosen theme automatically.
 // ---------------------------------------------------------------------------
 
+/// The destructive action the recovery screen is asking about. It asks in
+/// place: the screen lies above the router's Navigator, so no dialog can open.
+enum _RecoveryQuestion { resetCache, wipe }
+
 class _AppBootstrapOverlay extends ConsumerStatefulWidget {
   const new({required this.child, this.onDismissed});
 
@@ -315,6 +318,11 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
   bool _isRecovering = false;
   String? _recoveryError;
   bool _detailsCopied = false;
+  _RecoveryQuestion? _question;
+  final _cancelFocus = FocusNode();
+  final _coverFocus = FocusScopeNode();
+  final _appFocus = FocusScopeNode();
+  bool _appExcluded = false;
 
   @override
   void initState() {
@@ -343,6 +351,7 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
     _recoveryTimer = Timer(const Duration(seconds: 5), () {
       if (mounted && !_overlayDismissed && !_completionTriggered) {
         setState(() => _recoveryAvailable = true);
+        _focusAfterFrame(_coverFocus);
       }
     });
   }
@@ -352,7 +361,16 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
     _ringController.dispose();
     _exitController.dispose();
     _recoveryTimer?.cancel();
+    _cancelFocus.dispose();
+    _coverFocus.dispose();
+    _appFocus.dispose();
     super.dispose();
+  }
+
+  void _focusAfterFrame(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) node.requestFocus();
+    });
   }
 
   void _onBootstrapReady() {
@@ -365,21 +383,6 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
         if (mounted) _exitController.forward();
       }),
     );
-  }
-
-  Future<bool> _confirm({
-    required String title,
-    required String body,
-    required String action,
-  }) async {
-    final confirmed = await showConfirmDialog(
-      context,
-      title: title,
-      message: body,
-      confirmLabel: action,
-      destructive: true,
-    );
-    return confirmed;
   }
 
   Future<void> _runRecovery(
@@ -409,33 +412,43 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
     }
   }
 
-  Future<void> _resetCache() async {
-    final l10n = AppLocalizations.of(context)!;
-    if (!await _confirm(
-      title: l10n.playbackRecoveryResetConfirmTitle,
-      body: l10n.playbackRecoveryResetConfirmBody,
-      action: l10n.playbackRecoveryResetConfirmAction,
-    )) {
-      return;
-    }
-    await _runRecovery((service) => service.resetLibraryCacheAndRetry());
+  void _ask(_RecoveryQuestion question) {
+    setState(() => _question = question);
+    // Never the destructive button, so a held Enter cannot confirm.
+    _cancelFocus.requestFocus();
   }
 
-  Future<void> _signOut({required bool wipeLocalData}) async {
-    final l10n = AppLocalizations.of(context)!;
-    if (wipeLocalData &&
-        !await _confirm(
-          title: l10n.playbackRecoveryWipeConfirmTitle,
-          body: withKeptFilesNote(
-            context,
-            l10n.playbackRecoveryWipeConfirmBody,
-          ),
-          action: l10n.playbackRecoveryWipeConfirmAction,
-        )) {
+  void _confirmQuestion() {
+    final question = _question;
+    // Playback got ready while the question was open: the screen is leaving.
+    if (question == null ||
+        ref.read(audioBootstrapControllerProvider).status ==
+            AudioBootstrapStatus.ready) {
       return;
     }
-    await _runRecovery((service) async {
-      await service.signOut(wipeLocalData: wipeLocalData);
+    setState(() => _question = null);
+    switch (question) {
+      case _RecoveryQuestion.resetCache:
+        unawaited(
+          _runThenReveal((service) => service.resetLibraryCacheAndRetry()),
+        );
+      case _RecoveryQuestion.wipe:
+        unawaited(_signOut(wipeLocalData: true));
+    }
+  }
+
+  Future<void> _signOut({required bool wipeLocalData}) {
+    return _runThenReveal(
+      (service) => service.signOut(wipeLocalData: wipeLocalData),
+    );
+  }
+
+  /// Runs an action that ends on a page of its own, then uncovers the router.
+  Future<void> _runThenReveal(
+    Future<void> Function(PlaybackRecoveryService service) action,
+  ) {
+    return _runRecovery((service) async {
+      await action(service);
       if (mounted) {
         setState(() => _allowRouterWhilePlaybackUnavailable = true);
       }
@@ -444,10 +457,27 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
 
   @override
   Widget build(BuildContext context) {
-    if (_overlayDismissed || _allowRouterWhilePlaybackUnavailable) {
-      return widget.child;
-    }
+    final covering =
+        !_overlayDismissed && !_allowRouterWhilePlaybackUnavailable;
+    // The covered app takes no keys once there are buttons to press. Before
+    // that it keeps its own focus, as on any start.
+    final exclude = covering && _recoveryAvailable;
+    if (_appExcluded && !exclude) _focusAfterFrame(_appFocus);
+    _appExcluded = exclude;
+    // The app keeps one place in the tree.
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        ExcludeFocus(
+          excluding: exclude,
+          child: FocusScope(node: _appFocus, child: widget.child),
+        ),
+        if (covering) FocusScope(node: _coverFocus, child: _buildSplash()),
+      ],
+    );
+  }
 
+  Widget _buildSplash() {
     final bootstrap = ref.watch(audioBootstrapControllerProvider);
     final serverConfig = ref.watch(serverConfigStateProvider);
     final hasAuthenticatedSession =
@@ -459,36 +489,34 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
       });
     }
 
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        widget.child,
-        AnimatedBuilder(
-          animation: Listenable.merge([_ringFill, _exit]),
-          builder: (context, _) => _BootstrapSplashScreen(
-            ringFill: _ringFill.value,
-            isRingCompleting: _completionTriggered,
-            exitProgress: _exit.value,
-            showRecovery: _recoveryAvailable,
-            hasAuthenticatedSession: hasAuthenticatedSession,
-            isRecovering: _isRecovering,
-            recoveryError: _recoveryError,
-            onContinueToSignIn: () {
-              _recoveryTimer?.cancel();
-              setState(() => _allowRouterWhilePlaybackUnavailable = true);
-            },
-            onRestart: () => _runRecovery((service) => service.restartNavis()),
-            onCopyDetails: () => _runRecovery((service) async {
-              await service.copyDetails();
-              if (mounted) setState(() => _detailsCopied = true);
-            }),
-            detailsCopied: _detailsCopied,
-            onResetCache: _resetCache,
-            onSignOutKeepData: () => _signOut(wipeLocalData: false),
-            onSignOutWipeData: () => _signOut(wipeLocalData: true),
-          ),
-        ),
-      ],
+    return AnimatedBuilder(
+      animation: Listenable.merge([_ringFill, _exit]),
+      builder: (context, _) => _BootstrapSplashScreen(
+        ringFill: _ringFill.value,
+        isRingCompleting: _completionTriggered,
+        exitProgress: _exit.value,
+        showRecovery: _recoveryAvailable,
+        hasAuthenticatedSession: hasAuthenticatedSession,
+        isRecovering: _isRecovering,
+        recoveryError: _recoveryError,
+        question: _question,
+        cancelFocus: _cancelFocus,
+        onConfirm: _confirmQuestion,
+        onCancel: () => setState(() => _question = null),
+        onContinueToSignIn: () {
+          _recoveryTimer?.cancel();
+          setState(() => _allowRouterWhilePlaybackUnavailable = true);
+        },
+        onRestart: () => _runRecovery((service) => service.restartNavis()),
+        onCopyDetails: () => _runRecovery((service) async {
+          await service.copyDetails();
+          if (mounted) setState(() => _detailsCopied = true);
+        }),
+        detailsCopied: _detailsCopied,
+        onResetCache: () => _ask(_RecoveryQuestion.resetCache),
+        onSignOutKeepData: () => _signOut(wipeLocalData: false),
+        onSignOutWipeData: () => _ask(_RecoveryQuestion.wipe),
+      ),
     );
   }
 }
@@ -502,6 +530,10 @@ class _BootstrapSplashScreen extends StatelessWidget {
     required this.hasAuthenticatedSession,
     required this.isRecovering,
     required this.recoveryError,
+    required this.question,
+    required this.cancelFocus,
+    required this.onConfirm,
+    required this.onCancel,
     required this.onContinueToSignIn,
     required this.onResetCache,
     required this.onRestart,
@@ -523,6 +555,10 @@ class _BootstrapSplashScreen extends StatelessWidget {
   final bool hasAuthenticatedSession;
   final bool isRecovering;
   final String? recoveryError;
+  final _RecoveryQuestion? question;
+  final FocusNode cancelFocus;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
   final VoidCallback onContinueToSignIn;
   final VoidCallback onResetCache;
   final VoidCallback onRestart;
@@ -534,7 +570,22 @@ class _BootstrapSplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accentColors = NavisAccentColors.of(context);
-    final bgColor = Theme.of(context).scaffoldBackgroundColor;
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final bgColor = theme.scaffoldBackgroundColor;
+    final (questionTitle, questionBody, questionAction) = switch (question) {
+      null => (null, null, null),
+      _RecoveryQuestion.resetCache => (
+        l10n.playbackRecoveryResetConfirmTitle,
+        l10n.playbackRecoveryResetConfirmBody,
+        l10n.playbackRecoveryResetConfirmAction,
+      ),
+      _RecoveryQuestion.wipe => (
+        l10n.playbackRecoveryWipeConfirmTitle,
+        withKeptFilesNote(context, l10n.playbackRecoveryWipeConfirmBody),
+        l10n.playbackRecoveryWipeConfirmAction,
+      ),
+    };
     final screenSize = MediaQuery.sizeOf(context);
 
     final logoSize = screenSize.width >= 1200 ? 80.0 : 120.0;
@@ -594,102 +645,150 @@ class _BootstrapSplashScreen extends StatelessWidget {
                       const SizedBox(height: 24),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: Column(
-                          children: <Widget>[
-                            Text(
-                              showRecovery
-                                  ? AppLocalizations.of(context)!
-                                        .playbackBootstrapRecoveryTitle
-                                  : AppLocalizations.of(context)!
-                                        .playbackBootstrapLoadingTitle,
-                              style: Theme.of(context).textTheme.titleLarge,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              showRecovery
-                                  ? AppLocalizations.of(context)!
-                                        .playbackBootstrapRecoverySubtitle
-                                  : AppLocalizations.of(context)!
-                                        .playbackBootstrapLoadingSubtitle,
-                              style: Theme.of(context).textTheme.bodyMedium,
-                              textAlign: TextAlign.center,
-                            ),
-                            if (showRecovery) ...<Widget>[
-                              const SizedBox(height: 20),
-                              if (!isRecovering) ...<Widget>[
-                                FilledButton(
-                                  onPressed: onRestart,
-                                  child: Text(
-                                    Theme.of(context).platform ==
-                                            TargetPlatform.android
-                                        ? AppLocalizations.of(context)!
-                                              .playbackRecoveryRestart
-                                        : AppLocalizations.of(context)!
-                                              .playbackRecoveryRetry,
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: onCopyDetails,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .startupCopyDetails,
-                                  ),
-                                ),
-                                if (detailsCopied)
-                                  Text(
-                                    AppLocalizations.of(context)!
-                                        .startupDetailsCopied,
-                                  ),
-                              ],
-                              if (isRecovering)
-                                const CircularProgressIndicator()
-                              else if (hasAuthenticatedSession) ...<Widget>[
-                                OutlinedButton(
-                                  onPressed: onResetCache,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .playbackRecoveryResetCache,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                TextButton(
-                                  onPressed: onSignOutKeepData,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .serverSettingsSignOutKeepData,
-                                  ),
-                                ),
-                                TextButton(
-                                  onPressed: onSignOutWipeData,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .serverSettingsSignOutWipeData,
-                                  ),
-                                ),
-                              ] else
-                                FilledButton(
-                                  onPressed: onContinueToSignIn,
-                                  child: Text(
-                                    AppLocalizations.of(context)!
-                                        .playbackBootstrapContinueToSignIn,
-                                  ),
-                                ),
-                              if (recoveryError != null) ...<Widget>[
-                                const SizedBox(height: 12),
+                        // Long lines stay readable on a wide window.
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          // No Material up here to give plain text a style.
+                          child: DefaultTextStyle(
+                            style: theme.textTheme.bodyMedium!,
+                            textAlign: TextAlign.center,
+                            child: Column(
+                              children: <Widget>[
                                 Text(
-                                  recoveryError!,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                      ),
+                                  questionTitle ??
+                                      (showRecovery
+                                          ? l10n.playbackBootstrapRecoveryTitle
+                                          : l10n.playbackBootstrapLoadingTitle),
+                                  style: theme.textTheme.titleLarge,
                                   textAlign: TextAlign.center,
                                 ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  questionBody ??
+                                      (showRecovery
+                                          ? l10n.playbackBootstrapRecoverySubtitle
+                                          : l10n.playbackBootstrapLoadingSubtitle),
+                                ),
+                                if (showRecovery) ...<Widget>[
+                                  const SizedBox(height: 20),
+                                  if (questionAction != null) ...<Widget>[
+                                    FilledButton(
+                                      key: const ValueKey<String>(
+                                        'startup-question-confirm',
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor:
+                                            theme.colorScheme.error,
+                                        foregroundColor:
+                                            theme.colorScheme.onError,
+                                      ),
+                                      onPressed: onConfirm,
+                                      child: Text(
+                                        questionAction,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextButton(
+                                      key: const ValueKey<String>(
+                                        'startup-question-cancel',
+                                      ),
+                                      focusNode: cancelFocus,
+                                      onPressed: onCancel,
+                                      child: Text(
+                                        l10n.cancelAction,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                    ),
+                                  ] else ...<Widget>[
+                                    if (!isRecovering) ...<Widget>[
+                                      FilledButton(
+                                        onPressed: onRestart,
+                                        child: Text(
+                                          Theme.of(context).platform ==
+                                                  TargetPlatform.android
+                                              ? AppLocalizations.of(context)!
+                                                    .playbackRecoveryRestart
+                                              : AppLocalizations.of(context)!
+                                                    .playbackRecoveryRetry,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: onCopyDetails,
+                                        child: Text(
+                                          AppLocalizations.of(context)!
+                                              .startupCopyDetails,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                      if (detailsCopied)
+                                        Text(
+                                          AppLocalizations.of(context)!
+                                              .startupDetailsCopied,
+                                        ),
+                                    ],
+                                    if (isRecovering)
+                                      const CircularProgressIndicator()
+                                    else if (hasAuthenticatedSession) ...<
+                                      Widget
+                                    >[
+                                      const SizedBox(height: 8),
+                                      OutlinedButton(
+                                        onPressed: onResetCache,
+                                        child: Text(
+                                          AppLocalizations.of(context)!
+                                              .playbackRecoveryResetCache,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      TextButton(
+                                        onPressed: onSignOutKeepData,
+                                        child: Text(
+                                          AppLocalizations.of(context)!
+                                              .serverSettingsSignOutKeepData,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: onSignOutWipeData,
+                                        child: Text(
+                                          AppLocalizations.of(context)!
+                                              .serverSettingsSignOutWipeData,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                    ] else
+                                      FilledButton(
+                                        onPressed: onContinueToSignIn,
+                                        child: Text(
+                                          AppLocalizations.of(
+                                            context,
+                                          )!.playbackBootstrapContinueToSignIn,
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ),
+                                  ],
+                                  if (recoveryError != null) ...<Widget>[
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      recoveryError!,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .error,
+                                          ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ],
+                                ],
                               ],
-                            ],
-                          ],
+                            ),
+                          ),
                         ),
                       ),
                     ],

@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'On the start-up recovery screen, Reset Library Cache and Retry and Sign Out and Clear Local Data now ask before they run, instead of doing nothing.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Navis no longer deletes files it does not know from its download folder, so your own files stay there.',
         type: ChangelogEntryType.fix,
       ),

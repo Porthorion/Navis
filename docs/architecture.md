@@ -893,6 +893,9 @@ Android worker reports `transientFailure` with `retry: true`. Sync reads fail
 the attempt without changing authentication. The playback bootstrap overlay offers “Continue to
 sign in” only after the server config resolves to null; loading and error states
 keep the existing authenticated recovery actions.
+The overlay lies above the router's Navigator, so the cache reset and the wipe
+ask inside the overlay instead of in a dialog; a confirmed reset or sign-out
+uncovers the router.
 
 Connection probes always start with token authentication, regardless of the
 reported API version. Only Subsonic code 41 (token authentication unsupported)

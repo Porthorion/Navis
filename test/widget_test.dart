@@ -1,28 +1,45 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart' show SystemUiOverlayStyle;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:navis/src/database/database_damage.dart';
-import 'package:navis/src/features/database_repair/database_repair_provider.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
-import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
+import 'package:navis/src/database/database_damage.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
-import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
+import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
+import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
+import 'package:navis/src/features/database_repair/database_repair_provider.dart';
+import 'package:navis/src/features/home/presentation/home_providers.dart';
+import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/library/presentation/required_library_rebuild_screen.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
+import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 
+import 'helpers/test_database.dart';
 import 'helpers/test_theme.dart';
 
 /// Overrides that prevent Drift streams (and their periodic timers) from being
@@ -78,7 +95,11 @@ class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
   @override
   Future<void> copyDetails() async => copyCalls++;
   int resetCalls = 0;
+  int signOutCalls = 0;
   bool? signOutWipeLocalData;
+
+  /// Holds a reset or sign-out open, or fails it.
+  Completer<void>? gate;
 
   @override
   void retryPlayback() => retryCalls += 1;
@@ -86,15 +107,19 @@ class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
   @override
   Future<void> resetLibraryCacheAndRetry() async {
     resetCalls += 1;
+    await gate?.future;
   }
 
   @override
   Future<void> signOut({required bool wipeLocalData}) async {
+    signOutCalls += 1;
     signOutWipeLocalData = wipeLocalData;
+    await gate?.future;
   }
 }
 
 void main() {
+  _recoveryScreenTests();
   testWidgets(
     'Auto switches cached light and OLED themes with system brightness',
     (tester) async {
@@ -702,4 +727,526 @@ void main() {
     await tester.pump();
     expect(NavisHaptics.prefs, off);
   });
+}
+
+class _ReadyOnDemandBootstrap extends _StaticAudioBootstrapController {
+  new() : super(state: const AudioBootstrapState.failed('failed'));
+
+  void becomeReady() =>
+      state = const AudioBootstrapState(status: AudioBootstrapStatus.ready);
+}
+
+class _RecoveryServerConfig extends ServerConfigNotifier {
+  ServerConfigModel? _config = _recoveryServer;
+
+  @override
+  Future<ServerConfigModel?> build() async => _config;
+
+  @override
+  Future<void> refresh() async => state = AsyncData(_config);
+
+  void forget() => _config = null;
+}
+
+class _RecordingSignOut implements SignOutService {
+  new(this._onSignOut);
+
+  final void Function() _onSignOut;
+  final calls = <bool>[];
+
+  @override
+  Future<void> get pendingSignOut async {}
+
+  @override
+  Future<void> signOut({required bool wipeLocalData}) async {
+    calls.add(wipeLocalData);
+    _onSignOut();
+  }
+}
+
+class _CountingCacheReset implements LibraryCacheResetService {
+  int calls = 0;
+
+  @override
+  Future<void> reset() async => calls++;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _IdleLibrarySync extends LibrarySyncController {
+  @override
+  LibrarySyncState build() => const LibrarySyncState.idle();
+
+  @override
+  Future<LibrarySyncState> syncIfStale() async => const LibrarySyncState.idle();
+}
+
+class _OfflineReachability extends ServerReachabilityController {
+  @override
+  ServerReachabilityState build() =>
+      const ServerReachabilityState(status: ServerReachabilityStatus.offline);
+}
+
+const _recoveryServer = ServerConfigModel(
+  url: 'https://example.com',
+  username: 'alice',
+  password: 'secret',
+  apiVersion: '1.16.1',
+);
+
+const _resetLabel = 'Reset Library Cache and Retry';
+const _keepLabel = 'Sign Out (Keep Local Data)';
+const _wipeLabel = 'Sign Out and Clear Local Data';
+const _resetConfirm = ValueKey<String>('startup-question-confirm');
+const _cancel = ValueKey<String>('startup-question-cancel');
+
+void _recoveryScreenTests() {
+  final l10n = lookupAppLocalizations(const Locale('en'));
+  final questions = <String, (String, String, String)>{
+    _resetLabel: (
+      l10n.playbackRecoveryResetConfirmTitle,
+      l10n.playbackRecoveryResetConfirmBody,
+      l10n.playbackRecoveryResetConfirmAction,
+    ),
+    _wipeLabel: (
+      l10n.playbackRecoveryWipeConfirmTitle,
+      l10n.playbackRecoveryWipeConfirmBody,
+      l10n.playbackRecoveryWipeConfirmAction,
+    ),
+  };
+
+  /// Taps and keys that reached the page the recovery screen covers.
+  var pageTaps = 0;
+  var pageKeys = 0;
+
+  Future<void> pumpRecovery(
+    WidgetTester tester, {
+    required Size size,
+    required _FakePlaybackRecoveryService recovery,
+    ServerConfigModel? server = _recoveryServer,
+    _ReadyOnDemandBootstrap? bootstrap,
+    Duration wait = const Duration(seconds: 5),
+  }) async {
+    pageTaps = 0;
+    pageKeys = 0;
+    debugDesktopRuntimeOverride = size.width >= 1200;
+    addTearDown(() => debugDesktopRuntimeOverride = null);
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Focus(
+            autofocus: true,
+            onKeyEvent: (_, _) {
+              pageKeys++;
+              return KeyEventResult.ignored;
+            },
+            child: Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => pageTaps++,
+                  child: const Text('router page'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _noDbOverrides(
+          extras: [
+            serverConfigStateProvider.overrideWithValue(AsyncData(server)),
+            playbackRecoveryServiceProvider.overrideWithValue(recovery),
+            appRouterProvider.overrideWithValue(router),
+            audioBootstrapControllerProvider.overrideWith(
+              () => bootstrap ?? _ReadyOnDemandBootstrap(),
+            ),
+          ],
+        ),
+        child: const NavisApp(
+          requirePlaybackBootstrap: true,
+          splashFactory: NoSplash.splashFactory,
+        ),
+      ),
+    );
+    await tester.pump(wait);
+  }
+
+  // The spinner never settles, so pump by hand.
+  Future<void> step(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  Future<void> tapShown(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pump();
+    await tester.tap(finder);
+    await step(tester);
+  }
+
+  bool focused(WidgetTester tester, String label) =>
+      Focus.of(tester.element(find.text(label))).hasPrimaryFocus;
+
+  Future<void> tabTo(WidgetTester tester, String label) async {
+    for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      if (focused(tester, label)) return;
+    }
+    fail('Tab never reaches $label');
+  }
+
+  Finder pageButton() => find.text('router page').hitTestable();
+
+  /// The keyboard works on the uncovered page without a click first.
+  Future<void> expectPageKeys(WidgetTester tester) async {
+    expect(
+      Focus.of(tester.element(find.byType(Scaffold))).hasPrimaryFocus,
+      isTrue,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(pageTaps, 1);
+  }
+
+  for (final how in ['a normal start', 'a late start', 'a reset']) {
+    testWidgets('the page has the keyboard after $how', (tester) async {
+      final bootstrap = _ReadyOnDemandBootstrap();
+      await pumpRecovery(
+        tester,
+        size: const Size(1280, 800),
+        recovery: _FakePlaybackRecoveryService(),
+        bootstrap: bootstrap,
+        wait: Duration(seconds: how == 'a normal start' ? 1 : 5),
+      );
+      if (how == 'a reset') {
+        await tapShown(tester, find.text(_resetLabel));
+        await tapShown(tester, find.byKey(_resetConfirm));
+      } else {
+        bootstrap.becomeReady();
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey<String>('bootstrap-logo')),
+        findsNothing,
+      );
+      await expectPageKeys(tester);
+      debugDesktopRuntimeOverride = null;
+    });
+  }
+
+  testWidgets('system Back while a question is open runs nothing', (
+    tester,
+  ) async {
+    final recovery = _FakePlaybackRecoveryService();
+    await pumpRecovery(tester, size: const Size(360, 640), recovery: recovery);
+    await tapShown(tester, find.text(_wipeLabel));
+    await tester.binding.handlePopRoute();
+    await step(tester);
+    expect(recovery.resetCalls + recovery.signOutCalls, 0);
+  });
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    final at = '${size.width.toInt()}x${size.height.toInt()}';
+
+    testWidgets('$at: every recovery control calls its service or asks', (
+      tester,
+    ) async {
+      final recovery = _FakePlaybackRecoveryService();
+      await pumpRecovery(tester, size: size, recovery: recovery);
+      await tapShown(tester, find.text('Restart Navis'));
+      expect(recovery.restartCalls, 1);
+      await tapShown(tester, find.text('Copy Details'));
+      expect(recovery.copyCalls, 1);
+      for (final MapEntry(key: opener, value: (title, _, _))
+          in questions.entries) {
+        await tapShown(tester, find.text(opener));
+        expect(find.text(title).hitTestable(), findsOneWidget);
+        await tapShown(tester, find.byKey(_cancel));
+      }
+      await tapShown(tester, find.text(_keepLabel));
+      expect(recovery.signOutCalls, 1);
+      expect(recovery.signOutWipeLocalData, isFalse);
+      expect(recovery.resetCalls, 0);
+      expect(pageButton(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      debugDesktopRuntimeOverride = null;
+    });
+
+    testWidgets('$at: signed out, Continue to Sign In opens the app', (
+      tester,
+    ) async {
+      final recovery = _FakePlaybackRecoveryService();
+      await pumpRecovery(tester, size: size, recovery: recovery, server: null);
+      expect(pageButton(), findsNothing);
+      await tapShown(tester, find.text('Continue to Sign In'));
+      await tester.tap(pageButton());
+      expect(pageTaps, 1);
+      debugDesktopRuntimeOverride = null;
+    });
+
+    for (final MapEntry(key: opener, value: (title, body, action))
+        in questions.entries) {
+      testWidgets('$at: $opener asks, cancels and runs once', (tester) async {
+        final recovery = _FakePlaybackRecoveryService();
+        await pumpRecovery(tester, size: size, recovery: recovery);
+        await tapShown(tester, find.text(opener));
+        expect(find.text(title).hitTestable(), findsOneWidget);
+        expect(find.textContaining(body), findsOneWidget);
+        if (opener == _wipeLabel) {
+          expect(
+            find.textContaining(l10n.signOutKeptFilesNote),
+            findsOneWidget,
+          );
+        }
+        expect(find.text(_keepLabel), findsNothing);
+
+        await tapShown(tester, find.byKey(_cancel));
+        expect(find.text(title), findsNothing);
+        expect(find.text(_keepLabel), findsOneWidget);
+        expect(recovery.resetCalls + recovery.signOutCalls, 0);
+
+        recovery.gate = Completer<void>();
+        await tapShown(tester, find.text(opener));
+        final confirm = find.widgetWithText(FilledButton, action);
+        await tester.ensureVisible(confirm);
+        await tester.pump();
+        await tester.tap(confirm);
+        await tester.tap(confirm);
+        await step(tester);
+        expect(recovery.resetCalls + recovery.signOutCalls, 1);
+        expect(find.text(opener), findsNothing);
+        expect(find.text(title), findsNothing);
+        // The logo's ring and the busy ring.
+        expect(find.byType(CircularProgressIndicator), findsNWidgets(2));
+        expect(pageButton(), findsNothing);
+
+        recovery.gate!.complete();
+        await step(tester);
+        expect(
+          recovery.signOutWipeLocalData,
+          opener == _wipeLabel ? true : null,
+        );
+        await tester.tap(pageButton());
+        expect(pageTaps, 1);
+        debugDesktopRuntimeOverride = null;
+      });
+
+      testWidgets('$at: a failed $opener returns to the actions', (
+        tester,
+      ) async {
+        final recovery = _FakePlaybackRecoveryService()
+          ..gate = Completer<void>();
+        await pumpRecovery(tester, size: size, recovery: recovery);
+        await tapShown(tester, find.text(opener));
+        await tapShown(tester, find.byKey(_resetConfirm));
+        recovery.gate!.completeError(StateError('nope'));
+        await step(tester);
+        expect(find.text(l10n.playbackRecoveryActionFailed), findsOneWidget);
+        expect(pageButton(), findsNothing);
+        await tapShown(tester, find.text('Restart Navis'));
+        expect(recovery.restartCalls, 1);
+        debugDesktopRuntimeOverride = null;
+      });
+
+      testWidgets('$at: $opener works from the keyboard', (tester) async {
+        final recovery = _FakePlaybackRecoveryService();
+        await pumpRecovery(tester, size: size, recovery: recovery);
+        await tabTo(tester, opener);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await step(tester);
+        expect(find.text(title), findsOneWidget);
+        expect(focused(tester, l10n.cancelAction), isTrue);
+        // A held Enter may cancel, never confirm.
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        await step(tester);
+        expect(recovery.resetCalls + recovery.signOutCalls, 0);
+
+        if (find.text(title).evaluate().isEmpty) {
+          await tabTo(tester, opener);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await step(tester);
+        }
+        // Only the two answers are reachable.
+        for (var i = 0; i < 2; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(focused(tester, action), i == 0);
+          expect(focused(tester, l10n.cancelAction), i == 1);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await step(tester);
+        expect(recovery.resetCalls + recovery.signOutCalls, 1);
+        expect(pageKeys, 0);
+        debugDesktopRuntimeOverride = null;
+      });
+
+      testWidgets('$at: playback ready while $opener asks runs nothing', (
+        tester,
+      ) async {
+        final recovery = _FakePlaybackRecoveryService();
+        final bootstrap = _ReadyOnDemandBootstrap();
+        await pumpRecovery(
+          tester,
+          size: size,
+          recovery: recovery,
+          bootstrap: bootstrap,
+        );
+        await tapShown(tester, find.text(opener));
+        final confirm = find.byKey(_resetConfirm);
+        await tester.ensureVisible(confirm);
+        await tester.pump();
+        await tabTo(tester, action);
+        bootstrap.becomeReady();
+        // Before the frame that notices, and again while the screen fades.
+        await tester.tap(confirm);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(confirm, warnIfMissed: false);
+        // The ring fills, rests, then the screen fades.
+        for (var i = 0; i < 3; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(recovery.resetCalls + recovery.signOutCalls, 0);
+        expect(find.text(title), findsNothing);
+        await tester.tap(pageButton());
+        expect(pageTaps, 1);
+        debugDesktopRuntimeOverride = null;
+      });
+    }
+  }
+
+  testWidgets('360x640 at twice the text size reaches every control', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final recovery = _FakePlaybackRecoveryService();
+    await pumpRecovery(tester, size: const Size(360, 640), recovery: recovery);
+    await tapShown(tester, find.text('Restart Navis'));
+    await tapShown(tester, find.text('Copy Details'));
+    for (final opener in questions.keys) {
+      await tapShown(tester, find.text(opener));
+      await tester.ensureVisible(find.byKey(_resetConfirm));
+      await tester.pump();
+      expect(find.byKey(_resetConfirm).hitTestable(), findsOneWidget);
+      await tapShown(tester, find.byKey(_cancel));
+    }
+    await tapShown(tester, find.text(_keepLabel));
+    expect((recovery.restartCalls, recovery.copyCalls), (1, 1));
+    expect(recovery.signOutCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  // The real recovery service and router; only audio, sign-out, sync, the
+  // cache reset and the server are stand-ins.
+  for (final opener in [_resetLabel, _keepLabel, _wipeLabel]) {
+    testWidgets('real recovery: $opener ends on its page', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final database = createTestDatabase();
+      await database.cacheSystemStateDao.markVersion(1005);
+      final config = _RecoveryServerConfig();
+      final signOut = _RecordingSignOut(config.forget);
+      final cacheReset = _CountingCacheReset();
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            externalScrobbleCredentialStoreProvider.overrideWithValue(
+              CloneDiagnosticsExternalScrobbleCredentialStore(),
+            ),
+            appSettingsProvider.overrideWith(
+              (_) => Stream.value(const AppSettingsModel.defaults()),
+            ),
+            initialSyncRequiredProvider.overrideWithValue(
+              const AsyncData(false),
+            ),
+            onboardingVersionProvider.overrideWithValue(
+              const AsyncData(currentOnboardingVersion),
+            ),
+            serverConfigProvider.overrideWith(() => config),
+            signOutServiceProvider.overrideWithValue(signOut),
+            libraryCacheResetServiceProvider.overrideWithValue(cacheReset),
+            librarySyncControllerProvider.overrideWith(_IdleLibrarySync.new),
+            serverReachabilityControllerProvider.overrideWith(
+              _OfflineReachability.new,
+            ),
+            audioHandlerInitializerProvider.overrideWithValue(
+              () => Completer<NavisPlaybackHandler>().future,
+            ),
+            homeRecentlyPlayedProvider.overrideWithValue(
+              const AsyncData(<SongsTableData>[]),
+            ),
+            homeRecentlyAddedProvider.overrideWithValue(
+              const AsyncData(<Album>[]),
+            ),
+            homeFrequentAlbumsProvider.overrideWithValue(
+              const AsyncData(<Album>[]),
+            ),
+            homeRandomAlbumsProvider.overrideWithValue(
+              const AsyncData(<Album>[]),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const NavisApp(
+            requirePlaybackBootstrap: true,
+            splashFactory: NoSplash.splashFactory,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tapShown(tester, find.text(opener));
+      if (opener != _keepLabel) {
+        await tapShown(tester, find.byKey(_resetConfirm));
+      }
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      if (opener == _resetLabel) {
+        expect(
+          find.byType(RequiredLibraryRebuildScreen).hitTestable(),
+          findsOneWidget,
+        );
+        expect(cacheReset.calls, 1);
+        expect(signOut.calls, isEmpty);
+      } else {
+        expect(
+          find
+              .text('Connect to your Subsonic or Navidrome server.')
+              .hitTestable(),
+          findsOneWidget,
+        );
+        expect(signOut.calls, [opener == _wipeLabel]);
+      }
+      expect(find.text(_wipeLabel), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await database.close();
+      await tester.pump(const Duration(minutes: 1));
+    });
+  }
 }
