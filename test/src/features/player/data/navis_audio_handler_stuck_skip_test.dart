@@ -947,6 +947,61 @@ void main() {
     );
   });
 
+  test('a local file failing during another recovery stays stopped', () async {
+    final s = await playing(
+      queue: [cold, 'song-1', 'song-2'],
+      start: 0,
+      dead: false,
+    );
+    await pass(200);
+    s.native.netGate = Completer<void>();
+    live(s.native).emit(p.ProcessingStateMessage.buffering, index: 0);
+    await until(
+      () => decisions(s.trace).contains('recoverRemoteSong'),
+      reason: 'recovery runs',
+    );
+    s.native.deadFile = '/song-1.mp3';
+    unawaited(s.h.skipToNext());
+    await seekInFlight(s.native);
+    deckOf(s.native).fail();
+    await pass(400);
+    s.native.netGate!.complete();
+    await pass(1000);
+    expect(s.h.snapshot.playing, isFalse);
+  });
+
+  /// A seek whose native answer is still out when the song fails.
+  Future<_Stuck> failedUnderSeek(String first, {String? gone}) async {
+    final s = await playing(queue: [first, 'song-2'], start: 0, dead: false);
+    await pass(200);
+    final deck = live(s.native)..hangs = true;
+    unawaited(
+      s.h.seek(const Duration(milliseconds: 1)).catchError((Object _) {}),
+    );
+    await seekInFlight(s.native);
+    deck.hangs = false;
+    s.native.deadFile = gone;
+    deck.fail(index: 0);
+    await pass(300);
+    // The seek goes on and reloads the song.
+    deck.answer();
+    await pass(8000);
+    return s;
+  }
+
+  int seekRequests(_Stuck s) =>
+      s.trace.entries.where((e) => e['kind'] == 'seekRequest').length;
+
+  test('a seek that brings the failed song back is not made twice', () async {
+    final s = await failedUnderSeek(server);
+    expect(seekRequests(s), 1);
+  });
+
+  test('a file that fails under a seek is not sought again', () async {
+    final s = await failedUnderSeek('song-0', gone: '/song-0.mp3');
+    expect(seekRequests(s), 1);
+  });
+
   group('a local file that fails', () {
     Future<void> stopped(_Stuck s) async {
       await pass(800);
