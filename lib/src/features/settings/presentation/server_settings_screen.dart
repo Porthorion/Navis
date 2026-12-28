@@ -404,8 +404,14 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
     final action = await showDialog<_SignOutAction>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: Text(l10n.serverSettingsSignOutConfirmTitle),
-        content: Text(l10n.serverSettingsSignOutConfirmMessage),
+        content: Text(
+          withKeptFilesNote(
+            dialogContext,
+            l10n.serverSettingsSignOutConfirmMessage,
+          ),
+        ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),

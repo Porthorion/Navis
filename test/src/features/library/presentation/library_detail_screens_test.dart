@@ -1,3 +1,4 @@
+import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/cover_art_viewer.dart';
@@ -3433,6 +3434,36 @@ void main() {
       await _disposeApp(tester);
     });
 
+    testWidgets('Delete Download of an album warns about your own files', (
+      tester,
+    ) async {
+      final service = _OwnFileDownloads();
+      await pumpAlbum(
+        tester,
+        overrides: [
+          downloadServiceProvider.overrideWithValue(service),
+          for (final id in <String>['s1', 's2', 's3', 's4'])
+            songDownloadStateProvider(id).overrideWithValue(
+              const SongDownloadState(status: SongDownloadStatus.downloaded),
+            ),
+        ],
+      );
+      await tester.tap(find.byIcon(Icons.more_vert).first);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.ensureVisible(find.text('Delete Download'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('Delete Download'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.textContaining('1 of these files is in a folder you can add'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove Download'));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(service.confirmed, {'s1': '/music/s1.mp3'});
+      await _disposeApp(tester);
+    });
+
     testWidgets('album-level menu actions ignore the typed filter', (
       tester,
     ) async {
@@ -3459,4 +3490,22 @@ void main() {
       await _disposeApp(tester);
     });
   });
+}
+
+class _OwnFileDownloads extends Fake implements DownloadService {
+  Map<String, String>? confirmed;
+
+  @override
+  Future<Map<String, String>> ownDownloads(Iterable<String> songIds) async => {
+    's1': '/music/s1.mp3',
+  };
+
+  @override
+  Future<int> removeDownloadedTracks(
+    Iterable<String> songIds, {
+    Map<String, String> confirmed = const <String, String>{},
+  }) async {
+    this.confirmed = confirmed;
+    return 0;
+  }
 }

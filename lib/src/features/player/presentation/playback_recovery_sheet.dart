@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
+import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 
 Future<void> showPlaybackRecoverySheet(BuildContext context) {
@@ -127,7 +128,10 @@ class _PlaybackRecoverySheetState
                 onPressed: () async {
                   if (!await _confirm(
                     title: l10n.playbackRecoveryWipeConfirmTitle,
-                    body: l10n.playbackRecoveryWipeConfirmBody,
+                    body: withKeptFilesNote(
+                      context,
+                      l10n.playbackRecoveryWipeConfirmBody,
+                    ),
                     action: l10n.playbackRecoveryWipeConfirmAction,
                   )) {
                     return;

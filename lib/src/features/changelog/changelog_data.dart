@@ -208,6 +208,18 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Navis now asks first before it deletes or replaces a download that may be your own file, and tells you when a download could not be removed.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A download whose file cannot be deleted now stays listed instead of disappearing while the file stays.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A download whose quality you change is no longer fetched twice in rare cases.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Downloads you paused now stay paused after a restart.',
         type: ChangelogEntryType.fix,
       ),

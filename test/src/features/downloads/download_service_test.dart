@@ -3408,56 +3408,55 @@ void main() {
       }, skip: sqliteAvailable ? null : 'sqlite3 not available');
     });
 
-    test(
-      'removeDownloadedTrack prunes empty artist folders but keeps root folder',
-      () async {
-        final customDir = await Directory.systemTemp.createTemp(
-          'navis_custom_downloads_',
-        );
-        addTearDown(() => customDir.delete(recursive: true));
+    test('removeDownloadedTracks prunes empty artist folders but keeps root folder', () async {
+      final customDir = await Directory.systemTemp.createTemp(
+        'navis_custom_downloads_',
+      );
+      addTearDown(() => customDir.delete(recursive: true));
 
-        final artistDir = Directory('${customDir.path}/Slipknot')
-          ..createSync(recursive: true);
-        final trackFile = File('${artistDir.path}/Duality.mp3')
-          ..writeAsBytesSync(<int>[1, 2, 3]);
+      final artistDir = Directory('${customDir.path}/Slipknot')
+        ..createSync(recursive: true);
+      final trackFile = File('${artistDir.path}/Duality.mp3')
+        ..writeAsBytesSync(<int>[1, 2, 3]);
 
-        final pruningService = DownloadService(
-          appSettingsDao: database.appSettingsDao,
-          cacheDao: database.cacheDao,
-          downloadQueueDao: database.downloadQueueDao,
-          libraryDao: database.libraryDao,
-          readApiClient: () => null,
-          readWifiOnly: () => false,
-          readIsWifi: () => true,
-          readCustomDownloadFolderEnabled: () => true,
-          readCustomDownloadFolderPath: () => customDir.path,
-          lrclibClient: LrclibClient(),
-          readCoverArtCacheManager: _MockCacheManager.new,
-          artworkStore: _OfflineArtworkStore(),
-        );
-        addTearDown(pruningService.stop);
+      final pruningService = DownloadService(
+        appSettingsDao: database.appSettingsDao,
+        cacheDao: database.cacheDao,
+        downloadQueueDao: database.downloadQueueDao,
+        libraryDao: database.libraryDao,
+        readApiClient: () => null,
+        readWifiOnly: () => false,
+        readIsWifi: () => true,
+        readCustomDownloadFolderEnabled: () => true,
+        readCustomDownloadFolderPath: () => customDir.path,
+        lrclibClient: LrclibClient(),
+        readCoverArtCacheManager: _MockCacheManager.new,
+        artworkStore: _OfflineArtworkStore(),
+      );
+      addTearDown(pruningService.stop);
 
-        await database.cacheDao.upsertCachedTrack(
-          CachedTracksTableCompanion.insert(
-            songId: 'song-1',
-            filePath: trackFile.path,
-            fileSize: 3,
-            format: 'mp3',
-            cacheType: CacheType.permanent,
-            downloadStatus: DownloadStatus.complete,
-            lastAccessedAt: DateTime.now(),
-          ),
-        );
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-1',
+          filePath: trackFile.path,
+          fileSize: 3,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime.now(),
+        ),
+      );
 
-        await pruningService.removeDownloadedTrack('song-1');
+      await pruningService.removeDownloadedTracks(
+        ['song-1'],
+        confirmed: {'song-1': trackFile.path},
+      );
 
-        expect(trackFile.existsSync(), isFalse);
-        expect(artistDir.existsSync(), isFalse);
-        expect(customDir.existsSync(), isTrue);
-        expect(await database.cacheDao.getCachedTrack('song-1'), isNull);
-      },
-      skip: sqliteAvailable ? null : 'sqlite3 not available',
-    );
+      expect(trackFile.existsSync(), isFalse);
+      expect(artistDir.existsSync(), isFalse);
+      expect(customDir.existsSync(), isTrue);
+      expect(await database.cacheDao.getCachedTrack('song-1'), isNull);
+    }, skip: sqliteAvailable ? null : 'sqlite3 not available');
 
     test(
       'removeDownloadedTracks removes the row of a local-only song only, and '
@@ -3514,7 +3513,10 @@ void main() {
 
         await database.historyDao.addPlayHistory('played');
 
-        await service.removeDownloadedTracks(files.keys);
+        await service.removeDownloadedTracks(
+          files.keys,
+          confirmed: await service.ownDownloads(files.keys),
+        );
 
         expect(files.values.any((file) => file.existsSync()), isFalse);
         expect(await database.cacheDao.getCachedTracks(), isEmpty);
