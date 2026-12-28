@@ -216,6 +216,7 @@ class DownloadService {
     Future<void> Function(Directory)? validateCustomRoot,
     this.folderRecheckInterval = const Duration(seconds: 5),
     this.playbackHoldLimit = const Duration(seconds: 15),
+    this.newerCheckWait = const Duration(seconds: 5),
     Dio? dio,
     bool? isAndroid,
     bool? isIOS,
@@ -315,6 +316,10 @@ class DownloadService {
   @visibleForTesting
   final Duration folderRecheckInterval;
   Timer? _folderRecheckTimer;
+
+  /// How long a failed transfer waits for a newer folder check than its own.
+  @visibleForTesting
+  final Duration newerCheckWait;
   final Duration playbackHoldLimit;
   Timer? _playbackHoldTimer;
   String? _playbackHoldSongId;
@@ -596,13 +601,19 @@ class DownloadService {
     var check = _checkDownloadFolder();
     var usable = await check;
     // An overtaken check has no answer of its own: the newest one sets the
-    // hold. It never clears this failure, and its error is its caller's.
-    while (_folderProblem == null && check != _newestFolderCheck) {
+    // hold. It never clears this failure, and its error is its caller's. No
+    // answer in time is not usable: a hung share must not hold this transfer.
+    bool replaced() => _folderProblem == null && check != _newestFolderCheck;
+    final waited = Stopwatch()..start();
+    while (replaced() && waited.elapsed < newerCheckWait * 3) {
       check = _newestFolderCheck!;
-      final answer = await check.then((ok) => ok, onError: (Object _) => false);
+      final answer = await check
+          .then((ok) => ok, onError: (Object _) => false)
+          .timeout(newerCheckWait, onTimeout: () => false);
       usable = usable && answer;
     }
-    return !usable;
+    // Still replaced: given up on checks that keep overtaking each other.
+    return !usable || replaced();
   }
 
   /// A refused read of a stored download says something about that one file
