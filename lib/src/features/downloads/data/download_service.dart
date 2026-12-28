@@ -2689,8 +2689,15 @@ class DownloadService {
         );
         return;
       }
-      // Mark as downloading.
-      await _downloadQueueDao.updateStatus(item.id, DownloadStatus.downloading);
+      // Mark as downloading. No row: the list [item] came from was read before
+      // an earlier run finished it.
+      if (await _downloadQueueDao.updateStatus(
+            item.id,
+            DownloadStatus.downloading,
+          ) ==
+          0) {
+        return;
+      }
 
       final downloadUri = _resolveDownloadUri(
         api: api,

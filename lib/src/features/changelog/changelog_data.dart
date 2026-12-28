@@ -212,6 +212,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A download whose quality you change is no longer fetched twice in rare cases.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Downloads you paused now stay paused after a restart.',
         type: ChangelogEntryType.fix,
       ),

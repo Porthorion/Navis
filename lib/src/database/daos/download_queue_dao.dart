@@ -30,7 +30,8 @@ class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
         .write(DownloadQueueTableCompanion(progress: Value(progress)));
   }
 
-  Future<void> updateStatus(int id, DownloadStatus status) {
+  /// Returns how many rows changed: none when [id] has left the queue.
+  Future<int> updateStatus(int id, DownloadStatus status) {
     return (update(
       downloadQueueTable,
     )..where((table) => table.id.equals(id))).write(

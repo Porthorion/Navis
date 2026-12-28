@@ -281,6 +281,65 @@ void main() {
   Future<List<DownloadQueueTableData>> queue() =>
       database.downloadQueueDao.watchQueue().first;
 
+  test(
+    'a quality change finished during a slow folder check runs only once',
+    () async {
+      final custom = await Directory(p.join(supportDir.path, 'chosen'))
+          .create();
+      server.releaseAll();
+      await addSongs(1);
+      final checking = Completer<void>();
+      final hold = Completer<void>();
+      var racing = false;
+      var armed = false;
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async {
+          if (!armed) return;
+          armed = false;
+          checking.complete();
+          await hold.future;
+        },
+        // Runs before the row is marked as downloading.
+        readFreeBytes: (_) async {
+          if (racing) {
+            racing = false;
+            armed = true;
+            // A change of the queue starts a second pass over it.
+            final row =
+                (await database.downloadQueueDao.getQueuedItems()).single;
+            await database.downloadQueueDao.updateProgress(row.id, 0.1);
+            await checking.future;
+          }
+          return null;
+        },
+      );
+      await service.start();
+      await service.enqueueSong('song-0');
+      await service.processQueuedDownloads();
+      racing = true;
+      await service.enqueueSong(
+        'song-0',
+        forceRedownload: true,
+        quality: '128',
+        format: 'mp3',
+      );
+      await checking.future;
+      while ((await database.cacheDao.getCachedTrack('song-0'))!.bitRate !=
+          128) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
+      hold.complete();
+      await service.processQueuedDownloads();
+      expect(server.requests, hasLength(2));
+    },
+    skip: !sqliteAvailable,
+    timeout: const Timeout(Duration(seconds: 20)),
+  );
+
   test('capacity reservations hold new workers while an admitted transfer finishes', () async {
     final service = buildService(readFreeBytes: (_) async => 30 * 1024 * 1024);
     await service.start();
