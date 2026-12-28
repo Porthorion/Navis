@@ -2779,6 +2779,54 @@ void main() {
     });
   }, skip: !sqliteAvailable);
 
+  test('a staging file that a stop left does not hold a song back', () async {
+    const channel = MethodChannel('com.navis.app/permanent_download_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'validateWritableTree' => {
+          'uri': 'content://fixture/tree/root',
+          'canRead': true,
+          'canWrite': true,
+          'canReplace': true,
+        },
+        'writeFromFile' => 'content://fixture/document/1',
+        _ => null,
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await addSongs(1);
+    final staging = File(
+      p.join(
+        supportDir.path,
+        'audio',
+        'permanent',
+        '.navis-saf-transfer-${sha1.convert(utf8.encode('song-0'))}.mp3',
+      ),
+    );
+    await staging.create(recursive: true);
+    await staging.writeAsBytes([9]);
+    server.releaseAll();
+    final service = buildService(
+      isAndroid: true,
+      customEnabled: () => true,
+      customPath: () => 'content://fixture/tree/root',
+    );
+    await service.start();
+    await service.enqueueSong('song-0');
+    await service.processQueuedDownloads();
+    await waitUntil(() => service.activeQueueIds.isEmpty);
+
+    expect(await queue(), isEmpty);
+    expect(
+      (await database.cacheDao.getCachedTrack('song-0'))?.filePath,
+      'content://fixture/document/1',
+    );
+    expect(staging.existsSync(), isFalse);
+  }, skip: !sqliteAvailable);
+
   for (final other in [false, true])
     test('custom cleanup keeps foreign parts when the folder '
         '${other ? 'changes' : 'is switched off'} at any moment', () async {

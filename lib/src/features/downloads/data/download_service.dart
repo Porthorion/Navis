@@ -2865,7 +2865,7 @@ class DownloadService {
             );
           }
           // The name was free when the transfer began. A file that came there
-          // since stays: the rename would replace it.
+          // since, also while the intent is written, stays.
           do {
             if (await _isOtherFile(songId, target)) {
               target = File(
@@ -2877,10 +2877,12 @@ class DownloadService {
                 ),
               );
             }
-            // Reads the whole file, so a copy can still arrive meanwhile.
             await _writeFinishIntent(item, target.path, part, format, bitRate);
-          } while (await _isOtherFile(songId, target));
-          await renameWithRetry(part, target.path);
+          } while (!await renameWithRetry(
+            part,
+            target.path,
+            isTaken: () => _isOtherFile(songId, target),
+          ));
           destFile = target;
           renamed = true;
           // Tag before measuring, so the registered size is the final one.
@@ -3167,8 +3169,10 @@ class DownloadService {
   }
 
   /// Whether a file is at [target] that is not the recorded download of
-  /// [songId]. That one, back while its song was fetched again, is replaced.
+  /// [songId]. That one, back while its song was fetched again, is replaced,
+  /// and so is a staging file that a stop left behind.
   Future<bool> _isOtherFile(String songId, File target) async {
+    if (p.basename(target.path).startsWith(_safStagingPrefix)) return false;
     // Keep storage latency off the UI isolate.
     // ignore: avoid_slow_async_io
     if (!await target.exists()) return false;
@@ -4842,6 +4846,8 @@ class DownloadService {
     );
   }
 
+  static const _safStagingPrefix = '.navis-saf-transfer-';
+
   Future<File> _resolveDownloadFile(
     SongsTableData song,
     DownloadQueueTableData item,
@@ -4852,7 +4858,7 @@ class DownloadService {
       final temporary = File(
         p.join(
           temporaryRoot.path,
-          '.navis-saf-transfer-$identity.${safeFileExtension(_resolveFormat(song, item))}',
+          '$_safStagingPrefix$identity.${safeFileExtension(_resolveFormat(song, item))}',
         ),
       );
       if (!p.isWithin(temporaryRoot.path, temporary.path)) {
