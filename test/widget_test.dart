@@ -698,6 +698,106 @@ void main() {
 
     Finder probe(String label) => find.text(label).hitTestable();
 
+    bool fieldFocused(WidgetTester tester) => tester
+        .state<EditableTextState>(find.byType(EditableText))
+        .widget
+        .focusNode
+        .hasPrimaryFocus;
+
+    testWidgets('a dialog opened under the screen takes the keyboard when a '
+        'signed-out session lifts it', (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await pumpStartup(
+        tester,
+        router: GoRouter(
+          navigatorKey: navigator,
+          initialLocation: '/login',
+          routes: [
+            GoRoute(path: '/login', builder: (_, _) => const _Probe('login')),
+          ],
+        ),
+        phase: SessionRoutePhase.loading,
+      );
+      unawaited(
+        showDialog<void>(
+          context: navigator.currentContext!,
+          builder: (_) => AlertDialog(
+            actions: [
+              TextButton(onPressed: () {}, child: const Text('dialog button')),
+            ],
+          ),
+        ),
+      );
+      // The spinner never settles.
+      await tester.pump(const Duration(seconds: 1));
+
+      containerOf(tester)
+          .read(_PhaseNotifier.provider.notifier)
+          .set(SessionRoutePhase.unauthenticated);
+      await tester.pumpAndSettle();
+      expect(find.byKey(holdKey), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(
+        Focus.of(tester.element(find.text('dialog button'))).hasPrimaryFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('an autofocus field keeps the keyboard on a signed-out start', (
+      tester,
+    ) async {
+      await pumpStartup(
+        tester,
+        router: GoRouter(
+          initialLocation: '/login',
+          routes: [
+            GoRoute(
+              path: '/login',
+              builder: (_, _) =>
+                  const Scaffold(body: TextField(autofocus: true)),
+            ),
+          ],
+        ),
+        phase: SessionRoutePhase.unauthenticated,
+      );
+      await tester.pumpAndSettle();
+
+      expect(fieldFocused(tester), isTrue);
+    });
+
+    testWidgets('an autofocus field keeps the keyboard on a late start', (
+      tester,
+    ) async {
+      final router = GoRouter(
+        initialLocation: '/login',
+        routes: [
+          GoRoute(path: '/login', builder: (_, _) => const _Probe('login')),
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const Scaffold(body: TextField(autofocus: true)),
+          ),
+        ],
+      );
+      await pumpStartup(
+        tester,
+        router: router,
+        phase: SessionRoutePhase.loading,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      containerOf(tester)
+          .read(_PhaseNotifier.provider.notifier)
+          .set(SessionRoutePhase.ready);
+      router.go('/');
+      await tester.pumpAndSettle();
+      expect(find.byKey(holdKey), findsNothing);
+      expect(fieldFocused(tester), isTrue);
+    });
+
     group('recovery actions', () {
       const hold = Duration(milliseconds: 800);
       const wipe = 'Sign Out and Clear Local Data';
