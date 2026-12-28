@@ -2550,7 +2550,9 @@ extension _NavisRecovery on NavisAudioHandler {
             _logicalQueueIds.length,
             wraps: unopenedFile && _desiredLoopMode == LoopMode.all,
           );
-    if (unopenedFile && failedIndex >= 0) {
+    final startsPass = nextIndex == 0 && _shouldStartNextShufflePass;
+    // A new pass is saved below, once it has its order.
+    if (unopenedFile && failedIndex >= 0 && !startsPass) {
       final songIds = _logicalQueueIds;
       unawaited(
         _persistSafely(
@@ -2563,8 +2565,21 @@ extension _NavisRecovery on NavisAudioHandler {
       _countAutoFailover();
       // Or a seek in the next song would take that song for the failed one.
       if (unopenedFile) _loadedSourceFailed = false;
-      if (nextIndex == 0 && _shouldStartNextShufflePass) {
-        return _startNextShufflePass(shouldPlay: autoPlay);
+      if (startsPass) {
+        await _startNextShufflePass(shouldPlay: autoPlay);
+        // As in [_persistPassedOver]: an idle player gives no place, and every
+        // other save would look for the song stored before the pass.
+        if (!_placeKnown &&
+            _listedIndex == 0 &&
+            _radioStation == null &&
+            !_disposeHandlerStarted) {
+          final save = _queueSaveAt(0, 0);
+          await _persistSafely(
+            () => _writeQueue(save, withSongs: true),
+            context: 'passed over into a new pass',
+          );
+        }
+        return;
       }
       await _applyNavigationDecision(
         _navigationIntent.select(nextIndex),

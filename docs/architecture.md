@@ -6728,30 +6728,6 @@ Performance Mode is on" line as Dynamic Album Color and keeps the stored choice.
 are search items (`waveform*`, value readout in `settingsSearchValue`); only the style is a Look
 field, so `appearance_controls_audit_test.dart` lists it and no other waveform column.
 
-Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
-(`app_notice.dart`); errors and action-needed notices stay uncategorised and
-always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
-category names, default `downloadComplete`, unknown names ignored on read;
-`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setNoticeMuted`).
-The shell copies the set into `AppNoticeController.muted`, the one place a
-muted notice is dropped.
-Settings > Notifications (`NotificationsSettingsScreen`, `SettingsPage.notifications`,
-Look & Feel row, searchable per toggle) has one switch per category, grouped
-Connection, Playback, Library And Downloads, App; each switch writes only its
-one category through `setNoticeMuted` (atomic, so quick toggles never overwrite).
-
-In-app download notices come from `DownloadService.downloadNotices`
-(`DownloadNotice`, `downloadNoticeProvider`, listened in `AppShell` like
-`folderNotices`). A "N Songs Downloaded" notice (`downloadComplete`, muted by
-default) is emitted once per drained batch: when the last worker finishes, no
-item is still queued and at least one download finished since the last event.
-A final background failure (retries exhausted) emits a `downloadFailed` notice
-with the plain-language reason and a View action to the Downloads page. That
-notice closes when the queue (`downloadQueueProvider`) goes from some failed
-rows to none, by retry or removal; other notices are left alone. Folder
-holds keep their own uncategorised folder notice. Android system notifications
-are unchanged and ignore the mute switches.
-
 ### Deezer in Search
 
 `deezer.searchRanking` (on by default; the Deezer service line says it sends

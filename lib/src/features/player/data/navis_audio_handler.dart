@@ -2055,6 +2055,8 @@ class NavisAudioHandler extends BaseAudioHandler
           row: startIndex,
           position: restorePosition,
         );
+        // A newer load took over during the relist: its transport is not ours.
+        if (!_isActiveLoadGeneration(generation)) return;
         if (!_requestedPlaying) return;
         // The next song is then a seek in the player, not a new queue.
         if (_sequenceMatchesQueue(_player)) _restoredQueueIndex = null;

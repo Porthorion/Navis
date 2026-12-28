@@ -220,12 +220,8 @@ class _Rig {
       },
       createLibraryDao: (database) =>
           _LibraryDao(database, () async => await onLookup?.call()),
-      deckFactory: () => LocalNavisPlayer(
-        userAgent: _userAgent,
-        handleInterruptions: false,
-        useProxyForRequestHeaders: false,
-        activateAudioSession: (_) async => true,
-      ),
+      deckFactory: _deck,
+      crossfadeDeckFactory: _deck,
       seed: (database) async {
         if (saved != null) return;
         await database.customStatement('update songs set duration = 20');
@@ -248,6 +244,14 @@ class _Rig {
     handler = created;
     database = opened;
   }
+
+  /// Both decks are real ones: a fake would "play" a file nobody opened.
+  LocalNavisPlayer _deck() => LocalNavisPlayer(
+    userAgent: _userAgent,
+    handleInterruptions: false,
+    useProxyForRequestHeaders: false,
+    activateAudioSession: (_) async => true,
+  );
 
   /// Closes the app and starts it again.
   Future<void> restart() async {
@@ -1133,8 +1137,8 @@ void main() {
       }
       await rig.restart();
       unawaited(rig.handler.skipToNext());
-      // Nothing follows a song right before a missing one: it stays on it.
-      final on = 'song-${gap == 1 ? next : next + 1}';
+      // Past a missing song too: on to the next one that can play.
+      final on = 'song-${gap == 1 ? next + 2 : next + 1}';
       await rig.expectTitle(on);
       await rig.rest(3000);
       expect(rig.current, on);
