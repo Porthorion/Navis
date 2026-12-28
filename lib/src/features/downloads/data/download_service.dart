@@ -2592,21 +2592,15 @@ class DownloadService {
     late String newPath;
     try {
       if (!await _checkSpace(await file.length())) return false;
-      newPath = await _resolvePermanentPathForEntry(
-        songId: songId,
-        song: song,
-        format: _resolveStoredFormat(track, song: song),
-      );
-      final destination = File(newPath);
-      await Directory(p.dirname(newPath)).create(recursive: true);
-      // A file already at the destination is reused only when it is a whole
-      // copy; anything else is replaced through a part file.
-      // Keep storage latency off the UI isolate.
-      // ignore: avoid_slow_async_io
-      if (!await destination.exists() ||
-          await destination.length() != await file.length()) {
-        await _copyThroughPartFile(file, destination.path);
-      }
+      // A file that came to the picked name stays; a further one is picked.
+      do {
+        newPath = await _resolvePermanentPathForEntry(
+          songId: songId,
+          song: song,
+          format: _resolveStoredFormat(track, song: song),
+        );
+        await Directory(p.dirname(newPath)).create(recursive: true);
+      } while (!await _copyThroughPartFile(file, newPath));
     } on FileSystemException catch (e) {
       await _holdForFolderFailure(e);
       AppLogger.warning(
@@ -4788,7 +4782,7 @@ class DownloadService {
           continue;
         }
         final storedFormat = _resolveStoredFormat(entry, song: song);
-        final targetPath = await _resolvePermanentPathForEntry(
+        Future<String> pickTarget() => _resolvePermanentPathForEntry(
           songId: entry.songId,
           song: song,
           format: storedFormat,
@@ -4797,6 +4791,7 @@ class DownloadService {
           customDownloadFolderEnabled: customDownloadFolderEnabled,
           customDownloadFolderPath: customDownloadFolderPath,
         );
+        var targetPath = await pickTarget();
         reservedTargetPaths.add(targetPath);
         if (p.equals(entry.filePath, targetPath) ||
             (!sourceWasSaf && await _isSameFile(entry.filePath, targetPath))) {
@@ -4807,11 +4802,18 @@ class DownloadService {
         final previousParent = sourceWasSaf
             ? null
             : File(entry.filePath).parent;
-        if (sourceWasSaf) {
+        Future<bool> place() async {
+          if (!sourceWasSaf) {
+            return await _movePermanentFileSet(entry.filePath, targetPath);
+          }
           await Directory(p.dirname(targetPath)).create(recursive: true);
-          await _copyThroughPartFile(sourceFile, targetPath);
-        } else {
-          await _movePermanentFileSet(entry.filePath, targetPath);
+          return await _copyThroughPartFile(sourceFile, targetPath);
+        }
+
+        // A file that came to the picked name stays; a further one is picked.
+        while (!await place()) {
+          targetPath = await pickTarget();
+          reservedTargetPaths.add(targetPath);
         }
         _checkRecovery(recoveryGeneration);
         await _cacheDao.upsertCachedTrack(
@@ -4882,8 +4884,13 @@ class DownloadService {
     for (final moved in movedEntries.reversed) {
       if (moved.sourceWasSaf) {
         await deleteFileWithSuffixes(moved.targetPath);
-      } else {
-        await _movePermanentFileSet(moved.targetPath, moved.entry.filePath);
+      } else if (!await _movePermanentFileSet(
+        moved.targetPath,
+        moved.entry.filePath,
+      )) {
+        // A file took the old name. Both stay, and the record goes on naming
+        // the download where it is.
+        continue;
       }
       await _cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
@@ -4983,29 +4990,34 @@ class DownloadService {
     }
   }
 
-  Future<void> _movePermanentFileSet(
+  /// False, with nothing moved, when another file is at [targetPath].
+  Future<bool> _movePermanentFileSet(
     String sourcePath,
     String targetPath,
   ) async {
     await Directory(p.dirname(targetPath)).create(recursive: true);
-    await _moveFile(File(sourcePath), File(targetPath));
+    if (!await _moveFile(File(sourcePath), File(targetPath))) return false;
+    // The sidecar is Navis' own: a leftover one is replaced.
     await _moveFile(
       File('$sourcePath.mime'),
       File('$targetPath.mime'),
-      missingIsOk: true,
+      sidecar: true,
     );
+    return true;
   }
 
-  Future<void> _moveFile(
+  /// False, with both files as they were, when another file is at
+  /// [destination]. A [sidecar] may be missing and replaces one already there.
+  Future<bool> _moveFile(
     File source,
     File destination, {
-    bool missingIsOk = false,
+    bool sidecar = false,
   }) async {
     // Keep metadata access asynchronous so storage latency cannot stall UI.
     // ignore: avoid_slow_async_io
     if (!await source.exists()) {
-      if (missingIsOk) {
-        return;
+      if (sidecar) {
+        return true;
       }
       throw FileSystemException('Source file does not exist.', source.path);
     }
@@ -5016,22 +5028,25 @@ class DownloadService {
       // The same file reached through another spelling of its folder (a
       // link, junction or mapped drive): deleting the "destination" would
       // delete the only copy.
-      if (await _isSameFile(source.path, destination.path)) return;
+      if (await _isSameFile(source.path, destination.path)) return true;
+      if (!sidecar) return false;
       await destination.delete();
     }
 
     try {
       await source.rename(destination.path);
     } on FileSystemException {
-      await _copyThroughPartFile(source, destination.path);
+      if (!await _copyThroughPartFile(source, destination.path)) return false;
       await source.delete();
     }
+    return true;
   }
 
   /// Copies [source] to [destination] through a part file, so a crash or
   /// failure mid-copy never leaves a truncated file at the final path. An
-  /// occupied part name is refused, never overwritten.
-  static Future<void> _copyThroughPartFile(
+  /// occupied part name is refused, never overwritten. False, leaving it, when
+  /// a file is at [destination] by the time the copy is complete.
+  static Future<bool> _copyThroughPartFile(
     File source,
     String destination,
   ) async {
@@ -5049,7 +5064,15 @@ class DownloadService {
     }
     try {
       await source.copy(part.path);
-      await renameWithRetry(part, destination);
+      final copied = await renameWithRetry(
+        part,
+        destination,
+        // Keep storage latency off the UI isolate.
+        // ignore: avoid_slow_async_io
+        isTaken: () => File(destination).exists(),
+      );
+      if (!copied) await tryDeleteFile(part);
+      return copied;
     } on Object {
       await tryDeleteFile(part);
       rethrow;

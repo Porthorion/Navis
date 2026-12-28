@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:just_audio_media_kit/mediakit_player.dart';
 import 'package:just_audio_media_kit/src/icy_metadata.dart';
 import 'package:just_audio_media_kit/src/replay_gain_boost.dart';
@@ -38,6 +41,7 @@ void main() {
 
   late _Player player;
   late MediaKitPlayer adapter;
+  late StreamController<String> errors;
 
   ProgressiveAudioSourceMessage source(String uri, {double? db}) =>
       ProgressiveAudioSourceMessage(
@@ -77,7 +81,9 @@ void main() {
     when(() => streams.buffer).thenAnswer((_) => const Stream.empty());
     when(() => streams.volume).thenAnswer((_) => const Stream.empty());
     when(() => streams.completed).thenAnswer((_) => const Stream.empty());
-    when(() => streams.error).thenAnswer((_) => const Stream.empty());
+    errors = StreamController<String>.broadcast();
+    addTearDown(errors.close);
+    when(() => streams.error).thenAnswer((_) => errors.stream);
     when(() => streams.playlist).thenAnswer((_) => const Stream.empty());
     when(() => streams.playlistMode).thenAnswer((_) => const Stream.empty());
     when(() => streams.pitch).thenAnswer((_) => const Stream.empty());
@@ -117,6 +123,61 @@ void main() {
       await load(source(uri));
       expect((opened() as Media).uri, expected);
     });
+
+    test(
+      '$path that does not open asks for its stand-in, then fails',
+      () async {
+        // What mpv was given, and reports: media_kit turns the slashes back.
+        final reported = Uri.parse(uri).toFilePath(windows: true);
+        final asked = <String>[];
+        JustAudioMediaKit.standInForFile = (path, _) async {
+          asked.add(path);
+          return null;
+        };
+        addTearDown(() => JustAudioMediaKit.standInForFile = null);
+        late Future<String?> Function(String, bool Function()) findStandIn;
+        final hooked = MediaKitPlayer(
+          'hooked',
+          player: player,
+          icyPropertySource: _Properties(),
+          playingRowReader: (_) => null,
+          limiterSupported: false,
+          commandSync: (_) => true,
+          setPropertySync: (_, _) => true,
+          openFallback: (_, find, _) {
+            findStandIn = find;
+            return (isOn: () => true, end: () {});
+          },
+        );
+        addTearDown(hooked.release);
+        await hooked.ready();
+        final codes = <int?>[];
+        final events = hooked.playbackEventMessageStream.listen(
+          (event) => codes.add(event.errorCode),
+        );
+        addTearDown(events.cancel);
+        when(() => player.state)
+            .thenReturn(PlayerState(playlist: Playlist([Media(expected)])));
+        await hooked.load(
+          LoadRequest(
+            audioSourceMessage: source(uri),
+            initialIndex: 0,
+            initialPosition: null,
+          ),
+        );
+        codes.clear();
+
+        // The error line is left to the hook.
+        errors.add('Failed to open $reported.');
+        await pumpEventQueue();
+        expect(codes.nonNulls, isEmpty);
+
+        expect(await findStandIn(reported, () => true), isNull);
+        await pumpEventQueue();
+        expect(asked, [reported]);
+        expect(codes.nonNulls, [MediaKitPlayer.kUnopenedFileErrorCode]);
+      },
+    );
 
     test('$path is found by the path mpv reports', () {
       final reported = Uri.parse(uri).toFilePath(windows: true);

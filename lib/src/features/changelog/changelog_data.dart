@@ -588,6 +588,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Keeping a cached song as a download, or moving your downloads to another folder, no longer replaces a file that arrived there meanwhile.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The offline, paused downloads and download folder notices share one '
         'calm card, and the paused downloads card has a Resume button.',
         type: ChangelogEntryType.improvement,

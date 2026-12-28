@@ -2790,6 +2790,139 @@ void main() {
       await waitUntil(() => service.activeQueueIds.isEmpty);
     }
 
+    /// Runs [action]; [arrive] runs when Navis creates the [at]th time the
+    /// folder [directory], after it has picked a name in it.
+    Future<T> whileFiling<T>(
+      Directory directory,
+      void Function() arrive,
+      Future<T> Function() action, {
+      int at = 1,
+    }) {
+      var seen = 0;
+      return IOOverrides.runZoned(
+        action,
+        createDirectory: (path) {
+          if (p.equals(path, directory.path) && ++seen == at) {
+            Zone.root.run(arrive);
+          }
+          return Zone.root.run(() => Directory(path));
+        },
+      );
+    }
+
+    for (final size in [2, 4]) {
+      test('a song kept from the player cache leaves a $size byte file that '
+          'took its name', () async {
+        await addSongs(1);
+        final cachedFile = File(p.join(supportDir.path, 'song-0.mp3'))
+          ..writeAsBytesSync([1, 2, 3, 4]);
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-0',
+            filePath: cachedFile.path,
+            fileSize: 4,
+            format: 'mp3',
+            cacheType: CacheType.rolling,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
+        );
+        final service = await start();
+        final theirs = List.filled(size, 9);
+
+        final kept = await whileFiling(named('.').parent, () {
+          named('Song 0.mp3')
+            ..parent.createSync(recursive: true)
+            ..writeAsBytesSync(theirs);
+        }, () => service.promoteToPermanent('song-0'));
+
+        expect(kept, isTrue);
+        expect(named('Song 0.mp3').readAsBytesSync(), theirs);
+        final stored = (await cached()).filePath;
+        expect(p.basename(stored), matches(r'^Song 0 \[[0-9a-f]{8}\]\.mp3$'));
+        expect(File(stored).readAsBytesSync(), [1, 2, 3, 4]);
+        expect(songs(), hasLength(2));
+      }, skip: !sqliteAvailable);
+    }
+
+    Future<(DownloadService, Directory, List<File>)> downloadedOutside(
+      int count,
+    ) async {
+      await custom.create();
+      server.releaseAll();
+      await addSongs(count);
+      final service = buildService(
+        customEnabled: () => false,
+        customPath: () => null,
+      );
+      await service.start();
+      for (var i = 0; i < count; i++) {
+        await service.enqueueSong('song-$i');
+        await service.processQueuedDownloads();
+      }
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      final files = [
+        for (var i = 0; i < count; i++)
+          File((await database.cacheDao.getCachedTrack('song-$i'))!.filePath),
+      ];
+      return (service, Directory(p.join(custom.path, 'Artist')), files);
+    }
+
+    test(
+      'a folder move leaves a file that took a name in the new folder',
+      () async {
+        final (service, artist, [source]) = await downloadedOutside(1);
+        final bytes = source.readAsBytesSync();
+
+        await whileFiling(
+          artist,
+          () {
+            named('Song 0.mp3')
+              ..parent.createSync(recursive: true)
+              ..writeAsBytesSync([9, 9]);
+          },
+          () => service.configureCustomDownloadFolder(
+            enabled: true,
+            path: custom.path,
+          ),
+        );
+
+        expect(named('Song 0.mp3').readAsBytesSync(), [9, 9]);
+        final stored = (await cached()).filePath;
+        expect(p.basename(stored), matches(r'^Song 0 \[[0-9a-f]{8}\]\.mp3$'));
+        expect(File(stored).readAsBytesSync(), bytes);
+        expect(source.existsSync(), isFalse);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a folder move that is taken back leaves a file that took the old '
+        'name', () async {
+      final (service, artist, [first, _]) = await downloadedOutside(2);
+      final bytes = first.readAsBytesSync();
+      // The second song cannot be moved: its name is a folder.
+      await Directory(p.join(artist.path, 'Song 1.mp3'))
+          .create(recursive: true);
+
+      await expectLater(
+        whileFiling(
+          artist,
+          () => first.writeAsBytesSync([9, 9]),
+          () => service.configureCustomDownloadFolder(
+            enabled: true,
+            path: custom.path,
+          ),
+          at: 2,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(first.readAsBytesSync(), [9, 9]);
+      final stored = (await cached()).filePath;
+      expect(stored, named('Song 0.mp3').path);
+      expect(File(stored).readAsBytesSync(), bytes);
+    }, skip: !sqliteAvailable);
+
     test(
       'keeps that file, and the download is found at its own name',
       () async {
@@ -2897,6 +3030,40 @@ void main() {
         expect(old.readAsBytesSync(), isNot(bytes));
         expect(await queue(), isEmpty);
       });
+
+    test('the download of another quality does not let the new one replace a '
+        'file', () async {
+      await addSongs(1);
+      final service = await start();
+      server.releaseAll();
+      await service.enqueueSong('song-0');
+      await finish(service);
+      // The recorded download is lossless: the change gets another extension.
+      final old = File((await cached()).filePath)
+          .renameSync(named('Song 0.flac').path);
+      await (database.update(database.cachedTracksTable)).write(
+        CachedTracksTableCompanion(
+          filePath: Value(old.path),
+          format: const Value('flac'),
+        ),
+      );
+
+      server.beforeResponse = () =>
+          named('Song 0.mp3').writeAsBytesSync([9, 9]);
+      await service.changeDownloadQuality(
+        'song-0',
+        from: const DownloadQualityChoice(),
+        to: const DownloadQualityChoice(quality: '128', format: 'mp3'),
+        confirmed: {'song-0': old.path},
+      );
+      await finish(service);
+
+      expect(named('Song 0.mp3').readAsBytesSync(), [9, 9]);
+      final stored = (await cached()).filePath;
+      expect(p.basename(stored), matches(r'^Song 0 \[[0-9a-f]{8}\]\.mp3$'));
+      expect(old.existsSync(), isFalse);
+      expect(songs(), hasLength(2));
+    });
 
     test("another file at the song's recorded place is kept", () async {
       await addSongs(1);
