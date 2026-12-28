@@ -89,8 +89,7 @@ All artifacts follow the naming convention `<prefix>-<version>-<platform>.<ext>`
 | Linux Debian package | `--targets=linux --linux-package=deb` | `navis-v0.x.y-linux-amd64.deb` |
 | Linux RPM package | `--targets=linux --linux-package=rpm` | `navis-v0.x.y-linux-x86_64.rpm` |
 | All Linux packages | `--targets=linux --linux-package=all` | The three files above, from one bundle |
-| Windows portable | `--targets=windows` | `navis-v0.x.y-windows.zip` |
-| Windows installer | `--targets=windows --windows-package=exe` | `navis-v0.x.y-windows-installer.exe` |
+| Windows installer | `--targets=windows` | `navis-v0.x.y-windows-installer.exe` |
 | macOS bundle | `--targets=macos` (run on Mac) | `navis-v0.x.y-macos.zip` |
 
 Dev channel assets are prefixed with `navis-dev-` instead of `navis-`.
@@ -178,11 +177,11 @@ NAVIS_WINDOWS_REMOTE_DIR=".navis/remote-windows-build"
 ### Run
 
 ```bash
-# Windows portable ZIP + Android + Linux
+# Windows installer + Android + Linux
 ./tool/release.sh v0.9.0 --targets=android,linux,windows
 
-# Windows Inno Setup installer
-./tool/release.sh v0.9.0 --targets=windows --windows-package=exe
+# Windows installer only
+./tool/release.sh v0.9.0 --targets=windows
 ```
 
 The script (`tool/remote_build_windows.sh`) archives the local source, uploads to the

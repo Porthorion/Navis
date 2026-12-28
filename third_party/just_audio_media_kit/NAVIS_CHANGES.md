@@ -11,6 +11,18 @@ duration; the previous entry's cached duration cannot authorize a seek.
 Seeks without an indexed jump retain their existing behavior. Upstream
 media_kit's seek-on-completed behavior in `play()` is unchanged.
 
+Local file that does not open (#1546): `configureOpenFallback` adds a second mpv
+client with an `on_load_fail` hook while mpv is on a local file and asks
+`JustAudioMediaKit.standInForFile` for a URL to open in the same entry. mpv
+waits meanwhile, so each path must continue the hook once, and `release()` ends
+that client before `Player.dispose()`: mpv's own shutdown waits for it on the
+main isolate and would hang. The client is not there for streams, whose failures
+keep their timing, and
+without `standInForFile` (phones, and macOS until it ran on a real Mac) no
+client is created and mpv's error line reports as before. A failure is reported by `_entryFailed`, which stops mpv
+first, because mpv otherwise starts the next song, and has its own error code
+(`kUnopenedFileErrorCode`), so that Navis can pass over that song.
+
 Keep upgrades narrow and re-run the vendored adapter fixtures and Navis
 playback tests when updating this package.
 

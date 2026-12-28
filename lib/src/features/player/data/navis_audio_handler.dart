@@ -13,8 +13,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:path/path.dart' as p;
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
-import 'package:just_audio_media_kit/mediakit_player.dart' show MediaKitPlayer;
+import 'package:just_audio_media_kit/mediakit_player.dart'
+    show MediaKitPlayer, UnopenedFileException;
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/utils/notifications/notification_localizations.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
@@ -198,6 +200,7 @@ class NavisAudioHandler extends BaseAudioHandler
     _crossfadeSetting = runtime.crossfadeEnabled;
     _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
     _radioMetadataService = _newRadioMetadataService();
+    if (_filesCanStream) JustAudioMediaKit.standInForFile = _standInForFile;
     _wirePlayerListeners();
     _queueLane.onDrained = _maybeReleaseTail;
     _queueEmissionCounter = queue.listen((items) {
@@ -341,6 +344,20 @@ class NavisAudioHandler extends BaseAudioHandler
   /// player's error code, which just_audio keeps on an idle player after
   /// another load, this lasts only until the next load or progress.
   bool _loadedSourceFailed = false;
+
+  /// Desktop: a local file that does not open can stream instead, and the
+  /// player's start is waited out. Not on macOS until it ran on a real Mac.
+  bool get _filesCanStream => _isDesktopRuntime && !_isMacOSRuntime;
+
+  /// Desktop: the song whose local file did not open, with no stream to stand
+  /// in for it. Lasts as long as [_loadedSourceFailed], or until handled.
+  String? _unopenedSongId;
+
+  /// One closure: tear-offs of an extension method are never equal.
+  late final _standInForFile = _streamForUnopenedFile;
+
+  /// Desktop: the stream that last stood in for a local file.
+  _PreparedQueueItem? _standIn;
 
   /// The last queue apply returned normally, so a failure reported before
   /// its load ends was not surfaced by the load itself.
@@ -2028,6 +2045,35 @@ class NavisAudioHandler extends BaseAudioHandler
         // Phase 1 stopped half-way: settle the load like a failed one.
         _clearPendingLogicalQueue();
         _completeQueueLoad(generation, failed: true);
+        return;
+      }
+      if (error is UnopenedFileException) {
+        // Only this file is bad: the queue stays, and Play passes over it.
+        // [start] may be past songs that cannot play: listed there, the
+        // recovery finds the song whose file did not open. With nothing to
+        // go on to, the saved song and place stay.
+        final row =
+            start < queuedSongs.length - 1 || _desiredLoopMode == LoopMode.all
+            ? start
+            : startIndex;
+        await _relistSavedQueue(
+          token,
+          generation,
+          row: row,
+          position: row == startIndex ? restorePosition : Duration.zero,
+        );
+        // A newer load took over during the relist: its transport is not ours.
+        if (!_isActiveLoadGeneration(generation)) return;
+        if (!_requestedPlaying) return;
+        // The next song is then a seek in the player, not a new queue.
+        if (_sequenceMatchesQueue(_player)) _restoredQueueIndex = null;
+        // Or that Play goes on, with recently played songs.
+        _supersedeTransportIntent(preserveSeek: true);
+        unawaited(
+          _recoverCurrentSongFromRemotePlaybackFailure(
+            reason: 'file did not open',
+          ),
+        );
         return;
       }
       AppLogger.warning(
@@ -4710,6 +4756,9 @@ class NavisAudioHandler extends BaseAudioHandler
 
   Future<void> _disposeHandler() async {
     _disposeHandlerStarted = true;
+    if (JustAudioMediaKit.standInForFile == _standInForFile) {
+      JustAudioMediaKit.standInForFile = null;
+    }
     _loadStartSource = null;
     cancelSeekPreview();
     _cancelLockCacheWarm();

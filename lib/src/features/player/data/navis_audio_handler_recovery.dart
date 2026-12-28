@@ -2044,9 +2044,29 @@ extension _NavisRecovery on NavisAudioHandler {
     final currentIndex = _resolveCurrentQueueMetadata().currentIndex;
     if (currentIndex == null ||
         currentIndex < 0 ||
-        currentIndex >= _queueItems.length ||
-        (sourceKind != PlaybackSourceKind.lockCachedStream.name &&
-            sourceKind != PlaybackSourceKind.directStream.name)) {
+        currentIndex >= _queueItems.length) {
+      return;
+    }
+    if (_remoteSourceFailed &&
+        _queueItems[currentIndex].id == _unopenedSongId) {
+      // Neither its file nor its stream opens: another try would stay silent.
+      _unopenedSongId = null;
+      final generation = _transportGeneration;
+      // The report is a player event, and inside one the player takes no pause.
+      await null;
+      if (_disposeHandlerStarted ||
+          _isLoading ||
+          !_isCurrentTransportIntent(generation)) {
+        return;
+      }
+      return _skipPastFailedRemoteSong(
+        currentIndex + _deferredHead.length,
+        autoPlay: _requestedPlaying,
+        unopenedFile: true,
+      );
+    }
+    if (sourceKind != PlaybackSourceKind.lockCachedStream.name &&
+        sourceKind != PlaybackSourceKind.directStream.name) {
       return;
     }
 
@@ -2507,10 +2527,12 @@ extension _NavisRecovery on NavisAudioHandler {
 
   /// Plays the song after logical index [failedIndex], or stops quietly when
   /// none follows, the failover cap is reached, or the song is no longer
-  /// queued. Play reloads the stopped song.
+  /// queued. Play reloads the stopped song. After an [unopenedFile] the queue
+  /// starts again under Repeat All, as its own turn would.
   Future<void> _skipPastFailedRemoteSong(
     int failedIndex, {
     required bool autoPlay,
+    bool unopenedFile = false,
   }) async {
     // The next song may still be deferred; playFromIndex releases it.
     _transportTrace.record(
@@ -2523,9 +2545,46 @@ extension _NavisRecovery on NavisAudioHandler {
     );
     final nextIndex = failedIndex < 0
         ? null
-        : _nextPlayableIndexAfterFailure(failedIndex, _logicalQueueIds.length);
+        : _nextPlayableIndexAfterFailure(
+            failedIndex,
+            _logicalQueueIds.length,
+            wraps: unopenedFile && _desiredLoopMode == LoopMode.all,
+          );
+    final startsPass = nextIndex == 0 && _shouldStartNextShufflePass;
+    // A new pass is saved below, once it has its order.
+    if (unopenedFile && failedIndex >= 0 && !startsPass) {
+      final songIds = _logicalQueueIds;
+      unawaited(
+        _persistSafely(
+          () => _persistPassedOver(songIds, nextIndex ?? failedIndex),
+          context: 'passed over a song',
+        ),
+      );
+    }
     if (nextIndex != null) {
       _countAutoFailover();
+      // Or a seek in the next song would take that song for the failed one.
+      if (unopenedFile) _loadedSourceFailed = false;
+      if (startsPass) {
+        // [isNext]: a queue the player does not hold (restored, its file did
+        // not open) gets no new order; it starts again at the top.
+        await _startNextShufflePass(shouldPlay: autoPlay, isNext: true);
+        // As in [_persistPassedOver]: an idle player gives no place, and every
+        // other save would look for the song stored before the pass. A Pause
+        // or Stop inside the pass leaves it on another row than the first.
+        final row = _listedIndex;
+        if (!_placeKnown &&
+            row != null &&
+            _radioStation == null &&
+            !_disposeHandlerStarted) {
+          final save = _queueSaveAt(row, 0);
+          await _persistSafely(
+            () => _writeQueue(save, withSongs: true),
+            context: 'passed over into a new pass',
+          );
+        }
+        return;
+      }
       await _applyNavigationDecision(
         _navigationIntent.select(nextIndex),
         logicalIds: _logicalQueueIds,
@@ -2573,8 +2632,10 @@ extension _NavisRecovery on NavisAudioHandler {
       }
     }
     if (!_isCurrentTransportIntent(generation) &&
-        _latestExplicitTransportPlaying == true) {
-      _rearmRemoteRecovery(position: position, autoPlay: true);
+        _latestExplicitTransportPlaying == true &&
+        !_rearmRemoteRecovery(position: position, autoPlay: true) &&
+        unopenedFile) {
+      unawaited(play());
     }
     _broadcastPlaybackState();
     _emitSnapshot();

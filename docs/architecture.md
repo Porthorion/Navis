@@ -354,6 +354,22 @@ list (header, drag handle) move the sheet even when the list is not at the top.
 - `lyricsProvider` - Lyrics for a song
 - `playerStateProvider` - Playback state
 
+**A local file that does not open (Linux and Windows).** A download or cache
+file that is missing or does not open streams instead: libmpv waits in its
+`on_load_fail` hook while the handler names that song's stream (see
+`third_party/just_audio_media_kit/NAVIS_CHANGES.md`). Without a stream (offline,
+server error or no answer, song gone from the server) playback passes over to
+the next song, stays paused if it was paused, starts again at the top under
+Repeat All, and stops after the usual limit of automatic skips in a row. A
+missing file that starts a new queue is an ordinary stream from the start: when
+the server refuses it or cannot be reached, playback stops there. A file that opens and
+breaks off later is not covered. The queue and the saved place stay, and the
+file and its cache or download row are never deleted. While the file's size and
+modified time stay the same, a transcoded seek or recovery at an offset asks the
+server for that offset instead of going back to the file; this is remembered
+until the app closes. macOS and phones do not use the hook: the player's error
+is reported as for any song.
+
 #### Library Feature (`lib/src/features/library/presentation/`)
 
 **library_sync_provider.dart**:
@@ -504,9 +520,21 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   until after commit, including files that lose a song identity remap inside
   the transaction (`SongIdentityReconciler.deferredFileDeletions`), so a
   rolled-back promotion never leaves restored rows pointing at deleted files.
-  Explicit relinks from recovery review run outside a promotion and delete
-  immediately. Unchanged catalogs therefore avoid metadata rewrites and
-  large in-memory ID collections.
+  Explicit relinks from recovery review and targeted hydration delete after
+  their own commit, a queue or menu relink right after the remap's. Every such
+  delete goes through `LibraryDao.cleanupRemovedCacheFiles`, which looks at
+  the database as it is then: a file that another cache row or a download's
+  finish journal names stays, compared as files (links, letter case), not as
+  text. A file that by real path lies in the rolling cache stays for nothing
+  else. Any other file also stays when a row or journal cannot be looked at, or
+  while a database repair waits to re-adopt downloads. Each look at a file has a
+  five second limit, and after the first one that runs out only the rolling
+  cache is still looked at. A missing file is left alone. A merge deletes a losing
+  permanent file only in app storage (`mayForgetMissingDownload`), and never on
+  iOS, where Files shows that folder. In a custom folder Navis cannot tell its
+  own download from music the user added, so only the row goes and the file
+  stays, unlisted and not counted. Unchanged catalogs therefore avoid metadata
+  rewrites and large in-memory ID collections.
   An answer that leaves a like or a rating out says nothing about it, because
   Subsonic omits both `starred` and `userRating` in more than one case.
   `SnapshotWriteGuard` keeps the stored value, after the local journal and any
@@ -5157,6 +5185,13 @@ before it. SIGTERM (logout) closes the window and takes the same path. The datab
 keeps every committed write. The restart after a self-update leaves with Dart's
 `exit(0)` instead.
 
+On Windows the runner ends the process with `TerminateProcess` when the window is
+destroyed (`windows/runner/flutter_window.cpp`), for the same reason; an ordinary
+`ExitProcess` is too late as well. As on Linux, nothing after the window's
+destruction runs, so state is saved before the close and the database is not
+closed. Logging off or shutting down sends no close, so nothing extra is saved
+there. The restart after a self-update leaves with Dart's `exit(0)` instead.
+
 The Dock menu (`AppDelegate.applicationDockMenu`) lists the current track as a
 disabled "Title — Artist" item when something is loaded, then Play or Pause,
 Next and Previous. `MacosDockMenuBridge`
@@ -5369,8 +5404,8 @@ is claimed by an exclusive create and recorded in `.damage`), opens a fresh
 schema on the same instance and only then drops `.damage`. A failure leaves the
 marker and the page offers Repair again. Repair Library whose reset hits
 corruption confirms damage and hands over to the same page instead of reporting
-`cacheResetFailed`. While `<db>.readopt` exists the download sweep and artwork
-prune are off; after the next complete catalog sync the default download folder
+`cacheResetFailed`. While `<db>.readopt` exists the artwork prune is
+off; after the next complete catalog sync the default download folder
 is re-adopted (`DownloadService.readoptAfterRepair`) and files that match no
 song are kept as "Not on your server" rows. No schema change is involved.
 
@@ -6693,30 +6728,6 @@ Performance Mode is on" line as Dynamic Album Color and keeps the stored choice.
 are search items (`waveform*`, value readout in `settingsSearchValue`); only the style is a Look
 field, so `appearance_controls_audit_test.dart` lists it and no other waveform column.
 
-Routine confirmations pass an optional `AppNoticeCategory` to `showAppNotice`
-(`app_notice.dart`); errors and action-needed notices stay uncategorised and
-always show. Schema 131 adds `app_settings.muted_notices` (comma-separated
-category names, default `downloadComplete`, unknown names ignored on read;
-`AppSettingsModel.mutedNotices`, written by `SettingsRepository.setNoticeMuted`).
-The shell copies the set into `AppNoticeController.muted`, the one place a
-muted notice is dropped.
-Settings > Notifications (`NotificationsSettingsScreen`, `SettingsPage.notifications`,
-Look & Feel row, searchable per toggle) has one switch per category, grouped
-Connection, Playback, Library And Downloads, App; each switch writes only its
-one category through `setNoticeMuted` (atomic, so quick toggles never overwrite).
-
-In-app download notices come from `DownloadService.downloadNotices`
-(`DownloadNotice`, `downloadNoticeProvider`, listened in `AppShell` like
-`folderNotices`). A "N Songs Downloaded" notice (`downloadComplete`, muted by
-default) is emitted once per drained batch: when the last worker finishes, no
-item is still queued and at least one download finished since the last event.
-A final background failure (retries exhausted) emits a `downloadFailed` notice
-with the plain-language reason and a View action to the Downloads page. That
-notice closes when the queue (`downloadQueueProvider`) goes from some failed
-rows to none, by retry or removal; other notices are left alone. Folder
-holds keep their own uncategorised folder notice. Android system notifications
-are unchanged and ignore the mute switches.
-
 ### Deezer in Search
 
 `deezer.searchRanking` (on by default; the Deezer service line says it sends
@@ -6914,7 +6925,7 @@ unsigned derived fields.
   - **Linux portable / Windows portable:** extracts the archive to a staging
     subdirectory of the downloaded artifact's private work directory, writes a
     self-deleting shell/batch script inside that same work directory, launches it
-    detached, and exits. On Windows the script replaces the whole folder. On Linux it replaces only
+    detached, and exits. On Windows the script replaces the whole folder, so the Windows ZIP is not released. On Linux it replaces only
     the program's own files, by name, because the folder can hold the listener's files and
     even the library; any failure restores and reopens the old app. Rules:
     [release-linux.md](release/release-linux.md#updating-without-touching-the-users-files).
@@ -11751,9 +11762,8 @@ shows in Files under On My iPhone > Navis. There is no custom folder on iOS (no
 security-scoped bookmarks): the resolver and `DownloadService` ignore a
 persisted custom-folder setting, and Settings shows a note instead of the
 switch. Because Files exposes all of `Documents`, nothing else lives there: the
-database moved to application support (migration above). The startup sweep that
-deletes unreferenced files in the default root does not run on iOS, so a file
-the user puts into the folder stays. A file deleted in Files is noticed at the
+database moved to application support (migration above). Navis does not delete
+files it has no record of, so a file the user puts into the folder stays. A file deleted in Files is noticed at the
 next launch, not live: `RollingCacheManager` prunes the stale record (the
 song stops showing as downloaded; observed on the simulator), and
 `DownloadService` startup recovery, which checks every record on iOS, re-queues
@@ -11774,7 +11784,7 @@ and of the `path`, `partPath` and `publicationLocator` fields of
 Documents) in one transaction. Drift completes `beforeOpen` before any other
 query, so the audio handler's cache pruning and the download service's startup
 recovery only see paths in the current container. It is a no-op off iOS, when
-the home is not an app container (diagnostics clones) and when nothing differs. The container segment is matched non-greedily (the first one is the app's), and rows already under the current home are skipped in SQL. If the rebase fails, `NavisDatabase.containerRebaseFailed` is set and, for that launch, the rolling/permanent cache prunes, the orphan sweeps and the download service's missing-file reconcile and finish-journal recovery are skipped (each guard opens the database first, because the rebase runs on the first query), so no record or file is dropped over a stale path. The on-access repairs obey the same flag: the playback source resolver and the download queue's compatible-cache check still treat a missing-looking file as unusable (playback streams where allowed) but no longer delete the cache record or the local-only song.
+the home is not an app container (diagnostics clones) and when nothing differs. The container segment is matched non-greedily (the first one is the app's), and rows already under the current home are skipped in SQL. If the rebase fails, `NavisDatabase.containerRebaseFailed` is set and, for that launch, the rolling/permanent cache prunes, the rolling cache orphan sweep and the download service's missing-file reconcile and finish-journal recovery are skipped (each guard opens the database first, because the rebase runs on the first query), so no record or file is dropped over a stale path. The on-access repairs obey the same flag: the playback source resolver and the download queue's compatible-cache check still treat a missing-looking file as unusable (playback streams where allowed) but no longer delete the cache record or the local-only song.
 No other table or index stores an absolute container path: the artwork index and
 the download folder index are rebuilt from directory listings and relative
 paths, and the cover-art caches store paths relative to their base directory.
@@ -11856,9 +11866,11 @@ a time, and destination paths of transfers in flight are reserved, so two
 songs with the same artist and title take the resolver's collision suffix.
 Each transfer has its own `CancelToken`. Cancelling an item
 (`cancelQueueItem`, `clearQueue`) stops its transfer, deletes the part file
-and removes the row. Pausing (`setPaused`, persisted in `downloads_paused`
-and read at start before the queue subscription) cancels transfers in flight
-and returns their rows to the queue. A failed item waits out its backoff
+and removes the row. Pausing (`setPaused`, persisted in `downloads_paused`)
+cancels transfers in flight and returns their rows to the queue. The saved
+Pause and number of downloads are read before anything starts, by `start` or by
+the pump if something kicks it first; a choice made meanwhile wins, and
+unreadable settings count as not paused. A failed item waits out its backoff
 (5 s × 2^retry, capped at three retries, in memory; a restart retries at once)
 before the pump starts it again, and `markForRetry` notifies queue watchers.
 `processQueuedDownloads` completes once no worker is running. The Android
@@ -11957,13 +11969,16 @@ document MIME type and provider capability contract. The bridge checks the
 copied byte count and removes its own document on a write error; startup verifies
 a journaled upload's digest. Mismatching destinations are preserved and logged:
 an intended pathname or a previous publication does not prove ownership of
-replacement contents. Conflict journals retain the path for the orphan sweep
-until the queue starts a new transfer.
+replacement contents. Conflict journals retain the path until the queue
+starts a new transfer.
 Native write errors retain errno
 classification. No provider rename capability is required.
-The app-owned orphan sweep runs after journal reconciliation and protects
-pending journal paths. Playback priority remains permanent download → rolling
-cache → stream.
+No startup pass deletes a download file for lack of a record, since that could
+remove a user's own music. Some files therefore stay on disk: the file replaced
+by an ordinary repeated download (only an explicit quality change removes it),
+a leftover after a crash, and the old file held for a queued song when the app
+restarts before the song leaves the queue. Playback priority remains permanent
+download → rolling cache → stream.
 
 **Custom-folder configuration holds.** `PermanentDownloadPathResolver` requires
 an existing custom filesystem root and probes it with a disposable Navis-owned
