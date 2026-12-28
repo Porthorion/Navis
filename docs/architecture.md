@@ -9505,9 +9505,12 @@ it only once the song is ready, and never for a song that fails, so the wait
 (`_seekPlayerToIndex`) also ends on the player's error and, 250 ms after the
 command was superseded, on the newer command (the grace keeps quick presses at
 one native seek). A stream that fails there gets the same recovery as one that
-fails while playing: retry, wait for the network, skip; one message when
-nothing is left to try. Adding a song to an ended queue starts it as a
-navigation of its own, unless a tap, skip or Pause came after the add.
+fails while playing: retry, wait for the network, skip. A file has no recovery
+and is shown stopped. A failure that arrives while another recovery or a user
+seek is busy is held and run when that ends, so a failed skip never stays
+"playing" over an idle player. Adding songs to an ended queue starts the first
+as a navigation of its own, after the rows are listed; a later add keeps that
+row (Play next goes behind it), and a tap, skip or Pause made meanwhile wins.
 
 Song identity aliases (`applySongIdentityAliases`) take effect at once and
 the queue catches up as an edit nobody waits for, which saves the queue with
