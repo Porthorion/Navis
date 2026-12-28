@@ -447,7 +447,7 @@ library_paths() {
   local db='navis\.sqlite\.sqlite' side='(-wal|-shm|-journal)?' n='(\.[0-9]+)?'
   LC_ALL=C find "${APP}/" -regextype posix-extended -mindepth 1 -maxdepth 1 \( \
     -regex ".*/${db}(\.corrupt${n})?${side}(\.(late|orphaned)${n}|\.navis-part)?" \
-    -o -regex ".*/${db}\.(damage(\.tmp)?|readopt)" \
+    -o -regex ".*/${db}\.(damage(\.tmp)?|readopt|sync-lock)" \
     -o -regex ".*/navis_(cover_art|system_artwork)_cache(_v[0-9]+)?(_[a-f0-9]{16})?\.(json(\.tmp)?|db${side})" \
     -o -regex '.*/\.navis-cover-art-credentials-purged-v[0-9]+' -o -name integration_cache \
     -o -name libCachedImageData.json -o -name libCachedImageData.json.tmp -o -name navis_art_key \
