@@ -421,6 +421,14 @@ extension _NavisQueueEditing on NavisAudioHandler {
             return;
           }
           ran = token;
+          // A player that lost the queue (#1774) makes it unheld: the edit
+          // changes the lists only, and Play loads them.
+          if (_radioStation == null &&
+              !_queueUnheld &&
+              _queueItems.isNotEmpty &&
+              !_sequenceMatchesQueue(_player)) {
+            _unlandedRow = _logicalCurrentIndex ?? _deferredHead.length;
+          }
           _invalidateTranscodeEndOccurrence();
           try {
             await edit(token);

@@ -285,4 +285,83 @@ void main() {
       await expectWholeQueue();
     },
   );
+
+  /// Another player, or an empty one, under the queue: the edit finds it before
+  /// it starts.
+  Future<void> loseQueue() async {
+    await handler.debugActivePlayer.setAudioSources([
+      AudioSource.uri(Uri.parse('https://music.example.invalid/other')),
+    ]);
+    await pumpEventQueue();
+  }
+
+  final edits = <String, Future<void> Function(int head)>{
+    'move into the released songs': (head) =>
+        handler.reorderQueue(head + 15, 21),
+    'move inside the window': (head) =>
+        handler.reorderQueue(head + 15, head + 20),
+    'remove in the window': (head) => handler.removeAt(head + 15),
+    'add': (head) => handler.addToQueue(['song-1'], expandMatchFlows: false),
+    'play next': (head) =>
+        handler.playNext(['song-1'], expandMatchFlows: false),
+  };
+  for (final MapEntry(key: name, value: edit) in edits.entries) {
+    test('$name on a player that lost the queue changes the list, and Play '
+        'loads it', () async {
+      await start(desktop);
+      final head = diagnostic('deferredHeadLength')! as int;
+      final before = [...handler.snapshot.queueSongIds];
+      await loseQueue();
+      // The row on screen: what the edit keeps current.
+      final shown = before[handler.snapshot.currentIndex!];
+      await edit(head);
+      await pumpEventQueue();
+
+      final rows = [...handler.snapshot.queueSongIds];
+      expect(rows, isNot(before));
+      expect(
+        rows,
+        hasLength(
+          _count +
+              switch (name) {
+                'remove in the window' => -1,
+                'add' || 'play next' => 1,
+                _ => 0,
+              },
+        ),
+      );
+      final current = handler.snapshot.currentIndex!;
+      expect(rows[current], shown);
+
+      await handler.play();
+      await quiet();
+      expect(diagnostic('playerMatchesQueue'), isTrue);
+      expect(handler.snapshot.queueSongIds, rows);
+      expect(handler.snapshot.currentIndex, current);
+      expect(handler.debugActivePlayer.playing, isTrue);
+      expect(await saved(), rows);
+    });
+  }
+
+  test('an edit while the first song of a jump is still being read waits for '
+      'it', () async {
+    await start(desktop);
+    resolver!
+      ..blockedSongId = 'song-0'
+      ..entered = Completer<void>()
+      ..release = Completer<void>();
+    final jumping = handler.playFromIndex(0);
+    await resolver!.entered!.future;
+    final adding = handler.addToQueue(['song-1'], expandMatchFlows: false);
+    await pumpEventQueue();
+    resolver!.release!.complete();
+    await jumping;
+    await adding;
+    await quiet();
+
+    expect(handler.snapshot.currentIndex, 0);
+    expect(handler.snapshot.queueSongIds, hasLength(_count + 1));
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+    expect(handler.debugActivePlayer.playing, isTrue);
+  });
 }
