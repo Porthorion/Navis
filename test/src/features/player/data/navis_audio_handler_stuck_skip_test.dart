@@ -1285,4 +1285,17 @@ void main() {
       expect(s.h.snapshot.isLoading, isTrue);
     },
   );
+
+  test('Play on an ended queue of one dead song retries it', () async {
+    final s = await playing(queue: [cold], start: 0, dead: false);
+    endQueue(s.native, 0);
+    await pass();
+    s.native.dead = true;
+    unawaited(s.h.play());
+    await seekInFlight(s.native);
+    // Back before the retry.
+    s.native.dead = false;
+    deckOf(s.native).fail();
+    await movedOn(s, cold);
+  });
 }
