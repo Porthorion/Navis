@@ -6352,6 +6352,21 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
+    test('a file that cannot be deleted stays a download', () async {
+      final file = await appDownload('song-0');
+      // No write permission on the folder, so the delete fails.
+      Process.runSync('chmod', ['555', file.parent.path]);
+      addTearDown(() => Process.runSync('chmod', ['755', file.parent.path]));
+
+      await expectLater(
+        serviceFor().removeDownloadedTracks(['song-0']),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      expect(file.existsSync(), isTrue);
+      expect((await row())?.filePath, file.path);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
     test('is only removed once confirmed with its path', () async {
       final (service, file) = await downloaded((await folder('mine')).path);
       expect(await service.ownDownloads(['song-0', 'unknown']), {

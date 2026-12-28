@@ -9822,7 +9822,8 @@ folder once, and any doubt, a folder that hangs included, counts as own.
 Every removal asks through `confirmAndRemoveDownloads`, which adds the warning
 and reports what stayed; Change Quality asks its own question when the quality
 differs. `removeDownloadedTracks` and `changeDownloadQuality` leave a file that
-was not confirmed. Sign-out, the recovery wipe and a server switch with local
+was not confirmed, and `removeDownloadedTracks` keeps the record of a file that
+is still there after the delete. Sign-out, the recovery wipe and a server switch with local
 data cleared do not ask per file: they delete every listed download in app
 storage (on iOS every listed download), and their warnings say what can stay
 (`withKeptFilesNote`).

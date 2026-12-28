@@ -1346,6 +1346,10 @@ class DownloadService {
       try {
         if (await _downloadExists(track.filePath)) {
           await _deletePermanentLocator(track.filePath);
+          // The delete is best effort: a file still there stays a download.
+          if (await _downloadExists(track.filePath)) {
+            throw FileSystemException('Delete failed', track.filePath);
+          }
         } else if (!(folderThere ??=
             await _checkDownloadFolder() ||
             _folderProblem == DownloadFolderProblem.noSpace)) {

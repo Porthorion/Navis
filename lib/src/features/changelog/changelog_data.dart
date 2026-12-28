@@ -212,6 +212,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A download whose file cannot be deleted now stays listed instead of disappearing while the file stays.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A download whose quality you change is no longer fetched twice in rare cases.',
         type: ChangelogEntryType.fix,
       ),
