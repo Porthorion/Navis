@@ -24,4 +24,21 @@ void main() {
     expect(attempts, 3);
     verify(() => file.rename(path)).called(3);
   });
+
+  test('looks at the name again before each attempt', () async {
+    final file = _MockFile();
+    const path = 'track.flac';
+    var taken = false;
+    when(() => file.rename(path)).thenAnswer((_) async {
+      // Held once, and the name goes while the next attempt waits.
+      taken = true;
+      throw const FileSystemException('held open', path);
+    });
+
+    expect(
+      await renameWithRetry(file, path, isTaken: () async => taken),
+      isFalse,
+    );
+    verify(() => file.rename(path)).called(1);
+  });
 }

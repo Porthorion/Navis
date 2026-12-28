@@ -1102,12 +1102,21 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A finished download no longer replaces a file you copied into the download folder while it was running.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A download whose file cannot be deleted now stays listed instead of disappearing while the file stays.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
         'A download whose quality you change is no longer fetched twice in rare cases.',
         type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Downloads in a folder on a network share now play from their files.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.windows},
       ),
       ChangelogEntry(
         'Downloads you paused now stay paused after a restart.',
