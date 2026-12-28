@@ -3072,6 +3072,34 @@ void main() {
       expect(await service.promoteToPermanent('song-1'), isTrue);
     }, skip: !sqliteAvailable);
 
+    test(
+      'a stop waits for a cached song whose keep waits for a filing',
+      () async {
+        final dao = _HeldQueueDao(database, 'verified');
+        await addSongs(2);
+        await rolling(1, [2, 2]);
+        final service = await start(queueDao: dao);
+        await service.enqueueSong('song-0');
+        server.releaseAll();
+        final run = service.processQueuedDownloads();
+        await dao.reached.future;
+
+        var done = false;
+        final kept = service
+            .enqueueSong('song-1')
+            .whenComplete(() => done = true);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final stopped = service.stopAndWait();
+        dao.release.complete();
+        await stopped;
+
+        expect(done, isTrue);
+        await kept;
+        await run;
+      },
+      skip: !sqliteAvailable,
+    );
+
     /// Cached 'Same' song-0 and a queued song-1 of the same name.
     Future<(DownloadService, File)> sameNameQueued({
       DownloadQueueDao? queueDao,

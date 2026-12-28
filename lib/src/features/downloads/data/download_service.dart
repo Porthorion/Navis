@@ -2221,6 +2221,8 @@ class DownloadService {
       }
       await Future.wait<void>(_workers.values.toList(growable: false));
     }
+    // A cached song being kept has no worker.
+    await _finalizeTail;
   }
 
   // ---------------------------------------------------------------------------
@@ -2578,7 +2580,7 @@ class DownloadService {
 
   /// Promote a rolling-cache track to permanent (no re-download needed).
   /// One at a time, and not while a download is filed, so the song is read, its
-  /// name picked, copied and recorded with no other writer in between.
+  /// name picked, copied and recorded with no other song filed in between.
   Future<bool> promoteToPermanent(String songId) =>
       _serializedFinalize(() => _promoteToPermanent(songId));
 
