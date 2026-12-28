@@ -113,7 +113,9 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
         if (!mounted) {
           return;
         }
-        if (next is AsyncError && (prev == null || prev is! AsyncError)) {
+        // Once per failed run: while a retry runs, the old error stays and
+        // the state is loading.
+        if (next.hasError && !next.isLoading && (prev?.isLoading ?? true)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) {
               return;
@@ -189,8 +191,13 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
 
     final list = NavisRefreshIndicator(
       onRefresh: () async {
-        ref.invalidate(playlistSyncProvider);
-        await ref.read(playlistSyncProvider.future);
+        _refreshServerPlaylists();
+        try {
+          await ref.read(playlistSyncProvider.future);
+        } on Object {
+          // The listener above tells the failure; thrown on, it would be
+          // unhandled.
+        }
       },
       child: playlistsAsync.when(
         data: (_) {
@@ -245,7 +252,7 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
           children: [
             ErrorState(
               title: l10n.playlistsLoadError,
-              onRetry: () => ref.invalidate(playlistSyncProvider),
+              onRetry: _refreshServerPlaylists,
             ),
           ],
         ),
@@ -273,7 +280,13 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
             onChanged: (_) => setState(() {}),
             onClear: _clearFilter,
             onClearTyped: () => widget.onClearTypeFilter?.call(),
-            actions: <Widget>[createButton],
+            actions: <Widget>[
+              DetailRefreshButton(
+                refreshing: playlistSyncAsync.isLoading,
+                onRefresh: _refreshServerPlaylists,
+              ),
+              createButton,
+            ],
             capWidth: true,
             child: list,
           )
@@ -329,7 +342,7 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
     final loadError = ErrorState(
       key: const ValueKey<String>('library-playlists-load-error'),
       title: l10n.playlistsLoadError,
-      onRetry: _retryServerPlaylists,
+      onRetry: _refreshServerPlaylists,
     );
     String sectionTitle(PlaylistLibrarySection section) =>
         playlistSectionTitle(l10n, section);
@@ -584,11 +597,13 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
     );
   }
 
-  /// Reads the server playlists again and asks the server for them.
-  void _retryServerPlaylists() {
-    ref
-      ..invalidate(playlistListProvider)
-      ..invalidate(playlistSyncProvider);
+  /// What Retry, the pull and the desktop Refresh button do: asks the server
+  /// for the playlists, and reads the stored ones again if that failed.
+  void _refreshServerPlaylists() {
+    if (ref.read(playlistListProvider).hasError) {
+      ref.invalidate(playlistListProvider);
+    }
+    ref.invalidate(playlistSyncProvider);
   }
 
   Widget _buildVirtualPlaylistTile(

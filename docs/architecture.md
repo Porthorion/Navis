@@ -5309,8 +5309,10 @@ keeps that action's default. Playback speed up/down/reset (`speedUp`,
 `speedDown`, `speedReset`) default to the primary modifier with unshifted `.`,
 `,` and `0`, because Shift changes the logical key of punctuation on many
 layouts. On macOS speed-down is Cmd+`-` because Cmd+`,` opens Settings. Ctrl/Cmd+R
-refreshes the library; Ctrl/Cmd+Shift+R (`forceRescanLibrary`, a full resync)
-asks for confirmation first, with the Settings Repair Library wording.
+refreshes the library, its playlist list included; Ctrl/Cmd+Shift+R
+(`forceRescanLibrary`, a full resync) asks for confirmation first, with the
+Settings Repair Library wording. The desktop Library › Playlists header also has
+a Refresh button, which fetches the playlist list as the touch pull does.
 
 Bindings load from secure storage asynchronously. A change made before the load
 finishes is kept and merged over the saved map, which is then written back. On
