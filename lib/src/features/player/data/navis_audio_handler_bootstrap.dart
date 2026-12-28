@@ -343,6 +343,9 @@ abstract class _DelegatingNavisPlaybackHandler
       _delegate.notePlaybackSelectionStage(attempt, stage);
 
   @override
+  void notePlaybackReplacement() => _delegate.notePlaybackReplacement();
+
+  @override
   bool isPlaybackSelectionCurrent(int attempt) =>
       _delegate.isPlaybackSelectionCurrent(attempt);
 

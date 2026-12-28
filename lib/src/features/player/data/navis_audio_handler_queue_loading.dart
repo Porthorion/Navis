@@ -539,7 +539,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     String? title,
   }) async {
     final intent = ++_userPlaybackIntent;
-    if (songId == null) return attempt(); // an empty list is a clear
+    if (songId == null) {
+      // A clear: the old queue never comes back, whatever overtakes it.
+      _replacedQueue = null;
+      return attempt();
+    }
     Future<String?> titleOf() async =>
         title ?? (await _libraryDao.getSongById(songId))?.title;
     var notified = false;

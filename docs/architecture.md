@@ -9059,7 +9059,8 @@ one-song tap that fails there still replaces the queue. With several failed one-
 in a row the queue from before the first comes back. It does not once the user
 has moved on: an edit that waits on the start stays with the new song (one made
 while the song is still prepared waits behind the preparation and goes to
-whatever is listed then), and after a Stop, a Clear (also an empty replacement)
+whatever is listed then; if a further tap made meanwhile then fails too, the old
+queue does not come back), and after a Stop, a Clear (also an empty replacement)
 or a station the old queue stays gone. A like given meanwhile is on the queue
 that comes back. The queue's own upkeep (a renamed song, new
 ReplayGain, repaired sources) is not an edit. While the player does not hold a
@@ -9080,12 +9081,13 @@ being read. Android Auto's Resume Queue is a newer command too: it drops a
 replacement that is not listed yet and resumes the listed queue, and once a
 replacement is listed it is the one resumed; only with nothing listed (or a
 station on) is the saved queue read. A command from the car (a media id or a
-spoken search, prepare too) may look its songs up for a while: the newest one
-wins, and Pause, Stop or a newer selection, from the car or the app, makes an
-older one give up before it loads; a plain Play selects nothing and does not.
-(An Instant Mix seeded from the current song fetches inside the mix, outside this
-rule.) Preparing Resume Queue replaces nothing and
-overtakes nothing. Clear empties both; a
+spoken search, prepare too) may look its songs up for a while. Arriving cancels
+nothing: only reaching a load does, so one that finds nothing shows its own
+message and an older one still loads. Among car commands the newest that reached
+a load wins. Pause, Stop, Clear, or a selection made in the app makes a pending
+one give up; a plain Play, Next or Previous does not. (An Instant Mix seeded
+from the current song fetches inside the mix, outside this rule.) Preparing
+Resume Queue replaces nothing and overtakes nothing. Clear empties both; a
 station start gives the incoming one up and writes a pending or failed save of
 the listed one first. A replacement whose songs are all unknown, or whose song rows cannot be
 read, is given up and the old queue stays; an empty one still clears. A start-up

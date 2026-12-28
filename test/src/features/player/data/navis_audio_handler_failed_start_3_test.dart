@@ -32,6 +32,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'navis_audio_handler_failed_start_rig.dart';
 import 'navis_audio_handler_navigation_harness.dart';
 
+Future<void> attempted(Future<void> command) =>
+    command.then((_) {}, onError: (Object _) {});
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => AudioServicePlatform.instance = NoOpAudioService());
@@ -439,5 +442,33 @@ void main() {
       expect(next.emptied, emptied, reason: 'nothing touches the player');
       expect(await r.db.playQueueDao.getQueueSongIds(), ids(12));
     });
+
+    // Either takes the old queue's place at once, also when a tap that cannot
+    // be prepared overtakes it (#1708).
+    for (final station in [false, true]) {
+      final what = station ? 'a station' : 'an empty replace';
+      test(
+        '$where: $what, then a failing tap, leaves the old queue gone',
+        () async {
+          final r = await seeded(desktop);
+          await failWhileLoading(r, () async {
+            r.outage.prepFailId = 'song-4';
+            final first = attempted(
+              station
+                  ? r.handler.playRadioStream(
+                      stationId: 's',
+                      stationName: 'S',
+                      streamUrl: 'https://example.com/s',
+                    )
+                  : r.handler.replaceQueue(const []),
+            );
+            final tap = start(r, ['song-4'], 0, settle: false);
+            await first;
+            await tap;
+          });
+          expect(r.handler.snapshot.queueSongIds, isNot(ids(12)));
+        },
+      );
+    }
   }
 }

@@ -23,10 +23,11 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     bool expandMatchFlows = true,
     List<String>? originalOrder,
   }) async {
-    // Overtaken: the newer command wins. Nothing is awaited from here until the
-    // load has taken over.
-    if (ticket != _autoTicket) return true;
+    // Nothing is awaited from here until the load has taken over. An empty
+    // list loads nothing, so it claims nothing.
+    if (_carOvertaken(ticket)) return true;
     if (songs.isEmpty) return false;
+    _claimCarLoad(ticket);
     _onAndroidAutoQueueReplace?.call();
     try {
       await replaceQueueWithData(
@@ -42,16 +43,26 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     return _hasQueue;
   }
 
-  /// What a command from the car is still current against: Pause, Stop and the
-  /// app's selections raise the first count, a newer selection from the car the
-  /// second.
-  (int, int) get _autoTicket =>
-      (_userPlaybackIntent - _playRaises, _autoCommands);
+  /// A command from the car cancels nothing by arriving, only by reaching a
+  /// load. Its ticket: what a person had done by then, and its own number.
+  (int, int) get _carTicket => (_carOverrides, _carArrivals);
 
   /// Taken by a command that selects something, the moment it arrives.
-  (int, int) _takeAutoTicket() {
-    _autoCommands++;
-    return _autoTicket;
+  (int, int) _takeCarTicket() {
+    _carArrivals++;
+    return _carTicket;
+  }
+
+  /// A person acted since, or a newer command from the car already loads.
+  bool _carOvertaken((int, int) ticket) =>
+      ticket.$1 != _carOverrides || _carLoaded > ticket.$2;
+
+  /// Called directly before the load of [ticket] takes over, which overtakes
+  /// the older commands still looked up. False when this one is overtaken.
+  bool _claimCarLoad((int, int) ticket) {
+    if (_carOvertaken(ticket)) return false;
+    _carLoaded = ticket.$2;
+    return true;
   }
 
   Future<bool> _loadAutoRadio(
@@ -61,7 +72,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     var overtaken = false;
     final started = await _startInstantRadio(
       autoPlay: autoPlay,
-      isCurrent: () => !(overtaken = ticket != _autoTicket),
+      isCurrent: () => !(overtaken = !_claimCarLoad(ticket)),
     );
     return started || overtaken;
   }
@@ -108,7 +119,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         );
       case AutoMediaRoot.instantMix:
         if (autoPlay) {
-          return _playInstantMixFromCurrentSong(() => ticket == _autoTicket);
+          return _playInstantMixFromCurrentSong(ticket);
         }
         return _loadAutoRadio(ticket, autoPlay: false);
       case AutoMediaRoot.instantRadio:
@@ -142,6 +153,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         // Stop drops it. A listed queue is the one to resume, loading or not.
         // Nothing listed (a station): dropped too, unless a Clear is owed.
         if (autoPlay && _incoming != null && (_hasQueue || !_clearOwed)) {
+          if (!_claimCarLoad(ticket)) return true;
           _userPlaybackIntent++;
           _invalidatePendingStartupSelection();
           _completeQueueLoad(_supersedeQueueWork());
@@ -156,14 +168,14 @@ extension _NavisAndroidAuto on NavisAudioHandler {
                     !_audioInterrupted)) {
           _supersedeTransportIntent(shouldPlay: false);
         }
-        final resume = _autoTicket;
         if (!autoPlay || _radioStation != null || !_hasQueue) {
           await _restoreQueueInLane(reload: true);
         }
-        // Pause, Stop or a new queue since then is newer than this Resume.
-        if (resume != _autoTicket) return true;
+        // Pause, Stop or a newer selection meanwhile wins over this Resume.
+        if (_carOvertaken(ticket)) return true;
         if (!_hasQueue) return false;
         if (autoPlay) {
+          _claimCarLoad(ticket);
           await play();
         } else if (!_requestedPlaying && _player.playing) {
           await _player.pause();
@@ -246,7 +258,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
             );
           }
         }
-        if (ticket != _autoTicket) return true;
+        if (!_claimCarLoad(ticket)) return true;
         _onAndroidAutoQueueReplace?.call();
         try {
           await replaceQueue([parsed.entityId!], autoPlay: autoPlay);
@@ -471,7 +483,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
       (item) => item.extras?[AndroidAutoConstants.isBrowsableKey] == true,
     );
     // Overtaken, a search that found nothing is not an error to show.
-    if (playable.isEmpty && browsable.isEmpty) return ticket != _autoTicket;
+    if (playable.isEmpty && browsable.isEmpty) return _carOvertaken(ticket);
 
     final target = playable.isNotEmpty ? playable.first : browsable.first;
     return _loadFromMediaId(target.id, autoPlay: autoPlay, ticket: ticket);

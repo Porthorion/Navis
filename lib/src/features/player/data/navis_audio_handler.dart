@@ -991,12 +991,17 @@ class NavisAudioHandler extends BaseAudioHandler
   /// dropped tap is only retried while no newer user intent exists.
   int _userPlaybackIntent = 0;
 
-  /// Selections that arrived from the car, see [_takeAutoTicket].
-  int _autoCommands = 0;
+  /// What a person did that outranks a command from the car still being looked
+  /// up: Pause, Stop, Clear, or a selection of their own.
+  int _carOverrides = 0;
 
-  /// Raises of [_userPlaybackIntent] made by a plain Play, which selects
-  /// nothing and so overtakes no command from the car.
-  int _playRaises = 0;
+  /// Commands that arrived from the car, and the newest of them that reached a
+  /// load, see [_carOvertaken].
+  int _carArrivals = 0;
+  int _carLoaded = 0;
+
+  /// Set while the station started here is queued: its selection is no tap.
+  bool _ownRadioSelection = false;
 
   /// The song whose phase 1 started last, for the dropped-tap check.
   String? _phase1StartedSongId;
@@ -1015,6 +1020,8 @@ class NavisAudioHandler extends BaseAudioHandler
     SongsTableData? song,
   }) {
     _userPlaybackIntent++;
+    if (!_ownRadioSelection) _carOverrides++;
+    _ownRadioSelection = false;
     final trace = _beginStartupTrace(songId, isExternal: isExternal);
     if (song != null) {
       // Keep radio alive until persistence hands the replacement to the queue
@@ -1067,6 +1074,9 @@ class NavisAudioHandler extends BaseAudioHandler
       }
     }
   }
+
+  @override
+  void notePlaybackReplacement() => _carOverrides++;
 
   @override
   bool isPlaybackSelectionCurrent(int attempt) =>
@@ -1193,8 +1203,7 @@ class NavisAudioHandler extends BaseAudioHandler
   ]) async {
     AppLogger.info('Android Auto playFromMediaId mediaId=$mediaId');
     await _runAndroidAutoLoad(
-      () =>
-          _loadFromMediaId(mediaId, autoPlay: true, ticket: _takeAutoTicket()),
+      () => _loadFromMediaId(mediaId, autoPlay: true, ticket: _takeCarTicket()),
       failureMessage: 'Unable to play this item.',
     );
   }
@@ -1222,8 +1231,8 @@ class NavisAudioHandler extends BaseAudioHandler
         autoPlay: false,
         // Preparing the resume replaces nothing, so it overtakes nothing.
         ticket: mediaId == AutoMediaRoot.resumeQueue
-            ? _autoTicket
-            : _takeAutoTicket(),
+            ? _carTicket
+            : _takeCarTicket(),
       ),
       failureMessage: 'Unable to prepare this item.',
     );
@@ -1242,7 +1251,7 @@ class NavisAudioHandler extends BaseAudioHandler
         query,
         extras,
         autoPlay: false,
-        ticket: _takeAutoTicket(),
+        ticket: _takeCarTicket(),
       ),
       failureMessage: 'No matching music was found.',
     );
@@ -1272,7 +1281,7 @@ class NavisAudioHandler extends BaseAudioHandler
         query,
         extras,
         autoPlay: true,
-        ticket: _takeAutoTicket(),
+        ticket: _takeCarTicket(),
       );
     } on Object catch (error) {
       AppLogger.warning(
@@ -3059,6 +3068,7 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> playFromIndex(int index) {
     _userPlaybackIntent++;
+    _carOverrides++;
     _resetFailoverAccounting();
     return _selectIndex(index);
   }
@@ -3244,6 +3254,7 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> clearQueue() {
     _userPlaybackIntent++;
+    _carOverrides++;
     _restoredQueueIndex = null;
     _restoredQueuePosition = Duration.zero;
     _unlandedRow = null;
@@ -3413,7 +3424,6 @@ class NavisAudioHandler extends BaseAudioHandler
                 (_loadedSourceFailed || _queueLane.isIdle)) &&
         _hasQueue) {
       _userPlaybackIntent++;
-      _playRaises++;
       await _selectIndex(
         _logicalCurrentIndex ?? _deferredHead.length,
         passOver: 1,
@@ -3475,7 +3485,6 @@ class NavisAudioHandler extends BaseAudioHandler
       final length = _logicalQueueIds.length;
       if (current != null && current + 1 < length) {
         _userPlaybackIntent++;
-        _playRaises++;
         // With nothing after it to play, the queue starts again from the top.
         await _selectIndex(current + 1, passOver: 1, wrap: true);
         return;
@@ -3492,7 +3501,6 @@ class NavisAudioHandler extends BaseAudioHandler
         }
         if (_deferredHead.isNotEmpty) {
           _userPlaybackIntent++;
-          _playRaises++;
           await _selectIndex(0, passOver: 1, wrap: true);
           return;
         }
@@ -3532,6 +3540,7 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> pause() async {
     _userPlaybackIntent++;
+    _carOverrides++;
     _transportTrace.record(
       'userAction',
       () => <String, Object?>{'action': 'pause'},
@@ -4349,6 +4358,7 @@ class NavisAudioHandler extends BaseAudioHandler
   @override
   Future<void> stop() async {
     _userPlaybackIntent++;
+    _carOverrides++;
     // A Stop keeps the queue that was coming.
     _replacedQueue = null;
     _invalidatePendingStartupSelection();
@@ -4853,6 +4863,7 @@ class NavisAudioHandler extends BaseAudioHandler
     await _disposeInactiveCrossfadeDeck();
     // As Stop: a tapped queue still loading is not retried.
     _userPlaybackIntent++;
+    _carOverrides++;
     await _flushQueueItemsPersistence();
     // A close that runs long must not hold up the rest of disposal; a flush
     // slower than the cap may still land after dispose returns.
@@ -4914,6 +4925,10 @@ class NavisAudioHandler extends BaseAudioHandler
     if (!(_readRadioPlaybackAllowed?.call(Uri.parse(streamUrl)) ?? true)) {
       return Future<void>.error(const RadioPlaybackBlockedException());
     }
+    _carOverrides++;
+    // The station takes the old queue's place now: a tap that overtakes it
+    // and fails must not bring that queue back.
+    _replacedQueue = null;
     _admitLoadIntent(shouldPlay: true);
     // A stall timer armed for the previous connection must not reconnect
     // over this new selection.
@@ -4970,7 +4985,6 @@ class NavisAudioHandler extends BaseAudioHandler
         _clearOwed = false;
         _unlandedRow = null;
         _queueItems.clear();
-        _replacedQueue = null;
         await _clearDeferredTail();
         _updateScrobbleSession(null);
 
