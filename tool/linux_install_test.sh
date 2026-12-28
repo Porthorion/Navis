@@ -443,9 +443,9 @@ c_data_uninstall() { # with the bundle's file list and without it (installed by 
   done
 }
 c_data_purge() {
-  local f own=(navis.sqlite.sqlite{-shm,-journal,-wal.orphaned.1,.navis-part,.damage,.damage.tmp,.readopt,.corrupt,.corrupt-wal,.corrupt.2,.corrupt.2-shm.late.3}
+  local f own=(navis.sqlite.sqlite{-shm,-journal,-wal.orphaned.1,.navis-part,.damage,.damage.tmp,.readopt,.sync-lock,.corrupt,.corrupt-wal,.corrupt.2,.corrupt.2-shm.late.3}
     navis_cover_art_cache_v2.{json,db,db-wal} navis_system_artwork_cache_v2.json {autoeq-index,libCachedImageData}.json.tmp cover_colour_fields.bin.tmp navis_cover_art_cache_0123456789abcdef.json .navis-cover-art-credentials-purged-v3)
-  local copies=(navis.sqlite.sqlite.bak navis.sqlite.sqlite.corrupt-copy "navis.sqlite.sqlite (copy)" navis.sqlite-2026.zip navis_cover_art_cache.zip .navis-cover-art-notes)
+  local copies=(navis.sqlite.sqlite.bak navis.sqlite.sqlite.corrupt-copy navis.sqlite.sqlite.sync-lock.bak "navis.sqlite.sqlite (copy)" navis.sqlite-2026.zip navis_cover_art_cache.zip .navis-cover-art-notes)
   old_install 1.5.2; first_run; release 1.5.6; run --yes
   for f in "${own[@]}" "${copies[@]}"; do echo x > "${APP}/${f}"; done
   tty_answers $'purge\n'; run --purge; want_rc 0 purge; want_out "share/navis" "names the app folder"
