@@ -2973,7 +2973,11 @@ class DownloadService {
         await _serializedFinalize(() async {
           if (_stopped || _cancelReasons[item.id] == _CancelReason.remove) {
             await tryDeleteFile(part);
-            if (!_stopped) await _downloadQueueDao.remove(item.id);
+            if (_stopped) {
+              await _forgetPart(item, part);
+            } else {
+              await _downloadQueueDao.remove(item.id);
+            }
             return;
           }
           if (format != requestedFormat &&

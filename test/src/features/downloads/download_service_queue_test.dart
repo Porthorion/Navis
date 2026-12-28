@@ -3310,6 +3310,37 @@ void main() {
       }, skip: !sqliteAvailable);
     }
 
+    test('name is not its own after a stop while it waits to be '
+        'filed', () async {
+      await addSongs(2);
+      final held = _HeldQueueDao(database, 'verified');
+      final first = chosenService(queueDao: held);
+      await first.start();
+      await first.enqueueSong('song-0');
+      await first.enqueueSong('song-1');
+      final part = partOf(1);
+      await waitUntil(
+        () => server.active == 2 && part.existsSync() && part.lengthSync() == 4,
+      );
+      server.release('song-0');
+      await held.reached.future;
+      // Behind song-0, which is being filed.
+      server.release('song-1');
+      await waitUntil(() => server.active == 0);
+      await pumpEventQueue();
+      final stopped = first.stopAndWait();
+      held.release.complete();
+      await stopped;
+      expect(part.existsSync(), isFalse);
+      await part.writeAsBytes([9]);
+      server.releaseAll();
+      final second = chosenService();
+      await second.start();
+      await second.processQueuedDownloads();
+      expect(part.readAsBytesSync(), [9]);
+      expect(await trackPath(1), isNot(file('Song 1.mp3').path));
+    }, skip: !sqliteAvailable);
+
     test('gives way after an empty mount point stood in for the '
         'folder', () async {
       await addSongs(2);
