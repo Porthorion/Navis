@@ -1026,6 +1026,23 @@ void main() {
       await movedOn(s, 'song-3');
     });
 
+    test('tapped again while still gone is shown stopped', () async {
+      final s = await failedSkip();
+      unawaited(s.h.skipToQueueItem(4));
+      await stopped(s);
+    });
+
+    test('is shown stopped with Play pressed while it loads', () async {
+      final s = await playing(dead: false);
+      s.native.deadFile = '/song-3.mp3';
+      unawaited(s.h.skipToQueueItem(4));
+      await seekInFlight(s.native);
+      unawaited(s.h.play());
+      await pass();
+      deckOf(s.native).fail();
+      await stopped(s);
+    });
+
     test('on a skip is shown stopped, and a tap loads it again', () async {
       final s = await failedSkip();
       s.native.deadFile = null;
