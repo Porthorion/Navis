@@ -892,7 +892,7 @@ class DownloadService {
   final Set<String> _reservedDownloadPaths = <String>{};
 
   /// Serializes the finishing step of concurrent downloads.
-  Future<void> _finalizeTail = Future<void>.value();
+  Future<void>? _finalizeTail;
 
   /// Bytes received per transfer in flight, for the progress notification.
   final Map<int, ({String title, int received, int total})> _transferProgress =
@@ -2221,6 +2221,8 @@ class DownloadService {
       }
       await Future.wait<void>(_workers.values.toList(growable: false));
     }
+    // A cached song being kept has no worker.
+    if (_finalizeTail case final filing?) await filing;
   }
 
   // ---------------------------------------------------------------------------
@@ -2577,7 +2579,12 @@ class DownloadService {
   }
 
   /// Promote a rolling-cache track to permanent (no re-download needed).
-  Future<bool> promoteToPermanent(String songId) async {
+  /// One at a time, and not while a download is filed, so the song is read, its
+  /// name picked, copied and recorded with no other song filed in between.
+  Future<bool> promoteToPermanent(String songId) =>
+      _serializedFinalize(() => _promoteToPermanent(songId));
+
+  Future<bool> _promoteToPermanent(String songId) async {
     final track = await _cacheDao.getCachedTrack(songId);
     if (track == null) return false;
     if (track.cacheType == CacheType.permanent) return true;
@@ -2590,29 +2597,29 @@ class DownloadService {
     final song = (await _libraryDao.getSongsByIds(<String>[songId]))
         .firstOrNull;
     late String newPath;
+    // Held, as a transfer holds its name: one starting now picks another.
+    final reserved = <String>[];
     try {
       if (!await _checkSpace(await file.length())) return false;
-      newPath = await _resolvePermanentPathForEntry(
-        songId: songId,
-        song: song,
-        format: _resolveStoredFormat(track, song: song),
-      );
-      final destination = File(newPath);
-      await Directory(p.dirname(newPath)).create(recursive: true);
-      // A file already at the destination is reused only when it is a whole
-      // copy; anything else is replaced through a part file.
-      // Keep storage latency off the UI isolate.
-      // ignore: avoid_slow_async_io
-      if (!await destination.exists() ||
-          await destination.length() != await file.length()) {
-        await _copyThroughPartFile(file, destination.path);
-      }
+      // A file that came to the picked name stays; a further one is picked.
+      do {
+        newPath = await _resolvePermanentPathForEntry(
+          songId: songId,
+          song: song,
+          format: _resolveStoredFormat(track, song: song),
+          reservedPaths: _reservedDownloadPaths,
+        );
+        if (_reservedDownloadPaths.add(newPath)) reserved.add(newPath);
+        await Directory(p.dirname(newPath)).create(recursive: true);
+      } while (!await _copyThroughPartFile(file, newPath));
     } on FileSystemException catch (e) {
       await _holdForFolderFailure(e);
       AppLogger.warning(
         'DownloadService: Failed to copy to permanent: ${e.runtimeType}',
       );
       return false;
+    } finally {
+      _reservedDownloadPaths.removeAll(reserved);
     }
     // Clean up rolling cache files.
     await deleteFileWithSuffixes(track.filePath);
@@ -2792,11 +2799,17 @@ class DownloadService {
   }
 
   /// Runs [action] after every earlier finishing step has completed.
-  Future<T> _serializedFinalize<T>(Future<T> Function() action) {
+  Future<T> _serializedFinalize<T>(Future<T> Function() action) async {
     final previous = _finalizeTail;
     final done = Completer<void>();
     _finalizeTail = done.future;
-    return previous.then((_) => action()).whenComplete(done.complete);
+    try {
+      if (previous != null) await previous;
+      return await action();
+    } finally {
+      if (identical(_finalizeTail, done.future)) _finalizeTail = null;
+      done.complete();
+    }
   }
 
   void _reportTransferProgress(int id, String title, int received, int total) {
@@ -3064,8 +3077,25 @@ class DownloadService {
               ),
             );
           }
-          await _writeFinishIntent(item, target.path, part, format, bitRate);
-          await renameWithRetry(part, target.path);
+          // The name was free when the transfer began. A file that came there
+          // since, also while the intent is written, stays.
+          do {
+            if (await _isOtherFile(songId, target)) {
+              target = File(
+                _permanentPathResolver.resolveSongPathInDirectory(
+                  rootDirectory: target.parent.parent,
+                  song: song,
+                  extension: format,
+                  reservedPaths: _reservedDownloadPaths,
+                ),
+              );
+            }
+            await _writeFinishIntent(item, target.path, part, format, bitRate);
+          } while (!await renameWithRetry(
+            part,
+            target.path,
+            isTaken: () => _isOtherFile(songId, target),
+          ));
           destFile = target;
           renamed = true;
           // Tag before measuring, so the registered size is the final one.
@@ -3345,6 +3375,20 @@ class DownloadService {
       host: error.requestOptions.uri.host,
     );
     return redacted.length <= 200 ? redacted : redacted.substring(0, 200);
+  }
+
+  /// Whether a file is at [target] that is not the recorded download of
+  /// [songId]. That one, back while its song was fetched again, is replaced,
+  /// and so is a staging file that a stop left behind.
+  Future<bool> _isOtherFile(String songId, File target) async {
+    if (p.basename(target.path).startsWith(_safStagingPrefix)) return false;
+    // Keep storage latency off the UI isolate.
+    // ignore: avoid_slow_async_io
+    if (!await target.exists()) return false;
+    final recorded = await _cacheDao.getCachedTrack(songId);
+    return recorded?.cacheType != CacheType.permanent ||
+        recorded!.fileSize != await target.length() ||
+        !await _isSameFile(recorded.filePath, target.path);
   }
 
   Future<void> _writeFinishIntent(
@@ -3814,10 +3858,15 @@ class DownloadService {
   /// SAF transfers never create parts in the user's tree.
   Future<void> _removePartialDownloads(int generation) async {
     try {
-      final saf = _isSafRoot(_readCustomDownloadFolderPath());
-      final root = saf
-          ? await _permanentPathResolver.resolveDefaultRoot()
-          : await _permanentDirectory();
+      // Read once: a folder change during the walk must not lift the ownership
+      // check from a folder that needs it.
+      final folder = _readCustomDownloadFolderPath();
+      final saf = _isSafRoot(folder);
+      final custom = _readCustomDownloadFolderEnabled() && !saf;
+      final root = await _permanentPathResolver.resolveRootFor(
+        customDownloadFolderEnabled: custom,
+        customDownloadFolderPath: folder,
+      );
       final ownedPaths = <String>{};
       for (final item in await _downloadQueueDao.watchQueue().first) {
         if (item.finishJournal == null) continue;
@@ -3841,7 +3890,7 @@ class DownloadService {
         if (entity is! File || !entity.path.endsWith(downloadPartSuffix)) {
           continue;
         }
-        if (_readCustomDownloadFolderEnabled() && !saf) {
+        if (custom) {
           final key = identity.keyFor(entity.path);
           final resolved = await entity.resolveSymbolicLinks();
           if (key == null ||
@@ -4752,7 +4801,7 @@ class DownloadService {
           continue;
         }
         final storedFormat = _resolveStoredFormat(entry, song: song);
-        final targetPath = await _resolvePermanentPathForEntry(
+        Future<String> pickTarget() => _resolvePermanentPathForEntry(
           songId: entry.songId,
           song: song,
           format: storedFormat,
@@ -4761,6 +4810,7 @@ class DownloadService {
           customDownloadFolderEnabled: customDownloadFolderEnabled,
           customDownloadFolderPath: customDownloadFolderPath,
         );
+        var targetPath = await pickTarget();
         reservedTargetPaths.add(targetPath);
         if (p.equals(entry.filePath, targetPath) ||
             (!sourceWasSaf && await _isSameFile(entry.filePath, targetPath))) {
@@ -4771,11 +4821,18 @@ class DownloadService {
         final previousParent = sourceWasSaf
             ? null
             : File(entry.filePath).parent;
-        if (sourceWasSaf) {
+        Future<bool> place() async {
+          if (!sourceWasSaf) {
+            return await _movePermanentFileSet(entry.filePath, targetPath);
+          }
           await Directory(p.dirname(targetPath)).create(recursive: true);
-          await _copyThroughPartFile(sourceFile, targetPath);
-        } else {
-          await _movePermanentFileSet(entry.filePath, targetPath);
+          return await _copyThroughPartFile(sourceFile, targetPath);
+        }
+
+        // A file that came to the picked name stays; a further one is picked.
+        while (!await place()) {
+          targetPath = await pickTarget();
+          reservedTargetPaths.add(targetPath);
         }
         _checkRecovery(recoveryGeneration);
         await _cacheDao.upsertCachedTrack(
@@ -4846,8 +4903,13 @@ class DownloadService {
     for (final moved in movedEntries.reversed) {
       if (moved.sourceWasSaf) {
         await deleteFileWithSuffixes(moved.targetPath);
-      } else {
-        await _movePermanentFileSet(moved.targetPath, moved.entry.filePath);
+      } else if (!await _movePermanentFileSet(
+        moved.targetPath,
+        moved.entry.filePath,
+      )) {
+        // A file took the old name. Both stay, and the record goes on naming
+        // the download where it is.
+        continue;
       }
       await _cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
@@ -4947,29 +5009,34 @@ class DownloadService {
     }
   }
 
-  Future<void> _movePermanentFileSet(
+  /// False, with nothing moved, when another file is at [targetPath].
+  Future<bool> _movePermanentFileSet(
     String sourcePath,
     String targetPath,
   ) async {
     await Directory(p.dirname(targetPath)).create(recursive: true);
-    await _moveFile(File(sourcePath), File(targetPath));
+    if (!await _moveFile(File(sourcePath), File(targetPath))) return false;
+    // The sidecar is Navis' own: a leftover one is replaced.
     await _moveFile(
       File('$sourcePath.mime'),
       File('$targetPath.mime'),
-      missingIsOk: true,
+      sidecar: true,
     );
+    return true;
   }
 
-  Future<void> _moveFile(
+  /// False, with both files as they were, when another file is at
+  /// [destination]. A [sidecar] may be missing and replaces one already there.
+  Future<bool> _moveFile(
     File source,
     File destination, {
-    bool missingIsOk = false,
+    bool sidecar = false,
   }) async {
     // Keep metadata access asynchronous so storage latency cannot stall UI.
     // ignore: avoid_slow_async_io
     if (!await source.exists()) {
-      if (missingIsOk) {
-        return;
+      if (sidecar) {
+        return true;
       }
       throw FileSystemException('Source file does not exist.', source.path);
     }
@@ -4979,23 +5046,29 @@ class DownloadService {
     if (await destination.exists()) {
       // The same file reached through another spelling of its folder (a
       // link, junction or mapped drive): deleting the "destination" would
-      // delete the only copy.
-      if (await _isSameFile(source.path, destination.path)) return;
+      // delete the only copy. The same spelling needs no file identity.
+      if (p.equals(source.path, destination.path) ||
+          await _isSameFile(source.path, destination.path)) {
+        return true;
+      }
+      if (!sidecar) return false;
       await destination.delete();
     }
 
     try {
       await source.rename(destination.path);
     } on FileSystemException {
-      await _copyThroughPartFile(source, destination.path);
+      if (!await _copyThroughPartFile(source, destination.path)) return false;
       await source.delete();
     }
+    return true;
   }
 
   /// Copies [source] to [destination] through a part file, so a crash or
   /// failure mid-copy never leaves a truncated file at the final path. An
-  /// occupied part name is refused, never overwritten.
-  static Future<void> _copyThroughPartFile(
+  /// occupied part name is refused, never overwritten. False, leaving it, when
+  /// a file is at [destination] by the time the copy is complete.
+  static Future<bool> _copyThroughPartFile(
     File source,
     String destination,
   ) async {
@@ -5013,7 +5086,15 @@ class DownloadService {
     }
     try {
       await source.copy(part.path);
-      await renameWithRetry(part, destination);
+      final copied = await renameWithRetry(
+        part,
+        destination,
+        // Keep storage latency off the UI isolate.
+        // ignore: avoid_slow_async_io
+        isTaken: () => File(destination).exists(),
+      );
+      if (!copied) await tryDeleteFile(part);
+      return copied;
     } on Object {
       await tryDeleteFile(part);
       rethrow;
@@ -5032,6 +5113,8 @@ class DownloadService {
     );
   }
 
+  static const _safStagingPrefix = '.navis-saf-transfer-';
+
   Future<File> _resolveDownloadFile(
     SongsTableData song,
     DownloadQueueTableData item,
@@ -5042,7 +5125,7 @@ class DownloadService {
       final temporary = File(
         p.join(
           temporaryRoot.path,
-          '.navis-saf-transfer-$identity.${safeFileExtension(_resolveFormat(song, item))}',
+          '$_safStagingPrefix$identity.${safeFileExtension(_resolveFormat(song, item))}',
         ),
       );
       if (!p.isWithin(temporaryRoot.path, temporary.path)) {
