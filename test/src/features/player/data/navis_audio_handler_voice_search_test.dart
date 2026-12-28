@@ -74,4 +74,40 @@ void main() {
       isNot(AudioProcessingState.error),
     );
   });
+
+  test(
+    'a miss while music plays keeps it playing, then the error goes',
+    () async {
+      final handler = await make();
+      await handler.playFromSearch('Song 2', songTwo);
+      await pumpEventQueue();
+      final before = handler.playbackState.value;
+      expect(before.playing, isTrue);
+
+      await handler.playFromSearch('Zzzxqj nomatch', nothing);
+      final missed = handler.playbackState.value;
+      expect(missed.errorCode, 1);
+      expect(missed.errorMessage, 'No matching music was found.');
+      expect(missed.playing, isTrue);
+      expect(missed.processingState, before.processingState);
+      expect(missed.controls, before.controls);
+
+      await handler.pause();
+      await pumpEventQueue();
+      expect(handler.playbackState.value.errorCode, isNull);
+      expect(handler.playbackState.value.errorMessage, isNull);
+    },
+  );
+
+  test('the next playback drops an error reported while idle', () async {
+    final handler = await make();
+    await handler.playFromSearch('Zzzxqj nomatch', nothing);
+    expect(handler.playbackState.value.playing, isFalse);
+    expect(handler.playbackState.value.controls, isEmpty);
+
+    await handler.playFromSearch('Song 2', songTwo);
+    await pumpEventQueue();
+    expect(handler.playbackState.value.errorCode, isNull);
+    expect(handler.playbackState.value.errorMessage, isNull);
+  });
 }

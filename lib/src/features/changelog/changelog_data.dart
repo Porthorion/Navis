@@ -515,6 +515,19 @@ const List<ChangelogVersion> changelogs = [
         'Removing the download of a song that is no longer on your server keeps its like, rating, playlist entries and listening history. Liked, rated or listed songs appear in Unavailable Items.',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Android Auto no longer keeps showing an old error message after music plays again, and a search that finds nothing no longer shows the current song as stopped.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'An open Playback settings page now shows choices made elsewhere, such as in setup, instead of writing its old values back over them on the next change.',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
