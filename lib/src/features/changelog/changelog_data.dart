@@ -218,6 +218,15 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'The Playlists page now has a Refresh button, so you can fetch your playlists from the server with a mouse or keyboard.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'A playlist refresh that fails now says so every time, not only the first time.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Ctrl/Cmd+F in Settings jumps to the Settings search field instead of opening the global quick search.',
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,

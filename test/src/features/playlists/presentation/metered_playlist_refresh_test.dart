@@ -309,6 +309,24 @@ void main() {
       expect(await f.storedNames(), {'Old'});
     });
 
+    // Ctrl/Cmd+R runs syncNow (#1693).
+    for (final metered in [false, true]) {
+      test('Refresh Library takes up a rename made on the server, '
+          'metered: $metered', () async {
+        final f = await _open(metered: metered);
+        await f.openPage();
+        await f.pull();
+        expect(await f.storedNames(), {'Old'});
+        f.playlists['old'] = 'Renamed';
+
+        await f.container
+            .read(librarySyncControllerProvider.notifier)
+            .syncNow();
+
+        expect(await f.storedNames(), {'Renamed'});
+      });
+    }
+
     test('a rename in Navis shows on the open Playlists page', () async {
       final f = await _open();
       await f.container
