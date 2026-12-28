@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
+import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
@@ -40,6 +42,7 @@ Future<_MockPlaylistActions> _pump(
   WidgetTester tester, {
   required bool desktop,
   List<SongsTableData> songs = const [],
+  List<Override> extra = const <Override>[],
 }) async {
   final actions = _MockPlaylistActions();
   when(() => actions.addSongs(any(), any()))
@@ -51,6 +54,7 @@ Future<_MockPlaylistActions> _pump(
       overrides: withTestDatabase(
         database,
         overrides: <Override>[
+          ...extra,
           subsonicApiProvider.overrideWithValue(null),
           playlistViewerProvider.overrideWithValue('me'),
           playlistActionsProvider.overrideWithValue(actions),
@@ -99,6 +103,32 @@ void main() {
   for (final desktop in <bool>[false, true]) {
     final kind = desktop ? 'desktop' : 'mobile';
 
+    testWidgets('$kind album menu warns about your own files', (tester) async {
+      final service = _OwnFileDownloads();
+      await _pump(
+        tester,
+        desktop: desktop,
+        songs: [_song('a'), _song('b')],
+        extra: [
+          downloadServiceProvider.overrideWithValue(service),
+          for (final id in ['a', 'b'])
+            songDownloadStateProvider(id).overrideWithValue(
+              const SongDownloadState(status: SongDownloadStatus.downloaded),
+            ),
+        ],
+      );
+      await tester.ensureVisible(find.text('Delete Download'));
+      await tester.tap(find.text('Delete Download'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('1 of these files is in a folder you can add'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove Download'));
+      await tester.pumpAndSettle();
+      expect(service.confirmed, {'a': '/music/a.mp3'});
+    });
+
     testWidgets('$kind album menu adds the album songs to a playlist', (
       tester,
     ) async {
@@ -128,5 +158,23 @@ void main() {
       expect(find.text('My Mix'), findsNothing);
       verifyNever(() => actions.addSongs(any(), any()));
     });
+  }
+}
+
+class _OwnFileDownloads extends Fake implements DownloadService {
+  Map<String, String>? confirmed;
+
+  @override
+  Future<Map<String, String>> ownDownloads(Iterable<String> songIds) async => {
+    'a': '/music/a.mp3',
+  };
+
+  @override
+  Future<int> removeDownloadedTracks(
+    Iterable<String> songIds, {
+    Map<String, String> confirmed = const <String, String>{},
+  }) async {
+    this.confirmed = confirmed;
+    return 0;
   }
 }

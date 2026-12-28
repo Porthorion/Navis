@@ -1227,10 +1227,11 @@ class DownloadService {
   /// map back as `confirmed`.
   Future<Map<String, String>> ownDownloads(Iterable<String> songIds) async {
     final own = <String, String>{};
+    final mayBeOwn = _ownershipCheck();
     for (final songId in songIds) {
       final track = await _cacheDao.getCachedTrack(songId);
       if (track?.cacheType == CacheType.permanent &&
-          await _mayBeOwn(track!.filePath)) {
+          await mayBeOwn(track!.filePath)) {
         own[songId] = track.filePath;
       }
     }
@@ -1240,17 +1241,49 @@ class DownloadService {
   /// Whether the download at [path] may be a file of the person's own: every
   /// one on iOS (Files shows the app folder), elsewhere one outside app storage
   /// or inside the chosen folder. Any doubt is a yes.
-  Future<bool> _mayBeOwn(String path) async {
-    if (_isIOS) return true;
-    try {
-      return await _liesInPersonsReach(path)
-          .timeout(const Duration(seconds: 5));
-    } on Object {
-      return true;
-    }
+  Future<bool> _mayBeOwn(String path) => _ownershipCheck()(path);
+
+  /// [_mayBeOwn] for the downloads of one action: the chosen folder is resolved
+  /// once, and after one look that timed out the rest are a yes without looking,
+  /// so a folder that hangs is waited for only once.
+  Future<bool> Function(String path) _ownershipCheck() {
+    Future<DownloadRootIdentity?>? chosen;
+    var gaveUp = false;
+    return (path) async {
+      if (_isIOS || gaveUp) return true;
+      try {
+        return await _liesInPersonsReach(
+          path,
+          () => chosen ??= _chosenFolderIdentity(),
+        ).timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        gaveUp = true;
+        return true;
+      } on Object {
+        return true;
+      }
+    };
   }
 
-  Future<bool> _liesInPersonsReach(String path) async {
+  /// The chosen folder in the filesystem, or null when there is none.
+  Future<DownloadRootIdentity?> _chosenFolderIdentity() async {
+    final chosen = _readCustomDownloadFolderEnabled()
+        ? _readCustomDownloadFolderPath()?.trim()
+        : null;
+    if (chosen == null || chosen.isEmpty || _isSafRoot(chosen)) return null;
+    String? canonical;
+    try {
+      canonical = await Directory(chosen).resolveSymbolicLinks();
+    } on PathNotFoundException {
+      // A folder that is away is compared as written.
+    }
+    return DownloadRootIdentity.of(chosen, canonicalRoot: canonical);
+  }
+
+  Future<bool> _liesInPersonsReach(
+    String path,
+    Future<DownloadRootIdentity?> Function() chosenFolder,
+  ) async {
     // Lexical, so a user's drive that is slow or away is never touched.
     if (!await mayForgetMissingDownload(
       path,
@@ -1265,18 +1298,9 @@ class DownloadService {
     // ignore: avoid_slow_async_io
     final real = await file.exists() ? await file.resolveSymbolicLinks() : path;
     if ((await _appAudioIdentity()).keyFor(real) == null) return true;
-    final chosen = _readCustomDownloadFolderEnabled()
-        ? _readCustomDownloadFolderPath()?.trim()
-        : null;
-    if (chosen == null || chosen.isEmpty || _isSafRoot(chosen)) return false;
-    String? canonical;
-    try {
-      canonical = await Directory(chosen).resolveSymbolicLinks();
-    } on PathNotFoundException {
-      // A folder that is away is compared as written.
-    }
-    final folder = DownloadRootIdentity.of(chosen, canonicalRoot: canonical);
-    return folder.keyFor(path) != null || folder.keyFor(real) != null;
+    final folder = await chosenFolder();
+    return folder != null &&
+        (folder.keyFor(path) != null || folder.keyFor(real) != null);
   }
 
   /// Takes back every agreement to replace a file: it was for the file where it
@@ -1285,11 +1309,6 @@ class DownloadService {
     _replacedInQueue.removeWhere((_, old) => old.confirmed);
     await _downloadQueueDao.capPriority(_replacesDownload);
   }
-
-  Future<int> removeDownloadedTrack(
-    String songId, {
-    Map<String, String> confirmed = const <String, String>{},
-  }) => removeDownloadedTracks(<String>[songId], confirmed: confirmed);
 
   /// Removes the downloads of [songIds]. A download in the active folder while
   /// that is away stays, because its file cannot be deleted; the others are
@@ -1305,6 +1324,7 @@ class DownloadService {
     var removedPermanent = false;
     FileSystemException? failure;
     bool? folderThere;
+    final mayBeOwn = _ownershipCheck();
     for (final songId in songIds) {
       final track = await _cacheDao.getCachedTrack(songId);
       if (track == null || track.cacheType != CacheType.permanent) {
@@ -1312,7 +1332,7 @@ class DownloadService {
         continue;
       }
       if (confirmed[songId] != track.filePath &&
-          await _mayBeOwn(track.filePath)) {
+          await mayBeOwn(track.filePath)) {
         kept++;
         continue;
       }

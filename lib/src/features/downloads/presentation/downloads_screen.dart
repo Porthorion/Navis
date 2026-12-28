@@ -1010,9 +1010,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
     CachedTracksTableData track,
     AppLocalizations l10n,
   ) async {
-    final confirmed = await confirmRemoveDownload(context);
-    if (!confirmed) return;
-    await ref.read(downloadServiceProvider).removeDownloadedTrack(track.songId);
+    await confirmAndRemoveDownloads(context, ref, <String>[track.songId]);
   }
 
   Future<void> _showTrackMenu(
@@ -1252,13 +1250,36 @@ class _DownloadedTrackTile extends ConsumerWidget {
           format: currentChoice.format ?? preference.format,
         );
         if (choice == null) return;
-        final queued = await ref
-            .read(downloadServiceProvider)
-            .changeDownloadQuality(
-              track.songId,
-              from: currentChoice,
-              to: choice,
-            );
+        final service = ref.read(downloadServiceProvider);
+        var own = const <String, String>{};
+        // The same quality replaces nothing, but still drops a waiting change.
+        if (!choice.sameQualityAs(currentChoice)) {
+          own = await service.ownDownloads([track.songId]);
+          if (!context.mounted) return;
+          if (own.isNotEmpty &&
+              !await showConfirmDialog(
+                context,
+                title: l10n.downloadsReplaceOwnTitle,
+                message: l10n.downloadsReplaceOwnMessage,
+                confirmLabel: l10n.downloadsReplaceOwnAction,
+                destructive: true,
+              )) {
+            return;
+          }
+        }
+        final queued = await service.changeDownloadQuality(
+          track.songId,
+          from: currentChoice,
+          to: choice,
+          confirmed: own,
+        );
+        if (queued == null && context.mounted) {
+          showAppNotice(
+            context,
+            message: l10n.downloadsChangedMeanwhile,
+            level: AppNoticeLevel.error,
+          );
+        }
         if (queued == true && context.mounted) {
           showAppNotice(
             context,
@@ -1442,26 +1463,28 @@ class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
 
   Future<void> _clearDownloads() async {
     final l10n = AppLocalizations.of(context)!;
-    final confirm = await showConfirmDialog(
-      context,
-      title: l10n.cacheSettingsClearPermanent,
-      message: l10n.cacheSettingsClearPermanentConfirm,
-      confirmLabel: l10n.cacheSettingsClearPermanent,
-      destructive: true,
-    );
-    if (!confirm || !mounted) return;
-
-    setState(() => _clearing = true);
     try {
+      // Read before asking: a download that finishes meanwhile stays.
       final tracks = await ref
           .read(navisDatabaseProvider)
           .cacheDao
-          .watchCachedTracksByType(CacheType.permanent)
-          .first;
-      await ref
-          .read(downloadServiceProvider)
-          .removeDownloadedTracks(tracks.map((t) => t.songId));
-      if (mounted) {
+          .getCachedTracks();
+      if (!mounted) return;
+      final removed = await confirmAndRemoveDownloads(
+        context,
+        ref,
+        [
+          for (final track in tracks)
+            if (track.cacheType == CacheType.permanent) track.songId,
+        ],
+        title: l10n.cacheSettingsClearPermanent,
+        message: l10n.cacheSettingsClearPermanentConfirm,
+        confirmLabel: l10n.cacheSettingsClearPermanent,
+        onConfirmed: () {
+          if (mounted) setState(() => _clearing = true);
+        },
+      );
+      if (removed && mounted) {
         AppNoticeMessenger.of(context).clearSnackBars();
         showAppNotice(
           context,

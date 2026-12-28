@@ -10,6 +10,7 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/database_repair/database_repair_provider.dart';
 import 'package:navis/src/features/database_repair/database_repair_screen.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
@@ -425,7 +426,10 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
     if (wipeLocalData &&
         !await _confirm(
           title: l10n.playbackRecoveryWipeConfirmTitle,
-          body: l10n.playbackRecoveryWipeConfirmBody,
+          body: withKeptFilesNote(
+            context,
+            l10n.playbackRecoveryWipeConfirmBody,
+          ),
           action: l10n.playbackRecoveryWipeConfirmAction,
         )) {
       return;

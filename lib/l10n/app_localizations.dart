@@ -6261,6 +6261,30 @@ abstract class AppLocalizations {
   /// **'Queued for re-download'**
   String get downloadsRedownloadQueued;
 
+  /// Title of the question before a quality change replaces a file that may be the person's own
+  ///
+  /// In en, this message translates to:
+  /// **'Replace This File?'**
+  String get downloadsReplaceOwnTitle;
+
+  /// Body of that question
+  ///
+  /// In en, this message translates to:
+  /// **'It is in a folder you can add music to. If you put it there yourself, your own file is deleted once the new download is finished.'**
+  String get downloadsReplaceOwnMessage;
+
+  /// Destructive button of that question
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get downloadsReplaceOwnAction;
+
+  /// Error notice when the download changed while the person was being asked
+  ///
+  /// In en, this message translates to:
+  /// **'This download changed in the meantime. Try again.'**
+  String get downloadsChangedMeanwhile;
+
   /// No description provided for @downloadsChangeQuality.
   ///
   /// In en, this message translates to:
@@ -8613,6 +8637,18 @@ abstract class AppLocalizations {
   /// **'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device.'**
   String get serverSettingsSignOutConfirmMessage;
 
+  /// Paragraph under each warning that local data gets deleted, not on iOS
+  ///
+  /// In en, this message translates to:
+  /// **'Files in a folder you chose, and files Navis no longer keeps track of or cannot delete, can stay on this device.'**
+  String get signOutKeptFilesNote;
+
+  /// The same paragraph on iOS
+  ///
+  /// In en, this message translates to:
+  /// **'Music you added to the Navis folder yourself is deleted too if Navis lists it as a download. Other files there can stay.'**
+  String get signOutKeptFilesNoteIOS;
+
   /// No description provided for @songStatusQueued.
   ///
   /// In en, this message translates to:
@@ -8648,6 +8684,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The downloaded file will be permanently deleted.'**
   String get downloadsRemoveConfirmContent;
+
+  /// Added to the remove-download question when its one file may be the person's own
+  ///
+  /// In en, this message translates to:
+  /// **'This file is in a folder you can add music to. If you put it there yourself, your own file is deleted too.'**
+  String get downloadsRemoveOwnFile;
+
+  /// Added to the remove-downloads question when some of the files may be the person's own
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 of these files is in a folder you can add music to. If you put it there yourself, your own file is deleted too.} other{{count} of these files are in a folder you can add music to. If you put them there yourself, your own files are deleted too.}}'**
+  String downloadsRemoveOwnFiles(int count);
+
+  /// Error notice after removing downloads when some of them stayed
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 download is still on this device. Try again.} other{{count} downloads are still on this device. Try again.}}'**
+  String downloadsRemoveKept(int count);
+
+  /// Error notice after removing downloads failed and the number left is not known
+  ///
+  /// In en, this message translates to:
+  /// **'Some downloads are still on this device. Try again.'**
+  String get downloadsRemoveIncomplete;
 
   /// No description provided for @deleteDownloadAction.
   ///

@@ -9806,9 +9806,26 @@ classification. No provider rename capability is required.
 No startup pass deletes a download file for lack of a record, since that could
 remove a user's own music. Some files therefore stay on disk: the file replaced
 by an ordinary repeated download (only an explicit quality change removes it),
-a leftover after a crash, and the old file held for a queued song when the app
-restarts before the song leaves the queue. Playback priority remains permanent
-download → rolling cache → stream.
+a leftover after a crash, the old file held for a queued song when the app
+restarts before the song leaves the queue, a file whose delete failed, what a
+cut-short wipe or folder move left, and the old copy after a database repair.
+Navis's own `.navis-part` files in the app folder are still removed, and the
+repair marker (`<db>.readopt`) also holds off the clean-up of removed songs'
+files (`LibraryDao`). Playback priority remains permanent download → rolling
+cache → stream.
+
+**Files that may be the person's own.** A download on iOS (Files shows the app
+folder), and elsewhere one outside app storage or inside the chosen folder, is
+deleted or replaced only after a confirmation that names its path.
+`DownloadService.ownDownloads` lists them for one action, looking at the chosen
+folder once, and any doubt, a folder that hangs included, counts as own.
+Every removal asks through `confirmAndRemoveDownloads`, which adds the warning
+and reports what stayed; Change Quality asks its own question when the quality
+differs. `removeDownloadedTracks` and `changeDownloadQuality` leave a file that
+was not confirmed. Sign-out, the recovery wipe and a server switch with local
+data cleared do not ask per file: they delete every listed download in app
+storage (on iOS every listed download), and their warnings say what can stay
+(`withKeptFilesNote`).
 
 **Custom-folder configuration holds.** `PermanentDownloadPathResolver` requires
 an existing custom filesystem root and probes it with a disposable Navis-owned

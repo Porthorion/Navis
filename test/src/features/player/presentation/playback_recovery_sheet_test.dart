@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
@@ -73,4 +74,52 @@ void main() {
       expect(recovery.resetCalls, 1);
     },
   );
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    void expectFilesNote() {
+      expect(
+        find.textContaining('Music you added to the Navis folder yourself'),
+        platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('Files in a folder you chose'),
+        platform == TargetPlatform.iOS ? findsNothing : findsOneWidget,
+      );
+    }
+
+    testWidgets('the sheet says what stays on ${platform.name}', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playbackRecoveryServiceProvider.overrideWithValue(
+              _FakeRecoveryService(),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: FilledButton(
+                  onPressed: () => showPlaybackRecoverySheet(context),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final wipe = find.text('Sign Out and Clear Local Data');
+      await tester.ensureVisible(wipe);
+      await tester.tap(wipe);
+      await tester.pumpAndSettle();
+      expectFilesNote();
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 }

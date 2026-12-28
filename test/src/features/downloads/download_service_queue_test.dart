@@ -4113,7 +4113,7 @@ void main() {
       final track = (await database.cacheDao.getCachedTrack('song-0'))!;
       await File(track.filePath).delete();
 
-      await service.removeDownloadedTrack('song-0');
+      await service.removeDownloadedTracks(['song-0']);
       expect(await database.cacheDao.getCachedTrack('song-0'), isNull);
       expect(service.folderProblem, DownloadFolderProblem.serverRefused);
     }, skip: !sqliteAvailable);
@@ -4840,7 +4840,7 @@ void main() {
       expect(art.existsSync(), isTrue);
       expect(await store.count(), 1);
 
-      await service.removeDownloadedTrack('song-0');
+      await service.removeDownloadedTracks(['song-0']);
 
       expect(art.existsSync(), isFalse);
       expect(await store.fileFor('cover-0'), isNull);
@@ -6064,7 +6064,7 @@ void main() {
       online = false;
       await service.changeDownloadQuality('song-0', from: original, to: low);
 
-      await service.removeDownloadedTrack('song-0');
+      await service.removeDownloadedTracks(['song-0']);
 
       expect(await queue(), isEmpty);
     });
@@ -6272,6 +6272,27 @@ void main() {
       confirmed: confirmed,
     );
 
+    test('a chosen folder that hangs costs one wait per action', () async {
+      await addSongs(20);
+      for (var i = 0; i < 20; i++) {
+        await appDownload('song-$i');
+      }
+      final ids = [for (var i = 0; i < 20; i++) 'song-$i'];
+      chosen = p.join(supportDir.path, 'hung');
+      final service = serviceFor();
+      await IOOverrides.runZoned(
+        () async {
+          const limit = Duration(seconds: 9);
+          final own = await service.ownDownloads(ids).timeout(limit);
+          expect(own, hasLength(20));
+          expect(await service.removeDownloadedTracks(ids).timeout(limit), 20);
+        },
+        createDirectory: (path) => path == chosen
+            ? _HungDirectory()
+            : Zone.root.run(() => Directory(path)),
+      );
+    }, skip: !sqliteAvailable);
+
     test('is only removed once confirmed with its path', () async {
       final (service, file) = await downloaded((await folder('mine')).path);
       expect(await service.ownDownloads(['song-0', 'unknown']), {
@@ -6290,8 +6311,8 @@ void main() {
       expect((await row())!.filePath, file.path);
 
       expect(
-        await service.removeDownloadedTrack(
-          'song-0',
+        await service.removeDownloadedTracks(
+          ['song-0'],
           confirmed: {'song-0': file.path},
         ),
         0,
@@ -7354,4 +7375,10 @@ void main() {
       expect(File(replaced.filePath).existsSync(), isTrue);
     }, skip: !sqliteAvailable);
   });
+}
+
+/// A folder on a drive that never answers.
+class _HungDirectory extends Fake implements Directory {
+  @override
+  Future<String> resolveSymbolicLinks() => Completer<String>().future;
 }

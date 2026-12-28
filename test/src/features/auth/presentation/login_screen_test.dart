@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -459,51 +460,65 @@ void main() {
     await _disposeApp(tester);
   });
 
-  testWidgets('different retained profile requires destructive confirmation', (
-    tester,
-  ) async {
-    await database.serverDao.saveServer(
-      ServerConfigTableCompanion.insert(
-        url: 'https://x.test',
-        username: 'alice',
-        apiVersion: '1.16.1',
-        isAuthenticated: const Value(false),
-      ),
-    );
-    late _TestServerConfigNotifier notifier;
-    final fakeService = _FakeServerConnectionService();
-    await tester.pumpWidget(
-      _buildTestApp(
-        database: database,
-        overrides: [
-          serverConnectionServiceProvider.overrideWithValue(fakeService),
-          serverConfigProvider.overrideWith(
-            () => notifier = _TestServerConfigNotifier(),
-          ),
-          librarySyncControllerProvider.overrideWith(
-            _StaticLibrarySyncController.new,
-          ),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).at(0), 'https://x.test');
-    await tester.enterText(find.byType(TextFormField).at(1), 'bob');
-    await tester.enterText(find.byType(TextFormField).at(2), 'secret');
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('different retained profile requires destructive confirmation '
+        'on ${platform.name}', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://x.test',
+          username: 'alice',
+          apiVersion: '1.16.1',
+          isAuthenticated: const Value(false),
+        ),
+      );
+      late _TestServerConfigNotifier notifier;
+      final fakeService = _FakeServerConnectionService();
+      await tester.pumpWidget(
+        _buildTestApp(
+          database: database,
+          overrides: [
+            serverConnectionServiceProvider.overrideWithValue(fakeService),
+            serverConfigProvider.overrideWith(
+              () => notifier = _TestServerConfigNotifier(),
+            ),
+            librarySyncControllerProvider.overrideWith(
+              _StaticLibrarySyncController.new,
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'https://x.test',
+      );
+      await tester.enterText(find.byType(TextFormField).at(1), 'bob');
+      await tester.enterText(find.byType(TextFormField).at(2), 'secret');
 
-    await tester.tap(find.text('Connect'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Connect'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Replace Local Server Data?'), findsOneWidget);
-    expect(find.text('Replace Local Data'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(notifier.savedConfigSnapshot(), isNull);
-    expect(find.text('bob'), findsOneWidget);
-    expect(find.text('secret'), findsOneWidget);
-    await _disposeApp(tester);
-  });
+      expect(find.text('Replace Local Server Data?'), findsOneWidget);
+      expect(find.text('Replace Local Data'), findsOneWidget);
+      expect(
+        find.textContaining('Music you added to the Navis folder yourself'),
+        platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('Files in a folder you chose'),
+        platform == TargetPlatform.iOS ? findsNothing : findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(notifier.savedConfigSnapshot(), isNull);
+      expect(find.text('bob'), findsOneWidget);
+      expect(find.text('secret'), findsOneWidget);
+      await _disposeApp(tester);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('connection errors are shown as user-safe message', (
     tester,
