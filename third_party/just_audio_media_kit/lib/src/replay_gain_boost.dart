@@ -1,9 +1,17 @@
 import 'package:media_kit/media_kit.dart';
 
+/// [uri] as media_kit can take it. A file on a Windows network share
+/// (`file://server/share/a.flac`) becomes its path, `\\server\share\a.flac`:
+/// media_kit rewrites `file://` to `file:///`, which loses the server.
+String mediaAddress(String uri) => uri.startsWith(RegExp('file://[^/]'))
+    ? Uri.parse(uri).toFilePath(windows: true)
+    : uri;
+
 /// The key a source URI has in the level map: the form media_kit hands to
 /// mpv, minus the `\\?\` long-path prefix media_kit adds on Windows.
 String replayGainBoostKey(String uri) =>
-    Media.normalizeURI(uri.startsWith(r'\\?\') ? uri.substring(4) : uri);
+    Media.normalizeURI(
+        uri.startsWith(r'\\?\') ? uri.substring(4) : mediaAddress(uri));
 
 /// The ReplayGain of one mpv instance in dB (signed: cut and boost together):
 /// what each queued file gets and what the loaded file has now. Pure

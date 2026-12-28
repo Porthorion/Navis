@@ -228,6 +228,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Downloads in a folder on a network share now play from their files.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.windows},
+      ),
+      ChangelogEntry(
         'Downloads you paused now stay paused after a restart.',
         type: ChangelogEntryType.fix,
       ),
