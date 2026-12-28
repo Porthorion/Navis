@@ -23,6 +23,10 @@ client is created and mpv's error line reports as before. A failure is reported 
 first, because mpv otherwise starts the next song, and has its own error code
 (`kUnopenedFileErrorCode`), so that Navis can pass over that song.
 
+Windows network shares: `mediaAddress` hands media_kit the path of a
+`file://server/share/...` source, as media_kit's own rewrite of that address
+loses the server. Every `Media` and every ReplayGain key goes through it.
+
 Keep upgrades narrow and re-run the vendored adapter fixtures and Navis
 playback tests when updating this package.
 

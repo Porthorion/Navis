@@ -1293,7 +1293,8 @@ class MediaKitPlayer extends AudioPlayerPlatform {
     switch (audioSource) {
       case final UriAudioSourceMessage uriSource:
         _seedLevel(uriSource);
-        return Media(uriSource.uri, httpHeaders: audioSource.headers);
+        return Media(mediaAddress(uriSource.uri),
+            httpHeaders: audioSource.headers);
 
       // removed because it doesn't seem to be actually working.
       // Related media-kit issue: https://github.com/media-kit/media-kit/issues/28
@@ -1306,7 +1307,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
 
       case final ClippingAudioSourceMessage clippingSource:
         _seedLevel(clippingSource.child);
-        return Media(clippingSource.child.uri,
+        return Media(mediaAddress(clippingSource.child.uri),
             start: clippingSource.start, end: clippingSource.end);
 
       default:
