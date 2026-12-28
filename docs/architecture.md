@@ -9379,8 +9379,8 @@ download naming throws when all 100 collision candidates are occupied.
    regular file, it and its folder spelled exactly so, no link on the way) is
    deleted first. In doubt, such as a folder that cannot be listed, it stays.
    Names held by running downloads are compared without case. A transfer that
-   is paused, held or fails gives up its journal once its part is gone and the
-   folder is still there, so a later file of that name is not taken for its own.
+   is paused, held, stopped or fails gives up its journal once its part is gone
+   and the download folder is still there, so a later file of that name is not taken for its own.
    The Android staging name is fixed, so there a foreign file of that name fails
    the download. The app shell starts `DownloadService` at launch (it was
    otherwise created only when a download control was first used), and its

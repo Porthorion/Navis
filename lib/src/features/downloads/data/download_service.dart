@@ -825,9 +825,12 @@ class DownloadService {
   /// the same artist and title never resolve to the same file. Case is
   /// ignored: an SMB or exFAT folder does, on Linux too.
   final Set<String> _reservedDownloadPaths = HashSet<String>(
-    equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
-    hashCode: (path) => path.toLowerCase().hashCode,
+    equals: (a, b) => _foldCase(a) == _foldCase(b),
+    hashCode: (path) => _foldCase(path).hashCode,
   );
+
+  // Upper first: a Greek sigma has two lower-case forms.
+  static String _foldCase(String path) => path.toUpperCase().toLowerCase();
 
   /// Serializes the finishing step of concurrent downloads.
   Future<void>? _finalizeTail;
@@ -2648,17 +2651,18 @@ class DownloadService {
   }
 
   /// Gives up [item]'s claim on [part] once that file is gone, so a later
-  /// file of that name is not taken for its own. A missing folder looks the
-  /// same as a missing file and keeps the claim. Never throws.
+  /// file of that name is not taken for its own. A download folder that went
+  /// away looks the same as a missing file and keeps the claim. Never throws.
   Future<void> _forgetPart(DownloadQueueTableData item, File? part) async {
-    if (part == null || _stopped) return;
+    if (part == null) return;
     try {
       // Keep storage latency off the UI isolate.
       // ignore: avoid_slow_async_io
       if (await FileSystemEntity.type(part.path, followLinks: false) ==
               FileSystemEntityType.notFound &&
-          // ignore: avoid_slow_async_io
-          await part.parent.exists()) {
+          // Not the artist folder: it may not have been made yet. Throws when
+          // the download folder is gone.
+          !await _isBareMountPoint(part.parent.parent)) {
         await _downloadQueueDao.writeFinishJournal(item.id, null);
       }
     } on Object catch (error) {
@@ -2899,6 +2903,7 @@ class DownloadService {
 
       if (_stopped) {
         await tryDeleteFile(partFile);
+        await _forgetPart(item, partFile);
         return;
       }
 

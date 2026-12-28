@@ -193,6 +193,9 @@ class _GatedServer {
   List<int> bytes = [1, 2, 3, 4];
   int? contentLength;
 
+  /// Nothing is written before the gate, as before the response headers.
+  bool silent = false;
+
   /// `(received, total)` pairs reported to `onReceiveProgress` before the gate.
   List<(int, int)> progressEvents = const [];
 
@@ -234,8 +237,10 @@ class _GatedServer {
       active++;
       if (active > peak) peak = active;
       try {
-        await File(savePath).parent.create(recursive: true);
-        await File(savePath).writeAsBytes(bytes);
+        if (!silent) {
+          await File(savePath).parent.create(recursive: true);
+          await File(savePath).writeAsBytes(bytes);
+        }
         final progress =
             invocation.namedArguments[#onReceiveProgress] as ProgressCallback?;
         for (final (received, total) in progressEvents) {
@@ -3254,14 +3259,82 @@ void main() {
       );
     }
 
-    test('name stays its own when the service stops', () async {
+    test('name is not its own after a pause before the answer', () async {
       await addSongs(1);
+      server.silent = true;
       final service = chosenService();
       await service.start();
       await service.enqueueSong('song-0');
       await waitUntil(() => server.active == 1);
-      await service.stopAndWait();
+      await service.setPaused(paused: true);
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      final part = partOf();
+      expect(part.parent.existsSync(), isFalse);
+      await part.parent.create();
+      await part.writeAsBytes([9]);
+      server
+        ..silent = false
+        ..releaseAll();
+      await service.setPaused(paused: false);
+      await service.processQueuedDownloads();
+      expect(part.readAsBytesSync(), [9]);
+      expect(await trackPath(), furtherName);
+    }, skip: !sqliteAvailable);
+
+    for (final answered in [false, true]) {
+      test('name is not its own after a stop, '
+          '${answered ? 'with the answer in' : 'in flight'}', () async {
+        await addSongs(1);
+        final first = chosenService();
+        await first.start();
+        await first.enqueueSong('song-0');
+        final part = partOf();
+        await waitUntil(() => part.existsSync() && part.lengthSync() == 4);
+        Future<void>? stopped;
+        if (answered) {
+          server
+            ..beforeResponse = (() => stopped = first.stopAndWait())
+            ..release('song-0');
+          await waitUntil(() => stopped != null);
+        }
+        await (stopped ?? first.stopAndWait());
+        server.beforeResponse = null;
+        expect(part.existsSync(), isFalse);
+        await part.writeAsBytes([9]);
+        server.releaseAll();
+        final second = chosenService();
+        await second.start();
+        await second.processQueuedDownloads();
+        expect(part.readAsBytesSync(), [9]);
+        expect(await trackPath(), furtherName);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('gives way after an empty mount point stood in for the '
+        'folder', () async {
+      await addSongs(2);
+      final service = chosenService();
+      await service.start();
+      server.release('song-1');
+      await service.enqueueSong('song-1');
+      await service.processQueuedDownloads();
+      expect(await trackPath(1), file('Song 1.mp3').path);
+      await service.enqueueSong('song-0');
+      final part = partOf();
+      await waitUntil(() => part.existsSync() && part.lengthSync() == 4);
+      await custom.rename('${custom.path}-away');
+      await custom.create();
+      server
+        ..failure = unplugged
+        ..releaseAll();
+      await waitUntil(() => service.activeQueueIds.isEmpty);
       expect((await queue()).single.finishJournal, isNotNull);
+      await custom.delete(recursive: true);
+      await comeBack();
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      expect(await trackPath(), file('Song 0.mp3').path);
+      expect(part.existsSync(), isFalse);
     }, skip: !sqliteAvailable);
 
     test('of a removed transfer does not hinder the new download', () async {
