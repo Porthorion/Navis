@@ -345,9 +345,5 @@ Future<void> confirmAndDeleteDownload(
   String songId,
 ) async {
   if (!context.mounted) return;
-  final confirmed = await confirmRemoveDownload(context);
-
-  if (!confirmed || !context.mounted) return;
-
-  await ref.read(downloadServiceProvider).removeDownloadedTrack(songId);
+  await confirmAndRemoveDownloads(context, ref, <String>[songId]);
 }

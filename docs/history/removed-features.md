@@ -217,3 +217,8 @@ The layout-scope removal above was reversed on 2026-10-17 for issue #30.
 Looks capture and apply layout again; saved Looks without layout keys leave
 those settings unchanged. See the superseding
 [decision](../decisions/2026-10-07-colour-styles.md#looks-capture-appearance-layout-again-2026-10-17).
+
+## Start-up download clean-up (2026-12-28)
+
+#1726 removed the start-up pass that deleted files in the download folder with
+no download record, because it could delete the person's own music.

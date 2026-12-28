@@ -14,6 +14,7 @@ import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
+import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/database_repair/database_repair_provider.dart';
 import 'package:navis/src/features/database_repair/database_repair_screen.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
@@ -565,7 +566,10 @@ class _StartupHoldCover extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     confirmingWipe
-                        ? l10n.playbackRecoveryWipeConfirmBody
+                        ? withKeptFilesNote(
+                            context,
+                            l10n.playbackRecoveryWipeConfirmBody,
+                          )
                         : l10n.playbackBootstrapRecoverySubtitle,
                     textAlign: TextAlign.center,
                   ),

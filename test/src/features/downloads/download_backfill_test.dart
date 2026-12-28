@@ -629,7 +629,9 @@ void main() {
       artwork.fileChecks.clear();
       await trigger();
       expect(artwork.fileChecks, isEmpty);
-      await service.removeDownloadedTrack('one');
+      await service.removeDownloadedTracks([
+        'one',
+      ], confirmed: await service.ownDownloads(['one']));
       await seed('one');
       await trigger();
       await service.stopAndWait();

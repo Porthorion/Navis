@@ -206,7 +206,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginReplaceServerMessage =>
-      'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account. Downloads in a folder you chose yourself stay there.';
+      'This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account.';
 
   @override
   String get loginReplaceServerAction => 'Replace Local Data';
@@ -3549,7 +3549,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playbackRecoveryWipeConfirmBody =>
-      'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.';
+      'This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device.';
 
   @override
   String get playbackRecoveryWipeConfirmAction => 'Clear Local Data';
@@ -4672,6 +4672,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get downloadsRedownloadQueued => 'Queued for re-download';
+
+  @override
+  String get downloadsReplaceOwnTitle => 'Replace This File?';
+
+  @override
+  String get downloadsReplaceOwnMessage =>
+      'It is in a folder you can add music to. If you put it there yourself, your own file is deleted once the new download is finished.';
+
+  @override
+  String get downloadsReplaceOwnAction => 'Replace';
+
+  @override
+  String get downloadsChangedMeanwhile =>
+      'This download changed in the meantime. Try again.';
 
   @override
   String get downloadsChangeQuality => 'Change Download Quality';
@@ -6660,7 +6674,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get serverSettingsSignOutConfirmMessage =>
-      'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.';
+      'How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device.';
+
+  @override
+  String get signOutKeptFilesNote =>
+      'Files in a folder you chose, and files Navis no longer keeps track of or cannot delete, can stay on this device.';
+
+  @override
+  String get signOutKeptFilesNoteIOS =>
+      'Music you added to the Navis folder yourself is deleted too if Navis lists it as a download. Other files there can stay.';
 
   @override
   String get songStatusQueued => 'Queued for download';
@@ -6680,6 +6702,41 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get downloadsRemoveConfirmContent =>
       'The downloaded file will be permanently deleted.';
+
+  @override
+  String get downloadsRemoveConfirmContentSeveral =>
+      'Downloaded files will be permanently deleted.';
+
+  @override
+  String get downloadsRemoveOwnFile =>
+      'This file is in a folder you can add music to. If you put it there yourself, your own file is deleted too.';
+
+  @override
+  String downloadsRemoveOwnFiles(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count of these files are in a folder you can add music to. If you put them there yourself, your own files are deleted too.',
+      one: '1 of these files is in a folder you can add music to. If you put it there yourself, your own file is deleted too.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String downloadsRemoveKept(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count downloads are still on this device. Try again.',
+      one: '1 download is still on this device. Try again.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get downloadsRemoveIncomplete =>
+      'Some downloads are still on this device. Try again.';
 
   @override
   String get deleteDownloadAction => 'Delete Download';

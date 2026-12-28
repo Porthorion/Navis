@@ -36,7 +36,8 @@ void main() {
   setUp(() {
     database = createTestDatabase();
     service = _MockDownloadService();
-    when(() => service.removeDownloadedTracks(any())).thenAnswer((_) async {});
+    when(() => service.removeDownloadedTracks(any()))
+        .thenAnswer((_) async => 0);
   });
 
   tearDown(() async {

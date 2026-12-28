@@ -1090,7 +1090,23 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'On the start-up recovery screen, Reset Library Cache and Retry and Sign Out and Clear Local Data now ask before they run, instead of doing nothing.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Navis no longer deletes files it does not know from its download folder, so your own files stay there.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Navis now asks first before it deletes or replaces a download that may be your own file, and tells you when a download could not be removed.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A download whose file cannot be deleted now stays listed instead of disappearing while the file stays.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A download whose quality you change is no longer fetched twice in rare cases.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

@@ -3016,11 +3016,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     List<SongsTableData> songs,
   ) async {
     if (!ctx.mounted) return;
-    final confirmed = await confirmRemoveDownload(ctx);
-    if (!confirmed || !mounted) return;
-    await ref
-        .read(downloadServiceProvider)
-        .removeDownloadedTracks(songs.map((song) => song.id));
+    await confirmAndRemoveDownloads(ctx, ref, [
+      for (final song in songs) song.id,
+    ]);
   }
 
   Widget _buildDiscHeader(
