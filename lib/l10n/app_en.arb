@@ -64,7 +64,7 @@
   "loginErrorReplaceFailed": "Navis couldn't remove the previous server's data. Try again.",
   "loginSignOutWipeFailed": "Signed out, but some local data is still on this device. To remove it, sign in again, then choose Sign Out and Clear Local Data.",
   "loginReplaceServerTitle": "Replace Local Server Data?",
-  "loginReplaceServerMessage": "This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account. Downloads in a folder you chose yourself stay there.",
+  "loginReplaceServerMessage": "This device keeps one local server catalog. Continuing will remove the retained library, downloads, caches, history, playlists, and Match Flows from the previous server account.",
   "loginReplaceServerAction": "Replace Local Data",
   "initialSyncWaitingForNetwork": "Waiting for your server. This will continue by itself.",
   "initialSyncMobileDataRequired": "Initial setup requires a full library download. Confirm to use this metered connection.",
@@ -1517,7 +1517,7 @@
   "playbackRecoveryResetConfirmBody": "This permanently deletes your streaming cache, cover art cache, and local library metadata. Downloaded music and your sign-in will be kept.",
   "playbackRecoveryResetConfirmAction": "Reset Cache",
   "playbackRecoveryWipeConfirmTitle": "Sign Out and Clear Local Data?",
-  "playbackRecoveryWipeConfirmBody": "This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.",
+  "playbackRecoveryWipeConfirmBody": "This permanently deletes your sign-in, downloaded music, caches, library metadata, and history from this device, including playlists and radio stations saved on this device.",
   "playbackRecoveryWipeConfirmAction": "Clear Local Data",
   "playbackRecoveryActionFailed": "Could not complete playback recovery. Try again.",
   "playbackRecoverySheetTitle": "Playback Unavailable",
@@ -2110,6 +2110,22 @@
   "downloadsOpenFolderAction": "Open Downloaded Folder",
   "downloadsOpenFolderError": "Could not open the downloaded folder.",
   "downloadsRedownloadQueued": "Queued for re-download",
+  "downloadsReplaceOwnTitle": "Replace This File?",
+  "@downloadsReplaceOwnTitle": {
+    "description": "Title of the question before a quality change replaces a file that may be the person's own"
+  },
+  "downloadsReplaceOwnMessage": "It is in a folder you can add music to. If you put it there yourself, your own file is deleted once the new download is finished.",
+  "@downloadsReplaceOwnMessage": {
+    "description": "Body of that question"
+  },
+  "downloadsReplaceOwnAction": "Replace",
+  "@downloadsReplaceOwnAction": {
+    "description": "Destructive button of that question"
+  },
+  "downloadsChangedMeanwhile": "This download changed in the meantime. Try again.",
+  "@downloadsChangedMeanwhile": {
+    "description": "Error notice when the download changed while the person was being asked"
+  },
   "downloadsChangeQuality": "Change Download Quality",
   "downloadsChangeQualityCurrent": "Current: {quality}",
   "@downloadsChangeQualityCurrent": {
@@ -3108,13 +3124,51 @@
   },
 
   "serverSettingsSignOutConfirmTitle": "Sign Out",
-  "serverSettingsSignOutConfirmMessage": "How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device. Downloads in a folder you chose yourself stay there.",
+  "serverSettingsSignOutConfirmMessage": "How would you like to handle your local library data? Clearing local data permanently deletes your downloads, caches, library metadata, and history, including playlists and radio stations saved on this device.",
+  "signOutKeptFilesNote": "Files in a folder you chose, and files Navis no longer keeps track of or cannot delete, can stay on this device.",
+  "@signOutKeptFilesNote": {
+    "description": "Paragraph under each warning that local data gets deleted, not on iOS"
+  },
+  "signOutKeptFilesNoteIOS": "Music you added to the Navis folder yourself is deleted too if Navis lists it as a download. Other files there can stay.",
+  "@signOutKeptFilesNoteIOS": {
+    "description": "The same paragraph on iOS"
+  },
   "songStatusQueued": "Queued for download",
   "songStatusDownloading": "Downloading…",
   "songStatusDownloaded": "Downloaded",
   "songStatusCachedTooltip": "Cached — tap to download",
   "downloadsRemoveConfirmTitle": "Remove Download?",
   "downloadsRemoveConfirmContent": "The downloaded file will be permanently deleted.",
+  "downloadsRemoveConfirmContentSeveral": "Downloaded files will be permanently deleted.",
+  "@downloadsRemoveConfirmContentSeveral": {
+    "description": "Body of the remove-download question for more than one song, such as an album"
+  },
+  "downloadsRemoveOwnFile": "This file is in a folder you can add music to. If you put it there yourself, your own file is deleted too.",
+  "@downloadsRemoveOwnFile": {
+    "description": "Added to the remove-download question when its one file may be the person's own"
+  },
+  "downloadsRemoveOwnFiles": "{count, plural, =1{1 of these files is in a folder you can add music to. If you put it there yourself, your own file is deleted too.} other{{count} of these files are in a folder you can add music to. If you put them there yourself, your own files are deleted too.}}",
+  "@downloadsRemoveOwnFiles": {
+    "description": "Added to the remove-downloads question when some of the files may be the person's own",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadsRemoveKept": "{count, plural, =1{1 download is still on this device. Try again.} other{{count} downloads are still on this device. Try again.}}",
+  "@downloadsRemoveKept": {
+    "description": "Error notice after removing downloads when some of them stayed",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadsRemoveIncomplete": "Some downloads are still on this device. Try again.",
+  "@downloadsRemoveIncomplete": {
+    "description": "Error notice after removing downloads failed and the number left is not known"
+  },
   "deleteDownloadAction": "Delete Download",
   "libraryAlbumMenuPlay": "Play Album",
   "libraryAlbumMenuAddToQueue": "Add to Queue",

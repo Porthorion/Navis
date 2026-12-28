@@ -91,6 +91,7 @@ class _PlaybackRecoveryService implements PlaybackRecoveryService {
   Future<void> resetLibraryCacheAndRetry() async {
     await _abortBootstrap();
     _navigateToLibraryRebuild();
+    retryPlayback();
   }
 
   @override

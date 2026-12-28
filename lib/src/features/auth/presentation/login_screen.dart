@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/settings/presentation/check_for_updates_button.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
@@ -709,7 +710,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return showConfirmDialog(
       context,
       title: l10n.loginReplaceServerTitle,
-      message: l10n.loginReplaceServerMessage,
+      message: withKeptFilesNote(context, l10n.loginReplaceServerMessage),
       confirmLabel: l10n.loginReplaceServerAction,
       destructive: true,
     );

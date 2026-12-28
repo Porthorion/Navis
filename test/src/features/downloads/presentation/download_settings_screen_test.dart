@@ -36,7 +36,14 @@ void main() {
   setUp(() {
     database = createTestDatabase();
     service = _MockDownloadService();
-    when(() => service.removeDownloadedTracks(any())).thenAnswer((_) async {});
+    when(
+      () => service.removeDownloadedTracks(
+        any(),
+        confirmed: any(named: 'confirmed'),
+      ),
+    ).thenAnswer((_) async => 0);
+    when(() => service.ownDownloads(any()))
+        .thenAnswer((_) async => <String, String>{});
   });
 
   tearDown(() async {
@@ -220,11 +227,21 @@ void main() {
       await pump(tester);
       await tapRemoveAll(tester);
       expect(find.byType(Dialog), findsOneWidget);
-      verifyNever(() => service.removeDownloadedTracks(any()));
+      verifyNever(
+        () => service.removeDownloadedTracks(
+          any(),
+          confirmed: any(named: 'confirmed'),
+        ),
+      );
 
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      verifyNever(() => service.removeDownloadedTracks(any()));
+      verifyNever(
+        () => service.removeDownloadedTracks(
+          any(),
+          confirmed: any(named: 'confirmed'),
+        ),
+      );
       expect(find.byType(Dialog), findsNothing);
     });
 
@@ -264,9 +281,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       final scope =
-          verify(() => service.removeDownloadedTracks(captureAny()))
-                  .captured
-                  .single
+          verify(
+                () => service.removeDownloadedTracks(
+                  captureAny(),
+                  confirmed: any(named: 'confirmed'),
+                ),
+              ).captured.single
               as Iterable<String>;
       expect(scope.toSet(), <String>{'perm-a', 'perm-b'});
     });

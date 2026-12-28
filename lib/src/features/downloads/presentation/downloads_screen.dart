@@ -1491,9 +1491,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
     CachedTracksTableData track,
     AppLocalizations l10n,
   ) async {
-    final confirmed = await confirmRemoveDownload(context);
-    if (!confirmed) return;
-    await ref.read(downloadServiceProvider).removeDownloadedTrack(track.songId);
+    await confirmAndRemoveDownloads(context, ref, <String>[track.songId]);
   }
 
   Future<void> _showTrackMenu(
@@ -1735,14 +1733,37 @@ class _DownloadedTrackTile extends ConsumerWidget {
           format: currentChoice.format ?? preference.format,
         );
         if (choice == null) return;
-        final queued = await ref
-            .read(downloadServiceProvider)
-            .changeDownloadQuality(
-              track.songId,
-              from: currentChoice,
-              to: choice,
-            );
-        if (queued && context.mounted) {
+        final service = ref.read(downloadServiceProvider);
+        var own = const <String, String>{};
+        // The same quality replaces nothing, but still drops a waiting change.
+        if (!choice.sameQualityAs(currentChoice)) {
+          own = await service.ownDownloads([track.songId]);
+          if (!context.mounted) return;
+          if (own.isNotEmpty &&
+              !await showConfirmDialog(
+                context,
+                title: l10n.downloadsReplaceOwnTitle,
+                message: l10n.downloadsReplaceOwnMessage,
+                confirmLabel: l10n.downloadsReplaceOwnAction,
+                destructive: true,
+              )) {
+            return;
+          }
+        }
+        final queued = await service.changeDownloadQuality(
+          track.songId,
+          from: currentChoice,
+          to: choice,
+          confirmed: own,
+        );
+        if (queued == null && context.mounted) {
+          showAppNotice(
+            context,
+            message: l10n.downloadsChangedMeanwhile,
+            level: AppNoticeLevel.error,
+          );
+        }
+        if (queued == true && context.mounted) {
           showAppNotice(
             context,
             category: AppNoticeCategory.downloadQueued,

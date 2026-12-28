@@ -14,6 +14,7 @@ import 'package:navis/src/features/player/data/waveform/waveform_providers.dart'
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
+import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/database_repair/database_repair_provider.dart';
 import 'package:navis/src/features/database_repair/database_repair_screen.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
@@ -379,13 +380,22 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
   /// The wipe confirmation is inline: the hold sits above the Navigator, so a
   /// dialog would open underneath it.
   bool _confirmingWipe = false;
+  final _cancelFocus = FocusNode();
+  final _appFocus = FocusScopeNode();
+  final _coverFocus = FocusScopeNode();
+  final _errorKey = GlobalKey();
+  bool _holdPresses = false;
+  Timer? _holdTimer;
 
   @override
   void initState() {
     super.initState();
     _router.routerDelegate.addListener(_onRoute);
     _recoveryTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted && !_off) setState(() => _recoveryAvailable = true);
+      if (!mounted || _off) return;
+      setState(() => _recoveryAvailable = true);
+      // Keys reach nothing until a scope up there has the focus.
+      _focusAfterFrame(_coverFocus);
     });
   }
 
@@ -393,7 +403,50 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
   void dispose() {
     _router.routerDelegate.removeListener(_onRoute);
     _recoveryTimer?.cancel();
+    _holdTimer?.cancel();
+    _cancelFocus.dispose();
+    _appFocus.dispose();
+    _coverFocus.dispose();
     super.dispose();
+  }
+
+  void _focusAfterFrame(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) node.requestFocus();
+    });
+  }
+
+  /// Called when buttons are swapped, and by every press during the hold: quick
+  /// taps on one spot must not press the button that moved under the finger.
+  void _holdButtons() {
+    _holdTimer?.cancel();
+    setState(() => _holdPresses = true);
+    _holdTimer = Timer(const Duration(milliseconds: 800), () {
+      if (mounted) setState(() => _holdPresses = false);
+    });
+  }
+
+  void _askWipe() {
+    _holdButtons();
+    setState(() => _confirmingWipe = true);
+    // Never the destructive button, so a held Enter cannot confirm.
+    _cancelFocus.requestFocus();
+  }
+
+  void _cancelWipe() {
+    _holdButtons();
+    setState(() => _confirmingWipe = false);
+  }
+
+  /// The session needs no cover any more: signed out, or the router has left
+  /// sign-in. A resolved session can still wait there for first-run data.
+  bool get _leaving {
+    final route = _router.routerDelegate.currentConfiguration;
+    // An empty configuration is the router before its first resolve.
+    final atLogin = route.isEmpty || route.uri.path == AppRoutes.login;
+    return ref.read(sessionRoutePhaseProvider) ==
+            SessionRoutePhase.unauthenticated ||
+        !atLogin;
   }
 
   void _onRoute() {
@@ -424,9 +477,15 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
               _recoveryError = AppLocalizations.of(context)!
                   .playbackRecoveryActionFailed,
         );
+        // It is the last line, below the screen at large text.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final shown = _errorKey.currentContext;
+          if (shown != null) unawaited(Scrollable.ensureVisible(shown));
+        });
       }
     } finally {
       if (mounted) {
+        _holdButtons();
         setState(() => _isRecovering = false);
       }
     }
@@ -435,6 +494,9 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
   /// Signing out resolves the session to unauthenticated, which ends the hold.
   Future<void> _signOut({required bool wipeLocalData}) async {
     setState(() => _confirmingWipe = false);
+    // The cover is about to go: sign nothing out of a session that now works.
+    // After a failure it stays, so its buttons must work.
+    if (_recoveryError == null && _leaving) return;
     await _runRecovery(
       (service) => service.signOut(wipeLocalData: wipeLocalData),
     );
@@ -444,15 +506,17 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
   Widget build(BuildContext context) {
     final phase = ref.watch(sessionRoutePhaseProvider);
     final bootstrap = ref.watch(audioBootstrapControllerProvider);
-    if (!_off) {
-      final route = _router.routerDelegate.currentConfiguration;
-      // An empty configuration is the router before its first resolve.
-      final atLogin = route.isEmpty || route.uri.path == AppRoutes.login;
-      if (phase == SessionRoutePhase.unauthenticated || !atLogin) {
-        _off = true;
-        _recoveryTimer?.cancel();
-        _router.routerDelegate.removeListener(_onRoute);
-      }
+    // It stays until an action is done and a failure is answered. A signed-out
+    // session ends it at once: that is how a sign-out succeeds, and the sign-in
+    // page says what a wipe left behind.
+    final idle = !_isRecovering && _recoveryError == null;
+    if (!_off &&
+        (phase == SessionRoutePhase.unauthenticated || (idle && _leaving))) {
+      _off = true;
+      _recoveryTimer?.cancel();
+      _router.routerDelegate.removeListener(_onRoute);
+      // The buttons had the focus: give it back, or keys reach nothing.
+      if (_recoveryAvailable) _focusAfterFrame(_appFocus);
     }
     if (_off &&
         bootstrap.status == AudioBootstrapStatus.ready &&
@@ -469,7 +533,10 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
         // nor focusable while the hold is up.
         ExcludeFocus(
           excluding: !_off,
-          child: ExcludeSemantics(excluding: !_off, child: widget.child),
+          child: ExcludeSemantics(
+            excluding: !_off,
+            child: FocusScope(node: _appFocus, child: widget.child),
+          ),
         ),
         if (!_off)
           _StartupHoldCover(
@@ -493,9 +560,14 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
               if (mounted) setState(() => _detailsCopied = true);
             }),
             onSignOutKeepData: () => _signOut(wipeLocalData: false),
-            onSignOutWipeData: () => setState(() => _confirmingWipe = true),
+            onSignOutWipeData: _askWipe,
             onConfirmWipe: () => _signOut(wipeLocalData: true),
-            onCancelWipe: () => setState(() => _confirmingWipe = false),
+            onCancelWipe: _cancelWipe,
+            holdPresses: _holdPresses,
+            onHeldPress: _holdButtons,
+            coverFocus: _coverFocus,
+            cancelFocus: _cancelFocus,
+            errorKey: _errorKey,
           ),
       ],
     );
@@ -516,6 +588,11 @@ class _StartupHoldCover extends StatelessWidget {
     required this.onSignOutWipeData,
     required this.onConfirmWipe,
     required this.onCancelWipe,
+    required this.holdPresses,
+    required this.onHeldPress,
+    required this.coverFocus,
+    required this.cancelFocus,
+    required this.errorKey,
   });
 
   final bool showRecovery;
@@ -529,6 +606,11 @@ class _StartupHoldCover extends StatelessWidget {
   final VoidCallback onSignOutWipeData;
   final VoidCallback onConfirmWipe;
   final VoidCallback onCancelWipe;
+  final bool holdPresses;
+  final VoidCallback onHeldPress;
+  final FocusScopeNode coverFocus;
+  final FocusNode cancelFocus;
+  final Key errorKey;
 
   @override
   Widget build(BuildContext context) {
@@ -541,88 +623,120 @@ class _StartupHoldCover extends StatelessWidget {
       color: theme.scaffoldBackgroundColor,
       child: DefaultTextStyle(
         style: theme.textTheme.bodyMedium!,
-        child: Center(
-          child: SingleChildScrollView(
-            padding: MediaQuery.paddingOf(context),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  NavisIcon(
-                    key: const ValueKey<String>('startup-hold-logo'),
-                    size: MediaQuery.sizeOf(context).width >= 1200 ? 80 : 120,
-                    tintWithAccent: true,
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    confirmingWipe
-                        ? l10n.playbackRecoveryWipeConfirmTitle
-                        : l10n.playbackBootstrapRecoveryTitle,
-                    style: theme.textTheme.titleLarge,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    confirmingWipe
-                        ? l10n.playbackRecoveryWipeConfirmBody
-                        : l10n.playbackBootstrapRecoverySubtitle,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 20),
-                  if (isRecovering) ...<Widget>[
-                    // Reduce Motion: nothing animates; the buttons vanishing
-                    // is the acknowledgement.
-                    if (!MotionPolicy.of(context).reduceMotion)
-                      const CircularProgressIndicator(),
-                  ] else if (confirmingWipe) ...<Widget>[
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: theme.colorScheme.error,
-                        foregroundColor: theme.colorScheme.onError,
-                      ),
-                      onPressed: onConfirmWipe,
-                      child: Text(l10n.playbackRecoveryWipeConfirmAction),
+        // The focus falls back to this scope when a focused button goes.
+        child: FocusScope(
+          node: coverFocus,
+          child: Center(
+            child: SingleChildScrollView(
+              // The question opens at its title, not where the list was.
+              key: ValueKey<bool>(confirmingWipe),
+              padding: MediaQuery.paddingOf(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    NavisIcon(
+                      key: const ValueKey<String>('startup-hold-logo'),
+                      size: MediaQuery.sizeOf(context).width >= 1200 ? 80 : 120,
+                      tintWithAccent: true,
                     ),
-                    TextButton(
-                      onPressed: onCancelWipe,
-                      child: Text(l10n.cancelAction),
-                    ),
-                  ] else ...<Widget>[
-                    FilledButton(
-                      onPressed: onRestart,
-                      child: Text(
-                        theme.platform == TargetPlatform.android
-                            ? l10n.playbackRecoveryRestart
-                            : l10n.playbackRecoveryRetry,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: onCopyDetails,
-                      child: Text(l10n.startupCopyDetails),
-                    ),
-                    if (detailsCopied) Text(l10n.startupDetailsCopied),
-                    const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: onSignOutKeepData,
-                      child: Text(l10n.serverSettingsSignOutKeepData),
-                    ),
-                    TextButton(
-                      onPressed: onSignOutWipeData,
-                      child: Text(l10n.serverSettingsSignOutWipeData),
-                    ),
-                  ],
-                  if (recoveryError != null) ...<Widget>[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 24),
                     Text(
-                      recoveryError!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
+                      confirmingWipe
+                          ? l10n.playbackRecoveryWipeConfirmTitle
+                          : l10n.playbackBootstrapRecoveryTitle,
+                      style: theme.textTheme.titleLarge,
                       textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      confirmingWipe
+                          ? withKeptFilesNote(
+                              context,
+                              l10n.playbackRecoveryWipeConfirmBody,
+                            )
+                          : l10n.playbackBootstrapRecoverySubtitle,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+                    // Outside the absorber, so a blocked press extends the hold.
+                    Listener(
+                      onPointerDown: holdPresses ? (_) => onHeldPress() : null,
+                      child: AbsorbPointer(
+                        absorbing: holdPresses,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (isRecovering) ...<Widget>[
+                              // Reduce Motion: nothing animates; the buttons vanishing
+                              // is the acknowledgement.
+                              if (!MotionPolicy.of(context).reduceMotion)
+                                const CircularProgressIndicator(),
+                            ] else if (confirmingWipe) ...<Widget>[
+                              FilledButton(
+                                key: const ValueKey<String>(
+                                  'startup-question-confirm',
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: theme.colorScheme.error,
+                                  foregroundColor: theme.colorScheme.onError,
+                                ),
+                                onPressed: onConfirmWipe,
+                                child: Text(
+                                  l10n.playbackRecoveryWipeConfirmAction,
+                                ),
+                              ),
+                              TextButton(
+                                key: const ValueKey<String>(
+                                  'startup-question-cancel',
+                                ),
+                                focusNode: cancelFocus,
+                                onPressed: onCancelWipe,
+                                child: Text(l10n.cancelAction),
+                              ),
+                            ] else ...<Widget>[
+                              FilledButton(
+                                onPressed: onRestart,
+                                child: Text(
+                                  theme.platform == TargetPlatform.android
+                                      ? l10n.playbackRecoveryRestart
+                                      : l10n.playbackRecoveryRetry,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: onCopyDetails,
+                                child: Text(l10n.startupCopyDetails),
+                              ),
+                              if (detailsCopied)
+                                Text(l10n.startupDetailsCopied),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: onSignOutKeepData,
+                                child: Text(l10n.serverSettingsSignOutKeepData),
+                              ),
+                              TextButton(
+                                onPressed: onSignOutWipeData,
+                                child: Text(l10n.serverSettingsSignOutWipeData),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (recoveryError != null) ...<Widget>[
+                      const SizedBox(height: 12),
+                      Text(
+                        recoveryError!,
+                        key: errorKey,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
