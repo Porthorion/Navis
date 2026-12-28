@@ -3378,7 +3378,6 @@ class NavisAudioHandler extends BaseAudioHandler
         // An unlanded queue has nothing coming for it: its load queues behind
         // whatever keeps the lane busy.
         (_unlandedRow != null ||
-            _remoteSourceFailed && !_isRemoteStreamKind(_currentSourceKind) ||
             _player.audioSources.isEmpty &&
                 (_loadedSourceFailed || _queueLane.isIdle)) &&
         _hasQueue) {
