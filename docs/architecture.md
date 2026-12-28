@@ -448,9 +448,21 @@ is reported as for any song.
   until after commit, including files that lose a song identity remap inside
   the transaction (`SongIdentityReconciler.deferredFileDeletions`), so a
   rolled-back promotion never leaves restored rows pointing at deleted files.
-  Explicit relinks from recovery review run outside a promotion and delete
-  immediately. Unchanged catalogs therefore avoid metadata rewrites and
-  large in-memory ID collections.
+  Explicit relinks from recovery review and targeted hydration delete after
+  their own commit, a queue or menu relink right after the remap's. Every such
+  delete goes through `LibraryDao.cleanupRemovedCacheFiles`, which looks at
+  the database as it is then: a file that another cache row or a download's
+  finish journal names stays, compared as files (links, letter case), not as
+  text. A file that by real path lies in the rolling cache stays for nothing
+  else. Any other file also stays when a row or journal cannot be looked at, or
+  while a database repair waits to re-adopt downloads. Each look at a file has a
+  five second limit, and after the first one that runs out only the rolling
+  cache is still looked at. A missing file is left alone. A merge deletes a losing
+  permanent file only in app storage (`mayForgetMissingDownload`), and never on
+  iOS, where Files shows that folder. In a custom folder Navis cannot tell its
+  own download from music the user added, so only the row goes and the file
+  stays, unlisted and not counted. Unchanged catalogs therefore avoid metadata
+  rewrites and large in-memory ID collections.
   An answer that leaves a like or a rating out says nothing about it, because
   Subsonic omits both `starred` and `userRating` in more than one case.
   `SnapshotWriteGuard` keeps the stored value, after the local journal and any

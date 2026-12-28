@@ -208,6 +208,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A sync that merged two copies of a song could delete one of the music files you had added to your download folder yourself.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Trying again after a full download folder is no longer sometimes ignored when the folder is slow to answer.',
         type: ChangelogEntryType.fix,
       ),

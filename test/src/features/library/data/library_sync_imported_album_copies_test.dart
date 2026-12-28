@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -219,6 +220,78 @@ void main() {
     await sync();
     await engine.hydrateAlbum('lib-album');
     expect(await listedIds(), ['lib-song-1', 'lib-song-2', 'lib-song-3']);
+  }, skip: !sqliteAvailable);
+
+  /// Library songs 2 and 3 and their remote copies, each with a cached file.
+  Future<(List<File>, List<File>)> seedCachedCopies() async {
+    serve([librarySong(1), librarySong(2), librarySong(3)]);
+    await sync();
+    await seedRemoteCopies(from: 2);
+    await database.customStatement(
+      "UPDATE albums SET songs_hydrated = 0 WHERE id = 'lib-album'",
+    );
+    Future<File> cached(String id) async {
+      final file = await download(id);
+      await database.customStatement(
+        'UPDATE cached_tracks SET cache_type = ? WHERE song_id = ?',
+        [CacheType.rolling.name, id],
+      );
+      return file;
+    }
+
+    return (
+      [await cached('lib-song-2'), await cached('lib-song-3')],
+      [await cached('ext-deezer-song-2'), await cached('ext-deezer-song-3')],
+    );
+  }
+
+  DriftLibrarySyncEngine failingSecondMerge(ServerConfigRepository repository) {
+    var merges = 0;
+    return serialDriftEngine(
+      api: api,
+      database: database,
+      repository: repository,
+      onBeforeSongIdentityRemap: (_) async {
+        if (++merges == 2) throw StateError('second merge');
+      },
+    );
+  }
+
+  test('an album refresh that commits deletes the losing files', () async {
+    final (kept, losing) = await seedCachedCopies();
+
+    await engine.hydrateAlbum('lib-album');
+
+    expect(kept.map((file) => file.existsSync()), everyElement(isTrue));
+    expect(losing.map((file) => file.existsSync()), everyElement(isFalse));
+  }, skip: !sqliteAvailable);
+
+  test('an album refresh that rolls back keeps the losing files', () async {
+    final (_, losing) = await seedCachedCopies();
+    engine = failingSecondMerge(await seedSyncSession(database));
+
+    final result = await engine.hydrateAlbum('lib-album');
+
+    expect(result.status, LibrarySyncStatus.failed);
+
+    expect(
+      await database.libraryDao.getSongById('ext-deezer-song-2'),
+      isNotNull,
+    );
+    expect(losing.map((file) => file.existsSync()), everyElement(isTrue));
+  }, skip: !sqliteAvailable);
+
+  test('a batch that fails at a later song still deletes what it '
+      'merged', () async {
+    final (_, losing) = await seedCachedCopies();
+    engine = failingSecondMerge(await seedSyncSession(database));
+
+    final result = await engine.executeSyncPlan(
+      syncPlanForTest(LibrarySyncPlanKind.targetedHydration),
+    );
+
+    expect(result.status, isNot(LibrarySyncStatus.succeeded));
+    expect(losing.where((file) => file.existsSync()), hasLength(1));
   }, skip: !sqliteAvailable);
 
   test('partial promotion lists library and remote songs once each and '
