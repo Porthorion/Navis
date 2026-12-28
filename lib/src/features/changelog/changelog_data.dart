@@ -228,6 +228,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'When the download folder goes away during several downloads, none of them stays stuck as downloading until Navis is restarted.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Keeping two cached songs of the same artist and title as downloads no longer gives one of them the audio of the other.',
         type: ChangelogEntryType.fix,
       ),

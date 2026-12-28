@@ -442,6 +442,138 @@ void main() {
   Future<List<DownloadQueueTableData>> queue() =>
       database.downloadQueueDao.watchQueue().first;
 
+  for (final (name, songs, newestFirst) in [
+    ('two failures, the older check answers first', 2, false),
+    ('two failures, the newer check answers first', 2, true),
+    ('one failure overtaken by a queue check', 1, false),
+  ]) {
+    test('the folder goes, $name: held once and resumed', () async {
+      final custom = await Directory(p.join(supportDir.path, 'chosen'))
+          .create();
+      await addSongs(songs);
+      var gone = false;
+      final checks = <Completer<void>>[];
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        folderRecheckInterval: const Duration(milliseconds: 20),
+        validateCustomRoot: (_) async {
+          if (!gone) return;
+          // Only the two racing checks wait for the test.
+          if (checks.length < 2) {
+            final check = Completer<void>();
+            checks.add(check);
+            await check.future;
+          }
+          if (gone) {
+            throw const DownloadFolderUnavailableException(
+              DownloadFolderProblem.missing,
+            );
+          }
+        },
+      );
+      await service.start();
+      await service.enqueueSongs(
+        [for (var i = 0; i < songs; i++) 'song-$i'],
+        quality: '192',
+        format: 'mp3',
+      );
+      await waitUntil(() => server.active == songs);
+      server.failure = const FileSystemException(
+        'gone',
+        '',
+        OSError('No such file or directory', 2),
+      );
+      gone = true;
+      server.releaseAll();
+      Future<void>? pumped;
+      if (songs == 1) {
+        await waitUntil(() => checks.length == 1);
+        pumped = service.processQueuedDownloads();
+      }
+      await waitUntil(() => checks.length == 2);
+      checks[newestFirst ? 1 : 0].complete();
+      await pumpEventQueue();
+      checks[newestFirst ? 0 : 1].complete();
+      await pumped;
+
+      var rows = await queue();
+      for (var i = 0; i < 400; i++) {
+        if (rows.every((row) => row.status == DownloadStatus.queued)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        rows = await queue();
+      }
+      expect(rows.map((row) => (row.status, row.failureReason)), [
+        for (var i = 0; i < songs; i++)
+          (DownloadStatus.queued, DownloadFailureReason.folderUnavailable),
+      ]);
+      expect(service.heldNotices, 1);
+
+      server.failure = null;
+      gone = false;
+      await waitUntil(() => server.requests.length == songs * 2);
+      await service.processQueuedDownloads();
+      expect(await queue(), isEmpty);
+    }, skip: !sqliteAvailable);
+  }
+
+  for (final newerErrors in [false, true]) {
+    final name = newerErrors ? 'fails' : 'finds it back';
+    test('a failed transfer whose newer folder check $name resumes', () async {
+      final custom = await Directory(p.join(supportDir.path, 'chosen'))
+          .create();
+      await addSongs(1);
+      var gone = false;
+      final checks = <Completer<void>>[];
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => custom.path,
+        validateCustomRoot: (_) async {
+          if (!gone || checks.length == 2) return;
+          final check = Completer<void>();
+          final fail = checks.isEmpty;
+          checks.add(check);
+          await check.future;
+          if (fail) {
+            throw const DownloadFolderUnavailableException(
+              DownloadFolderProblem.missing,
+            );
+          }
+        },
+      );
+      await service.start();
+      await service.enqueueSong('song-0', quality: '192', format: 'mp3');
+      await waitUntil(() => server.active == 1);
+      server.failure = const FileSystemException(
+        'gone',
+        '',
+        OSError('No such file or directory', 2),
+      );
+      gone = true;
+      server.releaseAll();
+      await waitUntil(() => checks.length == 1);
+      final pumped = service.processQueuedDownloads();
+      final answered = newerErrors
+          ? expectLater(pumped, throwsStateError)
+          : pumped;
+      await waitUntil(() => checks.length == 2);
+      checks[0].complete();
+      await pumpEventQueue();
+      server.failure = null;
+      gone = false;
+      newerErrors
+          ? checks[1].completeError(StateError('no answer'))
+          : checks[1].complete();
+      await answered;
+
+      // Queued again, not counted as a failure with its backoff.
+      await waitUntil(() => server.requests.length == 2);
+      await service.processQueuedDownloads();
+      expect(await queue(), isEmpty);
+      expect(service.heldNotices, 0);
+    }, skip: !sqliteAvailable);
+  }
+
   test(
     'a quality change finished during a slow folder check runs only once',
     () async {

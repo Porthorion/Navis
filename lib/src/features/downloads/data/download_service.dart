@@ -361,6 +361,10 @@ class DownloadService {
   /// The generation of the unanswered check that may lift any space hold: a try
   /// again, or a check that overtook one.
   int? _repairGeneration;
+  Future<bool>? _newestFolderCheck;
+
+  /// The hold last announced by a failed download, until a hold is lifted.
+  DownloadFolderProblem? _announcedHold;
   bool _disposed = false;
   final _folderChanges = StreamController<DownloadFolderProblem?>.broadcast();
   final _folderNotices = StreamController<DownloadFolderProblem>.broadcast();
@@ -440,6 +444,7 @@ class DownloadService {
         _endReturnCheck();
       }
       _folderProblem = problem;
+      if (problem == null) _announcedHold = null;
       if (problem == null && !quiet) _folderNoticeSent = false;
       _folderChanges.add(problem);
     }
@@ -460,7 +465,10 @@ class DownloadService {
     }
   }
 
-  Future<bool> _checkDownloadFolder({bool explicitRepair = false}) async {
+  Future<bool> _checkDownloadFolder({bool explicitRepair = false}) =>
+      _newestFolderCheck = _runFolderCheck(explicitRepair);
+
+  Future<bool> _runFolderCheck(bool explicitRepair) async {
     if (explicitRepair) _folderActionRequired = false;
     // Under a server refusal the folder is still checked, for a problem of its
     // own.
@@ -585,8 +593,16 @@ class DownloadService {
       return true;
     }
     if (!_readCustomDownloadFolderEnabled()) return false;
-    if (!await _checkDownloadFolder()) return true;
-    return false;
+    var check = _checkDownloadFolder();
+    var usable = await check;
+    // An overtaken check has no answer of its own: the newest one sets the
+    // hold. It never clears this failure, and its error is its caller's.
+    while (_folderProblem == null && check != _newestFolderCheck) {
+      check = _newestFolderCheck!;
+      final answer = await check.then((ok) => ok, onError: (Object _) => false);
+      usable = usable && answer;
+    }
+    return !usable;
   }
 
   /// A refused read of a stored download says something about that one file
@@ -3166,16 +3182,7 @@ class DownloadService {
         await _handleFileFailure(item, error, providerWrite: writingProvider);
       } else {
         _setFolderProblem(error.problem);
-        AppLogger.warning(
-          'DownloadService: download of ${item.songId} held '
-          '(${_holdReason!.name}): ${_errorDetail(error)}',
-        );
-        await _downloadQueueDao.recordFailure(
-          item.id,
-          _holdReason!,
-          detail: _errorDetail(error),
-          status: DownloadStatus.queued,
-        );
+        await _requeueHeld(item, error);
       }
     } on FileSystemException catch (error) {
       await tryDeleteFile(partFile);
@@ -3969,17 +3976,12 @@ class DownloadService {
   }) async {
     final previous = _folderProblem;
     if (await _holdForFolderFailure(error, providerWrite: providerWrite)) {
-      AppLogger.warning(
-        'DownloadService: download of ${item.songId} held '
-        '(${_holdReason!.name}): ${_errorDetail(error)}',
-      );
-      await _downloadQueueDao.recordFailure(
-        item.id,
-        _holdReason!,
-        detail: _errorDetail(error),
-        status: DownloadStatus.queued,
-      );
-      if (previous != _folderProblem) await _notifyHeldFailure(_holdReason!);
+      final problem = _folderProblem;
+      // Two transfers failing together both see the hold begin.
+      final announce = previous != problem && _announcedHold != problem;
+      if (announce) _announcedHold = problem;
+      final reason = await _requeueHeld(item, error);
+      if (announce) await _notifyHeldFailure(reason);
     } else {
       await _handleFailure(
         item,
@@ -3987,6 +3989,26 @@ class DownloadService {
         detail: 'File write failed: ${_errorDetail(error)}',
       );
     }
+  }
+
+  /// Queues [item] again under the current hold. A hold already lifted leaves
+  /// an ordinary queued row, which the pump starts.
+  Future<DownloadFailureReason> _requeueHeld(
+    DownloadQueueTableData item,
+    FileSystemException error,
+  ) async {
+    final reason = _holdReason ?? DownloadFailureReason.folderUnavailable;
+    AppLogger.warning(
+      'DownloadService: download of ${item.songId} held '
+      '(${reason.name}): ${_errorDetail(error)}',
+    );
+    await _downloadQueueDao.recordFailure(
+      item.id,
+      reason,
+      detail: _errorDetail(error),
+      status: DownloadStatus.queued,
+    );
+    return reason;
   }
 
   Future<void> _notifyHeldFailure(DownloadFailureReason reason) {
