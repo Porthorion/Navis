@@ -13,6 +13,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
+import 'package:navis/src/features/downloads/presentation/download_settings_screen.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
@@ -299,7 +300,9 @@ void main() {
       }
       await pump(
         tester,
-        const DownloadsScreen(),
+        tab == 'Settings'
+            ? const DownloadSettingsScreen()
+            : const DownloadsScreen(),
         size: size,
         textScale: textScale,
         overrides: [
@@ -318,12 +321,17 @@ void main() {
           songByIdProvider.overrideWith((ref, id) => Stream.value(null)),
         ],
       );
-      await tester.tap(find.text(tab));
+      // The settings are a page of their own, not a tab.
+      if (tab != 'Settings') await tester.tap(find.text(tab));
       await tester.pumpAndSettle();
     }
 
+    final removeAll = find.byKey(
+      const ValueKey<String>('downloadsRemoveAllButton'),
+    );
+
     Future<void> tapRemoveAll(WidgetTester tester) async {
-      final tile = find.text('Remove All Downloads');
+      final tile = removeAll;
       await tester.scrollUntilVisible(
         tile,
         300,
@@ -340,7 +348,7 @@ void main() {
       expect(find.text('$_removeAll\n\n$_ownTwo'), findsOneWidget);
       await confirm(tester, 'Remove All Downloads');
       expect(service.removed.single.$2, service.own);
-      expect(notices.notice?.level, AppNoticeLevel.success);
+      expect(notices.notice, isNull);
       await close(tester);
     });
 
@@ -354,7 +362,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(service.removed, isEmpty);
-      expect(find.text('Remove All Downloads'), findsOneWidget);
+      expect(removeAll, findsOneWidget);
       await close(tester);
     });
 
@@ -391,7 +399,7 @@ void main() {
       await pumpScreen(tester, tab: 'Settings');
       await tapRemoveAll(tester);
       // A second tap while it looks at the files.
-      await tester.tap(find.text('Remove All Downloads'));
+      await tester.tap(removeAll);
       await tester.pumpAndSettle();
       expect(service.looks, hasLength(1));
       await add('later');

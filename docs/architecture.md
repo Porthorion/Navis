@@ -990,7 +990,11 @@ loading session phase, so the startup session hold keeps covering `/login` and
 its recovery panel (restart, copy details, sign out) is the way out; the app
 never shows the sign-in form for a credential failure.
 The hold lies above the router's Navigator, so the wipe asks inside the hold
-instead of in a dialog.
+instead of in a dialog. After the question, Cancel or a finished action its
+buttons take no pointer press for 800 ms, extended by each press, so quick taps
+never answer it, and the keyboard starts on Cancel. It stays while an action
+runs and, after a failure, until another action answers it; no sign-out starts
+once it is leaving. A signed-out session ends it at once.
 
 Connection probes always start with token authentication, regardless of the
 reported API version. Only Subsonic code 41 (token authentication unsupported)

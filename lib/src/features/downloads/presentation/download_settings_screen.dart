@@ -173,25 +173,36 @@ class _DownloadSettingsScreenState
 
   Future<void> _clearDownloads() async {
     final l10n = AppLocalizations.of(context)!;
-    final confirm = await showConfirmDialog(
-      context,
-      title: l10n.cacheSettingsClearPermanent,
-      message: l10n.cacheSettingsClearPermanentConfirm,
-      confirmLabel: l10n.cacheSettingsClearPermanent,
-      destructive: true,
-    );
-    if (!confirm || !mounted) return;
-
-    setState(() => _clearing = true);
     try {
-      final tracks = await ref
-          .read(navisDatabaseProvider)
-          .cacheDao
-          .watchCachedTracksByType(CacheType.permanent)
-          .first;
-      await ref
-          .read(downloadServiceProvider)
-          .removeDownloadedTracks(tracks.map((t) => t.songId));
+      // Read before asking: a download that finishes meanwhile stays.
+      final cacheDao = ref.read(navisDatabaseProvider).cacheDao;
+      Future<List<String>> downloads() async => [
+        for (final track in await cacheDao.getCachedTracks())
+          if (track.cacheType == CacheType.permanent) track.songId,
+      ];
+      final songIds = await downloads();
+      if (!mounted) return;
+      final removed = await confirmAndRemoveDownloads(
+        context,
+        ref,
+        songIds,
+        title: l10n.cacheSettingsClearPermanent,
+        message: l10n.cacheSettingsClearPermanentConfirm,
+        confirmLabel: l10n.cacheSettingsClearPermanent,
+        onConfirmed: () {
+          if (mounted) setState(() => _clearing = true);
+        },
+      );
+      if (!removed) return;
+      // One that finished meanwhile was not asked about, so it is still here.
+      final left = (await downloads()).length;
+      if (left > 0 && mounted) {
+        showAppNotice(
+          context,
+          message: l10n.downloadsRemoveKept(left),
+          level: AppNoticeLevel.error,
+        );
+      }
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
