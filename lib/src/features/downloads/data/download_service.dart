@@ -2592,6 +2592,49 @@ class DownloadService {
     }
   }
 
+  /// Deletes [part] if an earlier, cut-off run of [item] left it: its journal
+  /// names it, it is on disk in exactly that spelling, and no link lies between
+  /// [root] and it. Returns whether the name is free now.
+  Future<bool> _removeOwnPart(
+    DownloadQueueTableData item,
+    File part, {
+    required Directory root,
+  }) async {
+    try {
+      final journal = jsonDecode(item.finishJournal ?? 'null');
+      if (journal is! Map ||
+          journal['phase'] != 'transferring' ||
+          journal['partPath'] != part.path) {
+        return false;
+      }
+    } on FormatException {
+      return false;
+    }
+    // Keep storage latency off the UI isolate.
+    // ignore: avoid_slow_async_io
+    if (await FileSystemEntity.type(part.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        // Windows and macOS also answer to another case of the name.
+        !await part.parent
+            .list(followLinks: false)
+            .any((e) => p.basename(e.path) == p.basename(part.path))) {
+      return false;
+    }
+    final resolved = await part.resolveSymbolicLinks();
+    final identity = await DownloadRootIdentity.resolve(root.path);
+    if (resolved !=
+        p.join(
+          identity.canonicalRoot,
+          p.relative(part.path, from: root.path),
+        )) {
+      return false;
+    }
+    await tryDeleteFile(File(resolved));
+    // ignore: avoid_slow_async_io
+    return await FileSystemEntity.type(resolved, followLinks: false) ==
+        FileSystemEntityType.notFound;
+  }
+
   void _startWorker(DownloadQueueTableData item) {
     final worker = _downloadItem(item)
         .catchError((Object error, StackTrace stackTrace) {
@@ -2660,7 +2703,7 @@ class DownloadService {
     var renamed = false;
     var registered = false;
     var writingProvider = false;
-    String? reservedPath;
+    final reservedNames = <String>{};
 
     try {
       if (await _completeFromCompatibleCache(item) || _folderProblem != null) {
@@ -2728,20 +2771,39 @@ class DownloadService {
         quality: item.quality,
         format: item.format,
       );
-      final resolvedDest = destFile = await _resolveDownloadFile(song, item);
-      reservedPath = resolvedDest.path;
-      _reservedDownloadPaths.add(reservedPath);
-      final part = File('${resolvedDest.path}$downloadPartSuffix');
-      // An existing part name in a user folder is not proof of ownership.
-      // Refuse it before Dio can truncate it or failure cleanup can remove it.
-      // Keep storage latency off the UI isolate.
-      // ignore: avoid_slow_async_io
-      if (await FileSystemEntity.type(part.path, followLinks: false) !=
-          FileSystemEntityType.notFound) {
-        throw FileSystemException(
-          'The temporary download name is occupied.',
-          part.path,
-        );
+      var resolvedDest = destFile = await _resolveDownloadFile(song, item);
+      File part;
+      while (true) {
+        // A name another worker holds is not ours, part or no part.
+        final unclaimed = _reservedDownloadPaths.add(resolvedDest.path);
+        if (unclaimed) reservedNames.add(resolvedDest.path);
+        part = File('${resolvedDest.path}$downloadPartSuffix');
+        // An existing part name in a user folder is not proof of ownership,
+        // and Dio would truncate it. Keep storage latency off the UI isolate.
+        // ignore: avoid_slow_async_io
+        if (await FileSystemEntity.type(part.path, followLinks: false) ==
+                FileSystemEntityType.notFound &&
+            unclaimed) {
+          break;
+        }
+        final staged = _isSafRoot(_readCustomDownloadFolderPath());
+        if (unclaimed &&
+            await _removeOwnPart(
+              item,
+              part,
+              root: staged ? resolvedDest.parent : resolvedDest.parent.parent,
+            )) {
+          break;
+        }
+        // The staging name of an Android folder is fixed.
+        if (staged) {
+          throw FileSystemException(
+            'The temporary download name is occupied.',
+            part.path,
+          );
+        }
+        // The held name makes the resolver give a further one.
+        resolvedDest = destFile = await _resolveDownloadFile(song, item);
       }
       await _downloadQueueDao.writeFinishJournal(
         item.id,
@@ -3129,7 +3191,7 @@ class DownloadService {
     } finally {
       _spaceReservations.remove(item.id);
       _activeTransfers.remove(item.id);
-      if (reservedPath != null) _reservedDownloadPaths.remove(reservedPath);
+      _reservedDownloadPaths.removeAll(reservedNames);
       await _endTransferProgress(item.id);
     }
   }

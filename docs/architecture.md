@@ -9373,7 +9373,11 @@ download naming throws when all 100 collision candidates are occupied.
    song's name. The name is looked at again right before the rename: a
    file that came there during the transfer stays, and the download takes the
    `[hash]` name. Only the song's own recorded file (same place and size) is
-   replaced, and Navis's private staging file for an Android folder. The app shell starts `DownloadService` at launch (it was
+   replaced, and Navis's private staging file for an Android folder. A part name that
+   is already taken is left alone and the download takes a further name; only
+   the song's own leftover of a cut-off transfer (named by its journal, a
+   regular file, no link on the way) is deleted first. The Android staging name
+   is fixed, so there a foreign file of that name fails the download. The app shell starts `DownloadService` at launch (it was
    otherwise created only when a download control was first used), and its
    startup after interrupted downloads requeues them and removes
    only persisted, owned `*.navis-part` files from a custom folder without

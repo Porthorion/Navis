@@ -224,6 +224,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A download that was cut off when its folder went away can finish once the folder is back.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Keeping two cached songs of the same artist and title as downloads no longer gives one of them the audio of the other.',
         type: ChangelogEntryType.fix,
       ),
