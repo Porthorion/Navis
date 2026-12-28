@@ -957,7 +957,8 @@ extension _NavisNavigation on NavisAudioHandler {
       _logicalCurrentIndex == _logicalQueueIds.length - 1;
 
   /// All forward wraps share one shuffle and keep the original ranks intact.
-  /// [isNext]: a pressed Next, which moves on even when no new pass can start
+  /// [isNext]: a pressed Next or a passed-over song, which moves on even when
+  /// no new pass can start
   /// (another song landed meanwhile, or the player does not hold the queue).
   Future<void> _startNextShufflePass({
     bool crossfade = false,

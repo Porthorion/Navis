@@ -1051,6 +1051,125 @@ void main() {
     await rig.expectRestartsOn(pass.first, ids: pass);
   });
 
+  for (final how in ['pause', 'stop']) {
+    run(
+      'a $how inside the new shuffle pass saves the song on the title',
+      () async {
+        rig.online = false;
+        await rig.queue();
+        await rig.handler.setShuffleMode(AudioServiceShuffleMode.all);
+        await rig.handler.setRepeatMode(AudioServiceRepeatMode.all);
+        final order = List.of(rig.handler.snapshot.queueSongIds);
+        await rig.handler.playFromIndex(4);
+        await rig.expectPlays(order[4]);
+        rig.file(rig.songs.indexOf(order[5])).writeAsBytesSync(_damaged);
+        // As soon as the new order shows, before the jump to its first song.
+        Future<void>? pressed;
+        final watch = rig.handler.snapshotStream.listen((snapshot) {
+          if (listEquals(snapshot.queueSongIds, order)) return;
+          pressed ??= how == 'pause' ? rig.handler.pause() : rig.handler.stop();
+        });
+        addTearDown(watch.cancel);
+        unawaited(rig.handler.skipToNext());
+        expect(await rig.until(() => pressed != null), isTrue);
+        await pressed;
+        await rig.rest(2500);
+        final saved = await rig.database.playQueueDao.getQueueSongIds();
+        final state = await rig.database.playQueueDao.getQueueState();
+        expect(saved, rig.handler.snapshot.queueSongIds);
+        expect(saved[state!.currentIndex!], rig.current);
+      },
+    );
+  }
+
+  // The restored queue holds no other song, so the new pass is a load of its
+  // first one.
+  for (final length in [6, 80]) {
+    run('$length songs, shuffle with Repeat all, started again on a bad last '
+        'song, Play starts again at the top', () async {
+      await rig.queue();
+      await rig.handler.setShuffleMode(AudioServiceShuffleMode.all);
+      await rig.handler.setRepeatMode(AudioServiceRepeatMode.all);
+      final order = List.of(rig.handler.snapshot.queueSongIds);
+      await rig.handler.playFromIndex(length - 1);
+      await rig.expectPlays(order.last);
+      await rig.handler.pause();
+      await rig.rest(700);
+      rig.file(rig.songs.indexOf(order.last)).writeAsBytesSync(_damaged);
+      await rig.restart();
+      expect(rig.current, order.last);
+      rig
+        ..online = false
+        ..heard.clear();
+      unawaited(rig.handler.play());
+      await rig.expectPlays(order.first);
+      rig.expectQueue(order);
+      await rig.rest(700);
+      expect(await rig.database.playQueueDao.getQueueSongIds(), order);
+      final saved = await rig.database.playQueueDao.getQueueState();
+      expect(saved?.currentIndex, 0);
+    }, length: length);
+  }
+
+  run(
+    'offline Play with only a damaged song left keeps the saved place',
+    () async {
+      await rig.queue(startIndex: 4);
+      await rig.handler.seek(const Duration(seconds: 7));
+      await rig.handler.pause();
+      await rig.rest(700);
+      rig.file(4).deleteSync();
+      await rig.database.customStatement(
+        "delete from cached_tracks where song_id = 'song-4'",
+      );
+      rig.file(5).writeAsBytesSync(_damaged);
+      await rig.restart();
+      rig
+        ..online = false
+        ..heard.clear();
+      final place = await rig.database.playQueueDao.getQueueState();
+      unawaited(rig.handler.play());
+      await rig.rest(2500);
+      expect(rig.heard, isEmpty);
+      expect(rig.current, 'song-4');
+      final saved = await rig.database.playQueueDao.getQueueState();
+      expect(saved?.currentIndex, 4);
+      expect(saved?.positionMs, place?.positionMs);
+    },
+  );
+
+  run('offline Play on a song not on the device, then a damaged one', () async {
+    await rig.queue(startIndex: 1);
+    await rig.handler.seek(const Duration(seconds: 7));
+    await rig.handler.pause();
+    await rig.rest(700);
+    rig.file(1).deleteSync();
+    await rig.database.customStatement(
+      "delete from cached_tracks where song_id = 'song-1'",
+    );
+    rig.file(2).writeAsBytesSync(_damaged);
+    await rig.restart();
+    rig
+      ..online = false
+      ..heard.clear();
+    // The place saved for song-1 does not stay on another song. (The title
+    // moves on while that song still loads.)
+    final places = <Duration>[];
+    final watch = rig.handler.snapshotStream.listen((snapshot) {
+      if (rig.current != 'song-1' && !snapshot.isLoading) {
+        places.add(snapshot.position);
+      }
+    });
+    addTearDown(watch.cancel);
+    unawaited(rig.handler.play());
+    await rig.expectPlays('song-3');
+    rig.expectQueue();
+    expect(
+      places.where((place) => place >= const Duration(seconds: 6)),
+      isEmpty,
+    );
+  });
+
   for (final offline in [true, false]) {
     run('the third bad song it stopped on is saved '
         '(${offline ? 'offline' : 'the server hangs'})', () async {

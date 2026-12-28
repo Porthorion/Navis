@@ -2566,14 +2566,18 @@ extension _NavisRecovery on NavisAudioHandler {
       // Or a seek in the next song would take that song for the failed one.
       if (unopenedFile) _loadedSourceFailed = false;
       if (startsPass) {
-        await _startNextShufflePass(shouldPlay: autoPlay);
+        // [isNext]: a queue the player does not hold (restored, its file did
+        // not open) gets no new order; it starts again at the top.
+        await _startNextShufflePass(shouldPlay: autoPlay, isNext: true);
         // As in [_persistPassedOver]: an idle player gives no place, and every
-        // other save would look for the song stored before the pass.
+        // other save would look for the song stored before the pass. A Pause
+        // or Stop inside the pass leaves it on another row than the first.
+        final row = _listedIndex;
         if (!_placeKnown &&
-            _listedIndex == 0 &&
+            row != null &&
             _radioStation == null &&
             !_disposeHandlerStarted) {
-          final save = _queueSaveAt(0, 0);
+          final save = _queueSaveAt(row, 0);
           await _persistSafely(
             () => _writeQueue(save, withSongs: true),
             context: 'passed over into a new pass',

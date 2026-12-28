@@ -2049,11 +2049,18 @@ class NavisAudioHandler extends BaseAudioHandler
       }
       if (error is UnopenedFileException) {
         // Only this file is bad: the queue stays, and Play passes over it.
+        // [start] may be past songs that cannot play: listed there, the
+        // recovery finds the song whose file did not open. With nothing to
+        // go on to, the saved song and place stay.
+        final row =
+            start < queuedSongs.length - 1 || _desiredLoopMode == LoopMode.all
+            ? start
+            : startIndex;
         await _relistSavedQueue(
           token,
           generation,
-          row: startIndex,
-          position: restorePosition,
+          row: row,
+          position: row == startIndex ? restorePosition : Duration.zero,
         );
         // A newer load took over during the relist: its transport is not ours.
         if (!_isActiveLoadGeneration(generation)) return;
