@@ -16,6 +16,7 @@ import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
+import 'package:navis/src/database/daos/download_queue_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -156,6 +157,21 @@ class _SlowSettingsDao extends AppSettingsDao {
   }
 }
 
+/// Runs [afterFinishIntent] once the bytes of a finished part are recorded.
+class _HookedQueueDao extends DownloadQueueDao {
+  new(super.attachedDatabase, this.afterFinishIntent);
+
+  final void Function() afterFinishIntent;
+
+  @override
+  Future<void> writeFinishJournal(int id, String? journal) async {
+    await super.writeFinishJournal(id, journal);
+    if (journal != null && jsonDecode(journal)['phase'] == 'verified') {
+      afterFinishIntent();
+    }
+  }
+}
+
 class _OfflineArtworkStore extends PermanentArtworkStore {
   new(Directory root)
     : super(readApplicationSupportDirectory: () async => root);
@@ -209,6 +225,7 @@ void main() {
     PermanentArtworkStore? artworkStore,
     Dio? transport,
     AppSettingsDao? settingsDao,
+    DownloadQueueDao? queueDao,
     bool Function()? customEnabled,
     String? Function()? customPath,
     Future<void> Function(Directory)? validateCustomRoot,
@@ -227,7 +244,7 @@ void main() {
     final service = DownloadService(
       appSettingsDao: settingsDao ?? database.appSettingsDao,
       cacheDao: database.cacheDao,
-      downloadQueueDao: database.downloadQueueDao,
+      downloadQueueDao: queueDao ?? database.downloadQueueDao,
       libraryDao: database.libraryDao,
       readApiClient: () => api,
       readWifiOnly: () => false,
@@ -2590,6 +2607,250 @@ void main() {
     expect(service.folderProblem, DownloadFolderProblem.noSpace);
     expect(server.requests, isEmpty);
   }, skip: !sqliteAvailable);
+
+  group('a name taken while the download runs', () {
+    late Directory custom;
+
+    setUp(() => custom = Directory(p.join(supportDir.path, 'custom')));
+
+    File named(String name) => File(p.join(custom.path, 'Artist', name));
+
+    List<String> songs() => [
+      for (final file in custom.listSync(recursive: true).whereType<File>())
+        if (!p.basename(file.path).startsWith('.')) p.basename(file.path),
+    ]..sort();
+
+    Future<CachedTracksTableData> cached() async =>
+        (await database.cacheDao.getCachedTrack('song-0'))!;
+
+    Future<DownloadService> start({DownloadQueueDao? queueDao}) async {
+      await custom.create();
+      final service = buildService(
+        queueDao: queueDao,
+        customEnabled: () => true,
+        customPath: () => custom.path,
+      );
+      await service.start();
+      return service;
+    }
+
+    Future<void> finish(DownloadService service) async {
+      server.releaseAll();
+      await service.processQueuedDownloads();
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+    }
+
+    test(
+      'keeps that file, and the download is found at its own name',
+      () async {
+        await addSongs(1);
+        var service = await start();
+        server.beforeResponse = () =>
+            named('Song 0.mp3').writeAsBytesSync([9, 9]);
+        await service.enqueueSong('song-0');
+        await finish(service);
+
+        expect(named('Song 0.mp3').readAsBytesSync(), [9, 9]);
+        final stored = (await cached()).filePath;
+        expect(p.basename(stored), matches(r'^Song 0 \[[0-9a-f]{8}\]\.mp3$'));
+        expect(File(stored).lengthSync(), (await cached()).fileSize);
+        expect(songs(), hasLength(2));
+
+        // A restart and a rescan of the folder keep it at that name.
+        await service.stopAndWait();
+        service = await start();
+        await service.importCustomDownloadFolder(
+          await service.previewCustomDownloadFolder(custom.path),
+        );
+        expect(p.basename((await cached()).filePath), p.basename(stored));
+        expect(songs(), hasLength(2));
+
+        await service.removeDownloadedTracks(
+          ['song-0'],
+          confirmed: {'song-0': (await cached()).filePath},
+        );
+        expect(songs(), ['Song 0.mp3']);
+        expect(named('Song 0.mp3').readAsBytesSync(), [9, 9]);
+      },
+    );
+
+    test('also at the last moment, and when the next names go too', () async {
+      await addSongs(1);
+      final taken = <String>[];
+      final service = await start(
+        queueDao: _HookedQueueDao(database, () {
+          if (taken.length == 3) return;
+          // The name just chosen, taken before the rename.
+          final name = const [
+            'Song 0.mp3',
+            'Song 0 [0605d2cb].mp3',
+            'Song 0 [0605d2cb-2].mp3',
+          ][taken.length];
+          taken.add(name);
+          named(name).writeAsBytesSync([9, taken.length]);
+        }),
+      );
+      await service.enqueueSong('song-0');
+      await finish(service);
+
+      expect(taken, hasLength(3));
+      for (final (i, name) in taken.indexed) {
+        expect(named(name).readAsBytesSync(), [9, i + 1], reason: name);
+      }
+      expect(p.basename((await cached()).filePath), 'Song 0 [0605d2cb-3].mp3');
+      expect(songs(), hasLength(4));
+      expect(await queue(), isEmpty);
+    });
+
+    test('keeps a name that differs only in case', () async {
+      await addSongs(1);
+      final service = await start();
+      server.beforeResponse = () =>
+          named('SONG 0.MP3').writeAsBytesSync([9, 9]);
+      await service.enqueueSong('song-0');
+      await finish(service);
+
+      expect(named('SONG 0.MP3').readAsBytesSync(), [9, 9]);
+      expect(File((await cached()).filePath).lengthSync(), isNot(2));
+      expect(songs(), hasLength(2));
+    });
+
+    for (final change in [false, true])
+      test("the song's own file, back meanwhile, is replaced: "
+          'quality change=$change', () async {
+        await addSongs(1);
+        final service = await start();
+        server.releaseAll();
+        await service.enqueueSong('song-0');
+        await finish(service);
+        final old = File((await cached()).filePath);
+        final bytes = old.readAsBytesSync();
+        old.deleteSync();
+
+        server.beforeResponse = () => old.writeAsBytesSync(bytes);
+        server.bytes = [5, 5, 5, 5, 5, 5];
+        if (change) {
+          await service.changeDownloadQuality(
+            'song-0',
+            from: const DownloadQualityChoice(),
+            to: const DownloadQualityChoice(quality: '128', format: 'mp3'),
+            confirmed: {'song-0': old.path},
+          );
+        } else {
+          await service.enqueueSong('song-0', forceRedownload: true);
+        }
+        await finish(service);
+
+        expect(p.basename((await cached()).filePath), 'Song 0.mp3');
+        expect(songs(), ['Song 0.mp3']);
+        expect(old.lengthSync(), (await cached()).fileSize);
+        expect(old.readAsBytesSync(), isNot(bytes));
+        expect(await queue(), isEmpty);
+      });
+
+    test("another file at the song's recorded place is kept", () async {
+      await addSongs(1);
+      final service = await start();
+      server.releaseAll();
+      await service.enqueueSong('song-0');
+      await finish(service);
+      final old = File((await cached()).filePath)..deleteSync();
+
+      server.beforeResponse = () => old.writeAsBytesSync([9]);
+      await service.enqueueSong('song-0', forceRedownload: true);
+      await finish(service);
+
+      expect(old.readAsBytesSync(), [9]);
+      expect(songs(), hasLength(2));
+    });
+
+    test('a download resumed after a restart leaves one file', () async {
+      await addSongs(1);
+      var service = await start();
+      await service.enqueueSong('song-0');
+      await waitUntil(() => server.active == 1);
+      await service.stopAndWait();
+      server.releaseAll();
+      service = await start();
+      await finish(service);
+
+      expect(songs(), ['Song 0.mp3']);
+      expect(p.basename((await cached()).filePath), 'Song 0.mp3');
+    });
+  }, skip: !sqliteAvailable);
+
+  test('a staging file that a stop left does not hold a song back', () async {
+    const channel = MethodChannel('com.navis.app/permanent_download_storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'validateWritableTree' => {
+          'uri': 'content://fixture/tree/root',
+          'canRead': true,
+          'canWrite': true,
+          'canReplace': true,
+        },
+        'writeFromFile' => 'content://fixture/document/1',
+        _ => null,
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await addSongs(1);
+    final staging = File(
+      p.join(
+        supportDir.path,
+        'audio',
+        'permanent',
+        '.navis-saf-transfer-${sha1.convert(utf8.encode('song-0'))}.mp3',
+      ),
+    );
+    await staging.create(recursive: true);
+    await staging.writeAsBytes([9]);
+    server.releaseAll();
+    final service = buildService(
+      isAndroid: true,
+      customEnabled: () => true,
+      customPath: () => 'content://fixture/tree/root',
+    );
+    await service.start();
+    await service.enqueueSong('song-0');
+    await service.processQueuedDownloads();
+    await waitUntil(() => service.activeQueueIds.isEmpty);
+
+    expect(await queue(), isEmpty);
+    expect(
+      (await database.cacheDao.getCachedTrack('song-0'))?.filePath,
+      'content://fixture/document/1',
+    );
+    expect(staging.existsSync(), isFalse);
+  }, skip: !sqliteAvailable);
+
+  for (final other in [false, true])
+    test('custom cleanup keeps foreign parts when the folder '
+        '${other ? 'changes' : 'is switched off'} at any moment', () async {
+      final lost = <String>[];
+      for (var n = 0; n <= 12; n++) {
+        File foreign(String folder) =>
+            File(p.join(supportDir.path, '$folder$n', 'x.mp3.navis-part'))
+              ..createSync(recursive: true)
+              ..writeAsBytesSync([2]);
+        final parts = [foreign('one'), foreign('two')];
+        var reads = 0;
+        bool switched() => reads++ >= n;
+        final service = buildService(
+          customEnabled: () => !switched() || other,
+          customPath: () => parts[other && switched() ? 1 : 0].parent.path,
+        );
+        await service.start();
+        await service.dispose();
+        for (final part in parts) {
+          if (!part.existsSync()) lost.add('$n ${part.parent.path}');
+        }
+      }
+      expect(lost, isEmpty);
+    }, skip: !sqliteAvailable);
 
   test('custom cleanup removes only the persisted owned part path', () async {
     await database.appSettingsDao.updateDownloadsPaused(paused: true);

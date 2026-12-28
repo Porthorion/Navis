@@ -2864,8 +2864,25 @@ class DownloadService {
               ),
             );
           }
-          await _writeFinishIntent(item, target.path, part, format, bitRate);
-          await renameWithRetry(part, target.path);
+          // The name was free when the transfer began. A file that came there
+          // since, also while the intent is written, stays.
+          do {
+            if (await _isOtherFile(songId, target)) {
+              target = File(
+                _permanentPathResolver.resolveSongPathInDirectory(
+                  rootDirectory: target.parent.parent,
+                  song: song,
+                  extension: format,
+                  reservedPaths: _reservedDownloadPaths,
+                ),
+              );
+            }
+            await _writeFinishIntent(item, target.path, part, format, bitRate);
+          } while (!await renameWithRetry(
+            part,
+            target.path,
+            isTaken: () => _isOtherFile(songId, target),
+          ));
           destFile = target;
           renamed = true;
           // Tag before measuring, so the registered size is the final one.
@@ -3149,6 +3166,20 @@ class DownloadService {
       host: error.requestOptions.uri.host,
     );
     return redacted.length <= 200 ? redacted : redacted.substring(0, 200);
+  }
+
+  /// Whether a file is at [target] that is not the recorded download of
+  /// [songId]. That one, back while its song was fetched again, is replaced,
+  /// and so is a staging file that a stop left behind.
+  Future<bool> _isOtherFile(String songId, File target) async {
+    if (p.basename(target.path).startsWith(_safStagingPrefix)) return false;
+    // Keep storage latency off the UI isolate.
+    // ignore: avoid_slow_async_io
+    if (!await target.exists()) return false;
+    final recorded = await _cacheDao.getCachedTrack(songId);
+    return recorded?.cacheType != CacheType.permanent ||
+        recorded!.fileSize != await target.length() ||
+        !await _isSameFile(recorded.filePath, target.path);
   }
 
   Future<void> _writeFinishIntent(
@@ -3618,10 +3649,15 @@ class DownloadService {
   /// SAF transfers never create parts in the user's tree.
   Future<void> _removePartialDownloads(int generation) async {
     try {
-      final saf = _isSafRoot(_readCustomDownloadFolderPath());
-      final root = saf
-          ? await _permanentPathResolver.resolveDefaultRoot()
-          : await _permanentDirectory();
+      // Read once: a folder change during the walk must not lift the ownership
+      // check from a folder that needs it.
+      final folder = _readCustomDownloadFolderPath();
+      final saf = _isSafRoot(folder);
+      final custom = _readCustomDownloadFolderEnabled() && !saf;
+      final root = await _permanentPathResolver.resolveRootFor(
+        customDownloadFolderEnabled: custom,
+        customDownloadFolderPath: folder,
+      );
       final ownedPaths = <String>{};
       for (final item in await _downloadQueueDao.watchQueue().first) {
         if (item.finishJournal == null) continue;
@@ -3645,7 +3681,7 @@ class DownloadService {
         if (entity is! File || !entity.path.endsWith(downloadPartSuffix)) {
           continue;
         }
-        if (_readCustomDownloadFolderEnabled() && !saf) {
+        if (custom) {
           final key = identity.keyFor(entity.path);
           final resolved = await entity.resolveSymbolicLinks();
           if (key == null ||
@@ -4810,6 +4846,8 @@ class DownloadService {
     );
   }
 
+  static const _safStagingPrefix = '.navis-saf-transfer-';
+
   Future<File> _resolveDownloadFile(
     SongsTableData song,
     DownloadQueueTableData item,
@@ -4820,7 +4858,7 @@ class DownloadService {
       final temporary = File(
         p.join(
           temporaryRoot.path,
-          '.navis-saf-transfer-$identity.${safeFileExtension(_resolveFormat(song, item))}',
+          '$_safStagingPrefix$identity.${safeFileExtension(_resolveFormat(song, item))}',
         ),
       );
       if (!p.isWithin(temporaryRoot.path, temporary.path)) {

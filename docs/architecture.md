@@ -9358,7 +9358,10 @@ download naming throws when all 100 collision candidates are occupied.
    `<final name>.navis-part` and renamed into place (with retries while
    Windows antivirus holds the new file) only after it completes, then
    tagged and registered, so an interrupted download never appears under a
-   song's name. The app shell starts `DownloadService` at launch (it was
+   song's name. The name is looked at again right before the rename: a
+   file that came there during the transfer stays, and the download takes the
+   `[hash]` name. Only the song's own recorded file (same place and size) is
+   replaced, and Navis's private staging file for an Android folder. The app shell starts `DownloadService` at launch (it was
    otherwise created only when a download control was first used), and its
    startup after interrupted downloads requeues them and removes
    only persisted, owned `*.navis-part` files from a custom folder without
