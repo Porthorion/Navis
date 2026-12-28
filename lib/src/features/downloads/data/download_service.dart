@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -821,8 +822,12 @@ class DownloadService {
   Timer? _retryTimer;
 
   /// Destination paths of transfers in flight, so two concurrent songs with
-  /// the same artist and title never resolve to the same file.
-  final Set<String> _reservedDownloadPaths = <String>{};
+  /// the same artist and title never resolve to the same file. Case is
+  /// ignored: an SMB or exFAT folder does, on Linux too.
+  final Set<String> _reservedDownloadPaths = HashSet<String>(
+    equals: (a, b) => a.toLowerCase() == b.toLowerCase(),
+    hashCode: (path) => path.toLowerCase().hashCode,
+  );
 
   /// Serializes the finishing step of concurrent downloads.
   Future<void>? _finalizeTail;
@@ -2593,8 +2598,9 @@ class DownloadService {
   }
 
   /// Deletes [part] if an earlier, cut-off run of [item] left it: its journal
-  /// names it, it is on disk in exactly that spelling, and no link lies between
-  /// [root] and it. Returns whether the name is free now.
+  /// names it, it and its folder are on disk in exactly that spelling, and no
+  /// link lies between [root] and it. Returns whether the name is free now;
+  /// what cannot be checked counts as not its own.
   Future<bool> _removeOwnPart(
     DownloadQueueTableData item,
     File part, {
@@ -2607,32 +2613,59 @@ class DownloadService {
           journal['partPath'] != part.path) {
         return false;
       }
+      // Windows, macOS and SMB shares also answer to another case of a name.
+      Future<bool> listed(FileSystemEntity entity) => entity.parent
+          .list(followLinks: false)
+          .any((e) => p.basename(e.path) == p.basename(entity.path));
+      // Keep storage latency off the UI isolate.
+      // ignore: avoid_slow_async_io
+      if (await FileSystemEntity.type(part.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          !await listed(part) ||
+          // The Android staging folder is the root itself.
+          (!p.equals(root.path, part.parent.path) &&
+              !await listed(part.parent))) {
+        return false;
+      }
+      final resolved = await part.resolveSymbolicLinks();
+      final identity = await DownloadRootIdentity.resolve(root.path);
+      if (resolved !=
+          p.join(
+            identity.canonicalRoot,
+            p.relative(part.path, from: root.path),
+          )) {
+        return false;
+      }
+      await tryDeleteFile(File(resolved));
+      // ignore: avoid_slow_async_io
+      return await FileSystemEntity.type(resolved, followLinks: false) ==
+          FileSystemEntityType.notFound;
     } on FormatException {
       return false;
-    }
-    // Keep storage latency off the UI isolate.
-    // ignore: avoid_slow_async_io
-    if (await FileSystemEntity.type(part.path, followLinks: false) !=
-            FileSystemEntityType.file ||
-        // Windows and macOS also answer to another case of the name.
-        !await part.parent
-            .list(followLinks: false)
-            .any((e) => p.basename(e.path) == p.basename(part.path))) {
+    } on FileSystemException {
       return false;
     }
-    final resolved = await part.resolveSymbolicLinks();
-    final identity = await DownloadRootIdentity.resolve(root.path);
-    if (resolved !=
-        p.join(
-          identity.canonicalRoot,
-          p.relative(part.path, from: root.path),
-        )) {
-      return false;
+  }
+
+  /// Gives up [item]'s claim on [part] once that file is gone, so a later
+  /// file of that name is not taken for its own. A missing folder looks the
+  /// same as a missing file and keeps the claim. Never throws.
+  Future<void> _forgetPart(DownloadQueueTableData item, File? part) async {
+    if (part == null || _stopped) return;
+    try {
+      // Keep storage latency off the UI isolate.
+      // ignore: avoid_slow_async_io
+      if (await FileSystemEntity.type(part.path, followLinks: false) ==
+              FileSystemEntityType.notFound &&
+          // ignore: avoid_slow_async_io
+          await part.parent.exists()) {
+        await _downloadQueueDao.writeFinishJournal(item.id, null);
+      }
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: Part claim not cleared: ${error.runtimeType}',
+      );
     }
-    await tryDeleteFile(File(resolved));
-    // ignore: avoid_slow_async_io
-    return await FileSystemEntity.type(resolved, followLinks: false) ==
-        FileSystemEntityType.notFound;
   }
 
   void _startWorker(DownloadQueueTableData item) {
@@ -2703,6 +2736,8 @@ class DownloadService {
     var renamed = false;
     var registered = false;
     var writingProvider = false;
+    // Whether the journal still says this run is writing [partFile].
+    var transferring = false;
     final reservedNames = <String>{};
 
     try {
@@ -2810,6 +2845,7 @@ class DownloadService {
         jsonEncode({'phase': 'transferring', 'partPath': part.path}),
       );
       partFile = part;
+      transferring = true;
 
       final cancelToken = _activeTransfers[item.id] = CancelToken();
       if (_cancelReasons[item.id] case final reason?) {
@@ -2959,6 +2995,7 @@ class DownloadService {
               );
             }
             await _writeFinishIntent(item, target.path, part, format, bitRate);
+            transferring = false;
           } while (!await renameWithRetry(
             part,
             target.path,
@@ -3115,6 +3152,7 @@ class DownloadService {
       }
     } on DownloadFolderUnavailableException catch (error) {
       await tryDeleteFile(partFile);
+      if (transferring) await _forgetPart(item, partFile);
       if (_isNoSpaceError(error)) {
         await _handleFileFailure(item, error, providerWrite: writingProvider);
       } else {
@@ -3133,9 +3171,11 @@ class DownloadService {
     } on FileSystemException catch (error) {
       await tryDeleteFile(partFile);
       if (renamed && !registered) await tryDeleteFile(destFile);
+      if (transferring) await _forgetPart(item, partFile);
       await _handleFileFailure(item, error, providerWrite: writingProvider);
     } on DioException catch (error) {
       await tryDeleteFile(partFile);
+      if (transferring) await _forgetPart(item, partFile);
       if (error.type == DioExceptionType.cancel) {
         if (_cancelReasons[item.id] == _CancelReason.remove) {
           await _downloadQueueDao.remove(item.id);
@@ -3183,6 +3223,7 @@ class DownloadService {
     } on Object catch (error) {
       await tryDeleteFile(partFile);
       if (renamed && !registered) await tryDeleteFile(destFile);
+      if (transferring) await _forgetPart(item, partFile);
       await _handleFailure(
         item,
         DownloadFailureReason.unknown,

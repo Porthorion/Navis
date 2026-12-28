@@ -132,6 +132,50 @@ Future<T> _withFiles<T>(
   },
 );
 
+/// A folder whose listing spells [name] as [spelled], as a folder that ignores
+/// case can.
+class _RespelledDirectory implements Directory {
+  _RespelledDirectory(this._directory, this.name, this.spelled);
+
+  final Directory _directory;
+  final String name;
+  final String spelled;
+
+  @override
+  String get path => _directory.path;
+
+  @override
+  Directory get parent => _directory.parent;
+
+  @override
+  Future<bool> exists() => _directory.exists();
+
+  @override
+  bool existsSync() => _directory.existsSync();
+
+  @override
+  Future<Directory> create({bool recursive = false}) =>
+      _directory.create(recursive: recursive);
+
+  @override
+  Future<String> resolveSymbolicLinks() => _directory.resolveSymbolicLinks();
+
+  @override
+  Future<Directory> createTemp([String? prefix]) =>
+      _directory.createTemp(prefix);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => _directory
+      .list(recursive: recursive, followLinks: followLinks)
+      .map((e) => p.basename(e.path) == name ? File(p.join(path, spelled)) : e);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// A server whose transfers finish only when the test releases them, and
 /// that honours cancellation like Dio does.
 class _GatedServer {
@@ -2841,6 +2885,11 @@ void main() {
 
     for (final (name, journal) in <(String, String? Function(String))>[
       ('there is no journal', (_) => null),
+      ('the journal is unreadable', (_) => '{'),
+      (
+        'the journal is past the transfer',
+        (path) => jsonEncode({'phase': 'verified', 'partPath': path}),
+      ),
       ('the journal names another path', (path) => transferring('$path.x')),
       (
         'the journal differs in case',
@@ -2904,29 +2953,104 @@ void main() {
       await service.processQueuedDownloads();
     }, skip: !sqliteAvailable);
 
+    /// Chooses an Android folder that takes every document.
+    Future<void> chooseAndroidFolder() async {
+      const tree = 'content://fixture/tree/root';
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'validateWritableTree' => {
+            'uri': tree,
+            'canRead': true,
+            'canWrite': true,
+            'canReplace': true,
+          },
+          'writeFromFile' => 'content://fixture/document/1',
+          _ => null,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      chosen = tree;
+      await addSongs(1);
+    }
+
+    File stagedPart() => File(
+      p.join(
+        supportDir.path,
+        'audio',
+        'permanent',
+        '.navis-saf-transfer-${sha1.convert(utf8.encode('song-0'))}'
+            '.mp3.navis-part',
+      ),
+    );
+
+    test('under the Android staging name gives way to its song', () async {
+      await chooseAndroidFolder();
+      final part = stagedPart();
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      server.releaseAll();
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => chosen,
+      );
+      await service.start();
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-0'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+          finishJournal: Value(transferring(part.path)),
+        ),
+      );
+      await service.processQueuedDownloads();
+      expect(part.existsSync(), isFalse);
+      expect(await trackPath(), 'content://fixture/document/1');
+    }, skip: !sqliteAvailable);
+
+    test('under a name another worker holds stays', () async {
+      await chooseAndroidFolder();
+      final dao = _HeldQueueDao(database, 'transferring');
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => chosen,
+        queueDao: dao,
+      );
+      await service.start();
+      await service.enqueueSong('song-0');
+      // The first worker holds the name; a part of that name then appears.
+      await dao.reached.future;
+      await service.cancelQueueItem((await queue()).single.id);
+      final part = stagedPart();
+      await part.writeAsBytes([9]);
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-0'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+          finishJournal: Value(transferring(part.path)),
+        ),
+      );
+      for (var i = 0; i < 400; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        if ((await queue()).single.failureReason != null) break;
+        if (server.requests.isNotEmpty) break;
+      }
+      expect(part.readAsBytesSync(), [9]);
+      expect(server.requests, isEmpty);
+      dao.release.complete();
+      server.releaseAll();
+    }, skip: !sqliteAvailable);
+
     test(
       'an Android staging name held by a closing worker is not shared',
       () async {
-        const tree = 'content://fixture/tree/root';
-        const channel = MethodChannel(
-          'com.navis.app/permanent_download_storage',
-        );
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          channel,
-          (call) async => call.method == 'validateWritableTree'
-              ? {
-                  'uri': tree,
-                  'canRead': true,
-                  'canWrite': true,
-                  'canReplace': true,
-                }
-              : null,
-        );
-        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-        chosen = tree;
-        await addSongs(1);
+        await chooseAndroidFolder();
         final dao = _HeldQueueDao(database, 'transferring');
         final service = buildService(
           isAndroid: true,
@@ -2994,6 +3118,150 @@ void main() {
       await service.processQueuedDownloads();
       expect(await trackPath(), furtherName);
       expect(partOf().readAsBytesSync(), server.bytes);
+    }, skip: !sqliteAvailable);
+
+    test('of a running song that differs only in case stays', () async {
+      await addSongs(1);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-1',
+          title: 'Song 0',
+          artistName: const Value('ARTIST'),
+          suffix: const Value('mp3'),
+        ),
+      ]);
+      final service = chosenService();
+      await service.start();
+      server.bytes = [1, 1];
+      await service.enqueueSong('song-0');
+      await waitUntil(
+        () => partOf().existsSync() && partOf().lengthSync() == 2,
+      );
+      // Where case is ignored, this is the running part itself.
+      final other = File(
+        p.join(custom.path, 'ARTIST', 'Song 0.mp3.navis-part'),
+      );
+      await other.parent.create(recursive: true);
+      await other.writeAsBytes([9]);
+      server.bytes = [2, 2];
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-1'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+          finishJournal: Value(transferring(other.path)),
+        ),
+      );
+      await waitUntil(() => server.active == 2);
+      server.releaseAll();
+      await service.processQueuedDownloads();
+      expect(other.readAsBytesSync(), [9]);
+      expect(await trackPath(1), furtherName);
+      expect(File(await trackPath()).readAsBytesSync(), [1, 1]);
+      expect(File(await trackPath(1)).readAsBytesSync(), [2, 2]);
+    }, skip: !sqliteAvailable);
+
+    for (final (what, folder, name, spelled)
+        in <(String, String, String, String)>[
+          (
+            'the file',
+            'Artist',
+            'Song 0.mp3.navis-part',
+            'song 0.mp3.navis-part',
+          ),
+          ("the artist's folder", '', 'Artist', 'ARTIST'),
+        ]) {
+      test('stays when $what is spelled differently on disk', () async {
+        await addSongs(1);
+        final part = partOf();
+        await part.parent.create(recursive: true);
+        await part.writeAsBytes([9]);
+        final hooked = folder.isEmpty ? custom.path : part.parent.path;
+        await IOOverrides.runZoned(
+          () => queued(transferring(part.path)),
+          createDirectory: (path) {
+            final real = Zone.root.run(() => Directory(path));
+            return path == hooked
+                ? _RespelledDirectory(real, name, spelled)
+                : real;
+          },
+        );
+        expect(part.readAsBytesSync(), [9]);
+        expect(await trackPath(), furtherName);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('behind a linked download folder gives way to its song', () async {
+      await addSongs(1);
+      final link = Link(p.join(supportDir.path, 'linked'));
+      await link.create(custom.path);
+      chosen = link.path;
+      final part = File(p.join(link.path, 'Artist', 'Song 0.mp3.navis-part'));
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      await queued(transferring(part.path));
+      expect(part.existsSync(), isFalse);
+      expect(await trackPath(), file('Song 0.mp3', link.path).path);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('in a folder that cannot be listed stays', () async {
+      await addSongs(1);
+      final part = partOf();
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      expect(
+        (await Process.run('chmod', ['300', part.parent.path])).exitCode,
+        0,
+      );
+      addTearDown(() => Process.run('chmod', ['700', part.parent.path]));
+      final service = await queued(transferring(part.path));
+      expect(service.folderProblem, isNull);
+      expect(part.readAsBytesSync(), [9]);
+      expect(await trackPath(), furtherName);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    for (final kept in [false, true]) {
+      test(
+        'name is ${kept ? 'still its own while it cannot be deleted' : 'not its '
+                  'own any more after a pause'}',
+        () async {
+          await addSongs(1);
+          final part = partOf();
+          final service = chosenService();
+          await service.start();
+          await service.enqueueSong('song-0');
+          await waitUntil(() => part.existsSync() && part.lengthSync() == 4);
+          if (kept) {
+            await Process.run('chmod', ['500', part.parent.path]);
+            addTearDown(() => Process.run('chmod', ['700', part.parent.path]));
+          }
+          await service.setPaused(paused: true);
+          await waitUntil(() => service.activeQueueIds.isEmpty);
+          if (kept) {
+            expect(part.existsSync(), isTrue);
+            expect((await queue()).single.finishJournal, isNotNull);
+            return;
+          }
+          // Someone else's file, at the name the pause gave up.
+          await part.writeAsBytes([9]);
+          server.releaseAll();
+          await service.setPaused(paused: false);
+          await service.processQueuedDownloads();
+          expect(part.readAsBytesSync(), [9]);
+          expect(await trackPath(), furtherName);
+        },
+        skip: !sqliteAvailable || (kept && !Platform.isLinux),
+      );
+    }
+
+    test('name stays its own when the service stops', () async {
+      await addSongs(1);
+      final service = chosenService();
+      await service.start();
+      await service.enqueueSong('song-0');
+      await waitUntil(() => server.active == 1);
+      await service.stopAndWait();
+      expect((await queue()).single.finishJournal, isNotNull);
     }, skip: !sqliteAvailable);
 
     test('of a removed transfer does not hinder the new download', () async {
