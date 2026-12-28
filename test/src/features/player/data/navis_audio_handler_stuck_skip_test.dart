@@ -1113,6 +1113,20 @@ void main() {
       },
     );
 
+    test('its late answer does not end a newer seek', () async {
+      final (audio, native, moves) = await player();
+      final deck = await openSeek(audio, native);
+      final first = deck.pending!;
+      deck.hangs = true;
+      unawaited(audio.seek(Duration.zero, index: 2).catchError((Object _) {}));
+      await pass();
+      first.complete(p.SeekResponse());
+      await pass();
+      moves.clear();
+      await gapless(audio, native);
+      expect(advances(moves), isEmpty);
+    });
+
     test('its late answer does not wake a failed player', () async {
       final (audio, native, _) = await player();
       final deck = await openSeek(audio, native);

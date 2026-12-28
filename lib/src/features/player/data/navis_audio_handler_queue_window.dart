@@ -284,26 +284,21 @@ extension _NavisQueueWindow on NavisAudioHandler {
       _endedSeekEcho = (index: index, transport: _transportGeneration);
     }
     final failed = Completer<void>();
-    // An idle player answers at once, and its last event may be an old failure.
-    final failures = player.processingState == ProcessingState.idle
-        ? null
-        : player.playbackEventStream.listen((event) {
-            final code = event.errorCode;
-            if (code == null ||
-                event.processingState != ProcessingState.idle ||
-                failed.isCompleted) {
-              return;
-            }
-            // The song being left can still fail. That only ends the wait, and
-            // the caller loads the target.
-            if (event.currentIndex != index) {
-              failed.complete();
-            } else {
-              failed.completeError(
-                PlayerException(code, event.errorMessage, index),
-              );
-            }
-          }, onError: (Object _) {});
+    final failures = player.playbackEventStream.listen((event) {
+      final code = event.errorCode;
+      if (code == null ||
+          event.processingState != ProcessingState.idle ||
+          failed.isCompleted) {
+        return;
+      }
+      // The song being left can still fail. That only ends the wait, and
+      // the caller loads the target.
+      if (event.currentIndex != index) {
+        failed.complete();
+      } else {
+        failed.completeError(PlayerException(code, event.errorMessage, index));
+      }
+    }, onError: (Object _) {});
     try {
       await Future.any<void>([
         player.seek(Duration.zero, index: index),
@@ -314,12 +309,8 @@ extension _NavisQueueWindow on NavisAudioHandler {
             (_) => Future<void>.delayed(NavisAudioHandler._supersededSeekGrace),
           ),
       ]);
-    } on PlayerException {
-      // A newer command outranks the failure of the one it replaced.
-      token?.checkCancelled();
-      rethrow;
     } finally {
-      unawaited(failures?.cancel());
+      unawaited(failures.cancel());
     }
     token?.checkCancelled();
     if (index != previous && player.currentIndex == previous) {
