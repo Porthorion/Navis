@@ -9054,10 +9054,14 @@ Android float output or effect failure rebuilds the player and loads the listed
 queue at its own row and place). The
 row and position are those of the moment the new song took over the player. The
 old queue also comes back when a further tap fails before it is listed. A failure the player reports
-only after the load returned (desktop) does not restore. With several failed one-song starts
+only after the load returned (desktop, or a cast renderer) does not restore: a
+one-song tap that fails there still replaces the queue. With several failed one-song starts
 in a row the queue from before the first comes back. It does not once the user
-has moved on: an edit made while the start was in flight stays with the new
-song, as do a Stop and a station. The queue's own upkeep (a renamed song, new
+has moved on: an edit that waits on the start stays with the new song (one made
+while the song is still prepared waits behind the preparation and goes to
+whatever is listed then), and after a Stop, a Clear (also an empty replacement)
+or a station the old queue stays gone. A like given meanwhile is on the queue
+that comes back. The queue's own upkeep (a renamed song, new
 ReplayGain, repaired sources) is not an edit. While the player does not hold a
 listed queue (a start that failed, or a restore), a queue edit changes the lists only,
 with no native call or load: the start row follows its song (removing it takes
@@ -9075,7 +9079,11 @@ being saved). Such a shuffle press waits while the new queue's rows are still
 being read. Android Auto's Resume Queue is a newer command too: it drops a
 replacement that is not listed yet and resumes the listed queue, and once a
 replacement is listed it is the one resumed; only with nothing listed (or a
-station on) is the saved queue read. Clear empties both; a
+station on) is the saved queue read. A command from the car (a media id or a
+spoken search, prepare too) may look its songs up for a while: the newest one
+wins, and Pause, Stop or a newer selection, from the car or the app, makes an
+older one give up before it loads. Preparing Resume Queue replaces nothing and
+overtakes nothing. Clear empties both; a
 station start gives the incoming one up and writes a pending or failed save of
 the listed one first. A replacement whose songs are all unknown, or whose song rows cannot be
 read, is given up and the old queue stays; an empty one still clears. A start-up

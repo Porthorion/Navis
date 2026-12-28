@@ -594,7 +594,12 @@ class NavisAudioHandler extends BaseAudioHandler
   /// The queue a new one (`by`, its one song) replaced, to `relist` if the new
   /// one's start fails, and then to carry on with its open listen. Dropped once
   /// a load lands.
-  ({String by, void Function() relist, void Function() resumeListen})?
+  ({
+    String by,
+    void Function() relist,
+    void Function() resumeListen,
+    Map<String, bool> likes,
+  })?
   _replacedQueue;
 
   /// The song ids last written to the saved queue, null while its songs may
@@ -986,6 +991,9 @@ class NavisAudioHandler extends BaseAudioHandler
   /// dropped tap is only retried while no newer user intent exists.
   int _userPlaybackIntent = 0;
 
+  /// Selections that arrived from the car, see [_takeAutoTicket].
+  int _autoCommands = 0;
+
   /// The song whose phase 1 started last, for the dropped-tap check.
   String? _phase1StartedSongId;
 
@@ -1181,7 +1189,8 @@ class NavisAudioHandler extends BaseAudioHandler
   ]) async {
     AppLogger.info('Android Auto playFromMediaId mediaId=$mediaId');
     await _runAndroidAutoLoad(
-      () => _loadFromMediaId(mediaId, autoPlay: true),
+      () =>
+          _loadFromMediaId(mediaId, autoPlay: true, ticket: _takeAutoTicket()),
       failureMessage: 'Unable to play this item.',
     );
   }
@@ -1204,7 +1213,14 @@ class NavisAudioHandler extends BaseAudioHandler
   ]) async {
     AppLogger.info('Android Auto prepareFromMediaId mediaId=$mediaId');
     await _runAndroidAutoLoad(
-      () => _loadFromMediaId(mediaId, autoPlay: false),
+      () => _loadFromMediaId(
+        mediaId,
+        autoPlay: false,
+        // Preparing the resume replaces nothing, so it overtakes nothing.
+        ticket: mediaId == AutoMediaRoot.resumeQueue
+            ? _autoTicket
+            : _takeAutoTicket(),
+      ),
       failureMessage: 'Unable to prepare this item.',
     );
   }
@@ -1218,7 +1234,12 @@ class NavisAudioHandler extends BaseAudioHandler
       'Android Auto prepareFromSearch queryLength=${query.length}',
     );
     await _runAndroidAutoLoad(
-      () => _loadFromSearch(query, extras, autoPlay: false),
+      () => _loadFromSearch(
+        query,
+        extras,
+        autoPlay: false,
+        ticket: _takeAutoTicket(),
+      ),
       failureMessage: 'No matching music was found.',
     );
   }
@@ -1243,7 +1264,12 @@ class NavisAudioHandler extends BaseAudioHandler
     Map<String, dynamic>? extras,
   ]) async {
     try {
-      return await _loadFromSearch(query, extras, autoPlay: true);
+      return await _loadFromSearch(
+        query,
+        extras,
+        autoPlay: true,
+        ticket: _takeAutoTicket(),
+      );
     } on Object catch (error) {
       AppLogger.warning(
         'Android Auto playback request raised ${error.runtimeType}.',
@@ -3196,6 +3222,7 @@ class NavisAudioHandler extends BaseAudioHandler
     // cleared songs must not come back when that command fails.
     _queueClears++;
     _clearOwed = true;
+    _replacedQueue = null;
     _queueItems.clear();
     _deferredHead.clear();
     _deferredTail.clear();
@@ -4936,6 +4963,7 @@ class NavisAudioHandler extends BaseAudioHandler
         _clearOwed = false;
         _unlandedRow = null;
         _queueItems.clear();
+        _replacedQueue = null;
         await _clearDeferredTail();
         _updateScrobbleSession(null);
 

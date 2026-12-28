@@ -498,6 +498,108 @@ void main() {
     }, skip: !sqliteAvailable);
   }
 
+  // The newest Android Auto command wins, however long an older lookup takes.
+  Future<void> twoLists(NavisDatabase db) async {
+    await queueOf(['song-5'], index: 0)(db);
+    await mix(db, 2);
+    await db.customStatement(
+      "INSERT INTO playlists (id, name) VALUES ('q', 'Other')",
+    );
+    for (final i in [3, 4]) {
+      await db.customStatement(
+        'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+        "VALUES ('q', 'song-$i', $i)",
+      );
+    }
+    await db.customStatement(
+      "INSERT OR IGNORE INTO albums (id, name) VALUES ('al', 'Album')",
+    );
+    await db.customStatement(
+      "UPDATE songs SET album_id = 'al' WHERE id IN ('song-0', 'song-1')",
+    );
+  }
+
+  Future<void> command(NavisAudioHandler handler, String what) =>
+      switch (what) {
+        'play p' => handler.playFromMediaId(AutoMediaId.playlist('p')),
+        'prepare p' => handler.prepareFromMediaId(AutoMediaId.playlist('p')),
+        'play q' => handler.playFromMediaId(AutoMediaId.playlist('q')),
+        'play song' => handler.playFromMediaId(AutoMediaId.song('song-2')),
+        'play album' => handler.playFromMediaId(AutoMediaId.album('al')),
+        'dead playlist' => handler.playFromMediaId(AutoMediaId.playlist('no')),
+        'spoken Mix' || 'spoken Other' => handler.playFromSearch(
+          what.substring(7),
+          {
+            'android.intent.extra.focus': 'vnd.android.cursor.item/playlist',
+            'android.intent.extra.playlist': what.substring(7),
+          },
+        ),
+        'play resume' => handler.playFromMediaId(AutoMediaRoot.resumeQueue),
+        'prepare resume' => handler.prepareFromMediaId(
+          AutoMediaRoot.resumeQueue,
+        ),
+        'app tap' => handler.replaceQueue(['song-3', 'song-4']),
+        'Stop' => handler.stop(),
+        _ => handler.pause(),
+      };
+
+  const p = ['song-0', 'song-1'];
+  const q = ['song-3', 'song-4'];
+  const old = ['song-5'];
+  for (final (first, second, queue, playing) in [
+    ('play p', 'play q', q, true),
+    ('prepare p', 'play p', p, true),
+    ('play song', 'play q', q, true),
+    ('spoken Mix', 'spoken Other', q, true),
+    ('play album', 'app tap', q, true),
+    ('play song', 'app tap', q, true),
+    ('play album', 'Pause', old, false),
+    ('play song', 'Stop', old, false),
+    ('play p', 'dead playlist', old, false),
+    ('play resume', 'play q', q, true),
+    ('play p', 'prepare resume', p, true),
+  ]) {
+    test('$first, then $second at once: the newer one wins', () async {
+      final (handler, player, _) = await custom(6, seed: twoLists);
+      await pumpEventQueue(times: 200);
+      final a = attempt(() => command(handler, first));
+      final b = attempt(() => command(handler, second));
+      await a;
+      await b;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(handler.snapshot.queueSongIds, queue);
+      expect(player.isPlaying, playing);
+    }, skip: !sqliteAvailable);
+  }
+
+  test('Pause during the lookup of a station or a mix takes it back', () async {
+    final dir = await Directory.systemTemp.createTemp('navis-gone-');
+    bool Function()? station;
+    var mixes = 0;
+    final (handler, _, db) = await createHandler(
+      dir,
+      2,
+      startPersonalRadio: ({required autoPlay, isCurrent}) async {
+        station = isCurrent;
+        return true;
+      },
+      startPreferredMix: (_) async => mixes++,
+    );
+    addTearDown(() async {
+      await handler.disposeHandler();
+      await db.close();
+      await dir.delete(recursive: true);
+    });
+    await handler.playFromMediaId(AutoMediaRoot.instantRadio);
+    expect(station!(), isTrue);
+    await handler.pause();
+    expect(station!(), isFalse);
+    final mixing = handler.playFromMediaId(AutoMediaRoot.instantMix);
+    await handler.pause();
+    await mixing;
+    expect(mixes, 0);
+  }, skip: !sqliteAvailable);
+
   for (final stop in [false, true]) {
     final name = stop ? 'Stop' : 'Pause';
     for (final tapped in [false, true]) {

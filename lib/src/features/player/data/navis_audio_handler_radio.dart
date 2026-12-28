@@ -224,10 +224,11 @@ extension _NavisRadio on NavisAudioHandler {
   );
 
   /// Starts an Instant Mix seeded from the current song or local library.
-  Future<bool> _playInstantMixFromCurrentSong() async {
+  Future<bool> _playInstantMixFromCurrentSong(bool Function() isCurrent) async {
     final current = _currentMediaItem;
     // Android Auto may start before a media item or the Flutter shell exists.
     final seedId = current?.id ?? await _coldStartMixSeed();
+    if (!isCurrent()) return true;
     if (seedId == null) return false;
 
     if (current != null) {

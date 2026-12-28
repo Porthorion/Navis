@@ -2579,7 +2579,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // An overtaken load lands nothing of the queue listed now.
       if (_isActiveLoadGeneration(generation)) {
         _unlandedRow = null;
-        _restoredQueueIndex = null;
         _replacedQueue = null;
       }
       final restore = _restoreActivePlayerVolume();
@@ -3581,7 +3580,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// song that is about to take its place never start. While one such song
   /// never landed, the next keeps what is noted. A queue of several [songs]
   /// stays listed when its start fails.
-  ({String by, void Function() relist, void Function() resumeListen})?
+  ({
+    String by,
+    void Function() relist,
+    void Function() resumeListen,
+    Map<String, bool> likes,
+  })?
   _replacementNote(List<SongsTableData> songs) {
     if (songs.length != 1) return null;
     final by = songs.single.id;
@@ -3591,6 +3595,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         by: by,
         relist: earlier.relist,
         resumeListen: earlier.resumeListen,
+        likes: earlier.likes,
       );
     }
     // Not a new queue: this one is loaded again.
@@ -3606,6 +3611,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return (
       by: by,
       resumeListen: _keptListen(),
+      likes: <String, bool>{},
       relist: () {
         // A Repeat pressed since the new song was listed stays.
         final pressed = _desiredLoopMode != _newQueueLoopMode;
@@ -3631,9 +3637,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// Lists the replaced queue again, unloaded at its place and not playing,
   /// when the start of the song that replaced it failed (#1708), and ends the
-  /// load. Not once the user has moved on: Stop or Clear dropped the note, the
-  /// listed queue is another, or an edit waits (its rows were asked on the new
-  /// one). False when nothing came back.
+  /// load. Not once the user has moved on: Stop, Clear and a station dropped the
+  /// note, the listed queue is another, or an edit waits on this load (its rows
+  /// were asked on the new song, which therefore stays). False when nothing came
+  /// back.
   ///
   /// All in one step, so that every later command finds the old queue. The
   /// player is emptied behind it in the lane, where whatever loads next waits.
@@ -3643,7 +3650,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final replaced = _replacedQueue;
     _replacedQueue = null;
     if (replaced == null ||
-        _radioStation != null ||
         _openQueueEdits > 0 ||
         _unlandedRow == null ||
         !_listsOnly(replaced.by)) {
@@ -3652,6 +3658,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Also the Play pressed while the new song loaded: it was not for this one.
     _supersedeTransportIntent(shouldPlay: false);
     replaced.relist();
+    // Likes given since the old queue was noted.
+    for (final MapEntry(:key, :value) in replaced.likes.entries) {
+      unawaited(_syncSongLikedState(key, liked: value));
+    }
     // Next and Previous go from the row that came back.
     _navigationIntent.reset();
     replaced.resumeListen();
@@ -3819,6 +3829,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
 
     checkCurrent();
+    _replacedQueue = null;
     _unlandedRow = null;
     _restoredQueueIndex = null;
     _clearQueueReplacementMetadataAnchor();

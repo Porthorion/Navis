@@ -1899,6 +1899,7 @@ extension _NavisMediaSession on NavisAudioHandler {
 
   Future<void> _syncSongLikedState(String songId, {required bool liked}) async {
     await _ready;
+    _replacedQueue?.likes[songId] = liked;
     var updated = false;
     for (var i = 0; i < _queueItems.length; i++) {
       final item = _queueItems[i];

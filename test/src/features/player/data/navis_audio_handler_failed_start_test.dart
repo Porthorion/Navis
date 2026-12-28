@@ -2385,4 +2385,118 @@ void main() {
       expect(container.read(queueProvider), ids(12));
     });
   });
+
+  for (final desktop in [false, true]) {
+    final w = desktop ? 'desktop' : 'android';
+
+    for (final empty in [false, true]) {
+      test('$w: an emptying ${empty ? 'replace' : 'Clear'} during a failing '
+          'start drops the replaced queue for good', () async {
+        final r = await _rig(desktop: desktop);
+        await _start(r, ids(12), 5);
+        await _failWhileLoading(
+          r,
+          () => empty ? r.handler.replaceQueue([]) : r.handler.clearQueue(),
+        );
+        r.outage.refuse = true;
+        try {
+          await r.handler.addToQueue(['song-3'], expandMatchFlows: false);
+        } on Object {
+          // Refused.
+        }
+        await _settle(r);
+        await _start(r, ['song-7'], 0);
+        expect(r.handler.snapshot.queueSongIds, isNot(ids(12)));
+      });
+    }
+
+    for (final next in ['Add to queue', 'Play Next']) {
+      test('$w: Clear during a failing start, $next of that song fails, a tap '
+          'fails: the cleared queue stays gone', () async {
+        final r = await _rig(desktop: desktop);
+        await _start(r, ids(12), 5);
+        await _failWhileLoading(r, () => r.handler.clearQueue());
+        expect(r.handler.snapshot.queueSongIds, isEmpty);
+        r.outage.refuse = true;
+        try {
+          await (next == 'Play Next'
+              ? r.handler.playNext(['song-3'])
+              : r.handler.addToQueue(['song-3'], expandMatchFlows: false));
+        } on Object {
+          // Refused.
+        }
+        await _settle(r);
+        await _start(r, ['song-7'], 0);
+        expect(r.handler.snapshot.queueSongIds, isNot(ids(12)));
+      });
+    }
+
+    test('$w: a like given while the one song loads is on the queue that '
+        'comes back', () async {
+      final r = await _rig(desktop: desktop);
+      await _start(r, ids(12), 5);
+      await _failWhileLoading(
+        r,
+        () => r.handler.syncSongLikedState('song-5', liked: true),
+      );
+      await _expectQueue(r, ids(12), 5);
+      expect(r.handler.snapshot.isCurrentSongLiked, isTrue);
+    });
+
+    // Guard of `_restoreReplacedQueue`: only the newest load may restore.
+    test('$w: a dropped second tap leaves the third to play', () async {
+      final r = await _seededAs(desktop, ids(12), 5, 7);
+      final refusal = Completer<void>();
+      final prep = Completer<void>();
+      r.outage
+        ..refuseId = 'song-3'
+        ..refusalGate = refusal;
+      final a = _start(r, ['song-3'], 0, settle: false);
+      await r.outage.refusalEntered.future;
+      r.outage
+        ..noSourceId = 'song-4'
+        ..prepGateId = 'song-4'
+        ..prepGate = prep;
+      final b = _start(r, ['song-4'], 0, settle: false);
+      refusal.complete();
+      await a;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final c = _start(r, ['song-6'], 0, settle: false);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      prep.complete();
+      await b;
+      await c;
+      await _settle(r);
+      expect(r.handler.snapshot.queueSongIds, ['song-6']);
+      expect(r.handler.snapshot.playing, isTrue);
+    });
+
+    test(
+      '$w: a station during a failing start drops the replaced queue',
+      () async {
+        final r = await _rig(desktop: desktop);
+        await _start(r, ids(12), 5);
+        await _failWhileLoading(
+          r,
+          () => r.handler.playRadioStream(
+            stationId: 's',
+            stationName: 'Station',
+            streamUrl: 'https://radio.example/s',
+          ),
+        );
+        await _settle(r);
+        r.outage
+          ..clear()
+          ..refuse = true;
+        try {
+          await r.handler.addToQueue(['song-3'], expandMatchFlows: false);
+        } on Object {
+          // Refused.
+        }
+        await _settle(r);
+        await _start(r, ['song-7'], 0);
+        expect(r.handler.snapshot.queueSongIds, isNot(ids(12)));
+      },
+    );
+  }
 }
