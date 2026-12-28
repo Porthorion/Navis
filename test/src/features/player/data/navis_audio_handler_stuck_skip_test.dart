@@ -49,6 +49,10 @@ class _Native extends FailingPlatform {
   /// Holds the handler's network check.
   Completer<void>? netGate;
   int netChecks = 0;
+  Duration? loadedAt;
+
+  /// Holds the load of a dead song.
+  Completer<void>? loadGate;
   int deadLoads = 0;
   int loads = 0;
   int seeks = 0;
@@ -107,6 +111,7 @@ class _Player extends FailingPlayer {
   @override
   Future<p.LoadResponse> load(p.LoadRequest r) async {
     native.loads++;
+    native.loadedAt = r.initialPosition;
     at = r.initialIndex ?? 0;
     final next = (r.audioSourceMessage as p.ConcatenatingAudioSourceMessage)
         .children
@@ -114,6 +119,7 @@ class _Player extends FailingPlayer {
     if (next is p.UriAudioSourceMessage && native.isDead(next.uri)) {
       native.deadLoads++;
       emit(p.ProcessingStateMessage.loading, index: at);
+      await native.loadGate?.future;
       await Future<void>.delayed(const Duration(milliseconds: 100));
       fail();
       throw PlatformException(code: '2002', message: 'x');
@@ -884,6 +890,63 @@ void main() {
     await movedOn(s, 'song-2');
   });
 
+  test(
+    'a failure reported again during its retry gets no second one',
+    () async {
+      final s = await playing(queue: ['song-0', cold], dead: false);
+      s.native.dead = true;
+      final gate = s.native.loadGate = Completer<void>();
+      live(s.native).fail(index: 1);
+      await until(() => s.native.deadLoads == 1, reason: 'the retry loads');
+      // Reported again, under another code: the same report is not repeated.
+      live(s.native).emit(p.ProcessingStateMessage.ready, index: 1);
+      live(s.native).emit(p.ProcessingStateMessage.idle, index: 1, error: 2001);
+      await pass(200);
+      s.native.loadGate = null;
+      gate.complete();
+      await pass(2000);
+      expect(
+        decisions(s.trace).where((d) => d == 'recoverRemoteSong'),
+        hasLength(1),
+      );
+      expect(s.h.snapshot.playing, isFalse);
+    },
+  );
+
+  test(
+    'a newer pick does not wait for the old one to move the player',
+    () async {
+      final s = await playing();
+      live(s.native).hangs = true;
+      unawaited(s.h.skipToNext());
+      await seekInFlight(s.native);
+      live(s.native).hangs = false;
+      unawaited(s.h.skipToQueueItem(4));
+      expect(await landed(s.h, 'song-3'), lessThan(900));
+    },
+  );
+
+  test('a seek on a failed song during its check keeps the target', () async {
+    final s = await playing(queue: [cold, 'song-2'], start: 0, dead: false);
+    await pass(200);
+    s.native
+      ..netGate = Completer<void>()
+      ..dead = true;
+    live(s.native).fail(index: 0);
+    await until(
+      () => decisions(s.trace).contains('recoverRemoteSong'),
+      reason: 'recovery runs',
+    );
+    unawaited(s.h.seek(const Duration(seconds: 90)));
+    await pass(200);
+    s.native.dead = false;
+    s.native.netGate!.complete();
+    await until(
+      () => s.native.loadedAt == const Duration(seconds: 90),
+      reason: 'reloads at the target',
+    );
+  });
+
   group('a local file that fails', () {
     Future<void> stopped(_Stuck s) async {
       await pass(800);
@@ -990,20 +1053,21 @@ void main() {
       expect(ids(s), ['song-0', 'song-1', ...added]);
     });
 
-    test('a Pause while an add waits its turn wins', () async {
+    test('a row tapped while an add waits its turn wins', () async {
       final s = await ended();
       final gate = s.native.insertGate = Completer<void>();
       // The first add holds the queue: the second one waits behind it.
       final a = s.h.addToQueue(['song-2'], expandMatchFlows: false);
       final b = s.h.addToQueue(['song-3'], expandMatchFlows: false);
       await pass();
-      await s.h.pause();
+      unawaited(s.h.skipToQueueItem(0));
+      await pass();
       gate.complete();
       await a;
       await b;
+      await landed(s.h, 'song-0');
       await pass(500);
-      expect(s.h.snapshot.playing, isFalse);
-      expect(s.h.mediaItem.value?.id, 'song-1');
+      expect(s.h.mediaItem.value?.id, 'song-0');
     });
   });
 

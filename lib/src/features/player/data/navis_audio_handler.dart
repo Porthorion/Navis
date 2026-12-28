@@ -822,9 +822,6 @@ class NavisAudioHandler extends BaseAudioHandler
   Duration? _remotePlaybackStallBufferedPosition;
   bool _remotePlaybackRecoveryInProgress = false;
 
-  /// What the running recovery is for.
-  ({String songId, int generation})? _recovering;
-
   /// The navigation that starts a row added to an ended queue (#1770).
   int? _insertStartRevision;
   final Set<String> _remotePlaybackRecoveryAttempts = <String>{};

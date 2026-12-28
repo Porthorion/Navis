@@ -1721,8 +1721,8 @@ extension _NavisRecovery on NavisAudioHandler {
       kind == PlaybackSourceKind.directStream.name;
 
   /// Keeps a failure that a running recovery or a user seek refused, for
-  /// [_rearmHeldRemoteRecovery] once that ends (#1770). Not the failure the
-  /// running one is for: one failure never gets two retries.
+  /// [_rearmHeldRemoteRecovery] once that ends (#1770). A request already held
+  /// for the song stands: it may carry a Play's or a seek's target.
   void _holdRemoteRecovery() {
     final seek = _pendingSeek;
     if (!_remotePlaybackRecoveryInProgress && seek?.isRemoteRecovery != false) {
@@ -1730,10 +1730,7 @@ extension _NavisRecovery on NavisAudioHandler {
     }
     final songId = _resolveCurrentQueueMetadata().mediaItem?.id;
     if (songId == null ||
-        _recovering == (songId: songId, generation: _transportGeneration) ||
         _isLoading ||
-        _pendingLogicalQueueSongIds != null ||
-        _radioStation != null ||
         !_isRemoteStreamKind(_currentSourceKind) ||
         _ownsRemoteRecovery(songId)) {
       return;
@@ -2102,7 +2099,6 @@ extension _NavisRecovery on NavisAudioHandler {
     _remotePlaybackRecoveryInProgress = true;
     _cancelRemotePlaybackStallWatchdog();
     final songId = _queueItems[currentIndex].id;
-    _recovering = (songId: songId, generation: _transportGeneration);
     _transportTrace.record(
       'recovery',
       () => <String, Object?>{
@@ -2210,7 +2206,6 @@ extension _NavisRecovery on NavisAudioHandler {
       _pendingRemoteRecovery = null;
     } finally {
       _remotePlaybackRecoveryInProgress = false;
-      _recovering = null;
       // Events during the recovery found the watchdog cancelled (it is held
       // off while one runs): nothing else re-arms it for a song still stalled.
       if (!_disposeHandlerStarted) {
@@ -2325,7 +2320,6 @@ extension _NavisRecovery on NavisAudioHandler {
     bool skipDirectRetry = false,
   }) async {
     _remotePlaybackRecoveryInProgress = true;
-    _recovering = (songId: songId, generation: transportGeneration);
     int? failureSeekRevision;
     final attemptKey = '$transportGeneration:$songId';
     final duration = _effectivePlaybackDuration(
@@ -2549,7 +2543,6 @@ extension _NavisRecovery on NavisAudioHandler {
       });
     } finally {
       _remotePlaybackRecoveryInProgress = false;
-      _recovering = null;
       if (!_disposeHandlerStarted) _syncRemotePlaybackStallWatchdog();
       // A Play during the reload re-armed this song; the reload yielded to it.
       final request = _pendingRemoteRecovery;
