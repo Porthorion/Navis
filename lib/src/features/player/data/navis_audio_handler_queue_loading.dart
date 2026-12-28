@@ -1195,6 +1195,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
         0,
         items.skip(to).followedBy(beyond).map(_deferredEntryForItem),
       );
+      // The row counts in the shorter list, should this load fail.
+      if (_restoredQueueIndex != null) {
+        _restoredQueueIndex = landed;
+        if (offsets[current] == null) _restoredQueuePosition = Duration.zero;
+      }
       // The gain of the song this player will hold, before it can sound. A
       // write that fails or hangs skips the load.
       _reloadingItem = _queueItems[landed];
@@ -2466,6 +2471,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // An overtaken load lands nothing of the queue listed now.
       if (_isActiveLoadGeneration(generation)) {
         _unlandedRow = null;
+        _restoredQueueIndex = null;
         _replacedQueue = null;
       }
       final restore = _restoreActivePlayerVolume();
@@ -2862,11 +2868,15 @@ extension _NavisQueueLoading on NavisAudioHandler {
       // Before the capture: it can move the current song and index.
       _cancelCrossfade();
       final playingSongId = _currentMediaItem?.id;
-      final capture = (
-        index: failedPlayer.currentIndex,
-        position: failedPlayer.position,
-        playing: _requestedPlaying,
-      );
+      // A player that does not hold the listed queue (a late failure of a song
+      // that never joined it) has no say in the row or the place.
+      final capture = _queueUnheld
+          ? null
+          : (
+              index: failedPlayer.currentIndex,
+              position: failedPlayer.position,
+              playing: _requestedPlaying,
+            );
       try {
         await _rebuildPlayerAfterDspFailure(error);
       } on Object catch (error, stackTrace) {
@@ -2874,6 +2884,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
         AppLogger.warning('DSP rebuild failed: $error\n$stackTrace');
       }
       if (_disposeHandlerStarted) return;
+      // Unheld, the rebuilt player stays empty: Play loads the queue.
+      if (capture == null) {
+        _broadcastPlaybackState();
+        _emitSnapshot();
+        return;
+      }
       await _reloadQueueAfterTimeout(
         capture,
         playingSongId: playingSongId,
@@ -3447,14 +3463,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// song that is about to take its place never start. While one such song
   /// never landed, the next keeps what is noted. A queue of several [songs]
   /// stays listed when its start fails.
-  ({List<String> by, void Function() relist, void Function() resumeListen})?
+  ({String by, void Function() relist, void Function() resumeListen})?
   _replacementNote(List<SongsTableData> songs) {
     if (songs.length != 1) return null;
-    final by = [songs.single.id];
+    final by = songs.single.id;
     final earlier = _replacedQueue;
-    if (earlier != null &&
-        _unlandedRow != null &&
-        listEquals(_listedQueueIds, earlier.by)) {
+    if (earlier != null && _unlandedRow != null && _listsOnly(earlier.by)) {
       return (
         by: by,
         relist: earlier.relist,
@@ -3465,6 +3479,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (_incoming?.modes == null || !_hasQueue) return null;
     final lists = _currentQueueRestorePoint();
     final place = _listedPlace;
+    final row = math.max(0, (place.row ?? 0) - lists.head.length);
     final modes = (
       shuffled: _shuffleEnabled,
       originalOrder: _originalOrder,
@@ -3486,9 +3501,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
           items: lists.items,
           head: lists.head,
           tail: lists.tail,
-          start: (place.row ?? 0) - lists.head.length,
+          start: row,
           restoredAt: place.position,
         );
+        // As after a cold start, also at 0:00.
+        _unlandedRow = null;
+        _restoredQueueIndex = row;
       },
     );
   }
@@ -3510,7 +3528,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _radioStation != null ||
         _openQueueEdits > 0 ||
         _unlandedRow == null ||
-        !listEquals(_listedQueueIds, replaced.by)) {
+        !_listsOnly(replaced.by)) {
       return false;
     }
     // Also the Play pressed while the new song loaded: it was not for this one.
@@ -3519,20 +3537,39 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Next and Previous go from the row that came back.
     _navigationIntent.reset();
     replaced.resumeListen();
-    // The failure is not this queue's: Play loads it instead of recovering it.
+    // No failure is this queue's: Play loads it instead of recovering it, and a
+    // seek is taken.
     _loadedSourceFailed = false;
+    _queueRestoreOutcome = 'restored';
     _completeQueueLoad(generation, loadingSongId: loadingSongId, failed: true);
+    // Songs may have been renamed since they were noted.
+    if (_songIdentityAliases.isNotEmpty) _remapQueueToCanonicalIds();
     unawaited(_saveListedQueue());
-    unawaited(_queueLane.enqueue((_) => _unloadReplacingSong()));
+    unawaited(_emptyUnheldPlayer());
     return true;
   }
 
-  /// Takes the song that never started out of the player.
-  Future<void> _unloadReplacingSong() async {
-    // A player rebuilt after a timeout is empty already.
-    if (_player.audioSources.isEmpty && !_player.playing) return;
-    // A newer command waits for this in the lane (or drops it unstarted and
-    // takes the player itself): once started, both steps run.
+  /// Whether [songId] alone is listed, also under the id it has by now.
+  bool _listsOnly(String songId) =>
+      _listedQueueIds.length == 1 &&
+      _canonicalSongId(_listedQueueIds.single) == _canonicalSongId(songId);
+
+  /// Empties a player that does not hold the listed queue, in the lane. What
+  /// ran there before may have loaded the queue: then it stays. A newer command
+  /// that drops this may fail as well, so it is asked again behind that one.
+  Future<void> _emptyUnheldPlayer() async {
+    var ran = false;
+    await _queueLane.enqueue((_) {
+      ran = true;
+      return _emptyUnheldPlayerLocked();
+    });
+    if (!ran && !_disposeHandlerStarted) await _emptyUnheldPlayer();
+  }
+
+  Future<void> _emptyUnheldPlayerLocked() async {
+    // Closing: nothing is published or touched any more.
+    if (_disposeHandlerStarted) return;
+    // Once started, both steps run: a newer command waits for them.
     Future<void> step(String operation, Future<void> Function() action) =>
         _runTimedPlayerOperation(
           generation: _activeLoadGeneration,
@@ -3542,11 +3579,14 @@ extension _NavisQueueLoading on NavisAudioHandler {
           cancelAfterSuccess: false,
         );
     try {
-      await step('restore queue stop', _player.stop);
-      await step(
-        'restore queue sources reset',
-        () => _player.setAudioSources(const <AudioSource>[]),
-      );
+      if (_queueUnheld &&
+          (_player.audioSources.isNotEmpty || _player.playing)) {
+        await step('restore queue stop', _player.stop);
+        await step(
+          'restore queue sources reset',
+          () => _player.setAudioSources(const <AudioSource>[]),
+        );
+      }
     } on Object catch (error) {
       // A hung player was replaced by an empty one.
       AppLogger.debug('Unloading a failed song ended early: $error');

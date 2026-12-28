@@ -574,10 +574,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// queue is there, at 0:00, whatever the player still reports.
   int? _unlandedRow;
 
-  /// The queue a new one (`by`, its song ids) replaced, to `relist` if the new
+  /// The queue a new one (`by`, its one song) replaced, to `relist` if the new
   /// one's start fails, and then to carry on with its open listen. Dropped once
   /// a load lands.
-  ({List<String> by, void Function() relist, void Function() resumeListen})?
+  ({String by, void Function() relist, void Function() resumeListen})?
   _replacedQueue;
 
   /// The song ids last written to the saved queue, null while its songs may
@@ -3150,7 +3150,6 @@ class NavisAudioHandler extends BaseAudioHandler
     // cleared songs must not come back when that command fails.
     _queueClears++;
     _clearOwed = true;
-    _replacedQueue = null;
     _queueItems.clear();
     _deferredHead.clear();
     _deferredTail.clear();
@@ -4541,7 +4540,7 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void> refreshQueuedSongReplayGain() {
     final waiting = _queuedReplayGainRefresh;
     if (waiting != null) return waiting;
-    final job = _enqueueQueueEdit(leaves: _askedRows, (_) {
+    final job = _enqueueQueueEdit(leaves: null, upkeep: true, (_) {
       _queuedReplayGainRefresh = null;
       return _refreshQueuedSongReplayGain();
     });
@@ -4587,7 +4586,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   void _remapQueueWhenFree({required bool keep}) {
     unawaited(
-      _enqueueQueueEdit(leaves: _askedRows, (_) async {
+      _enqueueQueueEdit(leaves: null, upkeep: true, (_) async {
         _remapQueueToCanonicalIds();
       }).catchError((Object error) {
         // A newer command discards waiting edits, and the queue may outlive

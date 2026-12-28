@@ -261,15 +261,9 @@ extension _NavisMediaSession on NavisAudioHandler {
       } else if (_radioStation != null) {
         unawaited(_stopUnavailableRadio());
       } else {
-        // A late error of a song that left the listed queue is not the current
-        // song's: that one waits, unloaded, for Play.
-        if (_queueUnheld &&
-            !identical(
-              _nativeItemAt(_player.currentIndex),
-              _resolveCurrentQueueMetadata().mediaItem,
-            )) {
-          return;
-        }
+        // Not of the listed queue, which the player does not hold: a late error
+        // of a song that failed before. A load under way reports its own.
+        if (_queueUnheld) return;
         _loadedSourceFailed = true;
         unawaited(
           _recoverCurrentSongFromRemotePlaybackFailure(

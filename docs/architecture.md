@@ -9017,23 +9017,30 @@ stays silent, and Play or a tap loads it. That is for a queue that had none
 before it, and for a new queue of several songs. A new queue of one song over a
 listed one gives that one back when its start fails (refused or timed out): the
 old songs, modes, row and position are back at once, listed, saved and not
-playing (a Play pressed while the new song loaded ends with it), and Play loads
-them (`_restoreReplacedQueue`); a Repeat pressed meanwhile stays. The player is
-emptied of the failed song behind them, in the queue lane: every command from
-then on acts on the old queue, whatever it loads waits for that, and a late
-error of the failed song is ignored. The
-row and position are those of the moment the new song took over the player. So it
-is when a further tap fails before it is listed. A failure the player reports
+playing (a Play pressed while the new song loaded ends with it), in the state of
+a queue restored at start-up, also at 0:00: Play or a seek loads them
+(`_restoreReplacedQueue`); a Repeat pressed meanwhile stays, and songs a sync
+renamed meanwhile come back under their new ids. The player is emptied of the
+failed song by a job in the queue lane (`_emptyUnheldPlayer`), which looks when
+it runs: a queue that work before it loaded stays, and a newer command that
+drops the job is followed by a new one. While the player does not hold the
+listed queue, an error it reports is not that queue's and is ignored (a late
+Android float output or effect failure only rebuilds the player, and Play
+loads the queue). The
+row and position are those of the moment the new song took over the player. The
+old queue also comes back when a further tap fails before it is listed. A failure the player reports
 only after the load returned (desktop) does not restore. With several failed one-song starts
 in a row the queue from before the first comes back. It does not once the user
 has moved on: an edit made while the start was in flight stays with the new
-song, as do a Stop and a station. While the player does not hold a listed queue (that
-failure, or a restore whose load failed), a queue edit changes the lists only,
+song, as do a Stop and a station. The queue's own upkeep (a renamed song, new
+ReplayGain, repaired sources) is not an edit. While the player does not hold a
+listed queue (a start that failed, or a restore), a queue edit changes the lists only,
 with no native call or load: the start row follows its song (removing it takes
 the next row, or the previous one at the end), the result is saved, the media
 session publishes that row, and Play loads it. Removing the only song is Clear:
-the lists and the saved queue are emptied at once, before the player stops. A seek on such a queue is ignored: it never plays, skips or
-changes the row or the saved place. A load timeout keeps the listed queue too, and its recovery may
+the lists and the saved queue are emptied at once, before the player stops. A
+seek is ignored on a new queue whose start failed and on a restored one whose
+last load failed: it never plays, skips or changes the row or the saved place. A load timeout keeps the listed queue too, and its recovery may
 advance to the next song.
 While a replacement is still coming, Next, Previous and a row tap select within
 it (while a one-song replacement resolves they act on the old queue and give the
