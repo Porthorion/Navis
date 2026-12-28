@@ -1709,7 +1709,7 @@ extension _NavisRecovery on NavisAudioHandler {
       _networkRetryTimer?.cancel();
       _networkRetries = 0;
       _scheduleNetworkPlaybackRetry();
-      final last = _radioAttemptStarted;
+      final last = _radioLastAttempt;
       if (last == null ||
           DateTime.now().difference(last) >= const Duration(seconds: 3)) {
         unawaited(_recoverRadioAfterNetworkFailure());

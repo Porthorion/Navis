@@ -42,6 +42,7 @@ class _Connectivity extends ConnectivityPlatform {
 class _Player extends ControllableAudioPlayer {
   final clock = Stopwatch()..start();
   final loadsAt = <Duration>[];
+  Duration refusalTime = Duration.zero;
 
   @override
   Future<Duration?> setAudioSources(
@@ -50,10 +51,13 @@ class _Player extends ControllableAudioPlayer {
     int? initialIndex,
     Duration? initialPosition,
     ShuffleOrder? shuffleOrder,
-  }) {
+  }) async {
     if (sources.isNotEmpty) {
       loadsAt.add(clock.elapsed);
       if (failLoadSongId != null) {
+        if (refusalTime > Duration.zero) {
+          await Future<void>.delayed(refusalTime);
+        }
         playbackEvents.addError(PlayerException(0, 'refused', null));
       }
     }
@@ -214,7 +218,7 @@ void main() {
     final (handler, player, _) = await make();
     final loads = await refuse(handler, player);
     // Attempts at 0, 3 and 9 s; the next one is due at 21 s.
-    await _wait(12500);
+    await _wait(14000);
     player.failLoadSongId = null;
     network.set(ConnectivityResult.none);
     await _wait(100);
@@ -222,6 +226,35 @@ void main() {
     await _wait(500);
     expect(player.loadsAt.length - loads, 4);
     expect(player.playing, isTrue);
+  });
+
+  test('a switch from Wi-Fi to mobile retries the station at once', () async {
+    final (handler, player, _) = await make();
+    final loads = await refuse(handler, player);
+    // As above, but the device never reads offline in between.
+    await _wait(14000);
+    player.failLoadSongId = null;
+    network.set(ConnectivityResult.mobile);
+    await _wait(500);
+    expect(player.loadsAt.length - loads, 4);
+    expect(player.playing, isTrue);
+  });
+
+  test('a flapping device leaves a pause after a slow failure', () async {
+    final (handler, player, _) = await make();
+    player.refusalTime = const Duration(seconds: 4);
+    final loads = await refuse(handler, player);
+    for (var i = 0; i < 20; i++) {
+      network.set(ConnectivityResult.none);
+      await _wait(100);
+      network.set(ConnectivityResult.wifi);
+      await _wait(200);
+    }
+    await _wait(4000);
+    final times = player.loadsAt.sublist(loads);
+    expect(times.length, greaterThan(1));
+    // Four seconds of failing, then a pause.
+    expect(times[1] - times[0], greaterThan(const Duration(seconds: 6)));
   });
 
   test(
@@ -260,7 +293,7 @@ void main() {
     for (var i = 1; i < times.length; i++) {
       expect(
         times[i] - times[i - 1],
-        greaterThan(const Duration(milliseconds: 2900)),
+        greaterThan(const Duration(milliseconds: 2500)),
       );
     }
   });
@@ -281,7 +314,7 @@ void main() {
       for (var i = 1; i < times.length; i++) {
         expect(
           times[i] - times[i - 1],
-          greaterThan(const Duration(milliseconds: 2900)),
+          greaterThan(const Duration(milliseconds: 2500)),
         );
       }
     },

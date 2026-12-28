@@ -563,8 +563,9 @@ void healStaleOfflineConnectivity(Ref ref) {
 }
 
 /// Wake-ups for playback's pending recovery: false when the server answered,
-/// true when the device got a connection again. Only the second concerns radio
-/// stations, which are third-party hosts and need no Navidrome server.
+/// true when the device got a connection again or a different one. Only the
+/// second concerns radio stations, which are third-party hosts and need no
+/// Navidrome server.
 Stream<bool> watchRecoveredNetwork(Ref ref) {
   final recoveredNetwork = StreamController<bool>.broadcast();
   ref.onDispose(() => unawaited(recoveredNetwork.close()));
@@ -583,13 +584,12 @@ Stream<bool> watchRecoveredNetwork(Ref ref) {
     next,
   ) {
     // A refresh keeps its previous value, so reconciliation cannot loop here.
-    bool connected(AsyncValue<List<ConnectivityResult>>? value) {
-      final results = value?.value;
-      return results != null &&
-          resolveNetworkType(results) != NetworkType.offline;
+    NetworkType type(AsyncValue<List<ConnectivityResult>>? value) =>
+        resolveNetworkType(value?.value ?? const []);
+    // Wi-Fi to mobile may come without an offline value in between.
+    if (type(next) != NetworkType.offline && type(next) != type(previous)) {
+      recoveredNetwork.add(true);
     }
-
-    if (connected(next) && !connected(previous)) recoveredNetwork.add(true);
   });
   return recoveredNetwork.stream;
 }

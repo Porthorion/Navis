@@ -286,7 +286,7 @@ class NavisAudioHandler extends BaseAudioHandler
   DateTime? _focusDeniedSince;
   Timer? _networkRetryTimer;
   int _networkRetries = 0;
-  DateTime? _radioAttemptStarted;
+  DateTime? _radioLastAttempt;
 
   /// The song to reload once the network is back, at its position (null:
   /// where the player is). A request that Play or seek armed still applies
