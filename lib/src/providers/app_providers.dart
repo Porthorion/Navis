@@ -413,6 +413,12 @@ bool get _isDesktop => switch (defaultTargetPlatform) {
   _ => false,
 };
 
+/// Linux without NetworkManager answers with an error, for good. On a desktop
+/// that is an ordinary connection, not mobile data and not offline. An unnamed
+/// type (`other`) is no error; it can be a mobile modem.
+bool _desktopWithoutAnswer(AsyncValue<Object?> connectivity) =>
+    connectivity.hasError && _isDesktop;
+
 final networkTypeProvider = Provider<NetworkType>((ref) {
   if (_syncDiagnosticsEnabled) {
     final override = ref.watch(syncDiagnosticsOverridesProvider).networkType;
@@ -423,10 +429,7 @@ final networkTypeProvider = Provider<NetworkType>((ref) {
   final connectivity = ref.watch(connectivityProvider);
   final results = connectivity.value;
   if (results != null) return resolveNetworkType(results);
-  // Linux without NetworkManager answers with an error, for good: an ordinary
-  // connection, not mobile data. An unnamed type (`other`) is no error; it can
-  // be a mobile modem.
-  if (connectivity.hasError && _isDesktop) return NetworkType.wifi;
+  if (_desktopWithoutAnswer(connectivity)) return NetworkType.wifi;
   // Unknown connectivity permits probes but retains conservative metering.
   return NetworkType.other;
 });
@@ -526,10 +529,19 @@ void kickAfterReconciliation(Ref ref, void Function() kick) {
 
 Future<bool> _refreshDeviceConnected(Ref ref) async {
   ref.invalidate(connectivityProvider);
-  final connectivity = await ref
-      .read(connectivityProvider.future)
-      .timeout(const Duration(seconds: 3));
-  return resolveNetworkType(connectivity) != NetworkType.offline;
+  try {
+    final connectivity = await ref
+        .read(connectivityProvider.future)
+        .timeout(const Duration(seconds: 3));
+    return resolveNetworkType(connectivity) != NetworkType.offline;
+  } on Object {
+    // While a failed check is retried `.future` keeps waiting, so the error can
+    // also show as this timeout, with it on the state.
+    if (ref.mounted && _desktopWithoutAnswer(ref.read(connectivityProvider))) {
+      return true;
+    }
+    rethrow;
+  }
 }
 
 /// A server probe that succeeds while the device reads offline means the
@@ -596,7 +608,7 @@ Stream<bool> watchRecoveredNetwork(Ref ref) {
 
 /// Device connectivity alone, for third-party hosts such as radio stations
 /// that never wait for the server probe. A failed or slow check reads as
-/// offline.
+/// offline, except on a desktop that cannot say (see [_desktopWithoutAnswer]).
 final deviceConnectionCheckProvider = Provider<Future<bool> Function()>((ref) {
   return () async {
     final lease = ref.container.listen(connectivityProvider, (_, _) {});

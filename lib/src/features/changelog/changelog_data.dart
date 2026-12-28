@@ -265,6 +265,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Without NetworkManager, radio stations and songs now reconnect after a lost connection.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux},
+      ),
+      ChangelogEntry(
         'A downloaded or cached song whose file is missing or does not open now plays from your server. When your server cannot be reached, it is usually skipped. Before, playback could stop on it.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
