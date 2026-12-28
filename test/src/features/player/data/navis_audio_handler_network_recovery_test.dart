@@ -257,6 +257,19 @@ void main() {
     expect(times[1] - times[0], greaterThan(const Duration(seconds: 6)));
   });
 
+  test('a reconnect during a slow attempt keeps the pause after it', () async {
+    final (handler, player, _) = await make();
+    player.refusalTime = const Duration(seconds: 4);
+    final loads = await refuse(handler, player);
+    await _wait(1200);
+    network.set(ConnectivityResult.mobile);
+    await _wait(7000);
+    final times = player.loadsAt.sublist(loads);
+    expect(times, hasLength(2));
+    // Four seconds of failing, then a pause.
+    expect(times[1] - times[0], greaterThan(const Duration(seconds: 6)));
+  });
+
   test(
     'a device reconnect right after an attempt restarts the pauses',
     () async {

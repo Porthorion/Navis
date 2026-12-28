@@ -5792,10 +5792,10 @@ Verified recovery after an observed outage re-arms the song's reload allowance
 so a later outage does not skip it.
 Network wait retries back off from 3 to 24 seconds. The audio handler's network
 signal (`watchRecoveredNetwork`) says which happened: the server answered, which
-wakes only a waiting song, or the device got a connection again or a different
-one, which wakes songs and radio. For a station the backoff then starts over; it
-is also retried at once if its last attempt began, or failed, at least 3 seconds
-ago. The signal is
+wakes only a waiting song, or the device got a connection again or changed its
+type (Wi-Fi to mobile), which wakes songs and radio. For a station the backoff
+then starts over; unless an attempt is running, it is also retried at once if
+the last one is at least 3 seconds old, counted from its failure. The signal is
 created once per handler initializer, not per bootstrap attempt. Internet radio
 retains its station after a transient source/network error and reconnects
 through the queue lane, unless a newer user command superseded it. Stations are

@@ -199,8 +199,10 @@ extension _NavisRadio on NavisAudioHandler {
         _emitSnapshot();
       });
     } on Object {
-      // The pause counts from the failure: an unreachable host fails slowly.
+      // The pause counts from the failure: an unreachable host fails slowly,
+      // and a reconnect meanwhile has already started the timer.
       _radioLastAttempt = DateTime.now();
+      if (current()) _networkRetryTimer?.cancel();
       AppLogger.startup(
         StartupEvent.radioRecovery,
         outcome: StartupOutcome.failure,

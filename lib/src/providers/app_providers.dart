@@ -563,9 +563,9 @@ void healStaleOfflineConnectivity(Ref ref) {
 }
 
 /// Wake-ups for playback's pending recovery: false when the server answered,
-/// true when the device got a connection again or a different one. Only the
-/// second concerns radio stations, which are third-party hosts and need no
-/// Navidrome server.
+/// true when the device got a connection again or changed its type, such as
+/// Wi-Fi to mobile. Only the second concerns radio stations, which are
+/// third-party hosts and need no Navidrome server.
 Stream<bool> watchRecoveredNetwork(Ref ref) {
   final recoveredNetwork = StreamController<bool>.broadcast();
   ref.onDispose(() => unawaited(recoveredNetwork.close()));
