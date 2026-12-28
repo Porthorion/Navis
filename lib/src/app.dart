@@ -515,8 +515,9 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
       _off = true;
       _recoveryTimer?.cancel();
       _router.routerDelegate.removeListener(_onRoute);
-      // The buttons had the focus: give it back, or keys reach nothing.
-      if (_recoveryAvailable) _focusAfterFrame(_appFocus);
+      // The buttons or the excluded app had no focus to keep: give it back, or
+      // keys reach nothing, also in a dialog opened under the cover.
+      _focusAfterFrame(_appFocus);
     }
     if (_off &&
         bootstrap.status == AudioBootstrapStatus.ready &&

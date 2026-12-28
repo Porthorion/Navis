@@ -588,6 +588,15 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Keeping a cached song as a download, or moving your downloads to another folder, no longer replaces a file that arrived there meanwhile.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Keeping two cached songs of the same artist and title as downloads '
+        'no longer gives one of them the audio of the other.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The offline, paused downloads and download folder notices share one '
         'calm card, and the paused downloads card has a Resume button.',
         type: ChangelogEntryType.improvement,
@@ -1102,12 +1111,21 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A finished download no longer replaces a file you copied into the download folder while it was running.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A download whose file cannot be deleted now stays listed instead of disappearing while the file stays.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
         'A download whose quality you change is no longer fetched twice in rare cases.',
         type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Downloads in a folder on a network share now play from their files.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.windows},
       ),
       ChangelogEntry(
         'Downloads you paused now stay paused after a restart.',
