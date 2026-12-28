@@ -990,7 +990,8 @@ loading session phase, so the startup session hold keeps covering `/login` and
 its recovery panel (restart, copy details, sign out) is the way out; the app
 never shows the sign-in form for a credential failure.
 The hold lies above the router's Navigator, so the wipe asks inside the hold
-instead of in a dialog. After the question, Cancel or a finished action its
+instead of in a dialog. It takes the keyboard when its buttons appear and hands it back
+to the app when it lifts. After the question, Cancel or a finished action its
 buttons take no pointer press for 800 ms, extended by each press, so quick taps
 never answer it, and the keyboard starts on Cancel. It stays while an action
 runs and, after a failure, until another action answers it; no sign-out starts

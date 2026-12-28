@@ -31,6 +31,7 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
@@ -746,6 +747,134 @@ void main() {
         await tester.tap(finder);
         await step(tester);
       }
+
+      bool focused(WidgetTester tester, String label) =>
+          Focus.of(tester.element(find.text(label))).hasPrimaryFocus;
+
+      Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await step(tester);
+      }
+
+      Future<void> tabTo(WidgetTester tester, String label) async {
+        for (var i = 0; i < 8; i++) {
+          await press(tester, LogicalKeyboardKey.tab);
+          if (focused(tester, label)) return;
+        }
+        fail('Tab never reaches $label');
+      }
+
+      Future<void> holdEnter(WidgetTester tester) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await step(tester);
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          await step(tester);
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        await step(tester);
+      }
+
+      for (final desktop in [false, true]) {
+        testWidgets('Tab and Enter work when the screen appears and after '
+            'Cancel, desktop $desktop', (tester) async {
+          debugDesktopRuntimeOverride = desktop;
+          addTearDown(() => debugDesktopRuntimeOverride = null);
+          final recovery = await pumpRecovery(
+            tester,
+            size: desktop ? const Size(1280, 800) : const Size(360, 640),
+          );
+          await press(tester, LogicalKeyboardKey.tab);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(recovery.restartCalls, 1);
+
+          await tabTo(tester, wipe);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(find.byKey(confirmKey), findsOneWidget);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(find.byKey(confirmKey), findsNothing);
+
+          await press(tester, LogicalKeyboardKey.tab);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(recovery.restartCalls, 2);
+          expect(recovery.signOutCalls, 0);
+          await tester.pump(hold);
+          debugDesktopRuntimeOverride = null;
+        });
+      }
+
+      testWidgets('a held Enter that opens the question confirms nothing', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        await tabTo(tester, wipe);
+        await holdEnter(tester);
+        expect(recovery.signOutCalls, 0);
+        await tester.pump(hold);
+      });
+
+      testWidgets('a held Enter on the open question confirms nothing', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        await holdEnter(tester);
+        expect(recovery.signOutCalls, 0);
+        await tester.pump(hold);
+      });
+
+      testWidgets('system Back while the question is open runs nothing', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        await tester.binding.handlePopRoute();
+        await step(tester);
+        expect(find.byKey(confirmKey), findsOneWidget);
+        expect(recovery.signOutCalls, 0);
+        await tester.pump(hold);
+      });
+
+      testWidgets('the page takes Tab once the screen has lifted', (
+        tester,
+      ) async {
+        var pageTaps = 0;
+        final recovery = _FakePlaybackRecoveryService();
+        await pumpStartup(
+          tester,
+          router: GoRouter(
+            initialLocation: '/login',
+            routes: [
+              GoRoute(
+                path: '/login',
+                builder: (_, _) => Scaffold(
+                  body: TextButton(
+                    onPressed: () => pageTaps++,
+                    child: const Text('page button'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          phase: SessionRoutePhase.loading,
+          recovery: recovery,
+        );
+        await tester.pump(const Duration(seconds: 6));
+        await tabTo(tester, keep);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(recovery.signOutCalls, 1);
+        containerOf(tester)
+            .read(_PhaseNotifier.provider.notifier)
+            .set(SessionRoutePhase.unauthenticated);
+        await step(tester);
+        await step(tester);
+        expect(find.byKey(holdKey), findsNothing);
+
+        await press(tester, LogicalKeyboardKey.tab);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(pageTaps, 1);
+        await tester.pump(hold);
+      });
 
       testWidgets('the wipe warning says what can stay', (tester) async {
         await pumpRecovery(tester);

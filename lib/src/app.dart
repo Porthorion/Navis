@@ -381,6 +381,8 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
   /// dialog would open underneath it.
   bool _confirmingWipe = false;
   final _cancelFocus = FocusNode();
+  final _appFocus = FocusScopeNode();
+  final _coverFocus = FocusScopeNode();
   final _errorKey = GlobalKey();
   bool _holdPresses = false;
   Timer? _holdTimer;
@@ -390,7 +392,10 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
     super.initState();
     _router.routerDelegate.addListener(_onRoute);
     _recoveryTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted && !_off) setState(() => _recoveryAvailable = true);
+      if (!mounted || _off) return;
+      setState(() => _recoveryAvailable = true);
+      // Keys reach nothing until a scope up there has the focus.
+      _focusAfterFrame(_coverFocus);
     });
   }
 
@@ -400,7 +405,15 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
     _recoveryTimer?.cancel();
     _holdTimer?.cancel();
     _cancelFocus.dispose();
+    _appFocus.dispose();
+    _coverFocus.dispose();
     super.dispose();
+  }
+
+  void _focusAfterFrame(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) node.requestFocus();
+    });
   }
 
   /// Called when buttons are swapped, and by every press during the hold: quick
@@ -502,6 +515,8 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
       _off = true;
       _recoveryTimer?.cancel();
       _router.routerDelegate.removeListener(_onRoute);
+      // The buttons had the focus: give it back, or keys reach nothing.
+      if (_recoveryAvailable) _focusAfterFrame(_appFocus);
     }
     if (_off &&
         bootstrap.status == AudioBootstrapStatus.ready &&
@@ -518,7 +533,10 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
         // nor focusable while the hold is up.
         ExcludeFocus(
           excluding: !_off,
-          child: ExcludeSemantics(excluding: !_off, child: widget.child),
+          child: ExcludeSemantics(
+            excluding: !_off,
+            child: FocusScope(node: _appFocus, child: widget.child),
+          ),
         ),
         if (!_off)
           _StartupHoldCover(
@@ -547,6 +565,7 @@ class _StartupSessionHoldState extends ConsumerState<_StartupSessionHold> {
             onCancelWipe: _cancelWipe,
             holdPresses: _holdPresses,
             onHeldPress: _holdButtons,
+            coverFocus: _coverFocus,
             cancelFocus: _cancelFocus,
             errorKey: _errorKey,
           ),
@@ -571,6 +590,7 @@ class _StartupHoldCover extends StatelessWidget {
     required this.onCancelWipe,
     required this.holdPresses,
     required this.onHeldPress,
+    required this.coverFocus,
     required this.cancelFocus,
     required this.errorKey,
   });
@@ -588,6 +608,7 @@ class _StartupHoldCover extends StatelessWidget {
   final VoidCallback onCancelWipe;
   final bool holdPresses;
   final VoidCallback onHeldPress;
+  final FocusScopeNode coverFocus;
   final FocusNode cancelFocus;
   final Key errorKey;
 
@@ -602,115 +623,120 @@ class _StartupHoldCover extends StatelessWidget {
       color: theme.scaffoldBackgroundColor,
       child: DefaultTextStyle(
         style: theme.textTheme.bodyMedium!,
-        child: Center(
-          child: SingleChildScrollView(
-            // The question opens at its title, not where the list was.
-            key: ValueKey<bool>(confirmingWipe),
-            padding: MediaQuery.paddingOf(context),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  NavisIcon(
-                    key: const ValueKey<String>('startup-hold-logo'),
-                    size: MediaQuery.sizeOf(context).width >= 1200 ? 80 : 120,
-                    tintWithAccent: true,
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    confirmingWipe
-                        ? l10n.playbackRecoveryWipeConfirmTitle
-                        : l10n.playbackBootstrapRecoveryTitle,
-                    style: theme.textTheme.titleLarge,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    confirmingWipe
-                        ? withKeptFilesNote(
-                            context,
-                            l10n.playbackRecoveryWipeConfirmBody,
-                          )
-                        : l10n.playbackBootstrapRecoverySubtitle,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 20),
-                  // Outside the absorber, so a blocked press extends the hold.
-                  Listener(
-                    onPointerDown: holdPresses ? (_) => onHeldPress() : null,
-                    child: AbsorbPointer(
-                      absorbing: holdPresses,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          if (isRecovering) ...<Widget>[
-                            // Reduce Motion: nothing animates; the buttons vanishing
-                            // is the acknowledgement.
-                            if (!MotionPolicy.of(context).reduceMotion)
-                              const CircularProgressIndicator(),
-                          ] else if (confirmingWipe) ...<Widget>[
-                            FilledButton(
-                              key: const ValueKey<String>(
-                                'startup-question-confirm',
-                              ),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: theme.colorScheme.error,
-                                foregroundColor: theme.colorScheme.onError,
-                              ),
-                              onPressed: onConfirmWipe,
-                              child: Text(
-                                l10n.playbackRecoveryWipeConfirmAction,
-                              ),
-                            ),
-                            TextButton(
-                              key: const ValueKey<String>(
-                                'startup-question-cancel',
-                              ),
-                              focusNode: cancelFocus,
-                              onPressed: onCancelWipe,
-                              child: Text(l10n.cancelAction),
-                            ),
-                          ] else ...<Widget>[
-                            FilledButton(
-                              onPressed: onRestart,
-                              child: Text(
-                                theme.platform == TargetPlatform.android
-                                    ? l10n.playbackRecoveryRestart
-                                    : l10n.playbackRecoveryRetry,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: onCopyDetails,
-                              child: Text(l10n.startupCopyDetails),
-                            ),
-                            if (detailsCopied) Text(l10n.startupDetailsCopied),
-                            const SizedBox(height: 8),
-                            TextButton(
-                              onPressed: onSignOutKeepData,
-                              child: Text(l10n.serverSettingsSignOutKeepData),
-                            ),
-                            TextButton(
-                              onPressed: onSignOutWipeData,
-                              child: Text(l10n.serverSettingsSignOutWipeData),
-                            ),
-                          ],
-                        ],
-                      ),
+        // The focus falls back to this scope when a focused button goes.
+        child: FocusScope(
+          node: coverFocus,
+          child: Center(
+            child: SingleChildScrollView(
+              // The question opens at its title, not where the list was.
+              key: ValueKey<bool>(confirmingWipe),
+              padding: MediaQuery.paddingOf(context),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    NavisIcon(
+                      key: const ValueKey<String>('startup-hold-logo'),
+                      size: MediaQuery.sizeOf(context).width >= 1200 ? 80 : 120,
+                      tintWithAccent: true,
                     ),
-                  ),
-                  if (recoveryError != null) ...<Widget>[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 24),
                     Text(
-                      recoveryError!,
-                      key: errorKey,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
+                      confirmingWipe
+                          ? l10n.playbackRecoveryWipeConfirmTitle
+                          : l10n.playbackBootstrapRecoveryTitle,
+                      style: theme.textTheme.titleLarge,
                       textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      confirmingWipe
+                          ? withKeptFilesNote(
+                              context,
+                              l10n.playbackRecoveryWipeConfirmBody,
+                            )
+                          : l10n.playbackBootstrapRecoverySubtitle,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+                    // Outside the absorber, so a blocked press extends the hold.
+                    Listener(
+                      onPointerDown: holdPresses ? (_) => onHeldPress() : null,
+                      child: AbsorbPointer(
+                        absorbing: holdPresses,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            if (isRecovering) ...<Widget>[
+                              // Reduce Motion: nothing animates; the buttons vanishing
+                              // is the acknowledgement.
+                              if (!MotionPolicy.of(context).reduceMotion)
+                                const CircularProgressIndicator(),
+                            ] else if (confirmingWipe) ...<Widget>[
+                              FilledButton(
+                                key: const ValueKey<String>(
+                                  'startup-question-confirm',
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: theme.colorScheme.error,
+                                  foregroundColor: theme.colorScheme.onError,
+                                ),
+                                onPressed: onConfirmWipe,
+                                child: Text(
+                                  l10n.playbackRecoveryWipeConfirmAction,
+                                ),
+                              ),
+                              TextButton(
+                                key: const ValueKey<String>(
+                                  'startup-question-cancel',
+                                ),
+                                focusNode: cancelFocus,
+                                onPressed: onCancelWipe,
+                                child: Text(l10n.cancelAction),
+                              ),
+                            ] else ...<Widget>[
+                              FilledButton(
+                                onPressed: onRestart,
+                                child: Text(
+                                  theme.platform == TargetPlatform.android
+                                      ? l10n.playbackRecoveryRestart
+                                      : l10n.playbackRecoveryRetry,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: onCopyDetails,
+                                child: Text(l10n.startupCopyDetails),
+                              ),
+                              if (detailsCopied)
+                                Text(l10n.startupDetailsCopied),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: onSignOutKeepData,
+                                child: Text(l10n.serverSettingsSignOutKeepData),
+                              ),
+                              TextButton(
+                                onPressed: onSignOutWipeData,
+                                child: Text(l10n.serverSettingsSignOutWipeData),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (recoveryError != null) ...<Widget>[
+                      const SizedBox(height: 12),
+                      Text(
+                        recoveryError!,
+                        key: errorKey,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
