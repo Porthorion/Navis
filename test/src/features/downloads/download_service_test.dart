@@ -3200,7 +3200,7 @@ void main() {
       skip: sqliteAvailable ? null : 'sqlite3 not available',
     );
 
-    test('startup cleanup keeps downloads stored through the other folder spelling', () async {
+    test('startup recovery keeps downloads stored through the other folder spelling', () async {
       final sandbox = await Directory.systemTemp.createTemp('navis_support_');
       addTearDown(() => sandbox.delete(recursive: true));
       final real = Directory('${sandbox.path}/real')..createSync();
@@ -3208,8 +3208,8 @@ void main() {
       final file = File('${real.path}/audio/permanent/Artist/Song.mp3')
         ..createSync(recursive: true)
         ..writeAsBytesSync(<int>[1, 2, 3]);
-      final orphan = File('${real.path}/audio/permanent/Artist/Stray.mp3')
-        ..writeAsBytesSync(<int>[4]);
+      // Removed by startup recovery, which shows that it ran.
+      final part = File('${file.path}.navis-part')..writeAsBytesSync(<int>[4]);
       await database.cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
           songId: 'song-1',
@@ -3250,7 +3250,8 @@ void main() {
       await linkedService.start();
 
       expect(file.existsSync(), isTrue);
-      expect(orphan.existsSync(), isFalse);
+      expect(await database.cacheDao.getCachedTrack('song-1'), isNotNull);
+      expect(part.existsSync(), isFalse);
     }, skip: !sqliteAvailable || Platform.isWindows);
 
     test('a library a newer Navis used keeps every download on disk', () async {

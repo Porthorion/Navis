@@ -61,7 +61,6 @@ For dev-channel releases the prefix becomes `navis-dev`.
 
 Remote output names follow the release asset contract:
 
-- `navis-vX.Y.Z-windows.zip`
 - `navis-vX.Y.Z-windows-installer.exe`
 
 For dev-channel releases the prefix becomes `navis-dev`.

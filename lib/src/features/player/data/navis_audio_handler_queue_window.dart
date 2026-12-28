@@ -230,9 +230,21 @@ extension _NavisQueueWindow on NavisAudioHandler {
     }
   }
 
+  /// Desktop: just_audio starts a new player. It applies an edit made then
+  /// twice: with the list it loads, and once the player runs. The player is
+  /// idle first, so an idle one counts too. [_maybeReleaseTail] runs again once
+  /// it is ready: the index stream emits with every player event.
+  bool get _playerMayBeStarting =>
+      _filesCanStream &&
+      switch (_player.processingState) {
+        ProcessingState.idle || ProcessingState.loading => true,
+        _ => false,
+      };
+
   bool _shouldReleaseTail() {
     if (_queueUnheld || _queueEndedLongAgo) return false;
     if (_deferredTail.isEmpty ||
+        _playerMayBeStarting ||
         _prematureTranscodeDeparture != null ||
         _radioStation != null ||
         _pendingLogicalQueueSongIds != null ||
@@ -516,6 +528,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
 
   bool _shouldTrimPlayedSongs() {
     if (_prematureTranscodeDeparture != null ||
+        _playerMayBeStarting ||
         _radioStation != null ||
         _pendingLogicalQueueSongIds != null ||
         _isLoading ||

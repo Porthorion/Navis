@@ -17,9 +17,9 @@ cp "${SCRIPT_DIR}/release.sh" "${SCRIPT_DIR}/release_tag_guard.sh" "${SCRIPT_DIR
 cp "${SCRIPT_DIR}/lib/"{release_dist,release_notes,r2_tags,github_release}.sh "${repo}/tool/lib/"
 cp "${SCRIPT_DIR}/../ios/ExportOptions.plist" "${repo}/ios/"
 printf 'version: 1.5.0+10500\n' > "${repo}/pubspec.yaml"
-printf 'build/\ndist/\ntool/release.env\n*.zip\n*.ipa\n' > "${repo}/.gitignore"
+printf 'build/\ndist/\ntool/release.env\n*.zip\n*.exe\n*.ipa\n' > "${repo}/.gitignore"
 # A fake Windows builder: proves the upload waits for every target.
-printf '#!/bin/bash\necho "windows:$*" >> "$LOG"\necho zip > "$PWD/navis-v1.5.0-windows.zip"\n' > "${repo}/tool/remote_build_windows.sh"
+printf '#!/bin/bash\necho "windows:$*" >> "$LOG"\necho exe > "$PWD/navis-v1.5.0-windows-installer.exe"\n' > "${repo}/tool/remote_build_windows.sh"
 chmod +x "${repo}/tool/remote_build_windows.sh"
 (
   cd "${repo}"
@@ -88,6 +88,11 @@ run_bad() { if run "$@"; then fail "expected failure: $*"; fi; out="$(cat "${tmp
 expect_in() { [[ "$2" == *"$1"* ]] || fail "missing '$1' in: $2"; }
 expect_not_in() { [[ "$2" != *"$1"* ]] || fail "unexpected '$1' in: $2"; }
 asc() { ASC_KEY_ID="${key_id}" ASC_ISSUER_ID="${issuer}" "$@"; }
+
+# The Windows ZIP is refused before anything is built (its updaters delete user files).
+run_bad --targets=windows --windows-ssh=fixture@builder --windows-package=zip
+expect_in 'Error: the Windows ZIP is not released' "${out}"
+[[ ! -s "${LOG}" ]] || fail "tools ran before the Windows ZIP check"
 
 # --ios-upload needs ios in the targets.
 run_bad --targets=linux --ios-upload
@@ -233,7 +238,7 @@ expect_not_in 'NAVIS_IOS_SIDELOAD' "${calls}"
 asc run_ok --targets=ios,windows --windows-ssh=fixture@builder --ios-upload
 calls="$(cat "${LOG}")"
 [[ "${calls}" == flutter:*$'\n'windows:*$'\n'xcrun:* ]] || fail "upload must follow all builds: ${calls}"
-[[ -f "${repo}/dist/v1.5.0/navis-v1.5.0-windows.zip" ]] || fail "windows asset not staged"
+[[ -f "${repo}/dist/v1.5.0/navis-v1.5.0-windows-installer.exe" ]] || fail "windows asset not staged"
 [[ "$(find "${repo}/dist" -name '*.ipa' -exec basename {} \;)" == navis-v1.5.0-ios-sideload.ipa ]] || fail "only the sideload IPA belongs in the bundle"
 rm -rf "${repo}/dist"
 

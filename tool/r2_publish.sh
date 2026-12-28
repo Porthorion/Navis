@@ -90,6 +90,13 @@ for arg in "$@"; do
   esac
 done
 
+# Before any upload, so that neither R2 nor GitHub (--github) gets it.
+for file in "${FILES[@]}"; do
+  [[ "${file}" != *-windows.zip ]] || {
+    echo "Error: not publishing ${file##*/}: portable Windows updaters up to 1.5.5 would delete the user's files. Publish the installer." >&2; exit 1;
+  }
+done
+
 [[ "${CHANNEL}" =~ ^(stable|dev|staging)$ ]] || { echo "Error: --channel must be lowercase letters (stable, dev, staging)." >&2; exit 1; }
 
 if [[ "${MODE}" != verify ]]; then
@@ -197,7 +204,8 @@ asset_key_for() {
     *-android-x86_64.apk) echo "androidApk-x86_64" ;;
     *.apk) echo "androidApk" ;;
     *-windows-installer.exe) echo "windowsInstaller" ;;
-    *-windows.zip) echo "windowsPortable" ;;
+    # No key for *-windows.zip: portable updaters up to 1.5.5 read windowsPortable and
+    # delete the whole app folder, with any files the user keeps in it.
     *-macos.zip) echo "macosBundle" ;;
     *-ios-sideload.ipa) echo "iosSideload" ;;
     *-linux-amd64.deb) echo "linuxDeb-amd64" ;;
@@ -647,8 +655,8 @@ fi
 
 # A release is often published in several runs (one per package or host): keep
 # the assets already known for this tag and add the new ones.
-# A manifest from an older copy of this script can still carry linuxPortable.
-ASSETS_JSON="$(jq -c '(.assets // {}) | (if has("linuxPortable") then {linuxBundle: .linuxPortable} + . else . end) | del(.linuxPortable)' \
+# A manifest from an older copy of this script can still carry these two keys.
+ASSETS_JSON="$(jq -c '(.assets // {}) | (if has("linuxPortable") then {linuxBundle: .linuxPortable} + . else . end) | del(.linuxPortable, .windowsPortable)' \
   "${WORK_DIR}/known.json")"
 if [[ "${ASSETS_JSON}" != '{}' ]]; then
   echo "==> Adding to the existing ${TAG} manifest ($(jq -r 'keys | join(", ")' <<< "${ASSETS_JSON}"))"

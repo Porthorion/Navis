@@ -2044,9 +2044,29 @@ extension _NavisRecovery on NavisAudioHandler {
     final currentIndex = _resolveCurrentQueueMetadata().currentIndex;
     if (currentIndex == null ||
         currentIndex < 0 ||
-        currentIndex >= _queueItems.length ||
-        (sourceKind != PlaybackSourceKind.lockCachedStream.name &&
-            sourceKind != PlaybackSourceKind.directStream.name)) {
+        currentIndex >= _queueItems.length) {
+      return;
+    }
+    if (_remoteSourceFailed &&
+        _queueItems[currentIndex].id == _unopenedSongId) {
+      // Neither its file nor its stream opens: another try would stay silent.
+      _unopenedSongId = null;
+      final generation = _transportGeneration;
+      // The report is a player event, and inside one the player takes no pause.
+      await null;
+      if (_disposeHandlerStarted ||
+          _isLoading ||
+          !_isCurrentTransportIntent(generation)) {
+        return;
+      }
+      return _skipPastFailedRemoteSong(
+        currentIndex + _deferredHead.length,
+        autoPlay: _requestedPlaying,
+        unopenedFile: true,
+      );
+    }
+    if (sourceKind != PlaybackSourceKind.lockCachedStream.name &&
+        sourceKind != PlaybackSourceKind.directStream.name) {
       return;
     }
 
@@ -2507,10 +2527,12 @@ extension _NavisRecovery on NavisAudioHandler {
 
   /// Plays the song after logical index [failedIndex], or stops quietly when
   /// none follows, the failover cap is reached, or the song is no longer
-  /// queued. Play reloads the stopped song.
+  /// queued. Play reloads the stopped song. After an [unopenedFile] the queue
+  /// starts again under Repeat All, as its own turn would.
   Future<void> _skipPastFailedRemoteSong(
     int failedIndex, {
     required bool autoPlay,
+    bool unopenedFile = false,
   }) async {
     // The next song may still be deferred; playFromIndex releases it.
     _transportTrace.record(
@@ -2523,9 +2545,27 @@ extension _NavisRecovery on NavisAudioHandler {
     );
     final nextIndex = failedIndex < 0
         ? null
-        : _nextPlayableIndexAfterFailure(failedIndex, _logicalQueueIds.length);
+        : _nextPlayableIndexAfterFailure(
+            failedIndex,
+            _logicalQueueIds.length,
+            wraps: unopenedFile && _desiredLoopMode == LoopMode.all,
+          );
+    if (unopenedFile && failedIndex >= 0) {
+      final songIds = _logicalQueueIds;
+      unawaited(
+        _persistSafely(
+          () => _persistPassedOver(songIds, nextIndex ?? failedIndex),
+          context: 'passed over a song',
+        ),
+      );
+    }
     if (nextIndex != null) {
       _countAutoFailover();
+      // Or a seek in the next song would take that song for the failed one.
+      if (unopenedFile) _loadedSourceFailed = false;
+      if (nextIndex == 0 && _shouldStartNextShufflePass) {
+        return _startNextShufflePass(shouldPlay: autoPlay);
+      }
       await _applyNavigationDecision(
         _navigationIntent.select(nextIndex),
         logicalIds: _logicalQueueIds,
@@ -2573,8 +2613,10 @@ extension _NavisRecovery on NavisAudioHandler {
       }
     }
     if (!_isCurrentTransportIntent(generation) &&
-        _latestExplicitTransportPlaying == true) {
-      _rearmRemoteRecovery(position: position, autoPlay: true);
+        _latestExplicitTransportPlaying == true &&
+        !_rearmRemoteRecovery(position: position, autoPlay: true) &&
+        unopenedFile) {
+      unawaited(play());
     }
     _broadcastPlaybackState();
     _emitSnapshot();

@@ -23,10 +23,12 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/database/daos/download_queue_dao.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/downloads/domain/download_preferences.dart';
+import 'package:navis/src/features/library/data/song_identity_reconciler.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_import_service.dart';
@@ -161,6 +163,28 @@ class _GatedServer {
   }
 }
 
+/// Answers a settings read only once [hold] is done, with the value from
+/// before the wait, and fails the next [failures] reads.
+class _SlowSettingsDao extends AppSettingsDao {
+  new(super.attachedDatabase);
+
+  Completer<void>? hold;
+  int failures = 0;
+  int reads = 0;
+
+  @override
+  Future<AppSettingsTableData?> getSettings() async {
+    reads++;
+    if (failures > 0) {
+      failures--;
+      throw StateError('unreadable');
+    }
+    final settings = await super.getSettings();
+    await hold?.future;
+    return settings;
+  }
+}
+
 class _OfflineArtworkStore extends PermanentArtworkStore {
   new(Directory root)
     : super(readApplicationSupportDirectory: () async => root);
@@ -220,6 +244,7 @@ void main() {
     Dio? transport,
     DownloadQueueDao? queueDao,
     bool Function()? readOnline,
+    AppSettingsDao? settingsDao,
     bool Function()? customEnabled,
     String? Function()? customPath,
     Future<void> Function(Directory)? validateCustomRoot,
@@ -237,7 +262,7 @@ void main() {
     when(() => cacheManager.downloadFile(any(), key: any(named: 'key')))
         .thenThrow(StateError('no cover art in this test'));
     final service = DownloadService(
-      appSettingsDao: database.appSettingsDao,
+      appSettingsDao: settingsDao ?? database.appSettingsDao,
       cacheDao: database.cacheDao,
       downloadQueueDao: queueDao ?? database.downloadQueueDao,
       libraryDao: database.libraryDao,
@@ -521,6 +546,192 @@ void main() {
       expect(await service.enqueueSongs([extId]), 1);
 
       expect((await queue()).map((i) => i.songId), [extId]);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('saved queue settings at start', () {
+    Future<void> queueRows(
+      int count, {
+      bool paused = false,
+      int? concurrent,
+    }) async {
+      final settings = database.appSettingsDao;
+      await settings.updateDownloadsPaused(paused: paused);
+      if (concurrent != null) {
+        await settings.updateMaxConcurrentDownloads(concurrent);
+      }
+      await addSongs(count);
+      for (var i = 0; i < count; i++) {
+        await database.downloadQueueDao.enqueue(
+          DownloadQueueTableCompanion.insert(
+            songId: Value('song-$i'),
+            status: DownloadStatus.queued,
+            addedAt: DateTime(2026, 1, 1, 0, i),
+          ),
+        );
+      }
+    }
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 300));
+
+    final triggers = <String, void Function(DownloadService)>{
+      'nothing else happens': (_) {},
+      'the queue is kicked once': (s) => unawaited(s.processQueuedDownloads()),
+      'the queue is kicked twice': (s) {
+        unawaited(s.processQueuedDownloads());
+        unawaited(s.processQueuedDownloads());
+      },
+      'a restored song finishes loading': (s) => s
+        ..yieldToPlayback(loading: true, songId: 'x')
+        ..yieldToPlayback(loading: false),
+    };
+    for (final MapEntry(key: name, value: trigger) in triggers.entries) {
+      for (final delay in [0, 1, 3, 10]) {
+        test('paused downloads stay queued when $name ($delay ms)', () async {
+          await queueRows(1, paused: true);
+          final service = buildService();
+          final started = service.start();
+          if (delay == 0) {
+            trigger(service);
+          } else {
+            Timer(Duration(milliseconds: delay), () => trigger(service));
+          }
+          await started;
+          await settle();
+          expect(service.isPaused, isTrue);
+          expect(server.requests, isEmpty);
+          expect((await queue()).single.status, DownloadStatus.queued);
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    test('an early kick keeps to the saved number of downloads', () async {
+      await queueRows(2, concurrent: 1);
+      final service = buildService();
+      final started = service.start();
+      unawaited(service.processQueuedDownloads());
+      await started;
+      await settle();
+      expect(server.active, 1);
+    }, skip: !sqliteAvailable);
+
+    test('a restart reads the saved Pause again', () async {
+      final service = buildService();
+      await service.start();
+      await service.stop();
+      await queueRows(1, paused: true);
+      final started = service.start();
+      unawaited(service.processQueuedDownloads());
+      await started;
+      await settle();
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    /// A kick that waits for the saved settings, as read before any tap.
+    Future<(DownloadService, void Function())> readingSettings() async {
+      final settings = _SlowSettingsDao(database)..hold = Completer<void>();
+      final service = buildService(settingsDao: settings);
+      unawaited(service.processQueuedDownloads());
+      await waitUntil(() => settings.reads > 0);
+      return (service, settings.hold!.complete);
+    }
+
+    test('Resume before the settings are read wins', () async {
+      await queueRows(2, paused: true, concurrent: 1);
+      final (service, finishReading) = await readingSettings();
+      await service.setPaused(paused: false);
+      finishReading();
+      await waitUntil(() => server.active > 0);
+      await settle();
+      expect(service.isPaused, isFalse);
+      // The saved number still counts.
+      expect(server.active, 1);
+    }, skip: !sqliteAvailable);
+
+    test('Pause before the settings are read wins', () async {
+      await queueRows(1);
+      final (service, finishReading) = await readingSettings();
+      await service.setPaused(paused: true);
+      finishReading();
+      await settle();
+      expect(service.isPaused, isTrue);
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('a number chosen before the settings are read wins', () async {
+      await queueRows(3, concurrent: 3);
+      final (service, finishReading) = await readingSettings();
+      final saved = service.setMaxConcurrentDownloads(1);
+      finishReading();
+      await saved;
+      await waitUntil(() => server.active > 0);
+      await settle();
+      expect(service.maxConcurrentDownloads, 1);
+      expect(server.active, 1);
+    }, skip: !sqliteAvailable);
+
+    test('a queue cleared before the settings are read stays clear', () async {
+      await queueRows(1);
+      final (service, finishReading) = await readingSettings();
+      await service.clearQueue();
+      finishReading();
+      await settle();
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('settings that cannot be read do not hold the queue', () async {
+      final logged = <String>[];
+      void listener(LogEvent event) {
+        if (event.level == Level.warning) logged.add('${event.message}');
+      }
+
+      Logger.addLogListener(listener);
+      addTearDown(() => Logger.removeLogListener(listener));
+      await queueRows(1);
+      final settings = _SlowSettingsDao(database)..failures = 1;
+      final service = buildService(settingsDao: settings);
+      // Without start() no settings watcher can set things right afterwards.
+      unawaited(service.processQueuedDownloads());
+      await waitUntil(() => server.requests.length == 1);
+      expect(service.isPaused, isFalse);
+      expect(
+        logged,
+        contains(
+          'DownloadService: saved queue settings unreadable: StateError.',
+        ),
+      );
+    }, skip: !sqliteAvailable);
+
+    test('a check taking over a try again keeps the saved Pause', () async {
+      await queueRows(1, paused: true);
+      await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+        SongsTableCompanion.insert(
+          id: 'large',
+          title: 'Large',
+          duration: const Value(200),
+        ),
+      ]);
+      var free = 0;
+      Completer<int>? slow;
+      final service = buildService(
+        readFreeBytes: (_) => slow?.future ?? Future.value(free),
+      );
+      await service.enqueueSongs(['large']);
+      expect(service.folderProblem, DownloadFolderProblem.noSpace);
+
+      free = 1024 * 1024 * 1024;
+      final answer = slow = Completer<int>();
+      final retry = service.refreshDownloadFolder();
+      slow = null;
+      // Takes over the unanswered try again, lifts the hold and kicks the pump.
+      await service.enqueueSong('song-0');
+      await settle();
+      expect(service.folderProblem, isNull);
+      expect(server.requests, isEmpty);
+      expect(service.isPaused, isTrue);
+      answer.complete(free);
+      await retry;
     }, skip: !sqliteAvailable);
   });
 
@@ -4565,7 +4776,10 @@ void main() {
 
       expect(server.active, 0);
       expect(service.isPaused, isTrue);
-      expect(await database.appSettingsDao.getDownloadsPaused(), isTrue);
+      expect(
+        await database.appSettingsDao.watchDownloadsPaused().first,
+        isTrue,
+      );
       final paused = await queue();
       expect(paused, hasLength(2));
       expect(
@@ -6627,6 +6841,722 @@ void main() {
       await settle();
 
       expect(await queue(), isEmpty);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('a sync that merges two songs', () {
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+
+    // Without it the merge cannot tell where app storage is and keeps
+    // everything.
+    setUp(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, (_) async => supportDir.path);
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(pathProvider, null);
+    });
+
+    Directory custom() =>
+        Directory(p.join(supportDir.path, 'custom'))..createSync();
+
+    Future<void> addCopies(Map<String, String> suffixById) =>
+        database.libraryDao.upsertSongs([
+          for (final MapEntry(key: id, value: suffix) in suffixById.entries)
+            SongsTableCompanion.insert(
+              id: id,
+              title: 'Song',
+              artistName: const Value('Artist'),
+              albumName: const Value('Album'),
+              duration: const Value(200),
+              track: const Value(1),
+              recordingMbid: const Value('mbid-1'),
+              suffix: Value(suffix),
+            ),
+        ]);
+
+    File copy(Directory folder, String suffix) =>
+        File(p.join(folder.path, 'Artist', 'Song.$suffix'))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(suffix.codeUnits);
+
+    Future<void> putPermanent(
+      String songId,
+      String path, {
+      CacheType type = CacheType.permanent,
+    }) => database.cacheDao.upsertCachedTrack(
+      CachedTracksTableCompanion.insert(
+        songId: songId,
+        filePath: path,
+        fileSize: 3,
+        format: 'mp3',
+        lastAccessedAt: DateTime.now(),
+        cacheType: type,
+        downloadStatus: DownloadStatus.complete,
+      ),
+    );
+
+    Future<DownloadService> adopt(
+      Directory folder,
+      Map<String, String> idByFormat,
+    ) async {
+      final service = buildService(
+        customEnabled: () => true,
+        customPath: () => folder.path,
+      );
+      await service.start();
+      final preview = await service.previewCustomDownloadFolder(folder.path);
+      await service.importCustomDownloadFolder(
+        preview,
+        manualSongIds: {
+          for (final item in preview.items)
+            if (idByFormat[item.format] case final id?) item.relativePath: id,
+        },
+      );
+      for (final id in idByFormat.values) {
+        expect(await database.cacheDao.getCachedTrack(id), isNotNull);
+      }
+      return service;
+    }
+
+    // What a catalog promotion does when the server no longer lists [gone].
+    Future<void> mergeInSync(String gone, String into) async {
+      final song = (await database.libraryDao.getSongById(gone))!;
+      final removal = await database.libraryDao.retainOrRemoveServerSongs([
+        song,
+      ]);
+      final deferred = [...removal.deferredCacheFiles];
+      final session =
+          await SongIdentityReconciler(
+            database.songIdentityDao,
+            deferredFileDeletions: deferred,
+          ).startSession(
+            provisionalSongs: await database.songIdentityDao
+                .getProvisionalSongs(serverId: song.serverId),
+          );
+      await session.reconcile([(await database.libraryDao.getSongById(into))!]);
+      await session.finalize();
+      expect(await database.libraryDao.getSongById(gone), isNull);
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+    }
+
+    Future<void> expectOnlyRow(String songId, File file) async {
+      final rows = await database.cacheDao.getPermanentEntries();
+      expect(rows.map((row) => row.songId), [songId]);
+      expect(
+        File(rows.single.filePath).resolveSymbolicLinksSync(),
+        file.resolveSymbolicLinksSync(),
+      );
+    }
+
+    test('keeps both adopted files, also after two restarts', () async {
+      final folder = custom();
+      final flac = copy(folder, 'flac');
+      final mp3 = copy(folder, 'mp3');
+      await addCopies({'a': 'flac', 'b': 'mp3'});
+      var service = await adopt(folder, {'flac': 'a', 'mp3': 'b'});
+
+      await mergeInSync('b', 'a');
+
+      expect(flac.existsSync(), isTrue);
+      expect(mp3.existsSync(), isTrue);
+      await expectOnlyRow('a', flac);
+
+      for (var restart = 0; restart < 2; restart++) {
+        await service.dispose();
+        service = buildService(
+          customEnabled: () => true,
+          customPath: () => folder.path,
+        );
+        await service.start();
+        final result = await service.importCustomDownloadFolder(
+          await service.previewCustomDownloadFolder(folder.path),
+        );
+        expect(result.importedCount, 0);
+        expect(mp3.readAsBytesSync(), 'mp3'.codeUnits);
+        await expectOnlyRow('a', flac);
+        expect(await queue(), isEmpty);
+      }
+      expect(server.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('keeps every file through two merges in a row', () async {
+      final folder = custom();
+      final files = [
+        for (final s in ['flac', 'mp3', 'ogg']) copy(folder, s),
+      ];
+      await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'ogg'});
+      await adopt(folder, {'flac': 'a', 'mp3': 'b', 'ogg': 'c'});
+
+      // One at a time, so that neither match is ambiguous.
+      final c = (await database.libraryDao.getSongById('c'))!;
+      await database.libraryDao.upsertSongs([
+        c.toCompanion(false).copyWith(recordingMbid: const Value('other')),
+      ]);
+      await mergeInSync('b', 'a');
+      await database.libraryDao.upsertSongs([c.toCompanion(false)]);
+      await mergeInSync('c', 'a');
+
+      expect(files.map((file) => file.existsSync()), everyElement(isTrue));
+      await expectOnlyRow('a', files.first);
+    }, skip: !sqliteAvailable);
+
+    test('keeps the library copy when it loses, with no deferral', () async {
+      final folder = custom();
+      final flac = copy(folder, 'flac');
+      final mp3 = copy(folder, 'mp3');
+      await addCopies({'a': 'flac', 'b': 'mp3'});
+      await adopt(folder, {'flac': 'a', 'mp3': 'b'});
+      // An unreadable canonical copy loses to the old one.
+      flac.writeAsBytesSync(const []);
+
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'b',
+        canonicalSongId: 'a',
+        matchReason: 'recordingMbid',
+      );
+
+      expect(flac.existsSync(), isTrue);
+      await expectOnlyRow('a', mp3);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'still removes a duplicate in app storage and a cached copy',
+      () async {
+        await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+        final folder = Directory(p.join(supportDir.path, 'audio', 'permanent'));
+        final kept = copy(folder, 'flac');
+        final duplicate = copy(folder, 'mp3');
+        // Outside app storage: rolling copies never depend on that rule.
+        final cached = copy(custom(), 'mp3');
+        await putPermanent('a', kept.path);
+        await putPermanent('b', duplicate.path);
+        await putPermanent('c', cached.path, type: CacheType.rolling);
+
+        for (final old in ['b', 'c']) {
+          await database.songIdentityDao.remapSongIdentity(
+            oldSongId: old,
+            canonicalSongId: 'a',
+            matchReason: 'recordingMbid',
+          );
+        }
+
+        expect(duplicate.existsSync(), isFalse);
+        expect(cached.existsSync(), isFalse);
+        await expectOnlyRow('a', kept);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    for (final (name, ownerId) in [
+      ('the surviving song', 'a'),
+      ('a song outside the merge', 'c'),
+    ]) {
+      test('keeps a file that $name names by another spelling', () async {
+        await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+        final folder = Directory(p.join(supportDir.path, 'audio', 'permanent'));
+        final shared = copy(folder, 'mp3');
+        final link = Link(p.join(supportDir.path, 'audio', 'linked'))
+          ..createSync(folder.path);
+        final spelled = p.join(link.path, 'Artist', 'Song.mp3');
+        await putPermanent(ownerId, shared.path);
+        if (ownerId != 'a') {
+          await putPermanent('a', copy(folder, 'flac').path);
+        }
+        await putPermanent('b', spelled);
+
+        await database.songIdentityDao.remapSongIdentity(
+          oldSongId: 'b',
+          canonicalSongId: 'a',
+          matchReason: 'recordingMbid',
+        );
+
+        expect(shared.existsSync(), isTrue);
+      }, skip: !sqliteAvailable || Platform.isWindows);
+    }
+
+    test('keeps a file when another row cannot be compared', () async {
+      await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+      final folder = Directory(p.join(supportDir.path, 'audio', 'permanent'));
+      final duplicate = copy(folder, 'mp3');
+      final locked = Directory(p.join(supportDir.path, 'locked'))..createSync();
+      final hidden = copy(locked, 'mp3');
+      await putPermanent('a', copy(folder, 'flac').path);
+      await putPermanent('b', duplicate.path);
+      await putPermanent('c', hidden.path);
+      await Process.run('chmod', ['000', locked.path]);
+      addTearDown(() => Process.run('chmod', ['755', locked.path]));
+
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: 'b',
+        canonicalSongId: 'a',
+        matchReason: 'recordingMbid',
+      );
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    Directory appFolder() =>
+        Directory(p.join(supportDir.path, 'audio', 'permanent'));
+
+    Future<List<String>> mergeDeferred(String gone, String into) async {
+      final deferred = <String>[];
+      await database.songIdentityDao.remapSongIdentity(
+        oldSongId: gone,
+        canonicalSongId: into,
+        matchReason: 'recordingMbid',
+        deferredFileDeletions: deferred,
+      );
+      return deferred;
+    }
+
+    /// Rows a (flac, kept) and b (mp3, losing), both in app storage.
+    Future<File> losingCopy() async {
+      await addCopies({'a': 'flac', 'b': 'mp3', 'c': 'mp3'});
+      final duplicate = copy(appFolder(), 'mp3');
+      await putPermanent('a', copy(appFolder(), 'flac').path);
+      await putPermanent('b', duplicate.path);
+      return duplicate;
+    }
+
+    Future<void> queueJournal(Map<String, String> journal) async {
+      final id = await database
+          .into(database.downloadQueueTable)
+          .insert(
+            DownloadQueueTableCompanion.insert(
+              songId: const Value('c'),
+              status: DownloadStatus.downloading,
+              addedAt: DateTime.now(),
+            ),
+          );
+      await database.downloadQueueDao.writeFinishJournal(
+        id,
+        jsonEncode(journal),
+      );
+    }
+
+    test('keeps a file another row links to under its own name', () async {
+      final duplicate = await losingCopy();
+      final link = Link(p.join(custom().path, 'mine.mp3'))
+        ..createSync(duplicate.path);
+      await putPermanent('c', link.path);
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        await mergeDeferred('b', 'a'),
+      );
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('keeps a file that another row names by the same text', () async {
+      final duplicate = await losingCopy();
+      await putPermanent('c', duplicate.path);
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        await mergeDeferred('b', 'a'),
+      );
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    final appearing = <String, Future<void> Function(File)>{
+      'a row': (file) => putPermanent('c', file.path),
+      'a finish journal': (file) =>
+          queueJournal({'phase': 'verified', 'path': file.path}),
+      'a part file journal': (file) => queueJournal({
+        'phase': 'transferring',
+        'partPath': '${file.path}.navis-part',
+      }),
+    };
+    for (final MapEntry(key: name, value: appear) in appearing.entries) {
+      test('keeps a file $name takes before the delete', () async {
+        final duplicate = await losingCopy();
+        final deferred = await mergeDeferred('b', 'a');
+        await appear(duplicate);
+
+        await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+        expect(duplicate.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+
+      test('keeps a file $name takes during the cleanup', () async {
+        final duplicate = await losingCopy();
+        final deferred = await mergeDeferred('b', 'a');
+        // Only after an earlier file of the list went through.
+        final earlier = File(p.join(supportDir.path, 'earlier.mp3'))
+          ..writeAsStringSync('x');
+        database.libraryDao.debugBeforeCacheFileDelete = (path) async {
+          if (path == duplicate.path) await appear(duplicate);
+        };
+
+        await database.libraryDao.cleanupRemovedCacheFiles([
+          earlier.path,
+          ...deferred,
+        ]);
+
+        expect(earlier.existsSync(), isFalse);
+        expect(duplicate.existsSync(), isTrue);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('keeps a file that was replaced since the cleanup began', () async {
+      final duplicate = await losingCopy();
+      final deferred = await mergeDeferred('b', 'a');
+      database.libraryDao.debugBeforeCacheFileDelete = (_) async =>
+          duplicate.writeAsStringSync('another recording');
+
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('keeps a file a row named while it was briefly away', () async {
+      final duplicate = await losingCopy();
+      final deferred = await mergeDeferred('b', 'a');
+      final earlier = File(p.join(supportDir.path, 'earlier.mp3'))
+        ..writeAsStringSync('x');
+      database.libraryDao.debugBeforeCacheFileDelete = (path) async {
+        if (path == earlier.path) {
+          duplicate.deleteSync();
+          await putPermanent('c', duplicate.path);
+        } else {
+          duplicate.writeAsStringSync('mp3');
+        }
+      };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        earlier.path,
+        ...deferred,
+      ]);
+
+      expect(duplicate.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('a named file that went away does not block a delete', () async {
+      final duplicate = await losingCopy();
+      final other = copy(custom(), 'mp3');
+      await putPermanent('c', other.path);
+      final deferred = await mergeDeferred('b', 'a');
+      final earlier = File(p.join(supportDir.path, 'earlier.mp3'))
+        ..writeAsStringSync('x');
+      database.libraryDao.debugBeforeCacheFileDelete = (path) async {
+        if (path == duplicate.path) other.deleteSync();
+      };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        earlier.path,
+        ...deferred,
+      ]);
+
+      expect(duplicate.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('does not list a missing file, whose name is then free', () async {
+      final duplicate = await losingCopy();
+      duplicate.deleteSync();
+
+      final deferred = await mergeDeferred('b', 'a');
+
+      expect(deferred, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('leaves a missing file and its part file alone', () async {
+      final part = File(p.join(supportDir.path, 'gone.mp3.part'))
+        ..writeAsStringSync('x');
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        p.join(supportDir.path, 'gone.mp3'),
+      ]);
+
+      expect(part.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('a row whose file is missing does not block a delete', () async {
+      final duplicate = await losingCopy();
+      await putPermanent('c', p.join(supportDir.path, 'gone', 'Song.mp3'));
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        await mergeDeferred('b', 'a'),
+      );
+
+      expect(duplicate.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('removes a long list of rolling files', () async {
+      await addCopies({'a': 'flac'});
+      await putPermanent('a', copy(appFolder(), 'flac').path);
+      final rolling = Directory(p.join(supportDir.path, 'audio', 'rolling'))
+        ..createSync(recursive: true);
+      final files = [
+        for (var i = 0; i < 300; i++)
+          File(p.join(rolling.path, '$i.mp3'))..writeAsStringSync('flac'),
+      ];
+
+      await database.libraryDao.cleanupRemovedCacheFiles(
+        files.map((file) => file.path),
+      );
+
+      expect(files.where((file) => file.existsSync()), isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('deletes no permanent file while a repair is re-adopting', () async {
+      await database.close();
+      final file = File(p.join(supportDir.path, 'navis.sqlite'));
+      database = NavisDatabase.atPath(file.path);
+      final duplicate = await losingCopy();
+      final cached = File(p.join(supportDir.path, 'audio', 'rolling', 'c.mp3'))
+        ..createSync(recursive: true);
+      await putPermanent('c', cached.path, type: CacheType.rolling);
+      File('${file.path}.readopt').writeAsStringSync('');
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        ...await mergeDeferred('b', 'a'),
+        ...await mergeDeferred('c', 'a'),
+      ]);
+
+      expect(duplicate.existsSync(), isTrue);
+      expect(cached.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    Directory rollingFolder() =>
+        Directory(p.join(supportDir.path, 'audio', 'rolling'))
+          ..createSync(recursive: true);
+
+    /// A listed permanent file and a rolling one, both losing in a merge.
+    Future<(File, File, List<String>)> losingPair() async {
+      final duplicate = await losingCopy();
+      final cached = copy(rollingFolder(), 'mp3');
+      await addCopies({'r': 'mp3'});
+      await putPermanent('r', cached.path, type: CacheType.rolling);
+      return (
+        duplicate,
+        cached,
+        [...await mergeDeferred('b', 'a'), ...await mergeDeferred('r', 'a')],
+      );
+    }
+
+    Future<void> unreadableRow() async {
+      final loop = Link(p.join(supportDir.path, 'loop'));
+      loop.createSync(loop.path);
+      await putPermanent('c', p.join(loop.path, 'Song.mp3'));
+    }
+
+    final doubts = <String, Future<void> Function()>{
+      'a row that cannot be looked at': unreadableRow,
+      'a broken finish journal': () async {
+        final id = await database
+            .into(database.downloadQueueTable)
+            .insert(
+              DownloadQueueTableCompanion.insert(
+                songId: const Value('c'),
+                status: DownloadStatus.downloading,
+                addedAt: DateTime.now(),
+              ),
+            );
+        await database.downloadQueueDao.writeFinishJournal(id, '{broken');
+      },
+    };
+    for (final MapEntry(key: name, value: add) in doubts.entries) {
+      test('$name keeps a download, not a rolling file', () async {
+        final (duplicate, cached, deferred) = await losingPair();
+        await add();
+
+        await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+        expect(duplicate.existsSync(), isTrue);
+        expect(cached.existsSync(), isFalse);
+      }, skip: !sqliteAvailable || Platform.isWindows);
+    }
+
+    test('a journal after a broken one still names its rolling file', () async {
+      final (_, cached, deferred) = await losingPair();
+      await doubts['a broken finish journal']!();
+      await queueJournal({'phase': 'verified', 'path': cached.path});
+
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+      expect(cached.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('keeps a rolling file another row links to, despite doubt', () async {
+      final (_, cached, deferred) = await losingPair();
+      final link = Link(p.join(custom().path, 'linked.mp3'))
+        ..createSync(cached.path);
+      await putPermanent('a', link.path);
+      await unreadableRow();
+
+      await database.libraryDao.cleanupRemovedCacheFiles(deferred);
+
+      expect(cached.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('a link in the rolling folder to a download is no rolling '
+        'file', () async {
+      final duplicate = copy(custom(), 'mp3');
+      await addCopies({'c': 'mp3'});
+      final link = Link(p.join(rollingFolder().path, 'linked.mp3'))
+        ..createSync(duplicate.path);
+      await unreadableRow();
+
+      await database.libraryDao.cleanupRemovedCacheFiles([link.path]);
+
+      expect(link.existsSync(), isTrue);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('stops looking after one look that hangs', () async {
+      final (duplicate, cached, deferred) = await losingPair();
+      final share = p.join(supportDir.path, 'share');
+      await putPermanent('c', p.join(share, '1.mp3'));
+      await addCopies({'d': 'mp3', 'e': 'mp3'});
+      await putPermanent('d', p.join(share, '2.mp3'));
+      final named = copy(rollingFolder(), 'flac');
+      await putPermanent('e', named.path);
+      var hung = 0;
+      database.libraryDao
+        ..fileLookLimit = const Duration(milliseconds: 200)
+        ..debugBeforeFileLook = (path) async {
+          if (p.isWithin(share, path)) {
+            hung++;
+            await Completer<void>().future;
+          }
+        };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        ...deferred,
+        named.path,
+      ]);
+
+      expect(hung, 1);
+      expect(duplicate.existsSync(), isTrue);
+      expect(cached.existsSync(), isFalse);
+      expect(named.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test('looks at only one listed file on a share that hangs', () async {
+      final share = p.join(supportDir.path, 'share');
+      final cached = copy(rollingFolder(), 'mp3');
+      var hung = 0;
+      database.libraryDao
+        ..fileLookLimit = const Duration(milliseconds: 200)
+        ..debugBeforeFileLook = (path) async {
+          if (p.isWithin(share, path)) {
+            hung++;
+            await Completer<void>().future;
+          }
+        };
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        p.join(share, '1.mp3'),
+        p.join(share, '2.mp3'),
+        cached.path,
+      ]);
+
+      expect(hung, 1);
+      expect(cached.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('a server removal does not list a missing download', () async {
+      final duplicate = await losingCopy();
+      duplicate.deleteSync();
+
+      final removal = await database.libraryDao.retainOrRemoveServerSongs([
+        (await database.libraryDao.getSongById('b'))!,
+      ]);
+
+      expect(await database.libraryDao.getSongById('b'), isNull);
+      expect(removal.deferredCacheFiles, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('never deletes a download in a merge on iOS', () async {
+      database.songIdentityDao.isIOS = true;
+      final duplicate = await losingCopy();
+      final cached = copy(custom(), 'mp3');
+      await putPermanent('c', cached.path, type: CacheType.rolling);
+
+      await database.libraryDao.cleanupRemovedCacheFiles([
+        ...await mergeDeferred('b', 'a'),
+        ...await mergeDeferred('c', 'a'),
+      ]);
+
+      expect(duplicate.existsSync(), isTrue);
+      expect(cached.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('without a sweep of unknown files', () {
+    File file(String path) => File(path)
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([1, 2, 3]);
+
+    Directory appRoot() =>
+        Directory(p.join(supportDir.path, 'audio', 'permanent'));
+
+    test('a file and a folder Navis does not know survive a start', () async {
+      final unknown = file(p.join(appRoot().path, 'Mine', 'Song.mp3'));
+      final side = file('${unknown.path}.mime');
+      final empty = Directory(p.join(appRoot().path, 'Empty'))
+        ..createSync(recursive: true);
+
+      await buildService().start();
+
+      expect(unknown.existsSync(), isTrue);
+      expect(side.existsSync(), isTrue);
+      expect(empty.existsSync(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a download stored under another spelling of its folder survives a start',
+      () async {
+        final real = file(p.join(appRoot().path, 'Real', 'Song.flac'));
+        final link = Link(p.join(appRoot().path, 'Linked'))
+          ..createSync(real.parent.path);
+        final stored = p.join(link.path, 'Song.flac');
+        await database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: 'song-0',
+            filePath: stored,
+            fileSize: 3,
+            format: 'flac',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime.now(),
+          ),
+        );
+
+        await buildService().start();
+
+        // The start may move it to its usual name; the row must still have it.
+        final row = await database.cacheDao.getCachedTrack('song-0');
+        expect(File(row!.filePath).readAsBytesSync(), [1, 2, 3]);
+      },
+      skip: !sqliteAvailable || Platform.isWindows,
+    );
+
+    // The known limit: nothing removes the old file of an ordinary repeat.
+    test('an ordinary repeated download in another quality keeps the old file, '
+        'also after a restart', () async {
+      server.releaseAll();
+      await addSongs(1, suffix: 'flac');
+      server.contentType = 'audio/flac';
+      final service = buildService();
+      await service.start();
+      await service.enqueueSong('song-0');
+      await service.processQueuedDownloads();
+      final old = (await database.cacheDao.getCachedTrack('song-0'))!.filePath;
+
+      server.contentType = 'audio/ogg';
+      await service.enqueueSongs(['song-0'], quality: '192', format: 'opus');
+      await service.processQueuedDownloads();
+      final replaced = (await database.cacheDao.getCachedTrack('song-0'))!;
+      expect(replaced.format, 'opus');
+      expect(replaced.filePath, isNot(old));
+      expect(File(old).existsSync(), isTrue);
+
+      await service.stop();
+      await buildService().start();
+      expect(File(old).existsSync(), isTrue);
+      expect(File(replaced.filePath).existsSync(), isTrue);
     }, skip: !sqliteAvailable);
   });
 }

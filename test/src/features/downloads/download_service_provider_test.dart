@@ -102,15 +102,19 @@ void main() {
     // The real profile is mid-repair; the clone database next to it is not.
     File(p.join(profile.path, 'navis.sqlite.sqlite.readopt'))
         .writeAsStringSync('');
-    final stray =
-        File(p.join(profile.path, 'audio', 'permanent', 'Artist', 'Song.mp3'))
-          ..createSync(recursive: true)
-          ..writeAsBytesSync([1]);
+    final artwork = PermanentArtworkStore(
+      readApplicationSupportDirectory: () async => profile,
+    );
+    // A PNG signature: the store only keeps bytes that sniff as an image.
+    await artwork.storeBytes('cover-1', [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, //
+    ]);
+    expect(await artwork.fileFor('cover-1'), isNotNull);
     final db = NavisDatabase.atPath(p.join(root.path, 'clone.sqlite'));
     final container = ProviderContainer(
       overrides: [
         navisDatabaseProvider.overrideWithValue(db),
-        permanentArtworkStoreProvider.overrideWithValue(_Artwork(root)),
+        permanentArtworkStoreProvider.overrideWithValue(artwork),
         librarySyncControllerProvider.overrideWith(_Sync.new),
         networkTypeProvider.overrideWith((ref) => ref.watch(_network)),
         subsonicApiProvider.overrideWithValue(_Api()),
@@ -138,11 +142,10 @@ void main() {
     });
 
     await service.start();
-    for (var i = 0; i < 50 && stray.existsSync(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
+    await service.pruneDownloadArtwork();
 
-    expect(stray.existsSync(), isFalse);
+    // No record names the cover, so only the gate could have kept it.
+    expect(await artwork.fileFor('cover-1'), isNull);
   }, skip: !sqliteAvailable);
 
   for (final trigger in [

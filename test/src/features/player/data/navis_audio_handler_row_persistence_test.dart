@@ -736,6 +736,28 @@ void main() {
       await expectSaved(40, inInclusiveRange(120000, 121000));
     });
 
+    for (final (row, how, go) in [
+      (40, 'Next', () => handler.skipToNext()),
+      (40, 'a near tap', () => handler.playFromIndex(43)),
+      (40, 'a far tap', () => handler.playFromIndex(75)),
+    ]) {
+      test('offline, before Play, $how onto a missing song keeps what is on '
+          'screen', () async {
+        await restore(row: row, offline: true);
+        await go().catchError((Object _) {});
+        await wait(1000);
+        for (final quit in [false, true]) {
+          if (quit) await handler.savePlaybackNow();
+          final state = await saved();
+          final ids = await database.playQueueDao.getQueueSongIds();
+          expect(ids, hasLength(80));
+          printOnFailure('${handler.mediaItem.value?.id} $state');
+          expect(ids[state.currentIndex!], handler.mediaItem.value?.id);
+          expect(state.positionMs, state.currentIndex == row ? 61000 : 0);
+        }
+      });
+    }
+
     test('on a phone it is saved without a read of the stored songs', () async {
       await restore(offline: true, desktop: false);
       ticks!.cancel();
@@ -831,6 +853,25 @@ void main() {
     await replacing;
     await wait(1000);
     await expectPlace(2, lessThan(2000), songs: ['song-0', 'song-3', 'song-2']);
+  });
+
+  test('Next on a silent player is saved as before on a phone', () async {
+    (handler, player, database) = await createHandler(
+      directory,
+      4,
+      desktopRuntimeOverride: false,
+      createPlayQueueDao: (db) => dao = _RecordingQueueDao(db),
+    );
+    await handler.replaceQueue([for (var i = 0; i < 4; i++) 'song-$i']);
+    await handler.pause();
+    await handler.debugFlushQueuePersistence();
+    player.state = ProcessingState.idle;
+    dao.rows.clear();
+    await handler.skipToNext();
+    await wait(600);
+    expect(player.state, ProcessingState.idle);
+    expect(dao.rows, hasLength(1));
+    expect(dao.songReads, 0);
   });
 
   for (final quit in [false, true]) {

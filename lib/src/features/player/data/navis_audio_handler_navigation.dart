@@ -276,10 +276,20 @@ extension _NavisNavigation on NavisAudioHandler {
             if (!_isActiveLoadGeneration(generation)) return;
           }
         }
-        final restore = rebuildLanded ? null : farJumpRestore;
+        final unopened = _unopenedSongId == targetId;
+        // A rebuild lists the whole queue before it loads: an unopened file
+        // keeps that queue, to pass over the song.
+        final restore = rebuildLanded || (rebuiltPendingQueue && unopened)
+            ? null
+            : farJumpRestore;
         if (restore != null) await _restoreQueueAfterFailedJump(restore, token);
         _navigationIntent.confirm(decision.revision);
         _completeQueueLoad(generation, loadingSongId: targetId, failed: true);
+        if (unopened) {
+          return _recoverCurrentSongFromRemotePlaybackFailure(
+            reason: 'file did not open',
+          );
+        }
         // A reload this navigation superseded left playback to it.
         if (_requestedPlaying &&
             _hasQueue &&

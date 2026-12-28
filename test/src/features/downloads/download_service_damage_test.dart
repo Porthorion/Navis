@@ -80,17 +80,12 @@ class _ScriptedSettingsDao extends AppSettingsDao {
   int starts = 0;
   Object? readFailure;
 
-  @override
-  Future<bool> getDownloadsPaused() async {
-    if (readFailure case final failure?) throw failure;
-    return super.getDownloadsPaused();
-  }
-
   final paused = StreamController<bool>.broadcast();
   final concurrent = StreamController<int>.broadcast();
 
   @override
   Stream<bool> watchDownloadsPaused() {
+    if (readFailure case final failure?) throw failure;
     starts++;
     return Rx.merge([super.watchDownloadsPaused(), paused.stream]);
   }

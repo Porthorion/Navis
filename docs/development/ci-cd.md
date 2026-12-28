@@ -680,8 +680,8 @@ publication isolation, source/checksum guards and exact dist-file uploads.
    Package launchers use absolute desktop Exec paths and the existing icons.
    See [release-linux.md](../release/release-linux.md) for capped local-only builds,
    package installation checks and AUR maintenance.
-   Windows target can output `.zip` (default) or Inno Setup `.exe` installer
-   (`--windows-package=exe`). The installer's silent update relaunch uses
+   Windows target outputs the Inno Setup `.exe` installer; the `.zip` is refused
+   ([release-windows.md](../release/release-windows.md)). The installer's silent update relaunch uses
    `runasoriginaluser` to avoid restarting Navis with installer elevation.
    macOS target can optionally sign + notarize +
    staple before packaging (`--macos-notarize`). On non-Linux/non-Windows

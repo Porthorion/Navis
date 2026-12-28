@@ -307,6 +307,10 @@ extension _NavisMediaSession on NavisAudioHandler {
       );
       if (failure.code != null && failure != lastNativeFailure) {
         lastNativeFailure = failure;
+        if (_isDesktopRuntime &&
+            failure.code == MediaKitPlayer.kUnopenedFileErrorCode) {
+          _unopenedSongId = _nativeItemAt(failure.index)?.id;
+        }
         fail(
           PlayerException(failure.code!, failure.message, failure.index),
           StackTrace.current,
@@ -316,6 +320,7 @@ extension _NavisMediaSession on NavisAudioHandler {
         // Loading or playing again without an error: the failure is over.
         if (event.processingState != ProcessingState.idle) {
           _loadedSourceFailed = false;
+          _unopenedSongId = null;
         }
       }
       // Native playlist edits can emit before the Dart mirror commits.

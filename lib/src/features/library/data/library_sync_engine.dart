@@ -1147,6 +1147,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           await _database.libraryDao.cleanupRemovedCacheFiles(
             deferredCacheFiles,
           );
+          await _deleteIdentityLosers(metrics);
           metrics.addDbWriteBatch();
           return state.copyWith(processed: 1, pendingHydrationCount: 0);
         } on SubsonicIncompleteResponseException catch (error) {
@@ -1363,6 +1364,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           );
           await _recordLoadedSongCount(normalizedId, metrics.serverId);
         });
+        await _deleteIdentityLosers(metrics);
         return state.copyWith(processed: 1);
       },
     );
@@ -6378,11 +6380,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               serverId: (await _serverToWriteFor(metrics))?.id,
             );
         await _database.libraryDao.cleanupRemovedCacheFiles(removedCacheFiles);
-        await _reconcileHydratedSongIds(
-          canonicalSongIds: canonicalSongIds,
-          sameIdProvisionalSongs: sameIdProvisionalSongs,
-          metrics: metrics,
-        );
+        try {
+          await _reconcileHydratedSongIds(
+            canonicalSongIds: canonicalSongIds,
+            sameIdProvisionalSongs: sameIdProvisionalSongs,
+            metrics: metrics,
+          );
+        } finally {
+          // Songs merged before an error have no rows left to name their files.
+          await _deleteIdentityLosers(metrics);
+        }
       }
       metrics.addDbWriteBatch();
       await publishProgress(hydratedAlbumIds);
@@ -7613,6 +7620,14 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     );
   }
 
+  /// Deletes what targeted hydration's relinks left behind. Call it after the
+  /// transaction around [_reconcileHydratedSongIds] has committed.
+  Future<void> _deleteIdentityLosers(_SyncRunMetrics metrics) async {
+    final paths = metrics.identityDeletions.toList();
+    metrics.identityDeletions.clear();
+    await _database.libraryDao.cleanupRemovedCacheFiles(paths);
+  }
+
   Future<void> _reconcileHydratedSongIds({
     required Iterable<String> canonicalSongIds,
     required Set<String> sameIdProvisionalSongs,
@@ -7628,6 +7643,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
           _database.songIdentityDao,
           onBeforeRemap: onBeforeSongIdentityRemap,
           readActiveSongId: readActiveSongId,
+          deferredFileDeletions: metrics.identityDeletions,
         ).startSession(
           provisionalSongs: await _database.songIdentityDao.getProvisionalSongs(
             serverId: metrics.serverId,
@@ -8040,6 +8056,7 @@ class _SyncRunMetrics {
   /// Every song id any search3 page or `getAlbum` answer of this run listed.
   final listedSongIds = <String>{};
   SongIdentityReconciliationSession? identitySession;
+  final identityDeletions = <String>[];
   static const _maxFailureDiagnostics = 12;
 
   int apiRequests = 0;
