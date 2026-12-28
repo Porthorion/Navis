@@ -594,6 +594,8 @@ void main() {
       await tester.tap(find.text('Restart Navis'));
       await tester.pump();
       expect(recovery.restartCalls, 1);
+      // Buttons that just came back take no press at once.
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.text('Copy Details'));
       await tester.pump();
       expect(recovery.copyCalls, 1);
@@ -884,10 +886,40 @@ void _recoveryScreenTests() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  // Buttons that just changed take no press for this long.
+  const hold = Duration(milliseconds: 500);
+
   Future<void> tapShown(WidgetTester tester, Finder finder) async {
+    await tester.pump(hold);
     await tester.ensureVisible(finder);
     await tester.pump();
     await tester.tap(finder);
+    await step(tester);
+    await tester.pump(hold);
+  }
+
+  /// A spot on the button with [label], after scrolling to it.
+  Future<Offset> spot(
+    WidgetTester tester,
+    String label,
+    Offset Function(Rect button) at,
+  ) async {
+    await tester.pump(hold);
+    final button = find.ancestor(
+      of: find.text(label),
+      matching: find.bySubtype<ButtonStyleButton>(),
+    );
+    await tester.ensureVisible(button);
+    await tester.pump();
+    return at(tester.getRect(button));
+  }
+
+  /// The same spot twice, as a double tap or double click does.
+  Future<void> doubleTapAt(WidgetTester tester, Offset spot) async {
+    await tester.tapAt(spot);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.tapAt(spot);
     await step(tester);
   }
 
@@ -904,6 +936,13 @@ void _recoveryScreenTests() {
   }
 
   Finder pageButton() => find.text('router page').hitTestable();
+
+  /// Frames enough for a ready screen to fill its ring, rest and fade.
+  Future<void> timeToLeave(WidgetTester tester) async {
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+  }
 
   /// The keyboard works on the uncovered page without a click first.
   Future<void> expectPageKeys(WidgetTester tester) async {
@@ -1153,6 +1192,173 @@ void _recoveryScreenTests() {
     expect((recovery.restartCalls, recovery.copyCalls), (1, 1));
     expect(recovery.signOutCalls, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  final edges = <Offset Function(Rect)>[
+    (button) => button.center,
+    (button) => button.topCenter + const Offset(0, 2),
+    (button) => button.bottomCenter - const Offset(0, 2),
+  ];
+
+  for (final size in const [Size(360, 640), Size(412, 915), Size(1280, 800)]) {
+    for (final scale in const [1.0, 1.3]) {
+      final at = '${size.width.toInt()}x${size.height.toInt()} text $scale';
+
+      testWidgets('$at: a double tap asks or cancels and runs nothing', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final recovery = _FakePlaybackRecoveryService();
+        await pumpRecovery(tester, size: size, recovery: recovery);
+        int calls() =>
+            recovery.restartCalls +
+            recovery.copyCalls +
+            recovery.resetCalls +
+            recovery.signOutCalls;
+        for (final MapEntry(key: opener, value: (title, _, _))
+            in questions.entries) {
+          for (final (i, edge) in edges.indexed) {
+            await doubleTapAt(tester, await spot(tester, opener, edge));
+            expect(calls(), 0, reason: 'double tap $i on $opener');
+            expect(find.text(title), findsOneWidget);
+            await doubleTapAt(
+              tester,
+              await spot(tester, l10n.cancelAction, edge),
+            );
+            expect(calls(), 0, reason: 'double tap $i on Cancel, $opener');
+            expect(find.byKey(_resetConfirm), findsNothing);
+            expect(find.text(_keepLabel), findsOneWidget);
+          }
+        }
+        // After the hold, one tap confirms.
+        await tester.tapAt(await spot(tester, _resetLabel, edges.first));
+        await step(tester);
+        await tester.pump(hold);
+        await tester.ensureVisible(find.byKey(_resetConfirm));
+        await tester.pump();
+        await tester.tap(find.byKey(_resetConfirm));
+        await step(tester);
+        expect(recovery.resetCalls, 1);
+        debugDesktopRuntimeOverride = null;
+      });
+    }
+  }
+
+  testWidgets('a double tap on an action that ends at once runs it once', (
+    tester,
+  ) async {
+    final recovery = _FakePlaybackRecoveryService();
+    await pumpRecovery(tester, size: const Size(360, 640), recovery: recovery);
+    await doubleTapAt(tester, await spot(tester, 'Restart Navis', edges.first));
+    expect(recovery.restartCalls, 1);
+    await doubleTapAt(tester, await spot(tester, 'Copy Details', edges.first));
+    expect(recovery.copyCalls, 1);
+  });
+
+  for (final size in const [Size(320, 568), Size(360, 640)]) {
+    testWidgets('$size at twice the text size: a question opens at its top', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpRecovery(
+        tester,
+        size: size,
+        recovery: _FakePlaybackRecoveryService(),
+      );
+      for (final MapEntry(key: opener, value: (title, body, _))
+          in questions.entries) {
+        await tapShown(tester, find.text(opener));
+        expect(find.text(title).hitTestable(), findsOneWidget);
+        expect(tester.getTopLeft(find.text(title)).dy, greaterThanOrEqualTo(0));
+        expect(
+          tester.getTopLeft(find.textContaining(body)).dy,
+          lessThan(size.height),
+        );
+        await tapShown(tester, find.byKey(_cancel));
+      }
+    });
+  }
+
+  for (final opener in [_resetLabel, _wipeLabel]) {
+    testWidgets('$opener: playback ready waits until it is done', (
+      tester,
+    ) async {
+      final recovery = _FakePlaybackRecoveryService()..gate = Completer<void>();
+      final bootstrap = _ReadyOnDemandBootstrap();
+      await pumpRecovery(
+        tester,
+        size: const Size(360, 640),
+        recovery: recovery,
+        bootstrap: bootstrap,
+      );
+      await tapShown(tester, find.text(opener));
+      await tapShown(tester, find.byKey(_resetConfirm));
+      bootstrap.becomeReady();
+      await timeToLeave(tester);
+      expect(pageButton(), findsNothing);
+      recovery.gate!.complete();
+      await step(tester);
+      await tester.tap(pageButton());
+      expect(pageTaps, 1);
+    });
+
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets('$opener: a failure stays on a ready screen, text $scale', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final recovery = _FakePlaybackRecoveryService()
+          ..gate = Completer<void>();
+        final bootstrap = _ReadyOnDemandBootstrap();
+        await pumpRecovery(
+          tester,
+          size: const Size(360, 640),
+          recovery: recovery,
+          bootstrap: bootstrap,
+        );
+        Future<void> failWhileReady() async {
+          await tapShown(tester, find.text(opener));
+          await tapShown(tester, find.byKey(_resetConfirm));
+          bootstrap.becomeReady();
+          await tester.pump(const Duration(seconds: 1));
+          recovery.gate!.completeError(StateError('nope'));
+          await timeToLeave(tester);
+          expect(
+            find.text(l10n.playbackRecoveryActionFailed).hitTestable(),
+            findsOneWidget,
+          );
+          expect(pageButton(), findsNothing);
+        }
+
+        await failWhileReady();
+        // "Try again" works: Confirm still runs on the held screen.
+        recovery.gate = Completer<void>();
+        await failWhileReady();
+        expect(recovery.resetCalls + recovery.signOutCalls, 2);
+        // An action that works lets the screen leave.
+        await tapShown(tester, find.text('Restart Navis'));
+        await timeToLeave(tester);
+        await tester.tap(pageButton());
+        expect(pageTaps, 1);
+      });
+    }
+  }
+
+  testWidgets('the covered page cannot take the keyboard', (tester) async {
+    await pumpRecovery(
+      tester,
+      size: const Size(360, 640),
+      recovery: _FakePlaybackRecoveryService(),
+    );
+    final page = Focus.of(tester.element(find.byType(Scaffold)));
+    page.requestFocus();
+    await tester.pump();
+    expect(page.hasPrimaryFocus, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(pageKeys, 0);
   });
 
   // The real recovery service and router; only audio, sign-out, sync, the
