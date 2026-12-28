@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -1314,25 +1315,70 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('sign out dialog presents both options', (tester) async {
-    final fakeConnection = _FakeServerConnectionService();
-    final fakeSignOut = _FakeSignOutService();
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('sign out dialog presents both options on ${platform.name}', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      final fakeConnection = _FakeServerConnectionService();
+      final fakeSignOut = _FakeSignOutService();
 
+      await tester.pumpWidget(
+        _buildTestApp(
+          configNotifier: _TestServerConfigNotifier(initialConfig),
+          connectionService: fakeConnection,
+          signOutService: fakeSignOut,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Sign Out'));
+      await tester.tap(find.text('Sign Out'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sign Out (Keep Local Data)'), findsOneWidget);
+      expect(find.text('Sign Out and Clear Local Data'), findsOneWidget);
+      expect(
+        find.textContaining('Music you added to the Navis folder yourself'),
+        platform == TargetPlatform.iOS ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('Files in a folder you chose'),
+        platform == TargetPlatform.iOS ? findsNothing : findsOneWidget,
+      );
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  testWidgets('the sign-out question fits a small phone at large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
       _buildTestApp(
         configNotifier: _TestServerConfigNotifier(initialConfig),
-        connectionService: fakeConnection,
-        signOutService: fakeSignOut,
+        connectionService: _FakeServerConnectionService(),
+        signOutService: _FakeSignOutService(),
       ),
     );
     await tester.pumpAndSettle();
-
     await tester.ensureVisible(find.text('Sign Out'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sign Out'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Sign Out (Keep Local Data)'), findsOneWidget);
-    expect(find.text('Sign Out and Clear Local Data'), findsOneWidget);
+    final box = tester.renderObject<RenderBox>(
+      find.textContaining('How would you like to handle'),
+    );
+    expect(
+      box.size.height,
+      greaterThanOrEqualTo(box.getMaxIntrinsicHeight(box.size.width)),
+    );
+    expect(tester.takeException(), isNull);
   });
 }
 

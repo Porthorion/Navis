@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
-import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/auth/presentation/login_screen.dart';
@@ -11,27 +12,28 @@ import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/database/database_damage.dart';
 import 'package:navis/src/features/database_repair/database_repair_provider.dart';
+import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
-import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
-import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
 import 'package:navis/src/features/performance/data/performance_channel.dart';
 import 'package:navis/src/features/performance/presentation/performance_mode_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 
 import 'helpers/reachability_fakes.dart';
 import 'helpers/test_theme.dart';
@@ -101,6 +103,18 @@ class _ScriptedServerConfig extends ServerConfigNotifier {
   }
 }
 
+class _RecordingBootstrap extends _StaticAudioBootstrapController {
+  new() : super(state: const AudioBootstrapState.initializing());
+
+  final calls = <String>[];
+
+  @override
+  Future<void> abortForSessionTeardown() async => calls.add('abort');
+
+  @override
+  Future<void> retry() async => calls.add('retry');
+}
+
 class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
   int retryCalls = 0;
   int restartCalls = 0;
@@ -118,7 +132,11 @@ class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
   @override
   Future<void> copyDetails() async => copyCalls++;
   int resetCalls = 0;
+  int signOutCalls = 0;
   bool? signOutWipeLocalData;
+
+  /// Holds a reset or sign-out open, or fails it.
+  Completer<void>? gate;
 
   @override
   void retryPlayback() => retryCalls += 1;
@@ -126,11 +144,14 @@ class _FakePlaybackRecoveryService implements PlaybackRecoveryService {
   @override
   Future<void> resetLibraryCacheAndRetry() async {
     resetCalls += 1;
+    await gate?.future;
   }
 
   @override
   Future<void> signOut({required bool wipeLocalData}) async {
+    signOutCalls += 1;
     signOutWipeLocalData = wipeLocalData;
+    await gate?.future;
   }
 }
 
@@ -201,6 +222,27 @@ GoRouter _probeRouter(String initialLocation) => GoRouter(
 );
 
 void main() {
+  test('Reset Library Cache and Retry starts playback again', () async {
+    final bootstrap = _RecordingBootstrap();
+    final router = GoRouter(
+      routes: [GoRoute(path: '/', builder: (_, _) => const SizedBox.shrink())],
+    );
+    addTearDown(router.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        audioBootstrapControllerProvider.overrideWith(() => bootstrap),
+        appRouterProvider.overrideWithValue(router),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container
+        .read(playbackRecoveryServiceProvider)
+        .resetLibraryCacheAndRetry();
+
+    expect(bootstrap.calls, ['abort', 'retry']);
+  });
+
   testWidgets(
     'Auto switches cached light and OLED themes with system brightness',
     (tester) async {
@@ -656,6 +698,356 @@ void main() {
 
     Finder probe(String label) => find.text(label).hitTestable();
 
+    group('recovery actions', () {
+      const hold = Duration(milliseconds: 800);
+      const wipe = 'Sign Out and Clear Local Data';
+      const keep = 'Sign Out (Keep Local Data)';
+      const confirmKey = ValueKey<String>('startup-question-confirm');
+      const cancelKey = ValueKey<String>('startup-question-cancel');
+
+      GoRouter loginRouter() => GoRouter(
+        initialLocation: '/login',
+        routes: [
+          GoRoute(path: '/login', builder: (_, _) => const _Probe('login')),
+          GoRoute(path: '/', builder: (_, _) => const _Probe('home')),
+        ],
+      );
+
+      // The spinner never settles, so pump by hand.
+      Future<void> step(WidgetTester tester) async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      Future<_FakePlaybackRecoveryService> pumpRecovery(
+        WidgetTester tester, {
+        Size size = const Size(360, 640),
+        double textScale = 1,
+      }) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final recovery = _FakePlaybackRecoveryService();
+        await pumpStartup(
+          tester,
+          router: loginRouter(),
+          phase: SessionRoutePhase.loading,
+          recovery: recovery,
+        );
+        await tester.pump(const Duration(seconds: 6));
+        return recovery;
+      }
+
+      Future<void> tapShown(WidgetTester tester, Finder finder) async {
+        await tester.pump(hold);
+        await tester.ensureVisible(finder);
+        await tester.pump();
+        await tester.tap(finder);
+        await step(tester);
+      }
+
+      bool focused(WidgetTester tester, String label) =>
+          Focus.of(tester.element(find.text(label))).hasPrimaryFocus;
+
+      Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await step(tester);
+      }
+
+      Future<void> tabTo(WidgetTester tester, String label) async {
+        for (var i = 0; i < 8; i++) {
+          await press(tester, LogicalKeyboardKey.tab);
+          if (focused(tester, label)) return;
+        }
+        fail('Tab never reaches $label');
+      }
+
+      Future<void> holdEnter(WidgetTester tester) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await step(tester);
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          await step(tester);
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        await step(tester);
+      }
+
+      for (final desktop in [false, true]) {
+        testWidgets('Tab and Enter work when the screen appears and after '
+            'Cancel, desktop $desktop', (tester) async {
+          debugDesktopRuntimeOverride = desktop;
+          addTearDown(() => debugDesktopRuntimeOverride = null);
+          final recovery = await pumpRecovery(
+            tester,
+            size: desktop ? const Size(1280, 800) : const Size(360, 640),
+          );
+          await press(tester, LogicalKeyboardKey.tab);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(recovery.restartCalls, 1);
+
+          await tabTo(tester, wipe);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(find.byKey(confirmKey), findsOneWidget);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(find.byKey(confirmKey), findsNothing);
+
+          await press(tester, LogicalKeyboardKey.tab);
+          await press(tester, LogicalKeyboardKey.enter);
+          expect(recovery.restartCalls, 2);
+          expect(recovery.signOutCalls, 0);
+          await tester.pump(hold);
+          debugDesktopRuntimeOverride = null;
+        });
+      }
+
+      testWidgets('a held Enter that opens the question confirms nothing', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        await tabTo(tester, wipe);
+        await holdEnter(tester);
+        expect(recovery.signOutCalls, 0);
+        await tester.pump(hold);
+      });
+
+      testWidgets('a held Enter on the open question confirms nothing', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        await holdEnter(tester);
+        expect(recovery.signOutCalls, 0);
+        await tester.pump(hold);
+      });
+
+      testWidgets('system Back while the question is open runs nothing', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        await tester.binding.handlePopRoute();
+        await step(tester);
+        expect(find.byKey(confirmKey), findsOneWidget);
+        expect(recovery.signOutCalls, 0);
+        await tester.pump(hold);
+      });
+
+      testWidgets('the page takes Tab once the screen has lifted', (
+        tester,
+      ) async {
+        var pageTaps = 0;
+        final recovery = _FakePlaybackRecoveryService();
+        await pumpStartup(
+          tester,
+          router: GoRouter(
+            initialLocation: '/login',
+            routes: [
+              GoRoute(
+                path: '/login',
+                builder: (_, _) => Scaffold(
+                  body: TextButton(
+                    onPressed: () => pageTaps++,
+                    child: const Text('page button'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          phase: SessionRoutePhase.loading,
+          recovery: recovery,
+        );
+        await tester.pump(const Duration(seconds: 6));
+        await tabTo(tester, keep);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(recovery.signOutCalls, 1);
+        containerOf(tester)
+            .read(_PhaseNotifier.provider.notifier)
+            .set(SessionRoutePhase.unauthenticated);
+        await step(tester);
+        await step(tester);
+        expect(find.byKey(holdKey), findsNothing);
+
+        await press(tester, LogicalKeyboardKey.tab);
+        await press(tester, LogicalKeyboardKey.enter);
+        expect(pageTaps, 1);
+        await tester.pump(hold);
+      });
+
+      testWidgets('the wipe warning says what can stay', (tester) async {
+        await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        expect(
+          find.textContaining('Files in a folder you chose'),
+          findsOneWidget,
+        );
+      });
+
+      for (final (gap, taps) in const [(100, 2), (500, 4), (650, 3)]) {
+        testWidgets('$taps quick taps $gap ms apart never confirm', (
+          tester,
+        ) async {
+          final recovery = await pumpRecovery(tester);
+          await tapShown(tester, find.text(wipe));
+          final at = tester.getCenter(find.byKey(confirmKey));
+          for (var i = 0; i < taps; i++) {
+            await tester.pump(Duration(milliseconds: gap));
+            await tester.tapAt(at);
+          }
+          await step(tester);
+          expect(recovery.signOutCalls, 0);
+
+          // A considered press, once the taps have stopped, confirms.
+          await tapShown(tester, find.byKey(confirmKey));
+          expect(recovery.signOutCalls, 1);
+          expect(recovery.signOutWipeLocalData, isTrue);
+          await tester.pump(hold);
+        });
+      }
+
+      testWidgets('a second tap after Cancel presses nothing', (tester) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        await tapShown(tester, find.byKey(cancelKey));
+        await tester.tap(find.text(keep));
+        await step(tester);
+        expect(recovery.signOutCalls, 0);
+        await tapShown(tester, find.text(keep));
+        expect(recovery.signOutCalls, 1);
+        await tester.pump(hold);
+      });
+
+      testWidgets('a double tap on an action that ends at once runs it once', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text('Restart Navis'));
+        await tester.tap(find.text('Restart Navis'));
+        await step(tester);
+        expect(recovery.restartCalls, 1);
+        await tester.pump(hold);
+      });
+
+      testWidgets('the question puts the keyboard on Cancel', (tester) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await step(tester);
+        expect(recovery.signOutCalls, 0);
+        expect(find.byKey(confirmKey), findsNothing);
+        expect(find.text(keep), findsOneWidget);
+        await tester.pump(hold);
+      });
+
+      testWidgets('a question opens at its top at large text', (tester) async {
+        await pumpRecovery(tester, size: const Size(320, 568), textScale: 2);
+        await tapShown(tester, find.text(wipe));
+        expect(
+          find.text('Sign Out and Clear Local Data?').hitTestable(),
+          findsOneWidget,
+          reason: 'the title of the question is on screen',
+        );
+        await tester.pump(hold);
+      });
+
+      testWidgets('a failure is scrolled into view at large text', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(
+          tester,
+          size: const Size(320, 568),
+          textScale: 2,
+        );
+        recovery.gate = Completer<void>();
+        await tapShown(tester, find.text(wipe));
+        await tapShown(tester, find.byKey(confirmKey));
+        recovery.gate!.completeError(StateError('no'));
+        await step(tester);
+        await tester.pump();
+        expect(
+          find
+              .text(
+                lookupAppLocalizations(const Locale('en'))
+                    .playbackRecoveryActionFailed,
+              )
+              .hitTestable(),
+          findsOneWidget,
+        );
+        await tester.pump(hold);
+      });
+
+      void resolve(WidgetTester tester, {bool leave = false}) {
+        final container = containerOf(tester);
+        container
+            .read(_PhaseNotifier.provider.notifier)
+            .set(SessionRoutePhase.ready);
+        if (leave) container.read(appRouterProvider).go('/');
+      }
+
+      testWidgets('a resolved session that still waits at sign-in keeps every '
+          'action working', (tester) async {
+        final recovery = await pumpRecovery(tester);
+        // The router stays at /login while first-run data is pending.
+        resolve(tester);
+        await tester.pump(const Duration(seconds: 6));
+        await tapShown(tester, find.text(wipe));
+        await tapShown(tester, find.byKey(confirmKey));
+        expect(recovery.signOutCalls, 1);
+        await tester.pump(hold);
+      });
+
+      testWidgets('no wipe starts once the screen is leaving', (tester) async {
+        final recovery = await pumpRecovery(tester);
+        await tapShown(tester, find.text(wipe));
+        await tester.pump(hold);
+        // The route has changed; the cover is still painted for this frame.
+        resolve(tester, leave: true);
+        await tester.idle();
+        await tester.tap(find.byKey(confirmKey));
+        await step(tester);
+        expect(recovery.signOutCalls, 0);
+        await tester.pump(hold);
+      });
+
+      testWidgets('the screen stays while a sign-out runs', (tester) async {
+        final recovery = await pumpRecovery(tester);
+        recovery.gate = Completer<void>();
+        await tapShown(tester, find.text(keep));
+        resolve(tester, leave: true);
+        await step(tester);
+        await step(tester);
+        expect(find.byKey(holdKey), findsOneWidget);
+
+        recovery.gate!.complete();
+        await step(tester);
+        await step(tester);
+        expect(find.byKey(holdKey), findsNothing);
+        await tester.pump(hold);
+      });
+
+      testWidgets('a failed sign-out stays until an action answers it', (
+        tester,
+      ) async {
+        final recovery = await pumpRecovery(tester);
+        recovery.gate = Completer<void>();
+        await tapShown(tester, find.text(keep));
+        resolve(tester, leave: true);
+        recovery.gate!.completeError(StateError('no'));
+        await step(tester);
+        await step(tester);
+        expect(find.byKey(holdKey), findsOneWidget);
+
+        recovery.gate = null;
+        await tapShown(tester, find.text(keep));
+        await step(tester);
+        expect(recovery.signOutCalls, 2);
+        expect(find.byKey(holdKey), findsNothing);
+        await tester.pump(hold);
+      });
+    });
+
     testWidgets('a wipe from the startup recovery that failed is said on the '
         'login screen', (tester) async {
       await pumpStartup(
@@ -684,6 +1076,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Sign Out and Clear Local Data'));
       await tester.pumpAndSettle();
+      // The buttons that just appeared take no press for a moment.
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.text('Clear Local Data'));
       await tester.pumpAndSettle();
 
@@ -1158,6 +1552,8 @@ void main() {
       await tester.tap(find.text('Restart Navis'));
       await tester.pump();
       expect(recovery.restartCalls, 1);
+      // Buttons that just came back take no press at once.
+      await tester.pump(const Duration(milliseconds: 800));
       await tester.tap(find.text('Copy Details'));
       await tester.pump();
       expect(recovery.copyCalls, 1);
@@ -1215,19 +1611,23 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.tap(find.text('Sign Out and Clear Local Data'));
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Clear Local Data'), findsOneWidget);
       expect(recovery.signOutWipeLocalData, isNull);
 
       await tester.tap(find.text('Cancel'));
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       expect(find.text('Clear Local Data'), findsNothing);
       expect(find.text('Sign Out and Clear Local Data'), findsOneWidget);
 
       await tester.tap(find.text('Sign Out and Clear Local Data'));
       await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.text('Clear Local Data'));
       await tester.pump();
       expect(recovery.signOutWipeLocalData, isTrue);
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('signing out from the panel lands on the login form', (

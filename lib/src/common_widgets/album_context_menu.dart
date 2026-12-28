@@ -391,24 +391,16 @@ Future<void> _downloadAlbumFromMenu(
   );
 }
 
-/// Deletes all permanently-downloaded songs in [songs] one by one,
-/// delegating each to [confirmAndDeleteDownload] — which shows a confirmation
-/// dialog before the first song, then proceeds.
-///
-/// To avoid multiple dialogs the function confirms once and then removes all
-/// songs directly.
+/// Asks once, then removes the downloads of [songs].
 Future<void> _deleteAlbumDownloads(
   BuildContext context,
   WidgetRef ref,
   List<SongsTableData> songs,
 ) async {
   if (!context.mounted) return;
-  final confirmed = await confirmRemoveDownload(context);
-  if (!confirmed || !context.mounted) return;
-
-  await ref
-      .read(downloadServiceProvider)
-      .removeDownloadedTracks(songs.map((song) => song.id));
+  await confirmAndRemoveDownloads(context, ref, [
+    for (final song in songs) song.id,
+  ]);
 }
 
 Future<void> _toggleAlbumStar(WidgetRef ref, String albumId, bool isStarred) =>
