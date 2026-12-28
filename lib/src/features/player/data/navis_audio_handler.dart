@@ -124,7 +124,7 @@ class NavisAudioHandler extends BaseAudioHandler
     required this._starSyncDao,
     this.reconcileNetwork,
     this.checkDeviceConnected,
-    Stream<void>? recoveredNetwork,
+    Stream<bool>? recoveredNetwork,
     double initialVolume = 1.0,
     NetworkUsageReporter? reportNetworkUsage,
     Future<File?> Function(String coverArtId)? readPermanentArtwork,
@@ -199,7 +199,7 @@ class NavisAudioHandler extends BaseAudioHandler
     );
     _cacheMaintenance = _maintainCacheBeforePlayback();
     _networkRecoverySubscription = recoveredNetwork?.listen(
-      (_) => _retryNetworkPlayback(),
+      _onNetworkRecovered,
     );
     _ready = _initialize();
     _startupQueueRestore = _ready
@@ -286,6 +286,7 @@ class NavisAudioHandler extends BaseAudioHandler
   DateTime? _focusDeniedSince;
   Timer? _networkRetryTimer;
   int _networkRetries = 0;
+  DateTime? _radioAttemptStarted;
 
   /// The song to reload once the network is back, at its position (null:
   /// where the player is). A request that Play or seek armed still applies

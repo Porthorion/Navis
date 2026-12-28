@@ -1700,10 +1700,32 @@ extension _NavisRecovery on NavisAudioHandler {
     });
   }
 
+  /// A server answer concerns only songs: a station needs just the device's
+  /// connection. A flapping device must not reload a station without a pause,
+  /// so right after an attempt the pauses start over instead.
+  void _onNetworkRecovered(bool deviceReconnected) {
+    if (_disposeHandlerStarted) return;
+    if (deviceReconnected && _pendingRadioRecovery != null) {
+      _networkRetryTimer?.cancel();
+      _networkRetries = 0;
+      _scheduleNetworkPlaybackRetry();
+      final last = _radioAttemptStarted;
+      if (last == null ||
+          DateTime.now().difference(last) >= const Duration(seconds: 3)) {
+        unawaited(_recoverRadioAfterNetworkFailure());
+      }
+    }
+    _retrySongPlayback();
+  }
+
   void _retryNetworkPlayback() {
     if (_disposeHandlerStarted) return;
     if (_pendingRadioRecovery != null)
       unawaited(_recoverRadioAfterNetworkFailure());
+    _retrySongPlayback();
+  }
+
+  void _retrySongPlayback() {
     if (_pendingRemoteRecovery != null) {
       unawaited(
         _recoverCurrentSongFromRemotePlaybackFailure(

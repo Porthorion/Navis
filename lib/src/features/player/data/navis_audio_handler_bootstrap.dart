@@ -100,7 +100,7 @@ Future<NavisPlaybackHandler> initNavisAudioHandler({
   required StarSyncDao starSyncDao,
   Future<NetworkReconciliation> Function()? reconcileNetwork,
   Future<bool> Function()? checkDeviceConnected,
-  Stream<void>? recoveredNetwork,
+  Stream<bool>? recoveredNetwork,
   double initialVolume = 1.0,
   NetworkUsageReporter? reportNetworkUsage,
   Future<File?> Function(String coverArtId)? readPermanentArtwork,

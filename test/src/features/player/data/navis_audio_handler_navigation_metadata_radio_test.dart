@@ -4949,7 +4949,7 @@ void main() {
 
     test('radio recovery after a transient failure stays neutral', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final directory = Directory.systemTemp.createTempSync('radio-adjust-');
       final (handler, player, database) = await createHandler(
@@ -4983,7 +4983,7 @@ void main() {
       );
       await pumpEventQueue();
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       expect(player.sourceLoads, greaterThan(loads));
       expectNeutral(player);

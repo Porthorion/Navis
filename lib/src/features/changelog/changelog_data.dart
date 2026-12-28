@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'A radio station that cannot be reached is now retried after short pauses instead of over and over without a break.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'On the start-up recovery screen, Reset Library Cache and Retry and Sign Out and Clear Local Data now ask before they run, instead of doing nothing.',
         type: ChangelogEntryType.fix,
       ),

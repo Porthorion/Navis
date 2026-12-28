@@ -281,7 +281,7 @@ void main() {
     Future<(NavisAudioHandler, ControllableAudioPlayer, NavisDatabase)> setup({
       Future<NetworkReconciliation> Function()? reconcile,
       Future<bool> Function()? deviceConnected,
-      Stream<void>? recovered,
+      Stream<bool>? recovered,
       bool remote = false,
       int count = 3,
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
@@ -482,7 +482,7 @@ void main() {
 
     test('offline recovery waits before spending the reload retry and preserves position', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final (handler, player, _) = await setup(
         reconcile: () async => net(online: online),
@@ -499,7 +499,7 @@ void main() {
       expect(player.sourceLoads, loads);
       expect(handler.snapshot.currentSongId, 'song-0');
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       await settleQueue(handler);
       expect(player.sourceLoads, greaterThan(loads));
@@ -588,7 +588,7 @@ void main() {
       'a second verified network outage reloads the same song again',
       () async {
         var online = true;
-        final recovered = StreamController<void>.broadcast();
+        final recovered = StreamController<bool>.broadcast();
         addTearDown(recovered.close);
         final (handler, player, _) = await setup(
           reconcile: () async => net(online: online),
@@ -607,7 +607,7 @@ void main() {
           final loads = player.sourceLoads;
           await handler.debugRecoverCurrentSong();
           online = true;
-          recovered.add(null);
+          recovered.add(true);
           await pumpEventQueue(times: 100);
           await settleQueue(handler);
           expect(player.sourceLoads, loads + 1);
@@ -622,7 +622,7 @@ void main() {
         'native error fields recover ${radio ? 'radio' : 'a song'} after the network returns',
         () async {
           var online = false;
-          final recovered = StreamController<void>.broadcast();
+          final recovered = StreamController<bool>.broadcast();
           addTearDown(recovered.close);
           final (handler, player, _) = await setup(
             reconcile: () async => net(online: online),
@@ -658,7 +658,7 @@ void main() {
           await pumpEventQueue();
           expect(player.sourceLoads, loads);
           online = true;
-          recovered.add(null);
+          recovered.add(true);
           await pumpEventQueue(times: 100);
           expect(player.sourceLoads, greaterThan(loads));
           if (!radio) await settleQueue(handler);
@@ -751,7 +751,7 @@ void main() {
     for (final cancel in ['none', 'stop', 'pause', 'replace']) {
       test('radio network recovery preserves intent ($cancel)', () async {
         var online = false;
-        final recovered = StreamController<void>.broadcast();
+        final recovered = StreamController<bool>.broadcast();
         addTearDown(recovered.close);
         final (handler, player, _) = await setup(
           reconcile: () async => net(online: online),
@@ -783,7 +783,7 @@ void main() {
           );
         final loadsAfterCommand = player.sourceLoads;
         online = true;
-        recovered.add(null);
+        recovered.add(true);
         await pumpEventQueue(times: 100);
         if (cancel == 'none') {
           expect(player.sourceLoads, greaterThan(loads));
@@ -816,7 +816,7 @@ void main() {
 
     test('a natural advance clears a pending song recovery', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final (handler, player, _) = await setup(
         reconcile: () async => net(online: online),
@@ -838,7 +838,7 @@ void main() {
       );
       final loads = player.sourceLoads;
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       expect(player.sourceLoads, loads);
       expect(handler.snapshot.currentSongId, 'song-1');
@@ -846,7 +846,7 @@ void main() {
 
     test('a song that recovered by itself is not reloaded online', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final (handler, player, _) = await setup(
         reconcile: () async => net(online: online),
@@ -863,7 +863,7 @@ void main() {
         ..simulatedPosition = const Duration(seconds: 50);
       final loads = player.sourceLoads;
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       expect(player.sourceLoads, loads);
       expect(player.position, const Duration(seconds: 50));
@@ -877,7 +877,7 @@ void main() {
       'Pause in the offline hold, then Play once online, resumes the song',
       () async {
         var online = false;
-        final recovered = StreamController<void>.broadcast();
+        final recovered = StreamController<bool>.broadcast();
         addTearDown(recovered.close);
         final (handler, player, _) = await setup(
           reconcile: () async => net(online: online),
@@ -891,7 +891,7 @@ void main() {
         await failSong(player);
         await handler.pause();
         online = true;
-        recovered.add(null);
+        recovered.add(true);
         await pumpEventQueue(times: 100);
         final loads = player.sourceLoads;
         await handler.play();
@@ -913,7 +913,7 @@ void main() {
 
     test('a seek in the offline hold moves the recovery target', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final (handler, player, _) = await setup(
         reconcile: () async => net(online: online),
@@ -932,7 +932,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 400));
       final loads = player.sourceLoads;
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       await settleQueue(handler);
       expect(player.sourceLoads, loads + 1);
@@ -1248,7 +1248,7 @@ void main() {
     for (final cancel in ['stop', 'replace']) {
       test('an ended station reconnect is abandoned on $cancel', () async {
         var online = false;
-        final recovered = StreamController<void>.broadcast();
+        final recovered = StreamController<bool>.broadcast();
         addTearDown(recovered.close);
         final (handler, player, _) = await setup(
           reconcile: () async => net(online: online),
@@ -1272,7 +1272,7 @@ void main() {
         }
         final loadsAfterCommand = player.sourceLoads;
         online = true;
-        recovered.add(null);
+        recovered.add(true);
         await pumpEventQueue(times: 100);
         expect(player.sourceLoads, loadsAfterCommand);
         expect(player.playing, isFalse);
@@ -1427,7 +1427,7 @@ void main() {
 
     test('being offline never stops a station or shows a notice', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final (handler, player, _) = await setup(
         reconcile: () async => net(online: online),
@@ -1456,7 +1456,7 @@ void main() {
       expect(handler.snapshot.isRadioMode, isTrue);
       expect(notices, isEmpty);
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       expect(player.sourceLoads, greaterThan(loads));
       expect(player.playing, isTrue);
@@ -1754,7 +1754,7 @@ void main() {
 
     test('an error event that is not idle still counts as a failure', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final (handler, player, _) = await setup(
         reconcile: () async => net(online: online),
@@ -1784,7 +1784,7 @@ void main() {
       await pumpEventQueue(times: 20);
       final loads = player.sourceLoads;
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       await settleQueue(handler);
       expect(player.sourceLoads, greaterThan(loads));
@@ -1923,7 +1923,7 @@ void main() {
 
     test('Play in the offline hold keeps an earlier seek target', () async {
       var online = false;
-      final recovered = StreamController<void>.broadcast();
+      final recovered = StreamController<bool>.broadcast();
       addTearDown(recovered.close);
       final (handler, player, _) = await setup(
         reconcile: () async => net(online: online),
@@ -1936,7 +1936,7 @@ void main() {
       await handler.play();
       await pumpEventQueue(times: 20);
       online = true;
-      recovered.add(null);
+      recovered.add(true);
       await pumpEventQueue(times: 100);
       await settleQueue(handler);
       expect(player.position, const Duration(seconds: 60));
@@ -1980,7 +1980,7 @@ void main() {
       'a Play that re-arms recovery leaves no old focus budget behind',
       () async {
         var online = false;
-        final recovered = StreamController<void>.broadcast();
+        final recovered = StreamController<bool>.broadcast();
         addTearDown(recovered.close);
         final (handler, player, _) = await setup(
           reconcile: () async => net(online: online),
@@ -2005,7 +2005,7 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 2600));
         player.focusDenials = 1;
         online = true;
-        recovered.add(null);
+        recovered.add(true);
         await pumpEventQueue(times: 100);
         await settleQueue(handler);
         // The reloaded song's denied play retries after 1 s.

@@ -147,6 +147,7 @@ extension _NavisRadio on NavisAudioHandler {
       }
       await _queueLane.run((token) async {
         if (!current()) return;
+        _radioAttemptStarted = DateTime.now();
         final station = pending.station;
         final generation = _loadGeneration;
         await _runTimedPlayerOperation(
