@@ -892,7 +892,7 @@ class DownloadService {
   final Set<String> _reservedDownloadPaths = <String>{};
 
   /// Serializes the finishing step of concurrent downloads.
-  Future<void> _finalizeTail = Future<void>.value();
+  Future<void>? _finalizeTail;
 
   /// Bytes received per transfer in flight, for the progress notification.
   final Map<int, ({String title, int received, int total})> _transferProgress =
@@ -2222,7 +2222,7 @@ class DownloadService {
       await Future.wait<void>(_workers.values.toList(growable: false));
     }
     // A cached song being kept has no worker.
-    await _finalizeTail;
+    if (_finalizeTail case final filing?) await filing;
   }
 
   // ---------------------------------------------------------------------------
@@ -2799,11 +2799,17 @@ class DownloadService {
   }
 
   /// Runs [action] after every earlier finishing step has completed.
-  Future<T> _serializedFinalize<T>(Future<T> Function() action) {
+  Future<T> _serializedFinalize<T>(Future<T> Function() action) async {
     final previous = _finalizeTail;
     final done = Completer<void>();
     _finalizeTail = done.future;
-    return previous.then((_) => action()).whenComplete(done.complete);
+    try {
+      if (previous != null) await previous;
+      return await action();
+    } finally {
+      if (identical(_finalizeTail, done.future)) _finalizeTail = null;
+      done.complete();
+    }
   }
 
   void _reportTransferProgress(int id, String title, int received, int total) {
