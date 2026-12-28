@@ -2,24 +2,6 @@
 //
 // The five parts have the same line count, padded below, so that
 // tool/test_shards.sh ranks them together and puts each on its own shard.
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
-//
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
@@ -27,6 +9,7 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:just_audio/just_audio.dart';
 
 import 'navis_audio_handler_failed_start_rig.dart';
@@ -436,5 +419,25 @@ void main() {
         });
       }
     }
+
+    test('$where: a plain Play does not cancel a pick from the car', () async {
+      final r = await rig(desktop: desktop);
+      await r.db.customStatement(
+        "INSERT INTO playlists (id, name) VALUES ('p', 'Mix')",
+      );
+      await r.db.customStatement(
+        'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+        "VALUES ('p', 'song-1', 0)",
+      );
+      r.outage.refuse = true;
+      await start(r, ids(12), 4);
+      r.outage.clear();
+      // The listed queue is unloaded, so this Play loads it itself.
+      final pick = r.handler.playFromMediaId(AutoMediaId.playlist('p'));
+      await r.handler.play();
+      await pick;
+      await settleRig(r);
+      expect(r.handler.snapshot.queueSongIds, ['song-1']);
+    });
   }
 }
