@@ -1166,6 +1166,7 @@ void _recoveryScreenTests() {
       final config = _RecoveryServerConfig();
       final signOut = _RecordingSignOut(config.forget);
       final cacheReset = _CountingCacheReset();
+      var audioStarts = 0;
       final container = ProviderContainer(
         overrides: withTestDatabase(
           database,
@@ -1190,7 +1191,12 @@ void _recoveryScreenTests() {
               _OfflineReachability.new,
             ),
             audioHandlerInitializerProvider.overrideWithValue(
-              () => Completer<NavisPlaybackHandler>().future,
+              () => ++audioStarts == 1
+                  ? Future.error(StateError('no audio'))
+                  : Completer<NavisPlaybackHandler>().future,
+            ),
+            audioBootstrapRetryDelayProvider.overrideWithValue(
+              const Duration(minutes: 5),
             ),
             homeRecentlyPlayedProvider.overrideWithValue(
               const AsyncData(<SongsTableData>[]),
@@ -1231,6 +1237,8 @@ void _recoveryScreenTests() {
           findsOneWidget,
         );
         expect(cacheReset.calls, 1);
+        // "and Retry": playback starts again without a new launch.
+        expect(audioStarts, 2);
         expect(signOut.calls, isEmpty);
       } else {
         expect(
