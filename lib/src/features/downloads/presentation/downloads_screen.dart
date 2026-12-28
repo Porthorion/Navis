@@ -1259,7 +1259,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
               from: currentChoice,
               to: choice,
             );
-        if (queued && context.mounted) {
+        if (queued == true && context.mounted) {
           showAppNotice(
             context,
             message: l10n.downloadsRedownloadQueued,

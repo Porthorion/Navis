@@ -45,6 +45,12 @@ class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Lowers every priority above [max] to it.
+  Future<void> capPriority(int max) =>
+      (update(downloadQueueTable)
+            ..where((t) => t.priority.isBiggerThanValue(max)))
+          .write(DownloadQueueTableCompanion(priority: Value(max)));
+
   Future<void> remove(int id) {
     return (delete(
       downloadQueueTable,

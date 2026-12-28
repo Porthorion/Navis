@@ -3449,7 +3449,10 @@ void main() {
           ),
         );
 
-        await pruningService.removeDownloadedTrack('song-1');
+        await pruningService.removeDownloadedTrack(
+          'song-1',
+          confirmed: {'song-1': trackFile.path},
+        );
 
         expect(trackFile.existsSync(), isFalse);
         expect(artistDir.existsSync(), isFalse);
@@ -3514,7 +3517,10 @@ void main() {
 
         await database.historyDao.addPlayHistory('played');
 
-        await service.removeDownloadedTracks(files.keys);
+        await service.removeDownloadedTracks(
+          files.keys,
+          confirmed: await service.ownDownloads(files.keys),
+        );
 
         expect(files.values.any((file) => file.existsSync()), isFalse);
         expect(await database.cacheDao.getCachedTracks(), isEmpty);

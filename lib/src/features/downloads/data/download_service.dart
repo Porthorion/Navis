@@ -91,6 +91,18 @@ class _BackfillGate {
 /// file is registered, and only then is the old file deleted.
 const int _replacesDownload = 1;
 
+/// Priority of a quality change whose old file the person agreed to replace. It
+/// names that file, so a record that points elsewhere by the time the change
+/// finishes (merged song, import, moved file) is not covered. Always above
+/// [_replacesDownload].
+int _confirmedPriority(String path) =>
+    _replacesDownload +
+    1 +
+    int.parse(
+      sha1.convert(utf8.encode(path)).toString().substring(0, 12),
+      radix: 16,
+    );
+
 /// Returns `true` if the rolling-cached track's quality is compatible with
 /// the requested download quality, meaning we can promote instead of
 /// re-downloading.
@@ -213,6 +225,7 @@ class DownloadService {
        _readFreeBytes = readFreeBytes ?? downloadStorageFreeBytes,
        _cacheDao = cacheDao,
        _libraryDao = libraryDao,
+       _readSupportDirectory = readApplicationSupportDirectory,
        _isIOS = isIOS ?? Platform.isIOS,
        // iOS has no custom folder: an old persisted choice is ignored.
        _readCustomDownloadFolderEnabled = (isIOS ?? Platform.isIOS)
@@ -267,6 +280,7 @@ class DownloadService {
   bool _providerSpaceExhausted = false;
   static const _spaceMargin = 16 * 1024 * 1024;
   final bool _isIOS;
+  final Future<Directory> Function()? _readSupportDirectory;
   final bool Function() _readCustomDownloadFolderEnabled;
   final String? Function() _readCustomDownloadFolderPath;
   final LrclibClient _lrclibClient;
@@ -837,7 +851,7 @@ class DownloadService {
   /// Replaced files kept for a queued song, by path.
   // ponytail: in memory only, so a restart first leaves the old file behind.
   // 1.6 upgrade: keep the list stored.
-  final Map<String, String> _replacedInQueue = <String, String>{};
+  final Map<String, ({String songId, bool confirmed})> _replacedInQueue = {};
 
   /// Keeps replaced files while their song is in the player's queue, and
   /// deletes them once it has left.
@@ -845,11 +859,13 @@ class DownloadService {
     _playerQueue = queueSongIds;
     if (_replacedInQueue.isEmpty) return;
     final queued = queueSongIds.toSet();
-    for (final MapEntry(key: path, value: songId)
+    for (final MapEntry(key: path, value: old)
         in _replacedInQueue.entries.toList()) {
-      if (queued.contains(songId)) continue;
+      if (queued.contains(old.songId)) continue;
       _replacedInQueue.remove(path);
-      _trackBackgroundTask(_deleteReplaced(songId, path));
+      _trackBackgroundTask(
+        _deleteReplaced(old.songId, path, confirmed: old.confirmed),
+      );
     }
   }
 
@@ -991,6 +1007,7 @@ class DownloadService {
       leftInUserFolder,
     );
     await _cacheDao.deleteCachedTracksBySongIds(forgottenSongIds);
+    await _revokeReplaceConfirmations();
     await _appSettingsDao.updateCustomDownloadFolderEnabled(enabled: false);
     await _appSettingsDao.updateCustomDownloadFolderPath(null);
     await _appSettingsDao.updateCustomDownloadFolderStorageKind('filesystem');
@@ -1205,13 +1222,86 @@ class DownloadService {
     return directory.path;
   }
 
-  Future<void> removeDownloadedTrack(String songId) =>
-      removeDownloadedTracks(<String>[songId]);
+  /// Which downloads of [songIds] may be the person's own files, by song id
+  /// with the file's path. Ask before deleting or replacing one, and hand this
+  /// map back as `confirmed`.
+  Future<Map<String, String>> ownDownloads(Iterable<String> songIds) async {
+    final own = <String, String>{};
+    for (final songId in songIds) {
+      final track = await _cacheDao.getCachedTrack(songId);
+      if (track?.cacheType == CacheType.permanent &&
+          await _mayBeOwn(track!.filePath)) {
+        own[songId] = track.filePath;
+      }
+    }
+    return own;
+  }
+
+  /// Whether the download at [path] may be a file of the person's own: every
+  /// one on iOS (Files shows the app folder), elsewhere one outside app storage
+  /// or inside the chosen folder. Any doubt is a yes.
+  Future<bool> _mayBeOwn(String path) async {
+    if (_isIOS) return true;
+    try {
+      return await _liesInPersonsReach(path)
+          .timeout(const Duration(seconds: 5));
+    } on Object {
+      return true;
+    }
+  }
+
+  Future<bool> _liesInPersonsReach(String path) async {
+    // Lexical, so a user's drive that is slow or away is never touched.
+    if (!await mayForgetMissingDownload(
+      path,
+      readSupportDirectory: _readSupportDirectory,
+      isIOS: false,
+    )) {
+      return true;
+    }
+    // A link inside app storage can lead into a folder of the person's.
+    final file = File(path);
+    // Keep storage latency off the UI isolate.
+    // ignore: avoid_slow_async_io
+    final real = await file.exists() ? await file.resolveSymbolicLinks() : path;
+    if ((await _appAudioIdentity()).keyFor(real) == null) return true;
+    final chosen = _readCustomDownloadFolderEnabled()
+        ? _readCustomDownloadFolderPath()?.trim()
+        : null;
+    if (chosen == null || chosen.isEmpty || _isSafRoot(chosen)) return false;
+    String? canonical;
+    try {
+      canonical = await Directory(chosen).resolveSymbolicLinks();
+    } on PathNotFoundException {
+      // A folder that is away is compared as written.
+    }
+    final folder = DownloadRootIdentity.of(chosen, canonicalRoot: canonical);
+    return folder.keyFor(path) != null || folder.keyFor(real) != null;
+  }
+
+  /// Takes back every agreement to replace a file: it was for the file where it
+  /// was when asked.
+  Future<void> _revokeReplaceConfirmations() async {
+    _replacedInQueue.removeWhere((_, old) => old.confirmed);
+    await _downloadQueueDao.capPriority(_replacesDownload);
+  }
+
+  Future<int> removeDownloadedTrack(
+    String songId, {
+    Map<String, String> confirmed = const <String, String>{},
+  }) => removeDownloadedTracks(<String>[songId], confirmed: confirmed);
 
   /// Removes the downloads of [songIds]. A download in the active folder while
   /// that is away stays, because its file cannot be deleted; the others are
   /// still removed before that error is thrown.
-  Future<void> removeDownloadedTracks(Iterable<String> songIds) async {
+  ///
+  /// A file that may be the person's own ([ownDownloads]) stays a download
+  /// unless [confirmed] names it with this path. Returns how many stayed.
+  Future<int> removeDownloadedTracks(
+    Iterable<String> songIds, {
+    Map<String, String> confirmed = const <String, String>{},
+  }) async {
+    var kept = 0;
     var removedPermanent = false;
     FileSystemException? failure;
     bool? folderThere;
@@ -1219,6 +1309,11 @@ class DownloadService {
       final track = await _cacheDao.getCachedTrack(songId);
       if (track == null || track.cacheType != CacheType.permanent) {
         await _cacheDao.removeCachedTrack(songId);
+        continue;
+      }
+      if (confirmed[songId] != track.filePath &&
+          await _mayBeOwn(track.filePath)) {
+        kept++;
         continue;
       }
       // A waiting quality change would bring the removed download back.
@@ -1246,6 +1341,7 @@ class DownloadService {
     }
     if (removedPermanent) await pruneDownloadArtwork();
     if (failure != null) throw failure;
+    return kept;
   }
 
   /// The durable cover art of permanent downloads.
@@ -1904,6 +2000,7 @@ class DownloadService {
     _cancelTransfers(_CancelReason.requeue);
     await _waitForCurrentWorkToStop();
     try {
+      await _revokeReplaceConfirmations();
       return await action();
     } finally {
       _maintenanceInProgress = false;
@@ -1957,6 +2054,7 @@ class DownloadService {
     String? quality,
     String? format,
     bool forceRedownload = false,
+    String? confirmedPath,
   }) async {
     songId = (await _libraryIdsFor([songId])).single;
     final folderUsable = await _checkRequestedFolder();
@@ -2026,7 +2124,13 @@ class DownloadService {
           format: Value(format),
           status: DownloadStatus.queued,
           addedAt: DateTime.now(),
-          priority: Value(forceRedownload ? _replacesDownload : 0),
+          priority: Value(
+            !forceRedownload
+                ? 0
+                : confirmedPath == null
+                ? _replacesDownload
+                : _confirmedPriority(confirmedPath),
+          ),
         ),
       );
       return true;
@@ -2039,18 +2143,30 @@ class DownloadService {
   /// The old file stays until the new one is registered, so a change made
   /// offline or one that fails loses nothing. An earlier change that is still
   /// waiting is dropped; picking [from] again queues nothing. Returns whether
-  /// a download was queued.
-  Future<bool> changeDownloadQuality(
+  /// a download was queued, or null when nothing was touched because the file
+  /// may be the person's own ([ownDownloads]) and [confirmed] does not name it.
+  Future<bool?> changeDownloadQuality(
     String songId, {
     required DownloadQualityChoice from,
     required DownloadQualityChoice to,
+    Map<String, String> confirmed = const <String, String>{},
   }) async {
+    if (!to.sameQualityAs(from)) {
+      final id = (await _libraryIdsFor([songId])).single;
+      final track = await _cacheDao.getCachedTrack(id);
+      if (track?.cacheType == CacheType.permanent &&
+          confirmed[songId] != track!.filePath &&
+          await _mayBeOwn(track.filePath)) {
+        return null;
+      }
+    }
     final pending = await _downloadQueueDao.findBySongId(songId);
     if (pending != null) await cancelQueueItem(pending.id);
     if (to.sameQualityAs(from)) return false;
     await enqueueSong(
       songId,
       forceRedownload: true,
+      confirmedPath: confirmed[songId],
       quality: to.quality,
       format: to.format,
     );
@@ -2684,7 +2800,7 @@ class DownloadService {
                 written != contentLength) ||
             // A server's error text or a cut transcode must not replace a good
             // file. Quiet music can take far less than its bitrate.
-            (item.priority == _replacesDownload &&
+            (item.priority >= _replacesDownload &&
                 item.quality != null &&
                 written * 10 < math.min(expected, song.size ?? expected))) {
           await tryDeleteFile(part);
@@ -2762,7 +2878,7 @@ class DownloadService {
             // recorded, so the new one takes a further name.
             for (
               var copy = 2;
-              taken != null && item.priority == _replacesDownload && copy < 5;
+              taken != null && item.priority >= _replacesDownload && copy < 5;
               copy++
             ) {
               name = _safRelativePathFor(song, format, copy: copy);
@@ -3045,11 +3161,18 @@ class DownloadService {
   }) async {
     _endReturnCheck();
     String? replaced;
+    var confirmed = false;
     await _downloadQueueDao.transaction(() async {
       _checkRecovery(recoveryGeneration);
-      if (item.priority == _replacesDownload) {
+      if (item.priority >= _replacesDownload) {
         final old = await _cacheDao.getCachedTrack(item.songId!);
         if (old?.cacheType == CacheType.permanent) replaced = old!.filePath;
+        // Read again: a folder change may have taken the agreement back.
+        final row = await _downloadQueueDao.findBySongId(item.songId!);
+        confirmed =
+            replaced != null &&
+            row?.id == item.id &&
+            row?.priority == _confirmedPriority(replaced!);
       }
       await _cacheDao.upsertCachedTrack(
         CachedTracksTableCompanion.insert(
@@ -3068,19 +3191,24 @@ class DownloadService {
       await _downloadQueueDao.remove(item.id);
       _checkRecovery(recoveryGeneration);
     });
-    if (replaced case final old?) {
-      if (_playerQueue.contains(item.songId)) {
-        _replacedInQueue[old] = item.songId!;
-      } else {
-        await _deleteReplaced(item.songId!, old);
-      }
+    final old = replaced;
+    if (old == null || (!confirmed && await _mayBeOwn(old))) return;
+    if (_playerQueue.contains(item.songId)) {
+      _replacedInQueue[old] = (songId: item.songId!, confirmed: confirmed);
+    } else {
+      await _deleteReplaced(item.songId!, old, confirmed: confirmed);
     }
   }
 
   /// Deletes the file a quality change replaced, once the new one is recorded.
-  /// A failure (a file in use, a revoked grant) only leaves the old file
-  /// behind; it must never fail the finished download.
-  Future<void> _deleteReplaced(String songId, String old) async {
+  /// One that may be the person's own goes only when [confirmed]. A failure
+  /// (a file in use, a revoked grant) only leaves the old file behind; it must
+  /// never fail the finished download.
+  Future<void> _deleteReplaced(
+    String songId,
+    String old, {
+    required bool confirmed,
+  }) async {
     try {
       final current = (await _cacheDao.getCachedTrack(songId))?.filePath;
       if (current != null &&
@@ -3088,6 +3216,8 @@ class DownloadService {
               (!_isSafRoot(old) && await _isSameFile(old, current)))) {
         return;
       }
+      // Looked at again: the chosen folder can have changed since the finish.
+      if (!confirmed && await _mayBeOwn(old)) return;
       await _deletePermanentLocator(old);
     } on Object catch (error) {
       AppLogger.warning(
@@ -3498,7 +3628,7 @@ class DownloadService {
   Future<bool> _completeFromCompatibleCache(DownloadQueueTableData item) async {
     final songId = item.songId;
     // A quality change wants a new file, however good the stored one is.
-    if (songId == null || item.priority == _replacesDownload) return false;
+    if (songId == null || item.priority >= _replacesDownload) return false;
 
     final cached = await _cacheDao.getCachedTrack(songId);
     if (cached == null) {

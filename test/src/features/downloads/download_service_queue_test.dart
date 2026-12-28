@@ -215,6 +215,7 @@ void main() {
     bool? isAndroid,
     bool? isIOS,
     Future<int?> Function(String)? readFreeBytes,
+    Future<Directory> Function()? readSupport,
     Duration folderRecheckInterval = const Duration(seconds: 5),
     Duration playbackHoldLimit = const Duration(seconds: 15),
     Future<Map<String, String>> Function(Iterable<String>)? resolveLibraryIds,
@@ -245,7 +246,7 @@ void main() {
       resolveLibraryIds: resolveLibraryIds,
       lrclibClient: lrclib,
       readCoverArtCacheManager: () => cacheManager,
-      readApplicationSupportDirectory: () async => supportDir,
+      readApplicationSupportDirectory: readSupport ?? () async => supportDir,
       artworkStore: artworkStore ?? _OfflineArtworkStore(supportDir),
       dio: transport ?? dio,
     );
@@ -5615,16 +5616,28 @@ void main() {
           final service = serviceFor(() => drive);
           await service.start();
 
+          final asked = await service.ownDownloads([
+            'song-0',
+            'song-1',
+            'song-2',
+          ]);
           await expectLater(
-            service.removeDownloadedTracks(['song-0', 'song-app', 'song-1']),
+            service.removeDownloadedTracks([
+              'song-0',
+              'song-app',
+              'song-1',
+            ], confirmed: asked),
             throwsA(isA<DownloadFolderUnavailableException>()),
           );
           expect(app.existsSync(), isFalse);
           expect(await rows(), 3);
 
           final other = await folder('other');
-          await serviceFor(() => other)
-              .removeDownloadedTracks(['song-0', 'song-1', 'song-2']);
+          await serviceFor(() => other).removeDownloadedTracks([
+            'song-0',
+            'song-1',
+            'song-2',
+          ], confirmed: asked);
           expect(await rows(), 0);
         },
       );
@@ -5862,7 +5875,11 @@ void main() {
       final service = serviceFor(card);
       await service.start();
       documents.remove(document(card, 1));
-      await service.removeDownloadedTracks(['song-0', 'song-1', 'song-2']);
+      await service.removeDownloadedTracks([
+        'song-0',
+        'song-1',
+        'song-2',
+      ], confirmed: await service.ownDownloads(['song-0', 'song-1', 'song-2']));
       expect(await rows(), 0);
       expect(documents, isEmpty);
     });
@@ -6010,7 +6027,13 @@ void main() {
                 ),
               );
         }
-        await service.changeDownloadQuality('song-0', from: original, to: low);
+        // Spelled through a link it is not provably app storage.
+        await service.changeDownloadQuality(
+          'song-0',
+          from: original,
+          to: low,
+          confirmed: {'song-0': (await cached()).filePath},
+        );
         await service.processQueuedDownloads();
 
         expect((await cached()).filePath, old.filePath);
@@ -6059,7 +6082,12 @@ void main() {
         await Process.run('chmod', ['500', locked.path]);
         addTearDown(() => Process.run('chmod', ['700', locked.path]));
 
-        await service.changeDownloadQuality('song-0', from: original, to: low);
+        await service.changeDownloadQuality(
+          'song-0',
+          from: original,
+          to: low,
+          confirmed: {'song-0': held.path},
+        );
         await service.processQueuedDownloads();
 
         expect(held.existsSync(), isTrue);
@@ -6131,7 +6159,20 @@ void main() {
         await service.processQueuedDownloads();
         final old = (await cached()).filePath;
 
-        await service.changeDownloadQuality('song-0', from: original, to: low);
+        expect(
+          await service.changeDownloadQuality(
+            'song-0',
+            from: original,
+            to: low,
+          ),
+          isNull,
+        );
+        await service.changeDownloadQuality(
+          'song-0',
+          from: original,
+          to: low,
+          confirmed: await service.ownDownloads(['song-0']),
+        );
         await service.processQueuedDownloads();
 
         final replaced = (await cached()).filePath;
@@ -6144,7 +6185,12 @@ void main() {
         // Deleted by hand: the next one gets the first name, twice.
         for (final (from, to) in [(low, original), (original, low)]) {
           documents.clear();
-          await service.changeDownloadQuality('song-0', from: from, to: to);
+          await service.changeDownloadQuality(
+            'song-0',
+            from: from,
+            to: to,
+            confirmed: await service.ownDownloads(['song-0']),
+          );
           await service.processQueuedDownloads();
           expect((await cached()).filePath, old);
           expect(documents, contains(old));
@@ -6152,6 +6198,451 @@ void main() {
       },
     );
   }, skip: !sqliteAvailable);
+  group('a file that may be the person\'s own', () {
+    const original = DownloadQualityChoice();
+    const low = DownloadQualityChoice(quality: '128', format: 'mp3');
+    const theirs = [9, 9, 9];
+    String? chosen;
+
+    Future<CachedTracksTableData?> row() =>
+        database.cacheDao.getCachedTrack('song-0');
+
+    Future<Directory> folder(String name) async {
+      final directory = await Directory.systemTemp.createTemp('navis_$name');
+      addTearDown(() async {
+        if (directory.existsSync()) await directory.delete(recursive: true);
+      });
+      return directory;
+    }
+
+    DownloadService serviceFor({bool? isIOS}) => buildService(
+      customEnabled: () => chosen != null,
+      customPath: () => chosen,
+      isIOS: isIOS,
+    );
+
+    /// One downloaded song whose file then holds [theirs].
+    Future<(DownloadService, File)> downloaded(
+      String? into, {
+      bool? isIOS,
+    }) async {
+      chosen = into;
+      server.releaseAll();
+      await addSongs(1);
+      final service = serviceFor(isIOS: isIOS);
+      await service.start();
+      await service.enqueueSong('song-0');
+      await service.processQueuedDownloads();
+      final file = File((await row())!.filePath);
+      await file.writeAsBytes(theirs);
+      return (service, file);
+    }
+
+    Future<void> record(String songId, String path) =>
+        database.cacheDao.upsertCachedTrack(
+          CachedTracksTableCompanion.insert(
+            songId: songId,
+            filePath: path,
+            fileSize: 3,
+            format: 'mp3',
+            cacheType: CacheType.permanent,
+            downloadStatus: DownloadStatus.complete,
+            lastAccessedAt: DateTime(2026),
+          ),
+        );
+
+    Directory appRoot() =>
+        Directory(p.join(supportDir.path, 'audio', 'permanent'));
+
+    Future<File> appDownload(String songId) async {
+      final file = File(p.join(appRoot().path, '$songId.mp3'));
+      await file.create(recursive: true);
+      await file.writeAsBytes(theirs);
+      await record(songId, file.path);
+      return file;
+    }
+
+    Future<bool?> change(
+      DownloadService service, {
+      Map<String, String> confirmed = const <String, String>{},
+    }) => service.changeDownloadQuality(
+      'song-0',
+      from: original,
+      to: low,
+      confirmed: confirmed,
+    );
+
+    test('is only removed once confirmed with its path', () async {
+      final (service, file) = await downloaded((await folder('mine')).path);
+      expect(await service.ownDownloads(['song-0', 'unknown']), {
+        'song-0': file.path,
+      });
+
+      expect(await service.removeDownloadedTracks(['song-0']), 1);
+      expect(
+        await service.removeDownloadedTracks(
+          ['song-0'],
+          confirmed: {'song-0': '${file.path}.other'},
+        ),
+        1,
+      );
+      expect(file.readAsBytesSync(), theirs);
+      expect((await row())!.filePath, file.path);
+
+      expect(
+        await service.removeDownloadedTrack(
+          'song-0',
+          confirmed: {'song-0': file.path},
+        ),
+        0,
+      );
+      expect(file.existsSync(), isFalse);
+      expect(await row(), isNull);
+    });
+
+    test('stays in a mixed batch while the others go', () async {
+      final (service, file) = await downloaded((await folder('mine')).path);
+      final app = await appDownload('song-app');
+
+      expect(await service.removeDownloadedTracks(['song-0', 'song-app']), 1);
+      expect(file.existsSync(), isTrue);
+      expect(app.existsSync(), isFalse);
+      expect(await database.cacheDao.getCachedTrack('song-app'), isNull);
+    });
+
+    test('a kept download keeps its waiting quality change', () async {
+      final (service, file) = await downloaded((await folder('mine')).path);
+      online = false;
+      await change(service, confirmed: {'song-0': file.path});
+
+      await service.removeDownloadedTracks(['song-0']);
+      expect(await queue(), hasLength(1));
+    });
+
+    test('app storage is removed as before', () async {
+      final (service, file) = await downloaded(null);
+      expect(await service.ownDownloads(['song-0']), isEmpty);
+      expect(await service.removeDownloadedTracks(['song-0']), 0);
+      expect(file.existsSync(), isFalse);
+    });
+
+    test('a chosen folder that is away leaves app storage as before', () async {
+      chosen = p.join((await folder('usb')).path, 'gone');
+      await addSongs(1);
+      final app = await appDownload('song-0');
+      final service = serviceFor();
+      expect(await service.ownDownloads(['song-0']), isEmpty);
+      expect(app.existsSync(), isTrue);
+    });
+
+    test('every download on iOS', () async {
+      final (service, file) = await downloaded(null, isIOS: true);
+      expect(await service.ownDownloads(['song-0']), {'song-0': file.path});
+      expect(await service.removeDownloadedTracks(['song-0']), 1);
+      expect(await change(service), isNull);
+      expect(file.readAsBytesSync(), theirs);
+      expect(await queue(), isEmpty);
+    });
+
+    test('an Android folder document', () async {
+      await addSongs(1);
+      const document = 'content://fixture/document/audio';
+      await record('song-0', document);
+      final service = serviceFor();
+      expect(await service.ownDownloads(['song-0']), {'song-0': document});
+      expect(await service.removeDownloadedTracks(['song-0']), 1);
+      expect(await change(service), isNull);
+      expect(await row(), isNotNull);
+    });
+
+    test('a chosen folder inside app storage', () async {
+      final inside = Directory(p.join(supportDir.path, 'audio', 'mine'));
+      await inside.create(recursive: true);
+      final (service, file) = await downloaded(inside.path);
+      expect(await service.ownDownloads(['song-0']), {'song-0': file.path});
+      expect(await service.removeDownloadedTracks(['song-0']), 1);
+      expect(file.existsSync(), isTrue);
+    });
+
+    test('a link in app storage that leads to a folder of theirs', () async {
+      await addSongs(1);
+      final target = await folder('mine');
+      final file = await File(p.join(target.path, 'a.mp3')).writeAsBytes([1]);
+      await appRoot().create(recursive: true);
+      final link = p.join(appRoot().path, 'linked');
+      await Link(link).create(target.path);
+      await record('song-0', p.join(link, 'a.mp3'));
+      final service = serviceFor();
+
+      expect(await service.removeDownloadedTracks(['song-0']), 1);
+      expect(file.existsSync(), isTrue);
+    }, skip: Platform.isWindows);
+
+    test('a look that throws counts and keeps', () async {
+      await addSongs(1);
+      final app = await appDownload('song-0');
+      final service = buildService(
+        readSupport: () async => throw StateError('no support folder'),
+      );
+      expect(await service.ownDownloads(['song-0']), {'song-0': app.path});
+      expect(await service.removeDownloadedTracks(['song-0']), 1);
+      expect(app.existsSync(), isTrue);
+    });
+
+    test('a look that fails halfway counts and keeps', () async {
+      final app = await appDownload('song-0');
+      var looks = 0;
+      final service = buildService(
+        // The first look works, the one for links fails.
+        readSupport: () async =>
+            looks++ == 0 ? supportDir : throw StateError('gone'),
+      );
+      expect(await service.ownDownloads(['song-0']), {'song-0': app.path});
+    });
+
+    test('a folder switch between question and delete keeps it', () async {
+      final (service, inApp) = await downloaded(null);
+      final asked = await service.ownDownloads(['song-0']);
+      final mine = await folder('mine');
+      await service.configureCustomDownloadFolder(
+        enabled: true,
+        path: mine.path,
+      );
+      chosen = mine.path;
+      final moved = (await row())!.filePath;
+      expect(moved, isNot(inApp.path));
+
+      expect(
+        await service.removeDownloadedTracks(['song-0'], confirmed: asked),
+        1,
+      );
+      expect(File(moved).readAsBytesSync(), theirs);
+      expect(await change(service, confirmed: asked), isNull);
+    });
+
+    test('an unconfirmed change queues nothing and drops nothing', () async {
+      final (service, file) = await downloaded((await folder('mine')).path);
+      online = false;
+      expect(await change(service, confirmed: {'song-0': file.path}), isTrue);
+      final waiting = (await queue()).single;
+
+      expect(await change(service), isNull);
+      expect((await queue()).single, waiting);
+    });
+
+    /// A quality change of an own file, waiting until the server is back.
+    Future<(DownloadService, File)> waiting({
+      required bool confirmed,
+      String? into,
+    }) async {
+      final (service, file) = await downloaded(
+        into ?? (await folder('mine')).path,
+      );
+      online = false;
+      if (confirmed) {
+        expect(await change(service, confirmed: {'song-0': file.path}), isTrue);
+      } else {
+        // What 1.5.5 left in the queue.
+        await service.enqueueSong(
+          'song-0',
+          forceRedownload: true,
+          quality: '128',
+          format: 'mp3',
+        );
+      }
+      return (service, file);
+    }
+
+    Future<void> finish(DownloadService service, File old) async {
+      online = true;
+      await service.processQueuedDownloads();
+      expect(await queue(), isEmpty);
+      final track = (await row())!;
+      expect(track.bitRate, 128);
+      expect(track.filePath, isNot(old.path));
+      expect(File(track.filePath).existsSync(), isTrue);
+    }
+
+    void expectOld(File file, {required bool stays}) {
+      expect(file.existsSync(), stays);
+      if (stays) expect(file.readAsBytesSync(), theirs);
+    }
+
+    for (final confirmed in [true, false]) {
+      test('a finished change drops the old file only when confirmed: '
+          '$confirmed', () async {
+        final (service, file) = await waiting(confirmed: confirmed);
+        await finish(service, file);
+        expectOld(file, stays: !confirmed);
+      });
+
+      test('the same after a restart: $confirmed', () async {
+        final (service, file) = await waiting(confirmed: confirmed);
+        await service.stopAndWait();
+        final next = serviceFor();
+        online = true;
+        await next.start();
+        await finish(next, file);
+        expectOld(file, stays: !confirmed);
+      });
+
+      test('the same after a failure and a retry: $confirmed', () async {
+        final (service, file) = await waiting(confirmed: confirmed);
+        await database.downloadQueueDao.recordFailure(
+          (await queue()).single.id,
+          DownloadFailureReason.unknown,
+        );
+        await database.downloadQueueDao.retryAllFailed();
+        await finish(service, file);
+        expectOld(file, stays: !confirmed);
+      });
+
+      test('the same for a song in the player: $confirmed', () async {
+        final (service, file) = await waiting(confirmed: confirmed);
+        service.retainForPlayback(['song-0']);
+        await finish(service, file);
+        expectOld(file, stays: true);
+
+        service.retainForPlayback(const []);
+        await service.stopAndWait();
+        expectOld(file, stays: !confirmed);
+      });
+    }
+
+    test(
+      'a folder switch keeps the old file of a song in the player',
+      () async {
+        final (service, file) = await waiting(confirmed: true);
+        service.retainForPlayback(['song-0']);
+        await finish(service, file);
+        final other = await folder('other');
+        await service.configureCustomDownloadFolder(
+          enabled: true,
+          path: other.path,
+        );
+        chosen = other.path;
+
+        service.retainForPlayback(const []);
+        await service.stopAndWait();
+        expectOld(file, stays: true);
+      },
+    );
+
+    test('a folder switch takes the confirmation back', () async {
+      final drive = await folder('usb');
+      final (service, file) = await waiting(confirmed: true, into: drive.path);
+      // Away during the switch, so the record stays.
+      await drive.rename('${drive.path}_away');
+      addTearDown(() async {
+        final away = Directory('${drive.path}_away');
+        if (away.existsSync()) await away.delete(recursive: true);
+      });
+      final other = await folder('other');
+      await service.configureCustomDownloadFolder(
+        enabled: true,
+        path: other.path,
+      );
+      chosen = other.path;
+      await Directory('${drive.path}_away').rename(drive.path);
+      expect((await row())!.filePath, file.path);
+
+      await finish(service, file);
+      expectOld(file, stays: true);
+    });
+
+    test('a record that points elsewhere by then is not covered', () async {
+      final (service, file) = await waiting(confirmed: true);
+      // As a merge of two songs or an import leaves it.
+      final other = await File(p.join(file.parent.path, 'b.mp3'))
+          .writeAsBytes(theirs);
+      await record('song-0', other.path);
+
+      await finish(service, other);
+      expectOld(other, stays: true);
+    });
+
+    test('an own file in the player stays after its folder stops being the '
+        'chosen one', () async {
+      // Inside app storage, so afterwards it looks like any download.
+      final inside = Directory(p.join(supportDir.path, 'audio', 'mine'));
+      await inside.create(recursive: true);
+      final (service, file) = await waiting(
+        confirmed: false,
+        into: inside.path,
+      );
+      service.retainForPlayback(['song-0']);
+      await finish(service, file);
+      chosen = null;
+
+      service.retainForPlayback(const []);
+      await service.stopAndWait();
+      expectOld(file, stays: true);
+    });
+
+    test(
+      'a file that becomes theirs while its song is in the player stays',
+      () async {
+        final (service, file) = await downloaded(null);
+        online = false;
+        await change(service);
+        service.retainForPlayback(['song-0']);
+        await finish(service, file);
+        chosen = appRoot().path;
+
+        service.retainForPlayback(const []);
+        await service.stopAndWait();
+        expectOld(file, stays: true);
+      },
+    );
+
+    test('the Android folder clean-up takes the confirmation back', () async {
+      final drive = await folder('usb');
+      final (service, file) = await waiting(confirmed: true, into: drive.path);
+      await service.stopAndWait();
+      await drive.rename('${drive.path}_away');
+      addTearDown(() async {
+        final away = Directory('${drive.path}_away');
+        if (away.existsSync()) await away.delete(recursive: true);
+      });
+
+      await buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => drive.path,
+      ).start();
+
+      expect((await queue()).single.priority, 1);
+    });
+
+    test('a cut transfer never replaces a confirmed file', () async {
+      final (service, file) = await waiting(confirmed: true);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-0',
+          title: 'Song 0',
+          duration: const Value(200),
+        ),
+      ]);
+      online = true;
+      await service.processQueuedDownloads();
+
+      expect(
+        (await queue()).single.failureReason,
+        DownloadFailureReason.truncated,
+      );
+      expectOld(file, stays: true);
+      expect((await row())!.filePath, file.path);
+    });
+
+    test('a change in app storage drops the old file as before', () async {
+      final (service, file) = await downloaded(null);
+      online = false;
+      expect(await change(service), isTrue);
+      await finish(service, file);
+      expectOld(file, stays: false);
+    });
+  }, skip: !sqliteAvailable);
+
   group('a sync that merges two songs', () {
     const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
 
