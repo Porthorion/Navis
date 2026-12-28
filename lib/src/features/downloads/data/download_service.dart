@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -821,8 +822,15 @@ class DownloadService {
   Timer? _retryTimer;
 
   /// Destination paths of transfers in flight, so two concurrent songs with
-  /// the same artist and title never resolve to the same file.
-  final Set<String> _reservedDownloadPaths = <String>{};
+  /// the same artist and title never resolve to the same file. Case is
+  /// ignored: an SMB or exFAT folder does, on Linux too.
+  final Set<String> _reservedDownloadPaths = HashSet<String>(
+    equals: (a, b) => _foldCase(a) == _foldCase(b),
+    hashCode: (path) => _foldCase(path).hashCode,
+  );
+
+  // Upper first: a Greek sigma has two lower-case forms.
+  static String _foldCase(String path) => path.toUpperCase().toLowerCase();
 
   /// Serializes the finishing step of concurrent downloads.
   Future<void>? _finalizeTail;
@@ -2592,6 +2600,78 @@ class DownloadService {
     }
   }
 
+  /// Deletes [part] if an earlier, cut-off run of [item] left it: its journal
+  /// names it, it and its folder are on disk in exactly that spelling, and no
+  /// link lies between [root] and it. Returns whether the name is free now;
+  /// what cannot be checked counts as not its own.
+  Future<bool> _removeOwnPart(
+    DownloadQueueTableData item,
+    File part, {
+    required Directory root,
+  }) async {
+    try {
+      final journal = jsonDecode(item.finishJournal ?? 'null');
+      if (journal is! Map ||
+          journal['phase'] != 'transferring' ||
+          journal['partPath'] != part.path) {
+        return false;
+      }
+      // Windows, macOS and SMB shares also answer to another case of a name.
+      Future<bool> listed(FileSystemEntity entity) => entity.parent
+          .list(followLinks: false)
+          .any((e) => p.basename(e.path) == p.basename(entity.path));
+      // Keep storage latency off the UI isolate.
+      // ignore: avoid_slow_async_io
+      if (await FileSystemEntity.type(part.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          !await listed(part) ||
+          // The Android staging folder is the root itself.
+          (!p.equals(root.path, part.parent.path) &&
+              !await listed(part.parent))) {
+        return false;
+      }
+      final resolved = await part.resolveSymbolicLinks();
+      final identity = await DownloadRootIdentity.resolve(root.path);
+      if (resolved !=
+          p.join(
+            identity.canonicalRoot,
+            p.relative(part.path, from: root.path),
+          )) {
+        return false;
+      }
+      await tryDeleteFile(File(resolved));
+      // ignore: avoid_slow_async_io
+      return await FileSystemEntity.type(resolved, followLinks: false) ==
+          FileSystemEntityType.notFound;
+    } on FormatException {
+      return false;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// Gives up [item]'s claim on [part] once that file is gone, so a later
+  /// file of that name is not taken for its own. A download folder that went
+  /// away looks the same as a missing file and keeps the claim. Never throws.
+  Future<void> _forgetPart(DownloadQueueTableData item, File? part) async {
+    if (part == null) return;
+    try {
+      // Keep storage latency off the UI isolate.
+      // ignore: avoid_slow_async_io
+      if (await FileSystemEntity.type(part.path, followLinks: false) ==
+              FileSystemEntityType.notFound &&
+          // Not the artist folder: it may not have been made yet. Throws when
+          // the download folder is gone.
+          !await _isBareMountPoint(part.parent.parent)) {
+        await _downloadQueueDao.writeFinishJournal(item.id, null);
+      }
+    } on Object catch (error) {
+      AppLogger.warning(
+        'DownloadService: Part claim not cleared: ${error.runtimeType}',
+      );
+    }
+  }
+
   void _startWorker(DownloadQueueTableData item) {
     final worker = _downloadItem(item)
         .catchError((Object error, StackTrace stackTrace) {
@@ -2660,7 +2740,9 @@ class DownloadService {
     var renamed = false;
     var registered = false;
     var writingProvider = false;
-    String? reservedPath;
+    // Whether the journal still says this run is writing [partFile].
+    var transferring = false;
+    final reservedNames = <String>{};
 
     try {
       if (await _completeFromCompatibleCache(item) || _folderProblem != null) {
@@ -2728,26 +2810,46 @@ class DownloadService {
         quality: item.quality,
         format: item.format,
       );
-      final resolvedDest = destFile = await _resolveDownloadFile(song, item);
-      reservedPath = resolvedDest.path;
-      _reservedDownloadPaths.add(reservedPath);
-      final part = File('${resolvedDest.path}$downloadPartSuffix');
-      // An existing part name in a user folder is not proof of ownership.
-      // Refuse it before Dio can truncate it or failure cleanup can remove it.
-      // Keep storage latency off the UI isolate.
-      // ignore: avoid_slow_async_io
-      if (await FileSystemEntity.type(part.path, followLinks: false) !=
-          FileSystemEntityType.notFound) {
-        throw FileSystemException(
-          'The temporary download name is occupied.',
-          part.path,
-        );
+      var resolvedDest = destFile = await _resolveDownloadFile(song, item);
+      File part;
+      while (true) {
+        // A name another worker holds is not ours, part or no part.
+        final unclaimed = _reservedDownloadPaths.add(resolvedDest.path);
+        if (unclaimed) reservedNames.add(resolvedDest.path);
+        part = File('${resolvedDest.path}$downloadPartSuffix');
+        // An existing part name in a user folder is not proof of ownership,
+        // and Dio would truncate it. Keep storage latency off the UI isolate.
+        // ignore: avoid_slow_async_io
+        if (await FileSystemEntity.type(part.path, followLinks: false) ==
+                FileSystemEntityType.notFound &&
+            unclaimed) {
+          break;
+        }
+        final staged = _isSafRoot(_readCustomDownloadFolderPath());
+        if (unclaimed &&
+            await _removeOwnPart(
+              item,
+              part,
+              root: staged ? resolvedDest.parent : resolvedDest.parent.parent,
+            )) {
+          break;
+        }
+        // The staging name of an Android folder is fixed.
+        if (staged) {
+          throw FileSystemException(
+            'The temporary download name is occupied.',
+            part.path,
+          );
+        }
+        // The held name makes the resolver give a further one.
+        resolvedDest = destFile = await _resolveDownloadFile(song, item);
       }
       await _downloadQueueDao.writeFinishJournal(
         item.id,
         jsonEncode({'phase': 'transferring', 'partPath': part.path}),
       );
       partFile = part;
+      transferring = true;
 
       final cancelToken = _activeTransfers[item.id] = CancelToken();
       if (_cancelReasons[item.id] case final reason?) {
@@ -2801,6 +2903,7 @@ class DownloadService {
 
       if (_stopped) {
         await tryDeleteFile(partFile);
+        await _forgetPart(item, partFile);
         return;
       }
 
@@ -2870,7 +2973,11 @@ class DownloadService {
         await _serializedFinalize(() async {
           if (_stopped || _cancelReasons[item.id] == _CancelReason.remove) {
             await tryDeleteFile(part);
-            if (!_stopped) await _downloadQueueDao.remove(item.id);
+            if (_stopped) {
+              await _forgetPart(item, part);
+            } else {
+              await _downloadQueueDao.remove(item.id);
+            }
             return;
           }
           if (format != requestedFormat &&
@@ -2897,6 +3004,7 @@ class DownloadService {
               );
             }
             await _writeFinishIntent(item, target.path, part, format, bitRate);
+            transferring = false;
           } while (!await renameWithRetry(
             part,
             target.path,
@@ -3053,6 +3161,7 @@ class DownloadService {
       }
     } on DownloadFolderUnavailableException catch (error) {
       await tryDeleteFile(partFile);
+      if (transferring) await _forgetPart(item, partFile);
       if (_isNoSpaceError(error)) {
         await _handleFileFailure(item, error, providerWrite: writingProvider);
       } else {
@@ -3071,9 +3180,11 @@ class DownloadService {
     } on FileSystemException catch (error) {
       await tryDeleteFile(partFile);
       if (renamed && !registered) await tryDeleteFile(destFile);
+      if (transferring) await _forgetPart(item, partFile);
       await _handleFileFailure(item, error, providerWrite: writingProvider);
     } on DioException catch (error) {
       await tryDeleteFile(partFile);
+      if (transferring) await _forgetPart(item, partFile);
       if (error.type == DioExceptionType.cancel) {
         if (_cancelReasons[item.id] == _CancelReason.remove) {
           await _downloadQueueDao.remove(item.id);
@@ -3121,6 +3232,7 @@ class DownloadService {
     } on Object catch (error) {
       await tryDeleteFile(partFile);
       if (renamed && !registered) await tryDeleteFile(destFile);
+      if (transferring) await _forgetPart(item, partFile);
       await _handleFailure(
         item,
         DownloadFailureReason.unknown,
@@ -3129,7 +3241,7 @@ class DownloadService {
     } finally {
       _spaceReservations.remove(item.id);
       _activeTransfers.remove(item.id);
-      if (reservedPath != null) _reservedDownloadPaths.remove(reservedPath);
+      _reservedDownloadPaths.removeAll(reservedNames);
       await _endTransferProgress(item.id);
     }
   }

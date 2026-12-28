@@ -68,7 +68,14 @@ class _HeldQueueDao extends DownloadQueueDao {
 /// The file [_file], with [beforeCopy] and [afterCopy] run around a copy of it
 /// (given the copy's path).
 class _HookedFile implements File {
-  _HookedFile(this._file, {this.beforeCopy, this.afterCopy});
+  _HookedFile(
+    this._file, {
+    this.beforeCopy,
+    this.afterCopy,
+    this.refuseDelete = false,
+  });
+
+  final bool refuseDelete;
 
   final File _file;
   final Future<void> Function(String target)? beforeCopy;
@@ -90,8 +97,9 @@ class _HookedFile implements File {
   Future<String> resolveSymbolicLinks() => _file.resolveSymbolicLinks();
 
   @override
-  Future<FileSystemEntity> delete({bool recursive = false}) =>
-      _file.delete(recursive: recursive);
+  Future<FileSystemEntity> delete({bool recursive = false}) => refuseDelete
+      ? Future.error(FileSystemException('Delete refused', path))
+      : _file.delete(recursive: recursive);
 
   @override
   Future<File> rename(String newPath) => _file.rename(newPath);
@@ -124,6 +132,50 @@ Future<T> _withFiles<T>(
   },
 );
 
+/// A folder whose listing spells [name] as [spelled], as a folder that ignores
+/// case can.
+class _RespelledDirectory implements Directory {
+  _RespelledDirectory(this._directory, this.name, this.spelled);
+
+  final Directory _directory;
+  final String name;
+  final String spelled;
+
+  @override
+  String get path => _directory.path;
+
+  @override
+  Directory get parent => _directory.parent;
+
+  @override
+  Future<bool> exists() => _directory.exists();
+
+  @override
+  bool existsSync() => _directory.existsSync();
+
+  @override
+  Future<Directory> create({bool recursive = false}) =>
+      _directory.create(recursive: recursive);
+
+  @override
+  Future<String> resolveSymbolicLinks() => _directory.resolveSymbolicLinks();
+
+  @override
+  Future<Directory> createTemp([String? prefix]) =>
+      _directory.createTemp(prefix);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => _directory
+      .list(recursive: recursive, followLinks: followLinks)
+      .map((e) => p.basename(e.path) == name ? File(p.join(path, spelled)) : e);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// A server whose transfers finish only when the test releases them, and
 /// that honours cancellation like Dio does.
 class _GatedServer {
@@ -140,6 +192,9 @@ class _GatedServer {
   void Function()? beforeResponse;
   List<int> bytes = [1, 2, 3, 4];
   int? contentLength;
+
+  /// Nothing is written before the gate, as before the response headers.
+  bool silent = false;
 
   /// `(received, total)` pairs reported to `onReceiveProgress` before the gate.
   List<(int, int)> progressEvents = const [];
@@ -182,8 +237,10 @@ class _GatedServer {
       active++;
       if (active > peak) peak = active;
       try {
-        await File(savePath).parent.create(recursive: true);
-        await File(savePath).writeAsBytes(bytes);
+        if (!silent) {
+          await File(savePath).parent.create(recursive: true);
+          await File(savePath).writeAsBytes(bytes);
+        }
         final progress =
             invocation.namedArguments[#onReceiveProgress] as ProgressCallback?;
         for (final (received, total) in progressEvents) {
@@ -2695,6 +2752,637 @@ void main() {
     expect(server.requests, isEmpty);
   }, skip: !sqliteAvailable);
 
+  group('a part left by a cut-off download', () {
+    late Directory custom;
+    var chosen = '';
+
+    setUp(() async {
+      custom = await Directory(p.join(supportDir.path, 'custom')).create();
+      chosen = custom.path;
+    });
+
+    File file(String name, [String? root]) =>
+        File(p.join(root ?? custom.path, 'Artist', name));
+    File partOf([int song = 0]) => file('Song $song.mp3.navis-part');
+
+    DownloadService chosenService({DownloadQueueDao? queueDao}) => buildService(
+      customEnabled: () => true,
+      customPath: () => chosen,
+      queueDao: queueDao,
+    );
+
+    Future<String> trackPath([int song = 0]) async =>
+        (await database.cacheDao.getCachedTrack('song-$song'))!.filePath;
+
+    final furtherName = matches(RegExp(r'Song 0 \[[0-9a-f]{8}\]\.mp3$'));
+
+    /// Starts [songs] downloads and takes the folder away under them.
+    Future<DownloadService> drop(Object failure, {int songs = 1}) async {
+      await addSongs(songs);
+      final service = chosenService();
+      await service.start();
+      for (var i = 0; i < songs; i++) {
+        await service.enqueueSong('song-$i');
+      }
+      await waitUntil(
+        () => [
+          for (var i = 0; i < songs; i++) i,
+        ].every((i) => partOf(i).existsSync() && partOf(i).lengthSync() == 4),
+      );
+      await custom.rename('${custom.path}-away');
+      // One failure holds the folder and cancels the rest. Two failures at
+      // the same moment are another matter (_handleFileFailure).
+      server
+        ..failure = failure
+        ..release('song-0');
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      server.releaseAll();
+      return service;
+    }
+
+    Future<void> comeBack() async {
+      server.failure = null;
+      await Directory('${custom.path}-away').rename(custom.path);
+    }
+
+    const unplugged = FileSystemException('write', '', OSError('gone', 19));
+
+    for (final songs in [1, 2]) {
+      test('gives way to its own song, $songs in flight', () async {
+        final service = await drop(unplugged, songs: songs);
+        await comeBack();
+        await service.refreshDownloadFolder();
+        await service.processQueuedDownloads();
+        for (var i = 0; i < songs; i++) {
+          expect(await trackPath(i), file('Song $i.mp3').path);
+          expect(partOf(i).existsSync(), isFalse);
+        }
+      }, skip: !sqliteAvailable);
+    }
+
+    test('stays when its journal is gone, under a further name', () async {
+      online = true;
+      final dropped = DioException(
+        requestOptions: RequestOptions(),
+        type: DioExceptionType.connectionError,
+      );
+      server.beforeResponse = () => online = false;
+      final service = await drop(dropped);
+      expect((await queue()).single.finishJournal, isNull);
+      server.beforeResponse = null;
+      await comeBack();
+      online = true;
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      expect(await trackPath(), furtherName);
+      expect(partOf().readAsBytesSync(), server.bytes);
+    }, skip: !sqliteAvailable);
+
+    for (final retried in [false, true]) {
+      test('does not block after a restart, ${retried ? 'after' : 'before'} '
+          'the first retry', () async {
+        final first = await drop(unplugged);
+        await comeBack();
+        if (retried) {
+          await first.refreshDownloadFolder();
+          await first.processQueuedDownloads();
+        }
+        await first.stopAndWait();
+        final second = chosenService();
+        await second.start();
+        await second.processQueuedDownloads();
+        expect(await trackPath(), file('Song 0.mp3').path);
+        expect(partOf().existsSync(), isFalse);
+      }, skip: !sqliteAvailable);
+    }
+
+    /// A row for song-0 that arrives with [journal] already written.
+    Future<DownloadService> queued(String? journal) async {
+      final service = chosenService();
+      server.releaseAll();
+      await service.start();
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-0'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+          finishJournal: Value(journal),
+        ),
+      );
+      await service.processQueuedDownloads();
+      return service;
+    }
+
+    String transferring(String partPath) =>
+        jsonEncode({'phase': 'transferring', 'partPath': partPath});
+
+    test('stays when it cannot be deleted', () async {
+      await addSongs(1);
+      final part = partOf();
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      await _withFiles({
+        part.path: (real) => _HookedFile(real, refuseDelete: true),
+      }, () => queued(transferring(part.path)));
+      expect(part.readAsBytesSync(), [9]);
+      expect(await trackPath(), furtherName);
+    }, skip: !sqliteAvailable);
+
+    for (final (name, journal) in <(String, String? Function(String))>[
+      ('there is no journal', (_) => null),
+      ('the journal is unreadable', (_) => '{'),
+      (
+        'the journal is past the transfer',
+        (path) => jsonEncode({'phase': 'verified', 'partPath': path}),
+      ),
+      ('the journal names another path', (path) => transferring('$path.x')),
+      (
+        'the journal differs in case',
+        (path) => transferring(path.replaceFirst('Song 0', 'song 0')),
+      ),
+    ]) {
+      test('is left alone when $name', () async {
+        await addSongs(1);
+        final part = partOf();
+        await part.parent.create(recursive: true);
+        await part.writeAsBytes([9, 8]);
+        await queued(journal(part.path));
+        expect(part.readAsBytesSync(), [9, 8]);
+        expect(await trackPath(), furtherName);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a link of that name and its target stay', () async {
+      await addSongs(1);
+      final target = File(p.join(supportDir.path, 'target'));
+      await target.writeAsBytes([9]);
+      final part = partOf();
+      await part.parent.create(recursive: true);
+      await Link(part.path).create(target.path);
+      await queued(transferring(part.path));
+      expect(Link(part.path).existsSync(), isTrue);
+      expect(target.readAsBytesSync(), [9]);
+      expect(await trackPath(), furtherName);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('behind a linked folder that leads outside stays', () async {
+      await addSongs(1);
+      final outside = await Directory(p.join(supportDir.path, 'outside'))
+          .create();
+      await Link(p.join(custom.path, 'Artist')).create(outside.path);
+      final foreign = File(p.join(outside.path, 'Song 0.mp3.navis-part'));
+      await foreign.writeAsBytes([9]);
+      await queued(transferring(partOf().path));
+      expect(foreign.readAsBytesSync(), [9]);
+      expect(await trackPath(), furtherName);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('the further name is journaled before anything is written', () async {
+      await addSongs(1);
+      final part = partOf();
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      final dao = _HeldQueueDao(database, 'transferring');
+      final service = chosenService(queueDao: dao);
+      await service.start();
+      await service.enqueueSong('song-0');
+      await dao.reached.future;
+      expect(server.requests, isEmpty);
+      expect(part.parent.listSync().map((e) => e.path), [part.path]);
+      dao.release.complete();
+      await waitUntil(() => server.active == 1);
+      final journal = jsonDecode((await queue()).single.finishJournal!) as Map;
+      expect(journal['partPath'], isNot(part.path));
+      await waitUntil(() => File(journal['partPath'] as String).existsSync());
+      server.releaseAll();
+      await service.processQueuedDownloads();
+    }, skip: !sqliteAvailable);
+
+    /// Chooses an Android folder that takes every document.
+    Future<void> chooseAndroidFolder() async {
+      const tree = 'content://fixture/tree/root';
+      const channel = MethodChannel('com.navis.app/permanent_download_storage');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => switch (call.method) {
+          'validateWritableTree' => {
+            'uri': tree,
+            'canRead': true,
+            'canWrite': true,
+            'canReplace': true,
+          },
+          'writeFromFile' => 'content://fixture/document/1',
+          _ => null,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      chosen = tree;
+      await addSongs(1);
+    }
+
+    File stagedPart() => File(
+      p.join(
+        supportDir.path,
+        'audio',
+        'permanent',
+        '.navis-saf-transfer-${sha1.convert(utf8.encode('song-0'))}'
+            '.mp3.navis-part',
+      ),
+    );
+
+    test('under the Android staging name gives way to its song', () async {
+      await chooseAndroidFolder();
+      final part = stagedPart();
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      server.releaseAll();
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => chosen,
+      );
+      await service.start();
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-0'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+          finishJournal: Value(transferring(part.path)),
+        ),
+      );
+      await service.processQueuedDownloads();
+      expect(part.existsSync(), isFalse);
+      expect(await trackPath(), 'content://fixture/document/1');
+    }, skip: !sqliteAvailable);
+
+    test('under a name another worker holds stays', () async {
+      await chooseAndroidFolder();
+      final dao = _HeldQueueDao(database, 'transferring');
+      final service = buildService(
+        isAndroid: true,
+        customEnabled: () => true,
+        customPath: () => chosen,
+        queueDao: dao,
+      );
+      await service.start();
+      await service.enqueueSong('song-0');
+      // The first worker holds the name; a part of that name then appears.
+      await dao.reached.future;
+      await service.cancelQueueItem((await queue()).single.id);
+      final part = stagedPart();
+      await part.writeAsBytes([9]);
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-0'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+          finishJournal: Value(transferring(part.path)),
+        ),
+      );
+      for (var i = 0; i < 400; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        if ((await queue()).single.failureReason != null) break;
+        if (server.requests.isNotEmpty) break;
+      }
+      expect(part.readAsBytesSync(), [9]);
+      expect(server.requests, isEmpty);
+      dao.release.complete();
+      server.releaseAll();
+    }, skip: !sqliteAvailable);
+
+    test(
+      'an Android staging name held by a closing worker is not shared',
+      () async {
+        await chooseAndroidFolder();
+        final dao = _HeldQueueDao(database, 'transferring');
+        final service = buildService(
+          isAndroid: true,
+          customEnabled: () => true,
+          customPath: () => chosen,
+          queueDao: dao,
+        );
+        await service.start();
+        await service.enqueueSong('song-0');
+        // The first worker holds the name; its part does not exist yet.
+        await dao.reached.future;
+        await service.cancelQueueItem((await queue()).single.id);
+        await service.enqueueSong('song-0');
+        DownloadQueueTableData? row;
+        for (var i = 0; i < 400 && row?.failureReason == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          row = (await queue()).single;
+          if (server.requests.isNotEmpty) break;
+        }
+        expect(server.requests, isEmpty);
+        expect(row!.failureReason, isNotNull);
+        dao.release.complete();
+        server.releaseAll();
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('in the old folder stays when another folder was chosen', () async {
+      final service = await drop(unplugged);
+      await comeBack();
+      final other = await Directory(p.join(supportDir.path, 'other')).create();
+      chosen = other.path;
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      expect(await trackPath(), file('Song 0.mp3', other.path).path);
+      expect(partOf().readAsBytesSync(), server.bytes);
+    }, skip: !sqliteAvailable);
+
+    test('a skipped name is free again afterwards', () async {
+      await addSongs(1);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-1',
+          title: 'Song 0',
+          artistName: const Value('Artist'),
+          suffix: const Value('mp3'),
+        ),
+      ]);
+      final part = partOf();
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      final service = await queued(null);
+      await part.delete();
+      await service.enqueueSong('song-1');
+      await service.processQueuedDownloads();
+      expect(await trackPath(1), file('Song 0.mp3').path);
+    }, skip: !sqliteAvailable);
+
+    test('stays when the row is removed and downloaded again', () async {
+      final service = await drop(unplugged);
+      await service.cancelQueueItem((await queue()).single.id);
+      await comeBack();
+      await service.refreshDownloadFolder();
+      await service.enqueueSong('song-0');
+      await service.processQueuedDownloads();
+      expect(await trackPath(), furtherName);
+      expect(partOf().readAsBytesSync(), server.bytes);
+    }, skip: !sqliteAvailable);
+
+    test('of a running song that differs only in case stays', () async {
+      await addSongs(1);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-1',
+          title: 'Song 0',
+          artistName: const Value('ARTIST'),
+          suffix: const Value('mp3'),
+        ),
+      ]);
+      final service = chosenService();
+      await service.start();
+      server.bytes = [1, 1];
+      await service.enqueueSong('song-0');
+      await waitUntil(
+        () => partOf().existsSync() && partOf().lengthSync() == 2,
+      );
+      // Where case is ignored, this is the running part itself.
+      final other = File(
+        p.join(custom.path, 'ARTIST', 'Song 0.mp3.navis-part'),
+      );
+      await other.parent.create(recursive: true);
+      await other.writeAsBytes([9]);
+      server.bytes = [2, 2];
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('song-1'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime(2026),
+          finishJournal: Value(transferring(other.path)),
+        ),
+      );
+      await waitUntil(() => server.active == 2);
+      server.releaseAll();
+      await service.processQueuedDownloads();
+      expect(other.readAsBytesSync(), [9]);
+      expect(await trackPath(1), furtherName);
+      expect(File(await trackPath()).readAsBytesSync(), [1, 1]);
+      expect(File(await trackPath(1)).readAsBytesSync(), [2, 2]);
+    }, skip: !sqliteAvailable);
+
+    for (final (what, folder, name, spelled)
+        in <(String, String, String, String)>[
+          (
+            'the file',
+            'Artist',
+            'Song 0.mp3.navis-part',
+            'song 0.mp3.navis-part',
+          ),
+          ("the artist's folder", '', 'Artist', 'ARTIST'),
+        ]) {
+      test('stays when $what is spelled differently on disk', () async {
+        await addSongs(1);
+        final part = partOf();
+        await part.parent.create(recursive: true);
+        await part.writeAsBytes([9]);
+        final hooked = folder.isEmpty ? custom.path : part.parent.path;
+        await IOOverrides.runZoned(
+          () => queued(transferring(part.path)),
+          createDirectory: (path) {
+            final real = Zone.root.run(() => Directory(path));
+            return path == hooked
+                ? _RespelledDirectory(real, name, spelled)
+                : real;
+          },
+        );
+        expect(part.readAsBytesSync(), [9]);
+        expect(await trackPath(), furtherName);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('behind a linked download folder gives way to its song', () async {
+      await addSongs(1);
+      final link = Link(p.join(supportDir.path, 'linked'));
+      await link.create(custom.path);
+      chosen = link.path;
+      final part = File(p.join(link.path, 'Artist', 'Song 0.mp3.navis-part'));
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      await queued(transferring(part.path));
+      expect(part.existsSync(), isFalse);
+      expect(await trackPath(), file('Song 0.mp3', link.path).path);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test('in a folder that cannot be listed stays', () async {
+      await addSongs(1);
+      final part = partOf();
+      await part.parent.create(recursive: true);
+      await part.writeAsBytes([9]);
+      expect(
+        (await Process.run('chmod', ['300', part.parent.path])).exitCode,
+        0,
+      );
+      addTearDown(() => Process.run('chmod', ['700', part.parent.path]));
+      final service = await queued(transferring(part.path));
+      expect(service.folderProblem, isNull);
+      expect(part.readAsBytesSync(), [9]);
+      expect(await trackPath(), furtherName);
+    }, skip: !sqliteAvailable || !Platform.isLinux);
+
+    for (final kept in [false, true]) {
+      test(
+        'name is ${kept ? 'still its own while it cannot be deleted' : 'not its '
+                  'own any more after a pause'}',
+        () async {
+          await addSongs(1);
+          final part = partOf();
+          final service = chosenService();
+          await service.start();
+          await service.enqueueSong('song-0');
+          await waitUntil(() => part.existsSync() && part.lengthSync() == 4);
+          if (kept) {
+            await Process.run('chmod', ['500', part.parent.path]);
+            addTearDown(() => Process.run('chmod', ['700', part.parent.path]));
+          }
+          await service.setPaused(paused: true);
+          await waitUntil(() => service.activeQueueIds.isEmpty);
+          if (kept) {
+            expect(part.existsSync(), isTrue);
+            expect((await queue()).single.finishJournal, isNotNull);
+            return;
+          }
+          // Someone else's file, at the name the pause gave up.
+          await part.writeAsBytes([9]);
+          server.releaseAll();
+          await service.setPaused(paused: false);
+          await service.processQueuedDownloads();
+          expect(part.readAsBytesSync(), [9]);
+          expect(await trackPath(), furtherName);
+        },
+        skip: !sqliteAvailable || (kept && !Platform.isLinux),
+      );
+    }
+
+    test('name is not its own after a pause before the answer', () async {
+      await addSongs(1);
+      server.silent = true;
+      final service = chosenService();
+      await service.start();
+      await service.enqueueSong('song-0');
+      await waitUntil(() => server.active == 1);
+      await service.setPaused(paused: true);
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      final part = partOf();
+      expect(part.parent.existsSync(), isFalse);
+      await part.parent.create();
+      await part.writeAsBytes([9]);
+      server
+        ..silent = false
+        ..releaseAll();
+      await service.setPaused(paused: false);
+      await service.processQueuedDownloads();
+      expect(part.readAsBytesSync(), [9]);
+      expect(await trackPath(), furtherName);
+    }, skip: !sqliteAvailable);
+
+    for (final answered in [false, true]) {
+      test('name is not its own after a stop, '
+          '${answered ? 'with the answer in' : 'in flight'}', () async {
+        await addSongs(1);
+        final first = chosenService();
+        await first.start();
+        await first.enqueueSong('song-0');
+        final part = partOf();
+        await waitUntil(() => part.existsSync() && part.lengthSync() == 4);
+        Future<void>? stopped;
+        if (answered) {
+          server
+            ..beforeResponse = (() => stopped = first.stopAndWait())
+            ..release('song-0');
+          await waitUntil(() => stopped != null);
+        }
+        await (stopped ?? first.stopAndWait());
+        server.beforeResponse = null;
+        expect(part.existsSync(), isFalse);
+        await part.writeAsBytes([9]);
+        server.releaseAll();
+        final second = chosenService();
+        await second.start();
+        await second.processQueuedDownloads();
+        expect(part.readAsBytesSync(), [9]);
+        expect(await trackPath(), furtherName);
+      }, skip: !sqliteAvailable);
+    }
+
+    test('name is not its own after a stop while it waits to be '
+        'filed', () async {
+      await addSongs(2);
+      final held = _HeldQueueDao(database, 'verified');
+      final first = chosenService(queueDao: held);
+      await first.start();
+      await first.enqueueSong('song-0');
+      await first.enqueueSong('song-1');
+      final part = partOf(1);
+      await waitUntil(
+        () => server.active == 2 && part.existsSync() && part.lengthSync() == 4,
+      );
+      server.release('song-0');
+      await held.reached.future;
+      // Behind song-0, which is being filed.
+      server.release('song-1');
+      await waitUntil(() => server.active == 0);
+      await pumpEventQueue();
+      final stopped = first.stopAndWait();
+      held.release.complete();
+      await stopped;
+      expect(part.existsSync(), isFalse);
+      await part.writeAsBytes([9]);
+      server.releaseAll();
+      final second = chosenService();
+      await second.start();
+      await second.processQueuedDownloads();
+      expect(part.readAsBytesSync(), [9]);
+      expect(await trackPath(1), isNot(file('Song 1.mp3').path));
+    }, skip: !sqliteAvailable);
+
+    test('gives way after an empty mount point stood in for the '
+        'folder', () async {
+      await addSongs(2);
+      final service = chosenService();
+      await service.start();
+      server.release('song-1');
+      await service.enqueueSong('song-1');
+      await service.processQueuedDownloads();
+      expect(await trackPath(1), file('Song 1.mp3').path);
+      await service.enqueueSong('song-0');
+      final part = partOf();
+      await waitUntil(() => part.existsSync() && part.lengthSync() == 4);
+      await custom.rename('${custom.path}-away');
+      await custom.create();
+      server
+        ..failure = unplugged
+        ..releaseAll();
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      expect((await queue()).single.finishJournal, isNotNull);
+      await custom.delete(recursive: true);
+      await comeBack();
+      await service.refreshDownloadFolder();
+      await service.processQueuedDownloads();
+      expect(await trackPath(), file('Song 0.mp3').path);
+      expect(part.existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('of a removed transfer does not hinder the new download', () async {
+      await addSongs(1);
+      final service = chosenService();
+      await service.start();
+      await service.enqueueSong('song-0');
+      await waitUntil(() => server.active == 1);
+      await service.cancelQueueItem((await queue()).single.id);
+      await service.enqueueSong('song-0');
+      server.releaseAll();
+      await service.processQueuedDownloads();
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      expect(File(await trackPath()).readAsBytesSync(), server.bytes);
+    }, skip: !sqliteAvailable);
+  });
+
   group('a name taken while the download runs', () {
     late Directory custom;
 
@@ -3232,10 +3920,13 @@ void main() {
       );
       await service.start();
       await service.enqueueSong('song-0');
+      server.releaseAll();
       await service.processQueuedDownloads();
       expect(part.readAsBytesSync(), [9, 8, 7, 6]);
-      expect(server.requests, isEmpty);
-      expect(await database.cacheDao.getCachedTrack('song-0'), isNull);
+      expect(
+        (await database.cacheDao.getCachedTrack('song-0'))!.filePath,
+        matches(RegExp(r'Song 0 \[[0-9a-f]{8}\]\.mp3$')),
+      );
     },
     skip: !sqliteAvailable,
   );
