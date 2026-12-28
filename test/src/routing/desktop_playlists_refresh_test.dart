@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/navis_refresh_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
@@ -29,9 +31,11 @@ const _playlist = PlaylistsTableData(
   readOnly: false,
 );
 
-/// How often the playlist list was asked for, and the answer to give next.
+/// How often the playlist list was asked for, and the answer to give next;
+/// [reads] counts the reads of the stored list.
 class _Refreshes {
   int count = 0;
+  int reads = 0;
   Completer<void>? held;
 }
 
@@ -40,6 +44,7 @@ Future<_Refreshes> _openPlaylists(
   required Size size,
   bool desktop = true,
   List<PlaylistsTableData> playlists = const [_playlist],
+  bool failFirstRead = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -52,7 +57,11 @@ Future<_Refreshes> _openPlaylists(
   final container = snCreateContainerWithDatabase(
     overrides: [
       ...snAuthenticatedShellOverrides(desktopRuntime: desktop),
-      playlistListProvider.overrideWith((ref) => Stream.value(playlists)),
+      playlistListProvider.overrideWith(
+        (ref) => ++refreshes.reads == 1 && failFirstRead
+            ? Stream.error(StateError('no database'))
+            : Stream.value(playlists),
+      ),
       playlistSyncProvider.overrideWith((ref) {
         refreshes.count++;
         return refreshes.held?.future ?? Future<void>.value();
@@ -181,6 +190,84 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 6));
     semantics.dispose();
   }, variant: _desktops);
+
+  // The two ways a person refreshes: the desktop button and the touch pull.
+  for (final (way, size, desktop, platform) in [
+    ('button', _wide, true, TargetPlatform.linux),
+    ('pull', const Size(390, 844), false, TargetPlatform.android),
+  ]) {
+    Future<void> refresh(WidgetTester tester) async {
+      if (desktop) {
+        await tester.tap(find.byType(DetailRefreshButton));
+      } else {
+        await tester.fling(
+          find.byType(NavisRefreshIndicator),
+          const Offset(0, 400),
+          1000,
+        );
+      }
+      // The pull asks only once its indicator has snapped into place.
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    testWidgets('every failed $way shows one notice', (tester) async {
+      final refreshes = await _openPlaylists(
+        tester,
+        size: size,
+        desktop: desktop,
+      );
+      final notice = find.text(
+        lookupAppLocalizations(const Locale('en')).playlistsLoadError,
+      );
+
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        final held = refreshes.held = Completer<void>();
+        await refresh(tester);
+        expect(notice, findsNothing, reason: 'attempt $attempt still runs');
+
+        held.completeError(StateError('offline'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(notice, findsOneWidget, reason: 'attempt $attempt failed');
+
+        // An error notice stays until it is closed.
+        await tester.tap(find.byIcon(Icons.close));
+        await tester.pumpAndSettle();
+        expect(notice, findsNothing, reason: 'attempt $attempt closed');
+        // A rebuild of the page tells nothing again.
+        tester.view.physicalSize = Size(size.width - attempt, size.height);
+        await tester.pumpAndSettle();
+        expect(notice, findsNothing, reason: 'after a rebuild');
+      }
+    }, variant: TargetPlatformVariant.only(platform));
+
+    testWidgets('the $way reads the stored list again after that failed', (
+      tester,
+    ) async {
+      final refreshes = await _openPlaylists(
+        tester,
+        size: size,
+        desktop: desktop,
+        failFirstRead: true,
+      );
+      final error = find.byKey(
+        const ValueKey<String>('library-playlists-load-error'),
+      );
+      expect(error, findsOneWidget);
+      expect(refreshes.reads, 1);
+      final asked = refreshes.count;
+
+      await refresh(tester);
+      await tester.pumpAndSettle();
+
+      expect(refreshes.reads, 2);
+      expect(refreshes.count, asked + 1);
+      expect(error, findsNothing);
+      expect(find.text('Road Trip'), findsWidgets);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 
   testWidgets('a phone keeps pull to refresh and gets no button', (
     tester,

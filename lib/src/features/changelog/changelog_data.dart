@@ -223,6 +223,10 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'A playlist refresh that fails now says so every time, not only the first time.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Ctrl/Cmd+F in Settings jumps to the Settings search field instead of opening the global quick search.',
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,
