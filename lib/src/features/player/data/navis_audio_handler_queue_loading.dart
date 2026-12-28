@@ -40,6 +40,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _loadedSourceApplied = false;
     _loadStartSource = _nativeSourceAt(_player.currentIndex);
     _failedAfterApply = false;
+    _unopenedSongId = null;
     _isLoading = isLoading;
     _loadingSongId = isLoading ? loadingSongId : null;
     // A superseding load inherits the warm mute; anything else ends it.
@@ -463,7 +464,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _loadedSourceApplied = false;
     _loadStartSource = null;
     _failedAfterApply = false;
-    if (!failed && failedAfterApply && _remoteSourceFailed) {
+    // The same for a local file that Next, Previous or a tap could not open.
+    if (!failed &&
+        (failedAfterApply || _unopenedSongId != null) &&
+        _remoteSourceFailed) {
       unawaited(
         _recoverCurrentSongFromRemotePlaybackFailure(
           reason: 'failed while loading',
@@ -666,14 +670,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
   }
 
-  int? _nextPlayableIndexAfterFailure(int failedIndex, int totalCount) {
+  int? _nextPlayableIndexAfterFailure(
+    int failedIndex,
+    int totalCount, {
+    bool wraps = false,
+  }) {
     // Past the cap the trouble is not one song: stop quietly on this one.
     if (_autoFailovers >= _maxAutoFailovers) return null;
     final nextIndex = failedIndex + 1;
     if (nextIndex >= 0 && nextIndex < totalCount) {
       return nextIndex;
     }
-    return null;
+    return wraps && totalCount > 1 ? 0 : null;
   }
 
   Future<void> _recoverPlayersFromTimeout({
@@ -1299,6 +1307,99 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
   }
 
+  /// Desktop: libmpv could not open the local file at [path] and waits for what
+  /// to open instead: the stream of the song the player holds that file for.
+  /// Null when the file has to fail: offline, or the server does not have the
+  /// song. The file and its cache row stay.
+  Future<({String url, void Function() onOpened})?> _streamForUnopenedFile(
+    String path,
+    bool Function() isWanted,
+  ) async {
+    final file = File(path.startsWith(r'\\?\') ? path.substring(4) : path);
+    final held = [_player, ?_crossfadePlayer]
+        .expand((player) => player.sequence)
+        .where(
+          (source) =>
+              source is UriAudioSource &&
+              source.uri.isScheme('file') &&
+              p.equals(source.uri.toFilePath(), file.path),
+        )
+        .map((source) => source.tag)
+        .whereType<MediaItem>()
+        .firstOrNull;
+    if (held == null) return null;
+    final song = await _libraryDao.getSongById(held.id) ?? _remoteRows[held.id];
+    if (song == null || song.serverDeletedAt != null) return null;
+    final stream = await _sourceResolver.streamInsteadOf(song, file);
+    final uri = stream?.uri;
+    if (stream == null ||
+        uri == null ||
+        (await reconcileNetwork?.call())?.serverReachable == false ||
+        !isWanted() ||
+        !await RollingCacheSidecarDownloader.answersWithAudio(
+          uri,
+          userAgent: _playbackUserAgent,
+        )) {
+      return null;
+    }
+    return (
+      url: uri.toString(),
+      onOpened: () => _useStandIn(song, stream, file.path),
+    );
+  }
+
+  /// The player opened [stream] in place of the local file of [song]: from now
+  /// on the queue treats it as the stream it is.
+  void _useStandIn(
+    SongsTableData song,
+    ResolvedPlaybackSource stream,
+    String damagedPath,
+  ) {
+    if (_disposeHandlerStarted) return;
+    final streamed = _mediaItemForSong(song, source: stream);
+    _standIn = _PreparedQueueItem(
+      song: song,
+      source: stream,
+      mediaItem: streamed,
+      audioSource: stream.asAudioSource(tag: streamed),
+    );
+    if (stream.sidecarCacheFilePath == null) {
+      _completedCacheFiles.remove((song.id, damagedPath));
+    } else {
+      _rememberSidecarSong(song, stream.sidecarCacheFilePath!, stream.uri);
+    }
+    var changed = false;
+    for (var i = 0; i < _queueItems.length; i++) {
+      final item = _queueItems[i];
+      if (item.id != song.id ||
+          item.extras?['sourceKind'] != PlaybackSourceKind.file.name) {
+        continue;
+      }
+      // A like given while mpv waited is not in [song].
+      final replaced = streamed.copyWith(
+        extras: <String, Object?>{
+          ...?streamed.extras,
+          'liked': item.extras?['liked'],
+        },
+      );
+      _replaceQueueItem(i, replaced);
+      if (identical(item, _currentMediaItem)) _setCurrentMediaItem(replaced);
+      changed = true;
+    }
+    if (!changed) return;
+    queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    _emitSnapshot();
+  }
+
+  /// [item] as the player holds it once loaded: the stream that stood in for
+  /// its local file, if one did.
+  _PreparedQueueItem _heldItem(_PreparedQueueItem item) {
+    final standIn = _standIn;
+    return item.source.isLocal && standIn?.song.id == item.song.id
+        ? standIn!
+        : item;
+  }
+
   Future<void> _setQueueFromSongs(
     List<SongsTableData> songs, {
     required int startIndex,
@@ -1308,6 +1409,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }) async {
     final wasLoading = _isLoading;
     final generation = _activeLoadGeneration;
+    var unopened = false;
     if (songs.isNotEmpty) {
       if (!_isActiveLoadGeneration(generation)) {
         throw OperationCancelledException();
@@ -1413,8 +1515,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
       _broadcastPlaybackState();
       _emitSnapshot();
+    } on UnopenedFileException {
+      unopened = true;
+      rethrow;
     } finally {
-      if (!wasLoading) _completeQueueLoad(generation);
+      if (!wasLoading) _completeQueueLoad(generation, failed: unopened);
     }
   }
 
@@ -2021,6 +2126,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
         songId: startSong.id,
         timeout: _loadTimeoutFor(startItem),
       );
+      startItem = _heldItem(startItem);
     } on OperationCancelledException {
       rethrow;
     } on Object catch (error, stackTrace) {
@@ -2104,6 +2210,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
             ? _timeouts.seekProgress
             : _loadTimeoutFor(startItem),
       );
+      startItem = _heldItem(startItem);
     }
     _checkQueueWorkCurrent(token, generation);
     startupTrace?.mark('selectedSourceApplyComplete');
@@ -2377,6 +2484,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _loadedSourceFailed = false;
     _loadedSourceApplied = false;
     _failedAfterApply = false;
+    _standIn = null;
     const operations = <String>[
       'active queue apply',
       'active queue apply retry',
@@ -2869,14 +2977,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
       _cancelCrossfade();
       final playingSongId = _currentMediaItem?.id;
       // A player that does not hold the listed queue (a late failure of a song
-      // that never joined it) has no say in the row or the place.
-      final capture = _queueUnheld
-          ? null
-          : (
-              index: failedPlayer.currentIndex,
-              position: failedPlayer.position,
-              playing: _requestedPlaying,
-            );
+      // that never joined it) does not say where that queue is.
+      final listed = _queueUnheld ? _currentQueueRestorePoint().capture : null;
+      final capture = (
+        index: listed == null ? failedPlayer.currentIndex : listed.index,
+        position: listed?.position ?? failedPlayer.position,
+        playing: _requestedPlaying,
+      );
       try {
         await _rebuildPlayerAfterDspFailure(error);
       } on Object catch (error, stackTrace) {
@@ -2884,12 +2991,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
         AppLogger.warning('DSP rebuild failed: $error\n$stackTrace');
       }
       if (_disposeHandlerStarted) return;
-      // Unheld, the rebuilt player stays empty: Play loads the queue.
-      if (capture == null) {
-        _broadcastPlaybackState();
-        _emitSnapshot();
-        return;
-      }
       await _reloadQueueAfterTimeout(
         capture,
         playingSongId: playingSongId,
@@ -3427,10 +3528,18 @@ extension _NavisQueueLoading on NavisAudioHandler {
             );
           }
         }
-      } on Object {
+      } on Object catch (error) {
+        // Desktop: only this file is bad, and the queue is listed: pass over it.
+        final passOver =
+            error is UnopenedFileException &&
+            songIds.length > 1 &&
+            _hasQueue &&
+            _isActiveLoadGeneration(generation);
         // A queue that never started must not leave its own "play" for a
         // later failed tap or recovery to start the old song with.
-        if (_isActiveLoadGeneration(generation) && !_player.playing) {
+        if (!passOver &&
+            _isActiveLoadGeneration(generation) &&
+            !_player.playing) {
           _dropFailedLoadPlay();
         }
         if (_restoreReplacedQueue(generation, loadingSongId: loadingSongId)) {
@@ -3438,16 +3547,25 @@ extension _NavisQueueLoading on NavisAudioHandler {
         }
         // A listed queue stays, for an explicit Play.
         final reloadable = _player.audioSources.isEmpty && _hasQueue;
-        if (reloadable && _isActiveLoadGeneration(generation)) {
+        final idleOnBadFile =
+            passOver && _player.processingState == ProcessingState.idle;
+        if ((reloadable || idleOnBadFile) &&
+            _isActiveLoadGeneration(generation)) {
           _loadedSourceFailed = true;
         }
         _completeQueueLoad(
           generation,
           loadingSongId: loadingSongId,
-          failed: reloadable,
+          failed: reloadable || passOver,
         );
-        // Phase 1 may have paused the queue that stays.
-        if (_isActiveLoadGeneration(generation) &&
+        if (passOver) {
+          unawaited(
+            _recoverCurrentSongFromRemotePlaybackFailure(
+              reason: 'file did not open',
+            ),
+          );
+        } else if (_isActiveLoadGeneration(generation) &&
+            // Phase 1 may have paused the queue that stays.
             _requestedPlaying &&
             _hasQueue &&
             !_player.playing &&

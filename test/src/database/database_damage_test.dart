@@ -164,7 +164,7 @@ void main() {
 
     test('a marker over a missing file hands over to re-adoption', () async {
       // The user renamed or deleted the damaged file: a fresh database opens,
-      // and the orphan sweep must stay off until downloads are re-adopted.
+      // and the artwork prune must stay off until downloads are re-adopted.
       await writeDamageMarker(
         file,
         DatabaseDamage(code: 11, stage: 'open', at: DateTime.now().toUtc()),

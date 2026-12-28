@@ -202,7 +202,7 @@ const List<ChangelogVersion> changelogs = [
     highlights: [
       ChangelogHighlight(
         icon: ChangelogHighlightIcon.headphones,
-        title: 'Cast Anywhere',
+        title: 'Cast Anywhere (Beta)',
         body: 'Play to TVs and speakers on your network',
       ),
       ChangelogHighlight(
@@ -217,6 +217,15 @@ const List<ChangelogVersion> changelogs = [
       ),
     ],
     entries: [
+      ChangelogEntry(
+        'The Playlists page now has a Refresh button, so you can fetch your playlists from the server with a mouse or keyboard.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'A playlist refresh that fails now says so every time, not only the first time.',
+        type: ChangelogEntryType.fix,
+      ),
       ChangelogEntry(
         'Ctrl/Cmd+F in Settings jumps to the Settings search field instead of opening the global quick search.',
         type: ChangelogEntryType.improvement,
@@ -266,6 +275,10 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Holding the seek bar while the song changes no longer jumps the next song to that spot when you let go.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Tapping a single song that cannot start, for example while your server is out of reach, now leaves your queue as it was instead of replacing it with that song.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -1081,6 +1094,18 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Navis no longer deletes files it does not know from its download folder, so your own files stay there.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Downloads you paused now stay paused after a restart.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A sync that merged two copies of a song could delete one of the music files you had added to your download folder yourself.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Trying again after a full download folder is no longer sometimes ignored when the folder is slow to answer.',
         type: ChangelogEntryType.fix,
       ),
@@ -1101,6 +1126,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A downloaded or cached song whose file is missing or does not open now plays from your server. When your server cannot be reached, it is usually skipped. Before, playback could stop on it.',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
+      ),
+      ChangelogEntry(
         'A short song on a fast connection no longer sometimes fails to start.',
         type: ChangelogEntryType.fix,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
@@ -1108,7 +1138,7 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Closing the window no longer sometimes ends in a crash.',
         type: ChangelogEntryType.fix,
-        platforms: {ChangelogPlatform.linux},
+        platforms: {ChangelogPlatform.linux, ChangelogPlatform.windows},
       ),
       ChangelogEntry(
         'With a reduced streaming quality such as Opus or MP3, the song you start is the song that plays. Before, starting any song but the first of an album, playlist or queue often played another one.',

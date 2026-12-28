@@ -15,7 +15,7 @@ import '../../../helpers/only_source.dart';
 class _MockCacheManager extends Mock implements BaseCacheManager;
 
 /// While `<db>.readopt` exists (a repair moved the old database away), the
-/// orphan sweep and the artwork prune must not delete anything: the fresh
+/// artwork prune must not delete anything: the fresh
 /// database knows none of the downloads yet.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -70,11 +70,11 @@ void main() {
   });
 
   test(
-    'without .readopt a fresh database sweeps and prunes (control)',
+    'without .readopt a fresh database prunes artwork, never files (control)',
     () async {
       await service.start();
       await service.pruneDownloadArtwork();
-      expect(stray.existsSync(), isFalse);
+      expect(stray.existsSync(), isTrue);
       expect(await artwork.fileFor('cover-1'), isNull);
     },
   );

@@ -80,17 +80,19 @@ class _ScriptedSettingsDao extends AppSettingsDao {
   int starts = 0;
   Object? readFailure;
 
-  @override
-  Future<bool> getDownloadsPaused() async {
-    if (readFailure case final failure?) throw failure;
-    return super.getDownloadsPaused();
-  }
-
   final paused = StreamController<bool>.broadcast();
   final concurrent = StreamController<int>.broadcast();
+  void Function()? onGetSettings;
+
+  @override
+  Future<AppSettingsTableData?> getSettings() {
+    onGetSettings?.call();
+    return super.getSettings();
+  }
 
   @override
   Stream<bool> watchDownloadsPaused() {
+    if (readFailure case final failure?) throw failure;
     starts++;
     return Rx.merge([super.watchDownloadsPaused(), paused.stream]);
   }
@@ -212,6 +214,24 @@ void main() {
     };
     final errors = await collectUncaught(service.processQueuedDownloads);
     expect(errors, isEmpty);
+  });
+
+  test('damage in the read of the saved Pause stands the start down', () async {
+    damage.value = null;
+    await database.appSettingsDao.updateDownloadsPaused(paused: true);
+    settingsDao.onGetSettings = () {
+      settingsDao.onGetSettings = null;
+      damage.value = DamagedDatabaseFake.testDamage();
+      throw damaged;
+    };
+    final errors = await collectUncaught(service.start);
+    expect(errors, isEmpty);
+    expect(settingsDao.starts, 0, reason: 'nothing follows the failed read');
+
+    damage.value = null;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(settingsDao.starts, 1);
+    expect(service.isPaused, isTrue);
   });
 
   test('resume runs start once, however often damage comes and goes', () async {

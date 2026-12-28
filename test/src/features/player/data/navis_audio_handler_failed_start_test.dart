@@ -1839,7 +1839,7 @@ void main() {
       r.outage.refuse = true;
       _native(r)
         ..state = ProcessingState.idle
-        ..errorCode = 2;
+        ..errorCode = 1;
       _native(r).playbackEvents.add(_native(r).playbackEvent);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       await _start(r, ['song-3'], 0);
@@ -2127,8 +2127,9 @@ void main() {
     for (final at in [0, 7]) {
       for (final second in ['song-8', 'song-3']) {
         for (final lands in [true, false]) {
-          test('52 $where: a second tap on $second that resolves slowly over a '
-              'failing one, then ${lands ? 'lands' : 'fails'} (@$at)', () async {
+          test('52 $where: the unload runs while a second tap on $second is '
+              'still resolving, which then ${lands ? 'lands' : 'fails'} '
+              '(@$at)', () async {
             final r = await _seededAs(desktop, ids(12), 5, at);
             final gate = Completer<void>();
             r.outage
@@ -2136,37 +2137,30 @@ void main() {
               ..refusalGate = gate;
             final first = _start(r, ['song-3'], 0, settle: false);
             await r.outage.refusalEntered.future;
-            final song = (await r.db.libraryDao.getSongsByIds(['song-7']))
-                .single;
-            final attempt = r.handler.beginPlaybackSelection(
-              'song-7',
-              isExternal: false,
-              song: song,
-            );
+            Future<int> pending(String id) async {
+              final song = (await r.db.libraryDao.getSongsByIds([id])).single;
+              return r.handler.beginPlaybackSelection(
+                id,
+                isExternal: false,
+                song: song,
+              );
+            }
+
             // The old queue is back and its unload waits behind the first load.
             r.handler.notePlaybackSelectionStage(
-              attempt,
+              await pending('song-7'),
               'provisionalPersistenceFailed',
             );
-            final prep = r.outage.prepGate = Completer<void>();
-            r.outage.prepGateId = second == 'song-3' ? 'song-8' : second;
-            final songs = second == 'song-3' ? ['song-8'] : [second];
-            final slow = _start(r, songs, 0, settle: false);
-            await Future<void>.delayed(const Duration(milliseconds: 5));
+            await pending(second);
+            final emptied = _native(r).emptied;
             gate.complete();
             await first;
+            await until(() => r.handler.debugQueueLaneIdle);
             await Future<void>.delayed(const Duration(milliseconds: 100));
+            expect(_native(r).emptied, greaterThan(emptied), reason: 'ran');
             r.outage.clear();
-            if (!lands) r.outage.refuseId = songs.single;
-            // The same song once more, over the one still resolving.
-            final again = second == 'song-3'
-                ? _start(r, ['song-3'], 0, settle: false)
-                : null;
-            if (again != null && !lands) r.outage.refuseId = 'song-3';
-            prep.complete();
-            await slow;
-            await again;
-            await _settle(r);
+            if (!lands) r.outage.refuseId = second;
+            await _start(r, [second], 0);
             if (lands) {
               await _expectQueue(r, [second], 0);
               _expectHeld(r, second, 0, playing: true);
@@ -2183,6 +2177,11 @@ void main() {
       for (final (name, overtake) in <(String, Future<void> Function(_Rig))>[
         ('a seek', (r) => r.handler.seek(const Duration(seconds: 33))),
         ('an edit', (r) => r.handler.removeAt(10)),
+        // The one of these that cancels the load.
+        (
+          'Start Radio on the current song',
+          (r) => r.handler.retainCurrentSongAsQueue('song-5'),
+        ),
       ]) {
         test('53 $where: Pause, then $name, overtakes a Play load of the queue '
             'that came back, and an error follows (@$at)', () async {
@@ -2207,7 +2206,7 @@ void main() {
           r.outage.loads.clear();
           _native(r)
             ..state = ProcessingState.idle
-            ..errorCode = 2;
+            ..errorCode = 1;
           _native(r).playbackEvents.add(_native(r).playbackEvent);
           await _settle(r);
           await r.handler.play();
@@ -2265,8 +2264,12 @@ void main() {
               expect(_native(r).isPlaying, isFalse);
               expect(r.handler.snapshot.position.inSeconds, at);
               await _expectQueue(r, ids(12), 5);
-              await _playAfterReconnect(r, ids(12), 5);
+              await r.handler.play();
+              // The fake player reports nothing on play by itself.
+              _native(r).playbackEvents.add(_native(r).playbackEvent);
+              await _settle(r);
               _expectHeld(r, 'song-5', at, playing: true);
+              await _expectQueue(r, ids(12), 5);
             },
           );
         }

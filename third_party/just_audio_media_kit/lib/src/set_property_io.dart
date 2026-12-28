@@ -1,10 +1,21 @@
 library just_audio_media_kit;
 
+import 'dart:async';
 import 'dart:ffi';
 
 import 'package:logging/logging.dart';
 import 'package:media_kit/ffi/ffi.dart';
+import 'package:media_kit/generated/libmpv/bindings.dart'
+    show
+        MPV,
+        mpv_end_file_reason,
+        mpv_event_end_file,
+        mpv_event_hook,
+        mpv_event_id,
+        mpv_format,
+        mpv_handle;
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit/src/player/native/core/execmem_restriction.dart';
 
 final _logger = Logger('set_property_io');
 
@@ -166,7 +177,8 @@ bool nativeCommandSync(Player player, String line) {
 /// mpv's own audio filter chain right now, or null when unreadable.
 String? nativeAudioFilters(Player player) {
   final native = player.platform;
-  if (native is! NativePlayer) return null;
+  // Diagnostics ask at any time, also before media_kit has made the player.
+  if (native is! NativePlayer || native.ctx == nullptr) return null;
   return _readString(native, 'af');
 }
 
@@ -214,4 +226,175 @@ int? nativePlayingRow(Player player) {
   if (native is! NativePlayer) return null;
   final row = int.tryParse(_readString(native, 'playlist-playing-pos') ?? '');
   return row == null || row < 0 ? null : row;
+}
+
+/// What [configureOpenFallback] returns: whether it is in place for the entry
+/// mpv is on, and what ends it. mpv is not destroyed before the latter is
+/// called.
+typedef OpenFallback = ({bool Function() isOn, void Function() end});
+
+/// Asks [standIn] for another URL when mpv cannot open the local file it is on,
+/// and lets mpv open that one instead, in the same playlist entry. mpv itself
+/// names the file (`path` in its `on_load_fail` hook) and waits for the answer,
+/// so nothing has to be worked out from a playlist position. It stops waiting,
+/// and `isWanted` turns false, as soon as mpv was told to leave that entry.
+/// [onStandIn] hears whether mpv then opened the other URL; if not, mpv has
+/// gone on to the next entry. Null when mpv was told to leave before that.
+///
+/// Null where the system refuses native callbacks (media_kit polls there).
+OpenFallback? configureOpenFallback(
+    Player player,
+    Future<String?> Function(String path, bool Function() isWanted) standIn,
+    void Function({required bool? opened}) onStandIn) {
+  final native = player.platform;
+  if (native is! NativePlayer || isExecmemRestricted) return null;
+  _FileClient? client;
+  var ended = false;
+  void end() {
+    client?.close();
+    client = null;
+  }
+
+  // Only while mpv is on a file. In the hook mpv waits before it goes on to the
+  // next entry, and then the adapter blames a stream it would have left.
+  native.onLoadHooks.add(() async {
+    final path = _readString(native, 'path');
+    if (ended || path == null || path.contains(RegExp(r'^\w+://'))) {
+      return end();
+    }
+    client ??= _FileClient.open(native, standIn, onStandIn);
+  });
+  return (
+    isOn: () => client != null,
+    end: () {
+      ended = true;
+      end();
+    }
+  );
+}
+
+/// An mpv client of its own for the `on_load_fail` hook: media_kit never
+/// continues a hook it does not know.
+class _FileClient {
+  _FileClient._(this._native, this._ctx, this._standIn, this._onStandIn) {
+    _wakeup = NativeCallable<Void Function(Pointer<Void>)>.listener(
+        (Pointer<Void> _) => _handleEvents());
+    _mpv.mpv_set_wakeup_callback(_ctx, _wakeup.nativeFunction.cast(), nullptr);
+  }
+
+  static _FileClient? open(
+      NativePlayer native,
+      Future<String?> Function(String path, bool Function() isWanted) standIn,
+      void Function({required bool? opened}) onStandIn) {
+    final mpv = native.mpv;
+    final ctx = _named('navis', (n) => mpv.mpv_create_client(native.ctx, n));
+    if (ctx == nullptr) return null;
+    if (_named('on_load_fail', (n) => mpv.mpv_hook_add(ctx, 0, n, 0)) < 0) {
+      mpv.mpv_destroy(ctx);
+      return null;
+    }
+    // Only to be woken when mpv is told to go elsewhere.
+    _named(
+        'playlist-current-pos',
+        (n) =>
+            mpv.mpv_observe_property(ctx, 0, n, mpv_format.MPV_FORMAT_INT64));
+    return _FileClient._(native, ctx, standIn, onStandIn);
+  }
+
+  final NativePlayer _native;
+  final Pointer<mpv_handle> _ctx;
+  final Future<String?> Function(String path, bool Function() isWanted)
+      _standIn;
+  final void Function({required bool? opened}) _onStandIn;
+  late final NativeCallable<Void Function(Pointer<Void>)> _wakeup;
+  bool _closed = false;
+
+  /// The hook mpv waits in, and the number of that wait: mpv reuses the id.
+  int? _waiting;
+  int _waits = 0;
+
+  /// mpv was given a stand-in and has not opened it yet.
+  bool _opening = false;
+
+  MPV get _mpv => _native.mpv;
+
+  void _handleEvents() {
+    while (!_closed) {
+      final event = _mpv.mpv_wait_event(_ctx, 0).ref;
+      switch (event.event_id) {
+        case mpv_event_id.MPV_EVENT_NONE:
+          return;
+        case mpv_event_id.MPV_EVENT_HOOK:
+          _waiting = event.data.cast<mpv_event_hook>().ref.id;
+          unawaited(_answer());
+        case mpv_event_id.MPV_EVENT_FILE_LOADED when _opening:
+          _opening = false;
+          _onStandIn(opened: true);
+        case mpv_event_id.MPV_EVENT_END_FILE when _opening:
+          _opening = false;
+          final reason = event.data.cast<mpv_event_end_file>().ref.reason;
+          _onStandIn(
+              opened: reason == mpv_end_file_reason.MPV_END_FILE_REASON_ERROR
+                  ? false
+                  : null);
+        default:
+          if (_waiting != null && _left()) _proceed();
+      }
+    }
+  }
+
+  Future<void> _answer() async {
+    final wait = ++_waits;
+    bool isWaiting() => _waiting != null && _waits == wait;
+    bool isWanted() => isWaiting() && !_left();
+    try {
+      final path = _readString(_native, 'path');
+      if (path == null || _left()) return;
+      final url = await _standIn(path, isWanted);
+      if (url == null || !isWanted()) return;
+      _opening = _named(
+              'stream-open-filename',
+              (key) => _named(url,
+                  (value) => _mpv.mpv_set_property_string(_ctx, key, value))) >=
+          0;
+    } finally {
+      if (isWaiting()) _proceed();
+    }
+  }
+
+  void _proceed() {
+    final hook = _waiting;
+    _waiting = null;
+    if (hook != null) _mpv.mpv_hook_continue(_ctx, hook);
+  }
+
+  /// Whether mpv was told to leave the entry it is loading. `playing` is that
+  /// entry, `current` the one to play; a removed entry has no position.
+  bool _left() {
+    final playing = _readString(_native, 'playlist-playing-pos');
+    return playing == null ||
+        playing == '-1' ||
+        playing != _readString(_native, 'playlist-current-pos');
+  }
+
+  void close() {
+    // The last entry's end may not have been read yet.
+    _handleEvents();
+    _closed = true;
+    // Without the stop, mpv would start the next entry on its way out.
+    if (_waiting != null) {
+      _named('stop', (line) => _mpv.mpv_command_string(_ctx, line));
+      _proceed();
+    }
+    _mpv.mpv_set_wakeup_callback(_ctx, nullptr, nullptr);
+    _mpv.mpv_destroy(_ctx);
+    _wakeup.close();
+  }
+}
+
+T _named<T>(String name, T Function(Pointer<Int8> name) use) {
+  final text = name.toNativeUtf8();
+  final result = use(text.cast());
+  calloc.free(text);
+  return result;
 }

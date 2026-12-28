@@ -320,14 +320,14 @@ there is no card: a flat current-device row leads the list (accent icon, device 
 48 dp gear that opens Device Settings), the volume row sits directly under it (speaker, slider, %; a Sonos group
 adds the group slider and a name/slider/leave row per room; a receiver with a fixed volume shows one dimmed
 "Volume is set on {device}" row), then the "Other devices" label with the "This phone" row first (hand-back:
-`disconnect()`; there is no Stop Casting button) and the devices. Every device row shows its kind (Google Cast /
-UPnP / Sonos, "Google Cast · UPnP" for a merged row) joined with its extra subtitle (" · Added manually",
-" · With Kitchen"); a Sonos room with UPnP off is dimmed and says why. Beta is not in the rows (only the Device
-Settings banner). Add by Address is the last row of the scrolling list (not a pinned footer) and expands inline.
+`disconnect()`; there is no Stop Casting button) and the devices. Every device row shows its kind ("Google Cast (Beta)" /
+UPnP / "Sonos (Beta)", "Google Cast (Beta) · UPnP" for a merged row) joined with its extra subtitle (" · Added manually",
+" · With Kitchen"); a Sonos room with UPnP off is dimmed and says why. Device Settings
+of every device that is not plain UPnP starts with a beta note. Add by Address is the last row of the scrolling list (not a pinned footer) and expands inline.
 A discovery block shows a status card: no Wi-Fi offers Settings on Android only (`openWifiSettings` on the
 `com.navis.app/power` channel; iOS has no public Wi-Fi settings link), local network denied offers Settings
 (`app-settings:`), multicast hidden offers Add, which opens the address field. Every block keeps the Add by
-Address row. Tall containers (the `StatusCard` block and Sonos beta banner) use the card radius `lg`, never the
+Address row. Tall containers (the `StatusCard` block and the beta note) use the card radius `lg`, never the
 pill `control` radius. Device Settings' segmented controls draw the selected segment as an inset control-shaped
 pill (Flutter clips each segment to a rectangle).
 
@@ -469,7 +469,7 @@ connects over UPnP first for 10 minutes (in memory; a UPnP failure clears it). A
 before: the protocol never switches mid-session. `session.device` is the entry actually connected (its id and kind), with the row's name and the other entry as `alt`.
 Settings and `remember` stay per transport id. Diagnostics list `alt: {id, kind}` per device.
 
-The picker keys a row by `rowKey` and labels a merged row "Google Cast · UPnP" (`castDeviceKindLabel`: Cast first) as its
+The picker keys a row by `rowKey` and labels a merged row "Google Cast (Beta) · UPnP" (`castDeviceKindLabel`: Cast first) as its
 subtitle, and in its semantics label and the current-device row. Known Devices stay one row per transport
 id, each with its protocol as subtitle ("UPnP · Added manually" for a manual entry), so the two entries of a dual TV tell apart.
 

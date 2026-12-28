@@ -5774,4 +5774,154 @@ void main() {
       );
     },
   );
+
+  test(
+    'a stale retry waits while a reset screen is open and runs after it',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final server = await _saveAuthenticatedServer(database);
+      var runs = 0;
+      final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+        if (runs++ > 0) return _succeeded;
+        return LibrarySyncState(
+          status: LibrarySyncStatus.failed,
+          stage: LibrarySyncStage.completed,
+          completedAt: DateTime.now(),
+          failureCategory: 'staleClient',
+          errorMessage: '',
+        );
+      });
+      // The retry timers, held instead of run.
+      final retries = <void Function()>[];
+      await runZoned(
+        () async {
+          // Offline, the reset screen only waits: it starts no run itself.
+          final container = _container(
+            engine,
+            database: database,
+            server: server,
+            reachability: ServerReachabilityStatus.offline,
+          );
+          addTearDown(container.dispose);
+          await container
+              .read(librarySyncControllerProvider.notifier)
+              .syncNow();
+          expect(retries, hasLength(1));
+
+          final screen = container.listen(
+            requiredLibraryRebuildControllerProvider(
+              RequiredLibraryRebuildReason.manualCacheReset,
+            ),
+            (_, _) {},
+          );
+          await drainMicrotasks(turns: 20);
+          retries.removeLast()();
+          await drainMicrotasks(turns: 60);
+          expect(runs, 1);
+          expect(retries, hasLength(1));
+
+          screen.close();
+          await drainMicrotasks(turns: 20);
+          // Closing the screen syncs nothing with automatic sync off.
+          expect(runs, 1);
+          retries.removeLast()();
+          await _until(() => runs > 1);
+          expect(runs, 2);
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            if (duration != databaseBusyRetryDelay) {
+              return parent.createTimer(zone, duration, callback);
+            }
+            retries.add(self.bindCallbackGuarded(callback));
+            return parent.createTimer(zone, Duration.zero, () {});
+          },
+        ),
+      );
+    },
+  );
+
+  for (final end in ['cancelled', 'signed out']) {
+    test(
+      'a stale retry $end while it asks about a renewal runs nothing',
+      () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final server = await _saveAuthenticatedServer(database);
+        var runs = 0;
+        final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+          if (runs++ > 0) return _succeeded;
+          return LibrarySyncState(
+            status: LibrarySyncStatus.failed,
+            stage: LibrarySyncStage.completed,
+            completedAt: DateTime.now(),
+            failureCategory: 'staleClient',
+            errorMessage: '',
+          );
+        });
+        bool? required = false;
+        final renewal = Completer<bool>();
+        final retries = <void Function()>[];
+        await runZoned(
+          () async {
+            final container = _container(
+              engine,
+              database: database,
+              serverConfig: [
+                serverConfigStateProvider.overrideWith(
+                  (ref) => ref.watch(_serverConfigSource),
+                ),
+              ],
+              cacheRenewalPending: true,
+              extra: [
+                // No startup pass of its own, which would be counted too.
+                requiredLibrarySyncModelVersionProvider.overrideWithValue(null),
+                cacheSystemUpgradeRequiredProvider.overrideWith(
+                  (_) => required,
+                ),
+                cacheSystemUpgradeNeededProvider.overrideWith(
+                  (_) => renewal.future,
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+            final session = container.read(_serverConfigSource.notifier)
+              ..set(AsyncData(server));
+            final controller = container.read(
+              librarySyncControllerProvider.notifier,
+            );
+            await controller.syncNow();
+            expect(retries, hasLength(1));
+
+            required = null;
+            container.invalidate(cacheSystemUpgradeRequiredProvider);
+            retries.removeLast()();
+            await drainMicrotasks(turns: 20);
+            if (end == 'cancelled') {
+              controller.cancelSync();
+            } else {
+              session.set(const AsyncData(null));
+              await drainMicrotasks(turns: 20);
+            }
+            final before = runs;
+            renewal.complete(false);
+            await drainMicrotasks(turns: 60);
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+            expect(runs, before);
+            expect(retries, isEmpty);
+          },
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, callback) {
+              if (duration != databaseBusyRetryDelay) {
+                return parent.createTimer(zone, duration, callback);
+              }
+              retries.add(self.bindCallbackGuarded(callback));
+              return parent.createTimer(zone, Duration.zero, () {});
+            },
+          ),
+        );
+      },
+    );
+  }
 }

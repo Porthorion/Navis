@@ -974,8 +974,11 @@ void main() {
       expect(preference.bitRate, 192);
       expect(preference.format, 'opus');
       expect(preference.prompted, isTrue);
-      expect(await dao.getMaxConcurrentDownloads(), kMaxConcurrentDownloads);
-      expect(await dao.getDownloadsPaused(), isTrue);
+      expect(
+        await dao.watchMaxConcurrentDownloads().first,
+        kMaxConcurrentDownloads,
+      );
+      expect(await dao.watchDownloadsPaused().first, isTrue);
 
       // Choosing Original keeps the transcode format for the picker.
       await dao.updateDownloadQuality(mode: DownloadQualityMode.original);
@@ -995,7 +998,7 @@ void main() {
       final preference = await dao.getDownloadQualityPreference();
       expect(preference.mode, DownloadQualityMode.original);
       expect(preference.prompted, isTrue);
-      expect(await dao.getMaxConcurrentDownloads(), 3);
+      expect(await dao.watchMaxConcurrentDownloads().first, 3);
     });
 
     test('download preference watchers emit changes', () async {

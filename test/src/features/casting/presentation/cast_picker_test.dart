@@ -1275,12 +1275,15 @@ void main() {
         findsNothing,
       );
       expect(
-        find.descendant(of: row, matching: find.text('Google Cast · UPnP')),
+        find.descendant(
+          of: row,
+          matching: find.text('Google Cast (Beta) · UPnP'),
+        ),
         findsOneWidget,
       );
       expect(
         tester.getSemantics(row).label,
-        contains('Living Room Shield, Google Cast · UPnP'),
+        contains('Living Room Shield, Google Cast (Beta) · UPnP'),
       );
       handle.dispose();
     });
@@ -1294,7 +1297,7 @@ void main() {
       );
       expect(row, findsOneWidget);
       expect(
-        find.descendant(of: row, matching: find.text('Google Cast')),
+        find.descendant(of: row, matching: find.text('Google Cast (Beta)')),
         findsOneWidget,
       );
     });
@@ -1311,7 +1314,7 @@ void main() {
         ),
       );
       await openPicker(tester);
-      expect(find.text('Playing · Google Cast · UPnP'), findsOneWidget);
+      expect(find.text('Playing · Google Cast (Beta) · UPnP'), findsOneWidget);
     });
 
     testWidgets('320 dp at text scale 2 does not overflow', (tester) async {
@@ -1386,7 +1389,7 @@ void main() {
       expect(
         find.descendant(
           of: livingRow,
-          matching: find.text('Sonos · With Kitchen'),
+          matching: find.text('Sonos (Beta) · With Kitchen'),
         ),
         findsOneWidget,
       );
@@ -1394,7 +1397,7 @@ void main() {
       expect(
         find.descendant(
           of: kitchenRow,
-          matching: find.text('Sonos · With Living Room'),
+          matching: find.text('Sonos (Beta) · With Living Room'),
         ),
         findsOneWidget,
       );
@@ -1413,7 +1416,7 @@ void main() {
         findsNothing,
       );
       expect(
-        find.descendant(of: bedroomRow, matching: find.text('Sonos')),
+        find.descendant(of: bedroomRow, matching: find.text('Sonos (Beta)')),
         findsOneWidget,
       );
     });
@@ -1445,7 +1448,7 @@ void main() {
       expect(
         find.descendant(
           of: livingRow,
-          matching: find.text('Sonos · With Kitchen + 1'),
+          matching: find.text('Sonos (Beta) · With Kitchen + 1'),
         ),
         findsOneWidget,
       );
@@ -1459,7 +1462,7 @@ void main() {
         find.descendant(
           of: officeRow,
           matching: find.text(
-            'Sonos · Turn on UPnP in the Sonos app to cast here.',
+            'Sonos (Beta) · Turn on UPnP in the Sonos app to cast here.',
           ),
         ),
         findsOneWidget,
@@ -1475,11 +1478,11 @@ void main() {
       await openSonos(tester);
       expect(
         tester.getSemantics(livingRow).label,
-        'Living Room, Sonos, With Kitchen',
+        'Living Room, Sonos (Beta), With Kitchen',
       );
       expect(
         tester.getSemantics(officeRow).label,
-        'Office, Sonos, Turn on UPnP in the Sonos app to cast here.',
+        'Office, Sonos (Beta), Turn on UPnP in the Sonos app to cast here.',
       );
       handle.dispose();
     });
@@ -1497,7 +1500,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Playing · Sonos'), findsOneWidget);
+      expect(find.text('Playing · Sonos (Beta)'), findsOneWidget);
     });
 
     testWidgets('manual add of a UPnP-off Sonos explains how to fix it', (

@@ -64,6 +64,7 @@ class SnSeededLibrarySyncController extends SnStaticLibrarySyncController {
 class SnStaticLibrarySyncController extends LibrarySyncController {
   static int forceFullSyncCalls = 0;
   static bool? forceFullSyncAllowedMetered;
+  static int syncNowCalls = 0;
 
   @override
   LibrarySyncState build() => const LibrarySyncState.idle();
@@ -86,6 +87,7 @@ class SnStaticLibrarySyncController extends LibrarySyncController {
   Future<LibrarySyncState> syncNow({
     bool allowMeteredBroadOverride = false,
   }) async {
+    syncNowCalls++;
     return const LibrarySyncState.idle();
   }
 }

@@ -106,7 +106,7 @@ void main() {
         ),
         throwsA(isA<FileSystemException>()),
       );
-      // Forward-only: the marker kept N and the sweep stays off.
+      // Forward-only: the marker kept N and re-adoption is still owed.
       final marker = readDamageMarker(db)!;
       expect(marker.setAside, 0);
       expect(readoptMarkerExists(db), isTrue);

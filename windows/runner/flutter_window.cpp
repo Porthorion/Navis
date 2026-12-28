@@ -65,6 +65,10 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   if (flutter_controller_) {
+    // Tearing the engine down while libmpv still runs crashes: its threads call
+    // back into a stopped Dart VM. ExitProcess is too late as well. Keep this
+    // inside the if: Create() calls OnDestroy() before there is a controller.
+    ::TerminateProcess(::GetCurrentProcess(), 0);
     flutter_controller_ = nullptr;
   }
 

@@ -263,9 +263,9 @@ void main() {
       ],
     );
     for (final (id, text) in [
-      ('c', 'Google Cast'),
+      ('c', 'Google Cast (Beta)'),
       ('u', 'UPnP'),
-      ('s', 'Sonos'),
+      ('s', 'Sonos (Beta)'),
       ('m', 'UPnP · Added manually'),
     ]) {
       expect(

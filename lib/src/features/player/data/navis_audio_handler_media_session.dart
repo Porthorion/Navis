@@ -262,8 +262,9 @@ extension _NavisMediaSession on NavisAudioHandler {
         unawaited(_stopUnavailableRadio());
       } else {
         // Not of the listed queue, which the player does not hold: a late error
-        // of a song that failed before. A load under way reports its own.
-        if (_queueUnheld) return;
+        // of a song that failed before. A load under way reports its own, a
+        // file that did not open through here.
+        if (_queueUnheld && !(_isLoading && _unopenedSongId != null)) return;
         _loadedSourceFailed = true;
         unawaited(
           _recoverCurrentSongFromRemotePlaybackFailure(
@@ -310,6 +311,10 @@ extension _NavisMediaSession on NavisAudioHandler {
       );
       if (failure.code != null && failure != lastNativeFailure) {
         lastNativeFailure = failure;
+        if (_isDesktopRuntime &&
+            failure.code == MediaKitPlayer.kUnopenedFileErrorCode) {
+          _unopenedSongId = _nativeItemAt(failure.index)?.id;
+        }
         fail(
           PlayerException(failure.code!, failure.message, failure.index),
           StackTrace.current,
@@ -319,6 +324,7 @@ extension _NavisMediaSession on NavisAudioHandler {
         // Loading or playing again without an error: the failure is over.
         if (event.processingState != ProcessingState.idle) {
           _loadedSourceFailed = false;
+          _unopenedSongId = null;
         }
       }
       // Native playlist edits can emit before the Dart mirror commits.

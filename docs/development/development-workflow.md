@@ -41,6 +41,10 @@ The generator matches licence filenames case-insensitively and uses tracked
 is fetched at generation or app runtime; unknown fallback identifiers fail.
 See `docs/release/release-windows.md` for the packaging procedure.
 
+Release check for a change to desktop playback: CI skips
+`test/src/features/player/data/local_file_stand_in_native_test.dart`, so run all
+of it with `NAVIS_TEST_LIBMPV=<path to the shipped libmpv>`.
+
 Windows libmpv uses a Navis-built LGPL pin with a single verified R2 URL;
 remote builds no longer seed the obsolete media_kit archive. Run
 `cmake -P tool/libmpv_download_test.cmake` for offline cache, retry and cleanup

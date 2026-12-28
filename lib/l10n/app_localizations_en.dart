@@ -213,7 +213,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get initialSyncWaitingForNetwork =>
-      'Connect to a network, then retry to continue setup.';
+      'Waiting for your server. This will continue by itself.';
 
   @override
   String get initialSyncMobileDataRequired =>
@@ -9008,7 +9008,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castDeviceKindUpnp => 'UPnP';
 
   @override
-  String get castDeviceKindCast => 'Google Cast';
+  String get castDeviceKindCast => 'Google Cast (Beta)';
 
   @override
   String castDeviceRowLabel(String name, String kind) {
@@ -9083,7 +9083,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castYourServer => 'your server';
 
   @override
-  String get castDeviceKindSonos => 'Sonos';
+  String get castDeviceKindSonos => 'Sonos (Beta)';
 
   @override
   String castSonosGroupedWith(String name, int count) {
@@ -9163,8 +9163,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get castSonosBetaNote =>
-      'Sonos support is in beta and hasn\'t been tested on every speaker yet. If something doesn\'t work, please tell us.';
+  String get castBetaNote =>
+      'Google Cast and Sonos are in beta and may not work with every device. If something doesn\'t work, please tell us.';
 
   @override
   String get castSonosTokenUnavailable =>

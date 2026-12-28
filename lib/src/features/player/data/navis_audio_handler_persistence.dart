@@ -478,6 +478,27 @@ extension _NavisPersistence on NavisAudioHandler {
     );
   }
 
+  /// Desktop: a song was passed over, and row [row] of [songIds] is on screen
+  /// from its start. The player can stay idle until Play, and then no other
+  /// save brings that row. Nothing is written unless [songIds] is the stored
+  /// queue: a new one that fails leaves the stored place alone.
+  Future<void> _persistPassedOver(List<String> songIds, int row) async {
+    final stored = await _playQueueDao.getQueueState();
+    if (stored == null ||
+        stored.currentIndex == row ||
+        !listEquals(
+          await _playQueueDao.getQueueSongIds(),
+          _canonicalIds(songIds),
+        )) {
+      return;
+    }
+    await _playQueueDao.savePlaybackState(
+      currentIndex: row,
+      shuffleMode: stored.shuffleMode,
+      repeatMode: stored.repeatMode,
+    );
+  }
+
   /// While songs wait to be saved, a row alone would point into other songs.
   bool get _songsUnsaved =>
       _queueItemsPersistTimer != null ||
