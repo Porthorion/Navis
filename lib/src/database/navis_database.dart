@@ -2598,7 +2598,7 @@ class _ReopeningExecutor extends QueryExecutor {
       if (!file.existsSync()) {
         // The user renamed or deleted the damaged file. A fresh database
         // opens, and it does not know the downloads on disk: hand over to
-        // re-adoption as a repair does (the orphan sweep stays off), then
+        // re-adoption as a repair does (artwork is not pruned), then
         // drop the marker.
         await readoptMarkerFile(file).writeAsString('', flush: true);
         await _dropMarker(file).catchError((Object _) {});

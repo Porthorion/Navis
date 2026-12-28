@@ -172,8 +172,8 @@ bool damageMarkerExists(File database) =>
     damageMarkerFile(database).existsSync();
 
 /// `<db>.readopt`: written before a repair moves anything. While it exists the
-/// downloads orphan sweep and artwork prune stay off, so a fresh database can
-/// never get downloads (which it does not know yet) deleted.
+/// download artwork prune stays off, so a fresh database can never get the
+/// artwork of downloads it does not know yet deleted.
 File readoptMarkerFile(File database) => File('${database.path}.readopt');
 
 bool readoptMarkerExists(File database) =>

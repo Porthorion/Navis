@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Navis no longer deletes files it does not know from its download folder, so your own files stay there.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Downloads you paused now stay paused after a restart.',
         type: ChangelogEntryType.fix,
       ),
