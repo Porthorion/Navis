@@ -9085,8 +9085,11 @@ spoken search, prepare too) may look its songs up for a while. Arriving cancels
 nothing: only reaching a load does, so one that finds nothing shows its own
 message and an older one still loads. Among car commands the newest that reached
 a load wins. Pause, Stop, Clear, or a selection made in the app makes a pending
-one give up; a plain Play, Next or Previous does not. (An Instant Mix seeded
-from the current song fetches inside the mix, outside this rule.) Preparing
+one give up; a plain Play, Next or Previous does not. (An Instant Mix fetches
+inside the mix, outside this rule: one started in the app, or Same Vibes or
+Personal Radio while it still fetches, does not stop a pending car command, and
+one started from the car makes older ones give up even if it then loads
+nothing.) Preparing
 Resume Queue replaces nothing and overtakes nothing. Clear empties both; a
 station start gives the incoming one up and writes a pending or failed save of
 the listed one first. A replacement whose songs are all unknown, or whose song rows cannot be
