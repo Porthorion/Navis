@@ -393,7 +393,8 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
   Future<void> _runRecovery(
     Future<void> Function(PlaybackRecoveryService service) action,
   ) async {
-    if (_isRecovering) {
+    // Not while the screen is leaving either: a failure could not be shown.
+    if (_isRecovering || _completionTriggered) {
       return;
     }
     setState(() {
@@ -412,7 +413,7 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
         // It is the last line, below the screen at large text.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           final shown = _errorKey.currentContext;
-          if (shown != null) unawaited(Scrollable.ensureVisible(shown));
+          if (shown != null) Scrollable.ensureVisible(shown);
         });
       }
     } finally {
@@ -423,12 +424,12 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
     }
   }
 
-  /// Called when buttons are swapped: the second tap of a double tap must not
-  /// press the one that moved under the finger.
+  /// Called when buttons are swapped, and by every press during the hold: quick
+  /// taps on one spot must not press the button that moved under the finger.
   void _holdButtons() {
     _holdTimer?.cancel();
     setState(() => _holdPresses = true);
-    _holdTimer = Timer(const Duration(milliseconds: 500), () {
+    _holdTimer = Timer(const Duration(milliseconds: 800), () {
       if (mounted) setState(() => _holdPresses = false);
     });
   }
@@ -532,6 +533,7 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
           setState(() => _question = null);
         },
         holdPresses: _holdPresses,
+        onHeldPress: _holdButtons,
         onContinueToSignIn: () {
           _recoveryTimer?.cancel();
           setState(() => _allowRouterWhilePlaybackUnavailable = true);
@@ -565,6 +567,7 @@ class _BootstrapSplashScreen extends StatelessWidget {
     required this.onConfirm,
     required this.onCancel,
     required this.holdPresses,
+    required this.onHeldPress,
     required this.onContinueToSignIn,
     required this.onResetCache,
     required this.onRestart,
@@ -592,6 +595,7 @@ class _BootstrapSplashScreen extends StatelessWidget {
   final VoidCallback onConfirm;
   final VoidCallback onCancel;
   final bool holdPresses;
+  final VoidCallback onHeldPress;
   final VoidCallback onContinueToSignIn;
   final VoidCallback onResetCache;
   final VoidCallback onRestart;
@@ -706,114 +710,121 @@ class _BootstrapSplashScreen extends StatelessWidget {
                                 ),
                                 if (showRecovery) ...<Widget>[
                                   const SizedBox(height: 20),
-                                  AbsorbPointer(
-                                    absorbing: holdPresses,
-                                    child: Column(
-                                      children: <Widget>[
-                                        if (questionAction != null) ...<Widget>[
-                                          FilledButton(
-                                            key: const ValueKey<String>(
-                                              'startup-question-confirm',
-                                            ),
-                                            style: FilledButton.styleFrom(
-                                              backgroundColor:
-                                                  theme.colorScheme.error,
-                                              foregroundColor:
-                                                  theme.colorScheme.onError,
-                                            ),
-                                            onPressed: onConfirm,
-                                            child: Text(
-                                              questionAction,
-                                              textAlign: TextAlign.center,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          TextButton(
-                                            key: const ValueKey<String>(
-                                              'startup-question-cancel',
-                                            ),
-                                            focusNode: cancelFocus,
-                                            onPressed: onCancel,
-                                            child: Text(
-                                              l10n.cancelAction,
-                                              textAlign: TextAlign.center,
-                                            ),
-                                          ),
-                                        ] else ...<Widget>[
-                                          if (!isRecovering) ...<Widget>[
+                                  Listener(
+                                    onPointerDown: holdPresses
+                                        ? (_) => onHeldPress()
+                                        : null,
+                                    child: AbsorbPointer(
+                                      absorbing: holdPresses,
+                                      child: Column(
+                                        children: <Widget>[
+                                          if (questionAction !=
+                                              null) ...<Widget>[
                                             FilledButton(
-                                              onPressed: onRestart,
+                                              key: const ValueKey<String>(
+                                                'startup-question-confirm',
+                                              ),
+                                              style: FilledButton.styleFrom(
+                                                backgroundColor:
+                                                    theme.colorScheme.error,
+                                                foregroundColor:
+                                                    theme.colorScheme.onError,
+                                              ),
+                                              onPressed: onConfirm,
                                               child: Text(
-                                                Theme.of(context).platform ==
-                                                        TargetPlatform.android
-                                                    ? AppLocalizations.of(
-                                                        context,
-                                                      )!.playbackRecoveryRestart
-                                                    : AppLocalizations.of(
-                                                        context,
-                                                      )!.playbackRecoveryRetry,
+                                                questionAction,
                                                 textAlign: TextAlign.center,
                                               ),
                                             ),
+                                            const SizedBox(height: 8),
                                             TextButton(
-                                              onPressed: onCopyDetails,
+                                              key: const ValueKey<String>(
+                                                'startup-question-cancel',
+                                              ),
+                                              focusNode: cancelFocus,
+                                              onPressed: onCancel,
                                               child: Text(
-                                                AppLocalizations.of(context)!
-                                                    .startupCopyDetails,
+                                                l10n.cancelAction,
                                                 textAlign: TextAlign.center,
                                               ),
                                             ),
-                                            if (detailsCopied)
-                                              Text(
-                                                AppLocalizations.of(context)!
-                                                    .startupDetailsCopied,
+                                          ] else ...<Widget>[
+                                            if (!isRecovering) ...<Widget>[
+                                              FilledButton(
+                                                onPressed: onRestart,
+                                                child: Text(
+                                                  Theme.of(context).platform ==
+                                                          TargetPlatform.android
+                                                      ? AppLocalizations.of(
+                                                          context,
+                                                        )!.playbackRecoveryRestart
+                                                      : AppLocalizations.of(
+                                                          context,
+                                                        )!.playbackRecoveryRetry,
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                              TextButton(
+                                                onPressed: onCopyDetails,
+                                                child: Text(
+                                                  AppLocalizations.of(context)!
+                                                      .startupCopyDetails,
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                              if (detailsCopied)
+                                                Text(
+                                                  AppLocalizations.of(context)!
+                                                      .startupDetailsCopied,
+                                                ),
+                                            ],
+                                            if (isRecovering)
+                                              const CircularProgressIndicator()
+                                            else if (hasAuthenticatedSession) ...<
+                                              Widget
+                                            >[
+                                              const SizedBox(height: 8),
+                                              OutlinedButton(
+                                                onPressed: onResetCache,
+                                                child: Text(
+                                                  AppLocalizations.of(
+                                                    context,
+                                                  )!.playbackRecoveryResetCache,
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 8),
+                                              TextButton(
+                                                onPressed: onSignOutKeepData,
+                                                child: Text(
+                                                  AppLocalizations.of(
+                                                    context,
+                                                  )!.serverSettingsSignOutKeepData,
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                              TextButton(
+                                                onPressed: onSignOutWipeData,
+                                                child: Text(
+                                                  AppLocalizations.of(
+                                                    context,
+                                                  )!.serverSettingsSignOutWipeData,
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                            ] else
+                                              FilledButton(
+                                                onPressed: onContinueToSignIn,
+                                                child: Text(
+                                                  AppLocalizations.of(
+                                                    context,
+                                                  )!.playbackBootstrapContinueToSignIn,
+                                                  textAlign: TextAlign.center,
+                                                ),
                                               ),
                                           ],
-                                          if (isRecovering)
-                                            const CircularProgressIndicator()
-                                          else if (hasAuthenticatedSession) ...<
-                                            Widget
-                                          >[
-                                            const SizedBox(height: 8),
-                                            OutlinedButton(
-                                              onPressed: onResetCache,
-                                              child: Text(
-                                                AppLocalizations.of(context)!
-                                                    .playbackRecoveryResetCache,
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 8),
-                                            TextButton(
-                                              onPressed: onSignOutKeepData,
-                                              child: Text(
-                                                AppLocalizations.of(
-                                                  context,
-                                                )!.serverSettingsSignOutKeepData,
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
-                                            TextButton(
-                                              onPressed: onSignOutWipeData,
-                                              child: Text(
-                                                AppLocalizations.of(
-                                                  context,
-                                                )!.serverSettingsSignOutWipeData,
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
-                                          ] else
-                                            FilledButton(
-                                              onPressed: onContinueToSignIn,
-                                              child: Text(
-                                                AppLocalizations.of(
-                                                  context,
-                                                )!.playbackBootstrapContinueToSignIn,
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
                                         ],
-                                      ],
+                                      ),
                                     ),
                                   ),
                                   if (recoveryError != null) ...<Widget>[

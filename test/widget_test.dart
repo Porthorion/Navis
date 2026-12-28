@@ -595,7 +595,7 @@ void main() {
       await tester.pump();
       expect(recovery.restartCalls, 1);
       // Buttons that just came back take no press at once.
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 800));
       await tester.tap(find.text('Copy Details'));
       await tester.pump();
       expect(recovery.copyCalls, 1);
@@ -887,7 +887,7 @@ void _recoveryScreenTests() {
   }
 
   // Buttons that just changed take no press for this long.
-  const hold = Duration(milliseconds: 500);
+  const hold = Duration(milliseconds: 800);
 
   Future<void> tapShown(WidgetTester tester, Finder finder) async {
     await tester.pump(hold);
@@ -1244,6 +1244,51 @@ void _recoveryScreenTests() {
       });
     }
   }
+
+  for (final (gap, taps) in const [(300, 3), (400, 3), (200, 5), (600, 2)]) {
+    testWidgets('$taps quick taps $gap ms apart never confirm', (tester) async {
+      final recovery = _FakePlaybackRecoveryService();
+      for (final size in const [Size(360, 640), Size(1280, 800)]) {
+        await pumpRecovery(tester, size: size, recovery: recovery);
+        for (final MapEntry(key: opener, value: (title, _, _))
+            in questions.entries) {
+          for (final edge in edges) {
+            final point = await spot(tester, opener, edge);
+            for (var i = 0; i < taps; i++) {
+              await tester.tapAt(point);
+              await tester.pump();
+              await tester.pump(Duration(milliseconds: gap));
+            }
+            expect(recovery.resetCalls + recovery.signOutCalls, 0);
+            expect(find.text(title), findsOneWidget);
+            await tapShown(tester, find.byKey(_cancel));
+          }
+        }
+      }
+      debugDesktopRuntimeOverride = null;
+    });
+  }
+
+  testWidgets('a sign-out does not start once the screen is leaving', (
+    tester,
+  ) async {
+    final recovery = _FakePlaybackRecoveryService();
+    final bootstrap = _ReadyOnDemandBootstrap();
+    await pumpRecovery(
+      tester,
+      size: const Size(360, 640),
+      recovery: recovery,
+      bootstrap: bootstrap,
+    );
+    final keep = await spot(tester, _keepLabel, edges.first);
+    bootstrap.becomeReady();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(keep);
+    await timeToLeave(tester);
+    expect(recovery.signOutCalls, 0);
+    expect(pageButton(), findsOneWidget);
+  });
 
   testWidgets('a double tap on an action that ends at once runs it once', (
     tester,
