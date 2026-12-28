@@ -8685,6 +8685,12 @@ abstract class AppLocalizations {
   /// **'The downloaded file will be permanently deleted.'**
   String get downloadsRemoveConfirmContent;
 
+  /// Body of the remove-download question for more than one song, such as an album
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded files will be permanently deleted.'**
+  String get downloadsRemoveConfirmContentSeveral;
+
   /// Added to the remove-download question when its one file may be the person's own
   ///
   /// In en, this message translates to:

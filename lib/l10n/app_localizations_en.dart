@@ -5485,6 +5485,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The downloaded file will be permanently deleted.';
 
   @override
+  String get downloadsRemoveConfirmContentSeveral =>
+      'Downloaded files will be permanently deleted.';
+
+  @override
   String get downloadsRemoveOwnFile =>
       'This file is in a folder you can add music to. If you put it there yourself, your own file is deleted too.';
 

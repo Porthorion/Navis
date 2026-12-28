@@ -81,7 +81,11 @@ Future<bool> confirmAndRemoveDownloads(
     _lookingAtFiles = false;
   }
   if (!context.mounted) return false;
-  final ask = message ?? l10n.downloadsRemoveConfirmContent;
+  final ask =
+      message ??
+      (songIds.length == 1
+          ? l10n.downloadsRemoveConfirmContent
+          : l10n.downloadsRemoveConfirmContentSeveral);
   final warning = songIds.length == 1
       ? l10n.downloadsRemoveOwnFile
       : l10n.downloadsRemoveOwnFiles(own.length);

@@ -14,7 +14,8 @@ class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
   Stream<List<DownloadQueueTableData>> watchQueue() {
     final query = select(downloadQueueTable)
       ..orderBy([
-        (table) => OrderingTerm.desc(table.priority),
+        // The priorities of quality changes differ, but none goes first.
+        (table) => OrderingTerm.desc(table.priority.isBiggerThanValue(0)),
         (table) => OrderingTerm.asc(table.addedAt),
       ]);
     return query.watch();
@@ -69,13 +70,13 @@ class DownloadQueueDao extends DatabaseAccessor<NavisDatabase>
     return query.getSingleOrNull();
   }
 
-  /// Return only items with status [DownloadStatus.queued], ordered by priority
-  /// then addedAt.  Used by the download service to pick the next item.
+  /// Return only items with status [DownloadStatus.queued], quality changes
+  /// first, then by addedAt.  Used by the download service to pick the next item.
   Future<List<DownloadQueueTableData>> getQueuedItems() {
     final query = select(downloadQueueTable)
       ..where((t) => t.status.equalsValue(DownloadStatus.queued))
       ..orderBy([
-        (t) => OrderingTerm.desc(t.priority),
+        (t) => OrderingTerm.desc(t.priority.isBiggerThanValue(0)),
         (t) => OrderingTerm.asc(t.addedAt),
       ]);
     return query.get();

@@ -1465,10 +1465,8 @@ class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
     final l10n = AppLocalizations.of(context)!;
     try {
       // Read before asking: a download that finishes meanwhile stays.
-      final tracks = await ref
-          .read(navisDatabaseProvider)
-          .cacheDao
-          .getCachedTracks();
+      final cacheDao = ref.read(navisDatabaseProvider).cacheDao;
+      final tracks = await cacheDao.getCachedTracks();
       if (!mounted) return;
       final removed = await confirmAndRemoveDownloads(
         context,
@@ -1484,12 +1482,19 @@ class _DownloadSettingsTabState extends ConsumerState<_DownloadSettingsTab> {
           if (mounted) setState(() => _clearing = true);
         },
       );
-      if (removed && mounted) {
+      if (!removed) return;
+      // One that finished meanwhile was not asked about, so it is still here.
+      final left = (await cacheDao.getCachedTracks())
+          .where((track) => track.cacheType == CacheType.permanent)
+          .length;
+      if (mounted) {
         AppNoticeMessenger.of(context).clearSnackBars();
         showAppNotice(
           context,
-          message: l10n.cacheSettingsClearSuccess,
-          level: AppNoticeLevel.success,
+          message: left == 0
+              ? l10n.cacheSettingsClearSuccess
+              : l10n.downloadsRemoveKept(left),
+          level: left == 0 ? AppNoticeLevel.success : AppNoticeLevel.error,
         );
       }
     } finally {

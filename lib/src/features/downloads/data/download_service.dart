@@ -1106,6 +1106,7 @@ class DownloadService {
 
     if (normalizedPath case final safPath? when _isSafRoot(safPath)) {
       await _runWithQueuePaused(() async {
+        await _revokeReplaceConfirmations();
         await _safStorage.persistTree(safPath);
         final tree = await _safStorage.validateWritableTree(safPath);
         if (!tree.canRead || !tree.canWrite || !tree.canReplace) {
@@ -1139,6 +1140,7 @@ class DownloadService {
       return;
     }
     await _runWithQueuePaused(() async {
+      await _revokeReplaceConfirmations();
       final targetDirectory = await _permanentDirectory(
         customDownloadFolderEnabled: enabled,
         customDownloadFolderPath: enabled ? normalizedPath : null,
@@ -1206,13 +1208,15 @@ class DownloadService {
     Map<String, String> manualSongIds = const <String, String>{},
     bool includeRecognized = true,
   }) {
-    return _runWithQueuePaused(
-      () => _permanentDownloadImportService.commit(
+    return _runWithQueuePaused(() {
+      // The import can be about to give a replaced file to another song.
+      _replacedInQueue.removeWhere((_, old) => old.confirmed);
+      return _permanentDownloadImportService.commit(
         preview,
         manualSongIds: manualSongIds,
         includeRecognized: includeRecognized,
-      ),
-    );
+      );
+    });
   }
 
   Future<String> resolveActivePermanentDownloadPath() async {
@@ -2020,7 +2024,6 @@ class DownloadService {
     _cancelTransfers(_CancelReason.requeue);
     await _waitForCurrentWorkToStop();
     try {
-      await _revokeReplaceConfirmations();
       return await action();
     } finally {
       _maintenanceInProgress = false;
@@ -3235,6 +3238,16 @@ class DownloadService {
           (p.equals(old, current) ||
               (!_isSafRoot(old) && await _isSameFile(old, current)))) {
         return;
+      }
+      // An import can have made it the download of another song, and can name it
+      // through another spelling of the folder.
+      for (final track in await _cacheDao.getCachedTracks()) {
+        if (p.equals(track.filePath, old) ||
+            (!_isSafRoot(old) &&
+                p.basename(track.filePath) == p.basename(old) &&
+                await _isSameFile(old, track.filePath))) {
+          return;
+        }
       }
       // Looked at again: the chosen folder can have changed since the finish.
       if (!confirmed && await _mayBeOwn(old)) return;

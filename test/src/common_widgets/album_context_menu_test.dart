@@ -121,7 +121,10 @@ void main() {
       await tester.tap(find.text('Delete Download'));
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('1 of these files is in a folder you can add'),
+        find.textContaining(
+          'Downloaded files will be permanently deleted.\n\n'
+          '1 of these files is in a folder you can add',
+        ),
         findsOneWidget,
       );
       await tester.tap(find.widgetWithText(FilledButton, 'Remove Download'));

@@ -6549,6 +6549,94 @@ void main() {
       },
     );
 
+    /// A rescan of the chosen folder, which moves no file.
+    Future<void> rescan(DownloadService service, Directory folder) async =>
+        service.importCustomDownloadFolder(
+          await service.previewCustomDownloadFolder(folder.path),
+        );
+
+    test('a rescan while the change waits keeps the confirmation', () async {
+      final mine = await folder('mine');
+      final (service, file) = await waiting(confirmed: true, into: mine.path);
+      await rescan(service, mine);
+      await finish(service, file);
+      expectOld(file, stays: false);
+    });
+
+    // An import can give that file to another song, so it stays.
+    test(
+      'a rescan while the song is in the player keeps the old file',
+      () async {
+        final mine = await folder('mine');
+        final (service, file) = await waiting(confirmed: true, into: mine.path);
+        service.retainForPlayback(['song-0']);
+        await finish(service, file);
+        await rescan(service, mine);
+        service.retainForPlayback(const []);
+        await service.stopAndWait();
+        expectOld(file, stays: true);
+      },
+    );
+
+    test('a file that another song names through a link stays', () async {
+      final mine = await folder('mine');
+      final (service, file) = await waiting(confirmed: true, into: mine.path);
+      final link = await Link(p.join(supportDir.path, 'link'))
+          .create(mine.path);
+      await record(
+        'song-1',
+        p.join(link.path, p.relative(file.path, from: mine.path)),
+      );
+      await finish(service, file);
+      expectOld(file, stays: true);
+    }, skip: !sqliteAvailable || Platform.isWindows);
+
+    test(
+      'a replaced file that became the download of another song stays',
+      () async {
+        final mine = await folder('mine');
+        final (service, file) = await waiting(confirmed: true, into: mine.path);
+        service.retainForPlayback(['song-0']);
+        await finish(service, file);
+        await record('song-1', file.path);
+        service.retainForPlayback(const []);
+        await service.stopAndWait();
+        expectOld(file, stays: true);
+      },
+    );
+
+    test('confirmed changes run in the order they were added', () async {
+      final start = DateTime(2026);
+      for (var i = 0; i < 8; i++) {
+        await database.downloadQueueDao.enqueue(
+          DownloadQueueTableCompanion.insert(
+            songId: Value('order-$i'),
+            status: DownloadStatus.queued,
+            addedAt: start.add(Duration(minutes: i)),
+            // Any order of numbers, as path hashes give.
+            priority: Value(i == 0 ? 0 : 2 + (i * 5) % 8),
+          ),
+        );
+      }
+      final expected = [for (var i = 1; i < 8; i++) 'order-$i', 'order-0'];
+      final dao = database.downloadQueueDao;
+      expect([
+        for (final item in await dao.getQueuedItems()) item.songId,
+      ], expected);
+      expect([
+        for (final item in await dao.watchQueue().first) item.songId,
+      ], expected);
+    });
+
+    test('a change confirmed for another path queues nothing', () async {
+      final (service, file) = await downloaded((await folder('mine')).path);
+      expect(
+        await change(service, confirmed: {'song-0': '${file.path}.other'}),
+        isNull,
+      );
+      expect(await queue(), isEmpty);
+    });
+
     test('a folder switch takes the confirmation back', () async {
       final drive = await folder('usb');
       final (service, file) = await waiting(confirmed: true, into: drive.path);

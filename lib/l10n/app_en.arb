@@ -2594,6 +2594,10 @@
   "songStatusCachedTooltip": "Cached — tap to download",
   "downloadsRemoveConfirmTitle": "Remove Download?",
   "downloadsRemoveConfirmContent": "The downloaded file will be permanently deleted.",
+  "downloadsRemoveConfirmContentSeveral": "Downloaded files will be permanently deleted.",
+  "@downloadsRemoveConfirmContentSeveral": {
+    "description": "Body of the remove-download question for more than one song, such as an album"
+  },
   "downloadsRemoveOwnFile": "This file is in a folder you can add music to. If you put it there yourself, your own file is deleted too.",
   "@downloadsRemoveOwnFile": {
     "description": "Added to the remove-download question when its one file may be the person's own"

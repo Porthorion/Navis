@@ -36,6 +36,9 @@ const _replaceBody =
     'your own file is deleted once the new download is finished.';
 
 class _Service extends Fake implements DownloadService {
+  new(this._database);
+
+  final NavisDatabase _database;
   Map<String, String> own = <String, String>{};
   int kept = 0;
   Object? failure;
@@ -59,6 +62,9 @@ class _Service extends Fake implements DownloadService {
   }) async {
     removed.add((songIds.toList(), confirmed));
     if (failure case final error?) throw error;
+    if (kept == 0) {
+      await _database.cacheDao.deleteCachedTracksBySongIds(songIds);
+    }
     return kept;
   }
 
@@ -93,7 +99,7 @@ void main() {
 
   setUp(() {
     database = createTestDatabase();
-    service = _Service();
+    service = _Service(database);
     notices = AppNoticeController();
   });
   // Not awaited: after a failed test the screen is still mounted and drift's
@@ -399,6 +405,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(service.removed.single.$1, unorderedEquals(['a', 'b']));
+      // Not "all gone": two were not asked about.
+      expect(
+        notices.notice?.message,
+        '2 downloads are still on this device. Try again.',
+      );
       await close(tester);
     });
 
