@@ -562,6 +562,38 @@ void healStaleOfflineConnectivity(Ref ref) {
   });
 }
 
+/// Wake-ups for playback's pending recovery: false when the server answered,
+/// true when the device got a connection again or changed its type, such as
+/// Wi-Fi to mobile. Only the second concerns radio stations, which are
+/// third-party hosts and need no Navidrome server.
+Stream<bool> watchRecoveredNetwork(Ref ref) {
+  final recoveredNetwork = StreamController<bool>.broadcast();
+  ref.onDispose(() => unawaited(recoveredNetwork.close()));
+  ref.listen<ServerReachabilityState>(serverReachabilityControllerProvider, (
+    previous,
+    next,
+  ) {
+    if (next.status == ServerReachabilityStatus.online &&
+        next.lastCheckedAt != previous?.lastCheckedAt) {
+      recoveredNetwork.add(false);
+    }
+  });
+  healStaleOfflineConnectivity(ref);
+  ref.listen<AsyncValue<List<ConnectivityResult>>>(connectivityProvider, (
+    previous,
+    next,
+  ) {
+    // A refresh keeps its previous value, so reconciliation cannot loop here.
+    NetworkType type(AsyncValue<List<ConnectivityResult>>? value) =>
+        resolveNetworkType(value?.value ?? const []);
+    // Wi-Fi to mobile may come without an offline value in between.
+    if (type(next) != NetworkType.offline && type(next) != type(previous)) {
+      recoveredNetwork.add(true);
+    }
+  });
+  return recoveredNetwork.stream;
+}
+
 /// Device connectivity alone, for third-party hosts such as radio stations
 /// that never wait for the server probe. A failed or slow check reads as
 /// offline.
@@ -1439,11 +1471,8 @@ final audioBootstrapAttemptGateProvider = Provider<AudioBootstrapAttemptGate>(
 final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
   ref,
 ) {
-  // One signal for every bootstrap attempt: playback retries its pending
-  // recovery when the server answers again or the device reconnects (radio
-  // stations are third-party hosts and need only a connection).
-  final recoveredNetwork = StreamController<void>.broadcast();
-  ref.onDispose(() => unawaited(recoveredNetwork.close()));
+  // One signal for every bootstrap attempt.
+  final recoveredNetwork = watchRecoveredNetwork(ref);
   // Playback reads the Automatic untagged level: keep it computed, and let
   // the playing song pick up a new level when it resolves or changes.
   ref.listen(replayGainAutoUntaggedDbProvider, (previous, next) {
@@ -1484,29 +1513,6 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
       );
     },
   );
-  ref.listen<ServerReachabilityState>(serverReachabilityControllerProvider, (
-    previous,
-    next,
-  ) {
-    if (next.status == ServerReachabilityStatus.online &&
-        next.lastCheckedAt != previous?.lastCheckedAt) {
-      recoveredNetwork.add(null);
-    }
-  });
-  healStaleOfflineConnectivity(ref);
-  ref.listen<AsyncValue<List<ConnectivityResult>>>(connectivityProvider, (
-    previous,
-    next,
-  ) {
-    // A refresh keeps its previous value, so reconciliation cannot loop here.
-    bool connected(AsyncValue<List<ConnectivityResult>>? value) {
-      final results = value?.value;
-      return results != null &&
-          resolveNetworkType(results) != NetworkType.offline;
-    }
-
-    if (connected(next) && !connected(previous)) recoveredNetwork.add(null);
-  });
   return () async {
     ref.read(annotationSyncDispatcherProvider);
     // Session hydration is local; source resolution begins only on transport.
@@ -1559,7 +1565,7 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
           resolveNotificationLocalizations(ref.read(appLocaleProvider)),
       reconcileNetwork: () => ref.read(networkReconciliationProvider)(),
       checkDeviceConnected: () => ref.read(deviceConnectionCheckProvider)(),
-      recoveredNetwork: recoveredNetwork.stream,
+      recoveredNetwork: recoveredNetwork,
       libraryDao: database.libraryDao,
       playlistDao: database.playlistDao,
       playQueueDao: database.playQueueDao,

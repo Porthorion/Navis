@@ -1959,7 +1959,7 @@ createHandler(
   // Songs stream from a server, with desktop sidecar caching.
   Future<NetworkReconciliation> Function()? reconcileNetwork,
   Future<bool> Function()? checkDeviceConnected,
-  Stream<void>? recoveredNetwork,
+  Stream<bool>? recoveredNetwork,
   bool sidecarStreams = false,
   StreamingQuality streamingQuality = const StreamingQuality(label: 'original'),
   bool supportsTranscodeOffset = false,
