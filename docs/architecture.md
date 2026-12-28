@@ -9041,7 +9041,10 @@ stays silent, and Play or a tap loads it. While the player does not hold a liste
 failure, or a restore whose load failed), a queue edit changes the lists only,
 with no native call or load: the start row follows its song (removing it takes
 the next row, or the previous one at the end), the result is saved, the media
-session publishes that row, and Play loads it. Removing the only song is Clear:
+session publishes that row, and Play loads it. An insert into the player (a move,
+Play next or add that brings songs into it) first checks that it still holds the
+listed rows: one that does not takes nothing, and no song leaves the queue as
+unplayable. Removing the only song is Clear:
 the lists and the saved queue are emptied at once, before the player stops. A seek on such a queue is ignored: it never plays, skips or
 changes the row or the saved place. A load timeout keeps the listed queue too, and its recovery may
 advance to the next song.

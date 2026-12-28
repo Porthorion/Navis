@@ -725,3 +725,10 @@ Media3's code 5001 alone also covers 16-bit route changes and configuration erro
 to. A small or fast download could be renamed from `.part` to its final name
 just before that, and the song failed with "Cannot open file". The response now
 reads the final file then.
+
+### A newer list no longer kills an activation (#1774)
+`_setPlatformActive(true)`: a newer `setAudioSources` while the native player is still being set up (Play pressed
+while the old one closes) threw "Loading interrupted" out of the activation. `_platform` stayed that failed future
+with `_active` true, so every later call failed. Now only a newer activation or `dispose` aborts it. Its own load is
+skipped and its duration fails with "Loading interrupted"; the newer request loads itself. `load()` gives up the same
+way when a newer list arrived while it waited for the activation.

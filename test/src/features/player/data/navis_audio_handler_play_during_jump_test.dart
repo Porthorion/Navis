@@ -1,0 +1,288 @@
+// #1774: one Play while a far jump closes the old player killed the player, and
+// the next move took hundreds of rows out of the queue. The real handler on the
+// real just_audio: the usual fake player cannot show it.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
+    show AudioServicePlatform;
+import 'package:audio_service_platform_interface/no_op_audio_service.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_platform_interface/just_audio_platform_interface.dart'
+    as platform;
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
+
+import '../../../third_party/fake_just_audio_platform.dart';
+import 'navis_audio_handler_navigation_harness.dart';
+
+const _count = 500;
+
+/// A native player that follows its list, and can stop taking new songs.
+class _Native extends FakeNativePlayer {
+  new(super.id);
+
+  int _at = 0;
+  bool refusesInserts = false;
+
+  @override
+  Future<platform.LoadResponse> load(platform.LoadRequest request) {
+    _at = request.initialIndex ?? 0;
+    return super.load(request);
+  }
+
+  @override
+  Future<platform.ConcatenatingInsertAllResponse> concatenatingInsertAll(
+    platform.ConcatenatingInsertAllRequest request,
+  ) {
+    if (refusesInserts) throw PlatformException(code: '1');
+    if (request.index <= _at) _at += request.children.length;
+    emit(index: _at);
+    return super.concatenatingInsertAll(request);
+  }
+
+  @override
+  Future<platform.ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
+    platform.ConcatenatingRemoveRangeRequest request,
+  ) {
+    if (request.endIndex <= _at) _at -= request.endIndex - request.startIndex;
+    emit(index: _at);
+    return super.concatenatingRemoveRange(request);
+  }
+
+  @override
+  Future<platform.ConcatenatingMoveResponse> concatenatingMove(
+    platform.ConcatenatingMoveRequest request,
+  ) {
+    final from = request.currentIndex;
+    final to = request.newIndex;
+    if (from == _at) {
+      _at = to;
+    } else if (from < _at && to >= _at) {
+      _at--;
+    } else if (from > _at && to <= _at) {
+      _at++;
+    }
+    emit(index: _at);
+    return super.concatenatingMove(request);
+  }
+
+  @override
+  Future<platform.SeekResponse> seek(platform.SeekRequest request) {
+    _at = request.index ?? _at;
+    emit(index: _at, position: request.position ?? Duration.zero);
+    return super.seek(request);
+  }
+
+  @override
+  Future<platform.SetPitchResponse> setPitch(
+    platform.SetPitchRequest request,
+  ) async => platform.SetPitchResponse();
+}
+
+class _Platform extends FakeJustAudioPlatform {
+  @override
+  Future<platform.AudioPlayerPlatform> init(
+    platform.InitRequest request,
+  ) async {
+    initializations++;
+    return player = _Native(request.id);
+  }
+}
+
+typedef _Device = ({String name, bool desktop, bool ios});
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => AudioServicePlatform.instance = NoOpAudioService());
+
+  late platform.JustAudioPlatform original;
+  late _Platform native;
+  late NavisAudioHandler handler;
+  late Future<List<String>> Function() saved;
+  GatedSourceResolver? resolver;
+  final ids = [for (var i = 0; i < _count; i++) 'song-$i'];
+
+  Future<void> quiet() async {
+    var calm = 0;
+    for (var i = 0; i < 300 && calm < 5; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      calm = handler.snapshot.isLoading ? 0 : calm + 1;
+    }
+  }
+
+  Object? diagnostic(String key) => handler.collectPlaybackDiagnostics()[key];
+  _Native nativePlayer() => native.player as _Native;
+
+  /// 500 songs, playing row 400: rows 0..367 are not in the player.
+  Future<void> start(_Device device) async {
+    original = platform.JustAudioPlatform.instance;
+    platform.JustAudioPlatform.instance = native = _Platform();
+    final directory = await Directory.systemTemp.createTemp('navis-1774-');
+    final (created, _, database) = await createHandler(
+      directory,
+      _count,
+      desktopRuntimeOverride: device.desktop,
+      iosRuntimeOverride: device.ios,
+      wrapResolver: (base) => resolver = GatedSourceResolver(base),
+      deckFactory: () =>
+          LocalNavisPlayer(activateAudioSession: (_) async => true),
+    );
+    handler = created;
+    saved = () async => [
+      for (final entry in await database.playQueueDao.getQueueEntries())
+        entry.song.id,
+    ];
+    addTearDown(() async {
+      native.disposeGate = null;
+      await handler.disposeHandler();
+      await database.close();
+      await directory.delete(recursive: true);
+      platform.JustAudioPlatform.instance = original;
+    });
+    await handler.replaceQueue(ids, startIndex: 400, expandMatchFlows: false);
+    await quiet();
+    await handler.play();
+  }
+
+  /// Jumps to row 0, which rebuilds the player, and runs [during] while the
+  /// old player is still closing.
+  Future<void> jump(Future<void> Function() during) async {
+    native
+      ..disposeGate = Completer<void>()
+      ..closing = Completer<void>();
+    final jumping = handler.playFromIndex(0);
+    await native.closing!.future;
+    await during();
+    await pumpEventQueue();
+    native.disposeGate!.complete();
+    native.disposeGate = null;
+    await jumping;
+    await quiet();
+  }
+
+  Future<void> expectWholeQueue() async {
+    expect(handler.snapshot.queueSongIds.toSet(), ids.toSet());
+    expect(handler.snapshot.queueSongIds, hasLength(_count));
+    expect((await saved()).toSet(), ids.toSet());
+  }
+
+  for (final device in <_Device>[
+    (name: 'desktop', desktop: true, ios: false),
+    (name: 'Android', desktop: false, ios: false),
+    (name: 'iOS', desktop: false, ios: true),
+  ]) {
+    test(
+      '${device.name}: Play during a far jump keeps the player and every row',
+      () async {
+        await start(device);
+        await jump(() async => unawaited(handler.play()));
+
+        expect(handler.snapshot.currentIndex, 0);
+        expect(diagnostic('playerMatchesQueue'), isTrue);
+        expect(handler.debugActivePlayer.playing, isTrue);
+
+        // The reported moves: a row from the window into the released songs
+        // and back, and Play next.
+        await handler.playFromIndex(400);
+        await quiet();
+        final head = diagnostic('deferredHeadLength')! as int;
+        await handler.reorderQueue(head + 15, 21);
+        await handler.reorderQueue(
+          20,
+          diagnostic('deferredHeadLength')! as int,
+        );
+        await handler.reorderQueue(_count - 1, 390);
+        await handler.playNext(['song-1'], expandMatchFlows: false);
+        await pumpEventQueue();
+        expect(handler.snapshot.queueSongIds, hasLength(_count + 1));
+        expect(handler.snapshot.queueSongIds.toSet(), ids.toSet());
+        await handler.skipToNext();
+        expect(diagnostic('playerMatchesQueue'), isTrue);
+      },
+    );
+  }
+
+  const desktop = (name: 'desktop', desktop: true, ios: false);
+
+  test('Play pressed together with the jump keeps the player', () async {
+    await start(desktop);
+    final jumping = handler.playFromIndex(0);
+    unawaited(handler.play());
+    await jumping;
+    await quiet();
+    expect(handler.snapshot.currentIndex, 0);
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+    await expectWholeQueue();
+  });
+
+  for (final command in ['pause', 'stop']) {
+    test('$command after that Play makes no sound', () async {
+      await start(desktop);
+      Future<void>? ended;
+      await jump(() async {
+        unawaited(handler.play());
+        await pumpEventQueue();
+        ended = command == 'pause' ? handler.pause() : handler.stop();
+      });
+      await ended;
+      await quiet();
+
+      expect(handler.debugActivePlayer.playing, isFalse);
+      expect(nativePlayer().transport.lastOrNull, isNot('play'));
+      await expectWholeQueue();
+      // And the player still works.
+      await handler.play();
+      await quiet();
+      expect(diagnostic('playerMatchesQueue'), isTrue);
+    });
+  }
+
+  test('a second jump and Play during the close lands on the second', () async {
+    await start(desktop);
+    Future<void>? second;
+    await jump(() async {
+      unawaited(handler.play());
+      await pumpEventQueue();
+      second = handler.playFromIndex(100);
+      unawaited(handler.play());
+    });
+    await second;
+    await quiet();
+
+    expect(handler.snapshot.currentIndex, 100);
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+    await expectWholeQueue();
+  });
+
+  test(
+    'a player that loses the queue during a move takes no insert, and no row '
+    'leaves the queue',
+    () async {
+      await start(desktop);
+      final head = diagnostic('deferredHeadLength')! as int;
+      resolver!
+        ..blockedSongId = 'song-30'
+        ..entered = Completer<void>()
+        ..release = Completer<void>();
+      // Brings rows 21..367 back into the player.
+      final move = handler
+          .reorderQueue(head + 15, 21)
+          .then<Object?>((_) => null, onError: (Object error) => error);
+      await resolver!.entered!.future;
+      // What the dead player of #1774 looked like: other songs, no inserts.
+      await handler.debugActivePlayer.setAudioSources([
+        AudioSource.uri(Uri.parse('https://music.example.invalid/other')),
+      ]);
+      nativePlayer().refusesInserts = true;
+      resolver!.release!.complete();
+      await move;
+      await pumpEventQueue();
+
+      expect(diagnostic('deferredHeadLength'), head);
+      await expectWholeQueue();
+    },
+  );
+}

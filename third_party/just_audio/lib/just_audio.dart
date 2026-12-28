@@ -956,8 +956,12 @@ class AudioPlayer {
     final pluginLoadRequest = _pluginLoadRequest;
     if (_playlist.children.isEmpty) return null;
     if (_active) {
+      final platform = await _platform;
+      // Navis (#1774): a newer list that arrived during the activation loads
+      // itself; loading it here would give it this request's index.
+      pluginLoadRequest?.checkInterruption();
       return await _load(
-        await _platform,
+        platform,
         _playlist,
         initialSeekValues: pluginLoadRequest?.initialSeekValues,
       );
@@ -1727,9 +1731,12 @@ class AudioPlayer {
     final activationNumber = ++_activationCount;
 
     /// Tells whether we've been interrupted.
+    // Navis (#1774): a newer load request does not interrupt an activation of
+    // the native platform, only its own load (below). Aborting it would leave
+    // _platform a failed future with _active true: a dead player.
     bool wasInterrupted() =>
         _activationCount != activationNumber ||
-        pluginLoadRequest != _pluginLoadRequest ||
+        (!active && pluginLoadRequest != _pluginLoadRequest) ||
         _disposed;
 
     final durationCompleter = Completer<Duration?>();
@@ -1745,8 +1752,9 @@ class AudioPlayer {
       // No interruption.
       if (!wasInterrupted()) return false;
       // An interruption that we can ignore
-      // Navis: that includes a newer setAudioSources marking this activation's
-      // load request. Throwing then would leave _platform a failed future.
+      // Navis: that includes a newer setAudioSources marking an idle
+      // activation's load request. Throwing then would leave _platform a failed
+      // future.
       if (!active) return true;
       // An interruption that should throw
       throw PlayerInterruptedException('Loading interrupted');
@@ -2028,6 +2036,11 @@ class AudioPlayer {
       subscribeToEvents(platform);
 
       try {
+        // Navis (#1774): the newer request loads itself. Loading it here would
+        // give its list this activation's index and position.
+        if (active && pluginLoadRequest != _pluginLoadRequest) {
+          throw PlayerInterruptedException('Loading interrupted');
+        }
         final initialSeekValues = pluginLoadRequest?.initialSeekValues ??
             (index: currentIndex, position: position);
         final duration = await _load(

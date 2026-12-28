@@ -8,6 +8,11 @@ class FakeJustAudioPlatform extends platform.JustAudioPlatform {
   late FakeNativePlayer player;
   int initializations = 0;
 
+  /// While set, closing a native player waits for it. [closing] completes when
+  /// the close begins.
+  Completer<void>? disposeGate;
+  Completer<void>? closing;
+
   /// Runs with every new native player, before just_audio uses it.
   void Function(FakeNativePlayer player)? onInit;
 
@@ -29,7 +34,11 @@ class FakeJustAudioPlatform extends platform.JustAudioPlatform {
   @override
   Future<platform.DisposePlayerResponse> disposePlayer(
     platform.DisposePlayerRequest request,
-  ) async => platform.DisposePlayerResponse();
+  ) async {
+    if (closing case final c? when !c.isCompleted) c.complete();
+    await disposeGate?.future;
+    return platform.DisposePlayerResponse();
+  }
 }
 
 class FakeNativePlayer extends platform.AudioPlayerPlatform {
@@ -43,6 +52,9 @@ class FakeNativePlayer extends platform.AudioPlayerPlatform {
   /// place for the events a native player sends around it.
   Future<void> Function(Object request)? onEdit;
   final loads = <platform.LoadRequest>[];
+
+  /// The play and pause requests, in the order they came.
+  final transport = <String>[];
   final seeks = <platform.SeekRequest>[];
   final _events = StreamController<platform.PlaybackEventMessage>.broadcast();
   var _index = 0;
@@ -117,12 +129,16 @@ class FakeNativePlayer extends platform.AudioPlayerPlatform {
   }
 
   @override
-  Future<platform.PlayResponse> play(platform.PlayRequest request) async =>
-      platform.PlayResponse();
+  Future<platform.PlayResponse> play(platform.PlayRequest request) async {
+    transport.add('play');
+    return platform.PlayResponse();
+  }
 
   @override
-  Future<platform.PauseResponse> pause(platform.PauseRequest request) async =>
-      platform.PauseResponse();
+  Future<platform.PauseResponse> pause(platform.PauseRequest request) async {
+    transport.add('pause');
+    return platform.PauseResponse();
+  }
 
   @override
   Future<platform.SetVolumeResponse> setVolume(
