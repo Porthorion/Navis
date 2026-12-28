@@ -284,7 +284,6 @@ extension _NavisQueueWindow on NavisAudioHandler {
       _endedSeekEcho = (index: index, transport: _transportGeneration);
     }
     final failed = Completer<void>();
-    var answered = false;
     // An idle player answers at once, and its last event may be an old failure.
     final failures = player.processingState == ProcessingState.idle
         ? null
@@ -310,21 +309,16 @@ extension _NavisQueueWindow on NavisAudioHandler {
         player.seek(Duration.zero, index: index),
         failed.future,
         if (token != null)
-          token.cancelled.then((_) async {
-            // Quick presses still end in one native seek.
-            if (!answered) {
-              await Future<void>.delayed(
-                NavisAudioHandler._supersededSeekGrace,
-              );
-            }
-          }),
+          // Quick presses still end in one native seek.
+          token.cancelled.then(
+            (_) => Future<void>.delayed(NavisAudioHandler._supersededSeekGrace),
+          ),
       ]);
     } on PlayerException {
       // A newer command outranks the failure of the one it replaced.
       token?.checkCancelled();
       rethrow;
     } finally {
-      answered = true;
       unawaited(failures?.cancel());
     }
     token?.checkCancelled();

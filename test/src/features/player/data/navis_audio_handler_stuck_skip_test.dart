@@ -151,6 +151,9 @@ class _Player extends FailingPlayer {
   }
 }
 
+AudioSource song(int id) =>
+    AudioSource.uri(Uri.parse('https://example.com/$id'));
+
 NavisPlayer deck() => LocalNavisPlayer(activateAudioSession: (_) async => true);
 
 typedef _Stuck = ({
@@ -865,6 +868,22 @@ void main() {
     }
   });
 
+  test('a second seek keeps a failure the first one held back', () async {
+    final s = await playing(queue: [cold, 'song-2'], start: 0, dead: false);
+    await pass(200);
+    void seek(int seconds) => unawaited(
+      s.h.seek(Duration(seconds: seconds)).catchError((Object _) {}),
+    );
+    // Past what is downloaded: the seek waits.
+    seek(30);
+    await pass(300);
+    s.native.dead = true;
+    live(s.native).fail(index: 0);
+    await pass(200);
+    seek(60);
+    await movedOn(s, 'song-2');
+  });
+
   group('a local file that fails', () {
     Future<void> stopped(_Stuck s) async {
       await pass(800);
@@ -1019,4 +1038,101 @@ void main() {
       expect(s.h.debugActivePlayer.playing, isTrue);
     });
   }
+
+  group('just_audio with a seek nobody answers', () {
+    Future<(AudioPlayer, _Native, List<PositionDiscontinuity>)> player() async {
+      final original = p.JustAudioPlatform.instance;
+      final native = _Native()..dead = false;
+      p.JustAudioPlatform.instance = native;
+      final player = AudioPlayer(activateAudioSession: (_) async => true);
+      addTearDown(() async {
+        for (final x in native.players) {
+          (x as _Player).answer();
+        }
+        await player.dispose();
+        p.JustAudioPlatform.instance = original;
+      });
+      await player.setAudioSources([for (var i = 0; i < 3; i++) song(i)]);
+      unawaited(player.play());
+      await pass();
+      final moves = <PositionDiscontinuity>[];
+      player.positionDiscontinuityStream.listen(moves.add);
+      return (player, native, moves);
+    }
+
+    Iterable<Object> advances(List<PositionDiscontinuity> moves) =>
+        moves.where((m) => m.reason == PositionDiscontinuityReason.autoAdvance);
+
+    /// A seek to the second song that stays open.
+    Future<_Player> openSeek(AudioPlayer player, _Native native) async {
+      final deck = live(native)..hangs = true;
+      unawaited(player.seek(Duration.zero, index: 1).catchError((Object _) {}));
+      await pass();
+      deck.hangs = false;
+      return deck;
+    }
+
+    Future<void> gapless(AudioPlayer player, _Native native) async {
+      live(native).emit(p.ProcessingStateMessage.ready, index: 0);
+      await pass();
+      live(native).emit(p.ProcessingStateMessage.ready, index: 1);
+      await pass();
+    }
+
+    test('a new source list gives it up', () async {
+      final (audio, native, moves) = await player();
+      await openSeek(audio, native);
+      await audio.setAudioSources([song(3), song(4)]);
+      moves.clear();
+      await gapless(audio, native);
+      expect(advances(moves), isNotEmpty);
+    });
+
+    test('a platform switch gives it up', () async {
+      final (audio, native, moves) = await player();
+      await openSeek(audio, native);
+      await audio.stop();
+      unawaited(audio.play());
+      await pass();
+      moves.clear();
+      await gapless(audio, native);
+      expect(advances(moves), isNotEmpty);
+    });
+
+    test(
+      'Play during a seek of the stopped player counts no advance',
+      () async {
+        final (audio, _, moves) = await player();
+        await audio.stop();
+        moves.clear();
+        unawaited(audio.seek(Duration.zero, index: 1));
+        unawaited(audio.play());
+        await pass(300);
+        expect(audio.currentIndex, 1);
+        expect(advances(moves), isEmpty);
+      },
+    );
+
+    test('its late answer does not wake a failed player', () async {
+      final (audio, native, _) = await player();
+      final deck = await openSeek(audio, native);
+      deck.fail();
+      await pass();
+      final players = native.players.length;
+      deck.answer();
+      await pass();
+      expect(native.players.length, players);
+    });
+  });
+
+  test(
+    'an error that leaves the song buffering does not end the wait',
+    () async {
+      final s = await stuck();
+      deckOf(s.native)
+          .emit(p.ProcessingStateMessage.buffering, index: 2, error: 2002);
+      await pass(300);
+      expect(s.h.snapshot.isLoading, isTrue);
+    },
+  );
 }
