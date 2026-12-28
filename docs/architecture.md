@@ -611,9 +611,10 @@ error, so a resume reconciliation with unchanged connectivity does not replace
 `NetworkType.other`: probes can run, while unknown transport cost remains
 conservatively metered. On desktop an error instead of a first value (Linux
 without NetworkManager) reads as `NetworkType.wifi` (#1631); an answer the
-system cannot name stays `other`, since it can be a mobile modem. A real
-`none`/empty connectivity result still resolves
-to offline. A first resolved interface can still replace the initial client;
+system cannot name stays `other`, since it can be a mobile modem. The
+device connectivity check behind reconciliation and radio reconnects reads such
+a desktop error as connected (#1645). A real `none`/empty connectivity result
+still resolves to offline. A first resolved interface can still replace the initial client;
 the reachability replacement check handles that startup transition.
 
 **Switching between home and outside addresses.** With a second address the
