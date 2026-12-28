@@ -273,13 +273,61 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// index is awaited here, so callers that read `currentIndex` right after
   /// (the navigation reload fallback) do not take the old index for a seek
   /// that failed.
-  Future<void> _seekPlayerToIndex(int index) async {
+  ///
+  /// Android answers a seek only once the song is ready: late for a slow
+  /// server, never for a song that fails (#1770). The player's error, or a
+  /// newer command ([token]), ends the wait as well.
+  Future<void> _seekPlayerToIndex(int index, {OperationToken? token}) async {
     final player = _player;
     final previous = player.currentIndex;
     if (player.processingState == ProcessingState.completed) {
       _endedSeekEcho = (index: index, transport: _transportGeneration);
     }
-    await player.seek(Duration.zero, index: index);
+    final failed = Completer<void>();
+    var answered = false;
+    // An idle player answers at once, and its last event may be an old failure.
+    final failures = player.processingState == ProcessingState.idle
+        ? null
+        : player.playbackEventStream.listen((event) {
+            final code = event.errorCode;
+            if (code == null ||
+                event.processingState != ProcessingState.idle ||
+                failed.isCompleted) {
+              return;
+            }
+            // The song being left can still fail. That only ends the wait, and
+            // the caller loads the target.
+            if (event.currentIndex != index) {
+              failed.complete();
+            } else {
+              failed.completeError(
+                PlayerException(code, event.errorMessage, index),
+              );
+            }
+          }, onError: (Object _) {});
+    try {
+      await Future.any<void>([
+        player.seek(Duration.zero, index: index),
+        failed.future,
+        if (token != null)
+          token.cancelled.then((_) async {
+            // Quick presses still end in one native seek.
+            if (!answered) {
+              await Future<void>.delayed(
+                NavisAudioHandler._supersededSeekGrace,
+              );
+            }
+          }),
+      ]);
+    } on PlayerException {
+      // A newer command outranks the failure of the one it replaced.
+      token?.checkCancelled();
+      rethrow;
+    } finally {
+      answered = true;
+      unawaited(failures?.cancel());
+    }
+    token?.checkCancelled();
     if (index != previous && player.currentIndex == previous) {
       // Any change ends the wait, not only the target: a newer skip must not
       // hold the queue lane. A quarter of the control timeout keeps the wait,

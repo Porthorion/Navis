@@ -9500,6 +9500,15 @@ the lane was created in, never the submitter's: drift routes a zone's
 database calls to an open transaction, so work started from inside one would
 keep using it after it closed.
 
+A navigation holds the lane while its native seek is unanswered. Android answers
+it only once the song is ready, and never for a song that fails, so the wait
+(`_seekPlayerToIndex`) also ends on the player's error and, 250 ms after the
+command was superseded, on the newer command (the grace keeps quick presses at
+one native seek). A stream that fails there gets the same recovery as one that
+fails while playing: retry, wait for the network, skip; one message when
+nothing is left to try. Adding a song to an ended queue starts it as a
+navigation of its own, unless a tap, skip or Pause came after the add.
+
 Song identity aliases (`applySongIdentityAliases`) take effect at once and
 the queue catches up as an edit nobody waits for, which saves the queue with
 the coalesced save. Sync calls it from inside the hydration transaction,

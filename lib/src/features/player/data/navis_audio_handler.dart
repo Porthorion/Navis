@@ -948,6 +948,7 @@ class NavisAudioHandler extends BaseAudioHandler
   Duration get _seekBufferingRecoveryTimeout => _timeouts.seekBufferingRecovery;
   Duration get _playerResetTimeout => _timeouts.reset;
   Duration get _playerControlTimeout => _timeouts.control;
+  static const _supersededSeekGrace = Duration(milliseconds: 250);
   int _loadGeneration = 0;
   int _activeLoadGeneration = 0;
   String? _loadingSongId;
@@ -979,6 +980,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// clear, radio), never by automatic recovery or natural advance, so a
   /// dropped tap is only retried while no newer user intent exists.
   int _userPlaybackIntent = 0;
+
+  /// The user intent whose skip failed (#1770): if recovery then finds nothing
+  /// to play, it says so once.
+  int? _failedSkipIntent;
 
   /// The song whose phase 1 started last, for the dropped-tap check.
   String? _phase1StartedSongId;
@@ -2451,6 +2456,7 @@ class NavisAudioHandler extends BaseAudioHandler
       () => <String, Object?>{'action': 'addToQueue', 'count': songIds.length},
     );
     final asked = _transportGeneration;
+    final userIntent = _userPlaybackIntent;
     final rows = _askedRows;
     return _enqueueQueueEdit(
       leaves: rows == null ? null : [...rows, ...songIds],
@@ -2483,6 +2489,7 @@ class NavisAudioHandler extends BaseAudioHandler
           songIds.map(_DeferredQueueEntry.new).toList(growable: false),
           token: token,
           context: 'add to queue',
+          userIntent: userIntent,
         );
       },
     );
@@ -2735,6 +2742,7 @@ class NavisAudioHandler extends BaseAudioHandler
       () => <String, Object?>{'action': 'playNext', 'count': songIds.length},
     );
     final asked = _transportGeneration;
+    final userIntent = _userPlaybackIntent;
     return _enqueueQueueEdit(leaves: null, (token) async {
       final expanded = (await _expandMatchFlowIds(
         songIds,
@@ -2840,6 +2848,7 @@ class NavisAudioHandler extends BaseAudioHandler
         wasPlayingBeforeMutation: wasPlayingBeforeMutation,
         queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
         firstInsertedIndex: insertAt,
+        userIntent: userIntent,
       );
       _afterQueueEdit(context: 'play next');
     });
@@ -3459,7 +3468,12 @@ class NavisAudioHandler extends BaseAudioHandler
           await seek(Duration.zero);
           return;
         }
-        await _seekPlayerToIndex(0);
+        try {
+          await _seekPlayerToIndex(0);
+        } on PlayerException {
+          // The player's error event has started the recovery already.
+          return;
+        }
         if (!_isCurrentTransportIntent(transportGeneration)) return;
         final inactiveDeck = _crossfadePlayer;
         if (inactiveDeck != null) {

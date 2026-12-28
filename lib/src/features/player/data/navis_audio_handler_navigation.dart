@@ -214,6 +214,8 @@ extension _NavisNavigation on NavisAudioHandler {
       _QueueRestorePoint? farJumpRestore;
       final clears = _queueClears;
       var nothingPlayable = false;
+      // The player failed the song while the seek waited for it.
+      var seekFailed = false;
       // Once the rebuild's song landed it stays: a later failure in the fill
       // does not bring the old queue back.
       var rebuildLanded = false;
@@ -289,6 +291,23 @@ extension _NavisNavigation on NavisAudioHandler {
           return _recoverCurrentSongFromRemotePlaybackFailure(
             reason: 'file did not open',
           );
+        }
+        // A stream that was reached and then failed gets the recovery of one
+        // that fails while playing: retry, wait for the network, skip. It takes
+        // no local file, which keeps the message below.
+        if (seekFailed &&
+            (_currentSourceKind == PlaybackSourceKind.lockCachedStream.name ||
+                _currentSourceKind == PlaybackSourceKind.directStream.name)) {
+          if (!natural) _failedSkipIntent = _userPlaybackIntent;
+          // Not awaited: its reload needs the lane this navigation holds.
+          unawaited(
+            _recoverCurrentSongFromRemotePlaybackFailure(
+              reason: 'navigation target failed',
+              error: error,
+              stackTrace: stackTrace,
+            ),
+          );
+          return;
         }
         // A reload this navigation superseded left playback to it.
         if (_requestedPlaying &&
@@ -577,7 +596,14 @@ extension _NavisNavigation on NavisAudioHandler {
               await _runTimedPlayerOperation(
                 generation: generation,
                 operation: 'manual queue navigation',
-                action: () => _seekPlayerToIndex(index),
+                action: () async {
+                  try {
+                    await _seekPlayerToIndex(index, token: token);
+                  } on PlayerException {
+                    seekFailed = true;
+                    rethrow;
+                  }
+                },
                 songId: targetId,
                 timeout: coldRemote
                     ? _timeouts.remoteLoad

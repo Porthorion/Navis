@@ -1,13 +1,18 @@
 part of 'navis_audio_handler.dart';
 
 class OperationToken {
-  bool _cancelled = false;
-  bool get isCancelled => _cancelled;
-  void cancel() => _cancelled = true;
+  final _signal = Completer<void>();
+  bool get isCancelled => _signal.isCompleted;
+
+  /// Completes when this token is cancelled.
+  Future<void> get cancelled => _signal.future;
+  void cancel() {
+    if (!_signal.isCompleted) _signal.complete();
+  }
 
   /// Throws [OperationCancelledException] if this token has been cancelled.
   void checkCancelled() {
-    if (_cancelled) throw OperationCancelledException();
+    if (isCancelled) throw OperationCancelledException();
   }
 }
 

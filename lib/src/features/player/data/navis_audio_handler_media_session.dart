@@ -321,6 +321,10 @@ extension _NavisMediaSession on NavisAudioHandler {
         if (event.processingState != ProcessingState.idle) {
           _loadedSourceFailed = false;
           _unopenedSongId = null;
+          // A song landed: a later failure is not the earlier skip's.
+          if (event.processingState == ProcessingState.ready) {
+            _failedSkipIntent = null;
+          }
         }
       }
       // Native playlist edits can emit before the Dart mirror commits.

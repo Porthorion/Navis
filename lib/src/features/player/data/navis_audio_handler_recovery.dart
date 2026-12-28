@@ -2631,6 +2631,18 @@ extension _NavisRecovery on NavisAudioHandler {
         _quietStopLoadGeneration = null;
       }
     }
+    // A skip led here and nothing is left to try: say so once. Other failures
+    // that end the queue stop quietly.
+    if (autoPlay &&
+        _failedSkipIntent == _userPlaybackIntent &&
+        _isCurrentTransportIntent(generation)) {
+      _failedSkipIntent = null;
+      _emitLoadFailure(
+        operation: 'recovery',
+        message: 'Could not load the song.',
+        songId: songId,
+      );
+    }
     if (!_isCurrentTransportIntent(generation) &&
         _latestExplicitTransportPlaying == true &&
         !_rearmRemoteRecovery(position: position, autoPlay: true) &&

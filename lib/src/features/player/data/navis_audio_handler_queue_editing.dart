@@ -9,6 +9,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     List<_DeferredQueueEntry> entries, {
     required OperationToken token,
     required String context,
+    required int userIntent,
   }) async {
     if (entries.isEmpty) return const <String>[];
     if (_queueUnheld) {
@@ -65,6 +66,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
         wasPlayingBeforeMutation: wasPlayingBeforeMutation,
         queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
         firstInsertedIndex: firstInsertedIndex,
+        userIntent: userIntent,
       );
     }
     if (materialize.length < entries.length) {
@@ -641,6 +643,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     required bool wasPlayingBeforeMutation,
     required bool queueWasCompletedBeforeInsertion,
     required int firstInsertedIndex,
+    required int userIntent,
   }) async {
     final resumeIndex = navisResumeIndexAfterQueueInsertion(
       wasPlayingBeforeMutation: wasPlayingBeforeMutation,
@@ -649,26 +652,14 @@ extension _NavisQueueEditing on NavisAudioHandler {
       firstInsertedIndex: firstInsertedIndex,
       queueLength: _queueItems.length,
     );
-    if (resumeIndex == null) {
+    // A tap, skip or Pause since the add was asked for owns playback now.
+    if (resumeIndex == null || userIntent != _userPlaybackIntent) {
       return;
     }
 
     _clearQueueReplacementMetadataAnchor();
-    await _seekPlayerToIndex(resumeIndex);
-    final inactiveDeck = _crossfadePlayer;
-    if (inactiveDeck != null) {
-      try {
-        await inactiveDeck.seek(Duration.zero, index: resumeIndex);
-      } on Object catch (error) {
-        AppLogger.debug(
-          'inactive deck seek after completed queue insertion failed: $error',
-        );
-      }
-    }
-    if (resumeIndex >= 0 && resumeIndex < _queueItems.length) {
-      _setCurrentMediaItem(_queueItems[resumeIndex]);
-    }
-    unawaited(_playWithFocusRecovery());
+    // A navigation of its own: this edit must not hold the lane for a server.
+    unawaited(_selectIndex(_deferredHead.length + resumeIndex));
   }
 
   /// [removeAt] for index [index] past the deferred head.
