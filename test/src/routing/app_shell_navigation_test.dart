@@ -624,6 +624,8 @@ void main() {
           _activePlayback.copyWith(currentIndex: 1),
           _activePlayback.copyWith(currentSongId: 'song-2', currentIndex: 1),
         ]) {
+          // A new drag each time: the last song change dropped the one before.
+          tester.widget<Slider>(slider).onChangeStart?.call(80000);
           tester.widget<Slider>(slider).onChanged!(80000);
           await tester.pump(const Duration(milliseconds: 250));
           final before = handler.previewCancels;
@@ -632,6 +634,7 @@ void main() {
           expect(handler.previewCancels, greaterThan(before));
         }
         final beforeKeyboard = handler.previews.length;
+        tester.widget<Slider>(slider).onChangeStart?.call(90000);
         tester.widget<Slider>(slider).onChanged!(90000);
         tester.widget<Slider>(slider).onChangeEnd!(90000);
         await tester.pump(const Duration(milliseconds: 300));
@@ -640,6 +643,94 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );
+  }
+
+  for (final bar in ['desktop', 'compact', 'nowPlaying']) {
+    testWidgets('$bar: a drag held over a song change does not seek', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = bar == 'compact'
+          ? const Size(560, 360)
+          : const Size(800, 900);
+      addTearDown(tester.view.reset);
+      final handler = _RecordingLikePlaybackHandler();
+      final window = DesktopWindowController.fallback(desktopRuntime: true);
+      if (bar == 'compact') await window.setMiniPlayerMode(true);
+      final container = _createContainerWithDatabase(
+        overrides: [
+          ..._authenticatedShellOverrides(desktopRuntime: bar != 'nowPlaying'),
+          audioHandlerProvider.overrideWithValue(handler),
+          playerStateProvider.overrideWith(
+            (ref) => ref.watch(_mutablePlaybackProvider),
+          ),
+          desktopWindowControllerProvider.overrideWith((ref) => window),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      if (bar == 'nowPlaying') {
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+      }
+      final slider = find.byKey(
+        ValueKey(switch (bar) {
+          'desktop' => 'desktopPlayerSeekSlider',
+          'compact' => 'desktopMiniPlayerSeekSlider',
+          _ => 'nowPlayingSeekSlider',
+        }),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      container.read(_mutablePlaybackProvider.notifier).snapshot =
+          _activePlayback.copyWith(currentSongId: 'song-2', currentIndex: 1);
+      await tester.pumpAndSettle();
+      final newSongValue = tester.widget<Slider>(slider).value;
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.widget<Slider>(slider).value, newSongValue);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(handler.seekCalls, 0);
+      expect(handler.previews, isEmpty);
+
+      // The next touch is a normal one again.
+      await tester.tap(slider);
+      await tester.pumpAndSettle();
+      expect(handler.seekCalls, 1);
+
+      // A dropped drag that is cancelled, then a later song change and the
+      // keyboard.
+      final held = await tester.startGesture(tester.getCenter(slider));
+      await held.moveBy(const Offset(40, 0));
+      await tester.pump();
+      container.read(_mutablePlaybackProvider.notifier).snapshot =
+          _activePlayback;
+      await tester.pumpAndSettle();
+      await held.cancel();
+      await tester.pump();
+      expect(handler.seekCalls, 1);
+      container.read(_mutablePlaybackProvider.notifier).snapshot =
+          _activePlayback.copyWith(currentSongId: 'song-3', currentIndex: 2);
+      await tester.pumpAndSettle();
+      tester
+          .widget<FocusableActionDetector>(
+            find.descendant(
+              of: slider,
+              matching: find.byType(FocusableActionDetector),
+            ),
+          )
+          .focusNode!
+          .requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(handler.seekCalls, 2);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   // A seek past the download: the cached range 0:20 and the player's own

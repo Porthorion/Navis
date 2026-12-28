@@ -209,6 +209,19 @@ class SeekDragPreview {
   final NavisPlaybackHandler? Function() _readHandler;
   Timer? _timer;
   NavisPlaybackHandler? _handler;
+  bool _dropped = false;
+
+  /// The song changed under a held drag: ignore what that gesture still
+  /// reports, or releasing it would seek the new song.
+  bool get dropped => _dropped;
+
+  /// A new touch, key press or semantics adjustment: `onChangeStart`.
+  void start() => _dropped = false;
+
+  void drop() {
+    cancel();
+    _dropped = true;
+  }
 
   void changed(double milliseconds) {
     _timer?.cancel();

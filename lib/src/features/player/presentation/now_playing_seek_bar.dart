@@ -26,7 +26,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
     super.didUpdateWidget(oldWidget);
     if (widget.playback.currentSongId != oldWidget.playback.currentSongId ||
         widget.playback.currentIndex != oldWidget.playback.currentIndex) {
-      _seekDrag.cancel();
+      _seekDrag.drop();
       _draggingValue = null;
     }
   }
@@ -125,11 +125,14 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
                   final pos = Duration(milliseconds: value.round());
                   return '${formatDuration(pos)} of ${formatDuration(widget.playback.duration)}';
                 },
+                onChangeStart: (_) => _seekDrag.start(),
                 onChanged: (value) {
+                  if (_seekDrag.dropped) return;
                   _seekDrag.changed(value);
                   setState(() => _draggingValue = value);
                 },
                 onChangeEnd: (value) {
+                  if (_seekDrag.dropped) return;
                   _seekDrag.finish();
                   setState(() => _draggingValue = null);
                   final handler = ref.read(audioHandlerProvider);

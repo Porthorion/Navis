@@ -1450,6 +1450,9 @@ extension _NavisMediaSession on NavisAudioHandler {
       shuffleMode: _shuffleEnabled
           ? AudioServiceShuffleMode.all
           : AudioServiceShuffleMode.none,
+      // An Android Auto error lasts only until the next playback state.
+      errorCode: null,
+      errorMessage: null,
     );
     playbackState.add(state);
   }
