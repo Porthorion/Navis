@@ -45,7 +45,8 @@ extension _NavisAndroidAuto on NavisAudioHandler {
   /// What a command from the car is still current against: Pause, Stop and the
   /// app's selections raise the first count, a newer selection from the car the
   /// second.
-  (int, int) get _autoTicket => (_userPlaybackIntent, _autoCommands);
+  (int, int) get _autoTicket =>
+      (_userPlaybackIntent - _playRaises, _autoCommands);
 
   /// Taken by a command that selects something, the moment it arrives.
   (int, int) _takeAutoTicket() {
@@ -469,7 +470,8 @@ extension _NavisAndroidAuto on NavisAudioHandler {
     final browsable = results.where(
       (item) => item.extras?[AndroidAutoConstants.isBrowsableKey] == true,
     );
-    if (playable.isEmpty && browsable.isEmpty) return false;
+    // Overtaken, a search that found nothing is not an error to show.
+    if (playable.isEmpty && browsable.isEmpty) return ticket != _autoTicket;
 
     final target = playable.isNotEmpty ? playable.first : browsable.first;
     return _loadFromMediaId(target.id, autoPlay: autoPlay, ticket: ticket);

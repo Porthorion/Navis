@@ -994,6 +994,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Selections that arrived from the car, see [_takeAutoTicket].
   int _autoCommands = 0;
 
+  /// Raises of [_userPlaybackIntent] made by a plain Play, which selects
+  /// nothing and so overtakes no command from the car.
+  int _playRaises = 0;
+
   /// The song whose phase 1 started last, for the dropped-tap check.
   String? _phase1StartedSongId;
 
@@ -3409,6 +3413,7 @@ class NavisAudioHandler extends BaseAudioHandler
                 (_loadedSourceFailed || _queueLane.isIdle)) &&
         _hasQueue) {
       _userPlaybackIntent++;
+      _playRaises++;
       await _selectIndex(
         _logicalCurrentIndex ?? _deferredHead.length,
         passOver: 1,
@@ -3470,6 +3475,7 @@ class NavisAudioHandler extends BaseAudioHandler
       final length = _logicalQueueIds.length;
       if (current != null && current + 1 < length) {
         _userPlaybackIntent++;
+        _playRaises++;
         // With nothing after it to play, the queue starts again from the top.
         await _selectIndex(current + 1, passOver: 1, wrap: true);
         return;
@@ -3486,6 +3492,7 @@ class NavisAudioHandler extends BaseAudioHandler
         }
         if (_deferredHead.isNotEmpty) {
           _userPlaybackIntent++;
+          _playRaises++;
           await _selectIndex(0, passOver: 1, wrap: true);
           return;
         }

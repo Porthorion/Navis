@@ -9082,7 +9082,9 @@ replacement is listed it is the one resumed; only with nothing listed (or a
 station on) is the saved queue read. A command from the car (a media id or a
 spoken search, prepare too) may look its songs up for a while: the newest one
 wins, and Pause, Stop or a newer selection, from the car or the app, makes an
-older one give up before it loads. Preparing Resume Queue replaces nothing and
+older one give up before it loads; a plain Play selects nothing and does not.
+(An Instant Mix seeded from the current song fetches inside the mix, outside this
+rule.) Preparing Resume Queue replaces nothing and
 overtakes nothing. Clear empties both; a
 station start gives the incoming one up and writes a pending or failed save of
 the listed one first. A replacement whose songs are all unknown, or whose song rows cannot be

@@ -540,6 +540,7 @@ void main() {
         ),
         'app tap' => handler.replaceQueue(['song-3', 'song-4']),
         'Stop' => handler.stop(),
+        'Play' => handler.play(),
         _ => handler.pause(),
       };
 
@@ -558,6 +559,10 @@ void main() {
     ('play p', 'dead playlist', old, false),
     ('play resume', 'play q', q, true),
     ('play p', 'prepare resume', p, true),
+    // A plain Play is no selection: the pick still loads.
+    ('play song', 'Play', ['song-2'], true),
+    ('play album', 'Play', p, true),
+    ('prepare p', 'Play', p, false),
   ]) {
     test('$first, then $second at once: the newer one wins', () async {
       final (handler, player, _) = await custom(6, seed: twoLists);
