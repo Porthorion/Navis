@@ -2864,7 +2864,22 @@ class DownloadService {
               ),
             );
           }
-          await _writeFinishIntent(item, target.path, part, format, bitRate);
+          // The name was free when the transfer began. A file that came there
+          // since stays: the rename would replace it.
+          do {
+            if (await _isOtherFile(songId, target)) {
+              target = File(
+                _permanentPathResolver.resolveSongPathInDirectory(
+                  rootDirectory: target.parent.parent,
+                  song: song,
+                  extension: format,
+                  reservedPaths: _reservedDownloadPaths,
+                ),
+              );
+            }
+            // Reads the whole file, so a copy can still arrive meanwhile.
+            await _writeFinishIntent(item, target.path, part, format, bitRate);
+          } while (await _isOtherFile(songId, target));
           await renameWithRetry(part, target.path);
           destFile = target;
           renamed = true;
@@ -3149,6 +3164,18 @@ class DownloadService {
       host: error.requestOptions.uri.host,
     );
     return redacted.length <= 200 ? redacted : redacted.substring(0, 200);
+  }
+
+  /// Whether a file is at [target] that is not the recorded download of
+  /// [songId]. That one, back while its song was fetched again, is replaced.
+  Future<bool> _isOtherFile(String songId, File target) async {
+    // Keep storage latency off the UI isolate.
+    // ignore: avoid_slow_async_io
+    if (!await target.exists()) return false;
+    final recorded = await _cacheDao.getCachedTrack(songId);
+    return recorded?.cacheType != CacheType.permanent ||
+        recorded!.fileSize != await target.length() ||
+        !await _isSameFile(recorded.filePath, target.path);
   }
 
   Future<void> _writeFinishIntent(
@@ -3618,10 +3645,15 @@ class DownloadService {
   /// SAF transfers never create parts in the user's tree.
   Future<void> _removePartialDownloads(int generation) async {
     try {
-      final saf = _isSafRoot(_readCustomDownloadFolderPath());
-      final root = saf
-          ? await _permanentPathResolver.resolveDefaultRoot()
-          : await _permanentDirectory();
+      // Read once: a folder change during the walk must not lift the ownership
+      // check from a folder that needs it.
+      final folder = _readCustomDownloadFolderPath();
+      final saf = _isSafRoot(folder);
+      final custom = _readCustomDownloadFolderEnabled() && !saf;
+      final root = await _permanentPathResolver.resolveRootFor(
+        customDownloadFolderEnabled: custom,
+        customDownloadFolderPath: folder,
+      );
       final ownedPaths = <String>{};
       for (final item in await _downloadQueueDao.watchQueue().first) {
         if (item.finishJournal == null) continue;
@@ -3645,7 +3677,7 @@ class DownloadService {
         if (entity is! File || !entity.path.endsWith(downloadPartSuffix)) {
           continue;
         }
-        if (_readCustomDownloadFolderEnabled() && !saf) {
+        if (custom) {
           final key = identity.keyFor(entity.path);
           final resolved = await entity.resolveSymbolicLinks();
           if (key == null ||
