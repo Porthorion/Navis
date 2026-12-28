@@ -592,6 +592,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Keeping two cached songs of the same artist and title as downloads '
+        'no longer gives one of them the audio of the other.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'The offline, paused downloads and download folder notices share one '
         'calm card, and the paused downloads card has a Resume button.',
         type: ChangelogEntryType.improvement,

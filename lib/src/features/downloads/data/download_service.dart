@@ -2577,7 +2577,12 @@ class DownloadService {
   }
 
   /// Promote a rolling-cache track to permanent (no re-download needed).
-  Future<bool> promoteToPermanent(String songId) async {
+  /// One at a time, and not while a download is filed, so the song is read, its
+  /// name picked, copied and recorded with no other writer in between.
+  Future<bool> promoteToPermanent(String songId) =>
+      _serializedFinalize(() => _promoteToPermanent(songId));
+
+  Future<bool> _promoteToPermanent(String songId) async {
     final track = await _cacheDao.getCachedTrack(songId);
     if (track == null) return false;
     if (track.cacheType == CacheType.permanent) return true;
@@ -2590,6 +2595,8 @@ class DownloadService {
     final song = (await _libraryDao.getSongsByIds(<String>[songId]))
         .firstOrNull;
     late String newPath;
+    // Held, as a transfer holds its name: one starting now picks another.
+    final reserved = <String>[];
     try {
       if (!await _checkSpace(await file.length())) return false;
       // A file that came to the picked name stays; a further one is picked.
@@ -2598,7 +2605,9 @@ class DownloadService {
           songId: songId,
           song: song,
           format: _resolveStoredFormat(track, song: song),
+          reservedPaths: _reservedDownloadPaths,
         );
+        if (_reservedDownloadPaths.add(newPath)) reserved.add(newPath);
         await Directory(p.dirname(newPath)).create(recursive: true);
       } while (!await _copyThroughPartFile(file, newPath));
     } on FileSystemException catch (e) {
@@ -2607,6 +2616,8 @@ class DownloadService {
         'DownloadService: Failed to copy to permanent: ${e.runtimeType}',
       );
       return false;
+    } finally {
+      _reservedDownloadPaths.removeAll(reserved);
     }
     // Clean up rolling cache files.
     await deleteFileWithSuffixes(track.filePath);
@@ -5027,8 +5038,11 @@ class DownloadService {
     if (await destination.exists()) {
       // The same file reached through another spelling of its folder (a
       // link, junction or mapped drive): deleting the "destination" would
-      // delete the only copy.
-      if (await _isSameFile(source.path, destination.path)) return true;
+      // delete the only copy. The same spelling needs no file identity.
+      if (p.equals(source.path, destination.path) ||
+          await _isSameFile(source.path, destination.path)) {
+        return true;
+      }
       if (!sidecar) return false;
       await destination.delete();
     }

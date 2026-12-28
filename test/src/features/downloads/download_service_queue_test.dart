@@ -65,6 +65,101 @@ class _GatedQueueDao extends DownloadQueueDao {
   }
 }
 
+/// Holds the first queue write of [step] ('downloading', or the 'verified'
+/// journal of a transfer being filed) until [release].
+class _HeldQueueDao extends DownloadQueueDao {
+  _HeldQueueDao(super.attachedDatabase, this.step);
+
+  final String step;
+  final reached = Completer<void>();
+  final release = Completer<void>();
+
+  Future<void> _hold(bool here) async {
+    if (!here || reached.isCompleted) return;
+    reached.complete();
+    await release.future;
+  }
+
+  @override
+  Future<int> updateStatus(int id, DownloadStatus status) async {
+    await _hold(status.name == step);
+    return super.updateStatus(id, status);
+  }
+
+  @override
+  Future<void> writeFinishJournal(int id, String? journal) async {
+    await _hold(journal?.contains('"phase":"$step"') ?? false);
+    return super.writeFinishJournal(id, journal);
+  }
+}
+
+/// The file [_file], with [beforeCopy] and [afterCopy] run around a copy of it
+/// (given the copy's path), and renaming refused as between two drives.
+class _HookedFile implements File {
+  _HookedFile(
+    this._file, {
+    this.beforeCopy,
+    this.afterCopy,
+    this.crossDrive = false,
+  });
+
+  final File _file;
+  final Future<void> Function(String target)? beforeCopy;
+  final Future<void> Function()? afterCopy;
+  final bool crossDrive;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  Directory get parent => _file.parent;
+
+  @override
+  Future<bool> exists() => _file.exists();
+
+  @override
+  Future<int> length() => _file.length();
+
+  @override
+  Future<String> resolveSymbolicLinks() => _file.resolveSymbolicLinks();
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      _file.delete(recursive: recursive);
+
+  @override
+  Future<File> rename(String newPath) => crossDrive
+      ? Future.error(FileSystemException('Cross-device link', path))
+      : _file.rename(newPath);
+
+  @override
+  Future<File> copy(String newPath) async {
+    await beforeCopy?.call(newPath);
+    final copy = await _file.copy(newPath);
+    await afterCopy?.call();
+    return copy;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void _signal(Completer<void> done) {
+  if (!done.isCompleted) done.complete();
+}
+
+/// Runs [action] with the files at [hooked]'s paths replaced by its values.
+Future<T> _withFiles<T>(
+  Map<String, File Function(File real)> hooked,
+  Future<T> Function() action,
+) => IOOverrides.runZoned(
+  action,
+  createFile: (path) {
+    final real = Zone.root.run(() => File(path));
+    return hooked[path]?.call(real) ?? real;
+  },
+);
+
 /// A server whose transfers finish only when the test releases them, and
 /// that honours cancellation like Dio does.
 class _GatedServer {
@@ -2844,6 +2939,315 @@ void main() {
         expect(songs(), hasLength(2));
       }, skip: !sqliteAvailable);
     }
+
+    Future<File> rolling(int i, List<int> bytes) async {
+      final file = File(p.join(supportDir.path, 'song-$i.mp3'))
+        ..writeAsBytesSync(bytes);
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-$i',
+          filePath: file.path,
+          fileSize: bytes.length,
+          format: 'mp3',
+          cacheType: CacheType.rolling,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime(2026),
+        ),
+      );
+      return file;
+    }
+
+    Future<void> sameTitles() => database
+        .update(database.songsTable)
+        .write(const SongsTableCompanion(title: Value('Same')));
+
+    Future<List<int>> bytesOf(int i) async =>
+        File((await database.cacheDao.getCachedTrack('song-$i'))!.filePath)
+            .readAsBytesSync();
+
+    Future<void> orTimeout(Completer<void> done) => done.future.timeout(
+      const Duration(milliseconds: 300),
+      onTimeout: () {},
+    );
+
+    test('two cached songs of one name kept at once each keep their own '
+        'audio', () async {
+      await addSongs(2);
+      await sameTitles();
+      final first = await rolling(0, [1, 1, 1, 1]);
+      final second = await rolling(1, [2, 2, 2, 2]);
+      final service = await start();
+      final firstReached = Completer<void>();
+      final secondReached = Completer<void>();
+      final firstCopied = Completer<void>();
+      final secondCopied = Completer<void>();
+
+      // The worst order two copies can take: both have found the part name
+      // free, and the second is written before the first is renamed.
+      final kept = await _withFiles(
+        {
+          first.path: (real) => _HookedFile(
+            real,
+            beforeCopy: (_) {
+              _signal(firstReached);
+              return orTimeout(secondReached);
+            },
+            afterCopy: () {
+              _signal(firstCopied);
+              return orTimeout(secondCopied);
+            },
+          ),
+          second.path: (real) => _HookedFile(
+            real,
+            beforeCopy: (_) {
+              _signal(secondReached);
+              return firstCopied.future;
+            },
+            afterCopy: () async => _signal(secondCopied),
+          ),
+        },
+        () async {
+          final one = service.promoteToPermanent('song-0');
+          await firstReached.future;
+          final two = service.promoteToPermanent('song-1');
+          return await Future.wait([one, two]);
+        },
+      );
+
+      expect(kept, [true, true]);
+      expect(await bytesOf(0), [1, 1, 1, 1]);
+      expect(await bytesOf(1), [2, 2, 2, 2]);
+      expect(songs(), hasLength(2));
+    }, skip: !sqliteAvailable);
+
+    test('one cached song kept twice at once is one file', () async {
+      await addSongs(1);
+      final cachedFile = await rolling(0, [1, 2, 3, 4]);
+      final service = await start();
+      final reached = Completer<void>();
+      final again = Completer<void>();
+      var copies = 0;
+
+      final kept = await _withFiles(
+        {
+          cachedFile.path: (real) => _HookedFile(
+            real,
+            beforeCopy: (_) async {
+              if (++copies > 1) return _signal(again);
+              _signal(reached);
+              await orTimeout(again);
+            },
+          ),
+        },
+        () async {
+          final one = service.promoteToPermanent('song-0');
+          await reached.future;
+          final two = service.promoteToPermanent('song-0');
+          return await Future.wait([one, two]);
+        },
+      );
+
+      expect(kept, [true, true]);
+      expect(songs(), ['Song 0.mp3']);
+      expect(await bytesOf(0), [1, 2, 3, 4]);
+    }, skip: !sqliteAvailable);
+
+    test('a keep that fails does not hold up the next one', () async {
+      await addSongs(2);
+      final first = await rolling(0, [1]);
+      await rolling(1, [2]);
+      final service = await start();
+
+      await _withFiles(
+        {
+          first.path: (real) => _HookedFile(
+            real,
+            beforeCopy: (_) async => throw StateError('broken'),
+          ),
+        },
+        () =>
+            expectLater(service.promoteToPermanent('song-0'), throwsStateError),
+      );
+
+      expect(await service.promoteToPermanent('song-1'), isTrue);
+    }, skip: !sqliteAvailable);
+
+    /// Cached 'Same' song-0 and a queued song-1 of the same name.
+    Future<(DownloadService, File)> sameNameQueued({
+      DownloadQueueDao? queueDao,
+    }) async {
+      await addSongs(2);
+      await sameTitles();
+      final cachedFile = await rolling(0, [7, 7, 7, 7]);
+      final service = await start(queueDao: queueDao);
+      await service.enqueueSong('song-1');
+      return (service, cachedFile);
+    }
+
+    Future<void> eachHasItsOwn(DownloadService service) async {
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      expect(await queue(), isEmpty);
+      expect(await bytesOf(0), [7, 7, 7, 7]);
+      expect(await bytesOf(1), server.bytes);
+      expect(songs(), hasLength(2));
+    }
+
+    test('a cached song kept while one of the same name is downloading gets '
+        'its own file', () async {
+      final (service, _) = await sameNameQueued();
+      final run = service.processQueuedDownloads();
+      await waitUntil(() => server.active == 1);
+
+      expect(await service.promoteToPermanent('song-0'), isTrue);
+      server.releaseAll();
+      await run;
+
+      await eachHasItsOwn(service);
+    }, skip: !sqliteAvailable);
+
+    test('a cached song kept while one of the same name is being filed gets '
+        'its own file', () async {
+      final dao = _HeldQueueDao(database, 'verified');
+      final (service, _) = await sameNameQueued(queueDao: dao);
+      server.releaseAll();
+      final run = service.processQueuedDownloads();
+      await dao.reached.future;
+
+      final kept = service.promoteToPermanent('song-0');
+      // Time for it to answer, were it not waiting for the filing.
+      await Future.any([
+        kept,
+        Future<void>.delayed(const Duration(milliseconds: 300)),
+      ]);
+      dao.release.complete();
+
+      expect(await kept, isTrue);
+      await run;
+      await eachHasItsOwn(service);
+    }, skip: !sqliteAvailable);
+
+    test('a download about to pick its name leaves the one a cached song is '
+        'being copied to', () async {
+      final dao = _HeldQueueDao(database, 'downloading');
+      final (service, cachedFile) = await sameNameQueued(queueDao: dao);
+      // Past its space check, so the copy does not hold it back.
+      final run = service.processQueuedDownloads();
+      await dao.reached.future;
+      final copying = Completer<void>();
+      final copy = Completer<void>();
+
+      await _withFiles(
+        {
+          cachedFile.path: (real) => _HookedFile(
+            real,
+            beforeCopy: (_) {
+              _signal(copying);
+              return copy.future;
+            },
+          ),
+        },
+        () async {
+          final kept = service.promoteToPermanent('song-0');
+          await copying.future;
+          dao.release.complete();
+          await waitUntil(() => server.active == 1);
+          copy.complete();
+          expect(await kept, isTrue);
+        },
+      );
+      server.releaseAll();
+      await run;
+
+      await eachHasItsOwn(service);
+    }, skip: !sqliteAvailable);
+
+    /// Downloads [count] songs into app storage.
+    Future<DownloadService> inApp(int count) async {
+      server.releaseAll();
+      await addSongs(count);
+      await custom.create();
+      final service = buildService();
+      await service.start();
+      for (var i = 0; i < count; i++) {
+        await service.enqueueSong('song-$i');
+        await service.processQueuedDownloads();
+      }
+      await waitUntil(() => service.activeQueueIds.isEmpty);
+      return service;
+    }
+
+    test('a move that picks the file\'s own path again keeps it, also when '
+        'file identity cannot be read', () async {
+      // The download has the hashed name; its plain name is free again.
+      final first = await inApp(1);
+      final plain = File((await cached()).filePath);
+      await first.stopAndWait();
+      final hashed = plain.renameSync(
+        p.join(plain.parent.path, 'Song 0 [0605d2cb].mp3'),
+      );
+      File('${hashed.path}.mime').writeAsStringSync('audio/mpeg');
+      await database
+          .update(database.cachedTracksTable)
+          .write(CachedTracksTableCompanion(filePath: Value(hashed.path)));
+      // Read outside the override: `parent` makes a Directory too.
+      final folder = plain.parent.path;
+      var seen = 0;
+      var asked = 0;
+
+      await IOOverrides.runZoned(
+        () => buildService().start(),
+        createDirectory: (path) {
+          // Another file takes the plain name after it was picked.
+          if (p.equals(path, folder) && ++seen == 1) {
+            Zone.root.run(() => plain.writeAsBytesSync([9, 9]));
+          }
+          return Zone.root.run(() => Directory(path));
+        },
+        fseIdentical: (a, b) async {
+          if (++asked > 20) throw StateError('endless');
+          return false;
+        },
+      );
+
+      expect(seen, greaterThan(1));
+      expect(asked, lessThan(10));
+      expect((await cached()).filePath, hashed.path);
+      expect(hashed.readAsBytesSync(), server.bytes);
+      expect(File('${hashed.path}.mime').existsSync(), isTrue);
+      expect(plain.readAsBytesSync(), [9, 9]);
+    }, skip: !sqliteAvailable);
+
+    test('a move to another drive keeps the download when a file takes the '
+        'name during the copy', () async {
+      final service = await inApp(1);
+      final source = (await cached()).filePath;
+      var arrived = false;
+
+      await _withFiles(
+        {
+          source: (real) => _HookedFile(
+            real,
+            crossDrive: true,
+            beforeCopy: (part) async {
+              if (arrived) return;
+              arrived = true;
+              named('Song 0.mp3')
+                ..parent.createSync(recursive: true)
+                ..writeAsBytesSync([9, 9]);
+            },
+          ),
+        },
+        () => service.configureCustomDownloadFolder(
+          enabled: true,
+          path: custom.path,
+        ),
+      );
+
+      expect(arrived, isTrue);
+      expect(await bytesOf(0), server.bytes);
+      expect(named('Song 0.mp3').readAsBytesSync(), [9, 9]);
+      expect(File(source).existsSync(), isFalse);
+    }, skip: !sqliteAvailable);
 
     Future<(DownloadService, Directory, List<File>)> downloadedOutside(
       int count,
