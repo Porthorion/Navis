@@ -825,7 +825,7 @@ class DownloadService {
   final Set<String> _reservedDownloadPaths = <String>{};
 
   /// Serializes the finishing step of concurrent downloads.
-  Future<void> _finalizeTail = Future<void>.value();
+  Future<void>? _finalizeTail;
 
   /// Bytes received per transfer in flight, for the progress notification.
   final Map<int, ({String title, int received, int total})> _transferProgress =
@@ -2045,6 +2045,8 @@ class DownloadService {
       }
       await Future.wait<void>(_workers.values.toList(growable: false));
     }
+    // A cached song being kept has no worker.
+    if (_finalizeTail case final filing?) await filing;
   }
 
   // ---------------------------------------------------------------------------
@@ -2401,7 +2403,12 @@ class DownloadService {
   }
 
   /// Promote a rolling-cache track to permanent (no re-download needed).
-  Future<bool> promoteToPermanent(String songId) async {
+  /// One at a time, and not while a download is filed, so the song is read, its
+  /// name picked, copied and recorded with no other song filed in between.
+  Future<bool> promoteToPermanent(String songId) =>
+      _serializedFinalize(() => _promoteToPermanent(songId));
+
+  Future<bool> _promoteToPermanent(String songId) async {
     final track = await _cacheDao.getCachedTrack(songId);
     if (track == null) return false;
     if (track.cacheType == CacheType.permanent) return true;
@@ -2414,13 +2421,17 @@ class DownloadService {
     final song = (await _libraryDao.getSongsByIds(<String>[songId]))
         .firstOrNull;
     late String newPath;
+    // Held, as a transfer holds its name: one starting now picks another.
+    String? reserved;
     try {
       if (!await _checkSpace(await file.length())) return false;
       newPath = await _resolvePermanentPathForEntry(
         songId: songId,
         song: song,
         format: _resolveStoredFormat(track, song: song),
+        reservedPaths: _reservedDownloadPaths,
       );
+      if (_reservedDownloadPaths.add(newPath)) reserved = newPath;
       final destination = File(newPath);
       await Directory(p.dirname(newPath)).create(recursive: true);
       // A file already at the destination is reused only when it is a whole
@@ -2437,6 +2448,8 @@ class DownloadService {
         'DownloadService: Failed to copy to permanent: ${e.runtimeType}',
       );
       return false;
+    } finally {
+      _reservedDownloadPaths.remove(reserved);
     }
     // Clean up rolling cache files.
     await deleteFileWithSuffixes(track.filePath);
@@ -2599,11 +2612,17 @@ class DownloadService {
   }
 
   /// Runs [action] after every earlier finishing step has completed.
-  Future<T> _serializedFinalize<T>(Future<T> Function() action) {
+  Future<T> _serializedFinalize<T>(Future<T> Function() action) async {
     final previous = _finalizeTail;
     final done = Completer<void>();
     _finalizeTail = done.future;
-    return previous.then((_) => action()).whenComplete(done.complete);
+    try {
+      if (previous != null) await previous;
+      return await action();
+    } finally {
+      if (identical(_finalizeTail, done.future)) _finalizeTail = null;
+      done.complete();
+    }
   }
 
   void _reportTransferProgress(int id, String title, int received, int total) {
