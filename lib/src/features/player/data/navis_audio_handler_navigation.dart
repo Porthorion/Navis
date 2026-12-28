@@ -292,13 +292,14 @@ extension _NavisNavigation on NavisAudioHandler {
             reason: 'file did not open',
           );
         }
-        // A stream that was reached and then failed gets the recovery of one
-        // that fails while playing: retry, wait for the network, skip. It takes
-        // no local file, which keeps the message below.
-        if (seekFailed &&
-            (_currentSourceKind == PlaybackSourceKind.lockCachedStream.name ||
-                _currentSourceKind == PlaybackSourceKind.directStream.name)) {
-          if (!natural) _failedSkipIntent = _userPlaybackIntent;
+        // A song the player failed. A stream gets the recovery of one that
+        // fails while playing: retry, wait for the network, skip. A file has
+        // none: it is shown stopped, for Play or a tap to load it again.
+        final failedSong =
+            restore == null &&
+            (seekFailed || _remoteSourceFailed) &&
+            _resolveCurrentQueueMetadata().mediaItem?.id == targetId;
+        if (failedSong && _isRemoteStreamKind(_currentSourceKind)) {
           // Not awaited: its reload needs the lane this navigation holds.
           unawaited(
             _recoverCurrentSongFromRemotePlaybackFailure(
@@ -308,6 +309,11 @@ extension _NavisNavigation on NavisAudioHandler {
             ),
           );
           return;
+        }
+        if (failedSong && _isCurrentTransportIntent(transportGeneration)) {
+          _latestExplicitTransportPlaying = false;
+          if (_player.playing) await _player.pause();
+          if (!_isActiveLoadGeneration(generation)) return;
         }
         // A reload this navigation superseded left playback to it.
         if (_requestedPlaying &&

@@ -821,6 +821,12 @@ class NavisAudioHandler extends BaseAudioHandler
   Duration? _remotePlaybackStallPosition;
   Duration? _remotePlaybackStallBufferedPosition;
   bool _remotePlaybackRecoveryInProgress = false;
+
+  /// What the running recovery is for.
+  ({String songId, int generation})? _recovering;
+
+  /// The navigation that starts a row added to an ended queue (#1770).
+  int? _insertStartRevision;
   final Set<String> _remotePlaybackRecoveryAttempts = <String>{};
   final Set<String> _firstByteAllowanceUsed = <String>{};
   bool _isDucked = false;
@@ -980,10 +986,6 @@ class NavisAudioHandler extends BaseAudioHandler
   /// clear, radio), never by automatic recovery or natural advance, so a
   /// dropped tap is only retried while no newer user intent exists.
   int _userPlaybackIntent = 0;
-
-  /// The user intent whose skip failed (#1770): if recovery then finds nothing
-  /// to play, it says so once.
-  int? _failedSkipIntent;
 
   /// The song whose phase 1 started last, for the dropped-tap check.
   String? _phase1StartedSongId;
@@ -2820,7 +2822,8 @@ class NavisAudioHandler extends BaseAudioHandler
       if (prepared.isEmpty) return;
 
       final wasPlayingBeforeMutation = _player.playing;
-      final currentIndex = (_player.currentIndex ?? 0).clamp(
+      // Behind a row that is being started, not the one the queue ended on.
+      final currentIndex = (_insertStartRow ?? _player.currentIndex ?? 0).clamp(
         0,
         _queueItems.length - 1,
       );
@@ -3378,6 +3381,7 @@ class NavisAudioHandler extends BaseAudioHandler
         // An unlanded queue has nothing coming for it: its load queues behind
         // whatever keeps the lane busy.
         (_unlandedRow != null ||
+            _remoteSourceFailed && !_isRemoteStreamKind(_currentSourceKind) ||
             _player.audioSources.isEmpty &&
                 (_loadedSourceFailed || _queueLane.isIdle)) &&
         _hasQueue) {
@@ -3471,15 +3475,18 @@ class NavisAudioHandler extends BaseAudioHandler
         try {
           await _seekPlayerToIndex(0);
         } on PlayerException {
-          // The player's error event has started the recovery already.
+          // A stream's recovery has started from the player's error event. A
+          // file has none: show it stopped, for the next Play to load it.
+          if (!_isRemoteStreamKind(_currentSourceKind) &&
+              _isCurrentTransportIntent(transportGeneration)) {
+            _supersedeTransportIntent(shouldPlay: false);
+            await _player.pause();
+            _broadcastPlaybackState();
+            _emitSnapshot();
+          }
           return;
         }
         if (!_isCurrentTransportIntent(transportGeneration)) return;
-        final inactiveDeck = _crossfadePlayer;
-        if (inactiveDeck != null) {
-          await inactiveDeck.seek(Duration.zero, index: 0);
-          if (!_isCurrentTransportIntent(transportGeneration)) return;
-        }
       }
     }
 
@@ -3664,6 +3671,10 @@ class NavisAudioHandler extends BaseAudioHandler
         !_previewMatchesRelease(position, bridge: plan == _SeekPlan.bridge)) {
       cancelSeekPreview();
     }
+    // A failure held for the seek this one replaces goes on to this one.
+    final held = _pendingSeek != null && pending?.songId == songId
+        ? pending
+        : null;
     final generation = _supersedeTransportIntent(preserveSeek: true);
     _cancelPendingSeek();
     final request = _PendingSeek(
@@ -3684,6 +3695,15 @@ class NavisAudioHandler extends BaseAudioHandler
     );
     _seekFailureBlocksRecovery = false;
     _pendingSeek = _lastSeek = request;
+    if (held != null) {
+      _pendingRemoteRecovery = (
+        generation: generation,
+        songId: songId,
+        position: request.position,
+        autoPlay: held.autoPlay,
+        requested: true,
+      );
+    }
     _playerRangeStart = (songId: songId, position: request.position);
     _transportTrace.record(
       'seekRequest',
@@ -3790,6 +3810,13 @@ class NavisAudioHandler extends BaseAudioHandler
         if (identical(_pendingSeek, request)) {
           cancelSeekPreview();
           _pendingSeek = null;
+          // A failure that came during the seek: recover it, unless the song
+          // plays again.
+          if (_remoteSourceFailed) {
+            _rearmHeldRemoteRecovery();
+          } else {
+            _pendingRemoteRecovery = null;
+          }
           _broadcastPlaybackState();
           _emitSnapshot();
         }

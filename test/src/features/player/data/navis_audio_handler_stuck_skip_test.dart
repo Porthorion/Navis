@@ -28,6 +28,7 @@ import 'navis_audio_handler_navigation_harness.dart';
 const cold = 'ext-deezer-song-1';
 const cold2 = 'ext-deezer-song-2';
 const cold3 = 'ext-deezer-song-3';
+const server = 'srv-1';
 const remoteLoad = Duration(seconds: 4);
 
 class _Native extends FailingPlatform {
@@ -44,6 +45,10 @@ class _Native extends FailingPlatform {
   /// The song being left fails just as the seek is sent.
   bool oldSongFails = false;
   Completer<void>? insertGate;
+
+  /// Holds the handler's network check.
+  Completer<void>? netGate;
+  int netChecks = 0;
   int deadLoads = 0;
   int loads = 0;
   int seeks = 0;
@@ -69,6 +74,9 @@ class _Player extends FailingPlayer {
   int at = 0;
   p.ProcessingStateMessage state = p.ProcessingStateMessage.idle;
   Completer<p.SeekResponse>? pending;
+
+  /// This deck answers no seek.
+  bool hangs = false;
 
   @override
   void emit(p.ProcessingStateMessage s, {int? index, int? error}) {
@@ -116,6 +124,7 @@ class _Player extends FailingPlayer {
   @override
   Future<p.SeekResponse> seek(p.SeekRequest r) {
     native.seeks++;
+    if (hangs) return (pending = Completer<p.SeekResponse>()).future;
     if (native.oldSongFails) {
       native.oldSongFails = false;
       fail();
@@ -160,6 +169,7 @@ void main() {
     int start = 1,
     bool dead = true,
     bool crossfade = false,
+    int page = 500,
   }) async {
     final original = p.JustAudioPlatform.instance;
     final native = _Native()..dead = dead;
@@ -176,8 +186,12 @@ void main() {
       // The test binding answers 400, a server error; here the connection
       // dropped.
       lockCacheFailureCooldown: Duration.zero,
-      reconcileNetwork: () async =>
-          (connected: native.online, serverReachable: native.online),
+      reconcileNetwork: () async {
+        native.netChecks++;
+        await native.netGate?.future;
+        return (connected: native.online, serverReachable: native.online);
+      },
+      queueWindow: NavisQueueWindow(page: page),
       seed: (db) => db.libraryDao.upsertSongs([
         for (final id in const [cold, cold2, cold3])
           SongsTableCompanion.insert(
@@ -185,6 +199,8 @@ void main() {
             title: id,
             isExternal: const Value(true),
           ),
+        // A server song with no file: it gets the short seek limit.
+        SongsTableCompanion.insert(id: server, title: server),
       ]),
       readApiClient: () => SubsonicApiClient(
         idKey: '',
@@ -198,6 +214,7 @@ void main() {
       ),
       timeouts: const NavisPlaybackTimeouts(
         remoteLoad: remoteLoad,
+        remoteStall: Duration(milliseconds: 700),
         userSelectionStall: Duration(milliseconds: 800),
       ),
       deckFactory: deck,
@@ -566,7 +583,6 @@ void main() {
       await settled(s);
       expect(s.h.snapshot.playing, isFalse);
       expect(s.native.deadLoads, 1);
-      expect(s.messages, hasLength(1));
     });
 
     for (final mode in [
@@ -600,14 +616,13 @@ void main() {
       expect(s.messages, isEmpty);
     });
 
-    test('every following song fails: it ends with one message', () async {
+    test('every following song fails: it ends stopped', () async {
       final s = await stuck(queue: ['song-0', 'song-1', cold, cold2, cold3]);
       deckOf(s.native).fail();
       await settled(s);
       expect(s.h.snapshot.playing, isFalse);
       // At most the reach and the one retry of each dead song.
       expect(s.native.deadLoads, lessThanOrEqualTo(6));
-      expect(s.messages, hasLength(1));
     });
 
     test('Play on an ended queue of one dead song', () async {
@@ -722,4 +737,286 @@ void main() {
       expect(s.h.snapshot.playing, isTrue);
     });
   });
+
+  void failPending(_Native n) {
+    for (final x in n.players.cast<_Player>()) {
+      if (x.pending != null) x.fail();
+    }
+  }
+
+  /// A failed skip ends with another song playing, or shown stopped.
+  Future<void> movedOn(_Stuck s, String id) async {
+    await until(
+      () =>
+          !s.h.snapshot.isLoading &&
+          s.h.mediaItem.value?.id == id &&
+          s.h.debugActivePlayer.processingState == ProcessingState.ready,
+      reason: 'goes on to $id',
+    );
+    expect(s.h.snapshot.playing, isTrue);
+  }
+
+  group('a failure while another recovery or a seek is busy', () {
+    const queue = [cold, cold2, 'song-2', 'song-3'];
+
+    /// [queue] playing its first song, the second one dead.
+    Future<_Stuck> recovering({required bool stall}) async {
+      final s = await playing(queue: queue, start: 0, dead: false);
+      await pass(200);
+      s.native.netGate = Completer<void>();
+      if (stall) {
+        live(s.native).emit(p.ProcessingStateMessage.buffering, index: 0);
+      } else {
+        s.native.dead = true;
+        live(s.native).fail(index: 0);
+      }
+      await until(
+        () => decisions(s.trace).contains('recoverRemoteSong'),
+        reason: 'recovery runs',
+      );
+      s.native.dead = true;
+      return s;
+    }
+
+    Future<void> release(_Stuck s) async {
+      s.native.netGate!.complete();
+      s.native.netGate = null;
+    }
+
+    for (final stall in [false, true]) {
+      test('a skip that fails while a ${stall ? 'stalled' : 'failed'} song '
+          'is looked at goes on', () async {
+        final s = await recovering(stall: stall);
+        unawaited(s.h.skipToNext());
+        await pass(400);
+        failPending(s.native);
+        await pass(400);
+        await release(s);
+        await movedOn(s, 'song-2');
+      });
+    }
+
+    test('two skips that fail meanwhile go on from the second', () async {
+      final s = await playing(
+        queue: ['song-0', 'song-1', cold, cold2, 'song-3'],
+      );
+      s.native.netGate = Completer<void>();
+      unawaited(s.h.skipToNext());
+      await seekInFlight(s.native);
+      deckOf(s.native).fail();
+      await pass(300);
+      unawaited(s.h.skipToNext());
+      await pass(300);
+      failPending(s.native);
+      await pass(500);
+      await release(s);
+      await movedOn(s, 'song-3');
+    });
+
+    test('offline meanwhile, it waits without spinning', () async {
+      final s = await recovering(stall: false);
+      unawaited(s.h.skipToNext());
+      await pass(400);
+      failPending(s.native);
+      await pass(400);
+      s.native.online = false;
+      await release(s);
+      await pass(500);
+      final checks = s.native.netChecks;
+      await pass(1500);
+      expect(s.native.netChecks - checks, lessThanOrEqualTo(2));
+      expect(s.h.mediaItem.value?.id, cold2);
+    });
+
+    for (final MapEntry(:key, value: command)
+        in <String, Future<void> Function(NavisAudioHandler)>{
+          'Pause': (h) => h.pause(),
+          'Clear': (h) => h.clearQueue(),
+        }.entries) {
+      test('$key drops the held failure', () async {
+        final s = await recovering(stall: false);
+        unawaited(s.h.skipToNext());
+        await pass(400);
+        failPending(s.native);
+        await pass(400);
+        await command(s.h);
+        final before = s.native.loads;
+        await release(s);
+        await pass(1500);
+        expect(s.h.snapshot.playing, isFalse);
+        expect(s.native.loads, before);
+      });
+    }
+
+    for (final scrubs in [1, 2]) {
+      test('$scrubs seek(s) during the wait, then the song fails', () async {
+        final s = await stuck();
+        for (var i = 1; i <= scrubs; i++) {
+          unawaited(
+            s.h.seek(Duration(seconds: 30 * i)).catchError((Object _) {}),
+          );
+          await pass(200);
+        }
+        failPending(s.native);
+        await movedOn(s, 'song-2');
+        await pass(1500);
+        expect(s.h.mediaItem.value?.id, 'song-2');
+      });
+    }
+  });
+
+  group('a local file that fails', () {
+    Future<void> stopped(_Stuck s) async {
+      await pass(800);
+      expect(s.h.snapshot.isLoading, isFalse);
+      expect(s.h.snapshot.playing, isFalse);
+    }
+
+    Future<_Stuck> failedSkip() async {
+      final s = await playing(dead: false);
+      s.native.deadFile = '/song-3.mp3';
+      unawaited(s.h.skipToQueueItem(4));
+      await seekInFlight(s.native);
+      deckOf(s.native).fail();
+      await stopped(s);
+      return s;
+    }
+
+    test('on a skip is shown stopped, and Play loads it again', () async {
+      final s = await failedSkip();
+      s.native.deadFile = null;
+      unawaited(s.h.play());
+      await movedOn(s, 'song-3');
+    });
+
+    test('on a skip is shown stopped, and a tap loads it again', () async {
+      final s = await failedSkip();
+      s.native.deadFile = null;
+      unawaited(s.h.skipToQueueItem(4));
+      await movedOn(s, 'song-3');
+    });
+
+    test('on Play of an ended queue is shown stopped', () async {
+      final s = await playing(queue: ['song-1'], start: 0, dead: false);
+      endQueue(s.native, 0);
+      await pass();
+      s.native.deadFile = '/song-1.mp3';
+      unawaited(s.h.play());
+      await seekInFlight(s.native);
+      deckOf(s.native).fail();
+      await stopped(s);
+      s.native.deadFile = null;
+      unawaited(s.h.play());
+      await movedOn(s, 'song-1');
+    });
+  });
+
+  group('adds to an ended queue', () {
+    Future<_Stuck> ended({bool dead = false, int page = 500}) async {
+      final s = await playing(
+        queue: ['song-0', 'song-1'],
+        dead: dead,
+        page: page,
+      );
+      endQueue(s.native, 1);
+      await pass(50);
+      return s;
+    }
+
+    List<String> ids(_Stuck s) => s.h.snapshot.queueSongIds;
+
+    for (final next in [false, true]) {
+      final name = next ? 'Play next' : 'adds';
+      Future<void> add(NavisAudioHandler h, String id) =>
+          next ? h.playNext([id]) : h.addToQueue([id], expandMatchFlows: false);
+
+      test('two quick $name start the first, in order', () async {
+        final s = await ended();
+        final a = add(s.h, 'song-2');
+        final b = add(s.h, 'song-3');
+        await a;
+        await b;
+        await pass(800);
+        expect(s.h.mediaItem.value?.id, 'song-2');
+        expect(ids(s), ['song-0', 'song-1', 'song-2', 'song-3']);
+        expect(s.h.snapshot.playing, isTrue);
+      });
+
+      test('two quick $name keep every row when the first is slow', () async {
+        final s = await ended(dead: true);
+        unawaited(add(s.h, server));
+        unawaited(add(s.h, 'song-3'));
+        await seekInFlight(s.native);
+        await pass(7000); // past the 4 s limit of a server song
+        s.native.dead = false;
+        for (final x in s.native.players.cast<_Player>()) {
+          x.answer();
+        }
+        await pass(2000);
+        expect(ids(s), ['song-0', 'song-1', server, 'song-3']);
+      });
+    }
+
+    test('more than a page keeps every row when the first is slow', () async {
+      final s = await ended(dead: true, page: 2);
+      final added = [server, 'song-2', 'song-3', 'song-4', 'song-5'];
+      unawaited(s.h.addToQueue(added, expandMatchFlows: false));
+      await seekInFlight(s.native);
+      await pass(7000);
+      s.native.dead = false;
+      for (final x in s.native.players.cast<_Player>()) {
+        x.answer();
+      }
+      await pass(2000);
+      expect(ids(s), ['song-0', 'song-1', ...added]);
+    });
+
+    test('a Pause while an add waits its turn wins', () async {
+      final s = await ended();
+      final gate = s.native.insertGate = Completer<void>();
+      // The first add holds the queue: the second one waits behind it.
+      final a = s.h.addToQueue(['song-2'], expandMatchFlows: false);
+      final b = s.h.addToQueue(['song-3'], expandMatchFlows: false);
+      await pass();
+      await s.h.pause();
+      gate.complete();
+      await a;
+      await b;
+      await pass(500);
+      expect(s.h.snapshot.playing, isFalse);
+      expect(s.h.mediaItem.value?.id, 'song-1');
+    });
+  });
+
+  for (final fails in [false, true]) {
+    test('Play on an ended queue does not wait for the second deck, which '
+        '${fails ? 'fails' : 'hangs'}', () async {
+      final s = await playing(
+        queue: ['song-0', 'song-1'],
+        dead: false,
+        start: 0,
+        crossfade: true,
+      );
+      await s.h.debugStartCrossfade();
+      await s.h.debugCompleteCrossfade();
+      await pass(200);
+      final players = s.native.players
+          .cast<_Player>()
+          .where((x) => x.songs.length == 2)
+          .toList();
+      final active = players.first, old = players.last;
+      expect(identical(active, old), isFalse);
+      active.emit(p.ProcessingStateMessage.completed, index: 1);
+      await pass();
+      await s.h.pause();
+      old.hangs = true;
+      var done = false;
+      unawaited(s.h.play().then((_) => done = true));
+      await pass(500);
+      if (fails) old.fail();
+      await pass(1500);
+      expect(done, isTrue);
+      expect(s.h.debugActivePlayer.playing, isTrue);
+    });
+  }
 }

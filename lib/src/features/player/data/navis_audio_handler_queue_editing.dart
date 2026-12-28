@@ -47,11 +47,11 @@ extension _NavisQueueEditing on NavisAudioHandler {
         if (offsets[i] == null) materialize[i].id,
     ];
     var inserted = const <_PreparedQueueItem>[];
+    final wasPlayingBeforeMutation = _player.playing;
+    final firstInsertedIndex = _queueItems.length;
+    final queueWasCompletedBeforeInsertion =
+        _player.processingState == ProcessingState.completed;
     if (prepared.isNotEmpty) {
-      final wasPlayingBeforeMutation = _player.playing;
-      final firstInsertedIndex = _queueItems.length;
-      final queueWasCompletedBeforeInsertion =
-          _player.processingState == ProcessingState.completed;
       inserted = await _applyMaterialisedInsert(
         prepared,
         at: _queueItems.length,
@@ -62,16 +62,19 @@ extension _NavisQueueEditing on NavisAudioHandler {
             .where((item) => !inserted.contains(item))
             .map((item) => item.song.id),
       );
+    }
+    if (materialize.length < entries.length) {
+      _deferredTail.addAll(entries.sublist(materialize.length));
+      await _syncNativeLoopMode();
+    }
+    // Last: a start that fails rebuilds the queue as it is listed now.
+    if (prepared.isNotEmpty) {
       await _resumeInsertedItemIfCompleted(
         wasPlayingBeforeMutation: wasPlayingBeforeMutation,
         queueWasCompletedBeforeInsertion: queueWasCompletedBeforeInsertion,
         firstInsertedIndex: firstInsertedIndex,
         userIntent: userIntent,
       );
-    }
-    if (materialize.length < entries.length) {
-      _deferredTail.addAll(entries.sublist(materialize.length));
-      await _syncNativeLoopMode();
     }
     if (inserted.isEmpty && materialize.length == entries.length) {
       return skipped;
@@ -659,7 +662,22 @@ extension _NavisQueueEditing on NavisAudioHandler {
 
     _clearQueueReplacementMetadataAnchor();
     // A navigation of its own: this edit must not hold the lane for a server.
-    unawaited(_selectIndex(_deferredHead.length + resumeIndex));
+    // Again for a row already being started, to take in the rows added since.
+    unawaited(
+      _selectIndex(_deferredHead.length + (_insertStartRow ?? resumeIndex)),
+    );
+    _insertStartRevision = _navigationIntent.revision;
+  }
+
+  /// The row an add to an ended queue is starting while that still waits.
+  int? get _insertStartRow {
+    final index = _navigationIntent.desiredIndex;
+    if (index == null ||
+        !_navigationIntent.isPending ||
+        _navigationIntent.revision != _insertStartRevision) {
+      return null;
+    }
+    return (index - _deferredHead.length).clamp(0, _queueItems.length - 1);
   }
 
   /// [removeAt] for index [index] past the deferred head.
