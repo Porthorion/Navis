@@ -123,6 +123,11 @@ class FakeNativePlayer extends platform.AudioPlayerPlatform {
   }
 
   @override
+  Future<platform.SetShuffleOrderResponse> setShuffleOrder(
+    platform.SetShuffleOrderRequest request,
+  ) async => platform.SetShuffleOrderResponse();
+
+  @override
   Future<platform.SeekResponse> seek(platform.SeekRequest request) async {
     seeks.add(request);
     return platform.SeekResponse();

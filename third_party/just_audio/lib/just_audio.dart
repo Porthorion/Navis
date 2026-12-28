@@ -3392,131 +3392,60 @@ class ConcatenatingAudioSource extends AudioSource {
   }
 
   /// Appends an [AudioSource].
-  Future<void> add(AudioSource audioSource) {
-    return _lock.synchronized(() async {
-      final index = children.length;
-      children.add(audioSource);
-      _shuffleOrder.insert(index, 1);
-      final player = _player;
-      if (player != null) {
-        // Navis: until the platform has applied the edit its events still
-        // carry the old indices.
-        player._sequenceEditsInFlight++;
-        try {
-          audioSource._onAttach(player);
-          await player._broadcastSequence();
-          if (player._active) {
-            await audioSource._onLoad();
-          }
-          await (await player._platform).concatenatingInsertAll(
-              ConcatenatingInsertAllRequest(
-                  id: _id,
-                  index: index,
-                  children: [audioSource._toMessage()],
-                  shuffleOrder: List.of(_shuffleOrder.indices)));
-        } finally {
-          player._sequenceEditsInFlight--;
-        }
-      }
-    });
-  }
+  Future<void> add(AudioSource audioSource) =>
+      _lock.synchronized(() => _insert(children.length, [audioSource]));
 
   /// Inserts an [AudioSource] at [index].
-  Future<void> insert(int index, AudioSource audioSource) {
-    return _lock.synchronized(() async {
-      children.insert(index, audioSource);
-      _shuffleOrder.insert(index, 1);
-      final player = _player;
-      if (player != null) {
-        // Navis: until the platform has applied the edit its events still
-        // carry the old indices.
-        player._sequenceEditsInFlight++;
-        try {
-          audioSource._onAttach(player);
-          await player._broadcastSequence();
-          if (player._active) {
-            await audioSource._onLoad();
-          }
-          await (await player._platform).concatenatingInsertAll(
-              ConcatenatingInsertAllRequest(
-                  id: _id,
-                  index: index,
-                  children: [audioSource._toMessage()],
-                  shuffleOrder: List.of(_shuffleOrder.indices)));
-        } finally {
-          player._sequenceEditsInFlight--;
-        }
-      }
-    });
-  }
+  Future<void> insert(int index, AudioSource audioSource) =>
+      _lock.synchronized(() => _insert(index, [audioSource]));
 
   /// Appends multiple [AudioSource]s.
-  Future<void> addAll(List<AudioSource> children) {
-    return _lock.synchronized(() async {
-      final index = this.children.length;
-      this.children.addAll(children);
-      _shuffleOrder.insert(index, children.length);
-      final player = _player;
-      if (player != null) {
-        // Navis: until the platform has applied the edit its events still
-        // carry the old indices.
-        player._sequenceEditsInFlight++;
-        try {
-          for (var child in children) {
-            child._onAttach(player);
-          }
-          await player._broadcastSequence();
-          if (player._active) {
-            for (var child in children) {
-              await child._onLoad();
-            }
-          }
-          await (await player._platform).concatenatingInsertAll(
-              ConcatenatingInsertAllRequest(
-                  id: _id,
-                  index: index,
-                  children:
-                      children.map((child) => child._toMessage()).toList(),
-                  shuffleOrder: List.of(_shuffleOrder.indices)));
-        } finally {
-          player._sequenceEditsInFlight--;
-        }
-      }
-    });
-  }
+  Future<void> addAll(List<AudioSource> children) =>
+      _lock.synchronized(() => _insert(this.children.length, children));
 
   /// Inserts multiple [AudioSource]s at [index].
-  Future<void> insertAll(int index, List<AudioSource> children) {
-    return _lock.synchronized(() async {
-      this.children.insertAll(index, children);
-      _shuffleOrder.insert(index, children.length);
-      final player = _player;
-      if (player != null) {
-        // Navis: until the platform has applied the edit its events still
-        // carry the old indices.
-        player._sequenceEditsInFlight++;
-        try {
-          for (var child in children) {
-            child._onAttach(player);
-          }
-          await player._broadcastSequence();
-          if (player._active) {
-            for (var child in children) {
-              await child._onLoad();
-            }
-          }
-          await (await player._platform).concatenatingInsertAll(
-              ConcatenatingInsertAllRequest(
-                  id: _id,
-                  index: index,
-                  children:
-                      children.map((child) => child._toMessage()).toList(),
-                  shuffleOrder: List.of(_shuffleOrder.indices)));
-        } finally {
-          player._sequenceEditsInFlight--;
+  Future<void> insertAll(int index, List<AudioSource> children) =>
+      _lock.synchronized(() => _insert(index, children));
+
+  // Navis (#1774): the body of the four inserts above, under [_lock]. One that
+  // fails takes its sources out again, so the list stays what the platform
+  // holds. If the platform was replaced meanwhile (Stop, dispose), its late
+  // error changes nothing: the list is the next platform's, or dropped.
+  Future<void> _insert(int index, List<AudioSource> inserted) async {
+    children.insertAll(index, inserted);
+    _shuffleOrder.insert(index, inserted.length);
+    final player = _player;
+    if (player == null) return;
+    final platform = player._platform;
+    // Navis: until the platform has applied the edit its events still
+    // carry the old indices.
+    player._sequenceEditsInFlight++;
+    try {
+      for (var child in inserted) {
+        child._onAttach(player);
+      }
+      await player._broadcastSequence();
+      if (player._active) {
+        for (var child in inserted) {
+          await child._onLoad();
         }
       }
-    });
+      await (await player._platform).concatenatingInsertAll(
+          ConcatenatingInsertAllRequest(
+              id: _id,
+              index: index,
+              children: inserted.map((child) => child._toMessage()).toList(),
+              shuffleOrder: List.of(_shuffleOrder.indices)));
+    } catch (_) {
+      if (identical(player._platform, platform)) {
+        children.removeRange(index, index + inserted.length);
+        _shuffleOrder.removeRange(index, index + inserted.length);
+        await player._broadcastSequence();
+      }
+      rethrow;
+    } finally {
+      player._sequenceEditsInFlight--;
+    }
   }
 
   /// Dynamically removes an [AudioSource] at [index] after this

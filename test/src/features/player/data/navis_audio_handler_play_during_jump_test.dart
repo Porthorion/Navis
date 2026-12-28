@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
@@ -27,6 +28,10 @@ class _Native extends FakeNativePlayer {
   int _at = 0;
   bool refusesInserts = false;
 
+  /// Takes no insert that carries this song.
+  String? refusesSong;
+  int refusals = 0;
+
   @override
   Future<platform.LoadResponse> load(platform.LoadRequest request) {
     _at = request.initialIndex ?? 0;
@@ -37,7 +42,13 @@ class _Native extends FakeNativePlayer {
   Future<platform.ConcatenatingInsertAllResponse> concatenatingInsertAll(
     platform.ConcatenatingInsertAllRequest request,
   ) {
-    if (refusesInserts) throw PlatformException(code: '1');
+    if (refusesInserts ||
+        request.children.any(
+          (child) => child.toMap().toString().contains('/$refusesSong.mp3'),
+        )) {
+      refusals++;
+      throw PlatformException(code: '1');
+    }
     if (request.index <= _at) _at += request.children.length;
     emit(index: _at);
     return super.concatenatingInsertAll(request);
@@ -206,6 +217,60 @@ void main() {
   }
 
   const desktop = (name: 'desktop', desktop: true, ios: false);
+
+  /// Play next with one song the native player takes no insert of.
+  Future<void> playNextWithOneRefused() async {
+    await start(desktop);
+    nativePlayer().refusesSong = 'song-2';
+    await handler.playNext([
+      'song-1',
+      'song-2',
+      'song-3',
+    ], expandMatchFlows: false);
+    await pumpEventQueue();
+    nativePlayer().refusesSong = null;
+    expect(nativePlayer().refusals, greaterThan(0));
+    expect(handler.snapshot.queueSongIds, hasLength(_count + 2));
+  }
+
+  test('a refused song leaves the player in step: the app follows it, Play '
+      'resumes and songs are still loaded ahead', () async {
+    await playNextWithOneRefused();
+    await handler.addToQueue(['song-4'], expandMatchFlows: false);
+    await quiet();
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+
+    final player = handler.debugActivePlayer;
+    final next = player.currentIndex! + 3;
+    nativePlayer().emit(index: next, position: const Duration(seconds: 20));
+    await quiet();
+    final rows = handler.snapshot.queueSongIds;
+    final shown = handler.snapshot.currentIndex!;
+    expect(rows[shown], (player.sequence[next].tag as MediaItem).id);
+    final loads = nativePlayer().loads.length;
+    await handler.pause();
+    await handler.play();
+    await quiet();
+    expect(nativePlayer().loads, hasLength(loads));
+    expect(handler.snapshot.currentIndex, shown);
+    expect(player.position.inSeconds, 20);
+
+    final loaded = player.sequence.length;
+    nativePlayer().emit(index: loaded - 2);
+    await quiet();
+    expect(player.sequence.length, greaterThan(loaded));
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+  });
+
+  test('a move after a refused song is made in the player', () async {
+    await playNextWithOneRefused();
+    final moved = handler.snapshot.queueSongIds[200];
+    await handler.reorderQueue(200, 5);
+    await quiet();
+
+    expect(handler.snapshot.queueSongIds[5], moved);
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+  });
 
   test('Play pressed together with the jump keeps the player', () async {
     await start(desktop);
