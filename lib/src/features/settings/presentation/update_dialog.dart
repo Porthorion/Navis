@@ -105,14 +105,16 @@ class _UpdateDownloadDialogState extends State<_UpdateDownloadDialog> {
         level: AppNoticeLevel.info,
       );
     }
-    if (mounted) {
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
       Navigator.of(context).pop();
     }
   }
 
   Future<void> _openReleasePage() async {
     await launchExternalHttpUrl(widget.info.htmlUrl);
-    if (mounted) Navigator.of(context).pop();
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _startDownload() async {
