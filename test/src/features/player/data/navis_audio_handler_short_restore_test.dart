@@ -145,6 +145,25 @@ void main() {
         expect(handler.snapshot.position, const Duration(seconds: 30));
         await expectQueue('song-4');
       });
+
+      test('a row tap keeps the saved queue', () async {
+        await start(desktop: desktop);
+        await handler.playFromIndex(3);
+        await expectQueue('song-3');
+      });
+
+      test('Next keeps the saved queue', () async {
+        await start(desktop: desktop);
+        await handler.skipToNext();
+        await expectQueue('song-5');
+      });
+    });
+
+    test('a far tap past an away song keeps the saved queue, '
+        'desktop=$desktop', () async {
+      await start(count: 300, desktop: desktop, away: ['song-202']);
+      await handler.playFromIndex(200);
+      await expectQueue('song-200', gone: ['song-202']);
     });
 
     for (final count in [1, 2, 64]) {

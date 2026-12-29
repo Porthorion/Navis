@@ -407,7 +407,7 @@ extension _NavisNavigation on NavisAudioHandler {
               songs: songs,
               startIndex: index,
               startItem: startItem,
-              persist: true,
+              persist: false,
               token: token,
               generation: generation,
               deferTail: _shouldDeferTail(songs.length),
