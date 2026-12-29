@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart' show AudioServiceShuffleMode;
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
@@ -339,4 +340,101 @@ void main() {
       });
     });
   }
+
+  /// A mix keeps the current song alone while the restore's rest still waits
+  /// to be filled (#1472).
+  group('retain right after a restart:', () {
+    Future<void> retainAndAdd(
+      int count,
+      int row, {
+      bool play = false,
+      bool shuffled = false,
+      bool waitBetween = false,
+    }) async {
+      await start(count: count, row: row, away: []);
+      if (shuffled) {
+        await db.playQueueDao.saveQueue(
+          songIds: all,
+          currentIndex: row,
+          positionMs: 12000,
+          shuffleMode: ShuffleMode.all,
+          originalOrder: [for (var i = count - 1; i >= 0; i--) i],
+        );
+      }
+      if (play) await handler.play();
+      final kept = 'song-$row';
+      final added = 'song-${(row + 1) % count}';
+      await handler.retainCurrentSongAsQueue(kept);
+      await handler.debugFlushQueuePersistence();
+      var saved = await db.playQueueDao.getQueueItems();
+      expect(saved.map((song) => song.id), [kept], reason: 'saved by retain');
+      if (waitBetween) await idle();
+      await handler.addToQueue([added], expandMatchFlows: false);
+      await idle();
+      expect(player().isPlaying, play);
+      expect(handler.snapshot.position, const Duration(seconds: 12));
+      expect(handler.snapshot.shuffleMode, AudioServiceShuffleMode.none);
+      all = [kept, added];
+      await expectQueue(kept, gone: []);
+    }
+
+    for (final count in [2, 6, 64, 70]) {
+      for (final row in {0, count ~/ 2, count - 1}) {
+        test('$count saved songs, row $row', () => retainAndAdd(count, row));
+      }
+    }
+    test('playing goes on', () => retainAndAdd(6, 2, play: true));
+    test('shuffle on', () => retainAndAdd(6, 2, shuffled: true));
+    test('the append waits', () => retainAndAdd(6, 2, waitBetween: true));
+  });
+
+  group('an edit right after a restart, before the rest is filled:', () {
+    List<String> songs(List<int> n) => [for (final i in n) 'song-$i'];
+    for (final (name, command, want, current) in [
+      (
+        'Play Next',
+        () => handler.playNext(['song-0'], expandMatchFlows: false),
+        [0, 1, 2, 3, 4, 0, 5],
+        'song-4',
+      ),
+      (
+        'Add to Queue',
+        () => handler.addToQueue(['song-0'], expandMatchFlows: false),
+        [0, 1, 2, 3, 4, 5, 0],
+        'song-4',
+      ),
+      (
+        'add many',
+        () => handler.addToQueue(['song-0', 'song-1'], expandMatchFlows: false),
+        [0, 1, 2, 3, 4, 5, 0, 1],
+        'song-4',
+      ),
+      ('Clear', () => handler.clearQueue(), <int>[], null),
+    ]) {
+      test(name, () async {
+        await start(away: []);
+        await command();
+        await idle();
+        expect(handler.snapshot.queueSongIds, songs(want), reason: 'screen');
+        expect(handler.snapshot.currentSongId, current);
+        if (current != null) expectNativeMirrorsQueue(handler, player());
+        final saved = await db.playQueueDao.getQueueItems();
+        expect(saved.map((song) => song.id), songs(want), reason: 'saved');
+      });
+    }
+
+    test('shuffle on, then off', () async {
+      await start(away: []);
+      await handler.setShuffleMode(AudioServiceShuffleMode.all);
+      await idle();
+      final shown = handler.snapshot.queueSongIds;
+      expect(shown, unorderedEquals(all));
+      expect(handler.snapshot.currentSongId, 'song-4');
+      expectNativeMirrorsQueue(handler, player());
+      var saved = await db.playQueueDao.getQueueItems();
+      expect(saved.map((song) => song.id), shown);
+      await handler.setShuffleMode(AudioServiceShuffleMode.none);
+      await expectQueue('song-4', gone: []);
+    });
+  });
 }

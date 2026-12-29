@@ -2476,7 +2476,13 @@ class NavisAudioHandler extends BaseAudioHandler
       if (normalizedSongId.isEmpty) {
         return;
       }
-      _openFill = null;
+      // A fill still waiting (the restore above, or a Play just before) would
+      // list the old queue again: end that load without settling it.
+      if (_openFill != null) {
+        _openFill = null;
+        _completeQueueLoad(_activeLoadGeneration);
+        _activeLoadGeneration = ++_loadGeneration;
+      }
 
       if (_queueItems.isEmpty) {
         await _replaceQueueFromIds(
