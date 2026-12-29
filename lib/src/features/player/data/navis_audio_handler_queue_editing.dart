@@ -661,7 +661,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
     // Nor is a second row started while one still is.
     if (resumeIndex == null ||
         userIntent != _userPlaybackIntent ||
-        _insertStartRow != null) {
+        _insertStartRow != null ||
+        // Sought out of the end, and the player has not said so yet.
+        _inEndedSeekEcho) {
       return;
     }
 

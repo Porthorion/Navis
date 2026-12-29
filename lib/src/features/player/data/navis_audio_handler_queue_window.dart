@@ -295,10 +295,9 @@ extension _NavisQueueWindow on NavisAudioHandler {
       }
       // The song being left can still fail. That only ends the wait, and
       // the caller loads the target.
-      if (!identical(
-        player.sequence.elementAtOrNull(event.currentIndex ?? -1),
-        target,
-      )) {
+      final at = event.currentIndex;
+      if (at == null ||
+          !identical(player.sequence.elementAtOrNull(at), target)) {
         failed.complete();
       } else {
         failed.completeError(PlayerException(code, event.errorMessage, index));

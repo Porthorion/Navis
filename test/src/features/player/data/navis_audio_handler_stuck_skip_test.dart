@@ -194,10 +194,14 @@ List<String> listed(NavisPlayer player) => [
 
 /// What the player holds is what the queue shows, past the rows left out of
 /// it at the start.
-void inStep(NavisAudioHandler h) {
+void inStep(NavisAudioHandler h, {bool paged = false}) {
   final rows = h.snapshot.queueSongIds.skip(h.debugDeferredHeadLength);
   final held = listed(h.debugActivePlayer);
-  expect(held, rows.take(held.length), reason: 'player list = queue rows');
+  expect(
+    held,
+    paged ? rows.take(held.length) : rows,
+    reason: 'player list = queue rows',
+  );
   expect(held.isEmpty, rows.isEmpty, reason: 'player holds the queue');
 }
 
@@ -1140,7 +1144,7 @@ void main() {
       );
       endQueue(s.native, 1);
       await pass(50);
-      addTearDown(() => inStep(s.h));
+      addTearDown(() => inStep(s.h, paged: page != 500));
       return s;
     }
 
@@ -1252,10 +1256,8 @@ void main() {
           await revive(s);
           expect(ids(s), rows);
           inStep(s.h);
-          // Row 0 of the queue on screen is the first one the player holds.
-          final top = s.h.queue.value.first.id;
-          await s.h.skipToQueueItem(0);
-          await landed(s.h, top);
+          await s.h.playFromIndex(0);
+          await landed(s.h, rows.first);
         },
       );
     }
@@ -1284,6 +1286,9 @@ void main() {
           await pass(100);
           await s.h.pause();
           await pass(2500);
+        // Reachable again, only too late for this seek's answer: past a limit.
+        s.native.dead = false;
+        await pass(4000);
           await revive(s);
           await pass(3000);
           expect(s.h.snapshot.playing, isFalse);
@@ -1368,6 +1373,12 @@ void main() {
             decisions(s.trace).where((d) => d == 'recoverRemoteSong'),
             hasLength(1),
           );
+          // Nothing of that start is left to hold back the next one.
+          await pass(300);
+          endQueue(s.native, live(s.native).songs.length - 1);
+          await pass(100);
+          await s.h.addToQueue(['song-3'], expandMatchFlows: false);
+          await landed(s.h, 'song-3');
         },
       );
     }
@@ -1430,6 +1441,18 @@ void main() {
         await landed(s.h, 'song-0');
       });
     }
+
+    test('a tap on the row the queue ended on, before the player reports the '
+        'new one, is shown', () async {
+      final s = await ended();
+      live(s.native).hangs = true;
+      await s.h.addToQueue(['song-2'], expandMatchFlows: false);
+      live(s.native).hangs = false;
+      await s.h.skipToQueueItem(1);
+      await landed(s.h, 'song-1');
+      await pass(500);
+      expect(s.h.mediaItem.value?.id, 'song-1');
+    });
 
     test('a stalling song the player went to by itself gives way', () async {
       final s = await ended(dead: true);
