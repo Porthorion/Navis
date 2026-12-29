@@ -1274,26 +1274,23 @@ void main() {
     });
 
     for (final second in [false, true]) {
-      test(
-        'Pause stays when the start is answered, second add $second',
-        () async {
-          final s = await ended(dead: true);
-          unawaited(s.h.addToQueue([server], expandMatchFlows: false));
-          await seekInFlight(s.native);
-          if (second) {
-            unawaited(s.h.addToQueue(['song-3'], expandMatchFlows: false));
-          }
-          await pass(100);
-          await s.h.pause();
-          await pass(2500);
+      test('Pause stays when the start is answered, second add $second', () async {
+        final s = await ended(dead: true);
+        unawaited(s.h.addToQueue([server], expandMatchFlows: false));
+        await seekInFlight(s.native);
+        if (second) {
+          unawaited(s.h.addToQueue(['song-3'], expandMatchFlows: false));
+        }
+        await pass(100);
+        await s.h.pause();
+        await pass(2500);
         // Reachable again, only too late for this seek's answer: past a limit.
         s.native.dead = false;
         await pass(4000);
-          await revive(s);
-          await pass(3000);
-          expect(s.h.snapshot.playing, isFalse);
-        },
-      );
+        await revive(s);
+        await pass(3000);
+        expect(s.h.snapshot.playing, isFalse);
+      });
     }
 
     test('Remove before the start does not move the start', () async {
