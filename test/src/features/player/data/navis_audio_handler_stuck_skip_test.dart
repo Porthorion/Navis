@@ -1127,11 +1127,16 @@ void main() {
   });
 
   group('adds to an ended queue', () {
-    Future<_Stuck> ended({bool dead = false, int page = 500}) async {
+    Future<_Stuck> ended({
+      bool dead = false,
+      int page = 500,
+      bool crossfade = false,
+    }) async {
       final s = await playing(
         queue: ['song-0', 'song-1'],
         dead: dead,
         page: page,
+        crossfade: crossfade,
       );
       endQueue(s.native, 1);
       await pass(50);
@@ -1402,6 +1407,27 @@ void main() {
           expect(s.h.snapshot.playing, isFalse);
         }
         if (command == 'clear') expect(ids(s), isEmpty);
+      });
+    }
+
+    for (final repeat in [false, true]) {
+      final name = repeat ? 'Repeat All' : 'cross-fade';
+      test('a stalling song with $name on gives way to a tap', () async {
+        final s = await ended(dead: true, crossfade: !repeat);
+        if (repeat) {
+          await s.h.setRepeatMode(AudioServiceRepeatMode.all);
+          // Repeat All wraps an ended queue: end it again on its last row.
+          await pass(200);
+          endQueue(s.native, 1);
+          await pass(50);
+        }
+        await s.h.addToQueue([server], expandMatchFlows: false);
+        await seekInFlight(s.native);
+        await pass(100);
+        expect(s.h.mediaItem.value?.id, server);
+        expect(s.h.debugRemoteStallTimerArmed, isTrue);
+        await s.h.skipToQueueItem(0);
+        await landed(s.h, 'song-0');
       });
     }
 
