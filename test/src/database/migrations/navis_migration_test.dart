@@ -5578,16 +5578,20 @@ SET group_listening_enabled = 1,
       for (final statement in [
         // The snapshot row needs no real server here.
         'PRAGMA foreign_keys = OFF',
-        'INSERT INTO songs (id, title, starred) '
-            "VALUES ('s', 'S', 1), ('d', 'D', NULL)",
-        'INSERT INTO playlists (id, name) '
-            "VALUES ('p', 'P')",
-        'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
-            "VALUES ('p', 's', 0)",
-        'INSERT INTO download_queue (song_id, status, added_at) '
-            "VALUES ('d', 'queued', 1)",
-        'INSERT INTO library_sync_state (server_id, candidate_status) '
-            "VALUES (1, 'collecting')",
+        """
+INSERT INTO songs (id, title, starred)
+VALUES ('s', 'S', 1), ('d', 'D', NULL)""",
+        """
+INSERT INTO playlists (id, name) VALUES ('p', 'P')""",
+        """
+INSERT INTO playlist_songs (playlist_id, song_id, sort_order)
+VALUES ('p', 's', 0)""",
+        """
+INSERT INTO download_queue (song_id, status, added_at)
+VALUES ('d', 'queued', 1)""",
+        """
+INSERT INTO library_sync_state (server_id, candidate_status)
+VALUES (1, 'collecting')""",
         'ALTER TABLE songs DROP COLUMN artists',
         'ALTER TABLE library_sync_candidate_songs DROP COLUMN artists',
         'PRAGMA user_version = $userVersion',
@@ -5600,7 +5604,7 @@ SET group_listening_enabled = 1,
 
     Future<List<String>> values(NavisDatabase db, String sql) async => [
       for (final row in await db.customSelect(sql).get())
-        '${row.data.values.join('|')}',
+        row.data.values.join('|'),
     ];
 
     Future<void> expectKept(NavisDatabase db) async {
