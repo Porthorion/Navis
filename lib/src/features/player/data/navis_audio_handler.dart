@@ -1819,10 +1819,6 @@ class NavisAudioHandler extends BaseAudioHandler
     _emitSnapshot();
 
     final startItem = restoredStartItem;
-    if (startItem == null) {
-      _clearPendingLogicalQueue();
-      return;
-    }
     unawaited(
       _queueLane.fill((token) async {
         try {
@@ -2846,7 +2842,7 @@ class NavisAudioHandler extends BaseAudioHandler
         _queueLane.isIdle &&
         _player.processingState == ProcessingState.idle &&
         !_sequenceMatchesQueue(_player)) {
-      if (_logicalCurrentIndex case final row?) return playFromIndex(row);
+      if (_logicalCurrentIndex case final row?) return await playFromIndex(row);
     }
 
     // A stuck-buffering station is left to the stall watchdog. While a newer
