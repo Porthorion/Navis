@@ -594,6 +594,13 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// The listed queue is not on disk and no save is scheduled for it.
   bool _queueSaveOwed = false;
+
+  /// The stored queue is not the listed one, so a row of the listed queue
+  /// means nothing in it: a place save finds the song instead.
+  bool _storedQueueStale = false;
+
+  /// Restores running outside the queue lane, whose fill the lane can't see.
+  int _restoresOutsideLane = 0;
   int? _restoredQueueIndex;
   Duration _restoredQueuePosition = Duration.zero;
 
@@ -1672,6 +1679,9 @@ class NavisAudioHandler extends BaseAudioHandler
         schema.RepeatMode.all => LoopMode.all,
         _ => LoopMode.off,
       };
+      // The list is whole and is the stored one, whatever a fill left.
+      _openFill = null;
+      _storedQueueStale = false;
       _queueItems
         ..clear()
         ..addAll(queuedSongs.map(_mediaItemForSong));
@@ -1705,6 +1715,7 @@ class NavisAudioHandler extends BaseAudioHandler
           startIndex: startIndex,
           autoPlay: false,
           persist: false,
+          storedQueue: true,
           generation: generation,
           token: token ?? OperationToken(),
           initialPosition: restorePosition,

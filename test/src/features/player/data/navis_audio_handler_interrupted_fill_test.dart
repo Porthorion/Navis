@@ -9,6 +9,7 @@ import 'package:audio_service_platform_interface/audio_service_platform_interfac
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
@@ -108,6 +109,7 @@ void main() {
       List<String>? originalOrder,
       bool? ios,
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+      bool? desktop,
     }) async {
       directory = await Directory.systemTemp.createTemp('navis-i1472-');
       (handler, _, db) = await createHandler(
@@ -116,6 +118,7 @@ void main() {
         crossfade: crossfade,
         queueWindow: window,
         iosRuntimeOverride: ios,
+        desktopRuntimeOverride: desktop,
         timeouts: timeouts,
         rebuiltPlayers: <ControllableAudioPlayer>[],
         wrapResolver: (base) => gate = _HoldingGate(base),
@@ -774,6 +777,133 @@ void main() {
       await work;
       await idle();
       await expectSaved(six);
+    });
+
+    /// The saved row and position, and what a restart on a phone shows.
+    Future<NavisAudioHandler> restartOnPhone(int count) async {
+      final (again, _, _) = await createHandler(
+        directory,
+        count,
+        sharedDatabase: db,
+        desktopRuntimeOverride: false,
+      );
+      others.add(again);
+      await pumpEventQueue(times: 200);
+      return again;
+    }
+
+    Future<(int?, int)> savedPlace() async {
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      final state = (await db.playQueueDao.getQueueState())!;
+      return (state.currentIndex, state.positionMs);
+    }
+
+    test(
+      'phone: Stop before a new queue lands keeps the old row and position',
+      () async {
+        await start(ids: before, count: 12, desktop: false);
+        await handler.playFromIndex(1);
+        await idle();
+        await handler.seek(const Duration(seconds: 30));
+        await handler.pause();
+        final place = await savedPlace();
+        expect(place, (1, 30000), reason: 'precondition');
+        asked = six;
+        final player = active();
+        final load = player.loadGate = Completer<void>();
+        final entered = player.loadEntered = Completer<void>();
+        final work = outcome(
+          handler.replaceQueue(six, startIndex: 4, expandMatchFlows: false),
+        );
+        await entered.future;
+        await handler.stop();
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        final atStop = (await db.playQueueDao.getQueueState())!;
+        expect((atStop.currentIndex, atStop.positionMs), place);
+        // The load then fails: the new queue never lands.
+        player.state = ProcessingState.idle;
+        player.blockedLoadError = StateError('interrupted');
+        load.complete();
+        await work;
+        await idle();
+        expect(await savedPlace(), place);
+        expect(await saved(), before);
+        final again = await restartOnPhone(12);
+        expect(again.snapshot.queueSongIds, before);
+        expect(again.snapshot.currentSongId, 'song-10');
+        // The failed load left a fresh, empty player: load the queue again
+        // for the tearDown (Play alone does not, with or without the fill).
+        await handler.playFromIndex(4);
+        await idle();
+      },
+    );
+
+    test('phone: a cut fill with a skipped song before the current one saves '
+        'the place of the song that plays', () async {
+      final ids = [for (var i = 0; i < 30; i++) 'song-$i'];
+      await start(
+        ids: ids,
+        count: 30,
+        window: const NavisQueueWindow(),
+        desktop: false,
+      );
+      gate.fails.add('song-24');
+      final release = gate.hold('song-12');
+      unawaited(
+        handler
+            .replaceQueue(ids, startIndex: 25, expandMatchFlows: false)
+            .catchError((Object _) {}),
+      );
+      await gate.entries['song-12']!.future;
+      await pumpEventQueue();
+      await handler.stop();
+      release.complete();
+      await calm();
+      skipped = {'song-24'};
+      await handler.play();
+      await idle();
+      await handler.seek(const Duration(seconds: 30));
+      await handler.pause();
+      await savedPlace();
+      expect(await saved(), ids, reason: 'disk keeps every song');
+      final again = await restartOnPhone(30);
+      expect(again.snapshot.currentSongId, 'song-25');
+    });
+
+    test('phone: a new queue saves its row and position', () async {
+      await start(desktop: false);
+      await handler.playFromIndex(3);
+      await idle();
+      await handler.seek(const Duration(seconds: 30));
+      await handler.pause();
+      expect(await savedPlace(), (3, 30000));
+      final again = await restartOnPhone(6);
+      expect(again.snapshot.queueSongIds, six);
+      expect(again.snapshot.currentSongId, 'song-3');
+    });
+
+    // Android Auto resume restores outside the queue lane: the lane is idle
+    // while its first song loads.
+    test('a lane job ending during a restore outside the lane', () async {
+      final ids = [for (var i = 0; i < 70; i++) 'song-$i'];
+      await start(ids: ids, count: 70, window: const NavisQueueWindow());
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final work = outcome(handler.playFromMediaId(AutoMediaRoot.resumeQueue));
+      await entered.future;
+      final published = <int>[];
+      final sub = handler.queue.listen((items) => published.add(items.length));
+      await handler.retainCurrentSongAsQueue('  ');
+      await pumpEventQueue();
+      expect(published, [70], reason: 'the running load was settled');
+      await sub.cancel();
+      load.complete();
+      await work;
+      await idle();
+      await check(ids, audible: 'song-0');
     });
 
     // Returns early after the lane has cancelled the fill: no new load

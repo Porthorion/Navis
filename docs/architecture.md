@@ -7556,9 +7556,12 @@ save only when the row, or the position of a paused song, differs from the one
 last asked for (`_requestedPlace`), and never restarts a pending one: a new row
 is saved about 250 ms after it changed, once (#1556). If that write fails, the
 15 s periodic save brings the row. On desktop every save without the songs goes through
-`_persistDesktopPlace`, which counts the row in the stored list: the player can
+`_persistPlaceBySong`, which counts the row in the stored list: the player can
 hold another one (offline, songs are skipped), and then the playing song is
-looked up in the stored list. While a song or queue loads, after a load was
+looked up in the stored list. A phone takes the same path while the stored queue
+is not the listed one (`_storedQueueStale`): from the moment a new queue is put
+in the player until it is written, and after an interrupted load
+that lists fewer songs than are stored. While a song or queue loads, after a load was
 stopped or failed, and when the stored list has the song twice or not at all,
 the stored row and position stay and only repeat and shuffle are written. A save
 with the songs during a load keeps the stored song and position too if that song

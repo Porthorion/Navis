@@ -410,7 +410,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     if (fill != null) {
       if (!_isActiveLoadGeneration(fill.generation)) {
         _settleOpenFill();
-      } else if (fill.token.isCancelled || _queueLane.isIdle) {
+      } else if (fill.token.isCancelled ||
+          (_queueLane.isIdle && _restoresOutsideLane == 0)) {
         // Cancelled without a newer load: nothing else ends this one.
         _completeQueueLoad(fill.generation);
       }
@@ -497,6 +498,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final whole =
         _deferredHead.length + _queueItems.length + _deferredTail.length ==
         fill.songs.length;
+    // A shorter list than the fill's: its rows are not the stored ones.
+    if (!whole) _storedQueueStale = true;
     if (landed && whole) {
       if (!_isLoading) {
         _afterQueueEdit(context: 'interrupted queue fill');
@@ -1660,6 +1663,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Open the start song's transcode this far into the song.
     Duration? transcodeOffset,
     bool fastSeekBridge = false,
+    // [songs] are the stored queue, which a restore never writes again.
+    bool storedQueue = false,
     // False once the request that asked for this reload is superseded: its
     // source is then dropped before it stops the playing song.
     bool Function()? isStillWanted,
@@ -1857,6 +1862,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // pending swaps (#692). The rebuilt queue holds fresh sources (#685).
     _fileSwapPending.clear();
     _queueSaveOwed = false;
+    _storedQueueStale = !storedQueue;
     final landed = <int, _PreparedQueueItem>{};
     _openFill = songs.length < 2
         ? null
@@ -3270,6 +3276,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _setCurrentMediaItem(null);
     if (persist) {
       await _playQueueDao.clearQueue();
+      _storedQueueStale = false;
       checkCurrent();
     }
     _broadcastPlaybackState();

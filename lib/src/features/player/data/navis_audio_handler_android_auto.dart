@@ -103,7 +103,7 @@ extension _NavisAndroidAuto on NavisAudioHandler {
         }
         return await _loadAutoRows(allSongs, autoPlay: autoPlay);
       case AutoMediaRoot.resumeQueue:
-        await _restoreQueueFromDisk();
+        await _restoreQueueOutsideLane();
         if (_queueItems.isEmpty) return false;
         if (autoPlay) {
           await play();
