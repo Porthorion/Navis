@@ -982,6 +982,41 @@ void main() {
       expect(again.snapshot.currentSongId, 'song-3');
     });
 
+    test('phone: a restore that skips an offline song saves the place of the '
+        'song that played', () async {
+      final ids = [for (var i = 0; i < 70; i++) 'song-$i'];
+      await start(ids: ids, count: 70, window: const NavisQueueWindow());
+      await handler.playFromIndex(30);
+      await idle();
+      await handler.pause();
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await handler.disposeHandler();
+      final (again, _, _) = await createHandler(
+        directory,
+        70,
+        sharedDatabase: db,
+        desktopRuntimeOverride: false,
+        rebuiltPlayers: <ControllableAudioPlayer>[],
+        wrapResolver: (base) => _HoldingGate(base)..fails.add('song-28'),
+      );
+      others.add(again);
+      subject = again;
+      skipped = {'song-28'};
+      await pumpEventQueue();
+      await again.play();
+      await until(
+        () => !again.snapshot.isLoading && again.debugQueueLaneIdle,
+      );
+      await again.pause();
+      await again.seek(const Duration(seconds: 30));
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(again.snapshot.queueSongIds, hasLength(69));
+      expect(again.snapshot.currentSongId, 'song-30');
+      expect(await saved(), ids, reason: 'the offline song stays on disk');
+      final third = await restartOnPhone(70);
+      expect(third.snapshot.currentSongId, 'song-30');
+    });
+
     // Android Auto resume restores outside the queue lane: the lane is idle
     // while its first song loads.
     test('a lane job ending during a restore outside the lane', () async {

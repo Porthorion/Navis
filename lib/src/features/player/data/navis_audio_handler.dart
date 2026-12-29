@@ -2052,6 +2052,9 @@ class NavisAudioHandler extends BaseAudioHandler
       ..clear()
       ..addAll(headSongs.map(_deferredEntryFor));
     _openFill = null;
+    // A restore keeps the stored queue, so a skipped song leaves the list
+    // shorter: its rows are not the stored ones.
+    if (!persist && skippedSongIds.isNotEmpty) _storedQueueStale = true;
     _clearPendingLogicalQueue();
     if (_queueItems.length > 1 &&
         finalStartIndex >= 0 &&
