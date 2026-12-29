@@ -1079,6 +1079,39 @@ void main() {
       expect(third.snapshot.currentSongId, 'song-30');
     });
 
+    // A failed seek reloads the queue around the song, a fill of its own.
+    for (final stop in [true, false]) {
+      test('recovery fill cut by ${stop ? 'Stop' : 'a failing tap'}', () async {
+        await start(paused: false);
+        await handler.playFromIndex(4);
+        await idle();
+        final release = gate.hold('song-3');
+        final loads = active().sourceLoads;
+        active().rejectNextSeek = true;
+        final seek = outcome(handler.seek(const Duration(seconds: 30)));
+        await gate.entries['song-3']!.future.timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => fail('no recovery fill, loads=$loads'),
+        );
+        if (stop) {
+          await handler.stop();
+        } else {
+          gate.fails.add('song-1');
+          await handler.playFromIndex(1);
+        }
+        release.complete();
+        await seek;
+        await idle();
+        await check(six);
+        expect(handler.snapshot.currentSongId, 'song-4');
+        expect(await saved(), six, reason: 'saved queue');
+        await handler.disposeHandler();
+        final again = await restartOnPhone(6);
+        expect(again.snapshot.queueSongIds, six, reason: 'after restart');
+        expect(again.snapshot.currentSongId, 'song-4', reason: 'after restart');
+      });
+    }
+
     /// Screen, player and restart all hold [ids], on [current].
     Future<void> expectCut(List<String> ids, String current) async {
       await check(ids, audible: current);
