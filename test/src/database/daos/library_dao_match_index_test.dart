@@ -468,6 +468,12 @@ void main() {
         buckets.featuredInAlbums.map((a) => a.id),
         isNot(contains('by-id')),
       );
+      expect(
+        (await database.libraryDao.watchAlbumsByArtist('sq').first).map(
+          (a) => a.id,
+        ),
+        contains('by-id'),
+      );
     });
 
     test(
