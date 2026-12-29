@@ -41,6 +41,9 @@ _Song _$SongFromJson(Map<String, dynamic> json) => _Song(
           ?.map((e) => e as String)
           .toList() ??
       const <String>[],
+  artists: (_readArtistsJson(json, 'artists') as List<dynamic>?)
+      ?.map((e) => ArtistRef.fromJson(e as Map<String, dynamic>))
+      .toList(),
 );
 
 Map<String, dynamic> _$SongToJson(_Song instance) => <String, dynamic>{
@@ -68,6 +71,7 @@ Map<String, dynamic> _$SongToJson(_Song instance) => <String, dynamic>{
   'isExternal': instance.isExternal,
   'replayGain': instance.replayGain?.toJson(),
   'genres': instance.genres,
+  'artists': instance.artists?.map((e) => e.toJson()).toList(),
 };
 
 _ReplayGain _$ReplayGainFromJson(Map<String, dynamic> json) => _ReplayGain(

@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/utils/genre_key.dart';
 import 'package:navis/src/utils/html_entities.dart';
 
@@ -40,6 +41,11 @@ abstract class Song with _$Song {
     @JsonKey(readValue: _readGenresJson)
     @Default(<String>[])
     List<String> genres,
+
+    /// Every artist of the song, in the server's order (OpenSubsonic
+    /// `artists`). Null when the server names none; never empty. Names are
+    /// never split.
+    @JsonKey(readValue: _readArtistsJson) List<ArtistRef>? artists,
   }) = _Song;
 
   factory fromJson(Map<String, dynamic> json) => _$SongFromJson(json);
@@ -47,6 +53,26 @@ abstract class Song with _$Song {
 
 Object? _readSampleRateJson(Map<dynamic, dynamic> json, String _) {
   return json['samplingRate'] ?? json['sampleRate'];
+}
+
+Object? _readArtistsJson(Map<dynamic, dynamic> json, String _) {
+  final list = json['artists'];
+  if (list is! List) return null;
+  final seen = <String>{};
+  final artists = <Map<String, dynamic>>[];
+  for (final entry in list) {
+    final (Object? id, Object? name) = switch (entry) {
+      ArtistRef(:final id, :final name) => (id, name),
+      Map() => (entry['id'], entry['name']),
+      _ => (null, null),
+    };
+    if (name is! String || name.trim().isEmpty) continue;
+    final artistId = id?.toString().trim() ?? '';
+    if (seen.add(artistId.isEmpty ? 'n:$name' : 'i:$artistId')) {
+      artists.add({'id': artistId, 'name': name});
+    }
+  }
+  return artists.isEmpty ? null : artists;
 }
 
 Object? _readGenresJson(Map<dynamic, dynamic> json, String _) {

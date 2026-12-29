@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:navis/src/database/tables/artist_ref_converter.dart';
 import 'package:navis/src/database/tables/string_list_converter.dart';
 
 class LibrarySyncCandidateSongsTable extends Table {
@@ -59,6 +60,10 @@ class LibrarySyncCandidateSongsTable extends Table {
 
   /// Genre names as `songs.genres` holds them; promotion copies the list.
   TextColumn get genres => text().map(const StringListConverter()).nullable()();
+
+  /// As `songs.artists`; promotion copies it.
+  TextColumn get artists =>
+      text().map(const ArtistRefListConverter()).nullable()();
 
   /// Null while the candidate still needs comparison, zero when it matches
   /// the committed row, and one when promotion must insert or update it.

@@ -321,6 +321,7 @@ class NavisDatabase extends _$NavisDatabase {
       await transaction(() async {
         await _runMigrations(m, from, to);
         await _ensureParentMoves();
+        await _ensureSongArtists();
         await _createIndexes();
         await _ensureAppSettingsDefaults();
         // Commit the version with the schema. Drift's own write after this is
@@ -332,6 +333,7 @@ class NavisDatabase extends _$NavisDatabase {
       await customStatement('PRAGMA foreign_keys = ON');
       await customStatement('PRAGMA journal_mode = WAL');
       await _ensureParentMoves();
+      await _ensureSongArtists();
       await _createIndexes();
       await _rebaseContainerPaths();
     },
@@ -407,6 +409,35 @@ class NavisDatabase extends _$NavisDatabase {
         await migrator.addColumn(albumsTable, albumsTable.maxSongCount);
         await customStatement('UPDATE albums SET max_song_count = song_count');
       }
+    });
+  }
+
+  /// The `artists` column of both song tables, added like
+  /// [_ensureParentMoves]: the schema version stays 122.
+  Future<void> _ensureSongArtists() async {
+    Future<bool> present() async =>
+        await _columnExists('songs', 'artists') &&
+        await _columnExists('library_sync_candidate_songs', 'artists');
+    if (await present()) return;
+    await transaction(() async {
+      // Takes the writer lock first, as [_ensureParentMoves] does.
+      await customStatement('UPDATE app_settings SET id = id WHERE 0');
+      if (await present()) return;
+      final migrator = createMigrator();
+      if (!await _columnExists('songs', 'artists')) {
+        await migrator.addColumn(songsTable, songsTable.artists);
+      }
+      if (!await _columnExists('library_sync_candidate_songs', 'artists')) {
+        await migrator.addColumn(
+          librarySyncCandidateSongsTable,
+          librarySyncCandidateSongsTable.artists,
+        );
+      }
+      // A snapshot collected before the columns has no artist lists: the next
+      // sync must collect again instead of resuming it.
+      await customStatement(
+        'UPDATE library_sync_state SET candidate_status = NULL',
+      );
     });
   }
 
