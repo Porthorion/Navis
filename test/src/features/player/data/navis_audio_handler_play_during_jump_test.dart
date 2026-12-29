@@ -4,7 +4,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:audio_service/audio_service.dart' show MediaItem;
+import 'package:audio_service/audio_service.dart'
+    show AudioServiceShuffleMode, MediaItem;
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
@@ -391,4 +392,181 @@ void main() {
     expect(songs.toSet(), hasLength(songs.length));
     expect(diagnostic('playerMatchesQueue'), isTrue);
   });
+
+  /// The player is rebuilt empty while the rows are still listed.
+  Future<void> losePlayer() async {
+    await handler.debugRecoverPlayersFromTimeout();
+    await quiet();
+    expect(handler.debugActivePlayer.sequence, isEmpty);
+  }
+
+  String? shownSong() {
+    final index = handler.snapshot.currentIndex;
+    return index == null ? null : handler.snapshot.queueSongIds[index];
+  }
+
+  Future<void> expectPlayingWholeQueueAt(String song) async {
+    await quiet();
+    expect(shownSong(), song);
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+    await expectWholeQueue();
+  }
+
+  for (final taps in [1, 2]) {
+    test('a row just before the window, tapped $taps time(s) on a lost '
+        'player, plays', () async {
+      await start(desktop);
+      final row = (diagnostic('deferredHeadLength')! as int) - 1;
+      final song = handler.snapshot.queueSongIds[row];
+      await losePlayer();
+      final first = handler.playFromIndex(row);
+      if (taps == 2) unawaited(handler.playFromIndex(row));
+      await first;
+      await expectPlayingWholeQueueAt(song);
+    });
+  }
+
+  test('Previous at the window start of a lost player plays', () async {
+    await start(desktop);
+    final head = diagnostic('deferredHeadLength')! as int;
+    await handler.playFromIndex(head);
+    await quiet();
+    final song = handler.snapshot.queueSongIds[head - 1];
+    await losePlayer();
+    await handler.skipToPrevious();
+    await expectPlayingWholeQueueAt(song);
+  });
+
+  AudioServiceShuffleMode shownShuffle() =>
+      handler.playbackState.value.shuffleMode;
+
+  /// Shuffled, on a row far enough into both orders that switching shuffle
+  /// off has to bring played songs back into the player.
+  Future<({List<String> order, String song})> startShuffled() async {
+    await start(desktop);
+    await handler.setShuffleMode(AudioServiceShuffleMode.all);
+    await quiet();
+    var row = 300;
+    while (ids.indexOf(handler.snapshot.queueSongIds[row]) < 40) {
+      row++;
+    }
+    await handler.playFromIndex(row);
+    await quiet();
+    return (order: [...handler.snapshot.queueSongIds], song: shownSong()!);
+  }
+
+  /// Switches shuffle off and runs [during] while the played songs prepare.
+  Future<Object?> unshuffle(String song, Future<void> Function() during) async {
+    resolver!
+      ..blockedSongId = 'song-${ids.indexOf(song) - 3}'
+      ..entered = Completer<void>()
+      ..release = Completer<void>();
+    final off = handler
+        .setShuffleMode(AudioServiceShuffleMode.none)
+        .then<Object?>((_) => null, onError: (Object error) => error);
+    await resolver!.entered!.future;
+    await during();
+    resolver!.release!.complete();
+    final error = await off;
+    await quiet();
+    return error;
+  }
+
+  /// What the dead player of #1774 looked like to the next insert.
+  Future<void> replacePlayerSources() =>
+      handler.debugActivePlayer.setAudioSources([
+        AudioSource.uri(Uri.parse('https://music.example.invalid/other')),
+      ]);
+
+  Future<void> expectStillShuffled(List<String> order) async {
+    expect(handler.snapshot.queueSongIds, order);
+    expect(await saved(), order);
+    expect(shownShuffle(), AudioServiceShuffleMode.all);
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+  }
+
+  test(
+    'unshuffle that fails midway keeps every row and stays shuffled',
+    () async {
+      final (:order, :song) = await startShuffled();
+      final row = order.indexOf(song);
+      expect(await unshuffle(song, replacePlayerSources), isNull);
+
+      expect(handler.snapshot.currentIndex, row);
+      expect(handler.debugActivePlayer.playing, isTrue);
+      await expectStillShuffled(order);
+    },
+  );
+
+  test(
+    'unshuffle on a lost player keeps every row and the current one',
+    () async {
+      final (:order, song: _) = await startShuffled();
+      final row = handler.snapshot.currentIndex!;
+      await losePlayer();
+
+      await handler.setShuffleMode(AudioServiceShuffleMode.none);
+      await quiet();
+
+      expect(handler.snapshot.currentIndex, row);
+      expect(handler.snapshot.position, lessThan(const Duration(seconds: 1)));
+      await expectStillShuffled(order);
+    },
+  );
+
+  test(
+    'a row tapped while the unshuffle fails is played, with every row',
+    () async {
+      final (:order, :song) = await startShuffled();
+      String? tapped;
+      Future<void>? tap;
+      await unshuffle(song, () async {
+        await replacePlayerSources();
+        // A row of the list shown mid-edit: a later song.
+        final shown = handler.snapshot.queueSongIds;
+        tapped = shown[shown.length - 20];
+        tap = handler.playFromIndex(shown.length - 20);
+        await pumpEventQueue();
+      });
+      await tap;
+      await quiet();
+
+      expect(shownSong(), tapped);
+      await expectStillShuffled(order);
+    },
+  );
+
+  test(
+    'a queue that arrives while the unshuffle prepares is left alone',
+    () async {
+      final (order: _, :song) = await startShuffled();
+      final newer = [for (var i = 0; i < 40; i++) 'song-${450 + i}'];
+      Future<void>? replacing;
+      late _Native old;
+      var loads = 0;
+      await unshuffle(song, () async {
+        await replacePlayerSources();
+        old = nativePlayer();
+        loads = old.loads.length;
+        replacing = handler.replaceQueue(
+          newer,
+          startIndex: 5,
+          expandMatchFlows: false,
+        );
+        await pumpEventQueue();
+      });
+      await replacing;
+      await quiet();
+
+      // One load, the newer queue's: the old one is not reloaded under it.
+      expect([
+        ...old.loads.skip(loads),
+        if (!identical(nativePlayer(), old)) ...nativePlayer().loads,
+      ], hasLength(1));
+      expect(handler.snapshot.queueSongIds, newer);
+      expect(await saved(), newer);
+      expect(shownSong(), newer[5]);
+      expect(diagnostic('playerMatchesQueue'), isTrue);
+    },
+  );
 }
