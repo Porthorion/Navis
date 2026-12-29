@@ -1239,6 +1239,38 @@ void main() {
         });
       }
 
+      // The edit runs on the lane while the app is closing, behind the fill.
+      test(
+        'an edit waiting at quit keeps every song, desktop=$desktop',
+        () async {
+          await start(desktop: desktop, paused: false);
+          final release = await landAndHoldFill(4, 'song-3');
+          final edit = outcome(
+            handler.addToQueue(['song-2'], expandMatchFlows: false),
+          );
+          await pumpEventQueue();
+          final quit = handler.disposeHandler();
+          release.complete();
+          await quit;
+          await edit;
+          await pumpEventQueue(times: 200);
+          final stored = await saved();
+          expect(stored, containsAllInOrder(six), reason: 'saved queue');
+          final again = await restartOnPhone(6);
+          subject = again;
+          asked = stored;
+          expect(
+            again.snapshot.currentSongId,
+            'song-4',
+            reason: 'after restart',
+          );
+          await again.play();
+          await until(
+            () => !again.snapshot.isLoading && again.debugQueueLaneIdle,
+          );
+        },
+      );
+
       test('quit with nothing loading, desktop=$desktop', () async {
         await start(desktop: desktop, paused: false);
         await handler.playFromIndex(4);

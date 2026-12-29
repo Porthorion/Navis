@@ -2047,6 +2047,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
       preparedIndexes.add(firstOriginalIndex + j);
     }
     _shareLockCacheSources(prepared);
+    final sources = prepared.map((item) => item.audioSource).toList();
+    // A quit fails songs that are fine: end the fill, do not count them as
+    // skipped and save the queue without them.
+    _abortLoadIfDisposing(sources);
     _checkQueueWorkCurrent(token, generation);
     if (prepared.isEmpty) {
       return 0;
@@ -2076,6 +2080,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     } on OperationCancelledException {
       rethrow;
     } on Object catch (error, stackTrace) {
+      _abortLoadIfDisposing(sources);
       for (final item in prepared) {
         skippedSongIds.add(item.song.id);
         _markSongLockCachingBypassed(
@@ -2089,6 +2094,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       );
       return 0;
     }
+    _abortLoadIfDisposing(sources);
     _queueFillNativeMs += applyWatch.elapsedMilliseconds;
     _transportTrace.record(
       'queueFill',
