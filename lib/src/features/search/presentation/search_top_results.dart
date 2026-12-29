@@ -22,6 +22,7 @@ import 'package:navis/src/theme/dynamic_accent_provider.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/format_utils.dart';
 
@@ -253,7 +254,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
           (false, false) => l10n.searchTopSong,
         },
         song: (
-          artist: _text(song.artist),
+          artist: _text(songArtistLine(song.artists, song.artist)),
           album: _text(song.album),
           duration: seconds > 0 ? duration : null,
         ),

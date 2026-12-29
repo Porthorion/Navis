@@ -268,6 +268,24 @@ void main() {
       },
     );
 
+    testWidgets('a song names all of its artists', (tester) async {
+      if (!sqliteAvailable) return;
+      await pump(tester, [
+        const TopSongResult(
+          Song(
+            id: 's',
+            title: 'Creep',
+            artist: 'Alpha',
+            artists: [
+              ArtistRef(id: '1', name: 'Alpha'),
+              ArtistRef(id: '2', name: 'Beta'),
+            ],
+          ),
+        ),
+      ]);
+      expect(find.textContaining('Alpha \u2022 Beta'), findsOneWidget);
+    });
+
     testWidgets('a song without album or duration is just "Song"', (
       tester,
     ) async {
