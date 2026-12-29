@@ -14,7 +14,7 @@ import 'navis_audio_handler_navigation_harness.dart';
 class _HeldResolver extends GatedSourceResolver {
   new(super.delegate);
   String? held;
-  final Completer<void> release = Completer<void>();
+  final Completer<void> gate = Completer<void>();
 
   @override
   Future<ResolvedPlaybackSource> resolveForSong(
@@ -24,8 +24,8 @@ class _HeldResolver extends GatedSourceResolver {
     Duration? transcodeOffset,
     bool fastSeekBridge = false,
   }) async {
-    if (song.id == held) await release.future;
-    return super.resolveForSong(
+    if (song.id == held) await gate.future;
+    return await super.resolveForSong(
       song,
       preferLockCaching: preferLockCaching,
       allowStreaming: allowStreaming,
@@ -184,7 +184,7 @@ void main() {
           expect(handler.snapshot.position, const Duration(seconds: 12));
           final next = hasNext ? handler.skipToNext() : null;
           await pumpEventQueue();
-          resolver.release.complete();
+          resolver.gate.complete();
           await next;
           await expectQueue('song-${hasNext ? row + 1 : row}', gone: []);
         },
