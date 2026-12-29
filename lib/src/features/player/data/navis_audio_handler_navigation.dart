@@ -617,9 +617,9 @@ extension _NavisNavigation on NavisAudioHandler {
             }
             _checkQueueWorkCurrent(token, generation);
             // just_audio ignores seek while loading, and a player whose file
-            // failed loads nothing for one. Reload the complete source list at the desired
-            // index rather than accepting that no-op as success; `audioSource`
-            // alone is only the first playlist child.
+            // failed loads nothing for one. Reload the complete source list at
+            // the desired index rather than accepting that no-op as success;
+            // `audioSource` alone is only the first playlist child.
             if (_player.processingState == ProcessingState.loading ||
                 _remoteSourceFailed &&
                     !_isRemoteStreamKind(_currentSourceKind) ||
