@@ -30,7 +30,7 @@ extension _NavisQueueWindow on NavisAudioHandler {
   /// leave songs out of it. Null when the rows are taken as they are.
   List<String>? get _askedQueue =>
       _draggedQueue ??
-      (_restoredQueueIndex != null || _openFill != null
+      (_restoredQueueIndex != null || _pendingLogicalQueueSongIds != null
           ? _logicalQueueIds
           : null);
 
