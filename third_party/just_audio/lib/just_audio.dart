@@ -3409,8 +3409,8 @@ class ConcatenatingAudioSource extends AudioSource {
 
   // Navis (#1774): the body of the four inserts above, under [_lock]. One that
   // fails takes its sources out again, so the list stays what the platform
-  // holds. If the platform was replaced meanwhile (Stop, dispose), its late
-  // error changes nothing: the list is the next platform's, or dropped.
+  // holds. A late error changes nothing once a new native player holds the
+  // list, or after dispose; an idle player (Stop) has not loaded it yet.
   Future<void> _insert(int index, List<AudioSource> inserted) async {
     children.insertAll(index, inserted);
     _shuffleOrder.insert(index, inserted.length);
@@ -3437,7 +3437,8 @@ class ConcatenatingAudioSource extends AudioSource {
               children: inserted.map((child) => child._toMessage()).toList(),
               shuffleOrder: List.of(_shuffleOrder.indices)));
     } catch (_) {
-      if (identical(player._platform, platform)) {
+      if (!player._disposed &&
+          (identical(player._platform, platform) || !player._active)) {
         children.removeRange(index, index + inserted.length);
         _shuffleOrder.removeRange(index, index + inserted.length);
         await player._broadcastSequence();

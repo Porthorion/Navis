@@ -736,5 +736,6 @@ way when a newer list arrived while it waited for the activation.
 ### A refused insert leaves the list as it was (#1774)
 `add`, `insert`, `addAll`, `insertAll` share `ConcatenatingAudioSource._insert`. When the platform insert throws, the
 new sources and their shuffle positions are taken out again and the sequence is broadcast, then the error goes on.
-Upstream keeps them, so the list no longer matched the player. A platform replaced while the insert was running (Stop,
-dispose) is left alone.
+Upstream keeps them, so the list no longer matched the player. After a Stop or a native
+idle while the insert was running they are taken out too, as nothing has loaded the list yet. The list stays as it is
+when a new native player is active, or after dispose.

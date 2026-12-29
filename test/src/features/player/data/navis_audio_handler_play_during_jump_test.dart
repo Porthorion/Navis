@@ -609,4 +609,47 @@ void main() {
     expect(diagnostic('playerMatchesQueue'), isTrue);
     expect(handler.debugActivePlayer.playing, isTrue);
   });
+
+  test('a refusal that arrives after the player went idle leaves each song '
+      'once', () async {
+    await start(desktop);
+    final old = nativePlayer();
+    final gate = Completer<void>();
+    old.insertGate = gate;
+    old.onEdit = (_) async => throw PlatformException(code: 'gone');
+    final edit = handler.playNext([
+      'song-1',
+      'song-2',
+      'song-3',
+    ], expandMatchFlows: false);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    old.emit(state: platform.ProcessingStateMessage.idle);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    gate.complete();
+    await edit;
+    await quiet();
+    await handler.pause();
+    await handler.play();
+    await quiet();
+    final player = handler.debugActivePlayer;
+    nativePlayer().emit(
+      index: player.currentIndex,
+      position: const Duration(seconds: 42),
+    );
+    await quiet();
+    await handler.addToQueue(['song-4'], expandMatchFlows: false);
+    await quiet();
+    final shownAfterAdd = handler.snapshot.position.inSeconds;
+    await handler.pause();
+    await handler.play();
+    await quiet();
+    final songs = [for (final s in player.sequence) (s.tag as MediaItem).id];
+
+    expect(
+      (shown: shownAfterAdd, resumed: player.position.inSeconds),
+      (shown: 42, resumed: 42),
+    );
+    expect(songs.toSet(), hasLength(songs.length));
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+  });
 }

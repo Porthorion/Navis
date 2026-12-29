@@ -99,4 +99,46 @@ void main() {
     old.insertGate!.complete();
     await refused;
   });
+
+  // Nothing has loaded the list yet, so the retry must not find the song in it.
+  test(
+    'refused after Stop, no new Play: the retry lists the song once',
+    () async {
+      final old = native.player..insertGate = Completer<void>();
+      old.onEdit = (_) async => throw PlatformException(code: 'refused');
+      final added = song(7);
+      final refused = expectLater(
+        player.addAudioSource(added),
+        throwsA(isA<PlatformException>()),
+      );
+      await pumpEventQueue();
+      await player.stop();
+      old.insertGate!.complete();
+      await refused;
+      await player.addAudioSource(added);
+
+      expect(songs(), ['/0', '/1', '/2', '/7']);
+    },
+  );
+
+  test('refused before the current song, which ends meanwhile', () async {
+    final old = native.player..insertGate = Completer<void>();
+    old.onEdit = (_) async => throw PlatformException(code: 'refused');
+    final refused = expectLater(
+      player.insertAudioSource(1, song(7)),
+      throwsA(isA<PlatformException>()),
+    );
+    await pumpEventQueue();
+    old.emit(index: 2);
+    await pumpEventQueue();
+    old.insertGate!.complete();
+    await refused;
+
+    expect(songs(), ['/0', '/1', '/2']);
+    expect(player.currentIndex, 2);
+    expect(
+      (player.sequenceState.currentSource! as UriAudioSource).uri.path,
+      '/2',
+    );
+  });
 }
