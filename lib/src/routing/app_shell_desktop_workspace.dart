@@ -314,7 +314,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                                       child: _DesktopLyricsOverlay(
                                         onClose: widget.onToggleLyrics,
                                         songTitle: widget.songTitle,
-                                        songArtist: widget.songArtist,
+                                        songArtist: songArtistLine(
+                                          widget.songArtists,
+                                          widget.songArtist,
+                                        ),
                                       ),
                                     ),
                                   if (widget.showPlayer &&
