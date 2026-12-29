@@ -5,6 +5,7 @@ class _DesktopPlayerBar extends ConsumerStatefulWidget {
     required this.playback,
     required this.songTitle,
     required this.songArtist,
+    required this.songArtists,
     required this.artistId,
     required this.albumId,
     required this.coverArtId,
@@ -19,6 +20,7 @@ class _DesktopPlayerBar extends ConsumerStatefulWidget {
   final PlaybackSnapshot playback;
   final String? songTitle;
   final String? songArtist;
+  final List<ArtistRef>? songArtists;
   final String? artistId;
   final String? albumId;
   final String? coverArtId;
@@ -102,6 +104,15 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
         !playback.isRadioMode &&
         (resolvedArtistId.isNotEmpty ||
             (widget.songArtist ?? '').trim().isNotEmpty);
+
+    final artistButtonStyle = TextButton.styleFrom(
+      padding: EdgeInsets.zero,
+      minimumSize: Size.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      alignment: Alignment.centerLeft,
+      foregroundColor: colors.onSurfaceVariant,
+    );
 
     // Position and buffer ticks (5-10 Hz) are watched only by the progress
     // leaf below, so the rest of the bar does not rebuild on every tick.
@@ -439,22 +450,37 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                                 fontWeight: FontWeight.w700,
                                               ),
                                         ),
-                                      if (canOpenArtist)
+                                      if ((widget.songArtists?.length ?? 0) > 1)
+                                        ArtistLinksLine(
+                                          artists: widget.songArtists!,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall!
+                                              .copyWith(
+                                                color: colors.onSurfaceVariant,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                          alignment: CrossAxisAlignment.start,
+                                          buttonStyle: artistButtonStyle,
+                                          onArtistTap: (artist) =>
+                                              NavService.openArtistDetail(
+                                                context,
+                                                ref,
+                                                artist.id,
+                                                name: artist.name,
+                                              ),
+                                          onMore: () => unawaited(
+                                            showMediaInfo(
+                                              context,
+                                              expandArtists: true,
+                                            ),
+                                          ),
+                                        )
+                                      else if (canOpenArtist)
                                         MouseRegion(
                                           cursor: SystemMouseCursors.click,
                                           child: TextButton(
-                                            style: TextButton.styleFrom(
-                                              padding: EdgeInsets.zero,
-                                              minimumSize: Size.zero,
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              alignment: Alignment.centerLeft,
-                                              foregroundColor:
-                                                  colors.onSurfaceVariant,
-                                            ),
+                                            style: artistButtonStyle,
                                             onPressed: () => unawaited(
                                               NormalPlaybackMetadataNavigator.goToArtist(
                                                 context,

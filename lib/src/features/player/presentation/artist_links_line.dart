@@ -69,6 +69,7 @@ class ArtistLinksLine extends StatelessWidget {
     this.maxLines = 1,
     this.moreColor,
     this.alignment = CrossAxisAlignment.center,
+    this.buttonStyle,
   });
 
   final List<ArtistRef> artists;
@@ -83,6 +84,10 @@ class ArtistLinksLine extends StatelessWidget {
 
   /// Where the lines sit: centred, or at the start as in a player bar.
   final CrossAxisAlignment alignment;
+
+  /// Set where a pointer hovers: each link is then a [TextButton] of this
+  /// style, with its hover highlight and keyboard focus.
+  final ButtonStyle? buttonStyle;
 
   /// The lines [artists] would take in [maxWidth].
   static ({List<int> perLine, int hidden}) fit(
@@ -124,13 +129,18 @@ class ArtistLinksLine extends StatelessWidget {
         if (separatorAfter) separator,
       ],
     );
-    return onTap == null
-        ? box
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: box,
-          );
+    if (onTap == null) return box;
+    if (buttonStyle == null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: box,
+      );
+    }
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: TextButton(style: buttonStyle, onPressed: onTap, child: box),
+    );
   }
 
   @override
