@@ -306,6 +306,7 @@ NowPlayingPhoneLayout _withArt(
   scalesUpper: l.scalesUpper,
   showInfo: l.showInfo,
   foldAlbum: l.foldAlbum,
+  artistLines: l.artistLines,
   largeTransport: l.largeTransport,
   titleSize: l.titleSize,
   artistSize: l.artistSize,

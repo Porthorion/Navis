@@ -38,7 +38,7 @@ class NowPlayingPhoneLayout {
     required this.scalesUpper,
     required this.showInfo,
     required this.foldAlbum,
-    this.artistLines = 1,
+    required this.artistLines,
     required this.largeTransport,
     required this.titleSize,
     required this.artistSize,

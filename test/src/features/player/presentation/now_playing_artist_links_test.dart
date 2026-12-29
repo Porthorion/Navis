@@ -17,6 +17,7 @@ import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 
@@ -199,6 +200,11 @@ void main() {
       expect(two.artSize, lessThanOrEqualTo(one.artSize));
     });
 
+    test('room taken for the queue peek keeps the artist lines', () {
+      final two = compute(390, 790, 2);
+      expect(nowPlayingPeekReflow(two, two.bottom + 40).artistLines, 2);
+    });
+
     test('short phones and a floor-sized cover keep one line', () {
       expect(compute(360, 590, 2).artistLines, 1);
       var refused = 0;
@@ -331,7 +337,6 @@ void main() {
         in <(String, Size, double, String, String, int)>[
           ('390x844', const Size(390, 844), 1, '', 'classic', 2),
           ('390x844 Cover First', const Size(390, 844), 1, '', 'coverFirst', 2),
-          ('390x844 What is Next', const Size(390, 844), 1, '', 'upNext', 2),
           ('390x844 RTL', const Size(390, 844), 1, 'rtl', 'coverFirst', 2),
           ('360x640', const Size(360, 640), 1, '', 'classic', 1),
           ('360x640 Cover First', const Size(360, 640), 1, '', 'coverFirst', 1),
