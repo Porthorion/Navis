@@ -1,4 +1,5 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -245,6 +246,20 @@ void main() {
       await tester.tap(find.text('Tyler, The Creator'));
       await _settle(tester);
       expect(find.text('artist a1'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the bullet sits midway between its names', (tester) async {
+      await _pump(tester, _artists(3));
+      final separator = tester.renderObject<RenderParagraph>(
+        find.text(' • ').first,
+      );
+      final bullet = separator
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 1, extentOffset: 2),
+          )
+          .single
+          .toRect();
+      expect(bullet.center.dx, closeTo(separator.size.width / 2, 1));
     }, skip: !sqliteAvailable);
 
     testWidgets('"+N" opens Track Info with every chip', (tester) async {

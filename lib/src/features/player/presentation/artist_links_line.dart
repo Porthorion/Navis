@@ -116,12 +116,19 @@ class ArtistLinksLine extends StatelessWidget {
     maxLines: maxLines,
   );
 
-  Widget _text(String text, {Color? color, String? semanticsLabel}) => Text(
+  // Names and "+N" centre in their 48 dp; the separator must not, as centring
+  // drops its trailing space and pushes the bullet off the middle.
+  Widget _text(
+    String text, {
+    Color? color,
+    String? semanticsLabel,
+    TextAlign? textAlign = TextAlign.center,
+  }) => Text(
     text,
     style: color == null ? style : style.copyWith(color: color),
     strutStyle: strutStyle,
     semanticsLabel: semanticsLabel,
-    textAlign: TextAlign.center,
+    textAlign: textAlign,
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
   );
@@ -175,7 +182,9 @@ class ArtistLinksLine extends StatelessWidget {
             );
             // Only a name alone on its line can be too long for it.
             row.add(count == 1 ? Flexible(child: name) : name);
-            if (i < shown - 1 || more != null) row.add(_text(_separator));
+            if (i < shown - 1 || more != null) {
+              row.add(_text(_separator, textAlign: null));
+            }
           }
           next += count;
           rows.add(row);
