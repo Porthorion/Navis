@@ -188,6 +188,7 @@ class QueueController extends Notifier<List<String>> {
       return;
     }
     final normalizedStartIndex = startIndex.clamp(0, normalized.length - 1);
+    if (notifyMixSessionReset) _noteReplacement(handler);
     await handler.replaceQueue(
       normalized,
       startIndex: normalizedStartIndex,
@@ -223,6 +224,7 @@ class QueueController extends Notifier<List<String>> {
       return;
     }
     final normalizedStartIndex = startIndex.clamp(0, songs.length - 1);
+    if (notifyMixSessionReset) _noteReplacement(handler);
     await handler.replaceQueueWithData(
       songs,
       startIndex: normalizedStartIndex,
@@ -236,6 +238,15 @@ class QueueController extends Notifier<List<String>> {
       songs.map((song) => song.id),
       priorityId: songs[normalizedStartIndex].id,
     );
+  }
+
+  /// A queue the person replaced outranks a car command still looked up. The
+  /// callers passing no mix reset are not one: rollbacks, a station's songs, and
+  /// [replaceWithSongs], which began its selection at the tap.
+  void _noteReplacement(NavisPlaybackHandler handler) {
+    if (handler case final PlaybackStartupObserver observer) {
+      observer.notePlaybackReplacement();
+    }
   }
 
   Future<void> add(String id) async {

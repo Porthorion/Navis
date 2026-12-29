@@ -282,6 +282,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Tapping a single song that cannot start, for example while your server is out of reach, now leaves your queue as it was instead of replacing it with that song.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Play no longer replaces your last queue with other songs when some of its songs cannot be played, for example while you are offline. It skips those songs and plays the rest.',
         type: ChangelogEntryType.fix,
       ),

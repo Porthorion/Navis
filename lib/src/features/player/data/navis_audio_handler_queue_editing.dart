@@ -384,16 +384,20 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// the back of the lane, so later edits that reach the front first go
   /// back too: edits always apply in the order they were made.
   /// [leaves] is the queue after this edit, null if not known: see
-  /// [_askedRows].
+  /// [_askedRows]. [upkeep] is nobody's edit and moves no row: nothing counts
+  /// or waits for it.
   Future<void> _enqueueQueueEdit(
     Future<void> Function(OperationToken token) edit, {
     required List<String>? leaves,
+    bool upkeep = false,
   }) {
     // Whoever edits an ended queue is there to hear it go on.
     if (_queueFinished) _queueFinishedAt = DateTime.now();
     final done = Completer<void>();
-    _openQueueEdits++;
-    _queueAfterEdits = leaves;
+    if (!upkeep) {
+      _openQueueEdits++;
+      _queueAfterEdits = leaves;
+    }
     final sequence = ++_queueEditSequence;
     int? waitedFor;
     Future<void> attempt() async {
@@ -448,7 +452,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
     }
 
     unawaited(attempt());
-    return done.future.whenComplete(() => _openQueueEdits--);
+    return upkeep
+        ? done.future
+        : done.future.whenComplete(() => _openQueueEdits--);
   }
 
   /// Moves the materialised songs from [from] onward back to the front of
@@ -998,7 +1004,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     if (_offsetRepairInFlight) return;
     _offsetRepairInFlight = true;
     unawaited(
-      _enqueueQueueEdit(leaves: _askedRows, _repairOffsetEntriesLocked)
+      _enqueueQueueEdit(leaves: null, upkeep: true, _repairOffsetEntriesLocked)
           .catchError((Object error) {
             // A superseding replacement rebuilds the queue anyway.
             AppLogger.debug('Offset entry repair skipped: $error');

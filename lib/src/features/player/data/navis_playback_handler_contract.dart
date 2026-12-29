@@ -10,6 +10,9 @@ abstract interface class PlaybackStartupObserver {
   });
   void notePlaybackSelectionStage(int attempt, String stage);
   bool isPlaybackSelectionCurrent(int attempt);
+
+  /// The app replaces the queue without [beginPlaybackSelection].
+  void notePlaybackReplacement();
 }
 
 /// A run of songs inserted contiguously at a logical queue index.

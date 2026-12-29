@@ -2026,6 +2026,7 @@ createHandler(
   void Function(({int index, String songId})? queueEndSkip)?
   onPersonalRadioQueueEnd,
   void Function()? onAndroidAutoQueueReplace,
+  Future<void> Function(String songId)? startPreferredMix,
 }) async {
   final database = sharedDatabase ?? createTestDatabase();
   final apiClient = sidecarStreams
@@ -2104,7 +2105,7 @@ createHandler(
         false,
     onPersonalRadioQueueEnd: onPersonalRadioQueueEnd,
     onAndroidAutoQueueReplace: onAndroidAutoQueueReplace,
-    startPreferredMix: (_) async {},
+    startPreferredMix: startPreferredMix ?? (_) async {},
     togglePreferredMix: (_) async {},
     artworkFileService: artworkFileService,
     sidecarDownloader: sidecarDownloader,
