@@ -364,6 +364,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
     int end, {
     required int generation,
     required String operation,
+    // False when the caller has edited the lists already: a removal that
+    // landed must then count, or lists and player disagree.
+    bool cancelAfterSuccess = true,
   }) async {
     await _runTimedPlayerOperation(
       generation: generation,
@@ -371,8 +374,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
       action: () => _player.removeAudioSourceRange(start, end),
       songId: '$start-$end',
       timeout: _playerResetTimeout,
-      // A removal that landed must count, or lists and player disagree.
-      cancelAfterSuccess: false,
+      cancelAfterSuccess: cancelAfterSuccess,
       reloadQueueOnTimeout: true,
     );
     final inactiveDeck = _crossfadePlayer;

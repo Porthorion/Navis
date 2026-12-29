@@ -630,6 +630,32 @@ void main() {
     });
   }
 
+  for (final command in ['a tap', 'Next']) {
+    test('$command while the removal for Keep Current is held keeps the queue '
+        'and plays its song', () async {
+      await start(desktop);
+      final old = nativePlayer();
+      final gate = old.removeGate = Completer<void>();
+      old.removing = Completer<void>();
+      final keep = handler.retainCurrentSongAsQueue(shownSong()!);
+      await old.removing!.future;
+      final row = handler.snapshot.currentIndex! + 1;
+      final target = handler.snapshot.queueSongIds[row];
+      final moved = command == 'Next'
+          ? handler.skipToNext()
+          : handler.playFromIndex(row);
+      await pumpEventQueue();
+      gate.complete();
+      await keep;
+      await moved;
+      await quiet();
+
+      expect(shownSong(), target);
+      expect(diagnostic('playerMatchesQueue'), isTrue);
+      await expectWholeQueue();
+    });
+  }
+
   test('a next shuffle pass whose removal always fails stops', () async {
     await start(desktop);
     await handler.setRepeatMode(AudioServiceRepeatMode.all);

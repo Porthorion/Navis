@@ -743,6 +743,7 @@ extension _NavisNavigation on NavisAudioHandler {
           end,
           generation: generation,
           operation: 'shuffle order upcoming',
+          cancelAfterSuccess: false,
         );
       }
       if (!keepHistory) {
@@ -759,6 +760,7 @@ extension _NavisNavigation on NavisAudioHandler {
             materialisedCurrent,
             generation: generation,
             operation: 'shuffle order history',
+            cancelAfterSuccess: false,
           );
         }
         final materialise = before.sublist(before.length - keep);
