@@ -450,6 +450,7 @@ Future<SearchResult3> _searchLocal(
             coverArt: s.coverArt,
             starred: s.starred,
             isExternal: s.isExternal,
+            artists: s.artists,
           ),
         )
         .toList(),

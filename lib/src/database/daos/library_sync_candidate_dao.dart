@@ -916,6 +916,8 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
       replayGainTrackPeak: song.replayGainTrackPeak,
       replayGainAlbumPeak: song.replayGainAlbumPeak,
       genres: song.genres,
+      // Explicit, so a restaged song cannot keep an older list.
+      artists: Value(song.artists.value),
     );
   }
 }

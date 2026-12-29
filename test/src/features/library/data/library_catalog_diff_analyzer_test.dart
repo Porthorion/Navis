@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/database/daos/library_sync_candidate_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/data/library_catalog_diff_analyzer.dart';
@@ -116,6 +117,38 @@ void main() {
 
     expect(stats.songChangedCount, 2);
   });
+
+  test(
+    'an unchanged artist list is not rewritten; a reordered one is',
+    () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await _seedMatchingCatalog(database, songCount: 2);
+      const a = ArtistRef(id: 'artist-1', name: 'Artist');
+      const b = ArtistRef(id: '', name: 'Guest');
+      final songs = [
+        for (final id in ['song-0', 'song-1'])
+          _song(id).copyWith(artists: const Value([a, b])),
+      ];
+      await database.libraryDao.upsertSongs(songs);
+      await database.librarySyncCandidateDao.replaceSongsForAlbums(
+        serverId: 1,
+        generation: 2,
+        songsByAlbum: <String, List<SongsTableCompanion>>{
+          'album-1': [
+            songs[0],
+            songs[1].copyWith(artists: const Value([b, a])),
+          ],
+        },
+      );
+
+      final stats = await LibraryCatalogDiffAnalyzer(database)
+          .analyze(serverId: 1, generation: 2);
+
+      expect(stats.songChangedCount, 1);
+      expect(stats.songUnchangedCount, 1);
+    },
+  );
 
   test('local star and rating fields do not trigger catalog writes', () async {
     final database = createTestDatabase();

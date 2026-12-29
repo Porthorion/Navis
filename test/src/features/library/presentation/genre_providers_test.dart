@@ -32,6 +32,11 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(seen.last, isFalse);
 
+    // A library from before artist lists already has its genres.
+    await database.appSettingsDao.setLastFullSyncAppBuild('59');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(seen.last, isFalse);
+
     // An older stamp (a library from before genres) is pending again.
     await database.appSettingsDao.setLastFullSyncAppBuild('58');
     await Future<void>.delayed(const Duration(milliseconds: 50));

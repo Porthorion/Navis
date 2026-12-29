@@ -4564,6 +4564,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               replayGainTrackPeak: Value(song.replayGainTrackPeak),
               replayGainAlbumPeak: Value(song.replayGainAlbumPeak),
               genres: Value(song.genres),
+              artists: Value(song.artists),
             ),
         ]);
       }
@@ -7726,6 +7727,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             replayGainTrackPeak: Value(row.replayGain?.trackPeak),
             replayGainAlbumPeak: Value(row.replayGain?.albumPeak),
             genres: Value(resolveGenres(row.genres)),
+            artists: Value.absentIfNull(row.artists),
             catalogGeneration: catalogGeneration == null
                 ? const Value.absent()
                 : Value(catalogGeneration),

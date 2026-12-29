@@ -170,7 +170,8 @@ final requiredLibrarySyncModelVersionProvider = Provider<String?>((ref) {
 ///
 /// '59' resyncs once so every song gains its genre tags (genre browsing);
 /// the sync is a normal non-destructive full repair, not a cache reset.
-const currentLibrarySyncModelVersion = '59';
+/// '60' does the same for every song's artist list.
+const currentLibrarySyncModelVersion = '60';
 
 const bool _syncDiagnosticsEnabled = bool.fromEnvironment(
   'NAVIS_SYNC_DIAGNOSTICS',
