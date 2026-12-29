@@ -2857,7 +2857,9 @@ class NavisAudioHandler extends BaseAudioHandler
         _restoredQueueIndex == null &&
         !_isLoading &&
         // An edit still landing is no failure; a reload would start over.
+        // Nor is a restore still running outside the lane.
         _queueLane.isIdle &&
+        _restoresOutsideLane == 0 &&
         _player.processingState == ProcessingState.idle &&
         !_sequenceMatchesQueue(_player)) {
       if (_logicalCurrentIndex case final row?) return await playFromIndex(row);
