@@ -314,7 +314,9 @@ class _ListenBrainzRecommendationTile extends ConsumerWidget {
         type: MaterialType.transparency,
         child: AdaptiveTrackRow(
           title: playableSong?.title ?? track.title,
-          artist: playableSong?.artist ?? track.creator,
+          artist:
+              songArtistLine(playableSong?.artists, playableSong?.artist) ??
+              track.creator,
           album: playableSong?.album ?? track.album,
           duration: playableSong?.duration,
           selected: isSelected,

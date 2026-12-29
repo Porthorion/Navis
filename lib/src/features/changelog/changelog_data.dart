@@ -222,6 +222,10 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'Songs with several artists now name all of them, in song lists and on album pages, and an artist page also lists, under Featured In, the releases they only feature on.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Playlists page now has a Refresh button, so you can fetch your playlists from the server with a mouse or keyboard.',
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,

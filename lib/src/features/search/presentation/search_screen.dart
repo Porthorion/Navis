@@ -31,6 +31,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -1369,7 +1370,7 @@ class _SongResultsSection extends ConsumerWidget {
           final tile = Builder(
             builder: (rowContext) => AdaptiveTrackRow(
               title: song.title,
-              artist: song.artist,
+              artist: songArtistLine(song.artists, song.artist),
               album: song.album,
               duration: song.duration,
               selected: isSelected,

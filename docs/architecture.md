@@ -825,9 +825,12 @@ spelling in the library. The genre queries (`getGenres`, `searchGenres`,
 `getGenre`, `getAlbumsByGenre`, `getSongsByGenre`) read the local database
 only and take a `downloadedOnly` filter.
 
-Existing libraries gain genres through `currentLibrarySyncModelVersion`
-('59'): the startup check runs one non-destructive forced full sync, deferred
-on mobile data, and stamps the version after promotion. Permanent downloads
+Existing libraries gain new song fields through `currentLibrarySyncModelVersion`
+(now '60': '59' brought genres, '60' artist lists): the startup check runs one
+non-destructive forced full sync, deferred on mobile data, and stamps the
+version after promotion. An interrupted snapshot is resumed only under the same
+sync model, and a resumed full repair asks again for albums filled from the
+local library. Permanent downloads
 and the rolling cache are untouched. There is no Android Auto genre node;
 instead a spoken query that is exactly a genre ("jazz", "jazz music", by
 `genreKey`) plays that genre shuffled through the normal queue load
@@ -7808,6 +7811,13 @@ streamed quality on the detail line, and bit depth shows only for lossless
 formats.
 Its ReplayGain rows are the file's tags; what ReplayGain applies to the
 playing song is the Now Playing ReplayGain page (see ReplayGain above).
+
+**Songs with several artists.** The server's OpenSubsonic `artists` list is
+stored with each song (`songs.artists`, schema 145, sync model '60'; null when
+the server names none, and names are never split). Song rows and album pages
+write every name (`songArtistLine`), and page filters match what the row shows.
+Artist pages match the list too, so Featured In includes releases where the
+artist is only one of a song's artists. Radio keeps its own credit line.
 
 Radio accepts only hosted HTTP(S) stream URLs and keeps them in handler memory,
 never `MediaItem.extras`. AzuraCast polling is derived only from `/listen/` or

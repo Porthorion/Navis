@@ -23,6 +23,7 @@ import 'package:navis/src/features/player/presentation/play_song_in_collection.d
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/utils/external_links.dart';
@@ -508,7 +509,9 @@ class _TopTrackTile extends ConsumerWidget {
     final tile = Builder(
       builder: (rowContext) => AdaptiveTrackRow(
         title: track.title,
-        artist: resolvedSong?.artist ?? track.artist,
+        artist:
+            songArtistLine(resolvedSong?.artists, resolvedSong?.artist) ??
+            track.artist,
         album: resolvedSong?.album,
         duration: resolvedSong?.duration,
         selected: isSelected,

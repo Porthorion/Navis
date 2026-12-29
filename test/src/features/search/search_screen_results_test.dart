@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
@@ -441,6 +442,40 @@ void main() {
 
       expect(find.text('Check your connection and try again.'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
+    });
+
+    testWidgets('a song result row names every artist', (tester) async {
+      if (!sqliteAvailable) return;
+
+      final database = createTestDatabase();
+      final container = _createContainerWithDatabase(
+        database,
+        api: _FakeSearchApiClient(
+          (_) async => const SearchResult3(
+            songs: <Song>[
+              Song(
+                id: 's1',
+                title: 'Shared Search Song',
+                artist: 'Alpha',
+                artists: <ArtistRef>[
+                  ArtistRef(id: 'a', name: 'Alpha'),
+                  ArtistRef(id: 'b', name: 'Beta'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      await _pumpSearchScreen(tester, container);
+      await _enterSearchQuery(tester, 'Search');
+      await _pumpUntilFound(tester, find.text('Shared Search Song'));
+
+      expect(find.textContaining('Alpha \u2022 Beta'), findsOneWidget);
     });
 
     testWidgets('marks the current song returned by search', (tester) async {

@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:navis/src/database/tables/artist_ref_converter.dart';
 import 'package:navis/src/database/tables/server_config_table.dart';
 import 'package:navis/src/database/tables/albums_table.dart';
 import 'package:navis/src/database/tables/artists_table.dart';
@@ -117,6 +118,11 @@ class SongsTable extends Table {
   /// not synced since genres were added. Nullable so existing rows and
   /// callers need no backfill; read null as untagged.
   TextColumn get genres => text().map(const StringListConverter()).nullable()();
+
+  /// Every artist of the song, as the server listed them; null when it named
+  /// none.
+  TextColumn get artists =>
+      text().map(const ArtistRefListConverter()).nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};

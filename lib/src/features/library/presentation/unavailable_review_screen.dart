@@ -17,6 +17,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
@@ -840,14 +841,15 @@ class _ReviewCard extends ConsumerWidget {
           context,
           candidates,
           (song) => song.title,
-          (song) => song.artistName ?? '',
+          (song) => songArtistLine(song.artists, song.artistName) ?? '',
         );
         if (selected != null && context.mounted) {
           await _previewAndApply(
             context,
             ref,
             newTitle: selected.title,
-            newSubtitle: selected.artistName ?? '',
+            newSubtitle:
+                songArtistLine(selected.artists, selected.artistName) ?? '',
             newId: selected.id,
           );
         }
@@ -920,14 +922,15 @@ class _ReviewCard extends ConsumerWidget {
           context,
           candidates,
           (song) => song.title,
-          (song) => song.artistName ?? '',
+          (song) => songArtistLine(song.artists, song.artistName) ?? '',
         );
         if (selected != null && context.mounted) {
           await _previewAndApply(
             context,
             ref,
             newTitle: selected.title,
-            newSubtitle: selected.artistName ?? '',
+            newSubtitle:
+                songArtistLine(selected.artists, selected.artistName) ?? '',
             newId: selected.id,
           );
         }

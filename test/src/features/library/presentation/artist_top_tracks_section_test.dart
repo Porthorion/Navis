@@ -2,6 +2,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/song.dart';
@@ -215,6 +216,32 @@ void main() {
 
       expect(caption, findsNothing);
     });
+  });
+
+  testWidgets('a top track row names every library artist', (tester) async {
+    await _pumpTopTracksSection(
+      tester,
+      albumQueueEnabled: false,
+      phone: true,
+      tracks: const [
+        ResolvedArtistTopTrack(
+          rank: 1,
+          title: 'Shared Song',
+          artist: 'Alpha',
+          resolvedSong: Song(
+            id: 'song-1',
+            title: 'Shared Song',
+            artist: 'Alpha',
+            artists: <ArtistRef>[
+              ArtistRef(id: 'a', name: 'Alpha'),
+              ArtistRef(id: 'b', name: 'Beta'),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    expect(find.textContaining('Alpha \u2022 Beta'), findsOneWidget);
   });
 
   testWidgets('phone rows with and without a listener count are equally tall', (

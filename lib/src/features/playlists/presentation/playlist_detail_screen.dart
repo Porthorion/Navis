@@ -22,6 +22,7 @@ import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/type_to_filter.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_refresh_indicator.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
@@ -88,7 +89,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     return normalized.isEmpty ||
         searchTextMatches(normalized, [
           song.title,
-          song.artistName,
+          ...songArtistSearchFields(song.artists, song.artistName),
           song.albumName,
         ]);
   }

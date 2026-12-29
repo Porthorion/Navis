@@ -614,6 +614,25 @@ void main() {
     );
   });
 
+  test('a featured-only artist plays the features, not their albums', () async {
+    await database.libraryDao.upsertSongs([
+      SongsTableCompanion.insert(
+        id: 'feature',
+        title: 'Feature',
+        artistId: const Value('artist'),
+        albumId: const Value('album-1'),
+        artists: const Value([ArtistRef(id: 'guest', name: 'Guest')]),
+      ),
+    ]);
+    final selection = await resolver.resolve(
+      'guest',
+      isCurrent: () => true,
+      onProgress: (_) {},
+    );
+    expect(selection!.songs.map((song) => song.id), ['feature']);
+    expect(requests.where((r) => r.startsWith('album:')), isEmpty);
+  });
+
   test(
     'a larger advertised count rehydrates a previously complete album',
     () async {

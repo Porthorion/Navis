@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/song_sheet_header.dart';
@@ -602,7 +603,7 @@ List<DownloadQueueTableData> _filterQueue(
         final song = item.songId == null ? null : songsById[item.songId];
         return searchTextMatches(needle, [
           song?.title ?? item.songId,
-          song?.artistName,
+          ...songArtistSearchFields(song?.artists, song?.artistName),
         ]);
       })
       .toList(growable: false);
@@ -944,7 +945,7 @@ class DownloadQueueItemTile extends ConsumerWidget {
     final song = songAsync?.asData?.value;
 
     final title = song?.title ?? songId ?? '—';
-    final artist = song?.artistName ?? '';
+    final artist = songArtistLine(song?.artists, song?.artistName) ?? '';
     final isActive = item.status == DownloadStatus.downloading;
     final isFailed = item.status == DownloadStatus.failed;
     final playbackState = songId == null
@@ -1229,7 +1230,10 @@ class _DownloadedTab extends ConsumerWidget {
                     final song = resolvedSongs[track.songId];
                     return searchTextMatches(normalizeSearchText(query), [
                       song?.title ?? track.songId,
-                      song?.artistName,
+                      ...songArtistSearchFields(
+                        song?.artists,
+                        song?.artistName,
+                      ),
                     ]);
                   })
                   .toList(growable: false);
@@ -1364,7 +1368,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
 
     final notOnServer = song?.serverDeletedAt != null;
     final title = song?.title ?? track.songId;
-    final artist = song?.artistName ?? '';
+    final artist = songArtistLine(song?.artists, song?.artistName) ?? '';
     final playbackState = ref.watch(
       songPlaybackIndicatorStateProvider(track.songId),
     );
