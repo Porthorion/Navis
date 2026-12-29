@@ -208,7 +208,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Rating a song from an album, or closing a dialog that is still working, no longer closes the page behind it too.',
+        'Rating a song from an album, or closing a dialog or tapping its button again while it is still working, no longer closes the page behind it too.',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(

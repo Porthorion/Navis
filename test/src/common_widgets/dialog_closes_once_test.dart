@@ -14,9 +14,18 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_import_dialogs.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
+import 'package:navis/src/features/library/data/radio_station_actions.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_sheet.dart';
+import 'package:navis/src/features/library/presentation/radio_station_dialogs.dart';
+import 'package:navis/src/features/settings/data/update_service.dart';
+import 'package:navis/src/features/settings/domain/update_info.dart';
+import 'package:navis/src/features/settings/domain/update_delivery.dart';
+import 'package:navis/src/features/settings/presentation/update_dialog.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+import '../../helpers/fake_url_launcher.dart';
 
 Completer<void> gate = Completer<void>();
 
@@ -50,6 +59,28 @@ class _Recovery extends Fake implements PlaybackRecoveryService {
   Future<void> signOut({required bool wipeLocalData}) => gate.future;
 }
 
+class _Radio extends Fake implements RadioStationActions {
+  @override
+  dynamic noSuchMethod(Invocation i) =>
+      gate.future.then((_) => (deviceCopyKept: false));
+}
+
+class _Store extends UpdateService {
+  @override
+  Future<bool> openPlayStoreListing({String? fallbackUrl}) async {
+    await gate.future;
+    return true;
+  }
+}
+
+class _SlowLauncher extends FakeUrlLauncher {
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    await gate.future;
+    return true;
+  }
+}
+
 /// Opens a dialog over a pushed page, runs [act], then lets the action end.
 Future<void> run(
   WidgetTester tester,
@@ -62,6 +93,8 @@ Future<void> run(
     ProviderScope(
       overrides: [
         playbackRecoveryServiceProvider.overrideWithValue(_Recovery()),
+        radioStationActionsProvider.overrideWithValue(_Radio()),
+        serverUserIsAdminProvider.overrideWithValue(const AsyncData(false)),
         autoEqCatalogueProvider.overrideWithValue(_Catalogue()),
         integrationPolicyProvider.overrideWithValue(const IntegrationPolicy()),
       ],
@@ -134,6 +167,14 @@ void main() {
     );
   });
 
+  testWidgets('radio station save', (tester) async {
+    await run(tester, showRadioStationEditor, () async {
+      await tester.tap(find.byType(FilledButton));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
+    });
+  });
+
   testWidgets('playback recovery action', (tester) async {
     await run(
       tester,
@@ -145,4 +186,41 @@ void main() {
       },
     );
   });
+
+  for (final (delivery, back) in const [
+    (UpdateDelivery.storeRedirect, false),
+    (UpdateDelivery.storeRedirect, true),
+    (UpdateDelivery.releasePage, false),
+    (UpdateDelivery.releasePage, true),
+  ]) {
+    final how = back ? 'back while it opens' : 'two taps';
+    testWidgets('update ${delivery.name}, $how', (tester) async {
+      final previous = UrlLauncherPlatform.instance;
+      UrlLauncherPlatform.instance = _SlowLauncher();
+      addTearDown(() => UrlLauncherPlatform.instance = previous);
+      await run(
+        tester,
+        (context, _) => showUpdateDialog(
+          context,
+          UpdateInfo(
+            sha256: null,
+            size: null,
+            tagName: 'v9',
+            htmlUrl: 'https://example.invalid/v9',
+            delivery: delivery,
+          ),
+          updateService: _Store(),
+        ),
+        () async {
+          await tester.tap(find.byType(FilledButton));
+          if (back) {
+            await tester.binding.handlePopRoute();
+            await tester.pump();
+          } else {
+            await tester.tap(find.byType(FilledButton));
+          }
+        },
+      );
+    });
+  }
 }

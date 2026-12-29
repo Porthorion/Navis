@@ -158,7 +158,9 @@ class _RadioStationEditorState extends ConsumerState<_RadioStationEditor> {
             streamUrl: _streamUrl.text,
             homePageUrl: _homepage.text,
           );
-      if (mounted) Navigator.of(context).pop(result.deviceCopyKept);
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop(result.deviceCopyKept);
+      }
     } on Object catch (error) {
       if (!mounted) return;
       // Validation failures come back as ArgumentErrors naming the field.
