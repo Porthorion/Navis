@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Menus on small or sideways phones can be scrolled to their last row.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A skip to a song that cannot be loaded no longer holds up your next taps.',
         type: ChangelogEntryType.fix,
       ),

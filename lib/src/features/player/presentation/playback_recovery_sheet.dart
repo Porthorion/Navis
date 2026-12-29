@@ -75,8 +75,7 @@ class _PlaybackRecoverySheetState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final recovery = ref.read(playbackRecoveryServiceProvider);
-    return SafeArea(
-      top: false,
+    return NavisSheetScrollView(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           24,

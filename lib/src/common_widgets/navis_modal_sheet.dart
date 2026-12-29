@@ -52,3 +52,21 @@ Future<T?> showNavisModalSheet<T>({
     requestFocus: requestFocus,
   );
 }
+
+/// Sheet body that scrolls when its rows do not fit, as on a sideways phone.
+/// The sheet needs `isScrollControlled: true`.
+class NavisSheetScrollView extends StatelessWidget {
+  const new({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      child: SingleChildScrollView(child: child),
+    ),
+  );
+}

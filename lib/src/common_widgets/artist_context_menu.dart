@@ -34,6 +34,7 @@ Future<void> showArtistContextMenu(
   final container = ProviderScope.containerOf(context, listen: false);
   await showNavisModalSheet<void>(
     context: context,
+    isScrollControlled: true,
     builder: (sheetContext) => Consumer(
       builder: (context, menuRef, _) {
         final artist = menuRef
@@ -41,7 +42,7 @@ Future<void> showArtistContextMenu(
             .asData
             ?.value;
         final isStarred = artist?.starred != null;
-        return SafeArea(
+        return NavisSheetScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
