@@ -5,7 +5,7 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Migrator, Value;
+import 'package:drift/drift.dart' show Migrator, Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/daos/app_settings_dao.dart';
@@ -5566,6 +5566,116 @@ SET group_listening_enabled = 1,
       await expectAdditions(db);
     });
   }, skip: !sqliteAvailable);
+
+  group('122 song artists without a version step', () {
+    // A 1.5.5 file: schema 122, no artist columns, with the user's data and a
+    // half-collected snapshot.
+    Future<File> fixture({required int userVersion}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_sa_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      for (final statement in [
+        // The snapshot row needs no real server here.
+        'PRAGMA foreign_keys = OFF',
+        """
+INSERT INTO songs (id, title, starred)
+VALUES ('s', 'S', 1), ('d', 'D', NULL)""",
+        """
+INSERT INTO playlists (id, name) VALUES ('p', 'P')""",
+        """
+INSERT INTO playlist_songs (playlist_id, song_id, sort_order)
+VALUES ('p', 's', 0)""",
+        """
+INSERT INTO download_queue (song_id, status, added_at)
+VALUES ('d', 'queued', 1)""",
+        """
+INSERT INTO library_sync_state (server_id, candidate_status)
+VALUES (1, 'collecting')""",
+        'ALTER TABLE songs DROP COLUMN artists',
+        'ALTER TABLE library_sync_candidate_songs DROP COLUMN artists',
+        'PRAGMA user_version = $userVersion',
+      ]) {
+        await seed.customStatement(statement);
+      }
+      await seed.close();
+      return file;
+    }
+
+    Future<List<String>> values(NavisDatabase db, String sql) async => [
+      for (final row in await db.customSelect(sql).get())
+        row.data.values.join('|'),
+    ];
+
+    Future<void> expectKept(NavisDatabase db) async {
+      expect(
+        await values(db, 'SELECT id, starred, artists FROM songs ORDER BY id'),
+        ['d|null|null', 's|1|null'],
+      );
+      expect(await values(db, 'SELECT song_id FROM playlist_songs'), ['s']);
+      expect(await values(db, 'SELECT song_id FROM download_queue'), ['d']);
+      expect(
+        await values(db, 'SELECT artists FROM library_sync_candidate_songs'),
+        isEmpty,
+      );
+      expect(await values(db, 'PRAGMA user_version'), ['122']);
+    }
+
+    Future<List<String>> candidateStatus(NavisDatabase db) =>
+        values(db, 'SELECT candidate_status FROM library_sync_state');
+
+    for (final userVersion in [122, 121]) {
+      test('a $userVersion database gains the columns once', () async {
+        final file = await fixture(userVersion: userVersion);
+        var db = createTestDatabase(file: file);
+        await expectKept(db);
+        // The old snapshot is not resumed.
+        expect(await candidateStatus(db), ['null']);
+        await db.customStatement(
+          "UPDATE library_sync_state SET candidate_status = 'collecting'",
+        );
+        await db.close();
+
+        db = createTestDatabase(file: file);
+        addTearDown(db.close);
+        await expectKept(db);
+        // A second open changes nothing.
+        expect(await candidateStatus(db), ['collecting']);
+      });
+    }
+
+    test('two connections opening at once add them once', () async {
+      final file = await fixture(userVersion: 122);
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      addTearDown(
+        () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = false,
+      );
+      final databases = [
+        for (var i = 0; i < 2; i++)
+          NavisDatabase(
+            NativeDatabase.createInBackground(
+              file,
+              setup: _setUpWaitingConnection,
+            ),
+          ),
+      ];
+      addTearDown(() => Future.wait(databases.map((db) => db.close())));
+
+      await Future.wait(databases.map(expectKept));
+    });
+
+    test('a fresh install has them', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(await values(db, 'SELECT artists FROM songs'), isEmpty);
+    });
+  }, skip: !sqliteAvailable);
+}
+
+// The second connection waits for the first, as the app's busy handler does.
+void _setUpWaitingConnection(Database database) {
+  registerSearchFoldFunction(database);
+  database.execute('PRAGMA busy_timeout = 10000');
 }
 
 /// Reads the retired Listen Together columns straight from SQLite; the app no

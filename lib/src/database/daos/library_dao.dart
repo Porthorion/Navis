@@ -355,6 +355,17 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// A song by the artist: the main artist, or one in the stored artist list.
+  /// The songs table is `s`; bind the id as ?1 and [_artistListNeedle] as ?2.
+  static const _songByArtistSql =
+      '(s.artist_id = ?1 OR instr(s.artists, ?2) > 0)';
+
+  /// The list is stored as `[{"id":..,"name":..}]` and a quote inside a string
+  /// is escaped, so only an id can match. NULL (matches nothing) for a blank
+  /// id, which would otherwise match every artist without one.
+  static String? _artistListNeedle(String artistId) =>
+      artistId.trim().isEmpty ? null : '"id":${jsonEncode(artistId)}';
+
   Future<ArtistPlaybackSnapshot> getArtistPlaybackSnapshot(
     String artistId,
   ) async {
@@ -363,7 +374,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     await refreshAlbumArtistIndex();
     return transaction(() async {
       final artist = await getArtistById(artistId);
-      final directSongs =
+      var directSongs =
           await (select(songsTable)..where(
                 (table) =>
                     table.artistId.equals(artistId) &
@@ -400,6 +411,23 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
           final name = a.name.toLowerCase().compareTo(b.name.toLowerCase());
           return name != 0 ? name : a.id.compareTo(b.id);
         });
+      // Nothing of the artist's own: play the songs they are featured on, and
+      // only those, not the whole albums that hold them.
+      if (directSongs.isEmpty && albums.isEmpty) {
+        final listed = FunctionCallExpression<int>('instr', [
+          songsTable.artists,
+          Variable<String>(_artistListNeedle(artistId)),
+        ]);
+        directSongs =
+            await (select(songsTable)..where(
+                  (table) =>
+                      listed.isBiggerThanValue(0) &
+                      (table.isProvisional.equals(false) |
+                          table.isExternal.equals(true)) &
+                      selectableForBulkUse,
+                ))
+                .get();
+      }
       final albumIds = albums.map((album) => album.id).toSet();
       final albumIdList = albumIds.toList(growable: false);
       final albumSongs = <SongsTableData>[];
@@ -1058,13 +1086,16 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   ) async {
     final related = await customSelect(
       '''
-      SELECT DISTINCT album_id FROM songs
-      WHERE artist_id = ?
+      SELECT DISTINCT s.album_id FROM songs s
+      WHERE $_songByArtistSql
         AND (is_provisional = 0 OR is_external = 1)
         AND server_deleted_at IS NULL
         AND album_id IS NOT NULL
       ''',
-      variables: <Variable<Object>>[Variable<String>(artistId)],
+      variables: <Variable<Object>>[
+        Variable<String>(artistId),
+        Variable<String>(_artistListNeedle(artistId)),
+      ],
       readsFrom: {songsTable},
     ).map((row) => row.read<String>('album_id').trim()).get();
     final relatedIds = related.where((id) => id.isNotEmpty).toSet();
@@ -1455,7 +1486,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       SELECT s.*
       FROM songs s
       LEFT JOIN albums al ON al.id = s.album_id
-      WHERE s.artist_id = ?1
+      WHERE $_songByArtistSql
         AND (s.is_provisional = 0 OR s.is_external = 1)
         AND s.server_deleted_at IS NULL
       ORDER BY
@@ -1468,7 +1499,10 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
         s.track ASC,
         s.id ASC
       ''',
-      variables: <Variable<Object>>[Variable<String>(artistId)],
+      variables: <Variable<Object>>[
+        Variable<String>(artistId),
+        Variable<String>(_artistListNeedle(artistId)),
+      ],
       readsFrom: {songsTable, albumsTable},
     ).watch().map(
       (rows) => rows.map((row) => songsTable.map(row.data)).toList(),

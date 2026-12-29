@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
@@ -102,7 +103,7 @@ class TrackListTile extends ConsumerWidget {
 
     final interactiveTile = AdaptiveTrackRow(
       title: song.title,
-      artist: song.artistName,
+      artist: songArtistLine(song.artists, song.artistName),
       album: song.albumName,
       showAlbumColumn: showAlbumColumn,
       twoLineTitle: twoLineTitle,

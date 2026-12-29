@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
+import 'package:navis/src/api/models/song.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
@@ -484,4 +486,25 @@ void main() {
       expect(errors.single.action, 'y');
     }, skip: !sqliteAvailable);
   });
+  test(
+    'a stored song keeps its artist list when a later copy has none',
+    () async {
+      await start(_BatchHandler(), const []);
+      const artists = [
+        ArtistRef(id: 'a', name: 'A'),
+        ArtistRef(id: 'b', name: 'B'),
+      ];
+      await controller().storeProvisionalSongs(const [
+        Song(id: 's', title: 'S', artists: artists),
+      ]);
+      Future<List<ArtistRef>?> stored() async =>
+          (await database.libraryDao.getSongById('s'))!.artists;
+      expect(await stored(), artists);
+
+      await controller().storeProvisionalSongs(const [
+        Song(id: 's', title: 'S'),
+      ]);
+      expect(await stored(), artists);
+    },
+  );
 }

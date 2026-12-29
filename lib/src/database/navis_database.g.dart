@@ -11767,6 +11767,15 @@ class $SongsTableTable extends SongsTable
         requiredDuringInsert: false,
       ).withConverter<List<String>?>($SongsTableTable.$convertergenresn);
   @override
+  late final GeneratedColumnWithTypeConverter<List<ArtistRef>?, String>
+  artists = GeneratedColumn<String>(
+    'artists',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  ).withConverter<List<ArtistRef>?>($SongsTableTable.$converterartistsn);
+  @override
   List<GeneratedColumn> get $columns => [
     id,
     title,
@@ -11801,6 +11810,7 @@ class $SongsTableTable extends SongsTable
     replayGainTrackPeak,
     replayGainAlbumPeak,
     genres,
+    artists,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -12183,6 +12193,12 @@ class $SongsTableTable extends SongsTable
           data['${effectivePrefix}genres'],
         ),
       ),
+      artists: $SongsTableTable.$converterartistsn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}artists'],
+        ),
+      ),
     );
   }
 
@@ -12195,6 +12211,10 @@ class $SongsTableTable extends SongsTable
       const StringListConverter();
   static TypeConverter<List<String>?, String?> $convertergenresn =
       NullAwareTypeConverter.wrap($convertergenres);
+  static TypeConverter<List<ArtistRef>, String> $converterartists =
+      const ArtistRefListConverter();
+  static TypeConverter<List<ArtistRef>?, String?> $converterartistsn =
+      NullAwareTypeConverter.wrap($converterartists);
 }
 
 class SongsTableData extends DataClass implements Insertable<SongsTableData> {
@@ -12272,6 +12292,10 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
   /// not synced since genres were added. Nullable so existing rows and
   /// callers need no backfill; read null as untagged.
   final List<String>? genres;
+
+  /// Every artist of the song, as the server listed them; null when it named
+  /// none. Added without a version step, see `_ensureSongArtists`.
+  final List<ArtistRef>? artists;
   const SongsTableData({
     required this.id,
     required this.title,
@@ -12306,6 +12330,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
     this.replayGainTrackPeak,
     this.replayGainAlbumPeak,
     this.genres,
+    this.artists,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -12403,6 +12428,11 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
         $SongsTableTable.$convertergenresn.toSql(genres),
       );
     }
+    if (!nullToAbsent || artists != null) {
+      map['artists'] = Variable<String>(
+        $SongsTableTable.$converterartistsn.toSql(artists),
+      );
+    }
     return map;
   }
 
@@ -12497,6 +12527,9 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
       genres: genres == null && nullToAbsent
           ? const Value.absent()
           : Value(genres),
+      artists: artists == null && nullToAbsent
+          ? const Value.absent()
+          : Value(artists),
     );
   }
 
@@ -12549,6 +12582,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
         json['replayGainAlbumPeak'],
       ),
       genres: serializer.fromJson<List<String>?>(json['genres']),
+      artists: serializer.fromJson<List<ArtistRef>?>(json['artists']),
     );
   }
   @override
@@ -12588,6 +12622,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
       'replayGainTrackPeak': serializer.toJson<double?>(replayGainTrackPeak),
       'replayGainAlbumPeak': serializer.toJson<double?>(replayGainAlbumPeak),
       'genres': serializer.toJson<List<String>?>(genres),
+      'artists': serializer.toJson<List<ArtistRef>?>(artists),
     };
   }
 
@@ -12625,6 +12660,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
     Value<double?> replayGainTrackPeak = const Value.absent(),
     Value<double?> replayGainAlbumPeak = const Value.absent(),
     Value<List<String>?> genres = const Value.absent(),
+    Value<List<ArtistRef>?> artists = const Value.absent(),
   }) => SongsTableData(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -12677,6 +12713,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
         ? replayGainAlbumPeak.value
         : this.replayGainAlbumPeak,
     genres: genres.present ? genres.value : this.genres,
+    artists: artists.present ? artists.value : this.artists,
   );
   SongsTableData copyWithCompanion(SongsTableCompanion data) {
     return SongsTableData(
@@ -12747,6 +12784,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
           ? data.replayGainAlbumPeak.value
           : this.replayGainAlbumPeak,
       genres: data.genres.present ? data.genres.value : this.genres,
+      artists: data.artists.present ? data.artists.value : this.artists,
     );
   }
 
@@ -12785,7 +12823,8 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
           ..write('replayGainAlbumGain: $replayGainAlbumGain, ')
           ..write('replayGainTrackPeak: $replayGainTrackPeak, ')
           ..write('replayGainAlbumPeak: $replayGainAlbumPeak, ')
-          ..write('genres: $genres')
+          ..write('genres: $genres, ')
+          ..write('artists: $artists')
           ..write(')'))
         .toString();
   }
@@ -12825,6 +12864,7 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
     replayGainTrackPeak,
     replayGainAlbumPeak,
     genres,
+    artists,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -12862,7 +12902,8 @@ class SongsTableData extends DataClass implements Insertable<SongsTableData> {
           other.replayGainAlbumGain == this.replayGainAlbumGain &&
           other.replayGainTrackPeak == this.replayGainTrackPeak &&
           other.replayGainAlbumPeak == this.replayGainAlbumPeak &&
-          other.genres == this.genres);
+          other.genres == this.genres &&
+          other.artists == this.artists);
 }
 
 class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
@@ -12899,6 +12940,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
   final Value<double?> replayGainTrackPeak;
   final Value<double?> replayGainAlbumPeak;
   final Value<List<String>?> genres;
+  final Value<List<ArtistRef>?> artists;
   final Value<int> rowid;
   const SongsTableCompanion({
     this.id = const Value.absent(),
@@ -12934,6 +12976,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
     this.replayGainTrackPeak = const Value.absent(),
     this.replayGainAlbumPeak = const Value.absent(),
     this.genres = const Value.absent(),
+    this.artists = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SongsTableCompanion.insert({
@@ -12970,6 +13013,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
     this.replayGainTrackPeak = const Value.absent(),
     this.replayGainAlbumPeak = const Value.absent(),
     this.genres = const Value.absent(),
+    this.artists = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title);
@@ -13007,6 +13051,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
     Expression<double>? replayGainTrackPeak,
     Expression<double>? replayGainAlbumPeak,
     Expression<String>? genres,
+    Expression<String>? artists,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -13048,6 +13093,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
       if (replayGainAlbumPeak != null)
         'replay_gain_album_peak': replayGainAlbumPeak,
       if (genres != null) 'genres': genres,
+      if (artists != null) 'artists': artists,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -13086,6 +13132,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
     Value<double?>? replayGainTrackPeak,
     Value<double?>? replayGainAlbumPeak,
     Value<List<String>?>? genres,
+    Value<List<ArtistRef>?>? artists,
     Value<int>? rowid,
   }) {
     return SongsTableCompanion(
@@ -13122,6 +13169,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
       replayGainTrackPeak: replayGainTrackPeak ?? this.replayGainTrackPeak,
       replayGainAlbumPeak: replayGainAlbumPeak ?? this.replayGainAlbumPeak,
       genres: genres ?? this.genres,
+      artists: artists ?? this.artists,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -13238,6 +13286,11 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
         $SongsTableTable.$convertergenresn.toSql(genres.value),
       );
     }
+    if (artists.present) {
+      map['artists'] = Variable<String>(
+        $SongsTableTable.$converterartistsn.toSql(artists.value),
+      );
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -13280,6 +13333,7 @@ class SongsTableCompanion extends UpdateCompanion<SongsTableData> {
           ..write('replayGainTrackPeak: $replayGainTrackPeak, ')
           ..write('replayGainAlbumPeak: $replayGainAlbumPeak, ')
           ..write('genres: $genres, ')
+          ..write('artists: $artists, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -29348,6 +29402,18 @@ class $LibrarySyncCandidateSongsTableTable
       ).withConverter<List<String>?>(
         $LibrarySyncCandidateSongsTableTable.$convertergenresn,
       );
+  @override
+  late final GeneratedColumnWithTypeConverter<List<ArtistRef>?, String>
+  artists =
+      GeneratedColumn<String>(
+        'artists',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<List<ArtistRef>?>(
+        $LibrarySyncCandidateSongsTableTable.$converterartistsn,
+      );
   static const VerificationMeta _applyStateMeta = const VerificationMeta(
     'applyState',
   );
@@ -29388,6 +29454,7 @@ class $LibrarySyncCandidateSongsTableTable
     replayGainTrackPeak,
     replayGainAlbumPeak,
     genres,
+    artists,
     applyState,
   ];
   @override
@@ -29709,6 +29776,12 @@ class $LibrarySyncCandidateSongsTableTable
           data['${effectivePrefix}genres'],
         ),
       ),
+      artists: $LibrarySyncCandidateSongsTableTable.$converterartistsn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}artists'],
+        ),
+      ),
       applyState: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}apply_state'],
@@ -29725,6 +29798,10 @@ class $LibrarySyncCandidateSongsTableTable
       const StringListConverter();
   static TypeConverter<List<String>?, String?> $convertergenresn =
       NullAwareTypeConverter.wrap($convertergenres);
+  static TypeConverter<List<ArtistRef>, String> $converterartists =
+      const ArtistRefListConverter();
+  static TypeConverter<List<ArtistRef>?, String?> $converterartistsn =
+      NullAwareTypeConverter.wrap($converterartists);
 }
 
 class LibrarySyncCandidateSongsTableData extends DataClass
@@ -29759,6 +29836,9 @@ class LibrarySyncCandidateSongsTableData extends DataClass
   /// Genre names as `songs.genres` holds them; promotion copies the list.
   final List<String>? genres;
 
+  /// As `songs.artists`; promotion copies it.
+  final List<ArtistRef>? artists;
+
   /// Null while the candidate still needs comparison, zero when it matches
   /// the committed row, and one when promotion must insert or update it.
   final int? applyState;
@@ -29790,6 +29870,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
     this.replayGainTrackPeak,
     this.replayGainAlbumPeak,
     this.genres,
+    this.artists,
     this.applyState,
   });
   @override
@@ -29868,6 +29949,11 @@ class LibrarySyncCandidateSongsTableData extends DataClass
     if (!nullToAbsent || genres != null) {
       map['genres'] = Variable<String>(
         $LibrarySyncCandidateSongsTableTable.$convertergenresn.toSql(genres),
+      );
+    }
+    if (!nullToAbsent || artists != null) {
+      map['artists'] = Variable<String>(
+        $LibrarySyncCandidateSongsTableTable.$converterartistsn.toSql(artists),
       );
     }
     if (!nullToAbsent || applyState != null) {
@@ -29949,6 +30035,9 @@ class LibrarySyncCandidateSongsTableData extends DataClass
       genres: genres == null && nullToAbsent
           ? const Value.absent()
           : Value(genres),
+      artists: artists == null && nullToAbsent
+          ? const Value.absent()
+          : Value(artists),
       applyState: applyState == null && nullToAbsent
           ? const Value.absent()
           : Value(applyState),
@@ -29996,6 +30085,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
         json['replayGainAlbumPeak'],
       ),
       genres: serializer.fromJson<List<String>?>(json['genres']),
+      artists: serializer.fromJson<List<ArtistRef>?>(json['artists']),
       applyState: serializer.fromJson<int?>(json['applyState']),
     );
   }
@@ -30030,6 +30120,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
       'replayGainTrackPeak': serializer.toJson<double?>(replayGainTrackPeak),
       'replayGainAlbumPeak': serializer.toJson<double?>(replayGainAlbumPeak),
       'genres': serializer.toJson<List<String>?>(genres),
+      'artists': serializer.toJson<List<ArtistRef>?>(artists),
       'applyState': serializer.toJson<int?>(applyState),
     };
   }
@@ -30062,6 +30153,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
     Value<double?> replayGainTrackPeak = const Value.absent(),
     Value<double?> replayGainAlbumPeak = const Value.absent(),
     Value<List<String>?> genres = const Value.absent(),
+    Value<List<ArtistRef>?> artists = const Value.absent(),
     Value<int?> applyState = const Value.absent(),
   }) => LibrarySyncCandidateSongsTableData(
     serverId: serverId ?? this.serverId,
@@ -30101,6 +30193,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
         ? replayGainAlbumPeak.value
         : this.replayGainAlbumPeak,
     genres: genres.present ? genres.value : this.genres,
+    artists: artists.present ? artists.value : this.artists,
     applyState: applyState.present ? applyState.value : this.applyState,
   );
   LibrarySyncCandidateSongsTableData copyWithCompanion(
@@ -30156,6 +30249,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
           ? data.replayGainAlbumPeak.value
           : this.replayGainAlbumPeak,
       genres: data.genres.present ? data.genres.value : this.genres,
+      artists: data.artists.present ? data.artists.value : this.artists,
       applyState: data.applyState.present
           ? data.applyState.value
           : this.applyState,
@@ -30192,6 +30286,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
           ..write('replayGainTrackPeak: $replayGainTrackPeak, ')
           ..write('replayGainAlbumPeak: $replayGainAlbumPeak, ')
           ..write('genres: $genres, ')
+          ..write('artists: $artists, ')
           ..write('applyState: $applyState')
           ..write(')'))
         .toString();
@@ -30226,6 +30321,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
     replayGainTrackPeak,
     replayGainAlbumPeak,
     genres,
+    artists,
     applyState,
   ]);
   @override
@@ -30259,6 +30355,7 @@ class LibrarySyncCandidateSongsTableData extends DataClass
           other.replayGainTrackPeak == this.replayGainTrackPeak &&
           other.replayGainAlbumPeak == this.replayGainAlbumPeak &&
           other.genres == this.genres &&
+          other.artists == this.artists &&
           other.applyState == this.applyState);
 }
 
@@ -30291,6 +30388,7 @@ class LibrarySyncCandidateSongsTableCompanion
   final Value<double?> replayGainTrackPeak;
   final Value<double?> replayGainAlbumPeak;
   final Value<List<String>?> genres;
+  final Value<List<ArtistRef>?> artists;
   final Value<int?> applyState;
   final Value<int> rowid;
   const LibrarySyncCandidateSongsTableCompanion({
@@ -30321,6 +30419,7 @@ class LibrarySyncCandidateSongsTableCompanion
     this.replayGainTrackPeak = const Value.absent(),
     this.replayGainAlbumPeak = const Value.absent(),
     this.genres = const Value.absent(),
+    this.artists = const Value.absent(),
     this.applyState = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -30352,6 +30451,7 @@ class LibrarySyncCandidateSongsTableCompanion
     this.replayGainTrackPeak = const Value.absent(),
     this.replayGainAlbumPeak = const Value.absent(),
     this.genres = const Value.absent(),
+    this.artists = const Value.absent(),
     this.applyState = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : serverId = Value(serverId),
@@ -30386,6 +30486,7 @@ class LibrarySyncCandidateSongsTableCompanion
     Expression<double>? replayGainTrackPeak,
     Expression<double>? replayGainAlbumPeak,
     Expression<String>? genres,
+    Expression<String>? artists,
     Expression<int>? applyState,
     Expression<int>? rowid,
   }) {
@@ -30421,6 +30522,7 @@ class LibrarySyncCandidateSongsTableCompanion
       if (replayGainAlbumPeak != null)
         'replay_gain_album_peak': replayGainAlbumPeak,
       if (genres != null) 'genres': genres,
+      if (artists != null) 'artists': artists,
       if (applyState != null) 'apply_state': applyState,
       if (rowid != null) 'rowid': rowid,
     });
@@ -30454,6 +30556,7 @@ class LibrarySyncCandidateSongsTableCompanion
     Value<double?>? replayGainTrackPeak,
     Value<double?>? replayGainAlbumPeak,
     Value<List<String>?>? genres,
+    Value<List<ArtistRef>?>? artists,
     Value<int?>? applyState,
     Value<int>? rowid,
   }) {
@@ -30485,6 +30588,7 @@ class LibrarySyncCandidateSongsTableCompanion
       replayGainTrackPeak: replayGainTrackPeak ?? this.replayGainTrackPeak,
       replayGainAlbumPeak: replayGainAlbumPeak ?? this.replayGainAlbumPeak,
       genres: genres ?? this.genres,
+      artists: artists ?? this.artists,
       applyState: applyState ?? this.applyState,
       rowid: rowid ?? this.rowid,
     );
@@ -30586,6 +30690,13 @@ class LibrarySyncCandidateSongsTableCompanion
         ),
       );
     }
+    if (artists.present) {
+      map['artists'] = Variable<String>(
+        $LibrarySyncCandidateSongsTableTable.$converterartistsn.toSql(
+          artists.value,
+        ),
+      );
+    }
     if (applyState.present) {
       map['apply_state'] = Variable<int>(applyState.value);
     }
@@ -30625,6 +30736,7 @@ class LibrarySyncCandidateSongsTableCompanion
           ..write('replayGainTrackPeak: $replayGainTrackPeak, ')
           ..write('replayGainAlbumPeak: $replayGainAlbumPeak, ')
           ..write('genres: $genres, ')
+          ..write('artists: $artists, ')
           ..write('applyState: $applyState, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -42734,6 +42846,7 @@ typedef $$SongsTableTableCreateCompanionBuilder = SongsTableCompanion Function({
   Value<double?> replayGainTrackPeak,
   Value<double?> replayGainAlbumPeak,
   Value<List<String>?> genres,
+  Value<List<ArtistRef>?> artists,
   Value<int> rowid,
 });
 typedef $$SongsTableTableUpdateCompanionBuilder = SongsTableCompanion Function({
@@ -42770,6 +42883,7 @@ typedef $$SongsTableTableUpdateCompanionBuilder = SongsTableCompanion Function({
   Value<double?> replayGainTrackPeak,
   Value<double?> replayGainAlbumPeak,
   Value<List<String>?> genres,
+  Value<List<ArtistRef>?> artists,
   Value<int> rowid,
 });
 
@@ -43092,6 +43206,12 @@ class $$SongsTableTableFilterComposer
   ColumnWithTypeConverterFilters<List<String>?, List<String>, String>
   get genres => $composableBuilder(
     column: $table.genres,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<ArtistRef>?, List<ArtistRef>, String>
+  get artists => $composableBuilder(
+    column: $table.artists,
     builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
@@ -43435,6 +43555,11 @@ class $$SongsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get artists => $composableBuilder(
+    column: $table.artists,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$AlbumsTableTableOrderingComposer get albumId {
     final $$AlbumsTableTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -43617,6 +43742,9 @@ class $$SongsTableTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<List<String>?, String> get genres =>
       $composableBuilder(column: $table.genres, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<List<ArtistRef>?, String> get artists =>
+      $composableBuilder(column: $table.artists, builder: (column) => column);
 
   $$AlbumsTableTableAnnotationComposer get albumId {
     final $$AlbumsTableTableAnnotationComposer composer = $composerBuilder(
@@ -43866,6 +43994,7 @@ class $$SongsTableTableTableManager
                 Value<double?> replayGainTrackPeak = const Value.absent(),
                 Value<double?> replayGainAlbumPeak = const Value.absent(),
                 Value<List<String>?> genres = const Value.absent(),
+                Value<List<ArtistRef>?> artists = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsTableCompanion(
                 id: id,
@@ -43901,6 +44030,7 @@ class $$SongsTableTableTableManager
                 replayGainTrackPeak: replayGainTrackPeak,
                 replayGainAlbumPeak: replayGainAlbumPeak,
                 genres: genres,
+                artists: artists,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -43938,6 +44068,7 @@ class $$SongsTableTableTableManager
                 Value<double?> replayGainTrackPeak = const Value.absent(),
                 Value<double?> replayGainAlbumPeak = const Value.absent(),
                 Value<List<String>?> genres = const Value.absent(),
+                Value<List<ArtistRef>?> artists = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SongsTableCompanion.insert(
                 id: id,
@@ -43973,6 +44104,7 @@ class $$SongsTableTableTableManager
                 replayGainTrackPeak: replayGainTrackPeak,
                 replayGainAlbumPeak: replayGainAlbumPeak,
                 genres: genres,
+                artists: artists,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -53806,6 +53938,7 @@ typedef $$LibrarySyncCandidateSongsTableTableCreateCompanionBuilder =
       Value<double?> replayGainTrackPeak,
       Value<double?> replayGainAlbumPeak,
       Value<List<String>?> genres,
+      Value<List<ArtistRef>?> artists,
       Value<int?> applyState,
       Value<int> rowid,
     });
@@ -53838,6 +53971,7 @@ typedef $$LibrarySyncCandidateSongsTableTableUpdateCompanionBuilder =
       Value<double?> replayGainTrackPeak,
       Value<double?> replayGainAlbumPeak,
       Value<List<String>?> genres,
+      Value<List<ArtistRef>?> artists,
       Value<int?> applyState,
       Value<int> rowid,
     });
@@ -53984,6 +54118,12 @@ class $$LibrarySyncCandidateSongsTableTableFilterComposer
   ColumnWithTypeConverterFilters<List<String>?, List<String>, String>
   get genres => $composableBuilder(
     column: $table.genres,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<ArtistRef>?, List<ArtistRef>, String>
+  get artists => $composableBuilder(
+    column: $table.artists,
     builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
@@ -54137,6 +54277,11 @@ class $$LibrarySyncCandidateSongsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get artists => $composableBuilder(
+    column: $table.artists,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get applyState => $composableBuilder(
     column: $table.applyState,
     builder: (column) => ColumnOrderings(column),
@@ -54255,6 +54400,9 @@ class $$LibrarySyncCandidateSongsTableTableAnnotationComposer
   GeneratedColumnWithTypeConverter<List<String>?, String> get genres =>
       $composableBuilder(column: $table.genres, builder: (column) => column);
 
+  GeneratedColumnWithTypeConverter<List<ArtistRef>?, String> get artists =>
+      $composableBuilder(column: $table.artists, builder: (column) => column);
+
   GeneratedColumn<int> get applyState => $composableBuilder(
     column: $table.applyState,
     builder: (column) => column,
@@ -54334,6 +54482,7 @@ class $$LibrarySyncCandidateSongsTableTableTableManager
                 Value<double?> replayGainTrackPeak = const Value.absent(),
                 Value<double?> replayGainAlbumPeak = const Value.absent(),
                 Value<List<String>?> genres = const Value.absent(),
+                Value<List<ArtistRef>?> artists = const Value.absent(),
                 Value<int?> applyState = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LibrarySyncCandidateSongsTableCompanion(
@@ -54364,6 +54513,7 @@ class $$LibrarySyncCandidateSongsTableTableTableManager
                 replayGainTrackPeak: replayGainTrackPeak,
                 replayGainAlbumPeak: replayGainAlbumPeak,
                 genres: genres,
+                artists: artists,
                 applyState: applyState,
                 rowid: rowid,
               ),
@@ -54396,6 +54546,7 @@ class $$LibrarySyncCandidateSongsTableTableTableManager
                 Value<double?> replayGainTrackPeak = const Value.absent(),
                 Value<double?> replayGainAlbumPeak = const Value.absent(),
                 Value<List<String>?> genres = const Value.absent(),
+                Value<List<ArtistRef>?> artists = const Value.absent(),
                 Value<int?> applyState = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LibrarySyncCandidateSongsTableCompanion.insert(
@@ -54426,6 +54577,7 @@ class $$LibrarySyncCandidateSongsTableTableTableManager
                 replayGainTrackPeak: replayGainTrackPeak,
                 replayGainAlbumPeak: replayGainAlbumPeak,
                 genres: genres,
+                artists: artists,
                 applyState: applyState,
                 rowid: rowid,
               ),

@@ -15,6 +15,7 @@ class _DesktopWorkspace extends StatefulWidget {
     required this.playback,
     required this.songTitle,
     required this.songArtist,
+    required this.songArtists,
     required this.artistId,
     required this.albumId,
     required this.coverArtId,
@@ -50,6 +51,7 @@ class _DesktopWorkspace extends StatefulWidget {
   final PlaybackSnapshot playback;
   final String? songTitle;
   final String? songArtist;
+  final List<ArtistRef>? songArtists;
   final String? artistId;
   final String? albumId;
   final String? coverArtId;
@@ -393,6 +395,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
             playback: widget.playback,
             songTitle: widget.songTitle,
             songArtist: widget.songArtist,
+            songArtists: widget.songArtists,
             artistId: widget.artistId,
             albumId: widget.albumId,
             coverArtId: widget.coverArtId,

@@ -81,6 +81,15 @@ AppSettingsTableData? isolateCloneDownloadFolder(
   );
 }
 
+/// The sync model version whose full sync first filled song genres.
+const genreSyncModelVersion = 59;
+
+/// Whether [stamp], `lastFullSyncAppBuild`, says a full sync of model
+/// [version] or newer has finished. Older installs stored an app build
+/// ("1.2.0+12") there, which counts as none.
+bool syncModelReached(String? stamp, int version) =>
+    (int.tryParse(stamp ?? '') ?? 0) >= version;
+
 @DriftAccessor(tables: [AppSettingsTable])
 class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     with NavisDaoTransactions, _$AppSettingsDaoMixin {

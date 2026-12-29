@@ -161,6 +161,7 @@ Future<void> _pumpPlaylist(
   WidgetTester tester,
   Size size, {
   List<Object?> extraOverrides = const [],
+  List<SongsTableData>? songs,
 }) => _pump(
   tester,
   size: size,
@@ -173,7 +174,7 @@ Future<void> _pumpPlaylist(
       ),
     ),
     playlistSongsProvider('pl')
-        .overrideWith((ref) => Stream.value(_playlistSongs)),
+        .overrideWith((ref) => Stream.value(songs ?? _playlistSongs)),
     playlistDetailSyncProvider('pl').overrideWith((ref) async {}),
   ],
 );
@@ -317,6 +318,31 @@ void main() {
       await _filter(tester, '..');
       expect(find.text('Lemonade Song'), findsOneWidget);
       expect(find.byIcon(Icons.drag_handle), findsNWidgets(3));
+    });
+
+    testWidgets('a playlist row is found by any artist it names', (
+      tester,
+    ) async {
+      await _pumpPlaylist(
+        tester,
+        _touch,
+        songs: const [
+          SongsTableData(
+            isProvisional: false,
+            isExternal: false,
+            id: 'two',
+            title: 'Shared Song',
+            artistName: 'Alpha',
+            artists: [
+              ArtistRef(id: 'a', name: 'Alpha'),
+              ArtistRef(id: 'b', name: 'Beta'),
+            ],
+          ),
+        ],
+      );
+      await _filter(tester, 'beta');
+
+      expect(find.text('Shared Song'), findsOneWidget);
     });
 
     testWidgets('tapping a row on a filtered playlist queues the matches', (

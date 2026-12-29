@@ -696,6 +696,7 @@ class QueueController extends Notifier<List<String>> {
             replayGainAlbumGain: Value(song.replayGain?.albumGain),
             replayGainTrackPeak: Value(song.replayGain?.trackPeak),
             replayGainAlbumPeak: Value(song.replayGain?.albumPeak),
+            artists: Value.absentIfNull(song.artists),
           ),
         )
         .toList(growable: false);

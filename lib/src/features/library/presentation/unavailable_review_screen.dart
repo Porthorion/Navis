@@ -12,6 +12,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
 
 /// Pending review rows plus the saved song rows behind them (album names live
@@ -656,14 +657,15 @@ class _ReviewCard extends ConsumerWidget {
           context,
           candidates,
           (song) => song.title,
-          (song) => song.artistName ?? '',
+          (song) => songArtistLine(song.artists, song.artistName) ?? '',
         );
         if (selected != null && context.mounted) {
           await _previewAndApply(
             context,
             ref,
             newTitle: selected.title,
-            newSubtitle: selected.artistName ?? '',
+            newSubtitle:
+                songArtistLine(selected.artists, selected.artistName) ?? '',
             newId: selected.id,
           );
         }
@@ -736,14 +738,15 @@ class _ReviewCard extends ConsumerWidget {
           context,
           candidates,
           (song) => song.title,
-          (song) => song.artistName ?? '',
+          (song) => songArtistLine(song.artists, song.artistName) ?? '',
         );
         if (selected != null && context.mounted) {
           await _previewAndApply(
             context,
             ref,
             newTitle: selected.title,
-            newSubtitle: selected.artistName ?? '',
+            newSubtitle:
+                songArtistLine(selected.artists, selected.artistName) ?? '',
             newId: selected.id,
           );
         }

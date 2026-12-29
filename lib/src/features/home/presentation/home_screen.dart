@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/content_shelf.dart';
@@ -3279,7 +3280,7 @@ class _TrendingSongRow extends ConsumerWidget {
             : 'trending-desktop-row-${song.id}',
       ),
       title: song?.title ?? track.title,
-      artist: song?.artist ?? track.artist,
+      artist: songArtistLine(song?.artists, song?.artist) ?? track.artist,
       album: song?.album,
       duration: song?.duration,
       selected: playbackState.isSelected,
@@ -3544,7 +3545,7 @@ class _DesktopRandomAlbumSongRow extends ConsumerWidget {
     final row = AdaptiveTrackRow(
       key: ValueKey<String>('home-random-desktop-song-row-${song.id}'),
       title: song.title,
-      artist: song.artistName,
+      artist: songArtistLine(song.artists, song.artistName),
       album: song.albumName,
       duration: song.duration,
       selected: playbackState.isSelected,

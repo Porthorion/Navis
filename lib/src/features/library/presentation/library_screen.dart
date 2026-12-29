@@ -52,6 +52,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/routing/library_section_navigation_scope.dart';
 import 'package:navis/src/common_widgets/responsive_content_grid.dart';
@@ -75,7 +76,7 @@ enum _AlbumSort { recentlyAdded, newest, name, artist, byYear }
 bool _likedSongMatchesTypeFilter(SongsTableData song, String normalizedQuery) =>
     searchTextMatches(normalizedQuery, [
       song.title,
-      song.artistName,
+      ...songArtistSearchFields(song.artists, song.artistName),
       song.albumName,
     ]);
 

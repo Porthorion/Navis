@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
@@ -46,7 +47,10 @@ final genresPendingSyncProvider = StreamProvider.autoDispose<bool>(
       .watch(navisDatabaseProvider)
       .appSettingsDao
       .watchSettings()
-      .map((row) => row?.lastFullSyncAppBuild != currentLibrarySyncModelVersion)
+      .map(
+        (row) =>
+            !syncModelReached(row?.lastFullSyncAppBuild, genreSyncModelVersion),
+      )
       .distinct(),
 );
 

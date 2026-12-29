@@ -25,6 +25,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/utils/search_text.dart';
 
@@ -197,7 +198,7 @@ class _DownloadedTabContentState extends ConsumerState<DownloadedTabContent> {
                   .where(
                     (r) => searchTextMatches(normalized, [
                       r.$2.title,
-                      r.$2.artistName,
+                      ...songArtistSearchFields(r.$2.artists, r.$2.artistName),
                       r.$2.albumName,
                     ]),
                   )

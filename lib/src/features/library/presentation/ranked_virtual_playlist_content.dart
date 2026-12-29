@@ -23,6 +23,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
+import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 
@@ -354,7 +355,7 @@ class _RankedTopTrackRow extends ConsumerWidget {
 
     final tile = AdaptiveTrackRow(
       title: song?.title ?? track.title,
-      artist: song?.artist ?? track.artist,
+      artist: songArtistLine(song?.artists, song?.artist) ?? track.artist,
       album: song?.album,
       duration: song?.duration,
       selected: isSelected,

@@ -4,9 +4,11 @@ library;
 export 'now_playing_artwork_background.dart'
     show nowPlayingShowsArtworkLayer, nowPlayingSurfaceDecoration;
 
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
 import 'package:navis/src/features/player/presentation/audio_quality_format.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
@@ -1820,6 +1822,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       required Key key,
       required bool compact,
       NowPlayingPhoneLayout? phone,
+      int artistLines = 1,
     }) => _TrackInfo(
       key: key,
       title: title,
@@ -1827,6 +1830,17 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       album: album,
       compact: compact,
       phone: phone,
+      songArtists: isRadio ? null : song?.artists,
+      artistLines: phone?.artistLines ?? artistLines,
+      // The tapped artist, not the song's own artist id as goToArtist takes.
+      onSongArtistTap: (tapped) => NavService.openArtistDetail(
+        context,
+        ref,
+        tapped.id,
+        name: tapped.name,
+      ),
+      onMoreArtists: () =>
+          unawaited(showMediaInfo(context, expandArtists: true)),
       isExternalSource: !isRadio && (song?.isExternal ?? false),
       onTitleTap: isRadio
           ? (radioMeta?.nowPlayingTitle != null &&
@@ -2238,15 +2252,48 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // Portrait phones size the cover, text and gaps from the body height
         // (see NowPlayingPhoneLayout); standard, split and embedded layouts
         // keep their own geometry.
-        final phoneLayout =
-            layoutMode == _NowPlayingLayoutMode.compact &&
-                !widget.wideEmbeddedMode
-            ? NowPlayingPhoneLayout.compute(
-                width: constraints.maxWidth,
-                height: constraints.maxHeight,
+        // A song with several artists asks for a second line when its names
+        // need one; each budget grants it only if the cover can spare it.
+        final songArtists = isRadio ? null : song?.artists;
+        NowPlayingPhoneLayout budgetPhone({
+          required double width,
+          required double height,
+          required double textWidth,
+          int maxLines = 2,
+        }) {
+          NowPlayingPhoneLayout compute(int artistLines) =>
+              NowPlayingPhoneLayout.compute(
+                width: width,
+                height: height,
                 textScaler: MediaQuery.textScalerOf(context),
                 isRadio: isRadio,
                 isExternalSource: !isRadio && (song?.isExternal ?? false),
+                artistLines: artistLines,
+              );
+          final layout = compute(1);
+          if (maxLines < 2 || songArtists == null || songArtists.length < 2) {
+            return layout;
+          }
+          final wanted = ArtistLinksLine.fit(
+            context,
+            artists: songArtists,
+            style: Theme.of(context).textTheme.bodyLarge!
+                .copyWith(fontSize: layout.artistSize),
+            maxWidth: textWidth,
+            maxLines: maxLines,
+          ).perLine.length;
+          return wanted > 1 ? compute(wanted) : layout;
+        }
+
+        final phoneLayout =
+            layoutMode == _NowPlayingLayoutMode.compact &&
+                !widget.wideEmbeddedMode
+            ? budgetPhone(
+                width: constraints.maxWidth,
+                height: constraints.maxHeight,
+                textWidth:
+                    constraints.maxWidth -
+                    2 * NowPlayingPhoneLayout.contentMargin,
               )
             : null;
         // A tablet pane beside the rail (embedded, compact or standard width)
@@ -2262,6 +2309,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // The pane shows the full metadata (info line, album) whatever its
         // height, so budget it as a normal-tier phone body and take the
         // shortfall off the cover, not the short tier that hides those blocks.
+        // The standard pane scrolls, so there a second line only needs a pane
+        // tall enough not to be flattened into one scroll view. The split
+        // layout has a fixed cover and keeps one line.
+        var artistLines = constraints.maxHeight >= 700 ? 2 : 1;
         final embeddedArtBudget = embeddedTabletPane
             ? () {
                 final scaler = MediaQuery.textScalerOf(context);
@@ -2273,13 +2324,21 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   room,
                   NowPlayingPhoneLayout.shortBelow,
                 );
-                final art = NowPlayingPhoneLayout.compute(
+                NowPlayingPhoneLayout budget(int maxLines) => budgetPhone(
                   width: constraints.maxWidth,
                   height: budgetHeight,
-                  textScaler: scaler,
-                  isRadio: isRadio,
-                  isExternalSource: !isRadio && (song?.isExternal ?? false),
-                ).artSize;
+                  textWidth: constraints.maxWidth - (horizontalPadding * 2),
+                  maxLines: maxLines,
+                );
+                var chosen = budget(2);
+                // No second line if the cover cannot pay for it.
+                if (chosen.artistLines > 1 &&
+                    chosen.artSize - (budgetHeight - room) <
+                        NowPlayingPhoneLayout.artFloorMin) {
+                  chosen = budget(1);
+                }
+                artistLines = chosen.artistLines;
+                final art = chosen.artSize;
                 return math.max(
                   NowPlayingPhoneLayout.artFloorMin,
                   art - (budgetHeight - room),
@@ -2407,6 +2466,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
             compact: compactSpacing,
             phone: phoneLayout,
+            artistLines: artistLines,
           ),
         );
 

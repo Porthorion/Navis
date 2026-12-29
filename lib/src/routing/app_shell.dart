@@ -7,6 +7,7 @@ import 'package:audio_service/audio_service.dart' show AudioServiceShuffleMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
@@ -57,6 +58,7 @@ import 'package:navis/src/features/player/presentation/now_playing_artwork_scope
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_lyrics_screen.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/player/presentation/desktop_volume_slider.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
@@ -1002,6 +1004,9 @@ class _AppShellState extends ConsumerState<AppShell> {
               playback.radioStation!.stationName)
         : (currentSongAsync.asData?.value?.artistName ??
               currentMediaItem?.artist);
+    final songArtists = playback.isRadioMode
+        ? null
+        : currentSongAsync.asData?.value?.artists;
     final artistId = playback.isRadioMode
         ? null
         : currentSongAsync.asData?.value?.artistId;
@@ -1691,6 +1696,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 playback: playback,
                                 songTitle: songTitle,
                                 songArtist: songArtist,
+                                songArtists: songArtists,
                                 artistId: artistId,
                                 albumId: albumId,
                                 coverArtId: coverArtId,

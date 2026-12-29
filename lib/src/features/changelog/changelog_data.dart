@@ -204,6 +204,10 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Songs with several artists now name all of them, in song lists, on album pages and in the player. On Now Playing, the desktop player bar and Track Info, tap a name to open that artist, whose page now also lists, under Featured In, the releases they only feature on.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Without a network, Play goes on to the next song you have when the current one is not on your device.',
         type: ChangelogEntryType.fix,
       ),

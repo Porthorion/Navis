@@ -1,6 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 
+// v57 rebuilds the complete newest feed so every persisted library receives
+// authoritative Recently Added ranks after the v73 repair.
+/// Bumped for the stale-cache recovery release: the difference against a
+/// stored value schedules exactly one post-upgrade recovery reconciliation
+/// (a resumable full repair) per installation, and the new version is
+/// stamped only after that repair's catalog promotion completed (plan §5).
+///
+/// '59' resyncs once so every song gains its genre tags (genre browsing);
+/// the sync is a normal non-destructive full repair, not a cache reset.
+/// '60' does the same for every song's artist list.
+const currentLibrarySyncModelVersion = '60';
+
 enum LibrarySyncStatus {
   idle,
   running,

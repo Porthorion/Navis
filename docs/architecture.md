@@ -754,9 +754,12 @@ spelling in the library. The genre queries (`getGenres`, `searchGenres`,
 `getGenre`, `getAlbumsByGenre`, `getSongsByGenre`) read the local database
 only and take a `downloadedOnly` filter.
 
-Existing libraries gain genres through `currentLibrarySyncModelVersion`
-('59'): the startup check runs one non-destructive forced full sync, deferred
-on mobile data, and stamps the version after promotion. Permanent downloads
+Existing libraries gain new song fields through `currentLibrarySyncModelVersion`
+(now '60': '59' brought genres, '60' artist lists): the startup check runs one
+non-destructive forced full sync, deferred on mobile data, and stamps the
+version after promotion. An interrupted snapshot is resumed only under the same
+sync model, and a resumed full repair asks again for albums filled from the
+local library. Permanent downloads
 and the rolling cache are untouched. There is no Android Auto genre node;
 instead a spoken query that is exactly a genre ("jazz", "jazz music", by
 `genreKey`) plays that genre shuffled through the normal queue load
@@ -5842,6 +5845,16 @@ remote track ignores the server's getSong answer, and bit depth shows only
 for lossless formats.
 Its ReplayGain rows are the file's tags; what ReplayGain applies to the
 playing song is the Now Playing ReplayGain page (see ReplayGain above).
+
+**Songs with several artists.** The server's OpenSubsonic `artists` list is
+stored with each song (`songs.artists`, sync model '60'; null when the server
+names none, and names are never split). Song rows and album pages write every
+name (`songArtistLine`). Now Playing and the desktop player bar draw each as
+its own link (`ArtistLinksLine`: as many as fit, then "+N", which opens Track
+Info with every artist), and Track Info shows them as chips. A tap opens the
+artist by id; an entry without an id is plain text. Artist pages match the list
+too, so Featured In includes releases where the artist is only one of a song's
+artists. Radio keeps its own credit line.
 
 Radio accepts only hosted HTTP(S) stream URLs and keeps them in handler memory,
 never `MediaItem.extras`. AzuraCast polling is derived only from `/listen/` or

@@ -429,6 +429,12 @@ const _libraryScanUnreadableStreakCapabilityKey = 'libraryScanUnreadableStreak';
 /// candidate may only resume while the server is still at that token.
 const _libraryCandidateScanTokenCapabilityKey = 'libraryCandidateScanToken';
 
+// The sync model travels inside the stored candidate token, so a build with
+// another model collects again instead of resuming this snapshot. Builds up to
+// 1.5.5 store the bare token and skip the check when the scan status cannot be
+// read; they stamp their own model, so the next repair here still runs.
+const _candidateTokenPrefix = '$currentLibrarySyncModelVersion|';
+
 /// Stored as the candidate token when its collection read a running scan, or
 /// once a run believed a short album answer in it. It is not an ISO timestamp
 /// and never null, so no later read (real token or tokenless idle) matches it
@@ -3204,12 +3210,19 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
                     const Duration(hours: 24))
         ? persistentState.candidateGeneration
         : null;
-    final storedCandidateToken = _readNavisStringCapability(
+    final storedCandidate = _readNavisStringCapability(
       serverConfig.capabilitiesJson,
       _libraryCandidateScanTokenCapabilityKey,
     );
-    // Pages collected under another scan are stale. Compared first, so a
-    // candidate that cannot resume costs no page requests. Only an unreadable
+    // False for the mid-scan marker too, which carries no prefix.
+    final sameModel =
+        storedCandidate?.startsWith(_candidateTokenPrefix) ?? false;
+    final storedScan = sameModel
+        ? storedCandidate!.substring(_candidateTokenPrefix.length)
+        : '';
+    final storedCandidateToken = storedScan.isEmpty ? null : storedScan;
+    // Pages collected under another scan or sync model are stale. Compared first,
+    // so a candidate that cannot resume costs no page requests. Only an unreadable
     // or unsupported status leaves the current scan unknown and keeps the
     // candidate; a scan still running always drops it, since its pages were
     // collected mid-scan.
@@ -3218,8 +3231,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     // repairs them; a per-page song check would close that.
     if (resumableGeneration != null &&
         !held &&
-        (scanTokenAtCollection.read == _ScanRead.scanning ||
-            storedCandidateToken == _candidateCollectedMidScanToken ||
+        (!sameModel ||
+            scanTokenAtCollection.read == _ScanRead.scanning ||
             (scanTokenAtCollection.read == _ScanRead.idle &&
                 storedCandidateToken != scanTokenAtCollection.token))) {
       resumableGeneration = null;
@@ -3295,7 +3308,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
         _libraryCandidateScanTokenCapabilityKey:
             scanTokenAtCollection.read == _ScanRead.scanning
             ? _candidateCollectedMidScanToken
-            : scanTokenAtCollection.token,
+            : '$_candidateTokenPrefix${scanTokenAtCollection.token ?? ''}',
       }, metrics);
     }
     var current = _withMetrics(
@@ -3330,6 +3343,16 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
       ),
     );
     metrics.addDbWriteBatch();
+
+    // A full repair never reuses local songs. A sync that resumed this
+    // generation before it may have, without their newer fields.
+    if (resumed &&
+        _activeExecutionPlan?.kind == LibrarySyncPlanKind.fullRepair) {
+      await _database.librarySyncCandidateDao.reopenCarriedForwardAlbums(
+        serverId: serverId,
+        generation: catalogGeneration,
+      );
+    }
 
     current = _withMetrics(
       current.copyWith(
@@ -4564,6 +4587,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
               replayGainTrackPeak: Value(song.replayGainTrackPeak),
               replayGainAlbumPeak: Value(song.replayGainAlbumPeak),
               genres: Value(song.genres),
+              artists: Value(song.artists),
             ),
         ]);
       }
@@ -7726,6 +7750,7 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
             replayGainTrackPeak: Value(row.replayGain?.trackPeak),
             replayGainAlbumPeak: Value(row.replayGain?.albumPeak),
             genres: Value(resolveGenres(row.genres)),
+            artists: Value.absentIfNull(row.artists),
             catalogGeneration: catalogGeneration == null
                 ? const Value.absent()
                 : Value(catalogGeneration),

@@ -103,6 +103,7 @@ SongsTableData provisionalSongTableData(Song song) {
     replayGainAlbumGain: song.replayGain?.albumGain,
     replayGainTrackPeak: song.replayGain?.trackPeak,
     replayGainAlbumPeak: song.replayGain?.albumPeak,
+    artists: song.artists,
   );
 }
 
@@ -135,6 +136,7 @@ SongsTableCompanion _provisionalSongCompanion(
     replayGainAlbumGain: Value(song.replayGain?.albumGain),
     replayGainTrackPeak: Value(song.replayGain?.trackPeak),
     replayGainAlbumPeak: Value(song.replayGain?.albumPeak),
+    artists: Value.absentIfNull(song.artists),
     isExternal: Value(
       isExternalCatalogSource(id: song.id, apiIsExternal: song.isExternal),
     ),

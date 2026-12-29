@@ -38,6 +38,7 @@ class NowPlayingPhoneLayout {
     required this.scalesUpper,
     required this.showInfo,
     required this.foldAlbum,
+    required this.artistLines,
     required this.largeTransport,
     required this.titleSize,
     required this.artistSize,
@@ -133,6 +134,9 @@ class NowPlayingPhoneLayout {
   final bool scalesUpper;
   final bool showInfo;
   final bool foldAlbum;
+
+  /// Lines budgeted for the artists, two only where the cover can spare one.
+  final int artistLines;
   final bool largeTransport;
 
   final double titleSize;
@@ -216,8 +220,10 @@ class NowPlayingPhoneLayout {
     required TextScaler textScaler,
     bool isRadio = false,
     bool isExternalSource = false,
+    int artistLines = 1,
   }) {
     final tier = tierFor(height);
+    final lines = tier == NowPlayingPhoneTier.short ? 1 : artistLines;
     // Radio keeps the artist/album pair on two lines (its artist can be
     // several links), so its short class reuses the normal sizes.
     final foldAlbum = tier == NowPlayingPhoneTier.short && !isRadio;
@@ -232,7 +238,7 @@ class NowPlayingPhoneLayout {
     var titleBlock =
         _line(textScaler, titleSize, _titleLine) +
         titleGap +
-        _line(textScaler, artistSize, _bodyLargeLine);
+        _line(textScaler, artistSize, _bodyLargeLine) * lines;
     if (!foldAlbum) {
       titleBlock += albumGap + _line(textScaler, albumSize, _bodyMediumLine);
     }
@@ -308,6 +314,15 @@ class NowPlayingPhoneLayout {
       art = math.min(artFloor, artMax);
       scales = true;
     }
+    if (scales && lines > 1) {
+      return compute(
+        width: width,
+        height: height,
+        textScaler: textScaler,
+        isRadio: isRadio,
+        isExternalSource: isExternalSource,
+      );
+    }
 
     final shares = isRadio
         ? radioSlackShares
@@ -322,6 +337,7 @@ class NowPlayingPhoneLayout {
       scalesUpper: scales,
       showInfo: showInfo,
       foldAlbum: foldAlbum,
+      artistLines: lines,
       largeTransport: largeTransport,
       titleSize: titleSize,
       artistSize: artistSize,

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
+import 'package:navis/src/features/player/presentation/artist_links_line.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart'
@@ -749,6 +751,110 @@ void main() {
     expect((shape as AheadRangeTrackShape).end, 90000);
     expect(tester.widget<Slider>(slider).secondaryTrackValue, 20000);
   }
+
+  Future<ProviderContainer> pumpBar(
+    WidgetTester tester,
+    int artists, {
+    PlaybackSnapshot playback = _activePlayback,
+    double textScale = 1,
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final song = _longMetadataSong.copyWith(
+      artistName: const Value('Kano'),
+      artists: Value(<ArtistRef>[
+        for (var i = 1; i <= artists; i++)
+          ArtistRef(id: 'artist-$i', name: i == 1 ? 'Kano' : 'G$i'),
+      ]),
+    );
+    final container = _createContainerWithDatabase(
+      overrides: <Override>[
+        ..._authenticatedShellOverrides(
+          desktopRuntime: true,
+          playback: playback,
+        ),
+        songByIdProvider.overrideWith((ref, id) => Stream.value(song)),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    return container;
+  }
+
+  testWidgets('the desktop player bar links every artist', (tester) async {
+    await pumpBar(tester, 3);
+    final line = find.byType(ArtistLinksLine);
+    expect(line, findsOneWidget);
+    await tester.tap(find.descendant(of: line, matching: find.text('G2')));
+    await tester.pumpAndSettle();
+    expect(
+      GoRouter.of(tester.element(line)).state.uri.toString(),
+      contains('artist-2'),
+    );
+  });
+
+  testWidgets('"+N" in the desktop player bar opens Track Info', (
+    tester,
+  ) async {
+    await pumpBar(tester, 24);
+    final more = find.descendant(
+      of: find.byType(ArtistLinksLine),
+      matching: find.textContaining('+'),
+    );
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('Show Less'), findsOneWidget);
+  });
+
+  testWidgets('more artists do not resize the desktop player bar', (
+    tester,
+  ) async {
+    Rect seek() =>
+        tester.getRect(find.byKey(const ValueKey('desktopPlayerSeekSlider')));
+    Rect title() => tester.getRect(find.text(_longMetadataSong.title).first);
+    for (final scale in <double>[1, 1.5]) {
+      await pumpBar(tester, 1, textScale: scale);
+      expect(find.byType(ArtistLinksLine), findsNothing);
+      final one = (seek(), title().topLeft);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpBar(tester, 3, textScale: scale);
+      expect((seek(), title().topLeft), one);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('radio keeps its own artist line in the player bar', (
+    tester,
+  ) async {
+    await pumpBar(
+      tester,
+      3,
+      playback: const PlaybackSnapshot(
+        queueSongIds: <String>[],
+        currentSongId: null,
+        currentIndex: null,
+        playing: true,
+        processingState: AudioProcessingState.ready,
+        position: Duration.zero,
+        duration: Duration.zero,
+        bufferedPosition: Duration.zero,
+        shuffleMode: AudioServiceShuffleMode.none,
+        repeatMode: AudioServiceRepeatMode.none,
+        radioStation: RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Station',
+          streamUrl: 'https://example.com/radio',
+        ),
+      ),
+    );
+    expect(find.byType(ArtistLinksLine), findsNothing);
+  });
 
   testWidgets('the desktop player bar draws the ahead range', (tester) async {
     tester.view.devicePixelRatio = 1;

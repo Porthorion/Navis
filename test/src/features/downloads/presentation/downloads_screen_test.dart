@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter/services.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:path/path.dart' as p;
@@ -184,6 +185,11 @@ void main() {
           SongsTableData(
             id: 'local-file-1',
             title: 'Unmatched song',
+            artistName: 'Alpha',
+            artists: const <ArtistRef>[
+              ArtistRef(id: 'a', name: 'Alpha'),
+              ArtistRef(id: 'b', name: 'Beta'),
+            ],
             serverDeletedAt: DateTime(2026, 12),
             isProvisional: false,
             isExternal: false,
@@ -254,6 +260,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('Not on your server · MP3'), findsOneWidget);
+        expect(find.textContaining('Alpha \u2022 Beta'), findsOneWidget);
+        // The page filter finds the row by any name it shows.
+        await tester.enterText(find.byType(TextField).first, 'beta');
+        await tester.pumpAndSettle();
+        expect(find.text('Unmatched song'), findsOneWidget);
+        expect(find.text('Server song'), findsNothing);
+        await tester.enterText(find.byType(TextField).first, '');
+        await tester.pumpAndSettle();
 
         Future<void> openMenu(String title) async {
           if (desktop) {

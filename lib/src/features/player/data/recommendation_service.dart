@@ -705,6 +705,7 @@ class RecommendationService {
     coverArt: row.coverArt,
     starred: row.starred,
     musicBrainzId: row.recordingMbid,
+    artists: row.artists,
   );
 }
 

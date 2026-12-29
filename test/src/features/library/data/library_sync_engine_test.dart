@@ -92,6 +92,13 @@ class _BulkPageLibrarySyncApi extends FakeLibrarySyncApi {
   }
 }
 
+/// Navidrome's answer for an artist who only features on songs.
+class _FeaturedOnlyArtistApi extends FakeLibrarySyncApi {
+  @override
+  Future<Artist> getArtist(String id, {int? maxResponseBytes}) async =>
+      Artist(id: id, name: 'Gamma', albumCount: 0);
+}
+
 class _FailingTargetSyncApi extends FakeLibrarySyncApi {
   new(this.error);
   final Object error;
@@ -2305,6 +2312,48 @@ void main() {
       expect(state.status, LibrarySyncStatus.succeeded);
       expect(albums.map((album) => album.id), newest.map((album) => album.id));
     }, skip: !sqliteAvailable);
+
+    test('a featured-only artist without albums is stored and keeps Featured '
+        'In', () async {
+      await saveSession();
+      await database.libraryDao.upsertArtists([
+        ArtistsTableCompanion.insert(id: 'alpha', name: 'Alpha'),
+      ]);
+      await database.libraryDao.upsertAlbums([
+        AlbumsTableCompanion.insert(
+          id: 'al',
+          name: 'Isolation',
+          artistId: const Value('alpha'),
+        ),
+      ]);
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 's',
+          title: 'After the Storm',
+          albumId: const Value('al'),
+          artistId: const Value('alpha'),
+          artists: const Value([
+            ArtistRef(id: 'alpha', name: 'Alpha'),
+            ArtistRef(id: 'gamma', name: 'Gamma'),
+          ]),
+        ),
+      ]);
+      final featuredEngine = DriftLibrarySyncEngine(
+        api: _FeaturedOnlyArtistApi(),
+        database: database,
+        serverConfigRepository: serverConfigRepository,
+      );
+
+      final result = await featuredEngine.hydrateArtist('gamma');
+
+      expect(result.status, LibrarySyncStatus.succeeded);
+      expect(await database.libraryDao.getArtistById('gamma'), isNotNull);
+      final buckets = await database.libraryDao
+          .watchArtistAlbumBuckets('gamma')
+          .first;
+      expect(buckets.primaryAlbums, isEmpty);
+      expect(buckets.featuredInAlbums.map((album) => album.id), <String>['al']);
+    });
 
     test(
       'incomplete targeted album response preserves existing tracks',

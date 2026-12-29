@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/database/navis_database.dart';
 
 class CatalogDiffStats {
@@ -228,10 +230,15 @@ class LibraryCatalogDiffAnalyzer {
   ) =>
       songChangedBesidesGenres(candidate, existing) ||
       ratingDiffers(existing?.userRating, candidate.userRating) ||
-      _genresDiffer(existing?.genres, candidate.genres);
+      _genresDiffer(existing?.genres, candidate.genres) ||
+      // Order counts: it is the order the artists are shown in.
+      !const ListEquality<ArtistRef>().equals(
+        existing?.artists,
+        candidate.artists,
+      );
 
-  /// Everything [songNeedsApply] checks except the genre tags and the rating.
-  /// Neither changes artwork, so they alone must not bump cover revisions.
+  /// Everything [songNeedsApply] checks except genre tags, rating and artist
+  /// list. None of them changes artwork, so they alone must not bump cover revisions.
   static bool songChangedBesidesGenres(
     LibrarySyncCandidateSongsTableData candidate,
     SongsTableData? existing,
