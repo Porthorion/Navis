@@ -426,6 +426,11 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final fill = _openFill;
     if (fill == null) return;
     _openFill = null;
+    // Stop kept these for the fill; on any way out they end with it.
+    if (!_isLoading) {
+      _clearPendingLogicalQueue();
+      _clearQueueReplacementMetadataAnchor();
+    }
     // Only a queue still cut down to the songs phase 1 listed is completed.
     if (_radioStation != null ||
         _queueItems.isEmpty ||
@@ -463,10 +468,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     _deferredHead.addAll(fill.songs.take(from).map(_deferredEntryFor));
     _deferredTail.addAll(fill.songs.skip(to).map(_deferredEntryFor));
-    if (!_isLoading) {
-      _clearPendingLogicalQueue();
-      _clearQueueReplacementMetadataAnchor();
-    }
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
     unawaited(
       _syncNativeLoopMode().catchError((Object error) {
@@ -474,6 +475,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
       }),
     );
     final held = _sequenceMatchesQueue(_player);
+    // Never landed: Play must load the shown song, not the old sources.
+    if (!held && _player.processingState == ProcessingState.idle) {
+      _loadedSourceFailed = true;
+    }
     if (!_isLoading) {
       _setCurrentMediaItem(
         held ? _queueItems.elementAtOrNull(_player.currentIndex ?? 0) : start,

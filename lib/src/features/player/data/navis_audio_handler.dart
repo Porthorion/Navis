@@ -582,7 +582,7 @@ class NavisAudioHandler extends BaseAudioHandler
   Future<void>? _cacheMaintenance;
 
   /// A queue whose first song was listed alone, until the fill lists the rest.
-  /// [prepared] is what the player took, by row of [songs].
+  /// `prepared` is what the player took, by row of `songs`.
   ({
     int generation,
     OperationToken token,
@@ -1932,6 +1932,8 @@ class NavisAudioHandler extends BaseAudioHandler
       if (preloadedNext != null) clampedIndex + 1: preloadedNext,
     };
     final skippedSongIds = <String>[];
+    // A Clear during the caller's save must not be undone by this fill.
+    _checkQueueWorkCurrent(token, generation);
     _openFill = (
       generation: generation,
       token: token,

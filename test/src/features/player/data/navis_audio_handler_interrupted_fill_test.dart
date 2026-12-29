@@ -633,6 +633,26 @@ void main() {
       });
     }
 
+    test('Stop before a new queue lands, then Play loads it', () async {
+      await start(paused: false);
+      asked = six.reversed.toList();
+      final player = active();
+      final load = player.loadGate = Completer<void>();
+      final entered = player.loadEntered = Completer<void>();
+      final work = outcome(
+        handler.replaceQueue(asked, startIndex: 2, expandMatchFlows: false),
+      );
+      await entered.future;
+      await handler.stop();
+      load.complete();
+      await work;
+      await idle();
+      await handler.play();
+      await idle();
+      await check(asked, audible: 'song-3');
+      expect(active().isPlaying, isTrue);
+    });
+
     for (final url in ['mms://radio.example.invalid/live', 'not a url']) {
       test('a station with a bad URL during the fill: $url', () async {
         await start(paused: false);
