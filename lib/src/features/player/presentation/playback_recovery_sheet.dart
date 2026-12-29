@@ -53,7 +53,7 @@ class _PlaybackRecoverySheetState
     });
     try {
       await action();
-      if (mounted) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
         Navigator.of(context).pop();
       }
     } on Object {

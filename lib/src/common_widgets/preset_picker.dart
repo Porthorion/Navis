@@ -434,7 +434,8 @@ class _TextEntryDialogState extends State<TextEntryDialog> {
     final error = await widget.onSubmit(_input.text);
     if (!mounted) return;
     if (error == null) {
-      Navigator.of(context).pop(_input.text);
+      if ((ModalRoute.of(context)?.isCurrent ?? false))
+        Navigator.of(context).pop(_input.text);
     } else {
       setState(() {
         _error = error;
