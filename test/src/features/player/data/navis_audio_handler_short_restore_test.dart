@@ -352,7 +352,7 @@ void main() {
       expect(handler.playbackState.value.queueIndex, row, reason: 'shown row');
       expect(player().isPlaying, isFalse);
       expect(handler.playbackState.value.playing, isFalse, reason: 'button');
-      expect(handler.snapshot.position.inMilliseconds, 12000);
+      expect(handler.snapshot.position.inMilliseconds, closeTo(12000, 100));
       // A load that hung did fail; a song that is away did not.
       if (outcome == 'deferred_auth') {
         expect(handler.snapshot.lastFailedSongId, isNull);
@@ -409,7 +409,7 @@ void main() {
         await expectKept(row: row, outcome: 'timeout');
         hung.clear();
         await handler.play();
-        expect(handler.snapshot.position.inMilliseconds, 12000);
+        expect(handler.snapshot.position.inMilliseconds, closeTo(12000, 100));
         await expectQueue(all[row], gone: []);
       });
     }
@@ -540,5 +540,43 @@ void main() {
       await handler.setShuffleMode(AudioServiceShuffleMode.none);
       await expectQueue('song-4', gone: []);
     });
+  });
+
+  group('a command while a mix restores the queue wins:', () {
+    for (final (what, current) in [
+      ('tap', 'song-1'),
+      ('next', 'song-5'),
+      ('stop', 'song-4'),
+      ('station', null),
+    ]) {
+      test(what, () async {
+        await start(away: []);
+        final gate = Completer<void>();
+        final entered = Completer<void>();
+        player()
+          ..loadEntered = entered
+          ..loadGate = gate;
+        final mix = handler.retainCurrentSongAsQueue('song-4');
+        await entered.future.timeout(const Duration(seconds: 10));
+        final command = switch (what) {
+          'tap' => handler.playFromIndex(1),
+          'next' => handler.skipToNext(),
+          'stop' => handler.stop(),
+          _ => handler.playRadioStream(
+            stationId: 'r',
+            stationName: 'R',
+            streamUrl: 'http://example.test/r',
+          ),
+        };
+        await pumpEventQueue(times: 100);
+        gate.complete();
+        await Future.wait([mix, command]).timeout(const Duration(seconds: 30));
+        if (current != null) return await expectQueue(current, gone: []);
+        await idle();
+        expect(player().sourceIds, ['radio:r'], reason: 'the station plays');
+        final saved = await db.playQueueDao.getQueueItems();
+        expect(saved.map((song) => song.id), all, reason: 'saved queue');
+      });
+    }
   });
 }

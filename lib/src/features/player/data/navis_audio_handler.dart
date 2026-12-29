@@ -2492,6 +2492,8 @@ class NavisAudioHandler extends BaseAudioHandler
       if (normalizedSongId.isEmpty) {
         return;
       }
+      // A newer command during the restore owns the queue and its load.
+      token.checkCancelled();
       // A fill still waiting (the restore above, or a Play just before) would
       // list the old queue again: end that load without settling it.
       if (_openFill != null) {
