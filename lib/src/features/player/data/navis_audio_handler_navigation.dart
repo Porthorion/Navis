@@ -295,7 +295,9 @@ extension _NavisNavigation on NavisAudioHandler {
         // A song the player failed. A stream gets the recovery of one that
         // fails while playing: retry, wait for the network, skip. A file has
         // none: it is shown stopped, for Play or a tap to load it again.
-        final failedSong = seekFailed || _remoteSourceFailed;
+        // Not a restored queue: its song is not the one that failed.
+        final failedSong =
+            restore == null && (seekFailed || _remoteSourceFailed);
         if (failedSong && _isRemoteStreamKind(_currentSourceKind)) {
           // Not awaited: its reload needs the lane this navigation holds.
           unawaited(
@@ -614,12 +616,13 @@ extension _NavisNavigation on NavisAudioHandler {
               );
             }
             _checkQueueWorkCurrent(token, generation);
-            // just_audio ignores seek while loading, and a failed player loads
-            // nothing for one. Reload the complete source list at the desired
+            // just_audio ignores seek while loading, and a player whose file
+            // failed loads nothing for one. Reload the complete source list at the desired
             // index rather than accepting that no-op as success; `audioSource`
             // alone is only the first playlist child.
             if (_player.processingState == ProcessingState.loading ||
-                _remoteSourceFailed ||
+                _remoteSourceFailed &&
+                    !_isRemoteStreamKind(_currentSourceKind) ||
                 _player.currentIndex != index) {
               final sources = List<AudioSource>.of(_player.audioSources);
               if (sources.isEmpty || index >= sources.length) {
