@@ -754,9 +754,12 @@ spelling in the library. The genre queries (`getGenres`, `searchGenres`,
 `getGenre`, `getAlbumsByGenre`, `getSongsByGenre`) read the local database
 only and take a `downloadedOnly` filter.
 
-Existing libraries gain genres through `currentLibrarySyncModelVersion`
-('59'): the startup check runs one non-destructive forced full sync, deferred
-on mobile data, and stamps the version after promotion. Permanent downloads
+Existing libraries gain new song fields through `currentLibrarySyncModelVersion`
+(now '60': '59' brought genres, '60' artist lists): the startup check runs one
+non-destructive forced full sync, deferred on mobile data, and stamps the
+version after promotion. An interrupted snapshot is resumed only under the same
+sync model, and a resumed full repair asks again for albums filled from the
+local library. Permanent downloads
 and the rolling cache are untouched. There is no Android Auto genre node;
 instead a spoken query that is exactly a genre ("jazz", "jazz music", by
 `genreKey`) plays that genre shuffled through the normal queue load

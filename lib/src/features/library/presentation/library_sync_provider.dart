@@ -34,6 +34,9 @@ import 'package:navis/src/utils/notifications/notification_localizations.dart';
 import 'package:navis/src/utils/run_outside_widget_build.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 
+export 'package:navis/src/features/library/domain/library_sync_state.dart'
+    show currentLibrarySyncModelVersion;
+
 /// Sync interval in minutes from user settings (0 = manual only).
 /// The staleness window uses this interval with a small tolerance so that
 /// periodic ticks actually trigger a sync rather than being skipped.
@@ -160,18 +163,6 @@ class DesktopWindowReturnCount extends Notifier<int> {
 final requiredLibrarySyncModelVersionProvider = Provider<String?>((ref) {
   return currentLibrarySyncModelVersion;
 });
-
-// v57 rebuilds the complete newest feed so every persisted library receives
-// authoritative Recently Added ranks after the v73 repair.
-/// Bumped for the stale-cache recovery release: the difference against a
-/// stored value schedules exactly one post-upgrade recovery reconciliation
-/// (a resumable full repair) per installation, and the new version is
-/// stamped only after that repair's catalog promotion completed (plan §5).
-///
-/// '59' resyncs once so every song gains its genre tags (genre browsing);
-/// the sync is a normal non-destructive full repair, not a cache reset.
-/// '60' does the same for every song's artist list.
-const currentLibrarySyncModelVersion = '60';
 
 const bool _syncDiagnosticsEnabled = bool.fromEnvironment(
   'NAVIS_SYNC_DIAGNOSTICS',

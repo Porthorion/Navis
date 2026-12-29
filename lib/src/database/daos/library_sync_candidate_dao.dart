@@ -542,6 +542,24 @@ class LibrarySyncCandidateDao extends DatabaseAccessor<NavisDatabase>
     return carriedIds;
   }
 
+  /// Albums filled from the local library become pending again.
+  Future<void> reopenCarriedForwardAlbums({
+    required int serverId,
+    required int generation,
+  }) =>
+      (update(librarySyncCandidateAlbumsTable)..where(
+            (table) =>
+                table.serverId.equals(serverId) &
+                table.generation.equals(generation) &
+                table.carriedForward.equals(true),
+          ))
+          .write(
+            const LibrarySyncCandidateAlbumsTableCompanion(
+              songsHydrated: Value(false),
+              carriedForward: Value(false),
+            ),
+          );
+
   bool _candidateMatchesExistingAlbum(
     LibrarySyncCandidateAlbumsTableData candidate,
     AlbumsTableData existing,
