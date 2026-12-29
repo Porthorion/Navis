@@ -224,11 +224,12 @@ extension _NavisRadio on NavisAudioHandler {
   );
 
   /// Starts an Instant Mix seeded from the current song or local library.
-  Future<bool> _playInstantMixFromCurrentSong() async {
+  Future<bool> _playInstantMixFromCurrentSong((int, int) ticket) async {
     final current = _currentMediaItem;
     // Android Auto may start before a media item or the Flutter shell exists.
     final seedId = current?.id ?? await _coldStartMixSeed();
-    if (seedId == null) return false;
+    if (seedId == null) return _carOvertaken(ticket);
+    if (!_claimCarLoad(ticket)) return true;
 
     if (current != null) {
       try {
@@ -263,7 +264,17 @@ extension _NavisRadio on NavisAudioHandler {
   Future<bool> _startInstantRadio({
     required bool autoPlay,
     bool Function()? isCurrent,
-  }) => _startPersonalRadio(autoPlay, isCurrent: isCurrent);
+  }) async {
+    try {
+      // The station is queued as a tap would be, right after this check.
+      return await _startPersonalRadio(
+        autoPlay,
+        isCurrent: () => _ownRadioSelection = isCurrent?.call() ?? true,
+      );
+    } finally {
+      _ownRadioSelection = false;
+    }
+  }
 
   Future<void> _restorePreviousQueueAfterRadio(
     OperationToken token, {

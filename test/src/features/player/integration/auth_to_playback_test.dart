@@ -29,6 +29,11 @@ class _RecordingPlaybackHandler extends InertPlaybackHandler
   @override
   bool isPlaybackSelectionCurrent(int attempt) => true;
 
+  int replacementNotes = 0;
+
+  @override
+  void notePlaybackReplacement() => replacementNotes += 1;
+
   @override
   void notePlaybackSelectionStage(int attempt, String stage) {}
 
@@ -140,6 +145,7 @@ void main() {
 
     expect(handler.replaceQueueCalls, 1);
     expect(handler.replaceQueueWithDataCalls, 1);
+    expect(handler.replacementNotes, 0);
     expect(handler.playCalls, 0);
     expect(handler.lastQueue, <String>['remote-song-1']);
     expect(handler.lastExpandMatchFlows, isFalse);
@@ -186,6 +192,11 @@ void main() {
     expect(handler.lastStartIndex, 1);
     expect(handler.lastAutoPlay, isFalse);
     expect(handler.lastExpandMatchFlows, isFalse);
+    expect(handler.replacementNotes, 1);
+
+    // A mix putting the queue back is nobody's tap.
+    await queue.replace(const <String>['song-1'], notifyMixSessionReset: false);
+    expect(handler.replacementNotes, 1);
   });
 
   test(

@@ -412,6 +412,37 @@ void main() {
     }, skip: !sqliteAvailable);
   }
 
+  for (final resume in [false, true]) {
+    final name = resume ? 'Resume Queue prepared' : 'prepare';
+    test('$name keeps the place of a song that cannot play for now', () async {
+      final dir = await drive();
+      final file = File('${dir.path}/lost.mp3');
+      final (handler, player, db) = await custom(
+        4,
+        seed: (db) async {
+          await queueOf(four, index: 1)(db);
+          await lostDownload(db, 'song-1', file.path);
+        },
+      );
+      await pumpEventQueue(times: 200);
+      await attempt(
+        () => resume
+            ? handler.prepareFromMediaId(AutoMediaRoot.resumeQueue)
+            : handler.prepare(),
+      );
+      await handler.debugFlushQueuePersistence();
+      expect(await saved(db), [four, 1, 5000]);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(player.isPlaying, isFalse);
+
+      await file.writeAsBytes([1, 2, 3]);
+      await handler.play();
+      await until(() => player.isPlaying, reason: 'plays');
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(player.position, const Duration(seconds: 5));
+    }, skip: !sqliteAvailable);
+  }
+
   for (final path in ['Android Auto playlist', 'add to an empty queue']) {
     test('a vanished download does not stop the list: $path', () async {
       final support = await drive();
@@ -456,6 +487,7 @@ void main() {
             : handler.addToQueue(['song-0', 'song-1']),
       );
       await cache.entered.future;
+      handler.notePlaybackReplacement();
       final newer = handler.replaceQueue(['song-3', 'song-2']);
       await pumpEventQueue(times: 200);
       cache.release.complete();
@@ -463,6 +495,280 @@ void main() {
       await older;
       await handler.debugFlushQueuePersistence();
       expect(handler.snapshot.queueSongIds, ['song-3', 'song-2']);
+      expect(await db.playQueueDao.getQueueSongIds(), ['song-3', 'song-2']);
+    }, skip: !sqliteAvailable);
+  }
+
+  // The newest Android Auto command wins, however long an older lookup takes.
+  Future<void> twoLists(NavisDatabase db) async {
+    await queueOf(['song-5'], index: 0)(db);
+    await mix(db, 2);
+    await db.customStatement(
+      "INSERT INTO playlists (id, name) VALUES ('q', 'Other')",
+    );
+    for (final i in [3, 4]) {
+      await db.customStatement(
+        'INSERT INTO playlist_songs (playlist_id, song_id, sort_order) '
+        "VALUES ('q', 'song-$i', $i)",
+      );
+    }
+    await db.customStatement(
+      "INSERT OR IGNORE INTO albums (id, name) VALUES ('al', 'Album')",
+    );
+    await db.customStatement(
+      "UPDATE songs SET album_id = 'al' WHERE id IN ('song-0', 'song-1')",
+    );
+  }
+
+  Future<void> command(
+    NavisAudioHandler handler,
+    String what,
+  ) => switch (what) {
+    'play p' => handler.playFromMediaId(AutoMediaId.playlist('p')),
+    'prepare p' => handler.prepareFromMediaId(AutoMediaId.playlist('p')),
+    'play q' => handler.playFromMediaId(AutoMediaId.playlist('q')),
+    'play song' => handler.playFromMediaId(AutoMediaId.song('song-2')),
+    'play album' => handler.playFromMediaId(AutoMediaId.album('al')),
+    'dead playlist' => handler.playFromMediaId(AutoMediaId.playlist('no')),
+    'spoken Mix' || 'spoken Other' => handler.playFromSearch(
+      what.substring(7),
+      {
+        'android.intent.extra.focus': 'vnd.android.cursor.item/playlist',
+        'android.intent.extra.playlist': what.substring(7),
+      },
+    ),
+    'play resume' => handler.playFromMediaId(AutoMediaRoot.resumeQueue),
+    'prepare resume' => handler.prepareFromMediaId(AutoMediaRoot.resumeQueue),
+    // As the app's queue provider replaces a queue.
+    'app tap' => (handler..notePlaybackReplacement()).replaceQueue([
+      'song-3',
+      'song-4',
+    ]),
+    'prepare dead playlist' => handler.prepareFromMediaId(
+      AutoMediaId.playlist('no'),
+    ),
+    'prepare unknown id' => handler.prepareFromMediaId('nonsense'),
+    'prepare no match' => handler.prepareFromSearch('zzzznomatch'),
+    'prepare radio' => handler.prepareFromMediaId(AutoMediaRoot.instantRadio),
+    'Next' => handler.skipToNext(),
+    'Stop' => handler.stop(),
+    'Play' => handler.play(),
+    _ => handler.pause(),
+  };
+
+  const p = ['song-0', 'song-1'];
+  const q = ['song-3', 'song-4'];
+  const old = ['song-5'];
+  for (final (first, second, queue, playing) in [
+    ('play p', 'play q', q, true),
+    ('prepare p', 'play p', p, true),
+    ('play song', 'play q', q, true),
+    ('spoken Mix', 'spoken Other', q, true),
+    ('play album', 'app tap', q, true),
+    ('play song', 'app tap', q, true),
+    ('play album', 'Pause', old, false),
+    ('play song', 'Stop', old, false),
+    // A command that loads nothing cancels nothing.
+    ('play p', 'dead playlist', p, true),
+    ('play p', 'prepare dead playlist', p, true),
+    ('play p', 'prepare unknown id', p, true),
+    ('play p', 'prepare no match', p, true),
+    ('play p', 'prepare radio', p, true),
+    ('play resume', 'prepare dead playlist', old, true),
+    ('play p', 'play resume', old, true),
+    // Next selects nothing that would outrank a pick still being looked up.
+    ('play p', 'Next', p, true),
+    ('play resume', 'play q', q, true),
+    ('play p', 'prepare resume', p, true),
+    // A plain Play is no selection: the pick still loads.
+    ('play song', 'Play', ['song-2'], true),
+    ('play album', 'Play', p, true),
+    ('prepare p', 'Play', p, false),
+  ]) {
+    test('$first, then $second at once: the newer one wins', () async {
+      final (handler, player, _) = await custom(6, seed: twoLists);
+      await pumpEventQueue(times: 200);
+      final a = attempt(() => command(handler, first));
+      final b = attempt(() => command(handler, second));
+      await a;
+      await b;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(handler.snapshot.queueSongIds, queue);
+      expect(player.isPlaying, playing);
+    }, skip: !sqliteAvailable);
+  }
+
+  for (final (label, car, queue) in [
+    ('playlist', AutoMediaId.playlist('q'), q),
+    ('song', AutoMediaId.song('song-2'), ['song-2']),
+  ]) {
+    test('a car $label picked after an app tap beats the tap', () async {
+      final (handler, player, db) = await custom(6, seed: twoLists);
+      await pumpEventQueue(times: 200);
+      final rows = await db.libraryDao.getSongsByIds(['song-5']);
+      handler.beginPlaybackSelection(
+        'song-5',
+        isExternal: true,
+        song: rows.single,
+      );
+      final picked = attempt(() => handler.playFromMediaId(car));
+      // The tap is queued once its song is saved: it is not a second tap.
+      final tapped = attempt(() => handler.replaceQueueWithData(rows));
+      await picked;
+      await tapped;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(handler.snapshot.queueSongIds, queue);
+      expect(player.isPlaying, isTrue);
+    }, skip: !sqliteAvailable);
+  }
+
+  test('a station landing for the car does not take a newer pick back', () async {
+    final dir = await Directory.systemTemp.createTemp('navis-gone-');
+    late NavisAudioHandler handler;
+    late List<SongsTableData> station;
+    Future<void>? picked;
+    final opened = await createHandler(
+      dir,
+      6,
+      seed: twoLists,
+      startPersonalRadio: ({required autoPlay, isCurrent}) async {
+        // Picked while the station is fetched, and still looked up as it lands.
+        picked = attempt(
+          () => handler.playFromMediaId(AutoMediaId.playlist('q')),
+        );
+        if (!(isCurrent?.call() ?? true)) return false;
+        // As the app queues a station: the tap, then the songs.
+        handler.beginPlaybackSelection(
+          'song-5',
+          isExternal: false,
+          song: station.single,
+        );
+        await handler.replaceQueueWithData(station);
+        return true;
+      },
+    );
+    handler = opened.$1;
+    final db = opened.$3;
+    addTearDown(() async {
+      await handler.disposeHandler();
+      await db.close();
+      await dir.delete(recursive: true);
+    });
+    station = await db.libraryDao.getSongsByIds(['song-5']);
+    await pumpEventQueue(times: 200);
+    await attempt(() => handler.playFromMediaId(AutoMediaRoot.instantRadio));
+    await picked;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(handler.snapshot.queueSongIds, q);
+  }, skip: !sqliteAvailable);
+
+  test('a Resume during startup is not lost to a dead prepare', () async {
+    final (handler, player, _) = await custom(
+      6,
+      seed: twoLists,
+      waitForReady: false,
+    );
+    final resumed = attempt(
+      () => handler.playFromMediaId(AutoMediaRoot.resumeQueue),
+    );
+    final dead = attempt(
+      () => handler.prepareFromMediaId(AutoMediaId.playlist('no')),
+    );
+    await resumed;
+    await dead;
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(player.isPlaying, isTrue);
+  }, skip: !sqliteAvailable);
+
+  test('Pause during the lookup of a station or a mix takes it back', () async {
+    final dir = await Directory.systemTemp.createTemp('navis-gone-');
+    bool Function()? station;
+    var mixes = 0;
+    final (handler, _, db) = await createHandler(
+      dir,
+      2,
+      startPersonalRadio: ({required autoPlay, isCurrent}) async {
+        station = isCurrent;
+        return true;
+      },
+      startPreferredMix: (_) async => mixes++,
+    );
+    addTearDown(() async {
+      await handler.disposeHandler();
+      await db.close();
+      await dir.delete(recursive: true);
+    });
+    await handler.playFromMediaId(AutoMediaRoot.instantRadio);
+    expect(station!(), isTrue);
+    await handler.pause();
+    expect(station!(), isFalse);
+    final mixing = handler.playFromMediaId(AutoMediaRoot.instantMix);
+    await handler.pause();
+    await mixing;
+    expect(mixes, 0);
+  }, skip: !sqliteAvailable);
+
+  for (final stop in [false, true]) {
+    final name = stop ? 'Stop' : 'Pause';
+    for (final tapped in [false, true]) {
+      final what = tapped ? 'a playlist song' : 'a playlist';
+      test('$name during the lookup of $what wins', () async {
+        late _GatedCache cache;
+        final (handler, player, db) = await custom(
+          4,
+          cache: (dao) => cache = _GatedCache(dao),
+          seed: (db) async {
+            await queueOf(['song-3', 'song-2'], index: 1)(db);
+            await mix(db, 3);
+            await hide(db, 'song-0', download: true);
+          },
+        );
+        await pumpEventQueue(times: 200);
+        final tap = attempt(
+          () => handler.playFromMediaId(
+            tapped
+                ? AutoMediaId.song(
+                    'song-1',
+                    contextType: AutoMediaContextType.playlist,
+                    contextId: 'p',
+                  )
+                : AutoMediaId.playlist('p'),
+          ),
+        );
+        await cache.entered.future;
+        await (stop ? handler.stop() : handler.pause());
+        cache.release.complete();
+        await tap;
+        expect(player.isPlaying, isFalse);
+        expect(handler.snapshot.queueSongIds, ['song-3', 'song-2']);
+        await handler.debugFlushQueuePersistence();
+        expect(await db.playQueueDao.getQueueSongIds(), ['song-3', 'song-2']);
+      }, skip: !sqliteAvailable);
+    }
+  }
+
+  for (final stop in [false, true]) {
+    final name = stop ? 'Stop' : 'Pause';
+    test('$name during the name lookup of a spoken playlist wins', () async {
+      final (handler, player, db) = await custom(
+        4,
+        seed: (db) async {
+          await queueOf(['song-3', 'song-2'], index: 1)(db);
+          await mix(db, 3);
+        },
+      );
+      await pumpEventQueue(times: 200);
+      // The playlist names are still being read when this is pressed.
+      final spoken = handler.playFromSearch('Mix', {
+        'android.intent.extra.focus': 'vnd.android.cursor.item/playlist',
+        'android.intent.extra.playlist': 'Mix',
+      });
+      await (stop ? handler.stop() : handler.pause());
+      await spoken;
+      await pumpEventQueue(times: 200);
+      expect(player.isPlaying, isFalse);
+      expect(handler.snapshot.queueSongIds, ['song-3', 'song-2']);
+      await handler.debugFlushQueuePersistence();
       expect(await db.playQueueDao.getQueueSongIds(), ['song-3', 'song-2']);
     }, skip: !sqliteAvailable);
   }
