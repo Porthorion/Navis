@@ -4,6 +4,7 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/semantics.dart' show SemanticsNode;
 
+import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/features/settings/data/update_check_store.dart';
 
 import 'package:audio_service/audio_service.dart';
@@ -8336,7 +8337,14 @@ void main() {
     // ---- On This Day ----
 
     SongsTableData songRow(String id, {bool liked = false}) {
-      final row = _songRow(id: id, title: 'Song $id', albumId: 'x');
+      final row = _songRow(id: id, title: 'Song $id', albumId: 'x').copyWith(
+        artists: id == 's1'
+            ? const Value(<ArtistRef>[
+                ArtistRef(id: '1', name: 'Artist'),
+                ArtistRef(id: '2', name: 'Second'),
+              ])
+            : const Value.absent(),
+      );
       return liked ? row.copyWith(starred: Value(DateTime.utc(2026))) : row;
     }
 
@@ -8359,6 +8367,7 @@ void main() {
       expect(find.textContaining(dateText()), findsNWidgets(2));
       // The date leads the artist, so a long artist name cannot cut it.
       expect(find.textContaining('${dateText()} • Artist'), findsNWidgets(2));
+      expect(find.textContaining('Artist • Second'), findsOneWidget);
 
       await tester.tap(find.text('Song s2'));
       await tester.pumpAndSettle();

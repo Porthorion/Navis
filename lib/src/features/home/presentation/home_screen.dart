@@ -4704,8 +4704,14 @@ class _SongListSection extends ConsumerWidget {
             ? song
             : song.copyWith(
                 artistName: Value<String?>(
-                  <String>[subtitlePrefix!(song), ?song.artistName].join(' • '),
+                  <String>[
+                    subtitlePrefix!(song),
+                    ?songArtistLine(song.artists, song.artistName),
+                  ].join(' • '),
                 ),
+                // The line above is the whole subtitle: the tile would
+                // otherwise write the list over it.
+                artists: const Value(null),
               ),
         // Columns and cards keep one-line rows; a phone list is a Library list.
         twoLineTitle: phoneList,

@@ -2185,6 +2185,10 @@ void main() {
           songId: 's1',
           title: 'Silent Song',
           artist: 'Quiet Artist',
+          artists: [
+            ArtistRef(id: '1', name: 'Quiet Artist'),
+            ArtistRef(id: '2', name: 'Second'),
+          ],
           album: 'Hush',
           albumId: 'al1',
           coverArt: 'c1',
@@ -2196,6 +2200,7 @@ void main() {
           songId: 's2',
           title: 'Wordless',
           artist: null,
+          artists: null,
           album: null,
           albumId: null,
           coverArt: null,
@@ -2284,7 +2289,7 @@ void main() {
       await tester.tap(find.text('2 songs without lyrics'));
       await settle(tester);
       expect(find.text('Silent Song'), findsOneWidget);
-      expect(find.text('Quiet Artist'), findsOneWidget);
+      expect(find.text('Quiet Artist \u2022 Second'), findsOneWidget);
       expect(find.text('Wordless'), findsOneWidget);
       await tester.pageBack();
       await settle(tester);

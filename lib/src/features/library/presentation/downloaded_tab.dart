@@ -555,7 +555,10 @@ class _DownloadedSongRow extends ConsumerWidget {
             columns: columns,
             cells: <Widget>[
               LibraryTableText(song.title),
-              LibraryTableText(song.artistName ?? '', muted: true),
+              LibraryTableText(
+                songArtistLine(song.artists, song.artistName) ?? '',
+                muted: true,
+              ),
               LibraryTableText(song.albumName ?? '', muted: true),
               LibraryTableText(format, muted: true),
               LibraryTableText(size, muted: true),
