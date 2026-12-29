@@ -705,7 +705,9 @@ extension _NavisNavigation on NavisAudioHandler {
     required int current,
     required int newCurrent,
     required OperationToken token,
+    bool stopOnFailure = false,
   }) async {
+    final transport = _transportGeneration;
     final restore = _QueueRestorePoint(
       head: List<_DeferredQueueEntry>.of(_deferredHead),
       items: List<MediaItem>.of(_queueItems),
@@ -794,6 +796,11 @@ extension _NavisNavigation on NavisAudioHandler {
       if (error is! PlaybackLoadTimeoutException) {
         if (token.isCancelled) rethrow;
         AppLogger.warning('Reordering the queue failed. $error\n$stackTrace');
+        // Reloaded as playing at the finished song's end, a next pass would
+        // start again and fail again. A timeout's retry can succeed.
+        if (stopOnFailure && _isCurrentTransportIntent(transport)) {
+          _latestExplicitTransportPlaying = false;
+        }
       }
       // The failed edit reloads the partly edited queue. Restore the original
       // lists and current occurrence before rolling the shuffle mode back.
@@ -873,6 +880,8 @@ extension _NavisNavigation on NavisAudioHandler {
           current: current,
           newCurrent: order.indexOf(finished),
           token: token,
+          // The cross-faded song is still playing and ends first.
+          stopOnFailure: !crossfade,
         );
         token.checkCancelled();
       });

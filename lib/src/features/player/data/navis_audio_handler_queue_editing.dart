@@ -371,6 +371,8 @@ extension _NavisQueueEditing on NavisAudioHandler {
       action: () => _player.removeAudioSourceRange(start, end),
       songId: '$start-$end',
       timeout: _playerResetTimeout,
+      // A removal that landed must count, or lists and player disagree.
+      cancelAfterSuccess: false,
       reloadQueueOnTimeout: true,
     );
     final inactiveDeck = _crossfadePlayer;

@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart'
-    show AudioServiceShuffleMode, MediaItem;
+    show AudioServiceRepeatMode, AudioServiceShuffleMode, MediaItem;
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
     show AudioServicePlatform;
 import 'package:audio_service_platform_interface/no_op_audio_service.dart';
@@ -32,11 +32,23 @@ class _Native extends FakeNativePlayer {
   String? refusesSong;
   int refusals = 0;
 
+  /// The next range removal completes [removing] and waits for this.
+  Completer<void>? removeGate;
+  Completer<void>? removing;
+  bool failsRemovals = false;
+
+  /// Every loaded song ends shortly after its load.
+  bool completesAfterLoad = false;
+
   @override
   Future<platform.LoadResponse> load(platform.LoadRequest request) {
     _at = request.initialIndex ?? 0;
+    if (completesAfterLoad) Timer(const Duration(milliseconds: 100), complete);
     return super.load(request);
   }
+
+  void complete() =>
+      emit(state: platform.ProcessingStateMessage.completed, index: _at);
 
   @override
   Future<platform.ConcatenatingInsertAllResponse> concatenatingInsertAll(
@@ -57,7 +69,13 @@ class _Native extends FakeNativePlayer {
   @override
   Future<platform.ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
     platform.ConcatenatingRemoveRangeRequest request,
-  ) {
+  ) async {
+    if (failsRemovals) throw PlatformException(code: '1');
+    if (removeGate case final gate?) {
+      removeGate = null;
+      removing!.complete();
+      await gate.future;
+    }
     if (request.endIndex <= _at) _at -= request.endIndex - request.startIndex;
     emit(index: _at);
     return super.concatenatingRemoveRange(request);
@@ -569,4 +587,81 @@ void main() {
       expect(diagnostic('playerMatchesQueue'), isTrue);
     },
   );
+
+  for (final (:on, :command) in [
+    (on: true, command: 'a tap'),
+    (on: true, command: 'Next'),
+    (on: false, command: 'a tap'),
+    (on: false, command: 'Next'),
+  ]) {
+    test('$command while the removal for shuffle ${on ? 'on' : 'off'} is held '
+        'keeps the change', () async {
+      if (on) {
+        await start(desktop);
+      } else {
+        await startShuffled();
+      }
+      final old = nativePlayer();
+      final loads = old.loads.length;
+      final gate = old.removeGate = Completer<void>();
+      old.removing = Completer<void>();
+      final mode = on
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none;
+      final change = handler.setShuffleMode(mode);
+      await old.removing!.future;
+      final row = handler.snapshot.currentIndex! + 1;
+      final target = handler.snapshot.queueSongIds[row];
+      final moved = command == 'Next'
+          ? handler.skipToNext()
+          : handler.playFromIndex(row);
+      await pumpEventQueue();
+      gate.complete();
+      await change;
+      await moved;
+      await quiet();
+
+      expect(shownShuffle(), mode);
+      expect(shownSong(), target);
+      expect(nativePlayer(), same(old));
+      expect(old.loads, hasLength(loads));
+      expect(diagnostic('playerMatchesQueue'), isTrue);
+      await expectWholeQueue();
+    });
+  }
+
+  test('a next shuffle pass whose removal always fails stops', () async {
+    await start(desktop);
+    await handler.setRepeatMode(AudioServiceRepeatMode.all);
+    await handler.setShuffleMode(AudioServiceShuffleMode.all);
+    await quiet();
+    await handler.playFromIndex(_count - 1);
+    await quiet();
+    final player = nativePlayer();
+    final loads = player.loads.length;
+    player
+      ..failsRemovals = true
+      ..completesAfterLoad = true
+      ..complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await quiet();
+
+    expect(player.loads.length - loads, lessThanOrEqualTo(1));
+    expect(handler.debugActivePlayer.playing, isFalse);
+    expect(handler.playbackState.value.playing, isFalse);
+    expect(shownShuffle(), AudioServiceShuffleMode.all);
+    await expectWholeQueue();
+
+    player
+      ..failsRemovals = false
+      ..completesAfterLoad = false;
+    await handler.play();
+    await quiet();
+    expect(handler.playbackState.value.playing, isTrue);
+    await handler.playFromIndex(20);
+    await quiet();
+    expect(handler.snapshot.currentIndex, 20);
+    expect(diagnostic('playerMatchesQueue'), isTrue);
+    await expectWholeQueue();
+  });
 }
