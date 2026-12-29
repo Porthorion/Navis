@@ -13,6 +13,7 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/library/presentation/artist_playback_controller.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../helpers/phone_sheet.dart';
 import '../../helpers/test_database.dart';
 
 class _QueueSpyController extends QueueController {
@@ -34,7 +35,95 @@ class _QueueSpyController extends QueueController {
   }
 }
 
+class _PlaybackSpy extends ArtistPlaybackController {
+  static final actions = <ArtistPlaybackAction>[];
+
+  @override
+  Future<void> prepare(String artistId, ArtistPlaybackAction action) async =>
+      actions.add(action);
+}
+
+Future<NavisDatabase> _pumpPhoneMenu(WidgetTester tester) async {
+  final database = createTestDatabase();
+  addTearDown(database.close);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: withTestDatabase(
+        database,
+        overrides: [
+          artistPlaybackControllerProvider.overrideWith(_PlaybackSpy.new),
+          artistByIdProvider.overrideWith(
+            (ref, artistId) => Stream.value(null),
+          ),
+          subsonicApiProvider.overrideWithValue(null),
+        ],
+      ),
+      child: MaterialApp(
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Consumer(
+          builder: (context, ref, _) => Center(
+            child: ElevatedButton(
+              onPressed: () => showArtistContextMenu(context, ref, 'artist-1'),
+              child: const Text('Artist actions'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Artist actions'));
+  await tester.pumpAndSettle();
+  return database;
+}
+
 void main() {
+  for (final size in tightPhones) {
+    testWidgets('every artist menu row can be reached at $size', (
+      tester,
+    ) async {
+      usePhone(tester, size);
+      _PlaybackSpy.actions.clear();
+      final database = await _pumpPhoneMenu(tester);
+      expect(
+        find.widgetWithText(ListTile, 'Open Artist').hitTestable(),
+        findsOneWidget,
+      );
+
+      Future<void> tapRow(String label) async {
+        if (find.byType(BottomSheet).evaluate().isEmpty) {
+          await tester.tap(find.text('Artist actions'));
+          await tester.pumpAndSettle();
+        }
+        await tapReachable(tester, find.widgetWithText(ListTile, label));
+        expect(find.byType(BottomSheet), findsNothing);
+      }
+
+      await tapRow('Play');
+      await tapRow('Shuffle');
+      await tapRow('Add to Queue');
+      expect(_PlaybackSpy.actions, [
+        ArtistPlaybackAction.play,
+        ArtistPlaybackAction.shuffle,
+        ArtistPlaybackAction.add,
+      ]);
+      await tapRow('Like');
+      final queued = await database.starSyncDao.getPendingActions();
+      expect(queued.map((a) => (a.itemId, a.action)), [('artist-1', 'star')]);
+    });
+  }
+
+  testWidgets('an upright phone shows the artist menu as before', (
+    tester,
+  ) async {
+    usePhone(tester, const Size(412, 915));
+    await _pumpPhoneMenu(tester);
+    expect(tester.getSize(find.byType(BottomSheet)).height, 328);
+    await tester.drag(find.text('Add to Queue'), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
   testWidgets('desktop artist actions open before local artist streams emit', (
     tester,
   ) async {

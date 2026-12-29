@@ -10,9 +10,11 @@ import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/playlists/data/playlist_actions.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../helpers/phone_sheet.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_theme.dart';
 
@@ -162,6 +164,95 @@ void main() {
       verifyNever(() => actions.addSongs(any(), any()));
     });
   }
+
+  for (final size in tightPhones) {
+    testWidgets('every album menu row can be reached at $size', (tester) async {
+      usePhone(tester, size);
+      _QueueSpy.calls.clear();
+      await _pumpDownloaded(tester);
+
+      Future<void> tapRow(String label) async {
+        if (find.byType(BottomSheet).evaluate().isEmpty) {
+          await tester.tap(find.text('Open menu'));
+          await tester.pumpAndSettle();
+        }
+        await tapReachable(tester, find.widgetWithText(ListTile, label));
+      }
+
+      await tapRow('Play Album');
+      await tapRow('Add to Queue');
+      expect(_QueueSpy.calls, ['play a b', 'add a', 'add b']);
+      await tapRow('Add to Playlist');
+      expect(find.text('My Mix'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      await tapRow('Like');
+      expect(find.byType(BottomSheet), findsNothing);
+      final database = ProviderScope.containerOf(
+        tester.element(find.text('Open menu')),
+      ).read(navisDatabaseProvider);
+      final queued = await database.starSyncDao.getPendingActions();
+      expect(queued.map((a) => (a.itemId, a.action)), [('album-1', 'star')]);
+      await tapRow('Delete Download');
+      expect(
+        find.widgetWithText(FilledButton, 'Remove Download'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open menu'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(ListTile, 'Open Album').hitTestable(),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('an upright phone shows the album menu as before', (
+    tester,
+  ) async {
+    usePhone(tester, const Size(412, 915));
+    await _pumpDownloaded(tester);
+    expect(tester.getSize(find.byType(BottomSheet)).height, 385);
+    await tester.drag(find.text('Add to Queue'), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+}
+
+Future<_MockPlaylistActions> _pumpDownloaded(WidgetTester tester) => _pump(
+  tester,
+  desktop: false,
+  songs: [_song('a'), _song('b')],
+  extra: [
+    downloadServiceProvider.overrideWithValue(_OwnFileDownloads()),
+    queueProvider.overrideWith(_QueueSpy.new),
+    for (final id in ['a', 'b'])
+      songDownloadStateProvider(id).overrideWithValue(
+        const SongDownloadState(status: SongDownloadStatus.downloaded),
+      ),
+  ],
+);
+
+class _QueueSpy extends QueueController {
+  static final calls = <String>[];
+
+  @override
+  List<String> build() => const <String>[];
+
+  @override
+  Future<void> replaceWithTableData(
+    List<SongsTableData> songs, {
+    int startIndex = 0,
+    bool autoPlay = true,
+    bool expandMatchFlows = true,
+    bool notifyMixSessionReset = true,
+    List<String>? originalOrder,
+  }) async => calls.add('play ${songs.map((s) => s.id).join(' ')}');
+
+  @override
+  Future<void> add(String songId) async => calls.add('add $songId');
 }
 
 class _OwnFileDownloads extends Fake implements DownloadService {

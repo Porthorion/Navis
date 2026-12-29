@@ -83,6 +83,7 @@ Future<void> showAlbumContextMenu(
 
   await showNavisModalSheet<void>(
     context: context,
+    isScrollControlled: true,
     builder: (sheetContext) {
       return Consumer(
         builder: (ctx, menuRef, _) {
@@ -99,7 +100,7 @@ Future<void> showAlbumContextMenu(
                     SongDownloadStatus.downloaded,
               );
 
-          return SafeArea(
+          return NavisSheetScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
