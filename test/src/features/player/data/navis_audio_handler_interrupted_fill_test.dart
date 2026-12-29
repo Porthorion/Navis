@@ -1017,6 +1017,33 @@ void main() {
       expect(third.snapshot.currentSongId, 'song-30');
     });
 
+    // A retag is the one change to a song that reaches the queue's items; a
+    // like or a rename stays in the library, where the screen reads it.
+    test('songs retagged during the fill, then Stop', () async {
+      await start(count: 8);
+      final release = await landAndHoldFill(4, 'song-3');
+      await handler.applySongIdentityAliases({
+        'song-4': 'song-6',
+        'song-0': 'song-7',
+      });
+      await handler.stop();
+      release.complete();
+      await calm();
+      asked = ['song-7', 'song-1', 'song-2', 'song-3', 'song-6', 'song-5'];
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await calm();
+      expect(handler.snapshot.queueSongIds, asked);
+      expect(handler.snapshot.currentSongId, 'song-6');
+      expect(await saved(), asked);
+      final again = await restartOnPhone(8);
+      expect(again.snapshot.queueSongIds, asked);
+      expect(again.snapshot.currentSongId, 'song-6');
+      // The playing sources keep their old ids; a restart loads the new ones.
+      await again.play();
+      await until(() => !again.snapshot.isLoading && again.debugQueueLaneIdle);
+      subject = again;
+    });
+
     // Android Auto resume restores outside the queue lane: the lane is idle
     // while its first song loads.
     test('a lane job ending during a restore outside the lane', () async {

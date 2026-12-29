@@ -448,7 +448,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     var from = fill.start;
     var to = fill.start + _queueItems.length;
-    final start = _queueItems.first;
     final rows = fill.prepared.keys.toList()..sort();
     if (rows.length > _queueItems.length &&
         _player.sequence.length == rows.length) {
@@ -470,6 +469,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
     _deferredHead.addAll(fill.songs.take(from).map(_deferredEntryFor));
     _deferredTail.addAll(fill.songs.skip(to).map(_deferredEntryFor));
     queue.add(List<MediaItem>.unmodifiable(_queueItems));
+    // A Stop drops the queued edit that renames retagged songs: rename them
+    // here, before the save.
+    if (_songIdentityAliases.isNotEmpty) _remapQueueToCanonicalIds();
     unawaited(
       _syncNativeLoopMode().catchError((Object error) {
         AppLogger.debug('Repeat mode sync of a cut fill failed: $error');
@@ -482,7 +484,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     if (!_isLoading) {
       _setCurrentMediaItem(
-        held ? _queueItems.elementAtOrNull(_player.currentIndex ?? 0) : start,
+        _queueItems.elementAtOrNull(
+          held ? _player.currentIndex ?? 0 : fill.start - from,
+        ),
       );
     }
     // The first song never landed: the saved queue and place stay. One that
