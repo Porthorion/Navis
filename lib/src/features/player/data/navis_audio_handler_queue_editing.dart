@@ -856,12 +856,12 @@ extension _NavisQueueEditing on NavisAudioHandler {
     return !becameCurrent;
   }
 
-  /// Rewrites queued songs to their canonical ids after an alias update.
   MediaItem _withCanonicalId(MediaItem item) {
     final canonicalId = _canonicalSongId(item.id);
     return canonicalId == item.id ? item : item.copyWith(id: canonicalId);
   }
 
+  /// Rewrites queued songs to their canonical ids after an alias update.
   void _remapQueueToCanonicalIds() {
     _renameQueueToCanonicalIds();
     if (_currentMediaItem != null) {
