@@ -26,6 +26,30 @@ extension _NavisQueueWindow on NavisAudioHandler {
     return ids;
   }
 
+  /// The list an edit pressed now counts its rows in, while a load can still
+  /// leave songs out of it. Null when the rows are taken as they are.
+  List<String>? get _askedQueue =>
+      _draggedQueue ??
+      (_restoredQueueIndex != null || _openFill != null
+          ? _logicalQueueIds
+          : null);
+
+  /// Where the song on [row] of [asked] is now. Null when it has left.
+  int? _rowOfAsked(List<String>? asked, int row) {
+    if (asked == null || row < 0 || row >= asked.length) return row;
+    final now = _logicalQueueIds;
+    final id = _canonicalSongId(asked[row]);
+    var copies = asked
+        .take(row)
+        .where((other) => _canonicalSongId(other) == id)
+        .length;
+    for (var i = 0; i < now.length; i++) {
+      if (_canonicalSongId(now[i]) == id && copies-- == 0) return i;
+    }
+    // Renamed with no alias, or left out.
+    return now.length >= asked.length ? row : null;
+  }
+
   /// Drops every deferred song on both sides, for a queue that is being
   /// replaced or cleared, and restores the user's repeat mode and release
   /// backoff.

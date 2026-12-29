@@ -602,6 +602,9 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Restores running outside the queue lane, whose fill the lane can't see.
   int _restoresOutsideLane = 0;
   int? _restoredQueueIndex;
+
+  /// The queue as a drag that is still waiting for its load left it on screen.
+  List<String>? _draggedQueue;
   Duration _restoredQueuePosition = Duration.zero;
 
   /// The row, and position while paused, that
@@ -2592,9 +2595,13 @@ class NavisAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> removeAt(int index) {
+  Future<void> removeAt(int pressed) {
     cancelSeekPreview();
+    final asked = _askedQueue;
     return _enqueueQueueEdit((_) async {
+      final index = _rowOfAsked(asked, pressed);
+      // That song has left the queue since the press.
+      if (index == null) return;
       final head = _deferredHead.length;
       if (index >= 0 &&
           index < head &&
@@ -2609,17 +2616,45 @@ class NavisAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> reorderQueue(int oldIndex, int newIndex) {
+  Future<void> reorderQueue(int from, int before) {
     cancelSeekPreview();
     _transportTrace.record(
       'userAction',
       () => <String, Object?>{
         'action': 'reorderQueue',
-        'from': oldIndex,
-        'to': newIndex,
+        'from': from,
+        'to': before,
       },
     );
-    return _enqueueQueueEdit((token) async {
+    final asked = _askedQueue;
+    // The list shows a drag at once, so the next press counts in that order.
+    List<String>? dragged;
+    if (asked != null &&
+        from >= 0 &&
+        from < asked.length &&
+        before >= 0 &&
+        before <= asked.length) {
+      dragged = List.of(asked);
+      dragged.insert(
+        from < before ? before - 1 : before,
+        dragged.removeAt(from),
+      );
+      _draggedQueue = dragged;
+    }
+    final edit = _enqueueQueueEdit((token) async {
+      final oldIndex = _rowOfAsked(asked, from);
+      if (oldIndex == null) return;
+      var newIndex = before;
+      if (asked != null && before >= 0 && before <= asked.length) {
+        // Before the first song from there on that is still queued.
+        newIndex = _logicalQueueIds.length;
+        for (var i = before; i < asked.length; i++) {
+          if (_rowOfAsked(asked, i) case final at?) {
+            newIndex = at;
+            break;
+          }
+        }
+      }
       final head = _deferredHead.length;
       final total = head + _queueItems.length + _deferredTail.length;
       if (total == 0 ||
@@ -2651,6 +2686,9 @@ class NavisAudioHandler extends BaseAudioHandler
       }
       final shift = _deferredHead.length;
       await _reorderLocked(oldIndex - shift, newIndex - shift);
+    });
+    return edit.whenComplete(() {
+      if (identical(_draggedQueue, dragged)) _draggedQueue = null;
     });
   }
 

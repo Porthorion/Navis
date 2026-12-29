@@ -37,6 +37,32 @@ void main() {
         'removeAt(1)': ((h) => h.removeAt(1), [0, 2, 3, 4, 5]),
         'removeAt(4)': ((h) => h.removeAt(4), [0, 1, 2, 3, 5]),
         'reorderQueue(3,5)': ((h) => h.reorderQueue(3, 5), [0, 1, 2, 4, 3, 5]),
+        'remove the playing song': ((h) => h.removeAt(3), [0, 1, 2, 4, 5]),
+        'drag to the end': ((h) => h.reorderQueue(2, 6), [0, 1, 3, 4, 5, 2]),
+        'drag to the top': ((h) => h.reorderQueue(4, 0), [4, 0, 1, 2, 3, 5]),
+        'drag onto song-1': ((h) => h.reorderQueue(3, 1), [0, 3, 1, 2, 4, 5]),
+        'drag the playing song to the end': (
+          (h) => h.reorderQueue(3, 6),
+          [0, 1, 2, 4, 5, 3],
+        ),
+        // The list does not show a removal before the queue has it.
+        'two removals': (
+          (h) => Future.wait([h.removeAt(3), h.removeAt(4)]),
+          [0, 1, 2, 5],
+        ),
+        'remove then drag': (
+          (h) => Future.wait([h.removeAt(2), h.reorderQueue(3, 5)]),
+          [0, 1, 4, 3, 5],
+        ),
+        // It shows a drag at once, so the next press counts in the moved list.
+        'drag then drag': (
+          (h) => Future.wait([h.reorderQueue(0, 3), h.reorderQueue(0, 3)]),
+          [2, 0, 1, 3, 4, 5],
+        ),
+        'drag then removeAt(1)': (
+          (h) => Future.wait([h.reorderQueue(0, 3), h.removeAt(1)]),
+          [1, 0, 3, 4, 5],
+        ),
       };
 
   for (final mode in ['control', 'gone', 'gone, Play restore in flight']) {
@@ -45,7 +71,7 @@ void main() {
       test('$mode: $name', () async {
         final dir = await Directory.systemTemp.createTemp('navis-sweepb-');
         _GatedCache? gate;
-        final (handler, _, db) = await createHandler(
+        final (handler, player, db) = await createHandler(
           dir,
           6,
           savedQueueIndex: 3,
@@ -95,6 +121,7 @@ void main() {
         );
         expect(shown, ok, reason: 'shown');
         expect(saved, ok, reason: 'saved');
+        expectNativeMirrorsQueue(handler, player);
       }, skip: !sqliteAvailable);
     }
   }
