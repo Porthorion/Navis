@@ -7405,6 +7405,24 @@ the lane was created in, never the submitter's: drift routes a zone's
 database calls to an open transaction, so work started from inside one would
 keep using it after it closed.
 
+A navigation holds the lane while its native seek is unanswered. Android answers
+it only once the song is ready, and never for a song that fails, so the wait
+(`_seekPlayerToIndex`) also ends on the player's error and, 250 ms after the
+command was superseded, on the newer command (the grace keeps quick presses at
+one native seek). A stream that fails there gets the same recovery as one that
+fails while playing: retry, wait for the network, skip. A file has no recovery
+and is shown stopped. A failure that arrives while another recovery or a user
+seek is busy is held and run when that ends, so a failed skip never stays
+"playing" over an idle player. Adding songs to an ended queue is no navigation:
+once the rows are listed the player is sent to the first one, unawaited and
+with no time limit, and the edit lane is free. From there a stalling or failing
+stream is the stall watchdog's and recovery's, as at a gapless change, a failed
+file is shown stopped as on Play of an ended queue, and a tap or skip is an
+ordinary navigation. The add owns that step, so the queue does not also continue
+into the new rows by itself. While the seek is unanswered a later add starts
+nothing and Play next goes behind that row; a tap, skip or Pause made meanwhile
+wins.
+
 Song identity aliases (`applySongIdentityAliases`) take effect at once and
 the queue catches up as an edit nobody waits for, which saves the queue with
 the coalesced save. Sync calls it from inside the hydration transaction,
