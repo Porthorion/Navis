@@ -1686,7 +1686,11 @@ class NavisAudioHandler extends BaseAudioHandler
       _openFill = null;
       _storedQueueStale = false;
       // Clears at once; only the loop mode sync is left running.
-      unawaited(_clearDeferredTail());
+      unawaited(
+        _clearDeferredTail().catchError((Object error) {
+          AppLogger.debug('Repeat mode sync of a relist failed: $error');
+        }),
+      );
       _queueItems
         ..clear()
         ..addAll(queuedSongs.map(_mediaItemForSong));

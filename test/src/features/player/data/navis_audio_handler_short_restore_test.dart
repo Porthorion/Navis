@@ -469,6 +469,27 @@ void main() {
     test('playing goes on', () => retainAndAdd(6, 2, play: true));
     test('shuffle on', () => retainAndAdd(6, 2, shuffled: true));
     test('the append waits', () => retainAndAdd(6, 2, waitBetween: true));
+
+    for (final running in [true, false]) {
+      final fill = running ? 'runs' : 'waits';
+      test('a mix that starts while the fill from Play $fill', () async {
+        await start(away: []);
+        resolver.held = 'song-2';
+        final play = handler.play();
+        if (running) {
+          await play;
+          await pumpEventQueue(times: 100);
+        }
+        final retain = handler.retainCurrentSongAsQueue('song-4');
+        final add = handler.addToQueue(['song-5'], expandMatchFlows: false);
+        await pumpEventQueue(times: 100);
+        resolver.gate.complete();
+        await Future.wait([play, retain, add])
+            .timeout(const Duration(seconds: 20));
+        all = ['song-4', 'song-5'];
+        await expectQueue('song-4', gone: []);
+      });
+    }
   });
 
   group('an edit right after a restart, before the rest is filled:', () {
