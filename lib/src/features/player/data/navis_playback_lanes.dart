@@ -122,6 +122,9 @@ class NavisSupersedingLane {
   /// Called whenever the lane becomes empty, so owners can offer idle work.
   void Function()? onDrained;
 
+  /// Called before each piece of work, when the work before it has ended.
+  void Function()? beforeWork;
+
   int get pendingCount =>
       _waiting.where((work) => work.kind != NavisLaneWorkKind.idle).length;
 
@@ -220,19 +223,22 @@ class NavisSupersedingLane {
       final work = _waiting.removeAt(0);
       _active = work;
       _activeSince = DateTime.now();
+      _notify(beforeWork);
       await work.execute();
       _active = null;
       _activeSince = null;
     }
     _draining = false;
-    // The drain runs unawaited, so a throwing listener would otherwise
-    // surface as an unhandled zone error.
+    _notify(onDrained);
+  }
+
+  /// The drain runs unawaited, so a throwing listener would otherwise surface
+  /// as an unhandled zone error, and one before the work would stop the lane.
+  void _notify(void Function()? listener) {
     try {
-      onDrained?.call();
+      listener?.call();
     } on Object catch (error, stackTrace) {
-      AppLogger.warning(
-        'Queue lane drain listener failed. $error\n$stackTrace',
-      );
+      AppLogger.warning('Queue lane listener failed. $error\n$stackTrace');
     }
   }
 }

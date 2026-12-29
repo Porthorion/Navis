@@ -141,7 +141,18 @@ extension _NavisPersistence on NavisAudioHandler {
       'Android Auto prepare: restoring persisted queue without autoplay '
       '(count=${queuedSongs.length}).',
     );
-    await _restoreQueueFromDisk();
+    await _restoreQueueOutsideLane();
+  }
+
+  /// A restore by a caller that is not in the queue lane.
+  Future<void> _restoreQueueOutsideLane() async {
+    _restoresOutsideLane++;
+    try {
+      await _restoreQueueFromDisk();
+    } finally {
+      _restoresOutsideLane--;
+      _onQueueLane();
+    }
   }
 
   Future<bool> _prepareBestAvailableQueueForUserPlay(
@@ -193,7 +204,7 @@ extension _NavisPersistence on NavisAudioHandler {
     if (_restoredQueueIndex == null) {
       final persistedSongs = await _playQueueDao.getQueueItems();
       if (!isCurrent()) return true;
-      if (persistedSongs.isNotEmpty) await _restoreQueueFromDisk();
+      if (persistedSongs.isNotEmpty) await _restoreQueueOutsideLane();
       if (!isCurrent()) return true;
       if (_queueItems.isNotEmpty && _restoredQueueIndex == null) return true;
     }
@@ -322,15 +333,29 @@ extension _NavisPersistence on NavisAudioHandler {
     final (repeatMode, shuffleMode, positionMs) = _playbackSaveFields();
     return _persistSafely(() async {
       if (!_isActiveLoadGeneration(generation)) return;
-      await _playQueueDao.saveQueue(
-        currentIndex: index,
-        songIds: immutableIds,
-        shuffleMode: shuffleMode,
-        repeatMode: repeatMode,
-        positionMs: positionMs,
-        originalOrder: _originalRanksFor(immutableIds),
+      await _writeListedQueue(
+        () => _playQueueDao.saveQueue(
+          currentIndex: index,
+          songIds: immutableIds,
+          shuffleMode: shuffleMode,
+          repeatMode: repeatMode,
+          positionMs: positionMs,
+          originalOrder: _originalRanksFor(immutableIds),
+        ),
       );
     }, context: 'logical queue selection');
+  }
+
+  /// Writes the listed queue, which makes it the stored one.
+  Future<void> _writeListedQueue(Future<void> Function() write) async {
+    // Before the await: a newer cut during the write must not be cleared.
+    _storedQueueStale = false;
+    try {
+      await write();
+    } on Object {
+      _storedQueueStale = true;
+      rethrow;
+    }
   }
 
   /// Each song's unshuffled position while shuffle is on, for saving.
@@ -346,6 +371,7 @@ extension _NavisPersistence on NavisAudioHandler {
   }
 
   void _scheduleQueueItemsPersistence({required String context}) {
+    _queueSaveOwed = false;
     _queueItemsPersistTimer?.cancel();
     _queueItemsPersistContext = context;
     // Coalesce bursts, but never postpone a save by more than two seconds.
@@ -407,11 +433,12 @@ extension _NavisPersistence on NavisAudioHandler {
       _player.processingState != ProcessingState.loading &&
       _player.processingState != ProcessingState.idle;
 
-  /// Every desktop save without the songs. The player can hold another list
-  /// than the stored one (songs were skipped, or a new queue is not saved yet),
-  /// so the row is the playing song's in the stored list. When that is not
-  /// known, the stored row and position stay.
-  Future<void> _persistDesktopPlace() async {
+  /// A save without the songs when the listed row can't be used: every desktop
+  /// one, and a phone's while [_storedQueueStale]. The player can hold another
+  /// list than the stored one (songs were skipped, or a new queue is not saved
+  /// yet), so the row is the playing song's in the stored list. When that is
+  /// not known, the stored row and position stay.
+  Future<void> _persistPlaceBySong() async {
     final stored = await _playQueueDao.getQueueState();
     if (stored == null) return;
     final ids = _placeKnown
@@ -508,8 +535,8 @@ extension _NavisPersistence on NavisAudioHandler {
     if (_queueItems.isEmpty) {
       return;
     }
-    if (_isDesktopRuntime && !includeQueueItems) {
-      await _persistDesktopPlace();
+    if (!includeQueueItems && (_isDesktopRuntime || _storedQueueStale)) {
+      await _persistPlaceBySong();
       return;
     }
 
@@ -526,13 +553,15 @@ extension _NavisPersistence on NavisAudioHandler {
         return;
       }
       final songIds = _logicalQueueIds;
-      await _playQueueDao.saveQueue(
-        currentIndex: resolvedCurrentIndex,
-        songIds: songIds,
-        shuffleMode: shuffleMode,
-        repeatMode: repeatMode,
-        positionMs: positionMs,
-        originalOrder: _originalRanksFor(songIds),
+      await _writeListedQueue(
+        () => _playQueueDao.saveQueue(
+          currentIndex: resolvedCurrentIndex,
+          songIds: songIds,
+          shuffleMode: shuffleMode,
+          repeatMode: repeatMode,
+          positionMs: positionMs,
+          originalOrder: _originalRanksFor(songIds),
+        ),
       );
       return;
     }

@@ -7451,11 +7451,16 @@ write. `GET /v1/playback/status` reports `queueFill` stage timings,
 cost roughly linear time per inserted child; the released window keeps that
 cost to the materialised part of a queue.
 
-A saved queue larger than 64 songs is restored the same way at startup: the
-current song is prepared at its saved position first, and the rest is filled
-in the queue lane, so handler readiness and media-session Play do not wait for
-every source. A startup, deferred-retry or post-radio restore timeout keeps the
-saved queue instead of deleting it. Radio Stop returns after stopping the stream; its
+A saved queue of any size is restored the same way at startup: the current
+song is prepared at its saved position first, and the rest is filled in the
+queue lane, so handler readiness and media-session Play do not wait for every
+source. A queue fill that ends early puts the whole queue back in the lists. A
+song skipped by a restore, a rebuilding jump or a seek recovery stays in the
+stored queue; a later queue edit or far jump saves the listed queue without it,
+and so do a shuffled Repeat All pass and the trim of played songs.
+A startup, deferred-retry or post-radio restore timeout keeps the
+saved queue instead of deleting it. A deferred or timed-out restore also ends
+its load and lists the saved queue again. Radio Stop returns after stopping the stream; its
 background restore and the restore after a terminal radio failure share this
 preservation policy. Stopping radio, or a terminal radio failure, restores the
 previous queue paused, including when the initial station source load fails and
@@ -7556,9 +7561,12 @@ save only when the row, or the position of a paused song, differs from the one
 last asked for (`_requestedPlace`), and never restarts a pending one: a new row
 is saved about 250 ms after it changed, once (#1556). If that write fails, the
 15 s periodic save brings the row. On desktop every save without the songs goes through
-`_persistDesktopPlace`, which counts the row in the stored list: the player can
+`_persistPlaceBySong`, which counts the row in the stored list: the player can
 hold another one (offline, songs are skipped), and then the playing song is
-looked up in the stored list. While a song or queue loads, after a load was
+looked up in the stored list. A phone takes the same path while the stored queue
+is not the listed one (`_storedQueueStale`): from the moment a new queue is put
+in the player until it is written, and after an interrupted load
+that lists fewer songs than are stored. While a song or queue loads, after a load was
 stopped or failed, and when the stored list has the song twice or not at all,
 the stored row and position stay and only repeat and shuffle are written. A save
 with the songs during a load keeps the stored song and position too if that song
@@ -7581,14 +7589,17 @@ starts the handler before the gated UI subscribes to connectivity. If the
 current song still has no source (offline without a cached copy, or no
 session), the restore is deferred (`queueRestoreOutcome: deferred_auth`, with
 the resolver's reason in `queueRestoreDeferredReason`) and the saved queue is
-kept. A saved song the server lost (`server_deleted_at`) and no download can
+kept. Play is different for a song that is only away for now (offline or no
+session): the restore goes on to the next song that resolves, from its start,
+and defers only when none does; without Play the saved song and position stay.
+A saved song the server lost (`server_deleted_at`) and no download can
 play is not such a case: `_goneSongIds` leaves it out before anything is listed
 or loaded, whatever the queue's length, and the restore starts at the current
 song or the next one left (from its beginning). Listing at startup only asks
 which songs are downloaded; the load also opens those files and leaves out a
 download only when its file is really gone and its record with it. A download
 that is only away (an unmounted drive) stays in the list and the saved queue, so
-Play fails while the drive is away; the next start with it back plays the song.
+Play of a song the server lost fails while the drive is away; the next start with it back plays the song.
 Android Auto playlists and `_replaceQueueFromIds` follow the same rule;
 `replaceQueue` does not check for lost songs. The shorter queue
 is saved at once, since a later position save carries an index into the list

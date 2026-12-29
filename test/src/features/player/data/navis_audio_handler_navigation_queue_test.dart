@@ -2159,14 +2159,34 @@ void main() {
           70,
           savedQueueIndex: 0,
           seed: (db) async {
-            final cached = await db.cacheDao.getCachedTrack('song-0');
-            await File(cached!.filePath).delete();
+            // No song of the saved queue can play.
+            for (var i = 0; i < 70; i++) {
+              final cached = await db.cacheDao.getCachedTrack('song-$i');
+              await File(cached!.filePath).delete();
+            }
+            // The fallback one can: it is outside the saved queue.
+            await db.libraryDao.upsertSongs([
+              SongsTableCompanion.insert(id: 'other', title: 'Other'),
+            ]);
+            final file = File('${directory.path}/other.mp3');
+            await file.writeAsBytes(const [1, 2, 3]);
+            await db.cacheDao.upsertCachedTrack(
+              CachedTracksTableCompanion.insert(
+                songId: 'other',
+                filePath: file.path,
+                fileSize: 3,
+                format: 'mp3',
+                cacheType: CacheType.permanent,
+                downloadStatus: DownloadStatus.complete,
+                lastAccessedAt: DateTime.now(),
+              ),
+            );
             if (recent) {
-              await db.historyDao.addPlayHistory('song-1');
+              await db.historyDao.addPlayHistory('other');
             } else {
               await db.libraryDao.setEntityStarred(
                 'song',
-                'song-1',
+                'other',
                 DateTime.now(),
               );
             }
@@ -2178,14 +2198,14 @@ void main() {
           await directory.delete(recursive: true);
         });
         await handler.play();
-        expect(handler.snapshot.queueSongIds, ['song-1']);
+        expect(handler.snapshot.queueSongIds, ['other']);
         await settleQueue(handler);
-        expect(player.sourceIds, ['song-1']);
+        expect(player.sourceIds, ['other']);
         expect(player.isPlaying, isTrue);
         expect(handler.playbackState.value.errorMessage, isNull);
         await handler.debugFlushQueuePersistence();
         expect((await database.playQueueDao.getQueueItems()).map((s) => s.id), [
-          'song-1',
+          'other',
         ]);
       },
     );

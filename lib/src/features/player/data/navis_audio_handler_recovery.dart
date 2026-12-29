@@ -1457,7 +1457,7 @@ extension _NavisRecovery on NavisAudioHandler {
                 songs: orderedSongs,
                 startIndex: currentIndex,
                 startItem: reloaded,
-                persist: true,
+                persist: false,
                 token: fillToken,
                 generation: queueGeneration,
                 deferTail: _shouldDeferTail(orderedSongs.length),

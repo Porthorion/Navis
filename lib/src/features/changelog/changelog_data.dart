@@ -204,6 +204,22 @@ const List<ChangelogVersion> changelogs = [
         'starts, and removed or renamed music is noticed on more servers.',
     entries: [
       ChangelogEntry(
+        'Without a network, Play goes on to the next song you have when the current one is not on your device.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Tapping or skipping to a song in a saved queue without a network no longer removes the songs that are not on your device.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'A long queue is no longer cut short when you stop, or loading fails, while it is still filling.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Removing and dragging songs now hit the right song after a restart.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Menus on small or sideways phones can be scrolled to their last row.',
         type: ChangelogEntryType.fix,
       ),

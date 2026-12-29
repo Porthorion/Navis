@@ -848,7 +848,12 @@ class QueueController extends Notifier<List<String>> {
             .getSongsByIds(<String>[r.songId]);
         if (songs.isEmpty || !ownsSelection(r.epoch)) return;
         final ids = state;
-        final target = listEquals(ids, r.idsAfter)
+        // The recorded row is off when the load behind the removal dropped a
+        // song above it.
+        final target =
+            listEquals(ids, r.idsAfter) &&
+                (r.successorId == null ||
+                    ids.elementAtOrNull(r.index) == r.successorId)
             ? r.index
             : _indexBefore(ids, r.successorId, r.index);
         final result = await (handler as QueueBatchEditor).insertQueueRuns([
